@@ -35,6 +35,57 @@ def test_default_budget_is_positive():
     assert default_max_bytes() > 0
 
 
+@pytest.mark.parametrize("value, expected", [
+    (None, 16), (True, 16), (123, 16), (1.5, 16),
+    ("é🧩", 66), (b"\xff\x00", 66),
+    ({}, 64), ([], 64), ((), 64),
+    ({12: [None, "é"]}, 275),
+    (object(), 64), (set(), 64),
+])
+def test_size_estimates_keep_existing_cache_budget_units(value, expected):
+    assert estimate_size(value) == expected
+
+
+def test_size_estimates_preserve_subclasses_and_dataclass_fields():
+    class Number(int):
+        pass
+
+    class Label(str):
+        def __str__(self):
+            return "alias"
+
+    class Mapping(dict):
+        pass
+
+    class Sequence(tuple):
+        pass
+
+    @dataclass(frozen=True, slots=True)
+    class Payload:
+        payload: dict
+        label: str = "漢"
+
+    assert estimate_size(Number(4)) == 16
+    assert estimate_size(Label("é")) == 65
+    assert estimate_size({Label("é"): None}) == 149
+    assert estimate_size(Mapping({Label("é"): Sequence((Number(4),))})) == 213
+    assert estimate_size(Payload(payload={"é": (1, None)})) == 494
+    assert estimate_size(Payload) == 64
+
+
+def test_size_counts_repeated_references_and_preserves_exact_eviction_boundary():
+    shared = {"leaf": b"xx"}
+    value = [shared, shared]
+    assert estimate_size(value) == 460
+    cache, _, _ = make_cache(max_bytes=460)
+    cache.put("fits", value)
+    assert cache._total_bytes == 460
+    assert "fits" in cache._entries
+    cache.put("replacement", None)
+    assert cache._total_bytes == 16
+    assert "fits" not in cache._entries
+
+
 def test_miss_fetches_once_then_serves_from_cache():
     cache, clock, jobs = make_cache()
     calls = []

@@ -41,6 +41,25 @@ def default_max_bytes() -> int:
 
 def estimate_size(value) -> int:
     """Approximate in-memory size of a Firestore document payload."""
+    # Cache fills visit every JSON value. Exact builtins avoid repeated
+    # isinstance checks and generator frames; subclasses retain the fallback
+    # below, with the same size accounting and recursive traversal.
+    value_type = type(value)
+    if value is None or value_type is bool or value_type is int or value_type is float:
+        return 16
+    if value_type is str or value_type is bytes:
+        return 64 + len(value)
+    if value_type is dict:
+        size = 64
+        for key, item in value.items():
+            size += 64 + len(str(key)) + estimate_size(item)
+        return size
+    if value_type is list or value_type is tuple:
+        size = 64
+        for item in value:
+            size += estimate_size(item)
+        return size
+
     if value is None or isinstance(value, (bool, int, float)):
         return 16
     if isinstance(value, (str, bytes)):
