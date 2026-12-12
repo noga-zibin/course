@@ -3,13 +3,22 @@ import json
 from types import SimpleNamespace
 import uuid
 
+import pytest
+
 from game_platform import messenger_calls
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
 from game_platform.messenger_feed import PAGE
 
 
-def test_chat_call_block_and_unblock():
+@pytest.fixture
+def turn_secret(tmp_path, monkeypatch):
+    path = tmp_path / "turn-secret"
+    path.write_bytes(b"test-call-relay")
+    monkeypatch.setattr(messenger_calls, "TURN_SECRET_PATH", path)
+
+
+def test_chat_call_block_and_unblock(turn_secret):
     api = Api(store=query_store("messenger"))
     alice, bob = [api.new_user(name) for name in ("Alice", "Bob")]
     room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
@@ -31,14 +40,16 @@ def test_chat_call_block_and_unblock():
     api.ok("POST", path, as_user=alice, json={"kind": "video", "nonce": call_id})
     call = f"{path}/calls/{call_id}"
     for uid in (alice, bob):
-        assert api.ok("POST", call + "/join", as_user=uid)["iceServers"]
+        servers = api.ok("POST", call + "/join", as_user=uid)["iceServers"]
+        assert any(server.get("credential") and server["username"].endswith(":" + uid)
+                   for server in servers)
     assert len(api.ok("GET", call, as_user=alice)["peers"]) == 2
     api.ok("DELETE", call, as_user=bob)
     assert api.ok("GET", call, as_user=alice)["peers"] == [alice]
     assert [i["kind"] for i in api.ok("GET", delta, as_user=bob)["items"]] == ["video"]
 
 
-def test_declined_direct_call_stops_ringing_and_ends_callers_session():
+def test_declined_direct_call_stops_ringing_and_ends_callers_session(turn_secret):
     api = Api(store=query_store("declined_call"))
     alice, bob = [api.new_user(name) for name in ("Alice", "Bob")]
     room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
@@ -54,7 +65,7 @@ def test_declined_direct_call_stops_ringing_and_ends_callers_session():
     assert api.request("POST", call + "/join", as_user=bob).status_code == 410
 
 
-def test_call_history_records_participant_outcomes_and_completed_duration(monkeypatch):
+def test_call_history_records_participant_outcomes_and_completed_duration(monkeypatch, turn_secret):
     store = query_store("call_history")
     api = Api(store=store)
     alice, bob, carol, outsider = [api.new_user(name) for name in ("Alice", "Bob", "Carol", "Outsider")]
@@ -485,7 +496,7 @@ def test_attachment_delivery_retry_and_recipient_access(tmp_path, monkeypatch):
         assert download.content == b"file"
 
 
-def test_call_game_seats_connected_players_and_host_can_move_immediately():
+def test_call_game_seats_connected_players_and_host_can_move_immediately(turn_secret):
     from game_platform.scaling_service import ScalablePlatform
 
     store = query_store("call_game")

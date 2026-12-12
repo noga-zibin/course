@@ -13,6 +13,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 
+TURN_SECRET_PATH = Path("/etc/buildplay/turn-secret")
+
+
 class Signal(BaseModel):
     peer: str = Field(max_length=128)
     kind: Literal["offer", "answer", "candidate"]
@@ -37,7 +40,7 @@ class CallHistory(BaseModel):
 def ice_servers(user):
     servers = [{"urls": ["stun:stun.l.google.com:19302"]}]
     try:
-        secret = Path("/etc/buildplay/turn-secret").read_bytes().strip()
+        secret = TURN_SECRET_PATH.read_bytes().strip()
     except FileNotFoundError:
         return servers
     username = f"{int(time.time()) + 3600}:{user}"
