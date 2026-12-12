@@ -35,8 +35,8 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     </Pressable>;
   })}</>;
 }
-export function ToolbarLinks({onGames,short,centered,turnStatus,clock,...actions}:Actions&{
-  onGames:()=>void;short:boolean;centered:boolean;turnStatus?:string;clock?:React.ReactNode;
+export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,clock,...actions}:Actions&{
+  onMatchChat?:()=>void;onGames:()=>void;short:boolean;centered:boolean;turnStatus?:string;clock?:React.ReactNode;
 }){
   const brand=<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
     testID="toolbar-brand" onPress={onGames} style={({pressed})=>[s.brand,centered&&s.centerBrand,pressed&&s.pressed]}>
@@ -52,6 +52,8 @@ export function ToolbarLinks({onGames,short,centered,turnStatus,clock,...actions
         : <Text testID="history-status" accessibilityLiveRegion="polite" numberOfLines={2} style={s.turnStatus}>{turnStatus}</Text>)}
     </View>:brand}
     {centered?clock:<View style={{flex:1}}/>}
+    {onMatchChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')}
+      style={s.iconButton} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
     <AccountActions {...actions} compact/>
   </View>;
 }

@@ -393,10 +393,10 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
   </View>;
 }
 
-export function Chats({shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:ShareProps & {readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>}){
+export function Chats({initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:ShareProps & {initialMembers?:string;readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>}){
   const {p,openAccount}=useApp();
   if(!p.account)return <View style={s.panel}><Title>Chats</Title><Copy>Message friends, make a call, or play a game together.</Copy><Button onPress={openAccount}>Continue to chats</Button></View>;
-  return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame}}/>;
+  return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame}}/>;
 }
 export function Calls({onCall}:{onCall:(call:Call)=>void}){
   const {p,openAccount}=useApp();
@@ -435,10 +435,10 @@ function CallList({onCall}:{onCall:(call:Call)=>void}){
     {!!feed.page.older&&<Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button>}
   </View>;
 }
-function Inbox({shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:Parameters<typeof Chats>[0]){
+function Inbox({initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:Parameters<typeof Chats>[0]){
   const {p,run}=useApp(),scope=JSON.stringify([p.baseUrl,p.account!.id]);
-  const me=p.account!.canonical_user_id||p.account!.id,wide=useWindowDimensions().width>=820;
-  const [room,setRoom]=useState<Room|null>(null),[compose,setCompose]=useState(false),[title,setTitle]=useState('');
+  const me=p.account!.canonical_user_id||p.account!.id,wide=useWindowDimensions().width>=820&&!initialMembers;
+  const [room,setRoom]=useState<Room|null>(null),[openingRoster,setOpeningRoster]=useState(Boolean(initialMembers)),[compose,setCompose]=useState(false),[title,setTitle]=useState('');
   const inbox=useFeed('/messenger/inbox',scope,true,room?.id);
   const api=p.actions.messengerRequest;
   const [options,setOptions]=useState<Room|null>(null);
@@ -455,8 +455,16 @@ function Inbox({shared,removeShared,revealSharedDraft,endedCalls,initialRoom,fri
   },[api]);
   useEffect(()=>{
     let live=true;
-    if(initialRoom||friend||friendCode)void run(async()=>{
-      if(initialRoom){
+    if(initialRoom||initialMembers||friend||friendCode)void run(async()=>{
+      if(initialMembers){
+        const members:string[]=JSON.parse(initialMembers);
+        try {
+          const result=await api('POST','/messenger/rooms',{members:members.filter(id=>id!==me)});
+          if(live){setRoom(result);setCompose(false);}
+        } finally {
+          if(live)setOpeningRoster(false);
+        }
+      } else if(initialRoom){
         const result=await api('GET','/messenger/rooms/'+initialRoom+'/info');
         if(live){setRoom(result);setCompose(false);}
       } else {
@@ -465,7 +473,7 @@ function Inbox({shared,removeShared,revealSharedDraft,endedCalls,initialRoom,fri
       }
     });
     return()=>{live=false;};
-  },[initialRoom,friend,friendCode,me,open,api,run]);
+  },[initialMembers,initialRoom,friend,friendCode,me,open,api,run]);
   const [importing, setImporting] = useState(false);
   const importContacts = (read: () => Promise<PhoneContact[]>) => run(async () => {
     setImporting(true);
@@ -483,6 +491,7 @@ function Inbox({shared,removeShared,revealSharedDraft,endedCalls,initialRoom,fri
     const title=m.players.filter(seat=>seat.user_id&&seat.user_id!==me).map(seat=>p.profiles[seat.user_id!]?.display_name||seat.name||'Player').join(', ');
     existing.push({id:key,ids:ids.filter(id=>id!==me),title,game:matchGameName(m,p)||'Multiplayer game'});
   }
+  if(openingRoster)return <Copy muted>{copyText('Loading…')}</Copy>;
   return <View style={[s.layout,wide&&{flexDirection:'row'}]}>
     {(wide||!room||compose)&&<View style={[s.panel,wide&&{width:330,flexGrow:0}]}>
       <Title>Chats</Title>

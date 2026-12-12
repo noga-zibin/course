@@ -1,24 +1,17 @@
-// In-match reactions: a collapsed button on the board opens a small row of
-// character emotes; tapping one sends it to the other players, and incoming
-// reactions float over the board with the sender's name for a few seconds,
-// then fade. The picker stays hidden until opened, and the display is one
-// lightweight row, so the board stays the focus. Vs-computer matches get no
-// picker: a reaction would go nowhere.
 import {canSendReaction, isReactionEmote, REACTION_DISPLAY_MS, REACTION_EMOTE_LABELS, REACTION_EMOTES, reactionSenderLabel, unseenReactions, type MatchReaction, type ReactionEmoteId} from '../core/reactions';
 import {matchPlayerLabel} from '../core/player-label';
 import type {Match} from '../core/types';
 import {copyText} from '../platform/i18n';
 import {matchKind} from './match-kind';
-import {Copy, colors} from './components';
+import {Copy, Dialog, colors} from './components';
 import {ReactionEmote} from './ReactionEmote';
 import {useApp} from './context';
 import React, {useEffect, useRef, useState} from 'react';
 import {Pressable, StyleSheet, View} from 'react-native';
 import Animated, {FadeIn, FadeOut} from 'react-native-reanimated';
 
-export function MatchReactions({match}: {match: Match}) {
+export function MatchReactions({match, chat, closeChat}: {match: Match; chat: React.ReactNode; closeChat:()=>void}) {
   const {p, run} = useApp();
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [lastSentAt, setLastSentAt] = useState<number | null>(null);
   const [shown, setShown] = useState<MatchReaction[]>([]);
   const seenIds = useRef(new Set<string>());
@@ -55,7 +48,8 @@ export function MatchReactions({match}: {match: Match}) {
     timers.current.clear();
   }, []);
 
-  if (kind === 'computer' || match.status === 'over') return null;
+  const canReact=kind!=='computer'&&match.status==='ongoing'&&(local||match.players.some(player=>
+    player.active!==false&&player.user_id&&[ownId,p.account?.canonical_user_id].includes(player.user_id)));
 
   const coolingDown = !canSendReaction(lastSentAt);
   const showLocal = (reaction: MatchReaction) => {
@@ -68,7 +62,7 @@ export function MatchReactions({match}: {match: Match}) {
   };
   const send = (emote: string) => {
     if (!isReactionEmote(emote) || coolingDown) return;
-    setPickerOpen(false);
+    closeChat();
     setLastSentAt(Date.now());
     if (local) {
       // Pass-and-play shares one device, so the reaction is shown locally:
@@ -90,7 +84,7 @@ export function MatchReactions({match}: {match: Match}) {
   // the picker, and an unknown id in the poll falls back to the happy face.
   const face = (emote: string): ReactionEmoteId => isReactionEmote(emote) ? emote : 'gg';
 
-  return <View testID="match-reactions" pointerEvents="box-none" style={styles.overlay}>
+  return <><View testID="match-reactions" pointerEvents="box-none" style={styles.overlay}>
     <View pointerEvents="none" style={styles.chips}>
       {shown.map(reaction => (
         <Animated.View key={reaction.id} entering={FadeIn.duration(200)} exiting={FadeOut.duration(500)} style={styles.chip}>
@@ -99,8 +93,9 @@ export function MatchReactions({match}: {match: Match}) {
         </Animated.View>
       ))}
     </View>
-    <View pointerEvents="box-none" style={styles.picker}>
-      {pickerOpen && <View testID="reaction-picker" style={styles.emoteRow}>
+    </View>
+    {chat&&<Dialog visible instant title={copyText('Chats')} onClose={closeChat}>
+      {canReact && <View testID="reaction-picker" style={styles.emoteRow}>
         {REACTION_EMOTES.map(emote => (
           <Pressable key={emote} testID={`reaction-pick-${emote}`} accessibilityRole="button"
             accessibilityLabel={copyText(REACTION_EMOTE_LABELS[emote])}
@@ -111,22 +106,16 @@ export function MatchReactions({match}: {match: Match}) {
           </Pressable>
         ))}
       </View>}
-      <Pressable testID="reaction-button" accessibilityRole="button"
-        accessibilityLabel={copyText('Reactions')} disabled={coolingDown}
-        onPress={() => setPickerOpen(open => !open)} style={[styles.toggle, coolingDown && styles.dimmed]}>
-        <ReactionEmote emote="gg" size={30} />
-      </Pressable>
-    </View>
-  </View>;
+      {chat}
+    </Dialog>}
+  </>;
 }
 
 const styles = StyleSheet.create({
   overlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2, justifyContent: 'space-between', padding: 8},
   chips: {alignItems: 'center', gap: 6},
   chip: {flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 4},
-  picker: {alignItems: 'flex-end', gap: 8},
-  emoteRow: {flexDirection: 'row', gap: 2, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 20, padding: 6},
+  emoteRow: {flexDirection: 'row', flexWrap:'wrap', justifyContent:'center', gap: 2, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 20, padding: 6},
   emoteItem: {alignItems: 'center', gap: 2, paddingHorizontal: 4, paddingVertical: 2, minWidth: 48},
-  toggle: {backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 22, padding: 6, alignItems: 'center', justifyContent: 'center'},
   dimmed: {opacity: 0.5},
 });
