@@ -4026,20 +4026,21 @@ class GamePlatform:
                 )
             self._record_recent_game_for_user(caller_id, saved.game_id, occurred_at=saved.updated_at)
             self._record_previous_opponents(joined_match.active_human_user_ids, friends=joined_match.matchmaking_elo_floor is None, joining_user_id=caller_id)
-        joiner = self._store.get_user(caller_id)
         if (getattr(self._store, "scalable", False) and saved.invite_code
                 and 2 <= len(saved.active_human_user_ids) <= 8):
             from game_platform.messenger import record_joined_match
             record_joined_match(self, saved, caller_id)
-        self._notify_match_event(
-            "notify.random_match_started" if random_opponent and auto_start else "notify.player_joined",
-            match=saved,
-            recipient_ids=[
-                user_id for user_id in saved.human_user_ids if user_id != caller_id
-            ],
-            actor_id=caller_id, actor_name=joiner.display_name if joiner is not None else "",
-            tag_suffix="join",
-        )
+        if not added_by_owner:
+            joiner = self._store.get_user(caller_id)
+            self._notify_match_event(
+                "notify.random_match_started" if random_opponent and auto_start else "notify.player_joined",
+                match=saved,
+                recipient_ids=[
+                    user_id for user_id in saved.human_user_ids if user_id != caller_id
+                ],
+                actor_id=caller_id, actor_name=joiner.display_name if joiner is not None else "",
+                tag_suffix="join",
+            )
         conversion_funnel.record_event(self._store, "match_joined", at=self._clock(),
             identity=f"join:{match.id}:{caller_id}", match_id=match.id,
             owner_user_id=match.owner_user_id, user_id=caller_id, visitor_id=visitor_id,

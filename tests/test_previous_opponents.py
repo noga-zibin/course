@@ -24,6 +24,10 @@ def test_direct_add_keeps_the_hosts_first_turn_and_supports_starting_early(api, 
     ]
     started = api.ok("POST", path + "/invite-opponent", as_user=host, json={"user_id": opponent})
     assert [row["user_id"] for row in started["players"]] == [host, opponent]
+    notifications = api.ok("GET", "/users/me/notifications", as_user=host)["items"]
+    assert not any(item["match_id"] == match["id"] and item["event"] == "player_joined" for item in notifications)
+    notifications = api.ok("GET", "/users/me/notifications", as_user=opponent)["items"]
+    assert any(item["match_id"] == match["id"] and item["event"] == "opponent_added" for item in notifications)
     if target == 3:
         assert started["status"] == "waiting_for_players"
         started = api.ok("POST", path + "/start", as_user=host)
@@ -50,6 +54,8 @@ def test_paid_and_speed_invites_require_explicit_acceptance(api, settings):
     assert any(item["match_id"] == match["id"] and item["event"] == "opponent_invited" for item in notifications)
     started = api.ok("POST", path + "/join", as_user=opponent)
     assert started["status"] == "ongoing"
+    notifications = api.ok("GET", "/users/me/notifications", as_user=host)["items"]
+    assert any(item["match_id"] == match["id"] and item["event"] == "player_joined" for item in notifications)
     assert started["token_pot"] == 2 * settings.get("bet_per_player", 0)
     assert "can_accept_opponent_invite" not in started
 
