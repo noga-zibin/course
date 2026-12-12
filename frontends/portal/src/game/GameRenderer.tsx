@@ -977,7 +977,10 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
   const flipActive=(animate||feedback)&&needsAnimation&&newEffect&&piece.animation?.kind==='flip';
   const flipScaleX=flipActive?Math.max(.045,Math.abs(Math.cos(Math.PI*p))):1;
   const visualScale=pulseScale*impactScale*missScale*travelLift*exitScale;
-  const actions=pieceActions(piece),outline=selected?'#b8ff67':enabled&&actions.length?'#79d5ff':'transparent';
+  const actions=pieceActions(piece);
+  const movable=enabled&&actions.includes('move');
+  const outline=selected?'#b8ff67':movable?'#39ef58':enabled&&actions.length?'#79d5ff':'transparent';
+  const strokeWidth=movable?Math.max(6,outlineWidth):selected?4:outlineWidth;
   const roll=!sceneTrack&&needsAnimation&&newEffect&&piece.animation?.kind==='roll'?(1-p)*360:0;
   const notice=!sceneTrack&&piece.animation?.kind==='notice'?(animate&&newEffect&&p>.02&&p<.96?1:0):1;
   const fade=sceneTrack?1:effect==='enter'?p:effect==='change'?.25+.75*p:effect==='exit'?(p<.65?1-p/.65*.2:.8*(1-(p-.65)/.35)):1;
@@ -1001,7 +1004,7 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
      visualType.shape==='group' ? null : visualType.shape==='circle'?<Ellipse rx={size.width/2} ry={size.height/2} fill={visualType.color||'#d2ff5a'} stroke={visualType.border_color||'#0d202c'} strokeWidth={2}/>:visualType.shape==='hex'?<Polygon points={Array.from({length:6},(_,i)=>`${Math.cos((i*60+30)*Math.PI/180)*size.width/2},${Math.sin((i*60+30)*Math.PI/180)*size.height/2}`).join(' ')} fill={visualType.color||'#d2ff5a'} stroke={visualType.border_color||'#0d202c'} strokeWidth={2}/>:visualType.shape==='rect'?<Rect x={-size.width/2} y={-size.height/2} width={size.width} height={size.height} rx={4} fill={visualType.color||'#e4eced'} stroke={visualType.border_color||'#1d3544'} strokeWidth={2}/>:null}
     {!shared && (artworkRef?<Use href={`#${artworkRef}`}/>:<Asset spec={spec} id={visualPiece.asset??visualType.asset} x={-size.width/2} y={-size.height/2} width={size.width} height={size.height}/>)}
     {!shared&&visualPiece.text!==undefined&&<SvgText fontFamily={fontOf(spec)} textAnchor="middle" alignmentBaseline="central" fill={visualType.text_color||(visualType.shape==='text'?'#ecf4fa':'#122735')} fontSize={visualType.font_size??Math.min(size.width*.5,size.height*.6,40)} fontWeight="700">{playerText(visualPiece.text||'')}</SvgText>}
-    {type.action_outline!=='none'&&(type.action_outline==='ellipse'?<Ellipse rx={size.width/2+4} ry={size.height/2+4} fill="none" stroke={outline} strokeWidth={selected?4:outlineWidth}/>:<Rect x={-size.width/2-4} y={-size.height/2-4} width={size.width+8} height={size.height+8} rx={8} fill="none" stroke={outline} strokeWidth={selected?4:outlineWidth}/>)}
+    {type.action_outline!=='none'&&(type.action_outline==='ellipse'?<Ellipse rx={size.width/2+4} ry={size.height/2+4} fill="none" stroke={outline} strokeWidth={strokeWidth}/>:<Rect x={-size.width/2-4} y={-size.height/2-4} width={size.width+8} height={size.height+8} rx={8} fill="none" stroke={outline} strokeWidth={strokeWidth}/>)}
   </G>;
 });
 

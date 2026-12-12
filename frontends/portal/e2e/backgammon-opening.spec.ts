@@ -107,7 +107,7 @@ test('saved Backgammon opening ties remain clear after computer rerolls and the 
   await expect(destinations).toHaveCount(0);
   const checker=page.getByRole('button',{name:`Player 2: Point ${move.from+1}: Move`,exact:true}).last();
   await expect(checker).toBeEnabled();
-  await expect(checker.locator('ellipse[stroke="#79d5ff"]')).toBeVisible();
+  await expect(checker.locator('ellipse[stroke="#39ef58"][stroke-width="6"]')).toBeVisible();
   await checker.scrollIntoViewIfNeeded();
   // Target artwork can overlap a checker. Real board gestures resolve the
   // source geometrically, rather than requiring that SVG node to be on top.
