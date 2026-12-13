@@ -29,6 +29,26 @@ from game_platform.translation import FakeTranslator, GoogleTranslator, Translat
 logger = logging.getLogger(__name__)
 
 
+def configured_game_builder_key(config_path: Path | None) -> str:
+    key = os.environ.get("BUILDPLAY_BUILDER_OPENAI_API_KEY", "").strip()
+    if key or config_path is None:
+        return key
+    path = config_path.expanduser().resolve().with_name("builder-openai.key")
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, encoding="utf-8") as stream:
+            mode = os.fstat(stream.fileno()).st_mode
+            if not stat.S_ISREG(mode) or mode & 0o077:
+                logger.warning("The game builder key file must be private (mode 0600).")
+                return ""
+            return stream.read().strip()
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        logger.warning("The game builder key file could not be read.")
+        return ""
+
+
 def configured_admin_emails(config: Config, config_path: Path | None) -> tuple[str, ...]:
     """Read fixed admin access once, including a safe old-source transition.
 
@@ -288,6 +308,8 @@ def main() -> None:
             email_sender=make_email_sender(config.auth.email),
             cors_allow_origins=config.server.cors_allow_origins,
             public_base_url=config.server.public_base_url,
+            game_builder_key=configured_game_builder_key(args.config) if config.firestore.enabled else "",
+            game_builder_origin=f"http://127.0.0.1:{args.slot_port or config.server.port}",
             monitor=monitor,
         )
         if config.monitoring.cloud_metrics_enabled:

@@ -1,0 +1,82 @@
+"""Regression coverage for the portal's private authoring conversations."""
+from fastapi.testclient import TestClient
+
+from game_platform.api import create_app
+from game_platform.game_builder import BuildAgent, Conversations, run_turn
+from game_platform.scaling_service import ScalablePlatform
+from game_platform.tests.fake_firestore import query_store
+
+BUILD = "/me/game-builds"
+REQUEST = {"id": "builder-request-01", "text": "Build Three Squares, a game about claiming squares."}
+
+
+def credentials(user):
+    return {"X-User-Id": user.id, "X-User-Password": user.password}
+
+
+def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(monkeypatch):
+    store = query_store("builder")
+    platform = ScalablePlatform(store=store)
+    owner = credentials(platform.create_user(display_name="Builder"))
+    other = credentials(platform.create_user(display_name="Other player"))
+    app = create_app(platform, game_builder_key="fake-key", game_builder_origin="http://127.0.0.1:8000")
+    # Deliberately drive the worker one turn at a time, without starting the
+    # application lifespan or calling a paid provider.
+    client = TestClient(app)
+    conversations = Conversations(store)
+    user_id = owner["X-User-Id"]
+    agent = BuildAgent("fake-key", "http://127.0.0.1:8000")
+    monkeypatch.setattr(agent, "catalog", lambda: {"existing": {"id": "existing", "name": "Square Game"}})
+    monkeypatch.setattr(agent, "review", lambda history, games: {
+        "name": "Three Squares", "ready": len(history) > 1, "matches": ["existing", "invented"],
+        "question": "How should it differ from Square Game?",
+    })
+    applied = []
+
+    def author(row, messages, platform, stage, publish):
+        applied.append((row["game_id"], row["secret"]))
+        stage("play_tests")
+        publish("three-squares", "Three Squares")
+        return "Your game is ready."
+
+    monkeypatch.setattr(agent, "author", author)
+    created = client.post(BUILD, headers=owner, json=REQUEST)
+    assert created.status_code == 202, created.text
+    assert created.json()["stage"] == "queued"
+    assert len(created.json()["messages"]) == 1
+    id = created.json()["id"]
+    url = BUILD + "/" + id
+    assert client.post(BUILD, headers=owner, json=REQUEST).json()["id"] == id
+    assert client.get(url, headers=other).status_code == 404
+    assert client.get(BUILD, headers=other).json()["items"] == []
+    assert client.get(url, headers=owner).headers["cache-control"] == "private, no-store"
+    assert client.post(url + "/messages", headers=owner, json={
+        "id": "builder-request-02", "text": "Add a rotating board.",
+    }).status_code == 409
+
+    def act():
+        assert len(list(conversations.due())) == 1
+        claimed = conversations.claim(user_id, id)
+        assert claimed
+        assert conversations.claim(user_id, id) is None
+        run_turn(agent, platform, conversations, claimed)
+        public = client.get(url, headers=owner)
+        assert claimed["secret"] not in public.text
+        assert not list(conversations.due())
+        return public.json()
+
+    waiting = act()
+    assert waiting["stage"] == "awaiting_reply" and not waiting["active"]
+    assert waiting["messages"][-1]["links"] == [{"id": "existing", "name": "Square Game"}]
+    assert not applied
+
+    for i, text in enumerate(["Add a rotating board.", "Make the board smaller."], 2):
+        command = {"id": f"builder-request-0{i}", "text": text}
+        assert client.post(url + "/messages", headers=owner, json=command).status_code == 202
+        result = act()
+        assert result["game_id"] == "three-squares" and result["stage"] == "ready"
+        assert client.post(url + "/messages", headers=owner, json=command).json() == result
+
+    assert [id for id, secret in applied] == [None, "three-squares"]
+    assert applied[0][1] == applied[1][1]
+    assert client.get(BUILD, headers=owner).json()["items"][0]["title"] == "Three Squares"

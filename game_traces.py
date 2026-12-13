@@ -1037,7 +1037,7 @@ def _iso(value):
 
 
 def make_router(platform_dependency):
-    from fastapi import APIRouter, Depends, HTTPException, Request
+    from fastapi import APIRouter, Depends, Header, HTTPException, Request
     from pydantic import BaseModel, Field
 
     from game_platform.agent_import import GameImport
@@ -1473,9 +1473,10 @@ def make_router(platform_dependency):
         }
 
     @router.get("/game-test/status")
-    def status(request: Request, secret: str, submission_id: str | None = None,
-                 platform=Depends(platform_dependency)):
+    def status(request: Request, secret: str | None = None, submission_id: str | None = None,
+               x_game_secret: str | None = Header(None), platform=Depends(platform_dependency)):
         store = store_of(platform)
+        secret = x_game_secret or secret or ""
         check_secret(secret, request)
         row = (owned_submission(store, secret, submission_id) if submission_id is not None
                else latest_submission(store, secret_hash(secret)))

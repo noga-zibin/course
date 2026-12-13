@@ -1,0 +1,51 @@
+import {expect, test} from '@playwright/test';
+import {createUser, loginAs, selectDrawerItem, uniqueName} from './helpers';
+
+test('Build opens a conversation, follows progress and reopens a game for revisions', async ({page, request}) => {
+  const user = await createUser(request, uniqueName('Builder'));
+  await loginAs(page, user);
+  const id = 'builder-example-01';
+  const prompt = 'Make Three Squares, a game about claiming squares.';
+  const title = 'Three Squares';
+  const base = {id, title, game_id: null, updated_at: 1};
+  const userTurn = {sequence: 0, role: 'user', text: prompt};
+  let opened = false;
+  let thread = {...base, stage: 'checking_catalog', active: true, before: null,
+                messages: [userTurn] as Array<typeof userTurn & {links?: {id: string; name: string}[]}>};
+  await page.route('**/me/game-builds**', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === 'GET' && url.pathname === '/me/game-builds') {
+      return route.fulfill({json: {available: true, next_cursor: null, items: opened ? [thread] : []}});
+    }
+    if (req.method() === 'POST' && url.pathname === '/me/game-builds') {
+      expect(req.postDataJSON().text).toBe(prompt);
+      opened = true;
+    }
+    if (req.method() === 'POST' && url.pathname.endsWith('/messages')) {
+      expect(req.postDataJSON().text).toBe('Use an L-shaped board.');
+      thread = {...thread, stage: 'ready', active: false,
+                messages: [...thread.messages, {sequence: 2, role: 'user', text: 'Use an L-shaped board.'}]};
+      Object.assign(thread, {game_id: 'three-squares'});
+    }
+    return route.fulfill({json: thread});
+  });
+  await page.goto('/portal');
+  await selectDrawerItem(page, 'build');
+  await expect(page.getByRole('heading', {name: 'What game do you want to build?'})).toBeVisible();
+  await page.getByRole('textbox', {name: 'Describe your game and give it a name'}).fill(prompt);
+  await page.getByRole('button', {name: 'Start building'}).click();
+  await expect(page).toHaveURL(/#build=builder-example-01$/);
+  await expect(page.getByTestId('build-stage')).toHaveText('Checking the game catalog');
+  thread = {...thread, stage: 'awaiting_reply', active: false, messages: [userTurn, {
+    sequence: 1, role: 'assistant', text: 'How should it differ from Square Game?',
+    links: [{id: 'square-game', name: 'Square Game'}],
+  }]};
+  await expect(page.getByRole('link', {name: 'Square Game'})).toHaveAttribute('href', '/game/square-game');
+  await page.getByRole('textbox', {name: 'Reply to the builder'}).fill('Use an L-shaped board.');
+  await page.getByRole('button', {name: 'Send', exact: true}).click();
+  await expect(page.getByRole('link', {name: 'Play Three Squares'})).toHaveAttribute('href', '/game/three-squares');
+  await page.getByRole('button', {name: 'Back to Build'}).click();
+  await page.getByRole('button', {name: /Three Squares/}).click();
+  await expect(page.getByRole('textbox', {name: 'What would you like to change?'})).toBeVisible();
+});

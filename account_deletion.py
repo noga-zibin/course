@@ -139,6 +139,7 @@ _PHASES = (
     # A deleted account's game votes and comments go; the per-game totals keep its
     # anonymous count.
     ("game_votes", "user_id", "=="),
+    ("game_builds", "owner", "=="),
 )
 
 
@@ -347,6 +348,7 @@ def _query_step(platform, ref):
         store.raw_put(store.ref("feedback_limits", account_id), None)
         store.raw_put(store._feedback_target_ref("user", account_id), None)
         store.raw_put(store.ref("bug_report_limits", "user:" + account_id), None)
+        store.raw_put(store.ref("game_build_limits", account_id), None)
         if final_index + 1 == len(ordered):
             store.raw_put(ref, None)
             return False

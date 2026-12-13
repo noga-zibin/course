@@ -54,17 +54,23 @@ export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,cloc
     <AccountActions {...actions} compact/>
   </View>;
 }
-type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'feedback';
-export function PortalDrawerItems({gamesLabel,matchesLabel,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onFeedback,selected,...actions}:Actions&{
-  gamesLabel:string;matchesLabel:string;onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onFeedback:()=>void;selected:Destination;
+type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback';
+export function PortalDrawerItems({gamesLabel,matchesLabel,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,onFeedback,selected,...actions}:Actions&{
+  gamesLabel:string;matchesLabel:string;onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onBuild:()=>void;onFeedback:()=>void;selected:Destination;
 }){
-  const links:[Exclude<Destination,'feedback'>,string,()=>void][]=[['chats',copyText('Chats'),onChats],['calls',copyText('Calls'),onCalls],['games',gamesLabel,onGames],['matches',matchesLabel,onMatches],['daily-seed',copyText('Daily Seed'),onDailySeed],['streak',copyText('Streak'),onStreak],['leaderboard',copyText('Leaderboard'),onLeaderboard],['record',copyText('My record'),onRecord]];
+  const links:[Exclude<Destination,'build'|'feedback'>,string,()=>void][]=[['chats',copyText('Chats'),onChats],['calls',copyText('Calls'),onCalls],['games',gamesLabel,onGames],['matches',matchesLabel,onMatches],['daily-seed',copyText('Daily Seed'),onDailySeed],['streak',copyText('Streak'),onStreak],['leaderboard',copyText('Leaderboard'),onLeaderboard],['record',copyText('My record'),onRecord]];
   return <View testID="drawer-items" style={{gap:5}}>{links.map(([kind,label,open])=><Pressable key={kind} testID={`header-${kind}`} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected:selected===kind}}
     {...(Platform.OS==='web'&&selected===kind?{'aria-current':'page' as const}:{})} onPress={()=>{recordDiagnosticEvent('press',{label});open();}}
     style={({pressed})=>[s.row,selected===kind&&s.selected,pressed&&s.pressed]}>
     <View style={s.icon}><NavigationGlyph kind={kind} color={selected===kind?colors.accent:colors.text}/></View>
     <Text style={[s.text,selected===kind&&{color:colors.accent}]}>{label}</Text>
   </Pressable>)}<AccountActions {...actions}/>
+    <Pressable testID="header-build" accessibilityRole="button" accessibilityState={{selected:selected==='build'}}
+      {...(Platform.OS==='web'&&selected==='build'?{'aria-current':'page' as const}:{})}
+      onPress={onBuild} style={[s.row,selected==='build'&&s.selected]}>
+      <View style={s.icon}><NavigationGlyph kind="build" color={selected==='build'?colors.accent:colors.text}/></View>
+      <Text style={[s.text,selected==='build'&&{color:colors.accent}]}>{copyText('Build')}</Text>
+    </Pressable>
     <Pressable testID="header-feedback" accessibilityRole="button" accessibilityState={{selected:selected==='feedback'}}
       onPress={onFeedback} style={[s.row,selected==='feedback'&&s.selected]}>
       <View style={s.icon}><BugGlyph/></View><Text style={s.text}>{copyText('Feedback')}</Text>

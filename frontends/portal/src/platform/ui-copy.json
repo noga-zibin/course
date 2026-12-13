@@ -6280,5 +6280,230 @@
     "zh": "已确认",
     "hi": "पुष्टि हो गई",
     "ar": "تم التأكيد"
+  },
+  "Build": {
+    "es": "Crear",
+    "fr": "Créer",
+    "de": "Erstellen",
+    "pt": "Criar",
+    "zh": "创建",
+    "hi": "बनाएँ",
+    "ar": "إنشاء"
+  },
+  "What game do you want to build?": {
+    "es": "¿Qué juego quieres crear?",
+    "fr": "Quel jeu veux-tu créer ?",
+    "de": "Welches Spiel möchtest du erstellen?",
+    "pt": "Que jogo queres criar?",
+    "zh": "你想创建什么游戏？",
+    "hi": "आप कौन-सा खेल बनाना चाहते हैं?",
+    "ar": "ما اللعبة التي تريد إنشاءها؟"
+  },
+  "Log in to build a game and return to it later.": {
+    "es": "Inicia sesión para crear un juego y retomarlo más tarde.",
+    "fr": "Connecte-toi pour créer un jeu et y revenir plus tard.",
+    "de": "Melde dich an, um ein Spiel zu erstellen und später daran weiterzuarbeiten.",
+    "pt": "Inicia sessão para criares um jogo e voltares a ele mais tarde.",
+    "zh": "登录以创建游戏，稍后可继续。",
+    "hi": "खेल बनाने और बाद में उस पर लौटने के लिए लॉग इन करें।",
+    "ar": "سجّل الدخول لإنشاء لعبة والعودة إليها لاحقًا."
+  },
+  "Back to Build": {
+    "es": "Volver a Crear",
+    "fr": "Retour à Créer",
+    "de": "Zurück zu Erstellen",
+    "pt": "Voltar a Criar",
+    "zh": "返回创建",
+    "hi": "बनाएँ पर वापस जाएँ",
+    "ar": "العودة إلى الإنشاء"
+  },
+  "Describe your game and give it a name": {
+    "es": "Describe tu juego y ponle un nombre",
+    "fr": "Décris ton jeu et donne-lui un nom",
+    "de": "Beschreibe dein Spiel und gib ihm einen Namen",
+    "pt": "Descreve o teu jogo e dá-lhe um nome",
+    "zh": "描述你的游戏并为它命名",
+    "hi": "अपने खेल के बारे में बताएँ और उसका नाम दें",
+    "ar": "صِف لعبتك واختر لها اسمًا"
+  },
+  "Start building": {
+    "es": "Empezar a crear",
+    "fr": "Commencer à créer",
+    "de": "Erstellung starten",
+    "pt": "Começar a criar",
+    "zh": "开始创建",
+    "hi": "बनाना शुरू करें",
+    "ar": "ابدأ الإنشاء"
+  },
+  "Your games": {
+    "es": "Tus juegos",
+    "fr": "Tes jeux",
+    "de": "Deine Spiele",
+    "pt": "Os teus jogos",
+    "zh": "你的游戏",
+    "hi": "आपके खेल",
+    "ar": "ألعابك"
+  },
+  "Your games and build conversations will appear here.": {
+    "es": "Tus juegos y las conversaciones para crearlos aparecerán aquí.",
+    "fr": "Tes jeux et tes conversations de création apparaîtront ici.",
+    "de": "Hier erscheinen deine Spiele und die zugehörigen Unterhaltungen.",
+    "pt": "Os teus jogos e as conversas de criação aparecem aqui.",
+    "zh": "你的游戏和创建对话会显示在这里。",
+    "hi": "आपके खेल और उन्हें बनाने की बातचीत यहाँ दिखेंगी।",
+    "ar": "ستظهر هنا ألعابك ومحادثات إنشائها."
+  },
+  "Game building is currently unavailable.": {
+    "es": "La creación de juegos no está disponible en este momento.",
+    "fr": "La création de jeux est actuellement indisponible.",
+    "de": "Die Spielerstellung ist derzeit nicht verfügbar.",
+    "pt": "A criação de jogos está temporariamente indisponível.",
+    "zh": "游戏创建暂不可用。",
+    "hi": "फ़िलहाल खेल बनाना उपलब्ध नहीं है।",
+    "ar": "ميزة إنشاء الألعاب غير متاحة حاليًا."
+  },
+  "Keep chatting here to revise your game.": {
+    "es": "Sigue conversando aquí para modificar tu juego.",
+    "fr": "Poursuis la conversation ici pour modifier ton jeu.",
+    "de": "Schreibe hier weiter, um dein Spiel zu überarbeiten.",
+    "pt": "Continua a conversa aqui para reveres o teu jogo.",
+    "zh": "继续在这里聊天即可修改游戏。",
+    "hi": "अपने खेल में बदलाव करने के लिए यहाँ बातचीत जारी रखें।",
+    "ar": "تابع المحادثة هنا لتعديل لعبتك."
+  },
+  "What would you like to change?": {
+    "es": "¿Qué quieres cambiar?",
+    "fr": "Que veux-tu modifier ?",
+    "de": "Was möchtest du ändern?",
+    "pt": "O que queres alterar?",
+    "zh": "你想修改什么？",
+    "hi": "आप क्या बदलना चाहेंगे?",
+    "ar": "ما الذي ترغب في تغييره؟"
+  },
+  "Reply to the builder": {
+    "es": "Responder al asistente",
+    "fr": "Répondre à l’assistant",
+    "de": "Dem Assistenten antworten",
+    "pt": "Responder ao assistente",
+    "zh": "回复创建助手",
+    "hi": "निर्माण सहायक को जवाब दें",
+    "ar": "ردّ على مساعد الإنشاء"
+  },
+  "Waiting to start": {
+    "es": "Esperando para empezar",
+    "fr": "En attente de démarrage",
+    "de": "Wartet auf den Start",
+    "pt": "À espera de começar",
+    "zh": "等待开始",
+    "hi": "शुरू होने का इंतज़ार",
+    "ar": "في انتظار البدء"
+  },
+  "Checking the game catalog": {
+    "es": "Consultando el catálogo de juegos",
+    "fr": "Consultation du catalogue de jeux",
+    "de": "Spielekatalog wird geprüft",
+    "pt": "A consultar o catálogo de jogos",
+    "zh": "正在查看游戏目录",
+    "hi": "खेलों की सूची देखी जा रही है",
+    "ar": "جارٍ فحص فهرس الألعاب"
+  },
+  "Waiting for your reply": {
+    "es": "Esperando tu respuesta",
+    "fr": "En attente de ta réponse",
+    "de": "Wartet auf deine Antwort",
+    "pt": "À espera da tua resposta",
+    "zh": "等待你的回复",
+    "hi": "आपके जवाब का इंतज़ार",
+    "ar": "في انتظار ردّك"
+  },
+  "Designing the game": {
+    "es": "Diseñando el juego",
+    "fr": "Conception du jeu",
+    "de": "Spiel wird entworfen",
+    "pt": "A conceber o jogo",
+    "zh": "正在设计游戏",
+    "hi": "खेल तैयार किया जा रहा है",
+    "ar": "جارٍ تصميم اللعبة"
+  },
+  "Making changes after validation": {
+    "es": "Aplicando cambios tras la validación",
+    "fr": "Modifications après la validation",
+    "de": "Änderungen nach der Prüfung",
+    "pt": "A aplicar alterações após a validação",
+    "zh": "正在根据验证结果调整",
+    "hi": "जाँच के बाद बदलाव किए जा रहे हैं",
+    "ar": "جارٍ إجراء تعديلات بعد التحقق"
+  },
+  "Validating the game package": {
+    "es": "Validando el paquete del juego",
+    "fr": "Validation du paquet du jeu",
+    "de": "Spielpaket wird geprüft",
+    "pt": "A validar o pacote do jogo",
+    "zh": "正在验证游戏包",
+    "hi": "खेल पैकेज की जाँच हो रही है",
+    "ar": "جارٍ التحقق من حزمة اللعبة"
+  },
+  "Checking the game rules": {
+    "es": "Comprobando las reglas del juego",
+    "fr": "Vérification des règles du jeu",
+    "de": "Spielregeln werden geprüft",
+    "pt": "A verificar as regras do jogo",
+    "zh": "正在检查游戏规则",
+    "hi": "खेल के नियमों की जाँच हो रही है",
+    "ar": "جارٍ التحقق من قواعد اللعبة"
+  },
+  "Running automated play tests": {
+    "es": "Ejecutando pruebas automáticas de juego",
+    "fr": "Tests de jeu automatisés en cours",
+    "de": "Automatisierte Spieltests laufen",
+    "pt": "A executar testes de jogo automatizados",
+    "zh": "正在运行自动化试玩测试",
+    "hi": "स्वचालित खेल परीक्षण चल रहे हैं",
+    "ar": "جارٍ تشغيل اختبارات اللعب الآلية"
+  },
+  "Publishing the game": {
+    "es": "Publicando el juego",
+    "fr": "Publication du jeu",
+    "de": "Spiel wird veröffentlicht",
+    "pt": "A publicar o jogo",
+    "zh": "正在发布游戏",
+    "hi": "खेल प्रकाशित किया जा रहा है",
+    "ar": "جارٍ نشر اللعبة"
+  },
+  "Updating the game": {
+    "es": "Actualizando el juego",
+    "fr": "Mise à jour du jeu",
+    "de": "Spiel wird aktualisiert",
+    "pt": "A atualizar o jogo",
+    "zh": "正在更新游戏",
+    "hi": "खेल अपडेट किया जा रहा है",
+    "ar": "جارٍ تحديث اللعبة"
+  },
+  "Ready to play": {
+    "es": "Listo para jugar",
+    "fr": "Prêt à jouer",
+    "de": "Spielbereit",
+    "pt": "Pronto para jogar",
+    "zh": "可以开始游戏",
+    "hi": "खेलने के लिए तैयार",
+    "ar": "جاهزة للعب"
+  },
+  "Build interrupted": {
+    "es": "Creación interrumpida",
+    "fr": "Création interrompue",
+    "de": "Erstellung unterbrochen",
+    "pt": "Criação interrompida",
+    "zh": "创建中断",
+    "hi": "निर्माण बाधित हुआ",
+    "ar": "توقف الإنشاء"
+  },
+  "Show earlier messages": {
+    "es": "Mostrar mensajes anteriores",
+    "fr": "Afficher les messages précédents",
+    "de": "Frühere Nachrichten anzeigen",
+    "pt": "Mostrar mensagens anteriores",
+    "zh": "显示更早的消息",
+    "hi": "पहले के संदेश दिखाएँ",
+    "ar": "عرض الرسائل السابقة"
   }
 }

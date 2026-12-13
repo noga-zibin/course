@@ -1417,6 +1417,22 @@ The reload warms a replacement worker while the current worker continues serving
 The proxy switches to the ready worker before the previous worker drains. If preparation or
 reload fails, check the service journal and the public endpoint before taking further action.
 
+## Portal game builder
+
+**Build** uses an OpenAI project key with access to `gpt-5-mini`. On the server,
+provide `BUILDPLAY_BUILDER_OPENAI_API_KEY` in the service environment or place
+the key in a private `builder-openai.key` file beside the server config, readable
+by the service account and with mode `0600`. The service reads configuration at
+startup. Use the staged reload described above to activate a credential on the
+production VM. Game creation is disabled until the key is configured. Existing
+conversations remain readable.
+
+The worker uses medium reasoning and publishes through the existing game and
+test APIs on the local HTTP listener. The model only receives the supported
+authoring tools. BuildPlay keeps the write credential in the private conversation
+record and supplies it for testing and future updates. The automated play tests
+exercise rules and declarative controls. They do not run the browser layout audit.
+
 ## Agent game imports
 
 Agents submit a complete game through `POST /games` (credentials optional).
