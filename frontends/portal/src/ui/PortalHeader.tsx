@@ -9,6 +9,8 @@ import {colors} from './components';
 import {BugGlyph} from './BugGlyph';
 import {NavigationGlyph} from './NavigationGlyph';
 
+const unreadBellColor = '#ff6868';
+
 type Actions={account:Account|null;baseUrl:string;unread:number;ready:boolean;onAccount:()=>void;onNotifications:()=>void;onStore:()=>void};
 function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false}:{compact?:boolean}&Actions){
   const description=useId();
@@ -22,7 +24,7 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     return <Pressable key={kind} testID={`${compact?'toolbar':'header'}-${kind}`} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
       {...(Platform.OS==='web'&&hint?{'aria-describedby':description+kind}:{})} disabled={!ready} onPress={bell&&account?onNotifications:store?onStore:onAccount}
       style={({pressed})=>[compact?s.iconButton:s.row,pressed&&s.pressed]}>
-      <View style={s.icon}>{!bell&&!store&&picture&&failed!==picture?<Image source={{uri:picture}} onError={()=>setFailed(picture)} accessible={false} style={s.avatar}/>:<NavigationGlyph kind={kind}/>}
+      <View style={s.icon}>{!bell&&!store&&picture&&failed!==picture?<Image source={{uri:picture}} onError={()=>setFailed(picture)} accessible={false} style={s.avatar}/>:<NavigationGlyph kind={kind} color={bell && unread > 0 ? unreadBellColor : undefined}/>}
         {kind==='account'&&<PresenceDot id={account?.canonical_user_id||account?.id} overlay/>}{bell&&unread>0&&<Text accessible={false} style={s.badge}>{unread>99?'99+':unread}</Text>}</View>
       {!compact&&<Text style={s.text}>{label}</Text>}
       {Platform.OS==='web'&&hint&&<Text nativeID={description+kind} style={s.description}>{hint}</Text>}
@@ -82,6 +84,6 @@ const s=StyleSheet.create({
   row:{minHeight:44,paddingHorizontal:14,gap:12,borderRadius:8,flexDirection:'row',alignItems:'center'},
   icon:{width:26,height:26,alignItems:'center',justifyContent:'center'},
   avatar:{width:26,height:26,borderRadius:13},
-  badge:{position:'absolute',right:-6,top:-5,paddingHorizontal:3,borderRadius:8,backgroundColor:colors.accent,color:colors.ink,fontSize:9,lineHeight:14,fontWeight:'800'},
+  badge:{position:'absolute',right:-6,top:-5,paddingHorizontal:3,borderRadius:8,backgroundColor:unreadBellColor,color:colors.ink,fontSize:9,lineHeight:14,fontWeight:'800'},
   text:{fontSize:15,fontWeight:'600',color:colors.text},selected:{backgroundColor:'#26321c'},pressed:{backgroundColor:colors.raised},
 });

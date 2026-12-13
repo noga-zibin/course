@@ -359,10 +359,13 @@ test('feedback updates light the bell quietly and can be cleared together',async
   items=[item('latest','a'),item('other','b'),item('older','a')];
   const bell=page.getByTestId('toolbar-notifications');
   await expect(bell).toContainText('Unread notifications: 2',{timeout:15000});
+  await expect(bell.locator('svg')).toHaveCSS('stroke','rgb(255, 104, 104)');
   await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
   await bell.click();
   await expect(page.getByTestId('notification-latest')).toBeVisible();
   await expect(page.getByTestId('notification-older')).toHaveCount(0);
   await page.getByRole('button',{name:'Clear all',exact:true}).click();
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();
+  await expect(bell).not.toContainText('Unread notifications:');
+  await expect(bell.locator('svg')).not.toHaveCSS('stroke','rgb(255, 104, 104)');
 });
