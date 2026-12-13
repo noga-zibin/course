@@ -346,10 +346,14 @@ class Conversations:
     def messages(self, owner, row, before=None):
         end = min(before, row["message_count"]) if before is not None else row["message_count"]
         start = max(0, end - MESSAGE_PAGE)
+        if start == end:
+            return {"messages": [], "before": None}
         entries = self.ref(owner, row["id"]).collection("entries")
-        query = entries.where(filter=FieldFilter("sequence", ">=", start)).where(
-            filter=FieldFilter("sequence", "<", end)).order_by("sequence")
-        return {"messages": [doc.to_dict() for doc in query.stream()],
+        # Turns already have stable document IDs. Batch reads work with indexing
+        # disabled for entries and Firestore may return them out of order.
+        refs = [entries.document(f"turn-{sequence}") for sequence in range(start, end)]
+        turns = {doc.id: doc.to_dict() for doc in self.store.client.get_all(refs) if doc.exists}
+        return {"messages": [turns[ref.id] for ref in refs if ref.id in turns],
                 "before": start or None}
 
     def detail(self, owner, row, before=None):

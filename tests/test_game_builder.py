@@ -2,9 +2,9 @@
 from fastapi.testclient import TestClient
 
 from game_platform.api import create_app
-from game_platform.game_builder import BuildAgent, Conversations, run_turn
+from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, Conversations, run_turn
 from game_platform.scaling_service import ScalablePlatform
-from game_platform.tests.fake_firestore import query_store
+from game_platform.tests.fake_firestore import Query, query_store
 
 BUILD = "/me/game-builds"
 REQUEST = {"id": "builder-request-01", "text": "Build Three Squares, a game about claiming squares."}
@@ -12,6 +12,45 @@ REQUEST = {"id": "builder-request-01", "text": "Build Three Squares, a game abou
 
 def credentials(user):
     return {"X-User-Id": user.id, "X-User-Password": user.password}
+
+
+def test_build_receipt_and_history_read_turns_without_an_entries_index(monkeypatch):
+    store = query_store("builder")
+    platform = ScalablePlatform(store=store)
+    owner = credentials(platform.create_user(display_name="Builder"))
+    client = TestClient(create_app(
+        platform, game_builder_codex_user="test-builder", game_builder_origin="http://127.0.0.1:8000"))
+
+    stream = Query.stream
+
+    def stream_without_entries_index(query, *args, **kwargs):
+        assert not query.collection.path.endswith("/entries"), "entries indexes are disabled"
+        return stream(query, *args, **kwargs)
+
+    monkeypatch.setattr(Query, "stream", stream_without_entries_index)
+    get_all = store.client.get_all
+    monkeypatch.setattr(store.client, "get_all", lambda refs, **kwargs: reversed(get_all(refs, **kwargs)))
+
+    created = client.post(BUILD, headers=owner, json=REQUEST)
+    assert created.status_code == 202
+    assert [(turn["sequence"], turn["text"]) for turn in created.json()["messages"]] == [(0, REQUEST["text"])]
+    conversations = Conversations(store)
+    user_id = owner["X-User-Id"]
+    id = REQUEST["id"]
+    ref = conversations.ref(user_id, id)
+    row = conversations.get(user_id, id)
+    with store.atomic():
+        for sequence in range(1, MESSAGE_PAGE + 2):
+            conversations.add_message(ref, row, {"role": "assistant", "text": str(sequence)})
+        store.raw_put(ref, row)
+
+    url = BUILD + "/" + id
+    latest = client.get(url, headers=owner).json()
+    assert latest["before"] == 2
+    assert [turn["sequence"] for turn in latest["messages"]] == list(range(2, MESSAGE_PAGE + 2))
+    older = client.get(url, headers=owner, params={"before": latest["before"]}).json()
+    assert older["before"] is None
+    assert [turn["sequence"] for turn in older["messages"]] == [0, 1]
 
 
 def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(monkeypatch):
