@@ -8,7 +8,7 @@ import {getDocumentAsync} from 'expo-document-picker';
 import {PresenceDot} from './Presence';
 import {friendInviteUrl} from '../core/links';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {AppState,Dimensions,Image,Linking,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,useWindowDimensions} from 'react-native';
+import {AppState,Dimensions,Image,Linking,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,type ViewStyle,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
 import {getItem,setItem} from '../platform/storage';
 import {readContacts,type PhoneContact} from '../platform/contact-book';
@@ -396,6 +396,37 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
       </View>;
   };
 
+  const days=new Map<number,TranscriptRow[]>();
+  for(const row of timeline){
+    const day=calendarDay(new Date(row.stamp));
+    const rows=days.get(day);
+    if(rows)rows.push(row);
+    else days.set(day,[row]);
+  }
+  const children:React.ReactElement[]=[],stickyHeaders:number[]=[];
+  if(feed.page.older!==null)children.push(
+    <Button key="older" compact secondary onPress={()=>run(feed.older)}>Earlier messages</Button>
+  );
+  if(!timeline.length)children.push(<Copy key="empty" muted>Send the first message or invite the group to a game.</Copy>);
+  for(const [day,rows] of days){
+    const header=<View key={'date/'+day} pointerEvents="none" style={s.dateHeader}>
+      <View style={s.datePill}><Copy small accessibilityRole="header" style={{fontWeight:'700'}}>
+        {separatorDate(rows[0].stamp,today,p.locale)}
+      </Copy></View>
+    </View>;
+    const messages=<View key={'messages/'+day} style={s.dayRows}>
+      {rows.map(row=><React.Fragment key={row.key}>{renderRow(row)}</React.Fragment>)}
+    </View>;
+    if(Platform.OS==='web'){
+      // The section boundary pushes its CSS sticky header away as the next day arrives.
+      children.push(<View key={day} style={s.dayRows}>{header}{messages}</View>);
+    }else{
+      // Native ScrollView handles the same handoff between its direct sticky children.
+      stickyHeaders.push(children.length);
+      children.push(header,messages);
+    }
+  }
+
   return <View style={s.panel}>
     <Row><Button compact secondary onPress={back}>Chats</Button><Avatar id={peer(room,me)} label={heading}/><View style={{flex:1}}><Title small>{heading}</Title><Copy small muted>{Object.keys(room.members).length} participants</Copy></View></Row>
     <Row><Button compact secondary onPress={()=>run(()=>send('audio'))}>Audio call</Button><Button compact secondary onPress={()=>run(()=>send('video'))}>Video call</Button>
@@ -417,7 +448,8 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
       {p.myMatches.filter(m=>m.match_kind==='multiplayer'&&!m.cloud_pending&&m.status!=='over').map(m=><Button key={m.id} secondary compact onPress={()=>run(()=>send('match',m.id))}>Share {matchGameName(m,p)||m.game_id} match</Button>)}</View>}
     {feed.error&&<Notice error>{feed.error}</Notice>}
     <View ref={viewport} collapsable={false} style={{maxHeight:Math.max(120,Math.floor(windowHeight*0.40))}}>
-    <ScrollView ref={transcript} nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
+    <ScrollView ref={transcript} testID="chat-transcript" contentContainerStyle={s.timeline}
+      stickyHeaderIndices={Platform.OS==='web'?undefined:stickyHeaders} nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
       onScroll={({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>{
         scroll.current.y=contentOffset.y;
         scroll.current.nearBottom=contentOffset.y+layoutMeasurement.height>=contentSize.height-32;
@@ -429,15 +461,7 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
         }
         previous.height=height;previous.first=first||'';
       }}>
-    {feed.page.older!==null&&<Button compact secondary onPress={()=>run(feed.older)}>Earlier messages</Button>}
-    <View style={s.timeline}>
-      {!timeline.length&&<Copy muted>Send the first message or invite the group to a game.</Copy>}
-      {timeline.map((row,index)=><React.Fragment key={row.key}>
-        {(index===0||calendarDay(new Date(row.stamp))!==calendarDay(new Date(timeline[index-1].stamp)))&&
-          <View style={s.datePill}><Copy small accessibilityRole="header" style={{fontWeight:'700'}}>{separatorDate(row.stamp,today,p.locale)}</Copy></View>}
-        {renderRow(row)}
-      </React.Fragment>)}
-    </View>
+      {children}
     </ScrollView></View>
     {queued.map(item=><View key={item.id} style={s.section}>{item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}<Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
       <Button compact disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
@@ -627,8 +651,11 @@ const s=StyleSheet.create({
   layout:{gap:14,alignItems:'stretch'},panel:{flexGrow:1,flexShrink:1,minWidth:0,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:20,padding:16,gap:14},
   thread:{flexDirection:'row',alignItems:'center',padding:10,gap:12,borderRadius:12},active:{backgroundColor:colors.raised},
   avatar:{width:40,height:40,borderRadius:20,alignItems:'center',justifyContent:'center'},empty:{alignItems:'center',justifyContent:'center',minHeight:320},
-  datePill:{alignSelf:'center',borderRadius:16,paddingHorizontal:12,paddingVertical:4,marginVertical:4,backgroundColor:colors.raised},
-  timeline:{minHeight:140,gap:10,justifyContent:'flex-end'},bubble:{maxWidth:'86%',borderRadius:16,paddingHorizontal:14,paddingVertical:10,gap:3},
+  dateHeader:{alignSelf:'center',paddingVertical:4,
+    ...(Platform.OS==='web'?{position:'sticky' as ViewStyle['position'],top:0,zIndex:1}:{})},
+  datePill:{borderRadius:16,paddingHorizontal:12,paddingVertical:4,backgroundColor:colors.raised},
+  dayRows:{gap:10},
+  timeline:{minHeight:140,gap:10},bubble:{maxWidth:'86%',borderRadius:16,paddingHorizontal:14,paddingVertical:10,gap:3},
   mine:{alignSelf:'flex-end',backgroundColor:'#294244'},theirs:{alignSelf:'flex-start',backgroundColor:colors.raised},
   composer:{flex:1,minWidth:120,borderRadius:20,backgroundColor:colors.raised,padding:12,color:colors.text},section:{gap:8},
 });

@@ -121,7 +121,7 @@ test('a cached conversation resumes both cursors and applies a read receipt with
   expect(requested.every(query=>query.includes('after=123'))).toBe(true);
 });
 
-test('day headings group messages and an existing multiplayer match in local time',async({page,request})=>{
+test('day headings stay pinned while scrolling messages and an existing multiplayer match',async({page,request})=>{
   const owner=await createUser(request,uniqueName('Host')),peer=await createUser(request,uniqueName('Friend'));
   const gameName=uniqueName('Chat Tic-tac-toe'),gameId=await createGame(request,gameName);
   const headers=(user:typeof owner)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -139,7 +139,9 @@ test('day headings group messages and an existing multiplayer match in local tim
   const items=[{...row,id:'first',stamp:stamps[0],text:'Earlier message'},
     {...row,id:'00000000-0000-5000-8000-000000000001',stamp:stamps[1],kind:'match',text:match.invite_code},
     {...row,id:'later',stamp:stamps[1]+1,text:'Later that evening'},
-    {...row,id:'last',stamp:stamps[2],text:'After midnight'}];
+    ...['Yesterday','Today'].flatMap((day,i)=>Array.from({length:14},(_,j)=>({
+      ...row,id:day+j,stamp:stamps[i+1]+2+j,text:day+' message '+j,
+    })))];
   await page.route('**/messenger/inbox*',r=>r.fulfill({json:{items:[],older:null}}));
   await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{
@@ -148,6 +150,25 @@ test('day headings group messages and an existing multiplayer match in local tim
   await page.goto('/portal#chat='+room.id);
   const headings=page.getByRole('heading').filter({hasText:/^(Oct 30, 2026|Yesterday|Today)$/});
   await expect(headings).toHaveText(['Oct 30, 2026','Yesterday','Today']);
+  const transcript=page.getByTestId('chat-transcript');
+  async function verifyPinned(day:string,index:number){
+    const message=transcript.getByText(day+' message '+index,{exact:true});
+    await message.evaluate(element=>{
+      const scroller=element.closest('[data-testid="chat-transcript"]')!;
+      scroller.scrollTop+=element.getBoundingClientRect().top-scroller.getBoundingClientRect().top;
+    });
+    // Only the current day's pill occupies the top of the scrolling transcript.
+    await expect.poll(()=>transcript.evaluate(scroller=>{
+      const top=scroller.getBoundingClientRect().top;
+      return Array.from(scroller.querySelectorAll('[role="heading"],h1,h2,h3,h4,h5,h6'))
+        .filter(node=>Math.abs(node.getBoundingClientRect().top-top)<16)
+        .map(node=>node.textContent);
+    })).toEqual([day]);
+  }
+  await verifyPinned('Today',3);
+  await verifyPinned('Yesterday',6);
+  await verifyPinned('Yesterday',2);
+  await verifyPinned('Today',1);
   const card=page.getByRole('button',{name:gameName+' · Open match',exact:true});
   await expect(card).toHaveCount(1);
   await card.click();
