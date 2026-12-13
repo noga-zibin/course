@@ -1,8 +1,14 @@
 """Regression coverage for the portal's private authoring conversations."""
+import json
+from types import SimpleNamespace
+
+import pytest
 from fastapi.testclient import TestClient
 
 from game_platform.api import create_app
+from game_platform import game_builder
 from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, Conversations, run_turn
+from game_platform.game_builder_codex import MODEL, CodexError, Session, command
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import Query, query_store
 
@@ -119,3 +125,59 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     assert [id for id, secret in applied] == [None, "three-squares"]
     assert applied[0][1] == applied[1][1]
     assert client.get(BUILD, headers=owner).json()["items"][0]["title"] == "Three Squares"
+
+
+def test_review_research_can_use_web_search_and_sees_catalog_aliases_outside_shortlist(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    monkeypatch.setattr(game_builder, "CATALOG_BATCH", 1)
+    games = {
+        "squares": {"id": "squares", "name": "Square Game", "aliases": [], "description": "Claim squares."},
+        "tiles": {"id": "tiles", "name": "Tile Game", "aliases": ["Tile Chase"], "description": "Claim tiles."},
+    }
+    history = [{"role": "user", "text": "Look online for ideas which aren't in the BuildPlay catalog."}]
+    searches = []
+    reply = "Try a variant where players can trade spaces. Source: https://example.com/variants"
+
+    def respond(instructions, prompt, *, schema, web_search):
+        searches.append(web_search)
+        context = json.loads(prompt)
+        assert context["conversation"] == history
+        if not web_search:
+            return json.dumps({"matches": [1] if context["catalog"][0]["ref"] == 1 else []})
+        assert context["catalog"][0]["name"] == "Square Game"
+        assert context["other_catalog_names_and_aliases"] == [["Tile Game", "Tile Chase"]]
+        return json.dumps({"name": "", "ready": False, "question": reply, "matches": []})
+
+    monkeypatch.setattr(agent, "respond", respond)
+    result = agent.review(history, games, lambda: None)
+
+    assert searches == [False, False, True]
+    assert result == {"name": "", "ready": False, "question": reply, "matches": []}
+
+
+@pytest.mark.parametrize(("web_search", "item_type", "mode", "allowed"), [
+    (True, "webSearch", "live", True),
+    (False, "webSearch", "disabled", False),
+    (True, "commandExecution", "live", False),
+])
+def test_codex_runner_allows_only_opted_in_web_search(monkeypatch, web_search, item_type, mode, allowed):
+    account = SimpleNamespace(pw_dir="/home/test-builder", pw_name="test-builder")
+    assert f'web_search="{mode}"' in command(account, "test.service", web_search=web_search)
+
+    session = Session.__new__(Session)
+    thread = {"thread": {"id": "thread"}, "model": MODEL, "approvalPolicy": "never",
+              "sandbox": {"type": "readOnly"}, "runtimeWorkspaceRoots": []}
+    events = iter([
+        {"method": "item/started", "params": {"item": {"type": item_type}}},
+        {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "Research reply"}}},
+        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+    ])
+    monkeypatch.setattr(session, "request", lambda *args: thread)
+    monkeypatch.setattr(session, "send", lambda event: None)
+    monkeypatch.setattr(session, "read", lambda deadline: next(events))
+
+    if allowed:
+        assert session.run("Instructions", "Research prompt", web_search=web_search) == "Research reply"
+    else:
+        with pytest.raises(CodexError, match="outside the BuildPlay authoring scope"):
+            session.run("Instructions", "Research prompt", web_search=web_search)

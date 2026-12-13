@@ -17,7 +17,7 @@ class CodexError(Exception):
     pass
 
 
-def command(account, unit):
+def command(account, unit, *, web_search=False):
     home = Path(account.pw_dir)
     codex_home = home / ".codex"
     # The CLI can refresh the same ChatGPT login used by the feedback job. Its
@@ -41,9 +41,10 @@ def command(account, unit):
     for feature in ("shell_tool", "shell_snapshot", "view_image", "plugins", "apps",
                     "multi_agent", "multi_agent_v2", "skill_search", "hooks", "code_mode"):
         arguments.extend(["--disable", feature])
+    search_mode = "live" if web_search else "disabled"
     arguments.extend([
         "-c", 'approval_policy="never"', "-c", 'sandbox_mode="read-only"',
-        "-c", 'web_search="disabled"', "-c", "mcp_servers={}", "-c", "memory.enabled=false",
+        "-c", f'web_search="{search_mode}"', "-c", "mcp_servers={}", "-c", "memory.enabled=false",
         "--enable", "skip_host_skill_discovery",
     ])
     return arguments
@@ -93,7 +94,7 @@ class Session:
     def deny(self, event):
         self.send({"id": event["id"], "error": {"code": -32601, "message": "Unavailable in the game builder."}})
 
-    def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None):
+    def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None, web_search=False):
         self.request(1, "initialize", {
             "clientInfo": {"name": "buildplay-builder", "version": "1.0"},
             "capabilities": {"experimentalApi": True},
@@ -132,10 +133,12 @@ class Session:
                 deadline = time.monotonic() + 240
             elif method and "id" in event:
                 self.deny(event)
-            elif method == "item/started" and params["item"]["type"] in {
-                "commandExecution", "fileChange", "mcpToolCall", "collabAgentToolCall", "webSearch",
-            }:
-                raise CodexError("Codex tried to use a tool outside the BuildPlay authoring scope.")
+            elif method == "item/started":
+                item_type = params["item"]["type"]
+                if item_type in {"commandExecution", "fileChange", "mcpToolCall", "collabAgentToolCall"} or (
+                    item_type == "webSearch" and not web_search
+                ):
+                    raise CodexError("Codex tried to use a tool outside the BuildPlay authoring scope.")
             elif method == "item/completed":
                 item = params["item"]
                 if item["type"] == "agentMessage" and item.get("phase") != "commentary":
@@ -146,18 +149,18 @@ class Session:
                 return text
 
 
-def run_codex(user, instructions, prompt, **options):
+def run_codex(user, instructions, prompt, *, web_search=False, **options):
     import pwd
     account = pwd.getpwnam(user)
     if not account.pw_uid:
         raise CodexError("The game builder must use an unprivileged Codex account.")
     unit = "buildplay-builder-" + uuid.uuid4().hex + ".service"
     try:
-        with subprocess.Popen(command(account, unit), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL) as process:
+        with subprocess.Popen(command(account, unit, web_search=web_search), stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
             session = Session(process)
             try:
-                return session.run(instructions, prompt, **options)
+                return session.run(instructions, prompt, web_search=web_search, **options)
             finally:
                 session.selector.close()
                 # The system unit owns the subprocess group. Stop it even
