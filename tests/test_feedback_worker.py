@@ -129,3 +129,16 @@ def test_daily_routing_uses_new_york_time_and_leaves_trusted_reports_ready(worke
         due = {row["report"]: row["due"] for row in db.execute("SELECT report,due FROM jobs")}
     assert due["True"] == stamp
     assert due["False"] == datetime.fromisoformat("2026-07-08T19:00:00+00:00").timestamp()
+
+    # A follow-up queued under an earlier schedule can reach dispatch before its daily slot.
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, "False", "early-followup", "followup")
+        job = db.execute("SELECT * FROM jobs WHERE event='early-followup'").fetchone()
+    api = Mock()
+    api.get.return_value = {"trust": False}
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+    worker.process(tmp_path, {}, job)
+    with worker.queue.database(tmp_path) as db:
+        assert db.execute("SELECT due FROM jobs WHERE seq=?", (job["seq"],)).fetchone()[0] == due["False"]
+        events = db.execute("SELECT kind FROM activity WHERE job=? ORDER BY id", (job["seq"],))
+        assert [row["kind"] for row in events] == ["queued", "deferred to daily review"]

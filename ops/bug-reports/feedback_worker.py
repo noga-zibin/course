@@ -242,8 +242,6 @@ def investigate(state, config, job, row, evidence, api):
 
 
 def process(state, config, job):
-    with queue.database(state) as db:
-        log_event(db, job["seq"], "review started")
     api = review.BugAPI(config)
     row = api.get(job["report"])
     evidence = json.loads(job["input"])
@@ -260,7 +258,10 @@ def process(state, config, job):
             slot = daily_review_at(created) if created else 0
             if slot > time.time():
                 db.execute("UPDATE jobs SET due=?,priority=5 WHERE seq=?", (slot, job["seq"]))
+                log_event(db, job["seq"], "deferred to daily review")
                 return
+    with queue.database(state) as db:
+        log_event(db, job["seq"], "review started")
     saved = json.loads(job["prepared"]) if job["prepared"] else None
     if not saved:
         if evidence.get("version", row["updated_at"]) != row["updated_at"]:
