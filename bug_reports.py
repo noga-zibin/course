@@ -224,6 +224,7 @@ class FeedbackDecision(BaseModel):
 
 class ReviewEvent(BaseModel):
     id: uuid.UUID
+    role: Literal["reporter", "agent"] = "agent"
     state: Annotated[str, StringConstraints(min_length=1, max_length=50)]
     text: Annotated[str, StringConstraints(max_length=4000)]
     at: AwareDatetime
@@ -261,7 +262,8 @@ def conversation_event(row, change, now):
         return {"role": "reporter", "state": "open", "at": now, "text": change["portal_reply"]}
     if "timeline" in change:
         event = change["timeline"]
-        return {"role": "agent", "state": event["state"], "at": event["at"], "text": event["text"]}
+        return {"role": event.get("role", "agent") if event.get("historical") else "agent",
+                "state": event["state"], "at": event["at"], "text": event["text"]}
     if "decision" in change:
         return {"role": "system", "state": change["decision"], "at": now, "text": ""}
     if "status" in change:

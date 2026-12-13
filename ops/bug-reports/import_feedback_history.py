@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import uuid
 
 import feedback_queue as queue
@@ -31,13 +32,28 @@ def run(state):
             continue
         if row.get("automatic") or row.get("reporter_user_id") != prepared["user"]:
             continue
+        request_path = "/admin/bug-reports/" + job["report"] + "/events"
+        incoming = json.loads(job["input"])
+        if job["source"] == "reply" and incoming.get("anchor") == job["report"]:
+            # A former digest could reference multiple reports. Only its original thread owns the reply.
+            text = re.split(r"(?im)^\s*(?:>|On .+wrote:\s*$|-----Original Message-----)",
+                            incoming.get("text", ""), maxsplit=1)[0].strip()
+            with queue.database(state) as db:
+                arrival = db.execute("SELECT min(created) FROM activity WHERE job=? AND kind='queued'",
+                                     (job["seq"],)).fetchone()[0]
+            if text and arrival:
+                api.request(request_path, method="POST", body={
+                    "id": str(uuid.uuid5(uuid.NAMESPACE_URL, key + "/reply")), "role": "reporter",
+                    "state": "open", "text": text[:4000], "historical": True,
+                    "at": datetime.fromtimestamp(arrival, timezone.utc).isoformat()})
+                count += 1
         delivery = json.loads(job["delivery"] or "{}")
         if delivery or job["followed"] or row.get("feedback_run") == job["run"]:
             message = delivery.get("text", "") if delivery.get("kind") == "reporter" and job["delivered"] else ""
             event = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, key)), "state": prepared["result"]["state"],
                      "text": message, "at": datetime.fromtimestamp(job["finished"], timezone.utc).isoformat(),
                      "historical": True}
-            api.request("/admin/bug-reports/" + job["report"] + "/events", method="POST", body=event)
+            api.request(request_path, method="POST", body=event)
             count += 1
         with queue.database(state) as db:
             queue.checkpoint(db, key, True)

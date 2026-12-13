@@ -13,7 +13,10 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   const {id}=await (await sent).json();
   await expect(page.getByText('Please make the status easier to read.',{exact:true})).toBeVisible();
   await page.getByRole('textbox',{name:'Reply to this report'}).fill('This happens on the small screen.');
+  const saved=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/me/feedback/'+id+'/messages');
   await page.getByRole('button',{name:'Send reply',exact:true}).click();
+  expect((await saved).ok()).toBeTruthy();
+  await expect(page.getByRole('textbox',{name:'Reply to this report'})).toHaveValue('');
   await expect(page.getByText('This happens on the small screen.',{exact:true})).toBeVisible();
   const path='/admin/bug-reports/'+id;
   const report=await (await request.get(path,{headers:E2E_ADMIN_HEADERS})).json();
@@ -24,7 +27,7 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   expect(update.ok(),await update.text()).toBeTruthy();
   await page.goto('/portal');
   await page.getByTestId('toolbar-notifications').click();
-  await page.getByRole('button',{name:/Investigation update.*We reproduced the small-screen issue/}).click();
+  await page.getByRole('dialog').getByRole('button',{name:/Investigation update.*We reproduced the small-screen issue/}).click();
   await expect(page).toHaveURL(new RegExp('feedback='+id+'$'));
   await expect(page.getByText('We reproduced the small-screen issue.',{exact:true})).toBeVisible();
   await expect(page.getByText('Private review',{exact:true})).toHaveCount(0);
