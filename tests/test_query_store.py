@@ -674,6 +674,9 @@ def test_concurrent_rematch_requests_reuse_one_match(store):
         assert rematch.rematch_match_id is None
         assert first.get_match(match_id).rematch_match_id == rematch.id
         assert {match.id for match in store.list_all_matches()} == {match_id, rematch.id}
+        # Either worker can commit the rematch. Verify the persisted thread,
+        # even when the first worker still has its pre-rematch feed cached.
+        store.clear_cache()
         room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
         for user in (alice, bob):
             events = api.ok("GET", "/messenger/rooms/" + room["id"], as_user=user)["items"]
