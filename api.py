@@ -2616,19 +2616,51 @@ def game_page(game_id: str) -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/index.html", headers={"Cache-Control": "no-store"})
 
 
+def _portal_link_page(request: Request, title: str, description: str) -> HTMLResponse:
+    base_url = _public_base_url(request).rstrip("/")
+    properties = {
+        "og:title": title,
+        "og:description": description,
+        "og:type": "website",
+        "og:site_name": "BuildPlay",
+        "og:url": base_url + request.url.path,
+        "og:image": base_url + "/static/portal-icon-512.png",
+        "og:image:alt": "BuildPlay logo",
+    }
+    tags = [f'<meta property="{key}" content="{html.escape(value)}">' for key, value in properties.items()]
+    tags.extend((
+        f'<meta name="description" content="{html.escape(description)}">',
+        '<meta name="twitter:card" content="summary">',
+    ))
+    document = (_STATIC_DIR / "app/index.html").read_text(encoding="utf-8")
+    document = document.replace("<head>", "<head>\n" + "\n".join(tags) + "\n", 1)
+    return HTMLResponse(document, headers={"Cache-Control": "no-store"})
+
+
 @debug_router.get("/user/{code}")
-def user_link(code: str) -> FileResponse:
+def user_link(code: str, request: Request, platform: Platform) -> HTMLResponse:
     if re.fullmatch(r"[a-z]{4,}", code) is None:
         raise HTTPException(404, "user code not found")
-    return FileResponse(_STATIC_DIR / "app/index.html", headers={"Cache-Control": "no-store"})
+    name = platform.chat_link_display_name(code)
+    title = f"{name} invites you to chat on BuildPlay" if name else "Chat on BuildPlay"
+    return _portal_link_page(request, title, "Open BuildPlay to start a chat.")
 
 
 @debug_router.get("/match/{code}")
-def match_invite_link(code: str) -> FileResponse:
+def match_invite_link(code: str, request: Request, platform: Platform) -> HTMLResponse:
     """Keep the invite path intact for browser routing and native app links."""
     if re.fullmatch(r"[a-z]+", code) is None:
         raise HTTPException(404, "invite not found")
-    return FileResponse(_STATIC_DIR / "app/index.html", headers={"Cache-Control": "no-store"})
+    preview = platform.match_link_preview(code)
+    if preview is None:
+        return _portal_link_page(request, "Match link on BuildPlay", "Open BuildPlay to view this match.")
+    if not preview.can_join:
+        return _portal_link_page(request, f"Watch {preview.game_name} on BuildPlay",
+                                 "Open BuildPlay to view this match.")
+    name = preview.inviter_name
+    title = (f"{name} invites you to play {preview.game_name} on BuildPlay" if name
+             else f"Join a game of {preview.game_name} on BuildPlay")
+    return _portal_link_page(request, title, "Open BuildPlay to join this match.")
 
 
 @debug_router.get("/.well-known/apple-app-site-association")
@@ -3309,7 +3341,10 @@ async def _revalidate_pages(
     """Makes browsers check for newer pages and scripts on every load. Otherwise they
     may keep using a cached old script with a new page, which breaks it."""
     response = await call_next(request)
-    if (request.method == "GET" and request.scope.get("endpoint") is get_game_cover
+    endpoint = request.scope.get("endpoint")
+    if endpoint in (user_link, match_invite_link) and response.status_code == HTTPStatus.OK:
+        return response
+    if (request.method == "GET" and endpoint is get_game_cover
             and response.status_code in (HTTPStatus.OK, HTTPStatus.NOT_MODIFIED)):
         # The cover endpoint explicitly chooses public caching or private
         # no-store after checking visibility. Other game data stays private.

@@ -102,6 +102,13 @@ class InviteView:
 
 
 @dataclass(frozen=True, kw_only=True)
+class MatchLinkPreview:
+    game_name: str
+    inviter_name: str | None
+    can_join: bool
+
+
+@dataclass(frozen=True, kw_only=True)
 class GameStrings:
     """A game version's texts in one language (see game_text.py and translation.py)."""
 
@@ -1248,6 +1255,11 @@ class GamePlatform:
                 user = replace(user, user_code=self._unused_short_code(self._new_user_code, self._store.user_code_is_claimed))
                 self._store.put_user(user)
             return user
+
+    def chat_link_display_name(self, code: str) -> str | None:
+        user_id = self._store.user_id_for_code(code)
+        user = self._opponent_account(user_id) if user_id else None
+        return user.display_name if user else None
 
     def friend_by_code(self, caller_id: str, code: str, *, add: bool = True) -> User:
         with self._lock:
@@ -5738,6 +5750,30 @@ class GamePlatform:
                 match_id=match.id, owner_user_id=match.owner_user_id,
                 user_id=caller_id, visitor_id=visitor_id, channel=channel,
                 invite_allocation_id=self._allocation_for_token(match.invite_code))
+
+    def match_link_preview(self, token: str) -> MatchLinkPreview | None:
+        """Read public invite metadata without opening the match or counting a view."""
+        try:
+            invite = self._get_invite(token)
+        except NotFoundError:
+            return None
+        if invite.recipient_user_id is not None:
+            return None
+        match = self._store.get_match(invite.match_id)
+        if match is None:
+            return None
+        read_game = getattr(self._store, "get_game_version_without_code", self._store.get_game_version)
+        game = read_game(match.game_id, match.game_version)
+        if game is None or not game.is_declarative:
+            return None
+        try:
+            self._check_invite_usable(invite, match)
+        except ConflictError:
+            return MatchLinkPreview(game_name=game.name, inviter_name=None, can_join=False)
+        inviter = self._opponent_account(invite.created_by_user_id)
+        return MatchLinkPreview(
+            game_name=game.name, inviter_name=inviter.display_name if inviter else None, can_join=True,
+        )
 
     def view_invite(self, token: str, *, caller_id: str | None = None,
                     visitor_id: str | None = None, track_open: bool = True) -> InviteView:
