@@ -1,0 +1,171 @@
+"""Run BuildPlay's game agent through the VM's authenticated Codex CLI."""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+from pathlib import Path
+import selectors
+import subprocess
+import time
+import uuid
+
+MODEL = "gpt-6-luna"
+
+
+class CodexError(Exception):
+    pass
+
+
+def command(account, unit):
+    home = Path(account.pw_dir)
+    codex_home = home / ".codex"
+    # The CLI can refresh the same ChatGPT login used by the feedback job. Its
+    # model session has no execution environment, shell, local skills or MCP.
+    properties = [
+        "CPUQuota=50%", "MemoryMax=800M", "MemorySwapMax=0", "TasksMax=64",
+        "Nice=10", "UMask=0077", "RuntimeMaxSec=2700", "TimeoutStopSec=3",
+        "KillMode=control-group", "NoNewPrivileges=yes", "ProtectSystem=strict",
+        "ProtectHome=tmpfs", f"BindPaths={codex_home}", "PrivateTmp=yes", "PrivateDevices=yes",
+        "ProtectProc=invisible", "ProtectKernelTunables=yes",
+        "InaccessiblePaths=-/opt/game-platform -/etc/game-platform -/run/user -/var/lib/buildplay-chat-media",
+    ]
+    arguments = [
+        "/usr/bin/systemd-run", "--quiet", "--pipe", "--wait", "--collect",
+        "--unit=" + unit, "--uid=" + account.pw_name, "--working-directory=/tmp",
+        f"--setenv=HOME={home}", f"--setenv=CODEX_HOME={codex_home}", "--setenv=NODE_OPTIONS=",
+    ]
+    for item in properties:
+        arguments.extend(["--property", item])
+    arguments.extend(["/usr/bin/codex", "app-server", "--listen", "stdio://"])
+    for feature in ("shell_tool", "shell_snapshot", "view_image", "plugins", "apps",
+                    "multi_agent", "multi_agent_v2", "skill_search", "hooks", "code_mode"):
+        arguments.extend(["--disable", feature])
+    arguments.extend([
+        "-c", 'approval_policy="never"', "-c", 'sandbox_mode="read-only"',
+        "-c", 'web_search="disabled"', "-c", "mcp_servers={}", "-c", "memory.enabled=false",
+        "--enable", "skip_host_skill_discovery",
+    ])
+    return arguments
+
+
+class Session:
+    """Read only the JSON-RPC events needed for a single ephemeral turn."""
+
+    def __init__(self, process):
+        self.process = process
+        self.buffer = bytearray()
+        self.selector = selectors.DefaultSelector()
+        self.selector.register(process.stdout, selectors.EVENT_READ)
+
+    def send(self, event):
+        self.process.stdin.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
+        self.process.stdin.flush()
+
+    def read(self, deadline):
+        while True:
+            end = self.buffer.find(b"\n")
+            if end != -1:
+                line = self.buffer[:end]
+                del self.buffer[:end + 1]
+                return json.loads(line)
+            if len(self.buffer) > 4_000_000:
+                raise CodexError("The game builder received an oversized response.")
+            if not self.selector.select(max(0, deadline - time.monotonic())):
+                raise CodexError("The game builder timed out. Ask it to continue.")
+            chunk = os.read(self.process.stdout.fileno(), 65536)
+            if not chunk:
+                raise CodexError("The game builder lost its Codex session. Try again in this chat.")
+            self.buffer.extend(chunk)
+
+    def request(self, id, method, params):
+        self.send({"id": id, "method": method, "params": params})
+        deadline = time.monotonic() + 45
+        while True:
+            event = self.read(deadline)
+            if event.get("id") == id and "method" not in event:
+                if "error" in event:
+                    raise CodexError("The game builder could not start its Codex session.")
+                return event["result"]
+            if "id" in event and "method" in event:
+                self.deny(event)
+
+    def deny(self, event):
+        self.send({"id": event["id"], "error": {"code": -32601, "message": "Unavailable in the game builder."}})
+
+    def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None):
+        self.request(1, "initialize", {
+            "clientInfo": {"name": "buildplay-builder", "version": "1.0"},
+            "capabilities": {"experimentalApi": True},
+        })
+        self.send({"method": "initialized"})
+        thread = self.request(2, "thread/start", {
+            "model": MODEL, "allowProviderModelFallback": False,
+            "approvalPolicy": "never", "sandbox": "read-only",
+            "cwd": "/tmp", "environments": [], "runtimeWorkspaceRoots": [],
+            "selectedCapabilityRoots": [], "ephemeral": True,
+            "baseInstructions": instructions, "dynamicTools": list(tools),
+        })
+        if (thread["model"] != MODEL or thread["approvalPolicy"] != "never"
+                or thread["sandbox"]["type"] != "readOnly" or thread["runtimeWorkspaceRoots"]):
+            raise CodexError("Codex returned an unexpected permission or model configuration.")
+        thread_id = thread["thread"]["id"]
+        turn = {"threadId": thread_id, "effort": "medium", "environments": [],
+                "input": [{"type": "text", "text": prompt}]}
+        if schema:
+            turn["outputSchema"] = schema
+        # A turn can begin emitting events as soon as it starts. Handle both
+        # its RPC response and its notifications in the same loop.
+        self.send({"id": 3, "method": "turn/start", "params": turn})
+        deadline = time.monotonic() + 240
+        text = ""
+        while True:
+            event = self.read(deadline)
+            method, params = event.get("method"), event.get("params", {})
+            if method is None and event.get("id") == 3 and "error" in event:
+                raise CodexError("Codex could not start the build turn. Try again in this chat.")
+            if method == "item/tool/call" and call_tool and params.get("threadId") == thread_id:
+                content = call_tool(params["tool"], params["arguments"])
+                success = not isinstance(content, dict) or "error" not in content
+                self.send({"id": event["id"], "result": {"success": success,
+                           "contentItems": [{"type": "inputText", "text": json.dumps(content, ensure_ascii=False)}]}})
+                deadline = time.monotonic() + 240
+            elif method and "id" in event:
+                self.deny(event)
+            elif method == "item/started" and params["item"]["type"] in {
+                "commandExecution", "fileChange", "mcpToolCall", "collabAgentToolCall", "webSearch",
+            }:
+                raise CodexError("Codex tried to use a tool outside the BuildPlay authoring scope.")
+            elif method == "item/completed":
+                item = params["item"]
+                if item["type"] == "agentMessage" and item.get("phase") != "commentary":
+                    text = item["text"]
+            elif method == "turn/completed":
+                if params["turn"]["status"] != "completed" or not text.strip():
+                    raise CodexError("Codex did not finish the build turn. Ask it to continue in this chat.")
+                return text
+
+
+def run_codex(user, instructions, prompt, **options):
+    import pwd
+    account = pwd.getpwnam(user)
+    if not account.pw_uid:
+        raise CodexError("The game builder must use an unprivileged Codex account.")
+    unit = "buildplay-builder-" + uuid.uuid4().hex + ".service"
+    try:
+        with subprocess.Popen(command(account, unit), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as process:
+            session = Session(process)
+            try:
+                return session.run(instructions, prompt, **options)
+            finally:
+                session.selector.close()
+                # The system unit owns the subprocess group. Stop it even
+                # when a turn ends early because publication already committed.
+                with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                    subprocess.run(["/usr/bin/systemctl", "stop", unit], timeout=10,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if process.poll() is None:
+                    process.terminate()
+    except (OSError, ValueError, KeyError) as exc:
+        raise CodexError("The VM's Codex runner is unavailable. Try again in this chat.") from exc

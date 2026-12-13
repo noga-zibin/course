@@ -29,23 +29,22 @@ from game_platform.translation import FakeTranslator, GoogleTranslator, Translat
 logger = logging.getLogger(__name__)
 
 
-def configured_game_builder_key(config_path: Path | None) -> str:
-    key = os.environ.get("BUILDPLAY_BUILDER_OPENAI_API_KEY", "").strip()
-    if key or config_path is None:
-        return key
-    path = config_path.expanduser().resolve().with_name("builder-openai.key")
+def configured_game_builder_user(config_path: Path | None) -> str:
+    if config_path is None:
+        return ""
+    path = config_path.expanduser().resolve().with_name("builder-codex-user")
     try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(descriptor, encoding="utf-8") as stream:
-            mode = os.fstat(stream.fileno()).st_mode
-            if not stat.S_ISREG(mode) or mode & 0o077:
-                logger.warning("The game builder key file must be private (mode 0600).")
-                return ""
-            return stream.read().strip()
+        user = path.read_text(encoding="utf-8").strip()
+        import pwd
+        account = pwd.getpwnam(user)
+        if account.pw_uid == 0 or not (Path(account.pw_dir) / ".codex" / "auth.json").is_file():
+            logger.warning("The game builder needs a non-root account with a Codex login.")
+            return ""
+        return user
     except FileNotFoundError:
         return ""
-    except OSError:
-        logger.warning("The game builder key file could not be read.")
+    except (ImportError, KeyError, OSError):
+        logger.warning("The game builder's Codex account could not be configured.")
         return ""
 
 
@@ -308,7 +307,7 @@ def main() -> None:
             email_sender=make_email_sender(config.auth.email),
             cors_allow_origins=config.server.cors_allow_origins,
             public_base_url=config.server.public_base_url,
-            game_builder_key=configured_game_builder_key(args.config) if config.firestore.enabled else "",
+            game_builder_codex_user=configured_game_builder_user(args.config) if config.firestore.enabled else "",
             game_builder_origin=f"http://127.0.0.1:{args.slot_port or config.server.port}",
             monitor=monitor,
         )

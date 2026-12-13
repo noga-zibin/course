@@ -3341,7 +3341,7 @@ def create_app(
     cors_allow_origins: Sequence[str] = ("*",),
     public_base_url: str = "",
     browser_audit_enabled: bool = False,
-    game_builder_key: str = "",
+    game_builder_codex_user: str = "",
     game_builder_origin: str = "",
     monitor: observability.Monitor | None = None,
 ) -> FastAPI:
@@ -3411,7 +3411,7 @@ def create_app(
     app.include_router(make_bug_reports_router(
         _get_platform, _check_master_password, _get_caller_id_or_anonymous, _check_admin_automation))
     from game_platform.game_builder import install as install_game_builder
-    install_game_builder(app, _get_caller_id, api_key=game_builder_key, origin=game_builder_origin)
+    install_game_builder(app, _get_caller_id, codex_user=game_builder_codex_user, origin=game_builder_origin)
     app.include_router(router)
     from game_platform.scaling_api import install as install_scaling_api
     install_scaling_api(app, debug_tools=debug_tools)

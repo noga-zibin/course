@@ -19,13 +19,13 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     platform = ScalablePlatform(store=store)
     owner = credentials(platform.create_user(display_name="Builder"))
     other = credentials(platform.create_user(display_name="Other player"))
-    app = create_app(platform, game_builder_key="fake-key", game_builder_origin="http://127.0.0.1:8000")
+    app = create_app(platform, game_builder_codex_user="test-builder", game_builder_origin="http://127.0.0.1:8000")
     # Deliberately drive the worker one turn at a time, without starting the
     # application lifespan or calling a paid provider.
     client = TestClient(app)
     conversations = Conversations(store)
     user_id = owner["X-User-Id"]
-    agent = BuildAgent("fake-key", "http://127.0.0.1:8000")
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     monkeypatch.setattr(agent, "catalog", lambda: {"existing": {"id": "existing", "name": "Square Game"}})
     monkeypatch.setattr(agent, "review", lambda history, games: {
         "name": "Three Squares", "ready": len(history) > 1, "matches": ["existing", "invented"],

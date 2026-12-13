@@ -19,11 +19,10 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, ValidationError
 
 from game_platform.agent_import import GameImport, GameUpdate, PRESENTATION_FIELDS, merge_update
+from game_platform.game_builder_codex import CodexError, run_codex
 from game_platform.service import InvalidRequestError
 
 logger = logging.getLogger(__name__)
-MODEL = "gpt-5-mini"
-RESPONSES_URL = "https://api.openai.com/v1/responses"
 MESSAGE_PAGE = 30
 LEASE_SECONDS = 480
 ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -60,16 +59,13 @@ On subsequent turns, proceed once the player has clearly described the differenc
 If the game name or core play is missing, ask a concise question. Return ready=true only
 when the name, game idea and any distinction from closely matching games are clear enough
 to start. Use the user's language. Do not invent game IDs."""
-REVIEW_FORMAT = {
-    "type": "json_schema", "name": "idea_review", "strict": True,
-    "schema": {
-        "type": "object", "additionalProperties": False,
-        "required": ["name", "ready", "question", "matches"],
-        "properties": {
-            "name": {"type": "string"}, "ready": {"type": "boolean"},
-            "question": {"type": "string"},
-            "matches": {"type": "array", "items": {"type": "string"}},
-        },
+REVIEW_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": ["name", "ready", "question", "matches"],
+    "properties": {
+        "name": {"type": "string"}, "ready": {"type": "boolean"},
+        "question": {"type": "string"},
+        "matches": {"type": "array", "items": {"type": "string"}},
     },
 }
 
@@ -94,15 +90,10 @@ def request_json(base, path, *, body=None, method=None, headers=None, timeout=22
         return json.loads(response.read(12_000_000))
 
 
-def assistant_text(output):
-    return "\n".join(part["text"] for item in output if item["type"] == "message"
-                     for part in item["content"] if part["type"] == "output_text")
-
-
 def tool(name, description, properties=None):
-    return {"type": "function", "name": name, "description": description, "strict": False,
-            "parameters": {"type": "object", "properties": properties or {},
-                           "required": list(properties or {}), "additionalProperties": False}}
+    return {"type": "function", "name": name, "description": description,
+            "inputSchema": {"type": "object", "properties": properties or {},
+                            "required": list(properties or {}), "additionalProperties": False}}
 
 
 TOOLS = [
@@ -114,29 +105,20 @@ TOOLS = [
 ]
 
 
+class Published(Exception):
+    """End the turn as soon as the game API confirms publication."""
+
+
 class BuildAgent:
-    def __init__(self, api_key, origin):
-        self.api_key = api_key
+    def __init__(self, codex_user, origin):
+        self.codex_user = codex_user
         self.origin = origin
 
-    def respond(self, instructions, inputs, *, tools=None, text_format=None):
-        body = {"model": MODEL, "reasoning": {"effort": "medium"}, "store": False,
-                "include": ["reasoning.encrypted_content"],
-                "max_output_tokens": 48000 if tools else 4000,
-                "instructions": instructions, "input": inputs}
-        if tools:
-            body.update(tools=tools, parallel_tool_calls=False)
-        if text_format:
-            body["text"] = {"format": text_format}
+    def respond(self, instructions, prompt, **options):
         try:
-            response = request_json(RESPONSES_URL, "", body=body,
-                                    headers={"Authorization": f"Bearer {self.api_key}"}, timeout=240)
-        except HTTPError as exc:
-            logger.warning("Game builder model returned HTTP %s", exc.code)
-            raise BuildError("The game builder could not reach its model. Try again in this chat.") from None
-        if response["status"] != "completed":
-            raise BuildError("The build response was interrupted. Ask the builder to continue.")
-        return response["output"]
+            return run_codex(self.codex_user, instructions, prompt, **options)
+        except CodexError as exc:
+            raise BuildError(str(exc)) from None
 
     def game_api(self, path, *, body=None, method=None, secret=None):
         try:
@@ -179,8 +161,7 @@ class BuildAgent:
             catalog = [games[id] for id in sorted(candidates) if id in games]
             catalog = catalog[:500]
         data = json.dumps({"catalog": catalog, "conversation": history}, ensure_ascii=False)
-        output = self.respond(REVIEW, [{"role": "user", "content": data}], text_format=REVIEW_FORMAT)
-        return json.loads(assistant_text(output))
+        return json.loads(self.respond(REVIEW, data, schema=REVIEW_SCHEMA))
 
     def read_contract(self, document):
         if document == "import_schema":
@@ -263,57 +244,49 @@ class BuildAgent:
                         "Follow only the HTTP authoring workflow. Automated play tests provide rules and "
                         "declarative event evidence. Browser layout and gesture audits are separate.")
         secret, game_id = row["secret"], row.get("game_id")
-        history = conversation(messages)
-        inputs = [{"role": turn["role"], "content": turn["text"]} for turn in history]
-        inputs.append({"role": "developer", "content": "The idea review is complete. " +
-                       ("This is a revision of the conversation's existing game." if game_id else
-                        "Use the approved idea to create one game.")})
+        prompt = json.dumps({"conversation": conversation(messages), "revision": bool(game_id)},
+                            ensure_ascii=False)
         submissions = 0
-        for _ in range(18):
-            stage("designing" if submissions == 0 else "refining")
-            output = self.respond(instructions, inputs, tools=TOOLS)
-            calls = [item for item in output if item["type"] == "function_call"]
-            if not calls:
-                text = assistant_text(output).strip()
-                if not text:
-                    raise BuildError("The builder did not return a reply. Ask it to continue.")
-                return text
-            inputs.extend(output)
-            for call in calls:
+
+        def call_tool(name, args):
+            nonlocal submissions
+            stage("refining" if submissions else "designing")
+            try:
+                if name == "read_contract":
+                    return self.read_contract(args["document"])
+                if name == "read_current_game":
+                    target = platform.find_game_by_id(game_id) if game_id else None
+                    if target is None:
+                        raise BuildError("This conversation has no published game.")
+                    current, _ = merge_update(target, GameUpdate(game_addition_request_id_and_secret=secret))
+                    return current.model_dump(exclude={"game_addition_request_id_and_secret", "client_code",
+                                                       "game_id"}, exclude_none=True)
+                if name != "submit_game":
+                    raise BuildError("Unknown BuildPlay authoring tool.")
+                if submissions >= 3:
+                    raise BuildError("The build reached its submission limit. Continue in this chat.")
+                submissions += 1
                 try:
-                    args = json.loads(call["arguments"])
-                    if call["name"] == "read_contract":
-                        result = self.read_contract(args["document"])
-                    elif call["name"] == "read_current_game":
-                        target = platform.find_game_by_id(game_id) if game_id else None
-                        if target is None:
-                            raise BuildError("This conversation has no published game.")
-                        current, _ = merge_update(target, GameUpdate(game_addition_request_id_and_secret=secret))
-                        result = current.model_dump(exclude={"game_addition_request_id_and_secret", "client_code",
-                                                             "game_id"}, exclude_none=True)
-                    elif call["name"] == "submit_game" and submissions < 3:
-                        submissions += 1
-                        try:
-                            game = self.submit(args, game_id, secret, platform, stage)
-                        except (BuildError, OSError):
-                            if not game_id:
-                                # The create request may have succeeded before its
-                                # response was lost. Its unique credential binds it.
-                                game = platform.find_game_by_addition_request_id(secret)
-                                if game is not None:
-                                    published(game.id, game.name)
-                                    return "Your game is ready. Keep chatting here to revise it."
-                            raise
-                        published(game["id"], game["name"])
-                        return ("Your game has been updated. Keep chatting here to revise it."
-                                if game_id else "Your game is ready. Keep chatting here to revise it.")
-                    else:
-                        raise BuildError("The build reached its submission limit. Continue in this chat.")
-                except (BuildError, ValueError, KeyError, TypeError) as exc:
-                    result = {"error": str(exc)[:16000].replace(secret, "[private credential]")}
-                inputs.append({"type": "function_call_output", "call_id": call["call_id"],
-                               "output": json.dumps(result, ensure_ascii=False)})
-        raise BuildError("The builder reached its step limit. Ask it to continue in this chat.")
+                    game = self.submit(args, game_id, secret, platform, stage)
+                except (BuildError, OSError):
+                    if not game_id:
+                        # Recover a game whose create response was lost.
+                        game = platform.find_game_by_addition_request_id(secret)
+                        if game is not None:
+                            published(game.id, game.name)
+                            raise Published() from None
+                    raise
+                published(game["id"], game["name"])
+                raise Published()
+            except (BuildError, ValueError, KeyError, TypeError) as exc:
+                return {"error": str(exc)[:16000].replace(secret, "[private credential]")}
+
+        stage("designing")
+        try:
+            return self.respond(instructions, prompt, tools=TOOLS, call_tool=call_tool)
+        except Published:
+            return ("Your game has been updated. Keep chatting here to revise it."
+                    if game_id else "Your game is ready. Keep chatting here to revise it.")
 
 
 def conversation(messages):
@@ -485,18 +458,18 @@ def run_turn(agent, platform, store, row):
         store.update(row, stage="failed", message="The build was interrupted. Ask the builder to continue.")
 
 
-def install(app, caller_dep, *, api_key="", origin=""):
+def install(app, caller_dep, *, codex_user="", origin=""):
     from game_platform.query_store import QueryStore
 
     router = APIRouter(prefix="/me/game-builds")
     platform = app.state.platform
     store = Conversations(platform._store) if isinstance(platform._store, QueryStore) else None
-    available = bool(store is not None and api_key and origin)
+    available = bool(store is not None and codex_user and origin)
     wake = threading.Event()
     stopped = threading.Event()
 
     def worker():
-        agent = BuildAgent(api_key, origin)
+        agent = BuildAgent(codex_user, origin)
         while not stopped.is_set():
             wake.clear()
             try:
