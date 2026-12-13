@@ -86,6 +86,18 @@ def test_no_verified_closure_without_commit_or_email(worker):
         worker.checked_result(result, None)
 
 
+def test_manual_verification_followup_can_record_private_progress(worker):
+    result = dict(state="pending_verification", investigation="Deployment is running.",
+                  next_steps="Check the live revision after deployment.", changes_summary="",
+                  rationale="The fix is published.", score=4, message="", commit="a" * 40)
+
+    assert worker.checked_result(result, True, current_state="pending_verification") == result
+    with pytest.raises(ValueError, match="message"):
+        worker.checked_result(result, True, current_state="pending")
+    with pytest.raises(ValueError, match="message"):
+        worker.checked_result({**result, "state": "pending_user"}, True, current_state="pending_verification")
+
+
 def test_substantial_changes_require_owner_approval(worker):
     result = {"scope": "substantial", "state": "verified", "commit": "a" * 40, "changes_summary": "Changed behavior"}
     policy = {"authorization_required": True, "explicitly_authorized": False,

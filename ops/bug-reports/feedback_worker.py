@@ -112,7 +112,7 @@ def arrivals(state, config):
             queue.checkpoint(db, "arrivals", current)
 
 
-def checked_result(result, contactable, *, handled_reply=False):
+def checked_result(result, contactable, *, handled_reply=False, current_state=None):
     stage = result["state"]
     if stage == "acknowledged":
         if not handled_reply or result["scope"] != "no_change" or any(
@@ -133,7 +133,8 @@ def checked_result(result, contactable, *, handled_reply=False):
         raise ValueError("Pending outcomes require a next step")
     if stage in ("closed", "verified") and (score is None or not result["changes_summary"].strip()):
         raise ValueError("Closure requires assessed changes")
-    if stage != "acknowledged" and contactable and not result["message"].strip():
+    same_verification_phase = stage == current_state == "pending_verification"
+    if stage != "acknowledged" and contactable and not same_verification_phase and not result["message"].strip():
         raise ValueError("Reporter message is required")
     if stage == "pending_owner" and not 5 <= len(result["next_steps"].strip()) <= 500:
         raise ValueError("Owner decision needs a concise question")
@@ -226,8 +227,11 @@ def investigate(state, config, job, row, evidence, api):
                           and row.get("feedback_state") in (None, "investigating")
                           and not row.get("investigation_announced")
                           and job["source"] != "followup")
-        result = checked_result(conversation_turn(repo, prompt, thread, row, job, api, initial_update), contactable,
-                                handled_reply=job["source"] == "reply" and (row["status"] == "handled" or row.get("reply_to_handled", False)))
+        result = checked_result(
+            conversation_turn(repo, prompt, thread, row, job, api, initial_update), contactable,
+            handled_reply=job["source"] == "reply" and (row["status"] == "handled" or row.get("reply_to_handled", False)),
+            current_state=row.get("feedback_state"),
+        )
         verify_authority(result, policy)
         if result["commit"]:
             agent.git(repo, "fetch", "origin", "main")
