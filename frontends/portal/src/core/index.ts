@@ -876,7 +876,15 @@ export class PortalStore {
   private async saveAddressBook(book: PhoneContact[], guard: () => void) {
     for (let i = 0; i < book.length; i += 25) {
       guard();
-      await this.request('PUT', '/messenger/contacts', {contacts: book.slice(i, i + 25)});
+      const batch = {contacts: book.slice(i, i + 25)};
+      try {
+        await this.request('PUT', '/messenger/contacts', batch);
+      } catch (error) {
+        guard();
+        // The same batch upserts the same records if its first response was lost.
+        if (!(error instanceof ApiTimeoutError || error instanceof TypeError) || !isOnline()) throw error;
+        await this.request('PUT', '/messenger/contacts', batch);
+      }
     }
     guard();
     await this.loadAddressBook();

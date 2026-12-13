@@ -613,10 +613,11 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
       <Title>Chats</Title>
       {!!shared?.length&&<Row><Copy>Choose a conversation for your shared items.</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>Discard share</Button></Row>}
       <Copy small muted>Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.</Copy>
+      {!compose && <Copy small muted>Open New chat to find your saved contacts.</Copy>}
       <Row><Button compact onPress={()=>{setCompose(!compose);setRoom(null);}}>{compose?'Inbox':'New chat'}</Button>
         {Platform.OS==='web'
           ? <GoogleContactsButton googleId={p.authConfig?.google_client_id} onImport={importContacts} busy={importing}/>
-          : <Button compact secondary onPress={()=>importContacts(readContacts)}>Import contacts</Button>}
+          : <Button compact secondary disabled={importing} onPress={()=>importContacts(readContacts)}>Import contacts</Button>}
         <Button compact secondary disabled={!inviteUrl} onPress={()=>inviteUrl ? run(()=>shareInvite(inviteUrl)) : undefined}>Invite friends</Button>
         {!!ownCode&&<Copy small muted>Your user code · {ownCode}</Copy>}</Row>
       {compose&&<FriendCode open={open}/>}

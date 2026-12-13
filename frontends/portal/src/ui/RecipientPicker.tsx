@@ -1,4 +1,5 @@
 import {PresenceDot} from './Presence';
+import {visibleErrorMessage} from '../core/account-scope';
 import {friendInviteUrl} from '../core/links';
 import React, {useEffect, useState} from 'react';
 import {Linking, Platform, View} from 'react-native';
@@ -15,7 +16,10 @@ export function RecipientPicker({actions}: {
   const api = p.actions.messengerRequest;
   const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState('');
+  const [contactsFailed, setContactsFailed] = useState(false);
+  const [loadingContacts, setLoadingContacts] = useState(false);
   const [revision, reload] = useState(0);
+  const [contactsRevision, retryContacts] = useState(0);
   const [selected, setSelected] = useState<Person[]>([]);
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(50);
@@ -28,8 +32,16 @@ export function RecipientPicker({actions}: {
   }, [api, revision]);
 
   useEffect(() => {
-    p.actions.loadSavedContacts().catch(() => {});
-  }, [p.actions, p.account?.id, p.baseUrl, p.network, p.supportsSavedContacts, revision]);
+    let active = true;
+    setContactsFailed(false);
+    setLoadingContacts(Boolean(p.account && p.network && p.supportsSavedContacts && !p.savedAddressBook));
+    void p.actions.loadSavedContacts().catch(error => {
+      if (active) setContactsFailed(visibleErrorMessage(error) !== null);
+    }).finally(() => {
+      if (active) setLoadingContacts(false);
+    });
+    return () => {active = false;};
+  }, [p.actions, p.account?.id, p.baseUrl, p.network, p.supportsSavedContacts, contactsRevision]);
 
   const ownCode = p.profile?.user_code || p.account?.user_code;
   const inviteUrl = friendInviteUrl(ownCode, p.baseUrl);
@@ -62,6 +74,8 @@ export function RecipientPicker({actions}: {
     {count > 7 && <Notice error>Choose up to seven other players.</Notice>}
     {actions(recipients, disabled)}
     {!!error && <Row><Notice error>{error}</Notice><Button compact secondary onPress={() => reload(n => n+1)}>Retry</Button></Row>}
+    {loadingContacts && !p.savedAddressBook && <Notice busy role="status">Loading saved contacts…</Notice>}
+    {contactsFailed && <Row><Notice error>Could not load saved contacts.</Notice><Button compact secondary onPress={() => retryContacts(n => n+1)}>Retry</Button></Row>}
     {groups.map(([label, rows]) => {
       const visible = rows.filter(person => matches(person.name));
       return visible.length > 0 && <View key={label} style={{gap: 6}}>

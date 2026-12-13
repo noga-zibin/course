@@ -42,7 +42,7 @@ test('chat creation requires another player and sends each recipient once',async
   expect(submitted.postDataJSON().members).toEqual(['friend','opponent']);
 });
 
-test('Google contacts are saved on click and matched contacts are shown',async({page,request})=>{
+test('Google contact import retries an interrupted upload and shows matched contacts',async({page,request})=>{
   const account=await createUser(request,uniqueName('Contact importer'));
   await loginAs(page,account);
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture-client'}}));
@@ -55,29 +55,31 @@ test('Google contacts are saved on click and matched contacts are shown',async({
       hasGrantedAllScopes:()=>true,
     }}};
   });
-  let reads=0, matches=0;
+  let reads=0, uploads=0, saved=false;
   await page.route('https://people.googleapis.com/**',route=>{
     reads++;
     return route.fulfill({json:{connections:[{names:[{displayName:'Private contact name'}],emailAddresses:[{value:'Friend@Example.org'}]}]}});
   });
   await page.route('**/messenger/contacts',route=>{
-    matches++;
+    uploads++;
     expect(route.request().method()).toBe('PUT');
     expect(route.request().postDataJSON()).toEqual({contacts:[{name:'Private contact name',identifiers:['friend@example.org']}]});
+    saved=true;
+    if(uploads===1)return route.abort('connectionreset');
     return route.fulfill({json:{saved:true}});
   });
   await page.route('**/messenger/contacts/refresh',route=>{
-    return route.fulfill({json:{next:null,contacts:matches?[{name:'Private contact name',identifiers:['friend@example.org']}]:[],
-      matches:matches?[{id:'friend',name:'BuildPlay friend',identifier:'friend@example.org'}]:[]}});
+    return route.fulfill({json:{next:null,contacts:saved?[{name:'Private contact name',identifiers:['friend@example.org']}]:[],
+      matches:saved?[{id:'friend',name:'BuildPlay friend',identifier:'friend@example.org'}]:[]}});
   });
   await page.goto('/portal#chats');
   const button=page.getByRole('button',{name:'Import Google contacts',exact:true});
   await expect(button).toBeEnabled();
-  expect([reads,matches]).toEqual([0,0]);
+  expect([reads,uploads]).toEqual([0,0]);
   await button.click();
   await expect(page.getByText('BuildPlay friend',{exact:true})).toBeVisible();
   await expect(page.getByText('1 on BuildPlay · 0 to invite')).toBeVisible();
-  expect([reads,matches]).toEqual([1,1]);
+  expect([reads,uploads]).toEqual([1,2]);
 });
 
 test('a shared user link adds a friend and opens their conversation', async ({page,request})=>{
