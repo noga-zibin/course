@@ -109,7 +109,7 @@ export function Notice({children, error, onDismiss, busy, role='alert'}: {childr
 export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomClearance,drawer,startAtEnd=false,scrollBody=true}: {title:string;children:ReactNode;onClose:()=>void;wide?:boolean;avoidKeyboard?:boolean;bottomClearance?:number;drawer?:boolean;startAtEnd?:boolean;scrollBody?:boolean}) {
   const web=Platform.OS==='web';
   const insets=useSafeAreaInsets();
-  const scrollRef=useRef<ScrollView>(null);
+  const scrollRef=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const followEnd=useRef(startAtEnd);
   const content=<>
     {web
