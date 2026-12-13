@@ -5,6 +5,8 @@
   "error.unknown_theme": "tema desconocido",
   "error.daily_seed_invalid_day": "el día debe ser «hoy» o «ayer»",
   "error.notifications_off": "las notificaciones están desactivadas",
+  "error.no_active_match_conversation": "no hay una conversación activa para esta partida",
+  "error.notification_snapshot_expired": "la lista de notificaciones ha caducado",
   "error.notification_not_found": "notificación no encontrada",
   "error.invitee_already_joined": "este jugador ya está en la partida",
   "error.notification_cursor_invalid": "cursor de notificaciones no válido",

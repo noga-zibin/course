@@ -5,6 +5,8 @@
   "error.unknown_theme": "unknown theme",
   "error.daily_seed_invalid_day": "day must be 'today' or 'yesterday'",
   "error.notifications_off": "notifications are turned off",
+  "error.no_active_match_conversation": "no active match conversation",
+  "error.notification_snapshot_expired": "notification snapshot expired",
   "error.notification_not_found": "notification not found",
   "error.invitee_already_joined": "this player is already in the match",
   "error.notification_cursor_invalid": "invalid notification cursor",

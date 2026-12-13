@@ -5,6 +5,8 @@
   "error.unknown_theme": "未知主题",
   "error.daily_seed_invalid_day": "日期必须为今天或昨天",
   "error.notifications_off": "通知已关闭",
+  "error.no_active_match_conversation": "此对局没有活跃的聊天",
+  "error.notification_snapshot_expired": "通知列表已过期",
   "error.notification_not_found": "未找到通知",
   "error.invitee_already_joined": "此玩家已在对局中",
   "error.notification_cursor_invalid": "通知游标无效",

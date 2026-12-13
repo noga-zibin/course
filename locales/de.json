@@ -5,6 +5,8 @@
   "error.unknown_theme": "unbekanntes Design",
   "error.daily_seed_invalid_day": "als Tag ist nur heute oder gestern zulässig",
   "error.notifications_off": "Benachrichtigungen sind deaktiviert",
+  "error.no_active_match_conversation": "für dieses Spiel ist kein Chat aktiv",
+  "error.notification_snapshot_expired": "die Benachrichtigungsliste ist nicht mehr aktuell",
   "error.notification_not_found": "Benachrichtigung nicht gefunden",
   "error.invitee_already_joined": "dieser Spieler ist bereits in der Partie",
   "error.notification_cursor_invalid": "ungültiger Benachrichtigungscursor",

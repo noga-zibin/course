@@ -5,6 +5,8 @@
   "error.unknown_theme": "अज्ञात थीम",
   "error.daily_seed_invalid_day": "दिन आज या कल होना चाहिए",
   "error.notifications_off": "सूचनाएँ बंद हैं",
+  "error.no_active_match_conversation": "इस मैच की कोई सक्रिय बातचीत नहीं है",
+  "error.notification_snapshot_expired": "सूचनाओं की सूची पुरानी हो गई है",
   "error.notification_not_found": "सूचना नहीं मिली",
   "error.invitee_already_joined": "यह खिलाड़ी पहले से मैच में है",
   "error.notification_cursor_invalid": "सूचना कर्सर अमान्य है",
