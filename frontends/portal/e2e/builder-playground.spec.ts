@@ -9,9 +9,11 @@ test('the builder loads a draft in the Playwright game playground', async ({brow
   const source = JSON.parse(readFileSync(resolve(root, 'examples/agent-game.json'), 'utf8'));
   const candidate = {declarative_ui: source.declarative_ui, unit_tests: {cases: [source.unit_tests.cases[0]]}};
   const report = await preview(browser, {
-    staticDir: resolve(root, 'static'), portalDir: resolve(root, 'static/app'), candidate,
+    staticDir: resolve(root, 'static'), portalDir: resolve(root, 'static/app'), candidate, clicks: ['Add one'],
   });
   expect(report.error, JSON.stringify(report)).toBeUndefined();
   expect(report.views.map((view: {device: string}) => view.device)).toEqual(['desktop', 'phone']);
-  expect(report.views[0].targets + report.views[0].pieces).toBeGreaterThan(0);
+  for (const view of report.views) {
+    expect(view.emitted_moves).toContain('"type": "make_move"');
+  }
 });

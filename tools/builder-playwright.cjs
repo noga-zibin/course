@@ -38,21 +38,25 @@ async function preview(browser, {staticDir, portalDir, candidate, clicks = []}) 
       await page.goto(origin + pagePath, {waitUntil: 'domcontentloaded'});
       await page.waitForFunction(() => document.querySelector('#scene').textContent.length > 0);
       // Avoid mistaking the built-in Tic-tac-toe example for the uploaded draft.
-      await page.locator('#scene').evaluate(node => { node.textContent = ''; });
+      await page.locator('#package-file').evaluate(input => {
+        input.addEventListener('change', () => {
+          document.querySelector('#scene').textContent = '';
+        }, {capture: true, once: true});
+      });
       await page.locator('#package-file').setInputFiles({
         name: 'candidate.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(candidate)),
       });
       await page.waitForFunction(() => document.querySelector('#scene').textContent.length > 0 ||
         document.querySelector('#status').dataset.error === 'true');
       const rendered = page.frameLocator('#preview iframe');
-      for (const name of clicks) {
-        await rendered.getByRole('button', {name, exact: true}).click();
-      }
       const status = await page.locator('#status').textContent();
       if (await page.locator('#status').getAttribute('data-error') === 'true') {
         return {error: status.slice(0, 1500), device};
       }
       const scene = JSON.parse(await page.locator('#scene').textContent());
+      for (const name of clicks) {
+        await rendered.getByRole('button', {name, exact: true}).click();
+      }
       const actions = (await rendered.getByRole('button').allTextContents()).slice(0, 24);
       views.push({device, viewport, pieces: scene.pieces?.length || 0, targets: scene.targets?.length || 0,
         actions: actions.map(text => text.trim().slice(0, 100)),
