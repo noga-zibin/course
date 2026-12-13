@@ -1070,13 +1070,13 @@ class InMemoryStore:
         from game_platform.bug_reports import public_summary
         with self._bug_report_lock:
             rows = [public_summary(row) for row in self._bug_reports.values()
-                    if row.get("reporter_user_id") == user_id and not row.get("automatic")]
+                    if row.get("reporter_user_id") == user_id and not row.get("automatic") and row["status"] != "deleted"]
             return sorted(rows, key=lambda r: (r["created_at"], r["id"]), reverse=True)
 
     def feedback_events(self, report_id, after, user_id):
         with self._bug_report_lock:
             row = self._bug_reports.get(report_id)
-            if not row or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic"))):
+            if not row or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic") or row["status"] == "deleted")):
                 return None
             events = row.get("conversation", [])
             return {"items": copy.deepcopy(events[after:after + 16]), "total": len(events), "state": row.get("feedback_state") or row["status"]}

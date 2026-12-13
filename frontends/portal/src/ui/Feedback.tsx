@@ -1,12 +1,12 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {AppState,Image,Pressable,View} from 'react-native';
-import {PortalApi} from '../core/api';
+import {AppState,Image,Keyboard,Platform,Pressable,ScrollView,View} from 'react-native';
+import {ApiError,PortalApi} from '../core/api';
 import {portalBugReports} from '../core/bug-report-outbox';
 import {requestId} from '../core/random-id';
 import {notificationTarget} from '../core/notifications';
 import type {InAppNotification} from '../core/types';
 import {copyText} from '../platform/i18n';
-import {Button,Card,Copy,Field,Notice,Row,Title,colors} from './components';
+import {Button,Card,Copy,Dialog,Field,Notice,Row,Title,colors} from './components';
 import {useApp} from './context';
 import {useReadNotifications} from './useReadNotifications';
 
@@ -22,6 +22,23 @@ const states:Record<string,string>={open:'Open',handling:'In progress',investiga
 const label=(state:string)=>copyText(states[state]||state);
 const date=(at:string)=>new Date(at).toLocaleString();
 const problem=(e:unknown)=>e instanceof Error?e.message:String(e);
+
+function conversationGroups(items:Summary[],proposals:Proposal[]){
+  const decisions=new Map(proposals.map(item=>[item.id,item]));
+  const groups:{title:string;rows:{item:Summary;proposal?:Proposal;own:boolean}[]}[]=[
+    {title:'Needs your attention',rows:[]},{title:'In progress',rows:[]},{title:'Finished',rows:[]},
+  ];
+  for(const item of items){
+    const proposal=decisions.get(item.id);
+    const finished=['verified','handled','closed','acknowledged','declined'].includes(item.state);
+    const section=proposal||item.state==='pending_user'?0:finished?2:1;
+    groups[section].rows.push({item,proposal,own:true});
+    decisions.delete(item.id);
+  }
+  for(const item of decisions.values())groups[0].rows.push({item,proposal:item,own:false});
+  for(const group of groups)group.rows.sort((a,b)=>Date.parse(b.item.created_at)-Date.parse(a.item.created_at)||b.item.id.localeCompare(a.item.id));
+  return groups;
+}
 
 export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:(id:string)=>void;readable:boolean}){
   const {p,openAccount}=useApp();
@@ -53,12 +70,12 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
         if(!live)return;
         setIndex(data);
         watchOpen=data.items.some(item=>item.state==='open'||item.state==='investigating');
-        if(initial&&data.owner){
+        if(data.owner){
           const pending=await api.request<{items:Proposal[]}>('GET','/me/feedback-approvals',undefined,p.account);
           if(live)setProposals(pending.items);
         }
       }catch(e){if(live)setError(problem(e));}
-      if(live&&watchOpen)timer=setTimeout(load,10000);
+      if(live)timer=setTimeout(load,watchOpen?10000:30000);
     };
     void load(true);return ()=>{live=false;clearTimeout(timer);};
   },[api,p.account?.id,refresh,selected,feedbackSnapshot]);
@@ -81,7 +98,12 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
     finally{submitting.current=false;if(active.current){setBusy(false);setRefresh(v=>v+1);}}
   };
   if(!p.account)return <Card><Title>{copyText('Feedback')}</Title><Copy>{copyText('Sign in to start a feedback conversation and see your reports.')}</Copy><Button onPress={openAccount}>{copyText('Log in')}</Button></Card>;
-  if(selected)return <Thread key={selected} id={selected} api={api} readable={readable} back={()=>onSelect('')}/>;
+  const removed=()=>{
+    setIndex(current=>current&&{...current,items:current.items.filter(item=>item.id!==selected)});
+    setProposals(current=>current.filter(item=>item.id!==selected));
+    onSelect('');
+  };
+  if(selected)return <Thread onRemoved={removed} key={selected} id={selected} api={api} readable={readable} back={()=>onSelect('')}/>;
   return <View style={{gap:16,width:'100%',maxWidth:800,alignSelf:'center'}}>
     <Title>{copyText('Feedback')}</Title>
     <Copy muted>{copyText('Report a bug, suggest a game, or tell us what would make BuildPlay better.')}</Copy>
@@ -93,22 +115,58 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
     <Field label={copyText('New feedback')} multiline style={{minHeight:150}} maxLength={10000} value={draft} editable={!busy} onChangeText={setDraft}/>
     <Row><Button onPress={submit} busy={busy} disabled={busy||draft.trim().length<5}>{copyText('Submit feedback')}</Button></Row>
     {!!error&&<Notice error>{error}</Notice>}{!!notice&&<Notice>{notice}</Notice>}
-    {proposals.length>0&&<><Title small>{copyText('Awaiting your approval')}</Title>{proposals.map(item=><Card key={item.id}>
-      <Copy>{item.proposal}</Copy><Row><Button compact disabled={busy} onPress={()=>decide(item,'approved')}>{copyText('Approve')}</Button>
-      <Button compact secondary disabled={busy} onPress={()=>decide(item,'declined')}>{copyText('Decline')}</Button></Row></Card>)}</>}
-    <Title small>{copyText('Your conversations')}</Title>
-    {!index?<Copy muted>{copyText('Loading…')}</Copy>:index.items.length===0?<Copy muted>{copyText('No feedback yet.')}</Copy>:index.items.map(item=>
-      <Pressable key={item.id} accessibilityRole="button" onPress={()=>onSelect(item.id)}>
-        <Card><Copy numberOfLines={2} style={{fontWeight:'700'}}>{item.title}</Copy><Copy small muted>{label(item.state)} · {date(item.created_at)}</Copy></Card>
-      </Pressable>)}
+    {!index?<Copy muted>{copyText('Loading…')}</Copy>:!index.items.length&&!proposals.length?<Copy muted>{copyText('No feedback yet.')}</Copy>:
+      conversationGroups(index.items,proposals).filter(group=>group.rows.length).map(group=>
+      <View key={group.title} style={{gap:10}}><Title small>{copyText(group.title)}</Title>
+        {group.rows.map(({item,proposal,own})=><Card key={item.id}>
+          {own&&<Pressable accessibilityRole="button" onPress={()=>onSelect(item.id)}>
+            <Copy numberOfLines={2} style={{fontWeight:'700'}}>{item.title}</Copy><Copy small muted>{label(item.state)} · {date(item.created_at)}</Copy>
+          </Pressable>}
+          {proposal&&<><Copy>{proposal.proposal}</Copy><Row>
+            <Button compact disabled={busy} onPress={()=>decide(proposal,'approved')}>{copyText('Approve')}</Button>
+            <Button compact secondary disabled={busy} onPress={()=>decide(proposal,'declined')}>{copyText('Decline')}</Button>
+          </Row></>}
+        </Card>)}
+      </View>)}
   </View>;
 }
 
-function Thread({id,api,back,readable}:{id:string;api:PortalApi;back:()=>void;readable:boolean}){
+function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:()=>void;readable:boolean;onRemoved:()=>void}){
   const {p}=useApp();
   const [detail,setDetail]=useState<Detail|null>(null),[events,setEvents]=useState<Turn[]>([]);
   const [draft,setDraft]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
   const [state,setState]=useState('');
+  const [confirmDelete,setConfirmDelete]=useState(false);
+  const removed=useRef(onRemoved);removed.current=onRemoved;
+  const viewport=useRef<View>(null);
+  const [keyboardHeight,setKeyboardHeight]=useState<number|null>(null);
+  const webHeightBeforeFocus=useRef(0);
+  useEffect(()=>{
+    let version=0;
+    const resize=(bottom:number|null)=>{
+      const revision=++version;
+      if(bottom===null){setKeyboardHeight(null);return;}
+      viewport.current?.measureInWindow((_x,y,_width,height)=>{
+        if(version===revision)setKeyboardHeight(Math.max(0,Math.min(height,bottom-y)));
+      });
+    };
+    if(Platform.OS==='web'){
+      const visual=window.visualViewport;
+      const change=()=>{
+        const height=visual?.height??window.innerHeight;
+        const reduced=webHeightBeforeFocus.current>height+60;
+        resize(reduced?height+(visual?.offsetTop??0):null);
+      };
+      visual?.addEventListener('resize',change);
+      visual?.addEventListener('scroll',change);
+      window.addEventListener('resize',change);
+      return ()=>{version++;visual?.removeEventListener('resize',change);visual?.removeEventListener('scroll',change);window.removeEventListener('resize',change);};
+    }
+    const show=Keyboard.addListener(Platform.OS==='ios'?'keyboardWillShow':'keyboardDidShow',e=>resize(e.endCoordinates.screenY));
+    const frame=Platform.OS==='ios'?Keyboard.addListener('keyboardWillChangeFrame',e=>resize(e.endCoordinates.screenY)):null;
+    const hide=Keyboard.addListener('keyboardDidHide',()=>resize(null));
+    return ()=>{version++;show.remove();frame?.remove();hide.remove();};
+  },[]);
   const threadNotification=useCallback((item:InAppNotification)=>{
     const target=notificationTarget(item.url,p.baseUrl);
     return item.event==='feedback'&&target?.kind==='feedback'&&target.id===id;
@@ -134,7 +192,11 @@ function Thread({id,api,back,readable}:{id:string;api:PortalApi;back:()=>void;re
           if(page.items.length)setEvents(previous=>[...previous,...page.items]);
           if(!page.items.length||offset.current>=page.total)break;
         }while(live);
-      }catch(e){if(live)setError(problem(e));}
+      }catch(e){
+        if(!live)return;
+        if(e instanceof ApiError&&e.status===404){removed.current();return;}
+        setError(problem(e));
+      }
       if(live)timer=setTimeout(load,3000);
     };
     void load();return ()=>{live=false;clearTimeout(timer);};
@@ -149,8 +211,21 @@ function Thread({id,api,back,readable}:{id:string;api:PortalApi;back:()=>void;re
     }catch(e){setError(problem(e));}finally{sending.current=false;setBusy(false);}
   };
   const history=[...(detail?.milestones||[]),...events].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
-  return <View style={{gap:14,width:'100%',maxWidth:800,alignSelf:'center'}}>
-    <Row><Button secondary compact onPress={back}>{copyText('All feedback')}</Button></Row>
+  const deleteThread=async()=>{
+    if(sending.current)return;
+    sending.current=true;setBusy(true);setError('');
+    try{
+      await api.request('DELETE',path,undefined,p.account);
+      void p.actions.refreshNotifications().catch(()=>{});
+      removed.current();
+    }catch(e){setError(problem(e));setConfirmDelete(false);}
+    finally{sending.current=false;setBusy(false);}
+  };
+  return <View ref={viewport} collapsable={false} style={{flex:1,minHeight:0,width:'100%',maxWidth:800,alignSelf:'center'}}>
+    <View style={{flex:1,minHeight:0,maxHeight:keyboardHeight??undefined,flexDirection:keyboardHeight===null?'column':'column-reverse',gap:10}}>
+    <ScrollView style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:4}}>
+    <Row><Button secondary compact onPress={back}>{copyText('All feedback')}</Button>
+      {detail&&<Button secondary compact disabled={busy} onPress={()=>setConfirmDelete(true)}>{copyText('Delete conversation')}</Button>}</Row>
     {!!error&&<Notice error>{error}</Notice>}
     {detail?<><Title>{copyText('Feedback conversation')}</Title><Copy muted>{label(state||detail.state)}</Copy>
       <Card><Copy small muted>{copyText('You')} · {date(detail.created_at)} · {label('open')}</Copy>
@@ -161,7 +236,19 @@ function Thread({id,api,back,readable}:{id:string;api:PortalApi;back:()=>void;re
         <Copy style={{fontWeight:'700'}}>{label(item.state)}{item.reproduced?' · '+copyText('Reproduced'):''}</Copy>
         {!!item.analysis&&<Copy selectable>{item.analysis}</Copy>}
         {!!item.text&&<Copy selectable>{item.text}</Copy>}</Card>)}
-      <Field label={copyText('Reply to this report')} multiline value={draft} maxLength={4000} editable={!busy} onChangeText={setDraft}/>
-      <Row><Button disabled={busy||!draft.trim()} busy={busy} onPress={reply}>{copyText('Send reply')}</Button></Row></>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}
+      </>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}
+    </ScrollView>
+    {detail&&<View style={{gap:8,flexShrink:0}}>
+      <Field label={copyText('Reply to this report')} multiline value={draft} maxLength={4000} editable={!busy} onChangeText={setDraft}
+        style={{height:keyboardHeight===null?96:Math.max(44,Math.min(120,keyboardHeight-96)),minHeight:44}}
+        onFocus={()=>{if(Platform.OS==='web')webHeightBeforeFocus.current=Math.max(window.innerHeight,window.visualViewport?.height??0);}}/>
+      <Row><Button disabled={busy||!draft.trim()} busy={busy} onPress={reply}>{copyText('Send reply')}</Button></Row>
+    </View>}
+    </View>
+    {confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
+      <Copy>{copyText('This removes the conversation from Feedback and asks BuildPlay to stop any work in progress.')}</Copy>
+      <Row><Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
+        <Button disabled={busy} busy={busy} onPress={deleteThread}>{copyText('Delete conversation')}</Button></Row>
+    </Dialog>}
   </View>;
 }

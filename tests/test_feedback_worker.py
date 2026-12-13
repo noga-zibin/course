@@ -176,3 +176,21 @@ def test_daily_routing_uses_new_york_time_and_leaves_trusted_reports_ready(worke
         assert db.execute("SELECT due FROM jobs WHERE seq=?", (job["seq"],)).fetchone()[0] == due["False"]
         events = db.execute("SELECT kind FROM activity WHERE job=? ORDER BY id", (job["seq"],))
         assert [row["kind"] for row in events] == ["queued", "deferred to daily review"]
+
+
+def test_report_deletion_retires_only_its_queued_work(worker, tmp_path, monkeypatch):
+    identifier = "a" * 32
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "active", "submission")
+        worker.queue.enqueue(db, identifier, "later", "followup", delay=86400)
+        worker.queue.enqueue(db, "b" * 32, "other", "submission")
+        job = db.execute("SELECT * FROM jobs WHERE event='active'").fetchone()
+    api = Mock()
+    api.get.return_value = {"id": identifier, "status": "deleted"}
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+    monkeypatch.setattr(worker, "investigate", Mock(side_effect=AssertionError("Deleted report started an agent")))
+    worker.process(tmp_path, {}, job)
+    worker.schedule_report(tmp_path, {}, api.get.return_value)
+    with worker.queue.database(tmp_path) as db:
+        assert [r[0] for r in db.execute("SELECT event FROM jobs WHERE finished IS NULL")] == ["other"]
+        assert db.execute("SELECT count(*) FROM activity WHERE kind='cancelled by reporter'").fetchone()[0] == 2

@@ -6505,5 +6505,50 @@
     "zh": "显示更早的消息",
     "hi": "पहले के संदेश दिखाएँ",
     "ar": "عرض الرسائل السابقة"
+  },
+  "Needs your attention": {
+    "es": "Requiere tu atención",
+    "fr": "À traiter",
+    "de": "Benötigt deine Aufmerksamkeit",
+    "pt": "Precisa da sua atenção",
+    "zh": "需要你处理",
+    "hi": "आपके ध्यान की ज़रूरत है",
+    "ar": "يتطلب انتباهك"
+  },
+  "In progress": {
+    "es": "En curso",
+    "fr": "En cours",
+    "de": "In Bearbeitung",
+    "pt": "Em andamento",
+    "zh": "处理中",
+    "hi": "कार्य जारी है",
+    "ar": "قيد المعالجة"
+  },
+  "Delete conversation": {
+    "es": "Eliminar conversación",
+    "fr": "Supprimer la conversation",
+    "de": "Unterhaltung löschen",
+    "pt": "Excluir conversa",
+    "zh": "删除对话",
+    "hi": "बातचीत हटाएँ",
+    "ar": "حذف المحادثة"
+  },
+  "Delete conversation?": {
+    "es": "¿Eliminar la conversación?",
+    "fr": "Supprimer la conversation ?",
+    "de": "Unterhaltung löschen?",
+    "pt": "Excluir conversa?",
+    "zh": "删除对话？",
+    "hi": "बातचीत हटाएँ?",
+    "ar": "هل تريد حذف المحادثة؟"
+  },
+  "This removes the conversation from Feedback and asks BuildPlay to stop any work in progress.": {
+    "es": "La conversación desaparecerá de Comentarios y se pedirá a BuildPlay que detenga el trabajo en curso.",
+    "fr": "La conversation sera retirée des retours et BuildPlay recevra une demande d’arrêt du travail en cours.",
+    "de": "Die Unterhaltung wird aus dem Feedback entfernt und BuildPlay wird gebeten, laufende Arbeiten zu stoppen.",
+    "pt": "A conversa será removida do Feedback e o BuildPlay receberá um pedido para interromper o trabalho em andamento.",
+    "zh": "此对话将从反馈中移除，并请求 BuildPlay 停止正在进行的工作。",
+    "hi": "यह बातचीत फ़ीडबैक से हट जाएगी और BuildPlay से चल रहा काम रोकने का अनुरोध किया जाएगा।",
+    "ar": "ستُزال المحادثة من الملاحظات وسيُطلب من BuildPlay إيقاف أي عمل جارٍ."
   }
 }

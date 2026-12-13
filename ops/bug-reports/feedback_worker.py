@@ -68,7 +68,19 @@ def retry_loop(name, action, pause=5):
         time.sleep(pause)
 
 
+def cancel_report(state, identifier):
+    with queue.database(state) as db:
+        unfinished = db.execute("SELECT seq FROM jobs WHERE report=? AND finished IS NULL", (identifier,)).fetchall()
+        for job in unfinished:
+            log_event(db, job["seq"], "cancelled by reporter")
+        db.execute("UPDATE jobs SET finished=?,error=NULL WHERE report=? AND finished IS NULL",
+                   (time.time(), identifier))
+
+
 def schedule_report(state, config, row):
+    if row["status"] == "deleted":
+        cancel_report(state, row["id"])
+        return
     if row["status"] == "handled":
         return
     decision = row.get("authorization") or {}
@@ -167,32 +179,45 @@ def finish(state, job, delivery=None):
 
 
 def conversation_turn(repo, prompt, thread, row, job, api, live_updates):
-    if not live_updates:
+    if row.get("automatic") or not row.get("reporter_user_id"):
         return agent.invoke(repo, prompt, agent.REPORT, thread_file=thread)
     path = repo.parent / "public-analysis.txt"
-    prompt += (f" Before lengthy work, write one short player-facing initial assessment to {path}. "
-               "Use an atomic rename when ready. It should describe what you observed and what you will check. "
-               "Only that text and the final structured public fields will appear in the portal.")
+    if live_updates:
+        prompt += (f" Before lengthy work, write one short player-facing initial assessment to {path}. "
+                   "Use an atomic rename when ready. It should describe what you observed and what you will check. "
+                   "Only that text and the final structured public fields will appear in the portal.")
+    endpoint = "/admin/bug-reports/" + row["id"] + "/events"
+    next_check = 0
     with ThreadPoolExecutor(max_workers=1) as pool:
-        turn = pool.submit(agent.invoke, repo, prompt, agent.REPORT, thread_file=thread)
-        while True:
-            wait([turn], timeout=1)
+        turn = pool.submit(agent.invoke, repo, prompt, agent.REPORT, thread_file=thread, run=job["run"])
+        while not turn.done():
+            if time.monotonic() >= next_check:
+                next_check = time.monotonic() + 5
+                # Read just the current header. The arrival feed can reset during deployment.
+                try:
+                    current = api.request(endpoint + "?after=2147483647")
+                except (OSError, RuntimeError):
+                    current = None
+                if current and current["state"] == "deleted":
+                    agent.stop_review(job["run"])
+                    live_updates = False
+            wait([turn], timeout=1 if live_updates else 5)
+            if not live_updates:
+                continue
             try:
                 with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
                     data = stream.read(5001) if stat.S_ISREG(os.fstat(stream.fileno()).st_mode) else b""
                 text = data.decode().strip()
                 if text and len(data) <= 5000 and len(text) <= 1200:
-                    api.request("/admin/bug-reports/" + row["id"] + "/events", method="POST", body={
+                    api.request(endpoint, method="POST", body={
                         "id": str(uuid.uuid5(uuid.UUID(job["run"]), "analysis")), "state": "investigating",
                         "at": datetime.now(NEW_YORK).isoformat(), "text": text,
                         "expected_updated_at": row["updated_at"]})
-                break
+                live_updates = False
             except FileNotFoundError:
-                if turn.done():
-                    break
+                pass
             except (OSError, UnicodeError, RuntimeError):
-                # Keep the final result and guarded report write even if the interim note failed.
-                break
+                live_updates = False
         return turn.result()
 
 
@@ -252,6 +277,9 @@ def investigate(state, config, job, row, evidence, api):
 def process(state, config, job):
     api = review.BugAPI(config)
     row = api.get(job["report"])
+    if row.get("status") == "deleted":
+        cancel_report(state, job["report"])
+        return
     evidence = json.loads(job["input"])
     if job["source"] == "owner_reply":
         finish(state, job)
@@ -286,6 +314,9 @@ def process(state, config, job):
     message = result.get("message", result.get("email", ""))  # Recover pre-portal prepared runs.
     if row.get("feedback_run") != job["run"]:
         current = api.get(job["report"])
+        if current.get("status") == "deleted":
+            cancel_report(state, job["report"])
+            return
         if current["updated_at"] != saved["expected"]:
             # Re-evaluate replies against the newer state, without replaying a stale decision.
             with queue.database(state) as db:
@@ -338,8 +369,10 @@ def failed(state, job, phase, exc):
         error += " " + str(exc).split()[-1]
     delay = min(1800, 15 * 2 ** min(job["attempts"], 7))
     with queue.database(state) as db:
-        db.execute("UPDATE jobs SET attempts=attempts+1,error=?,due=? WHERE seq=?",
-                   (error, time.time() + delay, job["seq"]))
+        changed = db.execute("UPDATE jobs SET attempts=attempts+1,error=?,due=? WHERE seq=? AND finished IS NULL",
+                             (error, time.time() + delay, job["seq"]))
+        if not changed.rowcount:
+            return
         log_event(db, job["seq"], error)
     print(f"feedback {job['run']} {error}, retry in {delay}s", flush=True)
 

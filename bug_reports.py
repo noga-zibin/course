@@ -150,10 +150,10 @@ def reviewed_report(row):
     # Historical reports remain unassessed; zero means a considered decision.
     authorization = row.get("authorization") or {}
     status = row["status"]
-    stage = {"open": "unhandled", "handling": "in_progress", "escalated": "awaiting_approval", "handled": "handled"}[status]
+    stage = {"open": "unhandled", "handling": "in_progress", "escalated": "awaiting_approval", "handled": "handled", "deleted": "deleted"}[status]
     if status == "handled" and row.get("rolled_out_at"):
         stage = "rolled_out"
-    elif authorization.get("decision") == "declined":
+    elif status != "deleted" and authorization.get("decision") == "declined":
         stage = "declined"
     elif status == "handling" and row.get("released_at"):
         stage = "released"
@@ -258,6 +258,8 @@ def legacy_milestones(row):
 
 
 def conversation_event(row, change, now):
+    if "delete_by" in change:
+        return None if row["status"] == "deleted" else {"role": "reporter", "state": "deleted", "at": now, "text": ""}
     if "portal_reply" in change:
         return {"role": "reporter", "state": "open", "at": now, "text": change["portal_reply"]}
     if "timeline" in change:
@@ -282,10 +284,20 @@ def conversation_event(row, change, now):
 
 def notify_feedback(store, row, event, now):
     from game_platform.models import UserNotification
-    if row.get("automatic") or not row.get("reporter_user_id") or event["role"] == "reporter":
+    if row.get("automatic") or not row.get("reporter_user_id"):
         return
     user = store.get_user(row["reporter_user_id"])
     if not user or user.replaced_by_user_id:
+        return
+    if event["state"] == "deleted":
+        url = "/portal#feedback=" + row["id"]
+        entries = tuple(replace(item, read_at=dt.datetime.fromisoformat(now))
+                        if item.event == "feedback" and item.url == url and not item.read_at else item
+                        for item in user.notifications)
+        if entries != user.notifications:
+            store.put_user(replace(user, notifications=entries))
+        return
+    if event["role"] == "reporter":
         return
     titles = {"investigating": "Review started", "pending": "Investigation update", "pending_user": "Reply requested",
               "pending_owner": "Awaiting approval", "pending_verification": "Awaiting live verification",
@@ -304,6 +316,17 @@ def starts_investigation(row):
 
 def changed_report(row, change, *, changed_by, now):
     """Check an optimistic claim/review before changing a stored report header."""
+    if "delete_by" in change:
+        if row.get("automatic") or row.get("reporter_user_id") != change["delete_by"]:
+            raise HTTPException(404, "Feedback not found")
+        if row["status"] == "deleted":
+            return row
+        return {**row, "status": "deleted", "feedback_state": "deleted", "deleted_at": now,
+                "updated_at": now, "changed_by": changed_by}
+    if row["status"] == "deleted":
+        if "portal_reply" in change:
+            raise HTTPException(404, "Feedback not found")
+        raise HTTPException(409, "This report has been deleted")
     if ((change.get("expected_status") is not None and row["status"] != change["expected_status"])
             or (change.get("expected_updated_at") is not None and row["updated_at"] != change["expected_updated_at"])):
         from game_platform.service import ConflictError
@@ -552,7 +575,7 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
     def own_report(platform, caller, identifier):
         user = identity(platform, caller)
         row = platform._store.get_bug_report(identifier)
-        if not row or row.get("automatic") or row.get("reporter_user_id") != user.id:
+        if not row or row["status"] == "deleted" or row.get("automatic") or row.get("reporter_user_id") != user.id:
             raise HTTPException(404, "Feedback not found")
         return row
 
@@ -570,6 +593,17 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
         row = own_report(platform, caller, identifier)
         return {**public_summary(row), "text": row["text"], "screenshot": row.get("screenshot"),
                 "milestones": legacy_milestones(row)}
+
+    @router.delete("/me/feedback/{identifier}")
+    def delete_feedback(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
+        user = identity(platform, caller)
+        with platform._lock:
+            row = platform._store.set_bug_report_status(identifier, {"delete_by": user.id},
+                                                        changed_by="reporter", now=utc_now())
+        if row is None:
+            raise HTTPException(404, "Feedback not found")
+        wake(identifier)
+        return {"state": "deleted"}
 
     @router.get("/me/feedback/{identifier}/events")
     def feedback_events(identifier: str, after: int = Query(0, ge=0), platform=Depends(platform_dependency),
@@ -664,7 +698,7 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
                     "ids": [identifier for index, identifier in arrivals if index > after]}
 
     @private.get("/admin/bug-reports")
-    def list_reports(status: Literal["open", "handling", "escalated", "handled", "all"] = "open", limit: int = Query(default=50, ge=1, le=100),
+    def list_reports(status: Literal["open", "handling", "escalated", "handled", "deleted", "all"] = "open", limit: int = Query(default=50, ge=1, le=100),
                      cursor: str | None = None, platform=Depends(platform_dependency)):
         store = platform._store
         status = None if status == "all" else status

@@ -32,3 +32,37 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await expect(page.getByText('We reproduced the small-screen issue.',{exact:true})).toBeVisible();
   await expect(page.getByText('Private review',{exact:true})).toHaveCount(0);
 });
+
+test('feedback groups actionable conversations and keeps a long thread reply above the keyboard',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Feedback reader'));
+  const rows=[
+    {id:'1'.repeat(32),title:'Finished report',state:'verified',created_at:'2026-10-03T10:00:00Z'},
+    {id:'2'.repeat(32),title:'Independent investigation',state:'pending_verification',created_at:'2026-10-02T10:00:00Z'},
+    {id:'3'.repeat(32),title:'Waiting on my answer',state:'pending_user',created_at:'2026-10-01T10:00:00Z'},
+  ];
+  const selected=rows[2],path='/me/feedback/'+selected.id;
+  const events=Array.from({length:12},(_,i)=>({id:String(i),role:'agent',at:'2026-10-01T11:00:00Z',
+    state:'pending',text:'Investigation update '+i+' '+('Checked the reported behavior. '.repeat(10))}));
+  await page.route('**/me/feedback',route=>route.fulfill({json:{trusted:false,owner:false,items:rows}}));
+  await page.route('**'+path,route=>route.fulfill({json:{...selected,text:selected.title,milestones:[],screenshot:null}}));
+  await page.route('**'+path+'/events?*',route=>route.fulfill({json:{items:events.slice(Number(new URL(route.request().url()).searchParams.get('after'))),total:events.length,state:selected.state}}));
+  await page.route('**'+path+'/messages',route=>route.fulfill({json:{status:'accepted'}}));
+  await loginAs(page,user);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/portal#feedback');
+  const attention=page.getByText('Needs your attention',{exact:true}),progress=page.getByText('In progress',{exact:true}),finished=page.getByText('Finished',{exact:true});
+  await expect(attention).toBeVisible();
+  expect((await attention.boundingBox())!.y).toBeLessThan((await progress.boundingBox())!.y);
+  expect((await progress.boundingBox())!.y).toBeLessThan((await finished.boundingBox())!.y);
+  await page.getByRole('button',{name:/Waiting on my answer/}).click();
+  const input=page.getByRole('textbox',{name:'Reply to this report'}),send=page.getByRole('button',{name:'Send reply',exact:true});
+  await input.fill('It worked.');
+  // A mobile browser reduces the visible viewport when the software keyboard opens.
+  await page.setViewportSize({width:390,height:405});
+  await expect.poll(async()=>(await input.boundingBox())!.y).toBeLessThan(175);
+  const rect=(await send.boundingBox())!;
+  expect(rect.y+rect.height).toBeLessThanOrEqual(405);
+  const saved=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path+'/messages');
+  await send.click();
+  expect((await saved).postDataJSON().text).toBe('It worked.');
+});

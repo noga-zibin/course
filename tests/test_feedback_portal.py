@@ -132,3 +132,27 @@ def test_only_google_linked_owner_decides_the_current_proposal(api):
     assert api.request("POST", proposals + "/" + identifier, as_user=owner, json=choice).is_success
     assert api.request("POST", proposals + "/" + identifier, as_user=owner, json=choice).status_code == 409
     assert api.request("GET", proposals, as_user=owner).json()["items"] == []
+
+def test_delete_stops_writes_and_preserves_private_evidence(api):
+    reporter, other = api.new_user("Reporter"), api.new_user("Other")
+    body = payload()
+    identifier = api.request("POST", "/bug-reports", as_user=reporter, json=body).json()["id"]
+    path = "/me/feedback/" + identifier
+    admin = "/admin/bug-reports/" + identifier
+    status = {"status": "handling", "resolution": "Review started"}
+    assert api.client.post(admin + "/status", auth=AUTH, json=status).is_success
+    assert api.client.delete(path).status_code == 401
+    assert api.request("DELETE", path, as_user=other).status_code == 404
+    for _ in range(2):
+        assert api.request("DELETE", path, as_user=reporter).json() == {"state": "deleted"}
+    assert api.request("GET", "/me/feedback", as_user=reporter).json()["items"] == []
+    assert api.request("GET", path, as_user=reporter).status_code == 404
+    assert api.request("GET", path + "/events", as_user=reporter).status_code == 404
+    assert api.request("POST", path + "/messages", as_user=reporter,
+                       json={"id":str(uuid.uuid4()),"text":"Late reply"}).status_code == 404
+    assert api.client.post(admin + "/status", auth=AUTH, json=status).status_code == 409
+    record = api.client.get(admin, auth=AUTH).json()
+    assert record["status"] == record["workflow_stage"] == "deleted" and record["text"] == body["text"]
+    turns = api.client.get(admin + "/events", auth=AUTH).json()["items"]
+    assert [event["state"] for event in turns] == ["handling", "deleted"]
+    assert all(n.read_at for n in api.platform._store.get_user(reporter).notifications if n.event == "feedback")

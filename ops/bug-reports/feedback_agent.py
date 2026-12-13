@@ -52,12 +52,21 @@ def checkout(config, state):
         yield repo
 
 
-def invoke(repo, prompt, contract, *, thread_file=None):
+def review_unit(run):
+    return "buildplay-feedback-" + uuid.UUID(run).hex
+
+
+def stop_review(run):
+    subprocess.run(["systemctl", "--user", "--no-block", "stop", review_unit(run)],
+                   capture_output=True, timeout=10)
+
+
+def invoke(repo, prompt, contract, *, thread_file=None, run=None):
     directory = repo.parent
     output = directory / "answer.json"
     spec = directory / "schema.json"
     spec.write_text(json.dumps(contract))
-    unit = "buildplay-feedback-" + uuid.uuid4().hex
+    unit = review_unit(run or str(uuid.uuid4()))
     session = str(uuid.UUID(thread_file.read_text().strip())) if thread_file and thread_file.exists() else None
     args = ["systemd-run", "--user", "--quiet", "--pipe", "--wait", "--collect", "--unit", unit,
             "--slice=buildplay-feedback.slice", "-p", "MemoryMax=1200M", "-p", "MemorySwapMax=0",

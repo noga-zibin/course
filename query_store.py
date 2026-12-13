@@ -2114,13 +2114,13 @@ class QueryStore:
     def user_feedback(self, user_id):
         from game_platform.bug_reports import public_summary
         query = self.collection("bug_reports").where(filter=FieldFilter("reporter_user_id", "==", user_id))
-        rows = [public_summary(row) for doc in query.stream() if not (row := doc.to_dict()).get("automatic")]
+        rows = [public_summary(row) for doc in query.stream() if not (row := doc.to_dict()).get("automatic") and row.get("status") != "deleted"]
         return sorted(rows, key=lambda r: (r["created_at"], r["id"]), reverse=True)
 
     def feedback_events(self, report_id, after, user_id):
         ref = self.ref("bug_reports", report_id)
         row = self._read_doc(ref)
-        if not row or row.get("tombstone") or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic"))):
+        if not row or row.get("tombstone") or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic") or row["status"] == "deleted")):
             return None
         total = row.get("turn_count", 0)
         items = []
