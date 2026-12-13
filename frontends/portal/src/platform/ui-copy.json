@@ -5390,6 +5390,24 @@
     "hi": "वैश्विक",
     "ar": "العالمي"
   },
+  "Local numbers use {v0}. For another country, include + and the country code.": {
+    "es": "Los números locales usan {v0}. Para otro país, incluye el signo + y el prefijo del país.",
+    "fr": "Les numéros locaux utilisent {v0}. Pour un autre pays, ajoutez le signe + et l’indicatif du pays.",
+    "de": "Lokale Rufnummern verwenden {v0}. Gib für ein anderes Land das Pluszeichen und die Landesvorwahl ein.",
+    "pt": "Os números locais usam {v0}. Para outro país, inclua o sinal + e o código do país.",
+    "zh": "本地号码使用 {v0}。如果是其他国家或地区的号码，请输入 + 和国际区号。",
+    "hi": "स्थानीय नंबरों के लिए {v0} इस्तेमाल होता है। किसी दूसरे देश के लिए + और देश का कोड डालें।",
+    "ar": "تستخدم الأرقام المحلية {v0}. لبلد آخر، أدخل علامة + ورمز البلد."
+  },
+  "Enter a valid phone number. For another country, include + and the country code.": {
+    "es": "Introduce un número de teléfono válido. Para otro país, incluye el signo + y el prefijo del país.",
+    "fr": "Saisissez un numéro de téléphone valide. Pour un autre pays, ajoutez le signe + et l’indicatif du pays.",
+    "de": "Gib eine gültige Telefonnummer ein. Gib für ein anderes Land das Pluszeichen und die Landesvorwahl ein.",
+    "pt": "Insira um número de telefone válido. Para outro país, inclua o sinal + e o código do país.",
+    "zh": "请输入有效的电话号码。如果是其他国家或地区的号码，请输入 + 和国际区号。",
+    "hi": "मान्य फ़ोन नंबर डालें। किसी दूसरे देश के लिए + और देश का कोड डालें।",
+    "ar": "أدخل رقم هاتف صالحًا. لبلد آخر، أدخل علامة + ورمز البلد."
+  },
   "Include + and the country code.": {
     "es": "Incluye + y el código del país.",
     "fr": "Incluez le + et l’indicatif du pays.",

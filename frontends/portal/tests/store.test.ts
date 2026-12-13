@@ -1000,8 +1000,12 @@ test('bootstrap removes retired personal codes from cached accounts while retain
   try{const store=new PortalStore(testRuntime());await store.bootstrap('https://local.test');assert.equal(store.getSnapshot().account?.id,'saved-account');assert.equal(Object.hasOwn(store.getSnapshot().account!,'referral_code'),false);assert.equal(JSON.parse(saved['game-platform.accounts.v1'])[0].referral_code,undefined);assert.equal(saved['game-platform.invited-by.v1'],undefined);}finally{restore();}
 });
 
-test('phone verification validates locally and sends a normalized number for voice delivery',async()=>{
+test('phone verification validates local numbers and preserves explicit country codes for voice delivery',async t=>{
   browserStorage();
+  const resolvedOptions=Intl.DateTimeFormat.prototype.resolvedOptions;
+  t.mock.method(Intl.DateTimeFormat.prototype,'resolvedOptions',function(this:Intl.DateTimeFormat){
+    return {...resolvedOptions.call(this),locale:'en-GB'};
+  });
   const requests:unknown[]=[];
   const restore=mockedFetch((url,init)=>{
     if(url.pathname==='/auth/phone/start'){
@@ -1012,10 +1016,15 @@ test('phone verification validates locally and sends a normalized number for voi
   try{
     const store=new PortalStore(testRuntime());
     await store.bootstrap('https://local.test');
-    await assert.rejects(store.actions.requestCode('phone','555 123 4567'),/country code/);
+    await assert.rejects(store.actions.requestCode('phone','123'),/country code/);
     assert.deepEqual(requests,[]);
-    await store.actions.requestCode('phone','+1 (555) 123-4567','call');
-    assert.deepEqual(requests,[{phone_number:'+15551234567',delivery_method:'call'}]);
+    const result=await store.actions.requestCode('phone','020 7946 0958');
+    assert.equal(result.phone_number,'+442079460958');
+    await store.actions.requestCode('phone','+1 (202) 555-0123','call');
+    assert.deepEqual(requests,[
+      {phone_number:'+442079460958',delivery_method:'sms'},
+      {phone_number:'+12025550123',delivery_method:'call'},
+    ]);
   }finally{restore();}
 });
 

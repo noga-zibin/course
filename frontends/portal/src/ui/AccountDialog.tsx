@@ -20,6 +20,7 @@ import {AccountDeletionStatus} from './AccountDeletion';
 import {InactiveSignInError} from '../core/api';
 import {AvatarPicker} from './AvatarPicker';
 import {configuredOAuthProviders, oauthStartUrl, OAUTH_PROVIDER_LABELS, OAUTH_PROVIDER_ORDER} from '../core/feature-bundle';
+import {phoneLoginRegion} from '../core/phone-login';
 
 type LinkedLogin = {kind:string; identifier?:string; google_email?:string};
 
@@ -75,6 +76,7 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
   const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
   const oauthProviders=configuredOAuthProviders(p.authConfig);
   const selected=methods.some(item=>item.value===method)?method:methods[0]?.value;
+  const callingCode=selected==='phone'?phoneLoginRegion()?.callingCode:undefined;
   const allowed=!p.account||approvedLink===epoch;
   const act=async(task:()=>Promise<unknown>,showError=setError)=>{
     const own=current.current,rev=revision.current;
@@ -118,6 +120,7 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
       guard();
       const result=await p.actions.requestCode(selected,value,delivery);
       guard();
+      if(selected==='phone')setIdentifier(result.phone_number);
       setVerification(result.verification_id||result.id||value);
     },setCodeRequestError);
   };
@@ -188,7 +191,9 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
         },googleSuccess)}
       />
       :selected==='guest'?<><Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/><Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button></>
-      :<><Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');}} hint={selected==='phone'&&!verification?copyText('Include + and the country code.'):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
+      :<><Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');}} hint={selected==='phone'&&!verification?(callingCode
+        ?copyText('Local numbers use {v0}. For another country, include + and the country code.',{v0:callingCode})
+        :copyText('Include + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
         {codeRequestError&&<View testID="verification-request-error"><Notice error>{codeRequestError}</Notice></View>}
         {!verification?<Row><Button disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification()}>{t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
           :<><Field label={t('ui.auth.code','Verification code')} secureTextEntry value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/><Button disabled={!code.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code.trim(),name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}))}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');}}>{copyText('Use another address or resend')}</Button></>}

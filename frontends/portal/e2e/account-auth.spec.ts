@@ -3,6 +3,8 @@ import {createHash, randomBytes} from 'node:crypto';
 import {test,expect} from '@playwright/test';
 import {seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 
+test.use({locale:'en-US'});
+
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Authentication acceptance uses only a disposable loopback server.');});
 
 test('signed-out players see the verified bonus and can still create a zero-token Guest',async({page,request})=>{
@@ -22,7 +24,7 @@ test('signed-out players see the verified bonus and can still create a zero-toke
 
 for(const method of ['email','phone'] as const)test(`linking ${method} confirms first, stays on the same account, and shows the verified balance`,async({page,request},info)=>{
   const user=await createUser(request,`Auth ${method} fixture`);await seedAccounts(page,[user]);await verifiedSignInFixtures(page,[user]);
-  const identifier=method==='email'?'player@example.test':'+15555550123';
+  const identifier=method==='email'?'player@example.test':'+12025550123';
   let balance=0;const authCalls:{path:string;caller:string|undefined}[]=[];
   page.on('request',request=>{if(/^\/auth\/(email|phone)\/(start|verify)$/.test(new URL(request.url()).pathname))authCalls.push({path:new URL(request.url()).pathname,caller:request.headers()['x-user-id']});});
   await page.route(`**/users/${user.id}`,async route=>{const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),token_balance:balance,is_verified:balance>0,free_tokens_granted:balance>0?10:0,last_token_grant_day:balance>0?new Date().toISOString().slice(0,10):null}});});
@@ -42,17 +44,21 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     await page.getByRole('button',{name:`Continue with: ${label}`,exact:true}).click();
     if(method==='phone'&&attempt===0){
       const number=page.getByRole('textbox',{name:label,exact:true});
-      await number.fill('5555550123');
+      await expect(page.getByText('Local numbers use +1. For another country, include + and the country code.')).toBeVisible();
+      await number.fill('123');
       await page.getByRole('button',{name:'Send code',exact:true}).click();
       const error=page.getByTestId('verification-request-error');
-      await expect(error).toHaveText('Enter your phone number with + and the country code.');
+      await expect(error).toHaveText('Enter a valid phone number. For another country, include + and the country code.');
       expect(await error.evaluate(node=>node.previousElementSibling?.querySelector('input')?.getAttribute('aria-label'))).toBe(label);
       expect(authCalls).toEqual([]);
-      await number.fill('+15555550123');
+      await number.fill('(202) 555-0123');
       await expect(error).toHaveCount(0);
+    }else{
+      await page.getByRole('textbox',{name:label,exact:true}).fill(identifier);
     }
-    await page.getByRole('textbox',{name:label,exact:true}).fill(method==='email'?'player@example.test':'+15555550123');
+    const started=page.waitForRequest(req=>new URL(req.url()).pathname===`/auth/${method}/start`);
     await page.getByRole('button',{name:'Send code',exact:true}).click();
+    expect((await started).postDataJSON()).toEqual(method==='phone'?{phone_number:identifier,delivery_method:'sms'}:{email:identifier});
     await page.getByLabel('Verification code',{exact:true}).fill('123456');
     await page.getByRole('button',{name:'Verify',exact:true}).click();
     await expect(page.getByRole('button',{name:'Confirm link',exact:true})).toHaveCount(0);

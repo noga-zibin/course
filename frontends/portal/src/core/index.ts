@@ -5,6 +5,7 @@ import {deviceTurn} from './device-turns';
 import {resolveRulesOutcome} from './results';
 import {InvalidLocalMoveError} from '../game/invalidLocalMove';
 import {playerLink} from './links';
+import {phoneLoginNumber} from './phone-login';
 import {deleteMatchesBulk, type BulkTarget} from '../ui/match-bulk-delete';
 import type {InviteShareChannel} from './invite-sharing';
 import {withoutPersonalReferral} from './account-data';
@@ -1379,9 +1380,10 @@ export class PortalStore {
   async guest(name: string,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.(); const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', '/users', { display_name: name.trim() || 'Player', locale: getLocale(), ...attribution }); guard();intentGuard?.(); await this.saveLogin(result,[],intentGuard); }
   async requestCode(method: 'email' | 'phone', value: string, delivery = 'sms') {
     if(method==='email')return this.api.request('POST','/auth/email/start',{email:value});
-    const number=value.replace(/[\s().-]/g,'');
-    if(!/^\+[0-9]{7,15}$/.test(number))throw new Error(copyText('Enter your phone number with + and the country code.'));
-    return this.api.request('POST','/auth/phone/start',{phone_number:number,delivery_method:delivery});
+    const number=phoneLoginNumber(value);
+    if(!number)throw new Error(copyText('Enter a valid phone number. For another country, include + and the country code.'));
+    const result=await this.api.request('POST','/auth/phone/start',{phone_number:number,delivery_method:delivery});
+    return {...result,phone_number:number};
   }
   async verifyCode(method: 'email' | 'phone', verificationId: string, code: string, name?: string, link = false,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.();const account = this.state.account; const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', `/auth/${method}/verify`, { verification_id: verificationId, code, ...(name ? { display_name: name } : {}), ...attribution }, link ? account : null); guard();intentGuard?.(); await this.saveLogin(result,[],intentGuard); }
   async google(idToken: string, link = false,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.(); const account = this.state.account; const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', '/auth/google', { id_token: idToken, ...attribution }, link ? account : null); guard();intentGuard?.(); await this.saveLogin(result,[],intentGuard); }
