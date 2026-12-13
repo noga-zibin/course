@@ -262,13 +262,20 @@ def conversation_event(row, change, now):
         return {"role": "reporter", "state": "open", "at": now, "text": change["portal_reply"]}
     if "timeline" in change:
         event = change["timeline"]
+        if (event["state"] == "investigating" and not event.get("historical")
+                and not starts_investigation(row)):
+            return None
         return {"role": event.get("role", "agent") if event.get("historical") else "agent",
                 "state": event["state"], "at": event["at"], "text": event["text"]}
     if "decision" in change:
         return {"role": "system", "state": change["decision"], "at": now, "text": ""}
     if "status" in change:
         feedback = change.get("feedback") or {}
-        return {"role": "agent", "at": now, "state": feedback.get("state", change["status"]),
+        state = feedback.get("state", change["status"])
+        if state in ("pending", "pending_verification", "verified", "closed"):
+            if state == row.get("feedback_state") or (state == "pending" and row.get("investigation_announced")):
+                return None
+        return {"role": "agent", "at": now, "state": state,
                 "analysis": feedback.get("analysis_summary", ""), "text": feedback.get("message", ""), "reproduced": feedback.get("reproduced", False)}
     return None
 
@@ -290,6 +297,11 @@ def notify_feedback(store, row, event, now):
     store.put_user(replace(user, notifications=(entry, *user.notifications)[:100]))
 
 
+def starts_investigation(row):
+    return (row["status"] == "open" and row.get("feedback_state") in (None, "investigating")
+            and not row.get("investigation_announced"))
+
+
 def changed_report(row, change, *, changed_by, now):
     """Check an optimistic claim/review before changing a stored report header."""
     if ((change.get("expected_status") is not None and row["status"] != change["expected_status"])
@@ -304,6 +316,9 @@ def changed_report(row, change, *, changed_by, now):
             return {**row, "feedback_state": "investigating"}
         return row
     if "timeline" in change:
+        event = change["timeline"]
+        if event["state"] == "investigating" and not event.get("historical") and starts_investigation(row):
+            return {**row, "feedback_state": "investigating", "investigation_announced": True}
         return row
     if "portal_reply" in change:
         # Authorization is checked in the same transaction as appending the message.
@@ -311,7 +326,7 @@ def changed_report(row, change, *, changed_by, now):
             raise HTTPException(404, "Feedback not found")
         return {**row, "reply_to_handled": row["status"] == "handled" or row.get("reply_to_handled", False),
                 "previous_closed_state": row.get("feedback_state") if row["status"] == "handled" else row.get("previous_closed_state"),
-                "status": "open", "feedback_state": None, "feedback_run": None,
+                "status": "open", "feedback_state": None, "feedback_run": None, "investigation_announced": False,
                 "updated_at": now, "changed_by": "reporter", "latest_reply": change["event_id"], "latest_reply_at": now}
     if (change.get("feedback") or {}).get("state") == "acknowledged" and row.get("reply_to_handled"):
         return {**row, "status": "handled", "feedback_state": row.get("previous_closed_state") or "closed",

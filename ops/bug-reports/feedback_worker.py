@@ -222,7 +222,11 @@ def investigate(state, config, job, row, evidence, api):
                   f"Read the freshly checked-out copy at {policy_path} and private evidence at {evidence_file}. "
                   "Work in this fresh checkout. If a screenshot is present, inspect it locally. Return the requested result. "
                   "For pending_owner keep next_steps within 500 characters. Do not change reports or send mail.")
-        result = checked_result(conversation_turn(repo, prompt, thread, row, job, api, contactable and policy["preauthorized"]), contactable,
+        initial_update = (contactable and policy["preauthorized"] and row["status"] == "open"
+                          and row.get("feedback_state") in (None, "investigating")
+                          and not row.get("investigation_announced")
+                          and job["source"] != "followup")
+        result = checked_result(conversation_turn(repo, prompt, thread, row, job, api, initial_update), contactable,
                                 handled_reply=job["source"] == "reply" and (row["status"] == "handled" or row.get("reply_to_handled", False)))
         verify_authority(result, policy)
         if result["commit"]:

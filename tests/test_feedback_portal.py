@@ -1,5 +1,6 @@
 """Account-scoped feedback sessions, approvals, and transactional inbox updates."""
 import uuid
+from datetime import datetime, timezone
 
 from game_platform.tests.test_bug_report_quotas import verified_user
 from game_platform.tests.test_bug_reports import AUTH, api, payload, store
@@ -62,6 +63,50 @@ def test_private_thread_replies_transitions_and_notification(api):
     assert [n.url for n in inbox if n.event == "feedback"] == ["/portal#feedback=" + identifier]
     assert not any(n.event == "feedback" for n in api.platform._store.get_user(other).notifications)
     assert api.request("GET", "/me/feedback-approvals", as_user=reporter).status_code == 403
+
+
+def test_background_feedback_checks_are_silent_until_the_phase_changes(api):
+    reporter = api.new_user("Reporter")
+    identifier = api.request("POST", "/bug-reports", as_user=reporter, json=payload()).json()["id"]
+    admin = "/admin/bug-reports/" + identifier
+    events = "/me/feedback/" + identifier + "/events"
+    commit = "a" * 40
+
+    def investigate():
+        row = api.client.get(admin, auth=AUTH).json()
+        response = api.client.post(admin + "/events", auth=AUTH, json={
+            "id": str(uuid.uuid4()), "state": "investigating", "text": "Checking the reported behavior.",
+            "at": datetime.now(timezone.utc).isoformat(), "expected_updated_at": row["updated_at"],
+        })
+        assert response.is_success, response.text
+
+    def review(state, status, message, *, revision=None):
+        row = api.client.get(admin, auth=AUTH).json()
+        run = str(uuid.uuid4())
+        response = api.client.post(admin + "/status", auth=AUTH, json={
+            "status": status, "resolution": "Private notes for " + run,
+            "expected_status": row["status"], "expected_updated_at": row["updated_at"],
+            "commit": revision, "rollout_verified": state == "verified",
+            "feedback": {"run": run, "state": state, "message": message, "score": 4,
+                         "rationale": "Private assessment"},
+        })
+        assert response.is_success, response.text
+        assert response.json()["feedback_run"] == run
+        assert response.json()["resolution"] == "Private notes for " + run
+
+    investigate()
+    investigate()
+    review("pending", "handling", "More investigation.")
+    review("pending_verification", "handling", "Fixed and awaiting verification.", revision=commit)
+    investigate()
+    review("pending_verification", "handling", "The app release is still pending.", revision=commit)
+    review("verified", "handled", "The fix is live in production.", revision=commit)
+
+    result = api.request("GET", events, as_user=reporter).json()
+    assert result["state"] == "verified"
+    assert [item["state"] for item in result["items"]] == ["investigating", "pending_verification", "verified"]
+    notifications = api.platform._store.get_user(reporter).notifications
+    assert len([entry for entry in notifications if entry.event == "feedback"]) == 3
 
 
 def test_only_google_linked_owner_decides_the_current_proposal(api):
