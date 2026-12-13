@@ -196,22 +196,36 @@ def test_daily_routing_uses_new_york_time_and_leaves_trusted_reports_ready(worke
         assert [row["kind"] for row in events] == ["queued", "deferred to daily review"]
 
 
-def test_report_deletion_retires_only_its_queued_work(worker, tmp_path, monkeypatch):
+@pytest.mark.parametrize("via_arrivals", [False, True])
+def test_report_deletion_retires_only_its_queued_work(worker, tmp_path, monkeypatch, via_arrivals):
     identifier = "a" * 32
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, identifier, "active", "submission")
         worker.queue.enqueue(db, identifier, "later", "followup", delay=86400)
         worker.queue.enqueue(db, "b" * 32, "other", "submission")
         job = db.execute("SELECT * FROM jobs WHERE event='active'").fetchone()
-    api = Mock()
-    api.get.return_value = {"id": identifier, "status": "deleted"}
+    api = worker.review.BugAPI({"api_base": "https://buildplay.fun", "password_file": "/unused"})
+    detail = {"id": identifier, "status": "deleted"}
+    monkeypatch.setattr(api, "request", Mock(return_value=detail))
     monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
-    monkeypatch.setattr(worker, "investigate", Mock(side_effect=AssertionError("Deleted report started an agent")))
-    worker.process(tmp_path, {}, job)
-    worker.schedule_report(tmp_path, {}, api.get.return_value)
+    investigate = Mock()
+    monkeypatch.setattr(worker, "investigate", investigate)
+    if via_arrivals:
+        class EndOfFeed(Exception):
+            pass
+
+        api.request.side_effect = [{"ids": [identifier], "reconcile": False, "cursor": "next"}, detail, EndOfFeed]
+        monkeypatch.setattr(worker, "reconcile", Mock())
+        with pytest.raises(EndOfFeed):
+            worker.arrivals(tmp_path, {})
+    else:
+        worker.process(tmp_path, {}, job)
+    investigate.assert_not_called()
     with worker.queue.database(tmp_path) as db:
         assert [r[0] for r in db.execute("SELECT event FROM jobs WHERE finished IS NULL")] == ["other"]
         assert db.execute("SELECT count(*) FROM activity WHERE kind='cancelled by reporter'").fetchone()[0] == 2
+        if via_arrivals:
+            assert worker.queue.cursor(db, "arrivals") == "next"
 
 
 def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monkeypatch):

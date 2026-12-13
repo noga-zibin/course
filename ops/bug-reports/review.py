@@ -540,10 +540,11 @@ class BugAPI:
                 for page in self.pages(status=status)
                 for row in page}
 
-    def get(self, identifier):
+    def get(self, identifier, *, include_deleted=False):
         identifier = report_id(identifier)
         body = self.request("/admin/bug-reports/" + urllib.parse.quote(identifier, safe=""))
-        if not isinstance(body, dict) or body.get("id") != identifier or body.get("status") not in STATUSES:
+        statuses = (*STATUSES, "deleted") if include_deleted else STATUSES
+        if not isinstance(body, dict) or body.get("id") != identifier or body.get("status") not in statuses:
             raise RuntimeError("Unexpected bug-report detail response")
         return body
 
@@ -844,7 +845,7 @@ def snapshot(state_dir, *, actionable=False):
 def get_report(state_dir, identifier, *, read_only=False):
     """Retrieve even a resolved report privately, for lost-response confirmation."""
     config = configuration(state_dir)
-    report = BugAPI(config).get(identifier)
+    report = BugAPI(config).get(identifier, include_deleted=read_only)
     if not read_only and report["status"] == "handled":
         complete_authorization(state_dir, config, identifier)
     body = with_review_policy(config, report, authorizations(state_dir, config))

@@ -103,7 +103,7 @@ def reconcile(state, config, api):
         for page in api.pages(status=status):
             for row in page:
                 if not row.get("feedback_run") or row.get("changed_by") != "bug-report-review":
-                    schedule_report(state, config, api.get(row["id"]))
+                    schedule_report(state, config, api.get(row["id"], include_deleted=True))
 
 
 def arrivals(state, config):
@@ -114,7 +114,7 @@ def arrivals(state, config):
     while True:
         result = api.request("/admin/report-arrivals?" + urllib.parse.urlencode({"cursor": current}))
         for identifier in result["ids"]:
-            row = api.get(identifier)
+            row = api.get(identifier, include_deleted=True)
             schedule_report(state, config, row)
         if result["reconcile"] or time.monotonic() - last_scan >= 300 or not last_scan:
             reconcile(state, config, api)
@@ -280,7 +280,7 @@ def investigate(state, config, job, row, evidence, api):
 
 def process(state, config, job):
     api = review.BugAPI(config)
-    row = api.get(job["report"])
+    row = api.get(job["report"], include_deleted=True)
     if row.get("status") == "deleted":
         cancel_report(state, job["report"])
         return
@@ -317,7 +317,7 @@ def process(state, config, job):
     stage = result["state"]
     message = result.get("message", result.get("email", ""))  # Recover pre-portal prepared runs.
     if row.get("feedback_run") != job["run"]:
-        current = api.get(job["report"])
+        current = api.get(job["report"], include_deleted=True)
         if current.get("status") == "deleted":
             cancel_report(state, job["report"])
             return
