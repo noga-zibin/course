@@ -98,6 +98,24 @@ def test_manual_verification_followup_can_record_private_progress(worker):
         worker.checked_result({**result, "state": "pending_user"}, True, current_state="pending_verification")
 
 
+def test_retry_records_only_safe_validation_details(worker, tmp_path, capsys):
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, "a" * 32, "one", "followup")
+        job = db.execute("SELECT * FROM jobs").fetchone()
+
+    with pytest.raises(worker.ReviewResultError) as failure:
+        worker.checked_result({"state": "private report text"}, True)
+    worker.failed(tmp_path, job, "review", failure.value)
+    worker.failed(tmp_path, job, "review", ValueError("private report text"))
+
+    with worker.queue.database(tmp_path) as db:
+        events = [row["kind"] for row in db.execute("SELECT kind FROM activity ORDER BY id")]
+    assert events == ["queued", "review: ReviewResultError: Unknown outcome", "review: ValueError"]
+    log = capsys.readouterr().out
+    assert "ReviewResultError: Unknown outcome" in log
+    assert "private report text" not in log
+
+
 def test_substantial_changes_require_owner_approval(worker):
     result = {"scope": "substantial", "state": "verified", "commit": "a" * 40, "changes_summary": "Changed behavior"}
     policy = {"authorization_required": True, "explicitly_authorized": False,

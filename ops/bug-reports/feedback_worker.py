@@ -124,37 +124,41 @@ def arrivals(state, config):
             queue.checkpoint(db, "arrivals", current)
 
 
+class ReviewResultError(ValueError):
+    """A validation failure with a fixed message safe for the activity log."""
+
+
 def checked_result(result, contactable, *, handled_reply=False, current_state=None):
     stage = result["state"]
     if stage == "acknowledged":
         if not handled_reply or result["scope"] != "no_change" or any(
                 result[k] for k in ("commit", "changes_summary", "message", "next_steps")):
-            raise ValueError("Only an acknowledgment of a handled report can finish without action")
+            raise ReviewResultError("Only an acknowledgment of a handled report can finish without action")
     elif stage not in agent.STATES:
-        raise ValueError("Unknown outcome")
+        raise ReviewResultError("Unknown outcome")
     for field, limit in {"investigation": 11000, "next_steps": 4500, "changes_summary": 2000,
                          "rationale": 2000, "message": 4000, "commit": 40}.items():
         if not isinstance(result[field], str) or len(result[field]) > limit:
-            raise ValueError("Invalid result field")
+            raise ReviewResultError(f"Invalid result field {field}")
     if not result["investigation"].strip() or not result["rationale"].strip():
-        raise ValueError("Missing investigation or rationale")
+        raise ReviewResultError("Missing investigation or rationale")
     score = result["score"]
     if score is not None and (type(score) is not int or not 0 <= score <= 10):
-        raise ValueError("Invalid assessment")
+        raise ReviewResultError("Invalid assessment")
     if stage in ("pending_user", "pending_owner", "pending", "pending_verification") and not result["next_steps"].strip():
-        raise ValueError("Pending outcomes require a next step")
+        raise ReviewResultError("Pending outcomes require a next step")
     if stage in ("closed", "verified") and (score is None or not result["changes_summary"].strip()):
-        raise ValueError("Closure requires assessed changes")
+        raise ReviewResultError("Closure requires assessed changes")
     same_verification_phase = stage == current_state == "pending_verification"
     if stage != "acknowledged" and contactable and not same_verification_phase and not result["message"].strip():
-        raise ValueError("Reporter message is required")
+        raise ReviewResultError("Reporter message is required")
     if stage == "pending_owner" and not 5 <= len(result["next_steps"].strip()) <= 500:
-        raise ValueError("Owner decision needs a concise question")
+        raise ReviewResultError("Owner decision needs a concise question")
     if stage == "closed" and result["commit"]:
-        raise ValueError("A published fix requires live verification before closure")
+        raise ReviewResultError("A published fix requires live verification before closure")
     if result["commit"] or stage in ("pending_verification", "verified"):
         if not re.fullmatch(r"[a-f0-9]{40}", result["commit"]):
-            raise ValueError("Expected a published commit")
+            raise ReviewResultError("Expected a published commit")
     return result
 
 
@@ -365,7 +369,9 @@ def log_event(db, seq, kind):
 
 def failed(state, job, phase, exc):
     error = phase + ": " + type(exc).__name__
-    if isinstance(exc, RuntimeError) and str(exc).startswith("Bug-report API returned HTTP "):
+    if isinstance(exc, ReviewResultError):
+        error += ": " + str(exc)
+    elif isinstance(exc, RuntimeError) and str(exc).startswith("Bug-report API returned HTTP "):
         error += " " + str(exc).split()[-1]
     delay = min(1800, 15 * 2 ** min(job["attempts"], 7))
     with queue.database(state) as db:
