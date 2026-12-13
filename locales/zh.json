@@ -169,6 +169,7 @@
   "seat.human": "真人",
   "seat.computer": "电脑",
   "notify.turn": "{name}已走完。轮到你在{game}中行动",
+  "notify.chat_invite_accepted": "{name} 接受了你的聊天邀请。",
   "notify.opponent": "你的对手",
   "notify.match_over": "{game}的对局已结束",
   "notify.player_joined": "{name}加入了你在{game}的对局",

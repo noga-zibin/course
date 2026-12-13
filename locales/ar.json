@@ -169,6 +169,7 @@
   "seat.human": "إنسان",
   "seat.computer": "كمبيوتر",
   "notify.turn": "لعب {name} دوره. دورك في {game}",
+  "notify.chat_invite_accepted": "قبل {name} دعوتك للدردشة.",
   "notify.opponent": "خصمك",
   "notify.match_over": "انتهت المباراة في {game}",
   "notify.player_joined": "انضم {name} إلى مباراتك في {game}",

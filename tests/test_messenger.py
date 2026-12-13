@@ -142,16 +142,47 @@ def test_group_receipts_follow_first_recipient_and_only_sync_changes():
     assert api.ok("GET", path, as_user=sender)["items"][0]["status"] == "read"
 
 
-def test_user_code_recruits_only_a_new_account():
+def test_chat_invite_connects_accounts_and_notifies_sender_once():
     api = Api(store=query_store("chat_recruitment"))
     inviter = api.new_user("Host")
     code = api.platform.get_user(inviter).user_code
+    path = "/friends/" + code
     guest = api.ok("POST", "/users", json={"display_name": "New", "invite_user_code": code})
-    recruited = api.platform.get_user(guest["id"])
-    assert (recruited.invited_by_user_id, recruited.invite_source, recruited.invited_via_match_id) == (inviter, 2, None)
-    existing, _ = api.platform.login_with_linked_account(kind="email", identifier="existing@example.test", display_name="Existing")
-    again, _ = api.platform.login_with_linked_account(kind="email", identifier="existing@example.test", display_name="Existing", invite_user_code=code)
+    api.passwords_by_user_id[guest["id"]] = guest["password"]
+    invited = api.platform.get_user(guest["id"])
+    assert (invited.invited_by_user_id, invited.invite_source, invited.invited_via_match_id) == (inviter, 2, None)
+    existing, _ = api.platform.login_with_linked_account(
+        kind="email", identifier="existing@example.test", display_name="Existing")
+    again, _ = api.platform.login_with_linked_account(
+        kind="email", identifier="existing@example.test", display_name="Existing", invite_user_code=code)
     assert existing.id == again.id and again.invited_by_user_id is None
+    assert inviter in invited.friend_ids and inviter in again.friend_ids
+    for _ in range(2):
+        assert api.ok("POST", path, as_user=guest["id"])["id"] == inviter
+    assert {guest["id"], again.id} <= api.platform.get_user(inviter).friend_ids
+    notices = api.ok("GET", "/users/me/notifications", as_user=inviter)["items"]
+    assert sorted((notice["event"], notice["url"]) for notice in notices) == sorted([
+        ("chat_invite_accepted", f"/portal#friend={guest['id']}"),
+        ("chat_invite_accepted", f"/portal#friend={again.id}"),
+    ])
+    people = api.ok("GET", "/messenger/people", as_user=inviter)
+    assert {person["id"] for person in people if person["is_friend"]} == {guest["id"], again.id}
+
+
+def test_chat_invite_accepts_a_signed_in_player_but_preserves_blocks():
+    api = Api(store=query_store("chat_link_blocks"))
+    host, viewer, blocked = [api.new_user(name) for name in ("Host", "Viewer", "Blocked")]
+    path = "/friends/" + api.platform.get_user(host).user_code
+    api.ok("GET", path, as_user=viewer)
+    assert not api.platform.get_user(host).friend_ids
+    assert not api.platform.get_user(viewer).friend_ids
+    assert api.ok("POST", path, as_user=viewer)["id"] == host
+    assert viewer in api.platform.get_user(host).friend_ids
+    assert host in api.platform.get_user(viewer).friend_ids
+    api.ok("PUT", f"/messenger/blocks/{blocked}", as_user=host)
+    assert api.request("POST", path, as_user=blocked).status_code == 403
+    assert blocked not in api.platform.get_user(host).friend_ids
+    assert not api.platform.get_user(blocked).friend_ids
 
 
 def test_presence_expires_without_a_foreground_heartbeat():

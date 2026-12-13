@@ -169,6 +169,7 @@
   "seat.human": "इंसान",
   "seat.computer": "कंप्यूटर",
   "notify.turn": "{name} ने चाल चली। {game} में आपकी बारी",
+  "notify.chat_invite_accepted": "{name} ने आपका चैट आमंत्रण स्वीकार किया।",
   "notify.opponent": "आपके प्रतिद्वंद्वी",
   "notify.match_over": "{game} का मैच समाप्त हुआ",
   "notify.player_joined": "{name} आपके {game} मैच में शामिल हुए",

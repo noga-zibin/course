@@ -95,6 +95,27 @@ test('a shared user link adds a friend and opens their conversation', async ({pa
   expect(await people.json()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
 
+test('a chat invite still connects both players after the sign-in handoff leaves the invite URL', async ({page,request})=>{
+  const sender=await createUser(request,uniqueName('Chat invite sender'));
+  const recipient=await createUser(request,uniqueName('Chat invite recipient'));
+  await page.goto('/user/'+sender.user_code);
+  await expect(page.getByRole('button',{name:'Continue to chats',exact:true})).toBeVisible();
+  await page.evaluate(async user=>{
+    await (window as any).BuildPlayStorage.setItem('game-platform.auth-response',JSON.stringify(user));
+  },recipient);
+  const accepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/friends/'+sender.user_code
+    && response.request().method()==='POST');
+  await page.goto('/portal');
+  expect((await accepted).ok()).toBeTruthy();
+  const headers={'X-User-Id':sender.id,'X-User-Password':sender.password};
+  const people=await request.get('/messenger/people',{headers});
+  expect(await people.json()).toEqual(expect.arrayContaining([expect.objectContaining({id:recipient.id,is_friend:true})]));
+  const notices=await request.get('/users/me/notifications',{headers});
+  expect((await notices.json()).items).toEqual([
+    expect.objectContaining({event:'chat_invite_accepted',url:'/portal#friend='+recipient.id}),
+  ]);
+});
+
 test('a cached conversation resumes both cursors and applies a read receipt without fetching history',async({page,request})=>{
   const user=await createUser(request,uniqueName('Sender'));
   await loginAs(page,user);

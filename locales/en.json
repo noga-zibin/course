@@ -169,6 +169,7 @@
   "seat.human": "Human",
   "seat.computer": "Computer",
   "notify.turn": "{name} moved. Your turn in {game}",
+  "notify.chat_invite_accepted": "{name} accepted your chat invite.",
   "notify.opponent": "Your opponent",
   "notify.match_over": "The match in {game} is over",
   "notify.player_joined": "{name} joined your match in {game}",

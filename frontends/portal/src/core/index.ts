@@ -1330,17 +1330,19 @@ export class PortalStore {
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear();
     this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, locale, storageError, network: !this.localOnly && isOnline() }); const guard = this.capture(); await this.reloadData(); guard();
     this.patch({ games: savedList(this.data.responses['/games']), myMatches: savedList(this.data.responses['/matches']), ...cachedCarousels(this.data.responses, true) }); await this.refresh(); guard();
-    await this.completeLinkLogin(target);guard();
+    const linkCompleted = await this.completeLinkLogin(target);guard();
     // Signing in from a game resets account-scoped data. Load the public game
     // again for this account if the player is still on that detail screen.
     if(gameLink&&this.requestedLink===gameLink){await this.selectGame(gameLink.id);guard();}
     const latest=await newAccountAttribution(this.state.accounts);guard();
-    if(equal(latest,target))await forgetMatchAttribution();
+    if(linkCompleted&&equal(latest,target))await forgetMatchAttribution();
   }
   private async completeLinkLogin(target:MatchAttribution){
     const guard=this.capture();
     try{
-      if(target.invite_token){
+      if(target.invite_user_code){
+        await this.request('POST', '/friends/'+encodeURIComponent(target.invite_user_code));
+      }else if(target.invite_token){
         const token=target.invite_token,active=this.requestedLink?.kind==='invite'&&this.requestedLink.id===token;
         if(active){
           // The App may already be accepting the same invitation. Share that
@@ -1358,7 +1360,12 @@ export class PortalStore {
         // completed. Restore the requested target, not just rendered state.
         if(this.requestedLink?.kind==='match'&&this.requestedLink.id===id)await this.selectMatch(id,undefined,match,false);
       }
-    }catch{guard();/* A stale invite or lost connection must not undo login. */}
+      return true;
+    }catch(error){
+      guard();
+      // Clear invalid links, but keep a chat invite if the request can be retried.
+      return !target.invite_user_code || error instanceof ApiError && [400,403,404,422].includes(error.status);
+    }
   }
   async logout(id = this.state.account?.id) {
     const accounts = this.state.accounts.filter(a => a.id !== id);

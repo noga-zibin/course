@@ -584,7 +584,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
         const result=await api('GET','/messenger/rooms/'+initialRoom+'/info');
         if(live){setRoom(result);setCompose(false);}
       } else {
-        const id=friendCode?(await api('PUT','/friends/'+encodeURIComponent(friendCode))).id:friend;
+        const id=friendCode?(await api('POST','/friends/'+encodeURIComponent(friendCode))).id:friend;
         if(live&&id!==me)await open([id]);
       }
     });

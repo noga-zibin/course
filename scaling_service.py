@@ -714,6 +714,10 @@ class ScalablePlatform(GamePlatform):
         create = super().create_user
         return self._retry_transaction(lambda: create(**kwargs))
 
+    def accept_chat_invite(self, caller_id: str, code: str) -> User:
+        accept = super().accept_chat_invite
+        return self._retry_transaction(lambda: accept(caller_id, code))
+
     def login_with_linked_account(self, **kwargs) -> tuple[User, str | None]:
         login = super().login_with_linked_account
         return self._retry_transaction(lambda: login(**kwargs))

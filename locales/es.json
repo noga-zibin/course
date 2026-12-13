@@ -169,6 +169,7 @@
   "seat.human": "Persona",
   "seat.computer": "Ordenador",
   "notify.turn": "{name} ha jugado. Tu turno en {game}",
+  "notify.chat_invite_accepted": "{name} aceptó tu invitación para chatear.",
   "notify.opponent": "Tu oponente",
   "notify.match_over": "La partida en {game} ha terminado",
   "notify.player_joined": "{name} se unió a tu partida en {game}",

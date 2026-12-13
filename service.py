@@ -1144,6 +1144,7 @@ class GamePlatform:
             recruitment_history.record_node(self._store, user.id, created_at=user.created_at)
             user = self._attribute_recruitment(
                 user, invite_token=invite_token, invite_match_id=invite_match_id, invite_user_code=invite_user_code, signup=True, visitor_id=visitor_id)
+            user = self._accept_chat_invite_on_login(user, invite_user_code)
             conversion_funnel.record_event(self._store, "account_created", at=now,
                 identity="signup:" + user.id, user_id=user.id, visitor_id=visitor_id,
                 invite_source=user.invite_source, match_id=user.invited_via_match_id, owner_user_id=user.invited_by_user_id,
@@ -1261,23 +1262,80 @@ class GamePlatform:
         user = self._opponent_account(user_id) if user_id else None
         return user.display_name if user else None
 
+    def _chat_inviter(self, player: User, code: str) -> User:
+        uid = self._store.user_id_for_code(code.strip().lower())
+        inviter = self._opponent_account(uid) if uid else None
+        if inviter is None:
+            raise NotFoundError("user code not found")
+        if player.blocked_user_ids.intersection((inviter.id, *inviter.replaced_user_ids)) or (
+                inviter.blocked_user_ids.intersection((player.id, *player.replaced_user_ids))):
+            raise ForbiddenError("friend unavailable")
+        if inviter.id == player.id:
+            raise InvalidRequestError("choose another player's code")
+        return inviter
+
+    @staticmethod
+    def _with_friend(owner: User, friend: User) -> User:
+        aliases = {friend.id, *friend.replaced_user_ids}
+        friends = (owner.friend_ids - aliases) | {friend.id}
+        previous = owner.previous_opponent_ids - aliases
+        if friends == owner.friend_ids and previous == owner.previous_opponent_ids:
+            return owner
+        return replace(owner, friend_ids=friends, previous_opponent_ids=previous)
+
     def friend_by_code(self, caller_id: str, code: str, *, add: bool = True) -> User:
         with self._lock:
-            uid = self._store.user_id_for_code(code.strip().lower())
-            friend = self._opponent_account(uid) if uid else None
-            if friend is None:
-                raise NotFoundError("user code not found")
-            owner = self._require_user(caller_id)
-            if owner.blocked_user_ids.intersection((friend.id, *friend.replaced_user_ids)) or (
-                    friend.blocked_user_ids.intersection((owner.id, *owner.replaced_user_ids))):
-                raise ForbiddenError("friend unavailable")
-            if friend.id == owner.id:
-                raise InvalidRequestError("choose another player's code")
-            aliases = {friend.id, *friend.replaced_user_ids}
-            if add and (friend.id not in owner.friend_ids or owner.previous_opponent_ids & aliases):
-                self._store.put_user(replace(owner, friend_ids=(owner.friend_ids - aliases) | {friend.id},
-                                             previous_opponent_ids=owner.previous_opponent_ids - aliases))
+            owner = self._resolve_replaced(self._require_user(caller_id))
+            friend = self._chat_inviter(owner, code)
+            if add and (saved := self._with_friend(owner, friend)) is not owner:
+                self._store.put_user(saved)
             return friend
+
+    def accept_chat_invite(self, caller_id: str, code: str) -> User:
+        """Accept an invite link and return its sender for the direct chat."""
+        with self._lock:
+            player = self._resolve_replaced(self._require_user(caller_id))
+            inviter = self._chat_inviter(player, code)
+            self._connect_chat_invite(player, inviter)
+            return inviter
+
+    def _accept_chat_invite_on_login(self, player: User, code: str | None) -> User:
+        if not code:
+            return player
+        try:
+            inviter = self._chat_inviter(player, code)
+        except (NotFoundError, ForbiddenError, InvalidRequestError):
+            # A stale, self, or blocked invite cannot prevent sign-in.
+            return player
+        return self._connect_chat_invite(player, inviter)
+
+    def _connect_chat_invite(self, player: User, inviter: User) -> User:
+        """Save both sides and the sender's notice in the caller's transaction."""
+        saved_player = self._with_friend(player, inviter)
+        if saved_player is not player:
+            self._store.put_user(saved_player)
+        saved_inviter = self._with_friend(inviter, player)
+        if saved_inviter is inviter:
+            return saved_player
+        # A replay or an old alias of an existing friend is already connected.
+        if inviter.friend_ids.intersection((player.id, *player.replaced_user_ids)):
+            self._store.put_user(saved_inviter)
+            return saved_player
+        locale = i18n.normalize_locale(inviter.locale) or i18n.DEFAULT_LOCALE
+        entry = UserNotification(
+            id=self._new_notification_id(), event="chat_invite_accepted", title="BuildPlay",
+            body=i18n.translate("notify.chat_invite_accepted", locale, name=player.display_name),
+            url=f"/portal#friend={player.id}", created_at=self._clock(),
+        )
+        self._store.put_user(replace(saved_inviter, notifications=(entry, *inviter.notifications)[:100]))
+        if inviter.notifications_enabled:
+            messages = [PushMessage(
+                subscription=subscription, title=entry.title, body=entry.body, url=entry.url,
+                tag=f"chat-invite-{player.id}", notification_id=entry.id,
+            ) for subscription in self._store.list_push_subscriptions(user_id=inviter.id)]
+            if messages:
+                self._push_notifier.enqueue(messages)
+        return saved_player
 
     def get_user(self, user_id: str) -> User:
         # Reads only, so no lock: on Firestore the lock is a transaction (a round trip to
@@ -1670,6 +1728,7 @@ class GamePlatform:
         Returns (user, merged_from_user_id).
         """
         def finish_login(account: User) -> User:
+            account = self._accept_chat_invite_on_login(account, invite_user_code)
             # Google supplies email only after validating the email_verified claim.
             # Other provider profile fields and the saved profile are not proof.
             contact = identifier if kind in ("email", "phone") else email if kind == "google" else ""
