@@ -7,6 +7,7 @@ import datetime as dt
 from dataclasses import replace
 
 from game_platform.service import REACTION_TTL_SECONDS
+from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api, error
 
 UTC = dt.timezone.utc
@@ -55,6 +56,21 @@ def test_reaction_travels_to_the_other_player(api: Api) -> None:
     assert [row["emote"] for row in seen_by_bob] == ["laugh"]
     assert seen_by_bob[0]["sender_name"] == "alice"
     assert [row["emote"] for row in _reactions(api, match_id, as_user=alice)] == ["laugh"]
+
+
+def test_animal_reaction_stays_in_chat_after_board_overlay_expires() -> None:
+    api = Api(store=query_store("animal_reaction"))
+    now = _pin_clock(api)
+    match_id, alice, bob = _multiplayer_match(api)
+    room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
+    sent = _react(api, match_id, as_user=alice, emote="🐼")
+    assert sent.status_code == 201, sent.text
+    assert [row["emote"] for row in _reactions(api, match_id, as_user=bob)] == ["🐼"]
+    now[0] += dt.timedelta(seconds=REACTION_TTL_SECONDS + 1)
+    assert _reactions(api, match_id, as_user=bob) == []
+    for player in (alice, bob):
+        items = api.ok("GET", "/messenger/rooms/" + room["id"], as_user=player)["items"]
+        assert [(i["sender"], i["text"]) for i in items if i["kind"] == "text"] == [(alice, "🐼")]
 
 
 def test_reaction_needs_a_valid_emote(api: Api) -> None:

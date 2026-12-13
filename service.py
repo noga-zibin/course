@@ -232,6 +232,7 @@ class StorageUnavailableError(PlatformError):
 # the site's puppy character in different expressions (laugh, cheer, wow,
 # love, cool, good game), drawn as SVG on the client; the server only
 # carries the emote id.
+ANIMAL_REACTIONS = ("🐶", "🐱", "🐰", "🦊", "🐼", "🐯")
 REACTION_EMOTES: tuple[str, ...] = ("laugh", "cheer", "wow", "love", "cool", "gg")
 REACTION_COOLDOWN_SECONDS = 3
 REACTION_TTL_SECONDS = 10
@@ -3219,7 +3220,7 @@ class GamePlatform:
                 raise ForbiddenError("only players of this match can react")
             if match.status == "over":
                 raise ConflictError("the match is over")
-            if emote not in REACTION_EMOTES:
+            if emote not in REACTION_EMOTES and emote not in ANIMAL_REACTIONS:
                 raise InvalidRequestError("that reaction is not available")
             now = self._clock()
             last_sent = self._match_reaction_sent_at.get((match_id, caller_id))
@@ -3234,9 +3235,22 @@ class GamePlatform:
                 emote=emote,
                 created_at=now,
             )
-            self._prune_match_reactions(match_id, now)
-            self._match_reactions.setdefault(match_id, []).append(reaction)
-            self._match_reaction_sent_at[(match_id, caller_id)] = now
+            def show_on_board():
+                self._prune_match_reactions(match_id, now)
+                self._match_reactions.setdefault(match_id, []).append(reaction)
+                self._match_reaction_sent_at[(match_id, caller_id)] = now
+
+            if emote in ANIMAL_REACTIONS:
+                from game_platform.messenger import deliver, ensure_store, thread
+
+                store = ensure_store(self)
+                members = {self._resolve_replaced(self._require_user(uid)).id for uid in match.active_human_user_ids}
+                if user.id not in members or not 2 <= len(members) <= 8:
+                    raise ConflictError("no active match conversation")
+                deliver(self, thread(self, members), user.id, "text", emote, reaction.id)
+                store._local.uow["after"].append(show_on_board)
+            else:
+                show_on_board()
             return reaction
 
     def recent_match_reactions(

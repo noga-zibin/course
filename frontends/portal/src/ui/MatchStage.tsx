@@ -32,7 +32,7 @@ import {JoinCodeShareCard, JoinWithCodePanel} from './JoinCode';
 
 const THREE_MINUTE_CHESS_ID='a2e9e477-2404-4ec1-afe0-f24940d87f61';
 
-export function MatchStage({chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,menuHeader,menuExtras,history,onMenuDismissed}:{chat:ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
+export function MatchStage({openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,menuHeader,menuExtras,history,onMenuDismissed}:{openChat:()=>void;chat:ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
   const {p,run,navigate,notify,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
   const match=p.selectedMatch!, game=p.game;
   const gameTitle=game?.name||matchGameName(match,p,copyText('Tic-tac-toe'))||copyText('Match');
@@ -250,7 +250,7 @@ export function MatchStage({chat,closeChat,invitePrompt=false,menuOpen=false,onC
           <View style={styles.moveSpinner}><ActivityIndicator color={colors.accent} size="large"/></View>
         </View>}
       </View>:<Empty>{copyText("Loading the match’s saved game version…")}</Empty>}
-    <MatchReactions key={`reactions:${sharingScope}`} match={match} chat={chat} closeChat={closeChat}/>
+    <MatchReactions key={`reactions:${sharingScope}`} match={match} openChat={openChat} chat={chat} closeChat={closeChat}/>
     {rendererError&&<Notice error>{rendererError}</Notice>}
     {history.error&&history.error!==p.error&&<Notice error>{history.error}</Notice>}
     <Dialog drawer instant visible={menuOpen||help||Boolean(confirm)} title={confirm?confirm==='resolve'?copyText("Use server version?"):confirm==='resign'?copyText('Resign this match?'):confirm==='delete'?copyText('Delete this match?'):copyText('Leave this match?'):help?t('ui.game.rules','How to play'):copyText('Match menu')} onClose={()=>{if(confirm)setConfirm('');else if(help)setHelp(false);else onCloseMenu();}} onDismiss={onMenuDismissed} wide bottomClearance={96}>

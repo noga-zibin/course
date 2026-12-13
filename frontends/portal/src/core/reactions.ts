@@ -5,6 +5,7 @@
 // seconds and the match poll delivers it; the client shows it once and drops
 // it. Nothing is stored in match history.
 
+export const ANIMAL_EMOJI = ['🐶', '🐱', '🐰', '🦊', '🐼', '🐯'];
 export const REACTION_EMOTES = ['laugh', 'cheer', 'wow', 'love', 'cool', 'gg'] as const;
 export type ReactionEmoteId = (typeof REACTION_EMOTES)[number];
 

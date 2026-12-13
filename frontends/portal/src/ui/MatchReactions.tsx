@@ -1,4 +1,4 @@
-import {canSendReaction, isReactionEmote, REACTION_DISPLAY_MS, REACTION_EMOTE_LABELS, REACTION_EMOTES, reactionSenderLabel, unseenReactions, type MatchReaction, type ReactionEmoteId} from '../core/reactions';
+import {ANIMAL_EMOJI, canSendReaction, isReactionEmote, REACTION_DISPLAY_MS, REACTION_EMOTE_LABELS, REACTION_EMOTES, reactionSenderLabel, unseenReactions, type MatchReaction, type ReactionEmoteId} from '../core/reactions';
 import {matchPlayerLabel} from '../core/player-label';
 import type {Match} from '../core/types';
 import {copyText} from '../platform/i18n';
@@ -10,7 +10,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Pressable, StyleSheet, View} from 'react-native';
 import Animated, {FadeIn, FadeOut} from 'react-native-reanimated';
 
-export function MatchReactions({match, chat, closeChat}: {match: Match; chat: React.ReactNode; closeChat:()=>void}) {
+export function MatchReactions({match, chat, openChat, closeChat}: {match: Match; openChat:()=>void; chat: React.ReactNode; closeChat:()=>void}) {
   const {p, run} = useApp();
   const [lastSentAt, setLastSentAt] = useState<number | null>(null);
   const [shown, setShown] = useState<MatchReaction[]>([]);
@@ -85,17 +85,20 @@ export function MatchReactions({match, chat, closeChat}: {match: Match; chat: Re
   const face = (emote: string): ReactionEmoteId => isReactionEmote(emote) ? emote : 'gg';
 
   return <><View testID="match-reactions" pointerEvents="box-none" style={styles.overlay}>
-    <View pointerEvents="none" style={styles.chips}>
+    <View pointerEvents="box-none" style={styles.chips}>
       {shown.map(reaction => (
-        <Animated.View key={reaction.id} entering={FadeIn.duration(200)} exiting={FadeOut.duration(500)} style={styles.chip}>
-          <ReactionEmote emote={face(reaction.emote)} size={28} />
+        <Animated.View key={reaction.id} entering={FadeIn.duration(200)} exiting={FadeOut.duration(500)} >
+          <Pressable style={styles.chip} accessibilityRole="button" accessibilityLabel={copyText('Chats')}
+            disabled={!canReact} onPress={openChat}>
+          {ANIMAL_EMOJI.includes(reaction.emote)?<Copy style={{fontSize:26,lineHeight:32}}>{reaction.emote}</Copy>:<ReactionEmote emote={face(reaction.emote)} size={28} />}
           <Copy>{reactionSenderLabel(reaction, ownId)}</Copy>
+          </Pressable>
         </Animated.View>
       ))}
     </View>
     </View>
-    {chat&&<Dialog visible instant title={copyText('Chats')} onClose={closeChat}>
-      {canReact && <View testID="reaction-picker" style={styles.emoteRow}>
+    {chat&&<Dialog visible instant startAtEnd title={copyText('Chats')} onClose={closeChat}>
+      {canReact && (local || !p.messengerAvailable || match.players.filter(player=>player.active!==false && player.kind==='human').length>8) && <View testID="reaction-picker" style={styles.emoteRow}>
         {REACTION_EMOTES.map(emote => (
           <Pressable key={emote} testID={`reaction-pick-${emote}`} accessibilityRole="button"
             accessibilityLabel={copyText(REACTION_EMOTE_LABELS[emote])}

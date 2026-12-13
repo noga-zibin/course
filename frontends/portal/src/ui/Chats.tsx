@@ -1,3 +1,4 @@
+import {ANIMAL_EMOJI} from '../core/reactions';
 import {isOnline} from '../platform/connectivity';
 import {PhotoPaste} from './PhotoPaste';
 import {ChatAttachment} from './ChatAttachment';
@@ -183,7 +184,7 @@ function Avatar({label,index=0,id}:{label:string;index?:number;id?:string}){
   return <View style={[s.avatar,{backgroundColor:['#bacbff','#b3eddf','#efc5e9','#f5d4a1'][index%4]}]}>
     <Copy style={{color:'#192438',fontWeight:'800'}}>{label.trim().slice(0,1).toUpperCase()}</Copy><PresenceDot id={id} overlay/></View>;
 }
-type ShareProps={shared?:DraftItem[];removeShared?:(id?:string)=>Promise<void>;revealSharedDraft?:()=>void;endedCalls?:ReadonlySet<string>};
+type ShareProps={matchReactionId?:string;shared?:DraftItem[];removeShared?:(id?:string)=>Promise<void>;revealSharedDraft?:()=>void;endedCalls?:ReadonlySet<string>};
 function FriendCode({open}:{open:(ids:string[])=>Promise<void>}){
   const {p,run}=useApp(),api=p.actions.messengerRequest;
   const [code,setCode]=useState(''),[error,setError]=useState('');
@@ -218,7 +219,7 @@ function DraftPhoto({item}:{item:DraftItem}){
   const size={width:160,height:120};
   return uri?<Image source={{uri}} accessibilityLabel="Photo attachment preview" resizeMode="contain" style={size}/>:<View style={size}/>;
 }
-function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted}:ShareProps & {muted:boolean;setMuted:(muted:boolean)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void}){
+function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted}:ShareProps & {muted:boolean;setMuted:(muted:boolean)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void}){
   const {p,run,openMatch,notify,callGame}=useApp();
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
   const {height:windowHeight}=useWindowDimensions();
@@ -264,6 +265,14 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
       setDraft(current=>current===value?'':current);
     }));
   };
+  const [animalsOpen,setAnimalsOpen]=useState(false);
+  const chooseAnimal=(emoji:string)=>sendText(()=>run(async()=>{
+    scroll.current.nearBottom=true;
+    if(matchReactionId)await p.actions.sendMatchReaction(matchReactionId,emoji);
+    else await p.actions.queueChat(room.id,randomUUID(),emoji);
+    setAnimalsOpen(false);
+    await feed.refresh();
+  }));
   const [picked,setPicked]=useState<DraftItem[]>([]);
   const mediaAction=usePendingAction();
   const queued=[...(shared??[]),...picked];
@@ -475,6 +484,7 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
       const result=await getDocumentAsync({type:'*/*',multiple:true,copyToCacheDirectory:true,base64:false});
       if(!result.canceled)setPicked(rows=>[...rows,...result.assets.map(asset=>({id:randomUUID(),name:asset.name,uri:asset.uri,mime:asset.mimeType,file:asset.file,size:asset.size}))]);
     })}>Attach file</Button></Row>
+    {animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
     <Row><PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}
       onPhoto={photo=>{
         if((photo.size??0)>MAX_CHAT_ATTACHMENT_BYTES){notify('Choose a photo of 32 MB or less.');return;}
@@ -482,17 +492,18 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
       }}><TextInput accessibilityLabel="Message" placeholder="Message" placeholderTextColor={colors.muted} style={s.composer}
         value={draft} maxLength={2000} onChangeText={setDraft} returnKeyType="send" blurOnSubmit={false}
         onSubmitEditing={submitDraft}/></PhotoPaste>
-      <Button compact disabled={sendingText||!draft.trim()} onPress={submitDraft}>Send</Button></Row>
+      <Button compact secondary label={copyText('Emoji')} expanded={animalsOpen} onPress={()=>setAnimalsOpen(!animalsOpen)}>☺</Button>
+      <Button compact label={copyText('Send')} disabled={sendingText||!draft.trim()} onPress={submitDraft}>➤</Button></Row>
     {/* Wait until the conversation and the shared draft are both laid out. */}
     {!!shared?.length&&(feed.page.room||feed.error)&&
       <View collapsable={false} onLayout={onSharedDraftLayout}/>}
   </View>;
 }
 
-export function Chats({initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:ShareProps & {initialMembers?:string;readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>}){
+export function Chats({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:ShareProps & {initialMembers?:string;readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>}){
   const {p,openAccount}=useApp();
   if(!p.account)return <View style={s.panel}><Title>Chats</Title><Copy>Message friends, make a call, or play a game together.</Copy><Button onPress={openAccount}>Continue to chats</Button></View>;
-  return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame}}/>;
+  return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame}}/>;
 }
 export function Calls({onCall}:{onCall:(call:Call)=>void}){
   const {p,openAccount}=useApp();
@@ -531,10 +542,11 @@ function CallList({onCall}:{onCall:(call:Call)=>void}){
     {!!feed.page.older&&<Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button>}
   </View>;
 }
-function Inbox({initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:Parameters<typeof Chats>[0]){
+function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:Parameters<typeof Chats>[0]){
   const {p,run}=useApp(),scope=JSON.stringify([p.baseUrl,p.account!.id]);
   const me=p.account!.canonical_user_id||p.account!.id,wide=useWindowDimensions().width>=820&&!initialMembers;
   const [room,setRoom]=useState<Room|null>(null),[openingRoster,setOpeningRoster]=useState(Boolean(initialMembers)),[compose,setCompose]=useState(false),[title,setTitle]=useState('');
+  const matchRoom=useRef<string|undefined>(undefined);
   const inbox=useFeed('/messenger/inbox',scope,true,room?.id);
   const api=p.actions.messengerRequest;
   const [options,setOptions]=useState<Room|null>(null);
@@ -556,7 +568,7 @@ function Inbox({initialMembers,shared,removeShared,revealSharedDraft,endedCalls,
         const members:string[]=JSON.parse(initialMembers);
         try {
           const result=await api('POST','/messenger/rooms',{members:members.filter(id=>id!==me)});
-          if(live){setRoom(result);setCompose(false);}
+          if(live){matchRoom.current=result.id;setRoom(result);setCompose(false);}
         } finally {
           if(live)setOpeningRoster(false);
         }
@@ -637,7 +649,7 @@ function Inbox({initialMembers,shared,removeShared,revealSharedDraft,endedCalls,
         await changeMute(options,!inbox.page.summaries?.[options.id]?.muted);setOptions(null);
       }))}>{copyText(inbox.page.summaries?.[options.id]?.muted?'Unmute chat':'Mute chat')}</Button>
     </Dialog>}
-    {room&&!compose?<Thread key={room.id} muted={inbox.page.summaries?.[room.id]?.muted??false}
+    {room&&!compose?<Thread key={room.id} matchReactionId={room.id===matchRoom.current?matchReactionId:undefined} muted={inbox.page.summaries?.[room.id]?.muted??false}
       setMuted={muted=>changeMute(room,muted)}
       {...{shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,onCall,openInvite,pickGame,readable}} back={()=>setRoom(null)} onPeople={()=>setCompose(true)}/>:
      wide&&<View style={[s.panel,s.empty]}><Title small>Choose a conversation</Title><Copy muted>Messages, calls, and shared games appear here.</Copy></View>}
