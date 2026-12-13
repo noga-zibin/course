@@ -95,6 +95,10 @@ class Store(Protocol):
 
     def get_bug_report(self, report_id: str) -> dict[str, Any] | None: ...
 
+    def user_feedback(self, user_id: str) -> list[dict]: ...
+
+    def feedback_events(self, report_id: str, after: int, user_id: str | None) -> dict | None: ...
+
     def list_bug_reports(self, *, status: str | None, limit: int, after: str | None = None, mail_stage: str | None = None) -> tuple[list[dict[str, Any]], str | None]: ...
 
     def set_bug_report_status(self, report_id: str, change: dict[str, Any], *, changed_by: str, now: str) -> dict[str, Any] | None: ...
@@ -1062,6 +1066,21 @@ class InMemoryStore:
         with self._bug_report_lock:
             return copy.deepcopy(self._bug_reports.get(report_id))
 
+    def user_feedback(self, user_id):
+        from game_platform.bug_reports import public_summary
+        with self._bug_report_lock:
+            rows = [public_summary(row) for row in self._bug_reports.values()
+                    if row.get("reporter_user_id") == user_id and not row.get("automatic")]
+            return sorted(rows, key=lambda r: (r["created_at"], r["id"]), reverse=True)
+
+    def feedback_events(self, report_id, after, user_id):
+        with self._bug_report_lock:
+            row = self._bug_reports.get(report_id)
+            if not row or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic"))):
+                return None
+            events = row.get("conversation", [])
+            return {"items": copy.deepcopy(events[after:after + 16]), "total": len(events)}
+
     def list_bug_reports(self, *, status, limit, after=None, mail_stage=None):
         from game_platform.bug_reports import report_summary
         from game_platform.paging import page_size
@@ -1076,12 +1095,23 @@ class InMemoryStore:
             return [copy.deepcopy(report_summary(row)) for row in selected], selected[-1]["id"] if len(rows) > limit else None
 
     def set_bug_report_status(self, report_id, change, *, changed_by, now):
-        from game_platform.bug_reports import changed_report, report_summary
+        from game_platform.bug_reports import changed_report, conversation_event, notify_feedback, report_summary
         with self._bug_report_lock:
             row = self._bug_reports.get(report_id)
             if row is None:
                 return None
-            row = changed_report(row, change, changed_by=changed_by, now=now)
+            updated = changed_report(row, change, changed_by=changed_by, now=now)
+            event = conversation_event(row, change, now)
+            if event:
+                events = row.get("conversation", [])
+                key = change.get("event_id")
+                if key and any(e.get("id") == key for e in events):
+                    return copy.deepcopy(report_summary(row))
+                updated = {**updated, "turn_count": len(events) + 1,
+                           "conversation": [*events, {**event, "id": key or str(len(events) + 1)}]}
+                if not change.get("timeline", {}).get("historical"):
+                    notify_feedback(self, row, event, now)
+            row = updated
             self._bug_reports[report_id] = row
             return copy.deepcopy(report_summary(row))
 

@@ -1,11 +1,10 @@
 [Unit]
-Description=BuildPlay private email outbox
+Description=BuildPlay private Gmail outbox
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=yoav_zibin
-LoadCredential=resend-key:/etc/buildplay/resend-key
 ExecStart=/usr/bin/python3 /home/yoav_zibin/.local/share/buildplay-feedback-runtime/outbound_mail.py serve --credentials /home/yoav_zibin/.local/share/buildplay-bug-reports/mailbox.json
 RuntimeDirectory=buildplay-mail
 RuntimeDirectoryMode=0700

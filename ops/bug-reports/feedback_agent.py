@@ -24,7 +24,7 @@ STRING = {"type": "string"}
 REPORT = schema({"state": {"type": "string", "enum": [*STATES, "acknowledged"]}, "investigation": STRING,
                  "scope": {"type": "string", "enum": ["routine", "substantial", "student_concern", "no_change"]},
                  "next_steps": STRING, "changes_summary": STRING, "score": {"type": ["integer", "null"]},
-                 "rationale": STRING, "commit": STRING, "email": STRING})
+                 "rationale": STRING, "commit": STRING, "message": STRING, "reproduced": {"type": "boolean"}, "analysis_summary": STRING})
 AUDIT = schema({"findings": STRING, "changes": STRING, "reviews": {"type": "array", "items": schema({
     "run": STRING, "finding": STRING, "revisit": {"type": "boolean"}})}})
 DECISION = schema({"decision": {"type": "string", "enum": ["approved", "declined", "unclear"]},
@@ -52,17 +52,19 @@ def checkout(config, state):
         yield repo
 
 
-def invoke(repo, prompt, contract):
+def invoke(repo, prompt, contract, *, thread_file=None):
     directory = repo.parent
     output = directory / "answer.json"
     spec = directory / "schema.json"
     spec.write_text(json.dumps(contract))
     unit = "buildplay-feedback-" + uuid.uuid4().hex
+    session = str(uuid.UUID(thread_file.read_text().strip())) if thread_file and thread_file.exists() else None
     args = ["systemd-run", "--user", "--quiet", "--pipe", "--wait", "--collect", "--unit", unit,
             "--slice=buildplay-feedback.slice", "-p", "MemoryMax=1200M", "-p", "MemorySwapMax=0",
             "-p", "CPUQuota=75%", "-p", "TasksMax=128", "-p", "Nice=10", "-p", "UMask=0077",
             "-p", "RuntimeMaxSec=600", "-p", "TimeoutStopSec=3", "-p", "KillMode=control-group",
-            "--working-directory", str(repo), "codex", "exec", "--ephemeral",
+            "--working-directory", str(repo), "codex", "exec", "-C", str(repo),
+            *(["resume", session] if session else []), *(["--json"] if thread_file else ["--ephemeral"]),
             "--dangerously-bypass-approvals-and-sandbox", "--model", MODEL,
             "-c", 'model_reasoning_effort="medium"', "--output-schema", str(spec),
             "-o", str(output), "-"]
@@ -73,6 +75,21 @@ def invoke(repo, prompt, contract):
         with (directory / "agent.log").open("wb") as log:
             subprocess.run(args, input=prompt.encode(), stdout=log, stderr=subprocess.STDOUT,
                            check=True, timeout=605)
+        if thread_file and not session:
+            with (directory / "agent.log").open(errors="replace") as events:
+                for line in events:
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(event, dict) and event.get("type") == "thread.started":
+                        thread_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                        temporary = thread_file.with_suffix(".tmp")
+                        temporary.write_text(str(uuid.UUID(event["thread_id"])))
+                        temporary.replace(thread_file)
+                        break
+                else:
+                    raise RuntimeError("Codex did not return the new feedback session ID")
         if output.stat().st_size > 128_000:
             raise ValueError("Oversized agent result")
         result = json.loads(output.read_text())

@@ -119,7 +119,11 @@ class BugReportConfig(_Section):
     # configured. These bypass account and shared-client submission quotas.
     unlimited_user_ids: tuple[str, ...] = ()
 
-    @field_validator("unlimited_user_ids")
+    feedback_owner_id: uuid.UUID | None = None
+    feedback_student_ids: tuple[str, ...] = ()
+    feedback_approval_thread: uuid.UUID | None = None
+
+    @field_validator("unlimited_user_ids", "feedback_student_ids")
     @classmethod
     def _canonical_user_ids(cls, values: tuple[str, ...]) -> tuple[str, ...]:
         for value in values:

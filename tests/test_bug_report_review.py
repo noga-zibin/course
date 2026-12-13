@@ -445,7 +445,7 @@ def test_compact_hourly_bootstrap_requires_the_complete_batch_workflow_and_safeg
     assert "hourly batch" in prompt and "group duplicates" in prompt
     assert "fresh review.py get policy" in prompt
     assert "Investigate every report without approval" in prompt
-    assert "substantial Portal change" in prompt and "approval_mail.py" in prompt
+    assert "substantial Portal change" in prompt and "portal" in prompt
     assert "confirm publication before handling each report" in prompt
     assert len(prompt) < len(instructions) // 4
     assert "owner_google_user_id" in instructions

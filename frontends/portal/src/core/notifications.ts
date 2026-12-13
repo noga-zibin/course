@@ -29,7 +29,7 @@ export function handsTurnToOpponent(before: Match, after: Match, userId: string)
 }
 
 /** Notification links only navigate within this server's player app. */
-export function notificationTarget(raw: string, baseUrl: string): {kind: 'match' | 'invite' | 'rematch' | 'chat' | 'friend'; id: string} | null {
+export function notificationTarget(raw: string, baseUrl: string): {kind: 'match' | 'invite' | 'rematch' | 'chat' | 'friend' | 'feedback'; id: string} | null {
   try {
     const base = new URL(baseUrl), url = new URL(raw, base);
     if (url.origin !== base.origin || url.username || url.password) return null;
@@ -37,6 +37,8 @@ export function notificationTarget(raw: string, baseUrl: string): {kind: 'match'
     if (invitePath) return {kind: 'invite', id: decodeURIComponent(invitePath[1])};
     if (!['/', '/portal', '/static/portal.html', '/static/app/', '/static/app/index.html'].includes(url.pathname)) return null;
     const fragment = new URLSearchParams(url.hash.slice(1));
+    const feedback=fragment.get('feedback');
+    if(feedback&&/^[a-f0-9]{32}$/.test(feedback))return {kind:'feedback',id:feedback};
     const friend = fragment.get('friend');
     if (friend && /^[a-zA-Z0-9_-]{1,128}$/.test(friend)) return {kind:'friend',id:friend};
     const chat=fragment.get('chat');

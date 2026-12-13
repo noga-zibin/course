@@ -2109,6 +2109,24 @@ class QueryStore:
             raise ValueError("bug report evidence is incomplete")
         return {**header, **json.loads(payload["json"])}
 
+    def user_feedback(self, user_id):
+        from game_platform.bug_reports import public_summary
+        query = self.collection("bug_reports").where(filter=FieldFilter("reporter_user_id", "==", user_id))
+        rows = [public_summary(row) for doc in query.stream() if not (row := doc.to_dict()).get("automatic")]
+        return sorted(rows, key=lambda r: (r["created_at"], r["id"]), reverse=True)
+
+    def feedback_events(self, report_id, after, user_id):
+        ref = self.ref("bug_reports", report_id)
+        row = self._read_doc(ref)
+        if not row or row.get("tombstone") or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic"))):
+            return None
+        total = row.get("turn_count", 0)
+        items = []
+        if after < total:
+            page = self._read_doc(ref.collection("body").document(f"turns-{after // 16}"))
+            items = page["items"][after % 16:min(16, total - after // 16 * 16)]
+        return {"items": items, "total": total}
+
     def list_bug_reports(self, *, status, limit, after=None, mail_stage=None):
         from game_platform.paging import page_size
         page_size(limit)
@@ -2121,13 +2139,29 @@ class QueryStore:
         return rows, rows[-1]["id"] if len(docs) > limit else None
 
     def set_bug_report_status(self, report_id, change, *, changed_by, now):
-        from game_platform.bug_reports import changed_report
+        from game_platform.bug_reports import changed_report, conversation_event, notify_feedback
         ref = self.ref("bug_reports", report_id)
         with self.atomic():
             row = self.raw_get(ref)
             if row is None:
                 return None
-            row = changed_report(row, change, changed_by=changed_by, now=now)
+            updated = changed_report(row, change, changed_by=changed_by, now=now)
+            event = conversation_event(row, change, now)
+            if event:
+                count = row.get("turn_count", 0)
+                body = ref.collection("body")
+                key = change.get("event_id")
+                if key and self.raw_get(body.document("event-" + key)):
+                    return row
+                page = body.document(f"turns-{count // 16}")
+                items = (self.raw_get(page) or {}).get("items", [])
+                self.raw_put(page, {"items": [*items, {**event, "id": key or str(count + 1)}]})
+                if key:
+                    self.raw_put(body.document("event-" + key), {"turn": count + 1})
+                updated = {**updated, "turn_count": count + 1}
+                if not change.get("timeline", {}).get("historical"):
+                    notify_feedback(self, row, event, now)
+            row = updated
             self.raw_put(ref, row)
         return row
 

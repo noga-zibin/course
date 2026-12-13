@@ -185,6 +185,14 @@ class SavingStore:
         with self._lock:
             return self._inner.get_bug_report(report_id)
 
+    def user_feedback(self, user_id):
+        with self._lock:
+            return self._inner.user_feedback(user_id)
+
+    def feedback_events(self, report_id, after, user_id):
+        with self._lock:
+            return self._inner.feedback_events(report_id, after, user_id)
+
     def list_bug_reports(self, *, status, limit, after=None, mail_stage=None):
         with self._lock:
             return self._inner.list_bug_reports(status=status, limit=limit, after=after, mail_stage=mail_stage)

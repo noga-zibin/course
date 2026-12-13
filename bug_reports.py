@@ -79,15 +79,18 @@ class BugReportCreate(BaseModel):
 
 
 FEEDBACK_STATUSES = {"pending": "handling", "pending_user": "open", "pending_owner": "escalated",
-                     "pending_verification": "handling", "closed": "handled", "verified": "handled"}
+                     "pending_verification": "handling", "closed": "handled", "verified": "handled", "acknowledged": "handled"}
 
 
 class FeedbackReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
     run: uuid.UUID
-    state: Literal["pending", "pending_user", "pending_owner", "pending_verification", "closed", "verified"]
+    state: Literal["pending", "pending_user", "pending_owner", "pending_verification", "closed", "verified", "acknowledged"]
     score: Annotated[int, Field(strict=True, ge=0, le=10)] | None
     rationale: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    message: Annotated[str, StringConstraints(max_length=4000)] = ""
+    reproduced: bool = False
+    analysis_summary: Annotated[str, StringConstraints(max_length=2000)] = ""
 
 
 class BugReportStatusChange(BaseModel):
@@ -161,7 +164,7 @@ def reviewed_report(row):
 
 
 def report_summary(row):
-    return {key: value for key, value in row.items() if key not in ("screenshot", "diagnostics")}
+    return {key: value for key, value in row.items() if key not in ("screenshot", "diagnostics", "conversation")}
 
 
 def take_report_slot(previous, now, *, automatic=False, fingerprint=None):
@@ -208,12 +211,93 @@ def prepare_report_limits(previous_by_key, row):
             for key, previous in previous_by_key.items()}
 
 
+class FeedbackReply(BaseModel):
+    id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,100}$")]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+class FeedbackDecision(BaseModel):
+    decision: Literal["approved", "declined"]
+    version: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+
+
+class ReviewEvent(BaseModel):
+    id: uuid.UUID
+    state: Annotated[str, StringConstraints(min_length=1, max_length=50)]
+    text: Annotated[str, StringConstraints(max_length=4000)]
+    at: AwareDatetime
+    historical: bool = False
+
+
+def utc_now():
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def public_summary(row):
+    return {"id": row["id"], "title": row["text"][:160], "created_at": row["created_at"],
+            "updated_at": row["updated_at"], "state": row.get("feedback_state") or row["status"]}
+
+
+def awaiting_decision(row):
+    decision = row.get("authorization") or {}
+    return row["status"] == "escalated" and (
+        not decision or decision["decided_at"] < (row.get("approval_requested_at") or ""))
+
+
+def legacy_milestones(row):
+    events = []
+    for field, state in (("released_at", "pending_verification"), ("rolled_out_at", "verified")):
+        if row.get(field) and not row.get("turn_count"):
+            events.append({"at": row[field], "state": state, "role": "system", "text": ""})
+    return events
+
+
+def conversation_event(row, change, now):
+    if "portal_reply" in change:
+        return {"role": "reporter", "state": "open", "at": now, "text": change["portal_reply"]}
+    if "timeline" in change:
+        event = change["timeline"]
+        return {"role": "agent", "state": event["state"], "at": event["at"], "text": event["text"]}
+    if "decision" in change:
+        return {"role": "system", "state": change["decision"], "at": now, "text": ""}
+    if "status" in change:
+        feedback = change.get("feedback") or {}
+        return {"role": "agent", "at": now, "state": feedback.get("state", change["status"]),
+                "analysis": feedback.get("analysis_summary", ""), "text": feedback.get("message", ""), "reproduced": feedback.get("reproduced", False)}
+    return None
+
+
+def notify_feedback(store, row, event, now):
+    from game_platform.models import UserNotification
+    if row.get("automatic") or not row.get("reporter_user_id") or event["role"] == "reporter":
+        return
+    user = store.get_user(row["reporter_user_id"])
+    if not user or user.replaced_by_user_id:
+        return
+    titles = {"investigating": "Review started", "pending": "Investigation update", "pending_user": "Reply requested",
+              "pending_owner": "Awaiting approval", "pending_verification": "Awaiting live verification",
+              "verified": "Fix verified", "closed": "Report closed", "approved": "Proposal approved",
+              "declined": "Proposal declined", "acknowledged": "Reply acknowledged"}
+    entry = UserNotification(id=uuid.uuid4().hex, event="feedback", title=titles.get(event["state"], "Feedback update"),
+        body=event["text"][:180] or row["text"][:180], url="/portal#feedback=" + row["id"],
+        created_at=dt.datetime.fromisoformat(now))
+    store.put_user(replace(user, notifications=(entry, *user.notifications)[:100]))
+
+
 def changed_report(row, change, *, changed_by, now):
     """Check an optimistic claim/review before changing a stored report header."""
     if ((change.get("expected_status") is not None and row["status"] != change["expected_status"])
             or (change.get("expected_updated_at") is not None and row["updated_at"] != change["expected_updated_at"])):
         from game_platform.service import ConflictError
         raise ConflictError("this bug report changed; reload it before updating")
+    if "timeline" in change:
+        return row
+    if "portal_reply" in change:
+        # Authorization is checked in the same transaction as appending the message.
+        if row.get("automatic") or row.get("reporter_user_id") != change["author_id"]:
+            raise HTTPException(404, "Feedback not found")
+        return {**row, "reply_to_handled": row["status"] == "handled" or row.get("reply_to_handled", False), "status": "open", "feedback_state": None, "feedback_run": None,
+                "updated_at": now, "changed_by": "reporter", "latest_reply": change["event_id"], "latest_reply_at": now}
     if "mail_delivered" in change:
         stage = change["mail_delivered"]
         if stage == row.get("mail_stage") and stage in ("receipt", "release"):
@@ -241,20 +325,20 @@ def changed_report(row, change, *, changed_by, now):
         assessment = BugReportAssessmentChange.model_validate(change)
         updates = {"score": assessment.score, "score_rationale": assessment.score_rationale}
     else:
-        updates = {"status": change["status"], "resolution": change["resolution"],
+        updates = {"reply_to_handled": False, "status": change["status"], "resolution": change["resolution"],
                    "commit": change.get("commit")}
         if feedback := change.get("feedback"):
             updates.update(feedback_state=feedback["state"], feedback_run=str(feedback["run"]),
                            score=feedback["score"], score_rationale=feedback["rationale"])
         elif row.get("feedback_state"):
             updates.update(feedback_state=None, feedback_run=None)
+        if (change.get("feedback") or {}).get("state") == "pending_owner":
+            updates.update(approval_question=change["feedback"].get("message", ""), approval_requested_at=now)
         if change["status"] == "handling" and change.get("commit"):
             if change["commit"] != row.get("release_commit") or not row.get("released_at"):
                 updates.update(release_commit=change["commit"], released_at=now, rolled_out_at=None)
         elif change["status"] == "handled" and change.get("rollout_verified"):
             released_at = row.get("released_at") if row.get("release_commit") == change["commit"] else None
-            if row.get("mail_stage") == "sent" and not row.get("rolled_out_at"):
-                updates["mail_stage"] = "release"
             updates.update(release_commit=change["commit"], released_at=released_at or now,
                            rolled_out_at=now)
         if row["status"] == "handled" and change["status"] != "handled":
@@ -338,6 +422,13 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
     instance = uuid.uuid4().hex
     sequence = 0
 
+    def wake(identifier):
+        nonlocal sequence
+        with arrival_condition:
+            sequence += 1
+            arrivals.append((sequence, identifier))
+            arrival_condition.notify_all()
+
     @router.post("/bug-reports", status_code=201)
     async def submit_report(request: Request, platform=Depends(platform_dependency), caller_id=Depends(caller_dependency)):
         expected_admin = request.headers.get("x-bug-report-admin-user")
@@ -373,7 +464,6 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
         client = request.client.host if request.client else "unknown"
 
         def save():
-            nonlocal sequence
             # Read identity and save evidence in the same unit of work: the
             # query backend bypasses stale caches for transaction reads.
             with platform._lock:
@@ -403,12 +493,6 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
                        "reporter_user_id": caller_id, "status": "open", "created_at": now,
                        "updated_at": now, "resolution": "", "commit": None, "changed_by": None,
                        "score": None, "score_rationale": "", "changes_summary": ""}
-                if not report.automatic and user and user.id == caller_id and not user.replaced_by_user_id:
-                    address = next((account.identifier for account in user.linked_accounts if account.kind == "email"), "")
-                    if not address and any(account.kind == "google" for account in user.linked_accounts):
-                        address = user.email
-                    if address:
-                        row.update(contact_email=address, mail_stage="receipt")
                 created = platform._store.create_bug_report(row, rate_keys=rate_keys, idempotent=key is not None)
                 if created is False:
                     return JSONResponse(status_code=200, content={"status": "duplicate"})
@@ -417,16 +501,111 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
                         name: created[name] for name in ("id", "status", "created_at")
                     })
                 result = {"id": row["id"], "status": row["status"], "created_at": now}
-            with arrival_condition:
-                sequence += 1
-                arrivals.append((sequence, row["id"]))
-                arrival_condition.notify_all()
+            wake(row["id"])
             return result
 
         return await run_in_threadpool(save)
 
+    def identity(platform, caller):
+        user = platform._store.get_user(caller) if caller else None
+        if not user or user.replaced_by_user_id:
+            raise HTTPException(401, "Sign in to see your feedback")
+        return user
+
+    def is_owner(user, settings):
+        return user.id == str(settings.feedback_owner_id) and any(a.kind == "google" for a in user.linked_accounts)
+
+    def own_report(platform, caller, identifier):
+        user = identity(platform, caller)
+        row = platform._store.get_bug_report(identifier)
+        if not row or row.get("automatic") or row.get("reporter_user_id") != user.id:
+            raise HTTPException(404, "Feedback not found")
+        return row
+
+    @router.get("/me/feedback")
+    def feedback_list(request: Request, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
+        user = identity(platform, caller)
+        settings = request.app.state.bug_report_config
+        owner = is_owner(user, settings)
+        trusted = owner or user.trusted_reporter is True or (
+            user.trusted_reporter is None and user.id in settings.feedback_student_ids)
+        return {"trusted": trusted, "owner": owner, "items": platform._store.user_feedback(user.id)}
+
+    @router.get("/me/feedback/{identifier}")
+    def feedback_detail(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
+        row = own_report(platform, caller, identifier)
+        return {**public_summary(row), "text": row["text"], "screenshot": row.get("screenshot"),
+                "milestones": legacy_milestones(row)}
+
+    @router.get("/me/feedback/{identifier}/events")
+    def feedback_events(identifier: str, after: int = Query(0, ge=0), platform=Depends(platform_dependency),
+                        caller=Depends(caller_dependency)):
+        user = identity(platform, caller)
+        result = platform._store.feedback_events(identifier, after, user.id)
+        if result is None:
+            raise HTTPException(404, "Feedback not found")
+        return result
+
+    @router.post("/me/feedback/{identifier}/messages")
+    def feedback_reply(identifier: str, reply: FeedbackReply, platform=Depends(platform_dependency),
+                       caller=Depends(caller_dependency)):
+        user = identity(platform, caller)
+        row = platform._store.set_bug_report_status(identifier, {"portal_reply": reply.text,
+            "event_id": str(reply.id), "author_id": user.id}, changed_by="reporter", now=utc_now())
+        if row is None:
+            raise HTTPException(404, "Feedback not found")
+        wake(identifier)
+        return {"status": "accepted"}
+
+    def owner_only(request, platform, caller):
+        if not is_owner(identity(platform, caller), request.app.state.bug_report_config):
+            raise HTTPException(403, "Owner access required")
+
+    @router.get("/me/feedback-approvals")
+    def approvals(request: Request, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
+        owner_only(request, platform, caller)
+        after = None
+        items = []
+        while True:
+            rows, after = platform._store.list_bug_reports(status="escalated", limit=100, after=after)
+            items.extend({**public_summary(r), "proposal": r.get("approval_question") or r["text"]} for r in rows
+                         if awaiting_decision(r))
+            if not after:
+                return {"items": items}
+
+    @router.post("/me/feedback-approvals/{identifier}")
+    def approval(request: Request, identifier: str, choice: FeedbackDecision,
+                 platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
+        owner_only(request, platform, caller)
+        row = platform._store.get_bug_report(identifier)
+        if not row or not awaiting_decision(row):
+            raise HTTPException(409, "This proposal is no longer pending")
+        scope = request.app.state.bug_report_config.feedback_approval_thread
+        if not scope:
+            raise HTTPException(503, "Owner decisions are not configured")
+        now = utc_now()
+        platform._store.set_bug_report_status(identifier, {"decision": choice.decision,
+            "reporter_user_id": row.get("reporter_user_id"), "decided_at": now, "expected_status": "escalated",
+            "scope": {"repository": "yoav-zibin/course", "branch": "main", "thread_id": str(scope),
+                      "api_origin": ["https", "buildplay.fun", 443]}, "expected_updated_at": choice.version},
+            changed_by="portal-owner", now=now)
+        wake(identifier)
+        return {"decision": choice.decision}
+
     private = APIRouter(include_in_schema=False,
                         dependencies=[Depends(master_dependency)])
+
+    @private.get("/admin/bug-reports/{identifier}/events")
+    def private_events(identifier: str, after: int = Query(0, ge=0), platform=Depends(platform_dependency)):
+        return platform._store.feedback_events(identifier, after, None)
+
+    @private.post("/admin/bug-reports/{identifier}/events", dependencies=[Depends(automation_dependency)])
+    def record_event(identifier: str, event: ReviewEvent, platform=Depends(platform_dependency)):
+        row = platform._store.set_bug_report_status(identifier, {"timeline": event.model_dump(mode="json"),
+            "event_id": str(event.id)}, changed_by="feedback-worker", now=utc_now())
+        if row is None:
+            raise HTTPException(404, "Feedback not found")
+        return {"accepted": True}
 
     @private.get("/admin/report-arrivals")
     def report_arrivals(request: Request, cursor: str = Query(default="", max_length=100)):
@@ -481,26 +660,6 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
                 raise HTTPException(404, "canonical user not found")
             platform._store.put_user(replace(user, trusted_reporter=trusted))
         return {"trusted": trusted}
-
-    @private.get("/admin/report-mail/{stage}")
-    def pending_mail(stage: Literal["receipt", "release"], cursor: str | None = None,
-                     platform=Depends(platform_dependency)):
-        store = platform._store
-        scope = [getattr(store, "namespace", "local"), "report-mail", stage]
-        try:
-            after = decode_cursor(scope, cursor)
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        rows, after = store.list_bug_reports(status=None, mail_stage=stage, limit=50, after=after)
-        return {"ids": [row["id"] for row in rows], "cursor": encode_cursor(scope, after) if after else None}
-
-    @private.post("/admin/bug-reports/{report_id}/mail/{stage}", dependencies=[Depends(automation_dependency)])
-    def mail_delivered(report_id: str, stage: Literal["receipt", "release"], platform=Depends(platform_dependency)):
-        row = platform._store.set_bug_report_status(report_id, {"mail_delivered": stage},
-                                                     changed_by="report-mail", now=dt.datetime.now(dt.UTC).isoformat())
-        if row is None:
-            raise HTTPException(404, "report not found")
-        return {"stage": row.get("mail_stage")}
 
     def reviewer_name(request):
         import binascii

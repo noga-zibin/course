@@ -24,15 +24,15 @@ type CaptureContext = {
 // Native reports are presented inside the already-open Modal. Keep the input's
 // state in that rendered tree: relaying each controlled value through the
 // parent/modal effect can overwrite newer native keystrokes with an older value.
-function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClose,onSent}: {
+function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClose,onSent,onFeedback}: {
   p:PortalState;screenshot:string|null;captureError:string;captured:CaptureContext;
-  draft:{current:string};inputRef:React.RefObject<React.ComponentRef<typeof TextInput>|null>;onClose:()=>void;onSent:(submittedText:string)=>void;
+  draft:{current:string};inputRef:React.RefObject<React.ComponentRef<typeof TextInput>|null>;onClose:()=>void;onSent:(submittedText:string)=>void;onFeedback:()=>void;
 }) {
   const [text,setText]=useState(draft.current),[error,setError]=useState(''),[sent,setSent]=useState<{id?:string}|null>(null);
   const [submitting,setSubmitting]=useState(false);
   const sending=useRef(false);
   const layoutRecorded=useRef(false);
-  if(sent)return <View style={{gap:18}}><Notice>{sent.id?copyText("Thanks! Your report was sent."):copyText("Report saved on this device. It will send when you reconnect.")}</Notice>{sent.id&&<Copy small muted>{copyText("Report {v0}",{v0:sent.id})}</Copy>}<Button onPress={onClose}>{copyText("Close")}</Button></View>;
+  if(sent)return <View style={{gap:18}}><Notice>{sent.id?copyText("Thanks! Your report was sent."):copyText("Report saved on this device. It will send when you reconnect.")}</Notice>{sent.id&&<Copy small muted>{copyText("Report {v0}",{v0:sent.id})}</Copy>}<Button secondary onPress={()=>{onClose();onFeedback();}}>{copyText("View my feedback")}</Button><Button onPress={onClose}>{copyText("Close")}</Button></View>;
   const preview=<>
     <View collapsable={false} onLayout={()=>{
       if(layoutRecorded.current)return;
@@ -75,7 +75,7 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
   </View>;
 }
 
-export function BugReporter({p,screen}: {p:PortalState;screen:string}) {
+export function BugReporter({p,screen,onFeedback}: {p:PortalState;screen:string;onFeedback:()=>void}) {
   const [report,setReport]=useState<{screenshot:string|null;error:string;captured:CaptureContext}|null>(null);
   const scope=JSON.stringify([p.baseUrl,p.account?.id??'visitor']);
   if(!accountDrafts.has(scope))accountDrafts.set(scope,{current:''});
@@ -118,7 +118,7 @@ export function BugReporter({p,screen}: {p:PortalState;screen:string}) {
   }),[dimensions.width,dimensions.height]);
   const close=()=>{opened.current=false;setReport(null);recordDiagnosticEvent('bug_report_closed');};
   return <BugReportDialog visible={report!==null} title={copyText("Report a bug or feature request")} onClose={close} wide>
-    {report&&<BugReportForm p={p} screenshot={report.screenshot} captureError={report.error} captured={report.captured} draft={draft} inputRef={inputRef} onClose={close} onSent={submittedText=>{
+    {report&&<BugReportForm onFeedback={onFeedback} p={p} screenshot={report.screenshot} captureError={report.error} captured={report.captured} draft={draft} inputRef={inputRef} onClose={close} onSent={submittedText=>{
       // A late response must not erase edits made while it was in flight.
       if(draft.current===submittedText)draft.current='';
     }}/>}

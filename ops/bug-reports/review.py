@@ -222,6 +222,10 @@ def with_review_policy(config, report, authorization=None):
     stored = stored_decision(config, report)
     explicit = stored == "approved" or (stored is None and consistent and bool(approval)
                                          and approval.get("reporter_user_id") == identifier)
+    if report.get("latest_reply_at") and explicit:
+        # A new proposal in an existing conversation cannot inherit approval of an earlier one.
+        dated = (report.get("authorization") or approval).get("decided_at")
+        explicit = bool(dated and str(dated) >= report["latest_reply_at"])
     declined = stored == "declined" or (stored is None and report["id"] in authorization["declined"])
     pending = authorization.get("email_questions", {}).get(report["id"]) or authorization["pending"]
     if decision_covers_question(config, report, pending):
@@ -562,7 +566,8 @@ def delivery_prompt(state_dir, config, count):
         "substantial Portal change or significant change to a game. Use fresh review.py get policy "
         "and preserve existing decisions. List each symptom and its next action. Group only shared causes. "
         "An unrelated approval never blocks authorized work. Check the original symptom and client diagnostics for match ID, browser version and device details before asking for missing observations. "
-        "After the final arrival check, send one report_digest.py email per reporting user with updates, original submissions first and bold outcomes. Read owner approval replies and email grouped pending decisions using approval_mail.py. "
+        "Publish player-facing updates to the report conversation in the portal. "
+
         "Integrate upstream main, preserve others' changes, push verified fixes directly to main, "
         "and confirm publication before handling each report. Never print or commit private evidence or credentials.\n"
         "Scheduler state directory: " + str(state_dir.resolve()) + ".\n"
@@ -765,22 +770,6 @@ def watch(state_dir, *, dry_run=False, now=None):
     if not dry_run:
         identifiers -= close_array_at_duplicates(state_dir, config, api, identifiers)
     identifiers = actionable_review_ids(state_dir, config, api, authorizations(state_dir, config), identifiers)
-    if config.get("reporter_mail"):
-        # Owner replies can arrive independently of a checkpointed report changing.
-        auth = authorizations(state_dir, config)
-        identifiers.update(auth.get("email_questions", {}))
-        identifiers.update(auth.get("student_experience_concerns", {}))
-        if auth["pending"]:
-            identifiers.add(auth["pending"]["report_id"])
-        identifiers.update(api.mail_queue("release"))
-        identifiers.update(authorizations(state_dir, config)["declined"])
-        identifiers.update(p.stem for p in (state_dir / "decline-conversations").glob("*.json"))
-        identifiers.update(p.stem for p in (state_dir / "digest-threads").glob("*.json"))
-        # Include unresolved conversations even when an evidence checkpoint
-        # suppressed their unchanged report. Email replies arrive independently.
-        for status in ("open", "handling", "escalated"):
-            for page in api.pages(status=status):
-                identifiers.update(report_id(row["id"]) for row in page if row.get("contact_email") or stored_decision(config, row) == "declined")
     receipt = state_dir / "pending.json"
     if not identifiers:
         if not dry_run:

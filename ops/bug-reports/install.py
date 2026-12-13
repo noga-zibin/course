@@ -123,8 +123,6 @@ def main():
         config, previous, student_user_ids=students,
         validate_student_ids=validate_student_user_ids,
     )
-    if args.server_config and api_origin(config["api_base"]) == ("buildplay.fun", 443):
-        config["reporter_mail"] = True
     BugAPI(config)
     save_json(state / "config.json", config)
     directory = Path.home() / ".config/systemd/user"
@@ -146,25 +144,19 @@ def main():
                           "[Slice]\nMemoryMax=3G\nMemorySwapMax=0\nCPUQuota=150%\nTasksMax=400\n")
     subprocess.run(["systemd-analyze", "--user", "verify", str(service), str(audit), str(timer),
                     str(slice_unit)], check=True)
-    if config.get("reporter_mail"):
-        mail_units = [("buildplay-report-receipts", "receipts", "Queue BuildPlay manual report receipts")]
-        for mail_unit, command, description in mail_units:
-            (directory / (mail_unit + ".service")).write_text(
-                f"[Unit]\nDescription={description}\n[Service]\nType=oneshot\nUMask=0077\n"
-                "ExecStart=/usr/bin/python3 " + unit_path(ROOT / "reporter_mail.py") +
-                " --state-dir " + unit_path(state) + " " + command + "\n")
-            (directory / (mail_unit + ".timer")).write_text(
-                f"[Unit]\nDescription={description}\n[Timer]\n"
-                "OnStartupSec=30s\nOnUnitInactiveSec=1min\nAccuracySec=10s\n[Install]\nWantedBy=timers.target\n")
+    (directory / "buildplay-feedback-approvals.service").write_text(
+        "[Unit]\nDescription=Send the daily feedback approvals\n[Service]\nType=oneshot\nUMask=0077\n"
+        + command + " approvals\nRestart=on-failure\nRestartSec=60\n")
+    (directory / "buildplay-feedback-approvals.timer").write_text(
+        "[Unit]\nDescription=Daily owner approval digest\n[Timer]\nOnCalendar=*-*-* 18:00:00 America/New_York\n"
+        "AccuracySec=1s\nPersistent=true\n[Install]\nWantedBy=timers.target\n")
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-    for retired in ("buildplay-bug-reports.timer", "buildplay-mail-backlog.timer"):
+    for retired in ("buildplay-bug-reports.timer", "buildplay-mail-backlog.timer", "buildplay-report-receipts.timer"):
         if (directory / retired).exists():
             subprocess.run(["systemctl", "--user", "disable", "--now", retired], check=True)
     subprocess.run(["systemctl", "--user", "enable", UNIT + ".service", AUDIT + ".timer"], check=True)
     subprocess.run(["systemctl", "--user", "restart", UNIT + ".service", AUDIT + ".timer"], check=True)
-    if config.get("reporter_mail"):
-        for mail_unit, _, _ in mail_units:
-            subprocess.run(["systemctl", "--user", "enable", "--now", mail_unit + ".timer"], check=True)
+    subprocess.run(["systemctl", "--user", "enable", "--now", "buildplay-feedback-approvals.timer"], check=True)
 
 
 if __name__ == "__main__":

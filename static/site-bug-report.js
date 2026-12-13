@@ -419,7 +419,7 @@
           : t("ui.site_bug.queued", "Report saved on this device. It will send when you reconnect.");
         content.replaceChildren(element("p", {role: "status", textContent: message}));
         if (report?.id) content.append(element("p", {class: "site-bug-muted", textContent: t("ui.site_bug.report_id", "Report {id}", {id: report.id})}));
-        content.append(done);
+        content.append(element("a", {href: "/portal#feedback", textContent: t("ui.site_bug.feedback", "View my feedback")}), done);
       } catch (error) {
         recordLog("warn", "bug_report_upload", error);
         if (current !== opened || scope !== capturedScope) return;
