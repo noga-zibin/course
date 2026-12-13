@@ -40,6 +40,27 @@ def test_restart_after_report_write_finishes_outbox_without_another_agent(worker
             "queued", "review started", "review completed"]
 
 
+def test_manual_report_starts_without_a_public_placeholder(worker, tmp_path, monkeypatch):
+    identifier = "a" * 32
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "one", "submission")
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    row = {"id": identifier, "reporter_user_id": "player", "updated_at": "v1", "status": "open"}
+    api = Mock()
+    api.get.return_value = row
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+
+    class ReviewStarted(Exception):
+        pass
+
+    investigate = Mock(side_effect=ReviewStarted)
+    monkeypatch.setattr(worker, "investigate", investigate)
+    with pytest.raises(ReviewStarted):
+        worker.process(tmp_path, {}, job)
+    investigate.assert_called_once()
+    api.request.assert_not_called()
+
+
 def test_stale_reply_is_requeued_for_new_state(worker, tmp_path, monkeypatch):
     with worker.queue.database(tmp_path) as db:
         worker.queue.enqueue(db, "a" * 32, "one", "reply", {"text": "It still happens"})

@@ -267,9 +267,6 @@ def process(state, config, job):
         if evidence.get("version", row["updated_at"]) != row["updated_at"]:
             finish(state, job)
             return
-        if row.get("reporter_user_id") and not row.get("automatic"):
-            api.request("/admin/bug-reports/" + row["id"] + "/events", method="POST", body={
-                "id": job["run"], "state": "investigating", "text": "", "at": datetime.now(NEW_YORK).isoformat()})
         saved = investigate(state, config, job, row, evidence, api)
         with queue.database(state) as db:
             db.execute("UPDATE jobs SET prepared=? WHERE seq=?", (json.dumps(saved), job["seq"]))
