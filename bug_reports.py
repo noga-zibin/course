@@ -247,6 +247,8 @@ def awaiting_decision(row):
 
 
 def legacy_milestones(row):
+    if "legacy_milestones" in row:
+        return row["legacy_milestones"]
     events = []
     for field, state in (("released_at", "pending_verification"), ("rolled_out_at", "verified")):
         if row.get(field) and not row.get("turn_count"):
@@ -292,6 +294,8 @@ def changed_report(row, change, *, changed_by, now):
             or (change.get("expected_updated_at") is not None and row["updated_at"] != change["expected_updated_at"])):
         from game_platform.service import ConflictError
         raise ConflictError("this bug report changed; reload it before updating")
+    if not row.get("turn_count") and (milestones := legacy_milestones(row)):
+        row = {**row, "legacy_milestones": milestones}
     if "timeline" in change:
         return row
     if "portal_reply" in change:

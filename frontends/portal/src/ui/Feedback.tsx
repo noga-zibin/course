@@ -91,6 +91,7 @@ function Thread({id,api,back}:{id:string;api:PortalApi;back:()=>void}){
   const {p}=useApp();
   const [detail,setDetail]=useState<Detail|null>(null),[events,setEvents]=useState<Turn[]>([]);
   const [draft,setDraft]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
+  const [state,setState]=useState('');
   const attempt=useRef({text:'',id:''}),sending=useRef(false),offset=useRef(0);
   const path='/me/feedback/'+encodeURIComponent(id);
   useEffect(()=>{
@@ -104,8 +105,9 @@ function Thread({id,api,back}:{id:string;api:PortalApi;back:()=>void}){
     const load=async()=>{
       try{
         do{
-          const page=await api.request<{items:Turn[];total:number}>('GET',path+'/events?after='+offset.current,undefined,p.account);
+          const page=await api.request<{items:Turn[];total:number;state:string}>('GET',path+'/events?after='+offset.current,undefined,p.account);
           if(!live)return;
+          setState(page.state);
           offset.current+=page.items.length;
           if(page.items.length)setEvents(previous=>[...previous,...page.items]);
           if(!page.items.length||offset.current>=page.total)break;
@@ -128,7 +130,7 @@ function Thread({id,api,back}:{id:string;api:PortalApi;back:()=>void}){
   return <View style={{gap:14,width:'100%',maxWidth:800,alignSelf:'center'}}>
     <Row><Button secondary compact onPress={back}>{copyText('All feedback')}</Button></Row>
     {!!error&&<Notice error>{error}</Notice>}
-    {detail?<><Title>{copyText('Feedback conversation')}</Title>
+    {detail?<><Title>{copyText('Feedback conversation')}</Title><Copy muted>{label(state||detail.state)}</Copy>
       <Card><Copy small muted>{copyText('You')} · {date(detail.created_at)} · {label('open')}</Copy>
       <Copy selectable>{detail.text}</Copy>
       {detail.screenshot&&<Image source={{uri:detail.screenshot}} accessibilityLabel={copyText('Submitted screenshot')} resizeMode="contain" style={{width:'100%',height:240}}/>}</Card>
@@ -137,7 +139,6 @@ function Thread({id,api,back}:{id:string;api:PortalApi;back:()=>void}){
         <Copy style={{fontWeight:'700'}}>{label(item.state)}{item.reproduced?' · '+copyText('Reproduced'):''}</Copy>
         {!!item.analysis&&<Copy selectable>{item.analysis}</Copy>}
         {!!item.text&&<Copy selectable>{item.text}</Copy>}</Card>)}
-      {!history.length&&detail.state!=='open'&&<Copy>{label(detail.state)}</Copy>}
       <Field label={copyText('Reply to this report')} multiline value={draft} maxLength={4000} editable={!busy} onChangeText={setDraft}/>
       <Row><Button disabled={busy||!draft.trim()} busy={busy} onPress={reply}>{copyText('Send reply')}</Button></Row></>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}
   </View>;

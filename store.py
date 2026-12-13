@@ -1079,7 +1079,7 @@ class InMemoryStore:
             if not row or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic"))):
                 return None
             events = row.get("conversation", [])
-            return {"items": copy.deepcopy(events[after:after + 16]), "total": len(events)}
+            return {"items": copy.deepcopy(events[after:after + 16]), "total": len(events), "state": row.get("feedback_state") or row["status"]}
 
     def list_bug_reports(self, *, status, limit, after=None, mail_stage=None):
         from game_platform.bug_reports import report_summary

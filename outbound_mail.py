@@ -25,6 +25,7 @@ import uuid
 
 ACCOUNT = "yoavgamingcoursezibin@gmail.com"
 OWNER = "yoav.zibin@gmail.com"
+FEEDBACK_FROM = "BuildPlay <admin@buildplay.fun>"
 SOCKET = "/run/buildplay-mail/outbox.sock"
 DATABASE = Path("/var/lib/buildplay-mail/outbox.sqlite3")
 MINUTE = 10
@@ -80,7 +81,7 @@ def addresses(payload):
 
 def mime(payload, message_id):
     msg = EmailMessage(policy=policy.SMTP)
-    msg["From"] = f"BuildPlay <{ACCOUNT}>"
+    msg["From"] = FEEDBACK_FROM if payload.get("from") == FEEDBACK_FROM else f"BuildPlay <{ACCOUNT}>"
     for field in ("to", "cc"):
         if payload.get(field):
             msg[field] = ", ".join(payload[field])
@@ -175,6 +176,10 @@ class Outbox:
         if key.startswith("feedback/"):
             raise ValueError("Reporter correspondence has moved to the Portal")
         payload = {**payload, "from": f"BuildPlay <{ACCOUNT}>"}
+        if key.startswith("daily-feedback-approvals/"):
+            payload.update({"from": FEEDBACK_FROM, "to": [OWNER]})
+            payload.pop("cc", None)
+            payload.pop("bcc", None)
         now = time.time()
         with self.transaction() as db:
             record = self.insert(db, reason, payload, key, ttl, now, 1 if ttl else 5)

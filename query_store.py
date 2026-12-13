@@ -2125,7 +2125,7 @@ class QueryStore:
         if after < total:
             page = self._read_doc(ref.collection("body").document(f"turns-{after // 16}"))
             items = page["items"][after % 16:min(16, total - after // 16 * 16)]
-        return {"items": items, "total": total}
+        return {"items": items, "total": total, "state": row.get("feedback_state") or row["status"]}
 
     def list_bug_reports(self, *, status, limit, after=None, mail_stage=None):
         from game_platform.paging import page_size

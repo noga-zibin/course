@@ -76,3 +76,14 @@ def test_retired_report_sender_cannot_enqueue_mail(tmp_path):
     with pytest.raises(ValueError, match="Portal"):
         box.enqueue("Feedback", {"to": ["player@example.org"], "subject": "Report", "text": "Update"},
                     "feedback/report/old")
+
+
+def test_owner_digest_has_one_recipient_and_uses_the_buildplay_address(tmp_path):
+    box = mail.Outbox(tmp_path / "db")
+    box.enqueue("Daily feedback approvals", {"to": [mail.OWNER], "bcc": ["admin@example.org"],
+                "subject": "Approvals", "text": "Review the proposal."}, "daily-feedback-approvals/2026-12-13")
+    job = box.claim(mail.time.time())
+    message = mail.mime(json.loads(job["payload"]), job["message_id"])
+    assert json.loads(job["remaining"]) == [mail.OWNER]
+    assert message["From"].addresses[0].addr_spec == "admin@buildplay.fun"
+    assert message["Bcc"] is None
