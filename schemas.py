@@ -451,13 +451,20 @@ class AuthResponse(BaseModel):
         )
 
 
-class GoogleLogin(_Request):
-    # The ID token from the website's Sign in with Google button.
-    id_token: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+class GoogleLoginAttribution(_Request):
     # Shared match links can recruit new or existing accounts with no inviter.
     invite_user_code: str | None = None
     invite_match_id: str | None = None
     invite_token: str | None = None
+
+
+class GoogleLogin(GoogleLoginAttribution):
+    id_token: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class GoogleRedirectLogin(GoogleLoginAttribution):
+    ticket: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")]
+    nonce: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
 
 
 class PhoneStart(_Request):
@@ -508,6 +515,7 @@ class AuthConfigOut(BaseModel):
     """Which login methods the website should offer. Public information."""
 
     google_client_id: str
+    google_redirect_origins: list[str] = []
     phone_login_enabled: bool
     phone_call_enabled: bool = False
     email_login_enabled: bool

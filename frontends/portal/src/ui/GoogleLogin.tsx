@@ -3,6 +3,8 @@ import React from 'react';
 import {Button} from './components';
 export type GoogleLoginProps = {
   clientId: string;
+  redirectOrigins?: readonly string[];
+  accountId?: string | null;
   onToken: (token: string) => Promise<unknown>;
   onBrowserLogin: () => Promise<unknown>;
   onNativeLogin: (getToken: () => Promise<string | null>) => Promise<unknown>;

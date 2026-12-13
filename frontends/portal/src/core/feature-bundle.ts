@@ -133,6 +133,7 @@ export interface JoinCodeData {
 
 export interface AuthConfigData {
   google_client_id?: string;
+  google_redirect_origins?: string[];
   phone_login_enabled?: boolean;
   phone_call_enabled?: boolean;
   email_login_enabled?: boolean;

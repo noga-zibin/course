@@ -279,3 +279,65 @@ test('an emailed account link returns to the requesting player',async({page,requ
   await expect(page.getByText('Discord (1)',{exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
 });
+
+test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab proof', async ({page, request, baseURL}) => {
+  const user = await createUser(request, 'iPhone Google fixture');
+  const origin = new URL(baseURL!).origin;
+  const ticket = 't'.repeat(43);
+  await page.route('**/auth/config', route => route.fulfill({json: {
+    google_client_id: 'fixture-client',
+    google_redirect_origins: [origin],
+  }}));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {value: 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Safari/604.1'});
+    let config: {login_uri: string; ux_mode: string; nonce: string};
+    (window as any).google = {accounts: {id: {
+      initialize(options: typeof config) { config = options; },
+      renderButton(holder: HTMLElement, options: {click_listener: () => void}) {
+        const button = document.createElement('button');
+        button.textContent = 'Test Google redirect';
+        button.dataset.mode = config.ux_mode;
+        button.onclick = () => {
+          options.click_listener();
+          const form = document.createElement('form');
+          form.method = 'POST';
+          form.action = config.login_uri;
+          const proof = document.createElement('input');
+          proof.name = 'fixture-nonce';
+          proof.value = config.nonce;
+          form.appendChild(proof);
+          document.body.appendChild(form);
+          form.submit();
+        };
+        holder.appendChild(button);
+      },
+    }}};
+  });
+  let nonce: string | null = null;
+  await page.route('**/auth/google/redirect', async route => {
+    expect(route.request().isNavigationRequest()).toBe(true);
+    expect(route.request().method()).toBe('POST');
+    nonce = new URLSearchParams(route.request().postData() ?? '').get('fixture-nonce');
+    const response = await route.fetch();
+    const html = await response.text();
+    expect(html).toContain('ticket: null');
+    await route.fulfill({response, body: html.replace('ticket: null', `ticket: "${ticket}"`)});
+  });
+  await page.route('**/auth/google/redirect/exchange', route => {
+    expect(nonce).toMatch(/^[a-f0-9]{32}$/);
+    expect(route.request().postDataJSON()).toMatchObject({ticket, nonce});
+    expect(route.request().headers()['x-user-id']).toBeUndefined();
+    return route.fulfill({json: {
+      ...user, user_id: user.id, linked_accounts: [{kind: 'google', identifier: 'fixture-subject'}],
+    }});
+  });
+  await page.goto('/portal?fixture=redirect');
+  await selectDrawerItem(page, 'account');
+  const button = page.getByRole('button', {name: 'Test Google redirect'});
+  await expect(button).toHaveAttribute('data-mode', 'redirect');
+  await button.click();
+  await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
+  await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true}))
+    .toHaveAccessibleDescription(user.display_name));
+  expect(await page.evaluate(() => sessionStorage.getItem('buildplay.google-redirect-result'))).toBeNull();
+});

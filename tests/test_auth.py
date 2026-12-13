@@ -2,6 +2,7 @@
 from game_platform.tests.helpers import TEST_DECLARATIVE_UI
 
 import datetime as dt
+import re
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -95,6 +96,7 @@ def test_auth_config_reports_the_enabled_login_methods() -> None:
     )
     assert api.ok("GET", "/auth/config") == {
         "google_client_id": "g-client",
+        "google_redirect_origins": [],
         "phone_login_enabled": True,
         "phone_call_enabled": False,
         "email_login_enabled": True,
@@ -105,6 +107,7 @@ def test_auth_config_reports_the_enabled_login_methods() -> None:
 def test_auth_config_is_all_disabled_by_default() -> None:
     assert Api().ok("GET", "/auth/config") == {
         "google_client_id": "",
+        "google_redirect_origins": [],
         "phone_login_enabled": False,
         "phone_call_enabled": False,
         "email_login_enabled": False,
@@ -113,6 +116,56 @@ def test_auth_config_is_all_disabled_by_default() -> None:
 
 
 # Google login
+
+
+@pytest.mark.parametrize("link", [False, True])
+def test_google_redirect_returns_a_one_time_tab_bound_login(monkeypatch, link):
+    origin = "https://testserver"
+    api = Api(auth_config=AuthConfig(
+        google=GoogleAuthConfig(client_id="g-client", redirect_origins=(origin,)),
+    ))
+    assert api.ok("GET", "/auth/config")["google_redirect_origins"] == [origin]
+    nonce = "a" * 32
+    verifier_calls = []
+
+    def verify(token, client_id):
+        verifier_calls.append((token, client_id))
+        return ("google-subject", "Google Player", "player@example.com", ""), nonce
+
+    monkeypatch.setattr(api_module, "verify_google_redirect_token", verify)
+    headers = {"Cookie": "g_csrf_token=fixture-csrf"}
+    callback = origin + "/auth/google/redirect"
+    refused = api.client.post(callback, headers=headers, data={
+        "credential": "google-credential", "g_csrf_token": "different",
+    })
+    assert "ticket: null" in refused.text
+    assert not verifier_calls
+
+    def issue_ticket():
+        returned = api.client.post(callback, headers=headers, data={
+            "credential": "google-credential", "g_csrf_token": "fixture-csrf",
+        })
+        assert returned.status_code == 200
+        assert returned.headers["cache-control"] == "no-store"
+        assert "google-credential" not in returned.text
+        assert "player@example.com" not in returned.text
+        return re.search(r'ticket: "([A-Za-z0-9_-]{43})"', returned.text)[1]
+
+    ticket = issue_ticket()
+    guest = api.new_user("Guest") if link else None
+    path = "/auth/google/redirect/exchange"
+    assert api.request("POST", path, as_user=guest, json={
+        "ticket": ticket, "nonce": "b" * 32,
+    }).status_code == 400
+    assert verifier_calls == [("google-credential", "g-client")]
+
+    proof = {"ticket": issue_ticket(), "nonce": nonce}
+    result = api.ok("POST", path, as_user=guest, json=proof)
+    assert result["linked_accounts"][0]["kind"] == "google"
+    assert result["linked_accounts"][0]["identifier"] == "google-subject"
+    if guest:
+        assert result["user_id"] == guest
+    assert api.request("POST", path, as_user=guest, json=proof).status_code == 400
 
 
 def test_google_login_creates_a_user_on_first_use(

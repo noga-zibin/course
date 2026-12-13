@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Final, Literal
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -60,6 +60,8 @@ from game_platform.schemas import (
     LegacyGameOut,
     LegacyGameDetailOut,
     GoogleLogin,
+    GoogleLoginAttribution,
+    GoogleRedirectLogin,
     MagicLinkConsume,
     MagicLinkStart,
     MagicLinkStarted,
@@ -135,7 +137,7 @@ from game_platform.service import (
 )
 from game_platform.config import AuthConfig, BugReportConfig, PushConfig
 from game_platform.models import LinkedAccountKind
-from game_platform.oauth import ProviderError, verify_google_id_token
+from game_platform.oauth import ProviderError, verify_google_id_token, verify_google_redirect_token
 from game_platform import oauth_providers
 from game_platform.magic_links import (
     MAGIC_LINK_TTL_SECONDS,
@@ -972,6 +974,7 @@ def auth_config(request: Request) -> AuthConfigOut:
     config = _auth_config_of(request)
     return AuthConfigOut(
         google_client_id=config.google.client_id,
+        google_redirect_origins=list(config.google.redirect_origins),
         phone_login_enabled=config.sms.provider != "log",
         phone_call_enabled=config.sms.provider == "verify" or (config.sms.provider == "twilio" and config.sms.twilio_voice_enabled),
         email_login_enabled=config.email.provider != "log",
@@ -1060,20 +1063,99 @@ def auth_google(
         )
     except ProviderError as error:
         raise HTTPException(HTTPStatus.BAD_GATEWAY, str(error)) from error
+    profile = oauth_providers.ProviderProfile(subject, name, email, picture_url)
+    return _google_login(platform, profile, caller_id, body, x_campaign_code, x_visitor_id)
+
+
+def _google_login(
+    platform: Platform, profile: oauth_providers.ProviderProfile, caller_id: str | None,
+    attribution: GoogleLoginAttribution, campaign_code: str | None, visitor_id: str | None,
+) -> AuthResponse:
     return _login_or_link(
         platform,
         kind="google",
-        identifier=subject,
-        display_name=name,
-        email=email,
-        picture_url=picture_url,
+        identifier=profile.identifier,
+        display_name=profile.display_name,
+        email=profile.email,
+        picture_url=profile.picture_url,
         as_user_id=caller_id,
-        invite_user_code=body.invite_user_code,
-        invite_match_id=body.invite_match_id,
-        invite_token=body.invite_token,
-        campaign_code=x_campaign_code,
-        visitor_id=x_visitor_id,
+        invite_user_code=attribution.invite_user_code,
+        invite_match_id=attribution.invite_match_id,
+        invite_token=attribution.invite_token,
+        campaign_code=campaign_code,
+        visitor_id=visitor_id,
     )
+
+
+def _google_redirect_return(ticket: str | None = None) -> HTMLResponse:
+    nonce = secrets.token_urlsafe(24)
+    # The Google credential stays server-side. Only the single-use ticket goes
+    # back to the originating tab, and neither proof is put in a URL.
+    return HTMLResponse(f"""<!doctype html><html lang="en"><meta charset="utf-8">
+<title>BuildPlay sign-in</title><p>Returning to BuildPlay…</p><a href="/portal">Continue to BuildPlay</a>
+<script nonce="{nonce}">
+let destination = '/portal';
+try {{
+  const intent = JSON.parse(sessionStorage.getItem('buildplay.google-redirect-intent'));
+  const returnUrl = new URL(intent.url, location.origin);
+  if (returnUrl.origin === location.origin && !returnUrl.pathname.startsWith('/auth/')) {{
+    destination = returnUrl.href;
+    sessionStorage.setItem('buildplay.google-redirect-result', JSON.stringify({{ticket: {json.dumps(ticket)}}}));
+  }}
+}} catch (error) {{}}
+location.replace(destination);
+</script></html>""", headers={
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{nonce}'; base-uri 'none'; frame-ancestors 'none'",
+        "Referrer-Policy": "no-referrer",
+    })
+
+
+@auth_router.post("/google/redirect", include_in_schema=False)
+async def google_redirect(request: Request) -> HTMLResponse:
+    config = _auth_config_of(request).google
+    if not config.client_id or str(request.base_url).rstrip("/") not in config.redirect_origins:
+        return _google_redirect_return()
+    if request.headers.get("content-type", "").split(";", 1)[0].strip() != "application/x-www-form-urlencoded":
+        return _google_redirect_return()
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 16_384:
+            return _google_redirect_return()
+        body.extend(chunk)
+    try:
+        form = parse_qs(body.decode("utf-8"), encoding="utf-8", errors="strict", max_num_fields=16)
+    except (ValueError, UnicodeError):
+        return _google_redirect_return()
+    csrf = request.cookies.get("g_csrf_token", "")
+    csrf_values = form.get("g_csrf_token", [])
+    credentials = form.get("credential", [])
+    if (not csrf or len(csrf_values) != 1 or len(credentials) != 1
+            or not secrets.compare_digest(csrf.encode(), csrf_values[0].encode())):
+        return _google_redirect_return()
+    try:
+        profile, nonce = await run_in_threadpool(verify_google_redirect_token, credentials[0], config.client_id)
+        ticket = request.app.state.oauth_state_store.issue(
+            "google-redirect", "", None, profile=oauth_providers.ProviderProfile(*profile), nonce=nonce,
+        )
+    except ProviderError:
+        return _google_redirect_return()
+    return _google_redirect_return(ticket)
+
+
+@auth_router.post("/google/redirect/exchange")
+def google_redirect_exchange(
+    platform: Platform, request: Request, response: Response, caller_id: LoginCaller, body: GoogleRedirectLogin,
+    x_campaign_code: Annotated[str | None, Header()] = None,
+    x_visitor_id: Annotated[str | None, Header()] = None,
+) -> AuthResponse:
+    try:
+        pending = request.app.state.oauth_state_store.consume(body.ticket, "google-redirect", nonce=body.nonce)
+    except ProviderError as error:
+        raise HTTPException(HTTPStatus.BAD_REQUEST, str(error)) from error
+    assert pending.profile is not None
+    response.headers["Cache-Control"] = "no-store"
+    return _google_login(platform, pending.profile, caller_id, body, x_campaign_code, x_visitor_id)
 
 
 def _client_address(request: Request) -> str | None:

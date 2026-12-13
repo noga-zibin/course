@@ -39,6 +39,7 @@ import {useReadNotifications} from './ui/useReadNotifications';
 import {playerLink,matchInvitePath} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
 import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult} from './platform/auth-handoff';
+import {takeGoogleRedirect} from './platform/google-redirect';
 import type {InAppNotification,Match} from './core/types';
 import {isSinglePlayerMatch} from './ui/match-kind';
 import {useNotificationDelivery} from './ui/useNotificationDelivery';
@@ -119,6 +120,16 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   // handoff page leaves in shared device storage before returning to the portal.
   useEffect(()=>{
     if(Platform.OS!=='web'||!p.ready||!p.baseUrl)return;
+    const google = takeGoogleRedirect();
+    if (google) {
+      if (google.ticket) {
+        void p.actions.completeGoogleRedirect(google.ticket, google.nonce, google.accountId).catch(() => {});
+      } else {
+        setNotice(copyText('Google sign-in could not be completed. Try again.'));
+        setAccount(true);
+      }
+      return;
+    }
     const returningLink=/^#link-(email|oauth)=/.test(window.location.hash);
     const link=takeOAuthLinkResult();
     if(link){

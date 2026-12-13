@@ -57,6 +57,8 @@ class GoogleAuthConfig(_Section):
     # Credentials > Create Credentials > OAuth client ID, type "Web application", with
     # the site's origin as an authorized JavaScript origin). Empty disables Google login.
     client_id: str = ""
+    # Origins whose /auth/google/redirect callback is registered with Google.
+    redirect_origins: tuple[str, ...] = ()
 
 
 class SmsAuthConfig(_Section):

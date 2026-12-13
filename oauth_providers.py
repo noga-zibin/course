@@ -346,6 +346,7 @@ class OAuthState:
     native: bool = False
     profile: ProviderProfile | None = None
     portal_origin: str = ""
+    nonce: str | None = None
 
 
 class OAuthStateStore:
@@ -361,14 +362,18 @@ class OAuthStateStore:
         self._states: dict[str, OAuthState] = {}
 
     def issue(self, provider: str, redirect_uri: str, code_verifier: str | None,
-              *, link_user_id: str | None = None, native: bool = False, portal_origin: str = "") -> str:
+              *, link_user_id: str | None = None, native: bool = False, portal_origin: str = "",
+              profile: ProviderProfile | None = None, nonce: str | None = None) -> str:
         with self._lock:
             now = self._clock()
             self._states = {k: v for k, v in self._states.items() if v.deadline > now}
             if len(self._states) >= 1000:
                 raise ProviderError("Too many pending logins. Try again shortly.")
             token = secrets.token_urlsafe(32)
-            self._states[token] = OAuthState(provider, redirect_uri, code_verifier, now + self.TTL_SECONDS, link_user_id, native, portal_origin=portal_origin)
+            self._states[token] = OAuthState(
+                provider, redirect_uri, code_verifier, now + self.TTL_SECONDS,
+                link_user_id, native, profile=profile, portal_origin=portal_origin, nonce=nonce,
+            )
             return token
 
     def verified_link(self, pending: OAuthState, profile: ProviderProfile) -> str:
@@ -378,12 +383,16 @@ class OAuthStateStore:
             self._states[token] = replace(pending, profile=profile)
             return token
 
-    def consume(self, token: str, provider: str, *, link_user_id: str | None = None) -> OAuthState:
+    def consume(self, token: str, provider: str, *, link_user_id: str | None = None,
+                nonce: str | None = None) -> OAuthState:
         with self._lock:
             state = self._states.pop(token, None)
             if state is None or state.deadline <= self._clock() or state.provider != provider:
                 raise ProviderError("This login link expired or was already used. Start again.")
-            if (state.profile is not None) != (link_user_id is not None) or (link_user_id is not None and state.link_user_id != link_user_id):
+            if nonce is not None or state.nonce is not None:
+                if nonce is None or state.nonce is None or not secrets.compare_digest(state.nonce, nonce):
+                    raise ProviderError("This login does not belong to this browser tab. Start again.")
+            elif (state.profile is not None) != (link_user_id is not None) or (link_user_id is not None and state.link_user_id != link_user_id):
                 raise ProviderError("This login does not belong to this link request.")
             return state
 

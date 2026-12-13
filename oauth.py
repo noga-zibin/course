@@ -4,6 +4,7 @@ Tokens are verified locally with Google's library. Only public certificates are
 downloaded: credentials never enter outbound URLs or HTTP request logs.
 """
 
+import re
 import time
 from collections.abc import Mapping
 
@@ -78,6 +79,18 @@ def verify_google_id_token(id_token: str, client_id: str) -> tuple[str, str, str
     belongs to admin sign-in. Both paths verify the signed Google identity.
     """
     claims = _verified_google_claims(id_token, client_id)
+    return _portal_profile(claims)
+
+
+def verify_google_redirect_token(id_token: str, client_id: str) -> tuple[tuple[str, str, str, str], str]:
+    claims = _verified_google_claims(id_token, client_id)
+    nonce = claims.get("nonce")
+    if not isinstance(nonce, str) or not re.fullmatch(r"[a-f0-9]{32}", nonce):
+        raise ProviderError("Google returned no valid sign-in proof. Try again.")
+    return _portal_profile(claims), nonce
+
+
+def _portal_profile(claims) -> tuple[str, str, str, str]:
     subject, name, email, picture = _profile(claims)
     verified = claims.get("email_verified") in (True, "true")
     return subject, name, email if verified else "", picture

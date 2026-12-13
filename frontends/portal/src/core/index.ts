@@ -2277,6 +2277,19 @@ export class PortalStore {
       guard();
       await this.saveLogin(auth);
     }),
+    completeGoogleRedirect: (ticket: string, nonce: string, accountId: string | null) => this.perform(async () => {
+      const guard = this.capture();
+      const account = this.state.account;
+      if ((account?.id ?? null) !== accountId) {
+        throw new Error(copyText('This sign-in request is no longer active. Try again.'));
+      }
+      const attribution = await this.signupAttribution();
+      guard();
+      const auth = await this.api.request('POST', '/auth/google/redirect/exchange',
+        {ticket, nonce, ...attribution}, account ?? null);
+      guard();
+      await this.saveLogin(auth);
+    }),
     completeOAuthLink: (provider:string,ticket:string,intentGuard?:()=>void) => this.perform(async()=>{
       const guard=this.capture();
       intentGuard?.();

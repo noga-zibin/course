@@ -183,6 +183,8 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
     {allowed&&googleClientId&&<GoogleLogin
       key={`${epoch}:${selected??''}`}
       clientId={googleClientId}
+      redirectOrigins={p.authConfig?.google_redirect_origins}
+      accountId={p.account?.id}
       onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}
       onBrowserLogin={()=>authenticate(guard=>p.actions.browserLogin(Boolean(p.account),guard,true),copyText('Login verified and linked.'))}
       onNativeLogin={getToken=>authenticate(async guard=>{
