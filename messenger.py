@@ -184,7 +184,7 @@ def thread(platform, members, title=""):
     return room
 
 
-def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachment=None, match_event="invited"):
+def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachment=None, match=None, match_event="invited"):
     store = platform._store
     previous = store.ref("messenger_receipts", json.dumps([room["id"], sender, str(nonce)]))
     if store.raw_get(previous):
@@ -194,8 +194,11 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
     if len(users) == 2 and any(sender in u.blocked_user_ids or u.id in author.blocked_user_ids for u in users):
         raise HTTPException(403, "Conversation unavailable")
     event = {"id": str(nonce), "room": room, "sender": sender, "kind": kind, "text": text}
-    if kind == "match":
-        event["match_event"] = match_event
+    if match is not None:
+        game = store.get_game_version_without_code(match.game_id, match.game_version)
+        event.update(match_event=match_event, match_id=match.id)
+        if game is not None:
+            event["game_name"] = game.name
     if attachment:
         event["attachment"] = attachment
     push_proofs = {}
@@ -247,7 +250,10 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
             store._local.uow["after"].append(lambda: platform._push_notifier.enqueue(pushes))
 
 
-def record_joined_match(platform, match, sender):
+def record_roster_match(platform, match, sender, event):
+    if (not getattr(platform._store, "scalable", False) or not match.invite_code
+            or not 2 <= len(match.active_human_user_ids) <= 8):
+        return
     users = [platform._opponent_account(i) for i in match.active_human_user_ids]
     if any(u is None for u in users):
         return
@@ -256,7 +262,7 @@ def record_joined_match(platform, match, sender):
         return
     room = thread(platform, ids)
     nonce = uuid.uuid5(uuid.NAMESPACE_URL, f"buildplay/match/{match.id}/{room['id']}")
-    deliver(platform, room, sender, "match", match.invite_code, nonce, notify=False, match_event="joined")
+    deliver(platform, room, sender, "match", match.invite_code, nonce, notify=False, match=match, match_event=event)
 
 
 def install(app):
@@ -368,12 +374,14 @@ def install(app):
             text = body.text.strip()
             if body.kind == "text" and not text:
                 raise HTTPException(400, "Write a message")
+            match = None
             if body.kind == "match":
                 match = platform._get_match(text)
                 if match.effective_match_kind != "multiplayer" or caller_id not in {match.owner_user_id, *match.human_user_ids}:
                     raise HTTPException(403, "Choose one of your multiplayer matches")
-                text = platform._ensure_match_invite(match).invite_code
-            deliver(platform, room, caller_id, body.kind, text, body.nonce)
+                match = platform._ensure_match_invite(match)
+                text = match.invite_code
+            deliver(platform, room, caller_id, body.kind, text, body.nonce, match=match)
 
         retry_transaction(store, send_once)
         return {"sent": True}

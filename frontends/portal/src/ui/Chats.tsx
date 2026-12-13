@@ -20,21 +20,46 @@ import {NavigationGlyph} from './NavigationGlyph';
 import {copyText} from '../platform/i18n';
 import {useApp} from './context';
 import type {Call} from './CallOverlay';
-import type {Match} from '../core/types';
+import type {ChatDraft,Match} from '../core/types';
 import {matchGameName} from './match-game';
 import {isSinglePlayerMatch} from './match-kind';
 
 type Room={id:string;title:string;members:Record<string,string>};
-type Item={id:string;stamp:number;room:Room;sender:string;kind:'text'|'match'|'audio'|'video'|'photo'|'movie'|'file';text:string;match_event?:'joined'|'invited';pageIndex?:number;status?:'delivered'|'read'|'pending'|'sent'};
+type Item={id:string;stamp:number;room:Room;sender:string;kind:'text'|'match'|'audio'|'video'|'photo'|'movie'|'file';text:string;match_event?:'joined'|'invited'|'rematch';match_id?:string;game_name?:string;pageIndex?:number;status?:'delivered'|'read'|'pending'|'sent'};
 type ListSummary={room:string;unread:number;muted:boolean;latest:string|null;sender:string|null;status?:Item['status']};
 type Page={summaries?:Record<string,ListSummary>;items:Item[];older:number|null;room?:Room};
 // Older join records use the server's deterministic UUIDv5. Client invites used UUIDv4.
 const joinedMatch=(i:Item)=>i.kind==='match'&&(i.match_event?i.match_event==='joined':i.id[14]==='5');
-const summary=(i:Item)=>i.kind==='text'?i.text:i.kind==='photo'?'Photo':i.kind==='movie'?'Video':i.kind==='file'?i.text:joinedMatch(i)?'Joined the game':i.kind==='match'?'Game invitation':i.kind==='video'?'Video call':'Audio call';
+const summary=(i:Item)=>i.kind==='text'?i.text:i.kind==='photo'?'Photo':i.kind==='movie'?'Video':i.kind==='file'?i.text:i.match_event==='rematch'?'Rematch':joinedMatch(i)?'Joined the game':i.kind==='match'?'Game invitation':i.kind==='video'?'Video call':'Audio call';
+function calendarDay(value:Date){
+  return Date.UTC(value.getFullYear(),value.getMonth(),value.getDate());
+}
+function useToday(){
+  const [today,setToday]=useState(()=>calendarDay(new Date()));
+  useEffect(()=>{
+    let timer:ReturnType<typeof setTimeout>;
+    function refresh(){
+      clearTimeout(timer);
+      const now=new Date(),next=new Date(now);
+      setToday(calendarDay(now));
+      next.setHours(24,0,0,0);
+      timer=setTimeout(refresh,next.getTime()-now.getTime());
+    }
+    refresh();
+    const subscription=AppState.addEventListener('change',state=>{if(state==='active')refresh();});
+    return ()=>{clearTimeout(timer);subscription.remove();};
+  },[]);
+  return today;
+}
+function separatorDate(stamp:number,today:number,locale:string){
+  const date=new Date(stamp),days=(today-calendarDay(date))/86400000;
+  if(days===0)return copyText('Today');
+  if(days===1)return copyText('Yesterday');
+  return date.toLocaleDateString(locale,{year:'numeric',month:'short',day:'numeric'});
+}
 function messageDate(stamp:number,locale:string){
   const date=new Date(stamp),today=new Date();
-  const day=(value:Date)=>Date.UTC(value.getFullYear(),value.getMonth(),value.getDate());
-  const days=(day(today)-day(date))/86400000;
+  const days=(calendarDay(today)-calendarDay(date))/86400000;
   if(days===0)return date.toLocaleTimeString(locale,{hour:'numeric',minute:'2-digit'});
   if(days===1)return copyText('Yesterday');
   if(days>1&&days<7)return date.toLocaleDateString(locale,{weekday:'long'});
@@ -147,6 +172,13 @@ function playersOf(match:Match) {
   if(isSinglePlayerMatch(match))return [];
   return [...new Set(match.players.map(p=>p.user_id).filter((id):id is string=>!!id))].sort();
 }
+function referencedMatch(item:Item,matches:Match[]){
+  return matches.find(m=>item.match_id?m.id===item.match_id:!!m.invite_code&&m.invite_code===item.text);
+}
+type TranscriptRow =
+  | {key:string;stamp:number;kind:'message';item:Item}
+  | {key:string;stamp:number;kind:'match';match:Match}
+  | {key:string;stamp:number;kind:'draft';draft:ChatDraft};
 function Avatar({label,index=0,id}:{label:string;index?:number;id?:string}){
   return <View style={[s.avatar,{backgroundColor:['#bacbff','#b3eddf','#efc5e9','#f5d4a1'][index%4]}]}>
     <Copy style={{color:'#192438',fontWeight:'800'}}>{label.trim().slice(0,1).toUpperCase()}</Copy><PresenceDot id={id} overlay/></View>;
@@ -297,7 +329,7 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
   },[feed.page.items,me,p.actions,room.id,readable]);
   const send=async(kind:Item['kind'],text='')=>{
     const id=randomUUID();
-    setOutgoing(items=>[...items,{id,stamp:Date.now(),room,sender:me,kind,text,status:'pending'}]);
+    setOutgoing(items=>[...items,{id,stamp:Date.now(),room,sender:me,kind,text,status:'pending',match_id:kind==='match'?text:undefined}]);
     try{await p.actions.messengerRequest('POST',path,{nonce:id,kind,text});}
     catch(error){setOutgoing(items=>items.filter(i=>i.id!==id));throw error;}
     setOutgoing(items=>items.map(i=>i.id===id?{...i,status:'sent'}:i));
@@ -305,12 +337,64 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
     await feed.refresh();
   };
   useEffect(()=>{const saved=new Set(feed.page.items.map(i=>i.id));setOutgoing(items=>items.filter(i=>!saved.has(i.id)));},[feed.page.items]);
-  const timeline=[...feed.page.items,...outgoing.filter(item=>!feed.page.items.some(i=>i.id===item.id))];
-  const inviteCodes=new Set(timeline.filter(i=>i.kind==='match'&&!joinedMatch(i)).map(i=>i.text));
-  const heading=name(room,me);
+  const messages=[...feed.page.items,...outgoing.filter(item=>!feed.page.items.some(i=>i.id===item.id&&i.sender===me))];
   const membership=Object.keys(room.members).sort().join(',');
-  const sharedCodes=new Set(feed.page.items.filter(i=>i.kind==='match').map(i=>i.text));
-  const earlierMatches=p.myMatches.filter(m=>playersOf(m).join(',')===membership && !sharedCodes.has(m.invite_code||''));
+  const matchEvents=messages.filter(i=>i.kind==='match');
+  const sharedCodes=new Set(matchEvents.map(i=>i.text)),sharedIds=new Set(matchEvents.map(i=>i.match_id));
+  const timeline:TranscriptRow[]=messages.map(item=>({kind:'message',key:messageKey(item),stamp:item.stamp,item}));
+  for(const match of p.myMatches){
+    if(playersOf(match).join(',')===membership&&!sharedIds.has(match.id)&&!sharedCodes.has(match.invite_code||'')){
+      timeline.push({kind:'match',key:'match/'+match.id,stamp:Date.parse(match.created_at),match});
+    }
+  }
+  for(const draft of p.chatDrafts??[]){
+    if(draft.room===room.id&&!messages.some(i=>i.id===draft.id&&i.sender===me)){
+      timeline.push({kind:'draft',key:'draft/'+draft.id,stamp:draft.stamp,draft});
+    }
+  }
+  timeline.sort((a,b)=>a.stamp-b.stamp);
+  const today=useToday();
+  const heading=name(room,me);
+  const time=(stamp:number)=>new Date(stamp).toLocaleTimeString(p.locale,{hour:'numeric',minute:'2-digit'});
+  const renderMatchEvent=(item:Item)=>{
+    const match=referencedMatch(item,p.myMatches);
+    const title=(match&&matchGameName(match,p))||item.game_name||copyText('Multiplayer game');
+    const played=joinedMatch(item)||item.match_event==='rematch';
+    const id=match?.id||(played?item.match_id:undefined);
+    return <View style={{gap:4}}>
+      <Copy small>{copyText(summary(item))}</Copy>
+      <Button compact secondary onPress={()=>run(()=>id?openMatch(id,match):openInvite(item.text))}>
+        {title} · {copyText(played||match?'Open match':'Open game invitation')}
+      </Button>
+    </View>;
+  };
+  const renderRow=(row:TranscriptRow)=>{
+    if(row.kind==='match')return <View style={[s.bubble,s.theirs]}>
+      <Copy small muted>{time(row.stamp)}</Copy>
+      <Button compact secondary onPress={()=>run(()=>openMatch(row.match.id,row.match))}>
+        {matchGameName(row.match,p)||copyText('Multiplayer game')} · {copyText('Open match')}
+      </Button>
+    </View>;
+    if(row.kind==='draft'){
+      const item=row.draft;
+      return <View style={[s.bubble,s.mine]}>
+        <Copy selectable>{item.text}</Copy>
+        <Copy small muted>{item.error||copyText(p.network?'Sending…':'Saved locally · waiting to sync')}</Copy>
+        {!!item.error&&<Button compact secondary onPress={()=>run(()=>p.actions.removeChatDraft(item.id))}>Remove</Button>}
+      </View>;
+    }
+    const i=row.item;
+    return <View collapsable={false} ref={view=>{if(view)bubbles.current.set(messageKey(i),view);else bubbles.current.delete(messageKey(i));}} style={[s.bubble,i.sender===me?s.mine:s.theirs]}>
+        <Row><PresenceDot id={i.sender}/><Copy small muted>{room.members[i.sender]} · {time(i.stamp)}</Copy></Row>
+        {['photo','movie','file'].includes(i.kind)?<ChatAttachment name={i.text} kind={i.kind} url={p.baseUrl+path+'/attachments/'+encodeURIComponent(i.sender)+'/'+i.id}/>:
+        i.kind==='text'?<Copy selectable>{i.text.split(/(https?:\/\/[^\s]+)/gi).map((part,index)=>/^https?:\/\//i.test(part)?<Text accessibilityRole="link" key={index} onPress={()=>run(()=>Linking.openURL(part))} style={{textDecorationLine:'underline'}}>{part}</Text>:part)}</Copy>:i.kind==='match'?renderMatchEvent(i):
+        <View style={{gap:4}}><Row><NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={18}/>
+          <Copy>{copyText(i.sender===me?'Outgoing':'Incoming')} · {copyText(summary(i))}</Copy></Row>
+          {Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>Join call</Button>:
+            <Button compact secondary onPress={()=>run(()=>send(i.kind))}>Call again</Button>}</View>}
+        {i.sender===me&&<Checks status={i.status}/>}
+      </View>;
+  };
 
   return <View style={s.panel}>
     <Row><Button compact secondary onPress={back}>Chats</Button><Avatar id={peer(room,me)} label={heading}/><View style={{flex:1}}><Title small>{heading}</Title><Copy small muted>{Object.keys(room.members).length} participants</Copy></View></Row>
@@ -338,34 +422,22 @@ function Thread({shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,
         scroll.current.y=contentOffset.y;
         scroll.current.nearBottom=contentOffset.y+layoutMeasurement.height>=contentSize.height-32;
       }} onContentSizeChange={(_width,height)=>{
-        const previous=scroll.current,first=timeline[0]&&messageKey(timeline[0]);
+        const previous=scroll.current,first=timeline[0]?.key;
         if(previous.nearBottom)transcript.current?.scrollToEnd({animated:false});
-        else if(previous.first&&first!==previous.first&&timeline.some(i=>messageKey(i)===previous.first)){
+        else if(previous.first&&first!==previous.first&&timeline.some(row=>row.key===previous.first)){
           transcript.current?.scrollTo({y:previous.y+height-previous.height,animated:false});
         }
         previous.height=height;previous.first=first||'';
       }}>
     {feed.page.older!==null&&<Button compact secondary onPress={()=>run(feed.older)}>Earlier messages</Button>}
-    <View style={s.timeline}>{earlierMatches.map(m=><View key={m.id} style={[s.bubble,s.theirs]}>
-      <Copy small muted>{new Date(m.created_at).toLocaleDateString()}</Copy>
-      <Button compact secondary onPress={()=>run(()=>openMatch(m.id,m))}>{matchGameName(m,p)||'Multiplayer game'} · Open match</Button></View>)}
-      {!earlierMatches.length&&!timeline.length&&<Copy muted>Send the first message or invite the group to a game.</Copy>}
-      {timeline.map(i=><View key={messageKey(i)} collapsable={false} ref={view=>{if(view)bubbles.current.set(messageKey(i),view);else bubbles.current.delete(messageKey(i));}} style={[s.bubble,i.sender===me?s.mine:s.theirs]}>
-        <Row><PresenceDot id={i.sender}/><Copy small muted>{room.members[i.sender]} · {new Date(i.stamp).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</Copy></Row>
-        {['photo','movie','file'].includes(i.kind)?<ChatAttachment name={i.text} kind={i.kind} url={p.baseUrl+path+'/attachments/'+encodeURIComponent(i.sender)+'/'+i.id}/>:
-        i.kind==='text'?<Copy selectable>{i.text.split(/(https?:\/\/[^\s]+)/gi).map((part,index)=>/^https?:\/\//i.test(part)?<Text accessibilityRole="link" key={index} onPress={()=>run(()=>Linking.openURL(part))} style={{textDecorationLine:'underline'}}>{part}</Text>:part)}</Copy>:joinedMatch(i)?<View><Copy>Joined the game</Copy>{!inviteCodes.has(i.text)&&<Button secondary compact onPress={()=>run(()=>openInvite(i.text))}>Open game</Button>}</View>:i.kind==='match'?<Button compact onPress={()=>run(()=>openInvite(i.text))}>Open game invitation</Button>:
-        <View style={{gap:4}}><Row><NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={18}/>
-          <Copy>{copyText(i.sender===me?'Outgoing':'Incoming')} · {copyText(summary(i))}</Copy></Row>
-          <Copy small muted>{new Date(i.stamp).toLocaleDateString(p.locale)}</Copy>
-          {Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>Join call</Button>:
-            <Button compact secondary onPress={()=>run(()=>send(i.kind))}>Call again</Button>}</View>}
-        {i.sender===me&&<Checks status={i.status}/>}
-      </View>)}</View>
-    {p.chatDrafts?.filter(item=>item.room===room.id&&!feed.page.items.some(row=>row.id===item.id&&row.sender===me)).map(item=><View key={item.id} style={[s.bubble,s.mine]}>
-      <Copy selectable>{item.text}</Copy>
-      <Copy small muted>{item.error||copyText(p.network?'Sending…':'Saved locally · waiting to sync')}</Copy>
-      {!!item.error&&<Button compact secondary onPress={()=>run(()=>p.actions.removeChatDraft(item.id))}>Remove</Button>}
-    </View>)}
+    <View style={s.timeline}>
+      {!timeline.length&&<Copy muted>Send the first message or invite the group to a game.</Copy>}
+      {timeline.map((row,index)=><React.Fragment key={row.key}>
+        {(index===0||calendarDay(new Date(row.stamp))!==calendarDay(new Date(timeline[index-1].stamp)))&&
+          <View style={s.datePill}><Copy small accessibilityRole="header" style={{fontWeight:'700'}}>{separatorDate(row.stamp,today,p.locale)}</Copy></View>}
+        {renderRow(row)}
+      </React.Fragment>)}
+    </View>
     </ScrollView></View>
     {queued.map(item=><View key={item.id} style={s.section}>{item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}<Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
       <Button compact disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
@@ -514,7 +586,9 @@ function Inbox({initialMembers,shared,removeShared,revealSharedDraft,endedCalls,
           const info=inbox.page.summaries?.[i.room.id],unread=info?.unread??0;
           const checks=info?.latest===i.id&&info.sender===me?info.status:i.status;
           const label=name(i.room,me),call=i.kind==='audio'||i.kind==='video';
-          const preview=(i.sender!==me&&Object.keys(i.room.members).length>2?i.room.members[i.sender]+': ':'')+(i.kind==='text'?i.text:copyText(summary(i)));
+          const match=i.kind==='match'?referencedMatch(i,p.myMatches):undefined;
+          const gameName=(match&&matchGameName(match,p))||i.game_name;
+          const preview=(i.sender!==me&&Object.keys(i.room.members).length>2?i.room.members[i.sender]+': ':'')+(gameName?gameName+' · ':'')+(i.kind==='text'?i.text:copyText(summary(i)));
           return <Pressable key={i.room.id} accessibilityRole="button" onPress={()=>setRoom(i.room)} onLongPress={()=>setOptions(i.room)} style={[s.conversation,i.room.id===room?.id&&s.active]}>
             <Avatar id={peer(i.room,me)} label={label} index={j}/>
             <View style={s.previewColumn}><View style={s.previewLine}>
@@ -553,6 +627,7 @@ const s=StyleSheet.create({
   layout:{gap:14,alignItems:'stretch'},panel:{flexGrow:1,flexShrink:1,minWidth:0,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:20,padding:16,gap:14},
   thread:{flexDirection:'row',alignItems:'center',padding:10,gap:12,borderRadius:12},active:{backgroundColor:colors.raised},
   avatar:{width:40,height:40,borderRadius:20,alignItems:'center',justifyContent:'center'},empty:{alignItems:'center',justifyContent:'center',minHeight:320},
+  datePill:{alignSelf:'center',borderRadius:16,paddingHorizontal:12,paddingVertical:4,marginVertical:4,backgroundColor:colors.raised},
   timeline:{minHeight:140,gap:10,justifyContent:'flex-end'},bubble:{maxWidth:'86%',borderRadius:16,paddingHorizontal:14,paddingVertical:10,gap:3},
   mine:{alignSelf:'flex-end',backgroundColor:'#294244'},theirs:{alignSelf:'flex-start',backgroundColor:colors.raised},
   composer:{flex:1,minWidth:120,borderRadius:20,backgroundColor:colors.raised,padding:12,color:colors.text},section:{gap:8},

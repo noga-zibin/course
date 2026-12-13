@@ -674,6 +674,12 @@ def test_concurrent_rematch_requests_reuse_one_match(store):
         assert rematch.rematch_match_id is None
         assert first.get_match(match_id).rematch_match_id == rematch.id
         assert {match.id for match in store.list_all_matches()} == {match_id, rematch.id}
+        room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
+        for user in (alice, bob):
+            events = api.ok("GET", "/messenger/rooms/" + room["id"], as_user=user)["items"]
+            assert [(e["match_id"], e["match_event"]) for e in events] == [
+                (match_id, "joined"), (rematch.id, "rematch")]
+            assert all(e["game_name"] == store.get_game(game).name for e in events)
     finally:
         second.close_workers()
         cold.close()

@@ -139,7 +139,7 @@ def install(app):
             for uid in players:
                 if uid != caller_id:
                     match = platform._join(match, caller_id=uid, added_by_owner=True)
-            deliver(platform, thread(platform, players), caller_id, "match", match.invite_code, body.nonce)
+            deliver(platform, thread(platform, players), caller_id, "match", match.invite_code, body.nonce, match=match)
             return match
 
         match = retry_transaction(store, create)

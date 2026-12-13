@@ -1,4 +1,67 @@
 {
+  "Today": {
+    "es": "Hoy",
+    "fr": "Aujourd’hui",
+    "de": "Heute",
+    "pt": "Hoje",
+    "zh": "今天",
+    "hi": "आज",
+    "ar": "اليوم"
+  },
+  "Yesterday": {
+    "es": "Ayer",
+    "fr": "Hier",
+    "de": "Gestern",
+    "pt": "Ontem",
+    "zh": "昨天",
+    "hi": "कल",
+    "ar": "أمس"
+  },
+  "Multiplayer game": {
+    "es": "Juego multijugador",
+    "fr": "Jeu multijoueur",
+    "de": "Mehrspielerspiel",
+    "pt": "Jogo multijogador",
+    "zh": "多人游戏",
+    "hi": "मल्टीप्लेयर गेम",
+    "ar": "لعبة متعددة اللاعبين"
+  },
+  "Rematch": {
+    "es": "Revancha",
+    "fr": "Revanche",
+    "de": "Revanche",
+    "pt": "Revanche",
+    "zh": "再赛",
+    "hi": "रीमैच",
+    "ar": "مباراة إعادة"
+  },
+  "Joined the game": {
+    "es": "Se unió a la partida",
+    "fr": "A rejoint la partie",
+    "de": "Spiel beigetreten",
+    "pt": "Entrou na partida",
+    "zh": "已加入对局",
+    "hi": "खेल में शामिल हुए",
+    "ar": "انضم إلى المباراة"
+  },
+  "Game invitation": {
+    "es": "Invitación a jugar",
+    "fr": "Invitation à jouer",
+    "de": "Spieleinladung",
+    "pt": "Convite para jogar",
+    "zh": "游戏邀请",
+    "hi": "खेल का निमंत्रण",
+    "ar": "دعوة للعب"
+  },
+  "Open game invitation": {
+    "es": "Abrir invitación",
+    "fr": "Ouvrir l’invitation",
+    "de": "Spieleinladung öffnen",
+    "pt": "Abrir convite",
+    "zh": "打开游戏邀请",
+    "hi": "खेल का निमंत्रण खोलें",
+    "ar": "فتح دعوة اللعب"
+  },
   "Most wins rank first. Fewer losses break a tie.": {
     "es": "Gana el puesto más alto quien suma más victorias. En caso de empate, cuentan las derrotas: cuantas menos, mejor.",
     "fr": "Le nombre de victoires détermine le rang. En cas d’égalité, le joueur qui a le moins de défaites passe devant.",

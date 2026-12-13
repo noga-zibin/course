@@ -4026,10 +4026,8 @@ class GamePlatform:
                 )
             self._record_recent_game_for_user(caller_id, saved.game_id, occurred_at=saved.updated_at)
             self._record_previous_opponents(joined_match.active_human_user_ids, friends=joined_match.matchmaking_elo_floor is None, joining_user_id=caller_id)
-        if (getattr(self._store, "scalable", False) and saved.invite_code
-                and 2 <= len(saved.active_human_user_ids) <= 8):
-            from game_platform.messenger import record_joined_match
-            record_joined_match(self, saved, caller_id)
+        from game_platform.messenger import record_roster_match
+        record_roster_match(self, saved, caller_id, "joined")
         if not added_by_owner:
             joiner = self._store.get_user(caller_id)
             self._notify_match_event(
@@ -4217,6 +4215,8 @@ class GamePlatform:
             else:
                 rematch = self._begin_match(rematch, game_version)
                 rematch = self._ensure_match_invite(rematch)
+                from game_platform.messenger import record_roster_match
+                record_roster_match(self, rematch, caller_id, "rematch")
                 self.record_match_start(user_id=caller_id, match_id=rematch.id, occurred_at=rematch.updated_at)
             self._save(replace(match, rematch_match_id=rematch.id))
             requester = self._require_user(caller_id)

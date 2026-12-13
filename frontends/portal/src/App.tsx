@@ -186,6 +186,7 @@ function PortalApp({matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible
     }else writeRoute(`match=${encodeURIComponent(id)}`);
   };
   const openMatch = async (id: string, initialMatch?: Match) => {
+    closeMatchChat();
     const match=initialMatch??(p.selectedMatch?.id===id?p.selectedMatch:p.myMatches.find(item=>item.id===id));
     const code=match?.invite_code;
     if(Platform.OS!=='web'||!code||window.location.pathname!==matchInvitePath(code))showSelectedMatch(id,code);

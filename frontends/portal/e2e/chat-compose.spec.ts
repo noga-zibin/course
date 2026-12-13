@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test';
-import {createUser,loginAs,uniqueName} from './helpers';
+import {createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test('chat creation requires another player and sends each recipient once',async({page,request})=>{
   const account=await createUser(request,uniqueName('Chat player'));
@@ -119,6 +119,39 @@ test('a cached conversation resumes both cursors and applies a read receipt with
   await expect(page.getByLabel('Read',{exact:true})).toBeVisible();
   expect(requested[0]).toBe('after=123&status_after=94');
   expect(requested.every(query=>query.includes('after=123'))).toBe(true);
+});
+
+test('day headings group messages and an existing multiplayer match in local time',async({page,request})=>{
+  const owner=await createUser(request,uniqueName('Host')),peer=await createUser(request,uniqueName('Friend'));
+  const gameName=uniqueName('Chat Tic-tac-toe'),gameId=await createGame(request,gameName);
+  const headers=(user:typeof owner)=>({'X-User-Id':user.id,'X-User-Password':user.password});
+  const response=await request.post('/matches',{headers:headers(owner),data:{game_id:gameId,target_player_count:2}});
+  expect(response.ok()).toBeTruthy();
+  const match=await response.json();
+  expect((await request.post('/matches/'+match.id+'/join',{headers:headers(peer)})).ok()).toBeTruthy();
+  const room={id:'a'.repeat(64),title:'',members:{[owner.id]:owner.display_name,[peer.id]:peer.display_name}};
+  const thread='/messenger/rooms/'+room.id;
+  await loginAs(page,owner);
+  const noon=await page.evaluate(()=>new Date(2026,10,2,12).getTime());
+  await page.clock.setFixedTime(noon);
+  const stamps=await page.evaluate(()=>[new Date(2026,9,30,12),new Date(2026,10,1,23,55),new Date(2026,10,2,0,5)].map(Number));
+  const row={room,sender:owner.id,kind:'text'};
+  const items=[{...row,id:'first',stamp:stamps[0],text:'Earlier message'},
+    {...row,id:'00000000-0000-5000-8000-000000000001',stamp:stamps[1],kind:'match',text:match.invite_code},
+    {...row,id:'later',stamp:stamps[1]+1,text:'Later that evening'},
+    {...row,id:'last',stamp:stamps[2],text:'After midnight'}];
+  await page.route('**/messenger/inbox*',r=>r.fulfill({json:{items:[],older:null}}));
+  await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{
+    items:new URL(r.request().url()).searchParams.has('after')?[]:items,older:null,room,
+  }}));
+  await page.goto('/portal#chat='+room.id);
+  const headings=page.getByRole('heading').filter({hasText:/^(Oct 30, 2026|Yesterday|Today)$/});
+  await expect(headings).toHaveText(['Oct 30, 2026','Yesterday','Today']);
+  const card=page.getByRole('button',{name:gameName+' · Open match',exact:true});
+  await expect(card).toHaveCount(1);
+  await card.click();
+  await expect(page).toHaveURL(new RegExp('/match/'+match.invite_code+'$'));
 });
 
 test('chat rows show last activity, own checks, unread count and mute state',async({page,request})=>{
