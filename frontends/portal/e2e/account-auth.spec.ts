@@ -28,6 +28,7 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
   let balance=0;const authCalls:{path:string;caller:string|undefined}[]=[];
   page.on('request',request=>{if(/^\/auth\/(email|phone)\/(start|verify)$/.test(new URL(request.url()).pathname))authCalls.push({path:new URL(request.url()).pathname,caller:request.headers()['x-user-id']});});
   await page.route(`**/users/${user.id}`,async route=>{const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),token_balance:balance,is_verified:balance>0,free_tokens_granted:balance>0?10:0,last_token_grant_day:balance>0?new Date().toISOString().slice(0,10):null}});});
+  await page.route('**/auth/phone/region',route=>route.fulfill({json:{country:'US'}}));
   await page.route(`**/auth/${method}/start`,route=>route.fulfill({json:{verification_id:'fixture-verification'}}));
   await page.route(`**/auth/${method}/verify`,route=>{balance=10;user.linked=[{kind:method,identifier}];return route.fulfill({json:{...user,user_id:user.id,token_balance:balance,is_verified:true,free_tokens_granted:10,last_token_grant_day:new Date().toISOString().slice(0,10),linked_accounts:user.linked}});});
   await page.goto('/portal');await selectDrawerItem(page,'account');
@@ -75,6 +76,20 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
   await page.screenshot({path:info.outputPath(`linked-${method}-same-account.png`)});
   // The profile refresh can still be inside route.fetch when the assertions finish.
   await page.unrouteAll({behavior:'wait'});
+});
+
+test('phone login uses the current network country rather than the browser language',async({page})=>{
+  await verifiedSignInFixtures(page,[]);
+  await page.route('**/auth/phone/region',route=>route.fulfill({json:{country:'GB'}}));
+  await page.route('**/auth/phone/start',route=>route.fulfill({json:{verification_id:'fixture-verification'}}));
+  await page.goto('/portal');
+  await selectDrawerItem(page,'account');
+  await page.getByRole('button',{name:'Continue with: Phone',exact:true}).click();
+  await expect(page.getByText('Local numbers use +44. For another country, include + and the country code.')).toBeVisible();
+  await page.getByRole('textbox',{name:'Phone number',exact:true}).fill('020 7946 0958');
+  const started=page.waitForRequest(req=>new URL(req.url()).pathname==='/auth/phone/start');
+  await page.getByRole('button',{name:'Send code',exact:true}).click();
+  expect((await started).postDataJSON()).toEqual({phone_number:'+442079460958',delivery_method:'sms'});
 });
 
 test('verified-account Google linking requires confirmation, ignores closed callbacks, and links the current account',async({page,request})=>{

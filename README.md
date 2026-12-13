@@ -1417,6 +1417,18 @@ The reload warms a replacement worker while the current worker continues serving
 The proxy switches to the ready worker before the previous worker drains. If preparation or
 reload fails, check the service journal and the public endpoint before taking further action.
 
+### Phone login country data
+
+The Portal suggests a country from the current connection when the player
+opens phone login. The same country sets the hint and the default for
+numbers entered without `+`. The player can choose a country manually.
+BuildPlay looks up the IP locally and returns only the country code.
+
+On the production VM, install the [DB-IP Country Lite database](https://db-ip.com/db/lite.php)
+with `sudo bash deploy/update-phone-country.sh`. The running service opens
+`phone-country.mmdb` alongside its configuration at startup. Staged production
+deployments refresh the database when a new monthly edition is available.
+
 ## Portal game builder
 
 **Build** uses the VM's authenticated Codex CLI with GPT-6 Luna and medium

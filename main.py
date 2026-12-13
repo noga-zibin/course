@@ -29,6 +29,21 @@ from game_platform.translation import FakeTranslator, GoogleTranslator, Translat
 logger = logging.getLogger(__name__)
 
 
+def open_phone_country_database(config_path: Path | None):
+    if config_path is None:
+        return None
+    import maxminddb
+
+    path = config_path.expanduser().resolve().with_name("phone-country.mmdb")
+    try:
+        return maxminddb.open_database(str(path))
+    except FileNotFoundError:
+        return None
+    except (OSError, maxminddb.InvalidDatabaseError):
+        logger.warning("Phone country database could not be opened.")
+        return None
+
+
 def configured_game_builder_user(config_path: Path | None) -> str:
     if config_path is None:
         return ""
@@ -263,7 +278,9 @@ def main() -> None:
     # Times every database call, for the metrics line and the store_slow alert.
     store = observability.TimedStore(store, monitor)
     push_notifier: PushNotifier | None = None
+    phone_country_database = None
     try:
+        phone_country_database = open_phone_country_database(args.config)
         push_notifier = make_push_notifier(push_config, store=store)
         platform_class = GamePlatform
         if getattr(store, "scalable", False):
@@ -307,6 +324,7 @@ def main() -> None:
             email_sender=make_email_sender(config.auth.email),
             cors_allow_origins=config.server.cors_allow_origins,
             public_base_url=config.server.public_base_url,
+            phone_country_database=phone_country_database,
             game_builder_codex_user=configured_game_builder_user(args.config) if config.firestore.enabled else "",
             game_builder_origin=f"http://127.0.0.1:{args.slot_port or config.server.port}",
             monitor=monitor,
@@ -419,6 +437,8 @@ def main() -> None:
         # are dropped by the final write below.
         if push_notifier is not None:
             push_notifier.close()
+        if phone_country_database is not None:
+            phone_country_database.close()
         # Saves changes made since the last write before exiting.
         try:
             store.close()

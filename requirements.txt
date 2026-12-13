@@ -25,3 +25,6 @@ requests>=2.32.5,<3
 # Reports API call counts to Google Cloud Monitoring when
 # monitoring.cloud_metrics_enabled is set (metrics.py).
 google-cloud-monitoring>=2.0,<3
+
+# Reads the local IP-to-country database used for phone login defaults.
+maxminddb>=2.8,<4

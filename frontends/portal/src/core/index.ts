@@ -5,7 +5,7 @@ import {deviceTurn} from './device-turns';
 import {resolveRulesOutcome} from './results';
 import {InvalidLocalMoveError} from '../game/invalidLocalMove';
 import {playerLink} from './links';
-import {phoneLoginNumber} from './phone-login';
+import {phoneLoginNumber, phoneLoginRegion, type CountryCode} from './phone-login';
 import {deleteMatchesBulk, type BulkTarget} from '../ui/match-bulk-delete';
 import type {InviteShareChannel} from './invite-sharing';
 import {withoutPersonalReferral} from './account-data';
@@ -1395,9 +1395,15 @@ export class PortalStore {
     return (typeof location!=='undefined'&&appLoginAttribution(location.href,this.state.baseUrl,this.state.accounts))||saved;
   }
   async guest(name: string,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.(); const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', '/users', { display_name: name.trim() || 'Player', locale: getLocale(), ...attribution }); guard();intentGuard?.(); await this.saveLogin(result,[],intentGuard); }
-  async requestCode(method: 'email' | 'phone', value: string, delivery = 'sms') {
+  private async getPhoneLoginRegion() {
+    const guard = this.capture();
+    const result = await this.api.request<{country: string | null}>('GET', '/auth/phone/region', undefined, null, undefined, undefined, 4000);
+    guard();
+    return phoneLoginRegion(result.country);
+  }
+  async requestCode(method: 'email' | 'phone', value: string, delivery = 'sms', country?: CountryCode) {
     if(method==='email')return this.api.request('POST','/auth/email/start',{email:value});
-    const number=phoneLoginNumber(value);
+    const number=phoneLoginNumber(value,country);
     if(!number)throw new Error(copyText('Enter a valid phone number. For another country, include + and the country code.'));
     const result=await this.api.request('POST','/auth/phone/start',{phone_number:number,delivery_method:delivery});
     return {...result,phone_number:number};
@@ -2301,7 +2307,8 @@ export class PortalStore {
       // Only an explicit link flow may change a signed-in account.
       if(!this.state.account)await this.saveLogin(response);
     }),
-    guest: (name: string,intentGuard?:()=>void) => this.perform(() => this.guest(name,intentGuard)), requestCode: (method: 'email' | 'phone', value: string, delivery?: string) => this.perform(() => this.requestCode(method, value, delivery)),
+    guest: (name: string,intentGuard?:()=>void) => this.perform(() => this.guest(name,intentGuard)), phoneLoginRegion: () => this.getPhoneLoginRegion(),
+    requestCode: (method: 'email' | 'phone', value: string, delivery?: string, country?: CountryCode) => this.perform(() => this.requestCode(method, value, delivery, country)),
     browserLogin: (link = false,intentGuard?:()=>void,verifiedOnly=false) => this.perform(() => this.browserLogin(link,intentGuard,verifiedOnly)),
     verifyCode: (method: 'email' | 'phone', id: string, code: string, name?: string, link?: boolean,intentGuard?:()=>void) => this.perform(() => this.verifyCode(method, id, code, name, link,intentGuard)), google: (token: string, link?: boolean,intentGuard?:()=>void) => this.perform(() => this.google(token, link,intentGuard)),
     requestAccountDeletion: () => this.perform(() => this.changeAccountDeletion(true), false), cancelAccountDeletion: () => this.perform(() => this.changeAccountDeletion(false), false),

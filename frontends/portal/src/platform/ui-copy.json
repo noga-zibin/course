@@ -6613,5 +6613,50 @@
     "zh": "此对话将从反馈中移除，并请求 BuildPlay 停止正在进行的工作。",
     "hi": "यह बातचीत फ़ीडबैक से हट जाएगी और BuildPlay से चल रहा काम रोकने का अनुरोध किया जाएगा।",
     "ar": "ستُزال المحادثة من الملاحظات وسيُطلب من BuildPlay إيقاف أي عمل جارٍ."
+  },
+  "Choose phone country or region": {
+    "es": "Elige el país o la región del teléfono",
+    "fr": "Choisis le pays ou la région du téléphone",
+    "de": "Land oder Region der Telefonnummer auswählen",
+    "pt": "Escolhe o país ou a região do telefone",
+    "zh": "选择电话号码所在的国家或地区",
+    "hi": "फ़ोन का देश या क्षेत्र चुनें",
+    "ar": "اختر بلد الهاتف أو منطقته"
+  },
+  "Search countries or regions": {
+    "es": "Buscar países o regiones",
+    "fr": "Rechercher des pays ou régions",
+    "de": "Länder oder Regionen suchen",
+    "pt": "Pesquisar países ou regiões",
+    "zh": "搜索国家或地区",
+    "hi": "देश या क्षेत्र खोजें",
+    "ar": "ابحث عن بلد أو منطقة"
+  },
+  "No matching countries or regions.": {
+    "es": "No hay países o regiones que coincidan.",
+    "fr": "Aucun pays ni aucune région ne correspond.",
+    "de": "Keine passenden Länder oder Regionen.",
+    "pt": "Nenhum país ou região corresponde.",
+    "zh": "未找到匹配的国家或地区。",
+    "hi": "कोई देश या क्षेत्र नहीं मिला।",
+    "ar": "لا توجد بلدان أو مناطق مطابقة."
+  },
+  "Detecting your country or region…": {
+    "es": "Detectando tu país o región…",
+    "fr": "Détection de ton pays ou de ta région…",
+    "de": "Dein Land oder deine Region wird ermittelt…",
+    "pt": "A detetar o teu país ou região…",
+    "zh": "正在检测你所在的国家或地区…",
+    "hi": "आपका देश या क्षेत्र पता किया जा रहा है…",
+    "ar": "جارٍ تحديد بلدك أو منطقتك…"
+  },
+  "Choose a country or enter + and the country code.": {
+    "es": "Elige un país o introduce + y el código de país.",
+    "fr": "Choisis un pays ou saisis + et l’indicatif du pays.",
+    "de": "Wähle ein Land aus oder gib + und die Landesvorwahl ein.",
+    "pt": "Escolhe um país ou introduz + e o indicativo do país.",
+    "zh": "请选择国家，或输入 + 和国家区号。",
+    "hi": "कोई देश चुनें या + और देश का कोड दर्ज करें।",
+    "ar": "اختر بلدًا أو أدخل + ورمز البلد."
   }
 }

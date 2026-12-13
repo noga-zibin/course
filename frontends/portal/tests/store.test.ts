@@ -1000,14 +1000,11 @@ test('bootstrap removes retired personal codes from cached accounts while retain
   try{const store=new PortalStore(testRuntime());await store.bootstrap('https://local.test');assert.equal(store.getSnapshot().account?.id,'saved-account');assert.equal(Object.hasOwn(store.getSnapshot().account!,'referral_code'),false);assert.equal(JSON.parse(saved['game-platform.accounts.v1'])[0].referral_code,undefined);assert.equal(saved['game-platform.invited-by.v1'],undefined);}finally{restore();}
 });
 
-test('phone verification validates local numbers and preserves explicit country codes for voice delivery',async t=>{
+test('phone verification validates local numbers and preserves explicit country codes for voice delivery',async()=>{
   browserStorage();
-  const resolvedOptions=Intl.DateTimeFormat.prototype.resolvedOptions;
-  t.mock.method(Intl.DateTimeFormat.prototype,'resolvedOptions',function(this:Intl.DateTimeFormat){
-    return {...resolvedOptions.call(this),locale:'en-GB'};
-  });
   const requests:unknown[]=[];
   const restore=mockedFetch((url,init)=>{
+    if(url.pathname==='/auth/phone/region')return {country:'GB'};
     if(url.pathname==='/auth/phone/start'){
       requests.push(JSON.parse(init.body as string));
       return {verification_id:'synthetic-code'};
@@ -1016,11 +1013,13 @@ test('phone verification validates local numbers and preserves explicit country 
   try{
     const store=new PortalStore(testRuntime());
     await store.bootstrap('https://local.test');
-    await assert.rejects(store.actions.requestCode('phone','123'),/country code/);
+    const region=await store.actions.phoneLoginRegion();
+    assert.deepEqual(region,{country:'GB',callingCode:'+44'});
+    await assert.rejects(store.actions.requestCode('phone','123','sms',region?.country),/country code/);
     assert.deepEqual(requests,[]);
-    const result=await store.actions.requestCode('phone','020 7946 0958');
+    const result=await store.actions.requestCode('phone','020 7946 0958','sms',region?.country);
     assert.equal(result.phone_number,'+442079460958');
-    await store.actions.requestCode('phone','+1 (202) 555-0123','call');
+    await store.actions.requestCode('phone','+1 (202) 555-0123','call',region?.country);
     assert.deepEqual(requests,[
       {phone_number:'+442079460958',delivery_method:'sms'},
       {phone_number:'+12025550123',delivery_method:'call'},

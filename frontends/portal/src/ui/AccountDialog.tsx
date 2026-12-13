@@ -5,7 +5,7 @@ import {PresenceDot} from './Presence';
 import {visibleErrorMessage} from '../core/account-scope';
 import * as WebBrowser from 'expo-web-browser';
 import {copyText} from '../platform/i18n';
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Image, Linking, Platform, Pressable, Text, View} from 'react-native';
 import {Button, Card, Choices, Copy, Dialog, Field, Notice, Row, Title, colors} from './components';
 import {THEME_OPTIONS} from './theme';
@@ -20,7 +20,7 @@ import {AccountDeletionStatus} from './AccountDeletion';
 import {InactiveSignInError} from '../core/api';
 import {AvatarPicker} from './AvatarPicker';
 import {configuredOAuthProviders, oauthStartUrl, OAUTH_PROVIDER_LABELS, OAUTH_PROVIDER_ORDER} from '../core/feature-bundle';
-import {phoneLoginRegion} from '../core/phone-login';
+import {phoneLoginCountries, phoneLoginRegion, type CountryCode} from '../core/phone-login';
 
 type LinkedLogin = {kind:string; identifier?:string; google_email?:string};
 
@@ -43,6 +43,29 @@ function OAuthProviderButton({provider, label, onPress}: {provider: string; labe
     <OAuthBrandIcon provider={provider}/>
     <Text style={{color: colors.text, fontWeight: '700', fontSize: 14, textAlign: 'center', flexShrink: 1, minWidth: 0}}>{label}</Text>
   </Pressable>;
+}
+
+function PhoneCountryPicker({country, locale, onSelect}: {
+  country?: CountryCode; locale: string; onSelect: (country: CountryCode) => void;
+}) {
+  const [open,setOpen]=useState(false),[search,setSearch]=useState('');
+  const countries=useMemo(()=>phoneLoginCountries(locale),[locale]);
+  const current=countries.find(option=>option.country===country);
+  const filter=search.trim().toLocaleLowerCase(locale);
+  const matches=countries.filter(option=>option.label.toLocaleLowerCase(locale).includes(filter) ||
+    option.country.toLowerCase()===filter);
+  return <View style={{gap:8}}>
+    <Row><Button compact secondary expanded={open} onPress={()=>{setSearch('');setOpen(!open);}}
+      label={copyText('Choose phone country or region')}>
+      {current?.label || copyText('Choose phone country or region')}
+    </Button></Row>
+    {open&&<>
+      <Field label={copyText('Search countries or regions')} value={search} onChangeText={setSearch}/>
+      {matches.length ? <Row>{matches.slice(0,12).map(option=><Button key={option.country}
+        compact secondary onPress={()=>{onSelect(option.country);setOpen(false);}}>{option.label}</Button>)}</Row>
+        : <Copy muted small>{copyText('No matching countries or regions.')}</Copy>}
+    </>}
+  </View>;
 }
 
 export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>void}) {
@@ -78,7 +101,24 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
   const oauthProviders=configuredOAuthProviders(p.authConfig);
   const selected=methods.some(item=>item.value===method)?method:googleClientId?'':methods[0]?.value;
   const hasVerifiedLogin=Boolean(googleClientId||verifiedMethods.length||oauthProviders.length);
-  const callingCode=selected==='phone'?phoneLoginRegion()?.callingCode:undefined;
+  const [detectedPhoneRegion,setDetectedPhoneRegion]=useState<{epoch:number;country?:CountryCode}>();
+  const [chosenPhoneRegion,setChosenPhoneRegion]=useState<{epoch:number;country:CountryCode}>();
+  const detectingPhoneRegion=visible&&selected==='phone'&&(!p.account||approvedLink===epoch)&&p.network;
+  useEffect(()=>{
+    if(!detectingPhoneRegion)return;
+    let active=true;
+    p.actions.phoneLoginRegion().then(region=>{
+      if(active)setDetectedPhoneRegion({epoch,country:region?.country});
+    }).catch(()=>{
+      if(active)setDetectedPhoneRegion({epoch});
+    });
+    return ()=>{active=false;};
+  },[detectingPhoneRegion,epoch,p.actions]);
+  const detected=detectedPhoneRegion?.epoch===epoch?detectedPhoneRegion:undefined;
+  const chosen=chosenPhoneRegion?.epoch===epoch?chosenPhoneRegion.country:undefined;
+  const phoneCountry=chosen??detected?.country;
+  const callingCode=phoneLoginRegion(phoneCountry)?.callingCode;
+  const phoneRegionPending=detectingPhoneRegion&&!chosen&&!detected;
   const allowed=!p.account||approvedLink===epoch;
   const act=async(task:()=>Promise<unknown>,showError=setError)=>{
     const own=current.current,rev=revision.current;
@@ -120,7 +160,7 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
     const guard=authGuard(),value=identifier.trim();
     return act(async()=>{
       guard();
-      const result=await p.actions.requestCode(selected,value,delivery);
+      const result=await p.actions.requestCode(selected,value,delivery,phoneCountry);
       guard();
       if(selected==='phone')setIdentifier(result.phone_number);
       setVerification(result.verification_id||result.id||value);
@@ -197,11 +237,19 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
     {allowed&&methods.length>0&&<>
       <Choices label={t('ui.auth.login_method','Continue with')} value={selected??''} options={methods} onChange={value=>{++revision.current;setMethod(value);setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');}}/>
       {selected==='guest'&&<><Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/><Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button></>}
-      {(selected==='phone'||selected==='email')&&<><Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');}} hint={selected==='phone'&&!verification?(callingCode
+      {(selected==='phone'||selected==='email')&&<>
+        {selected==='phone'&&!verification&&<PhoneCountryPicker key={epoch} country={phoneCountry} locale={p.locale}
+          onSelect={country=>{++revision.current;setChosenPhoneRegion({epoch,country});setCodeRequestError('');}}/>}
+        <Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');}} hint={selected==='phone'&&!verification?(callingCode
         ?copyText('Local numbers use {v0}. For another country, include + and the country code.',{v0:callingCode})
-        :copyText('Include + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
+        :phoneRegionPending ? copyText('Detecting your country or region…') :
+          copyText('Choose a country or enter + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
         {codeRequestError&&<View testID="verification-request-error"><Notice error>{codeRequestError}</Notice></View>}
-        {!verification?<Row><Button disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification()}>{t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
+        {selected==='phone'&&!verification&&!chosen&&detected?.country&&(Platform.OS==='web'
+          ? <a href="https://db-ip.com" target="_blank" rel="noreferrer" style={{fontSize:12,color:colors.muted}}>IP Geolocation by DB-IP</a>
+          : <Text accessibilityRole="link" onPress={()=>void act(()=>Linking.openURL('https://db-ip.com'))}
+            style={{fontSize:12,color:colors.muted,textDecorationLine:'underline'}}>IP Geolocation by DB-IP</Text>)}
+        {!verification?<Row><Button disabled={!identifier.trim()||!p.network||(selected==='phone'&&phoneRegionPending&&!identifier.trim().startsWith('+'))} onPress={()=>requestVerification()}>{t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network||(phoneRegionPending&&!identifier.trim().startsWith('+'))} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
           :<><Field label={t('ui.auth.code','Verification code')} secureTextEntry value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/><Button disabled={!code.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code.trim(),name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}))}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');}}>{copyText('Use another address or resend')}</Button></>}
       </>}
     </>}
