@@ -84,7 +84,7 @@ test('phone login uses the current network country rather than the browser langu
   await page.route('**/auth/phone/start',route=>route.fulfill({json:{verification_id:'fixture-verification'}}));
   await page.goto('/portal');
   await selectDrawerItem(page,'account');
-  await page.getByRole('button',{name:'Continue with: Phone',exact:true}).click();
+  await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click();
   await expect(page.getByText('Local numbers use +44. For another country, include + and the country code.')).toBeVisible();
   await page.getByRole('textbox',{name:'Phone number',exact:true}).fill('020 7946 0958');
   const started=page.waitForRequest(req=>new URL(req.url()).pathname==='/auth/phone/start');
