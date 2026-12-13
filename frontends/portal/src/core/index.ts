@@ -1337,11 +1337,21 @@ export class PortalStore {
     const latest=await newAccountAttribution(this.state.accounts);guard();
     if(linkCompleted&&equal(latest,target))await forgetMatchAttribution();
   }
+  private async acceptChatInvite(code: string) {
+    const path = '/friends/' + encodeURIComponent(code);
+    try {
+      return await this.request('POST', path);
+    } catch (error) {
+      // An OTA update can reach the app before the matching server release.
+      if (!(error instanceof ApiError) || error.status !== 405) throw error;
+      return this.request('PUT', path);
+    }
+  }
   private async completeLinkLogin(target:MatchAttribution){
     const guard=this.capture();
     try{
       if(target.invite_user_code){
-        await this.request('POST', '/friends/'+encodeURIComponent(target.invite_user_code));
+        await this.acceptChatInvite(target.invite_user_code);
       }else if(target.invite_token){
         const token=target.invite_token,active=this.requestedLink?.kind==='invite'&&this.requestedLink.id===token;
         if(active){
@@ -2226,6 +2236,7 @@ export class PortalStore {
     bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),
     rememberAttribution:(url:string)=>this.rememberAttribution(url),
+    acceptChatInvite:(code:string)=>this.acceptChatInvite(code),
     watchInvite:()=>{if(this.requestedLink?.kind==='invite')this.requestedLink=this.state.selectedMatch?{kind:'match',id:this.state.selectedMatch.id}:null;},
     loadSavedContacts: async () => {
       if (this.state.account && this.state.supportsSavedContacts && !this.state.savedAddressBook && this.state.network) await this.loadAddressBook();

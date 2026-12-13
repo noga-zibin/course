@@ -556,7 +556,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
   const [room,setRoom]=useState<Room|null>(null),[openingRoster,setOpeningRoster]=useState(Boolean(initialMembers)),[compose,setCompose]=useState(false),[title,setTitle]=useState('');
   const matchRoom=useRef<string|undefined>(undefined);
   const inbox=useFeed('/messenger/inbox',scope,true,room?.id);
-  const api=p.actions.messengerRequest;
+  const api=p.actions.messengerRequest, acceptChatInvite=p.actions.acceptChatInvite;
   const [options,setOptions]=useState<Room|null>(null);
   const muteAction=usePendingAction();
   const changeMute=async(target:Room,muted:boolean)=>{
@@ -584,12 +584,12 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
         const result=await api('GET','/messenger/rooms/'+initialRoom+'/info');
         if(live){setRoom(result);setCompose(false);}
       } else {
-        const id=friendCode?(await api('POST','/friends/'+encodeURIComponent(friendCode))).id:friend;
+        const id=friendCode?(await acceptChatInvite(friendCode)).id:friend;
         if(live&&id!==me)await open([id]);
       }
     });
     return()=>{live=false;};
-  },[initialMembers,initialRoom,friend,friendCode,me,open,api,run]);
+  },[initialMembers,initialRoom,friend,friendCode,me,open,api,acceptChatInvite,run]);
   const [importing, setImporting] = useState(false);
   const importContacts = (read: () => Promise<PhoneContact[]>) => run(async () => {
     setImporting(true);
