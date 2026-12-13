@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from game_platform.agent_import import GameImport, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_codex import CodexError, run_codex
+from game_platform.game_traces import traces_supported
 from game_platform.service import InvalidRequestError
 
 logger = logging.getLogger(__name__)
@@ -459,11 +460,11 @@ def run_turn(agent, platform, store, row):
 
 
 def install(app, caller_dep, *, codex_user="", origin=""):
-    from game_platform.query_store import QueryStore
-
     router = APIRouter(prefix="/me/game-builds")
     platform = app.state.platform
-    store = Conversations(platform._store) if isinstance(platform._store, QueryStore) else None
+    backing_store = platform._store
+    supported = traces_supported(backing_store) and getattr(backing_store, "scalable", False)
+    store = Conversations(backing_store) if supported else None
     available = bool(store is not None and codex_user and origin)
     wake = threading.Event()
     stopped = threading.Event()
