@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -494,16 +495,21 @@ def install(app, caller_dep, *, codex_user="", origin=""):
                 wake.wait(30)
 
     if available:
-        def start_worker():
-            stopped.clear()
-            threading.Thread(target=worker, name="game-builder", daemon=True).start()
+        previous_lifespan = app.router.lifespan_context
 
-        def stop_worker():
-            stopped.set()
-            wake.set()
+        @asynccontextmanager
+        async def lifespan(application):
+            async with previous_lifespan(application) as state:
+                stopped.clear()
+                threading.Thread(target=worker, name="game-builder", daemon=True).start()
+                logger.info("Portal game builder worker started")
+                try:
+                    yield state
+                finally:
+                    stopped.set()
+                    wake.set()
 
-        app.add_event_handler("startup", start_worker)
-        app.add_event_handler("shutdown", stop_worker)
+        app.router.lifespan_context = lifespan
 
     def require_store():
         if store is None:
