@@ -8,6 +8,7 @@ import {launchImageLibraryAsync} from 'expo-image-picker';
 import {getDocumentAsync} from 'expo-document-picker';
 import {PresenceDot} from './Presence';
 import {friendInviteUrl} from '../core/links';
+import {notificationTarget} from '../core/notifications';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {AppState,Dimensions,Image,Linking,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,type ViewStyle,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
@@ -21,9 +22,10 @@ import {NavigationGlyph} from './NavigationGlyph';
 import {copyText} from '../platform/i18n';
 import {useApp} from './context';
 import type {Call} from './CallOverlay';
-import type {ChatDraft,Match} from '../core/types';
+import type {ChatDraft,InAppNotification,Match} from '../core/types';
 import {matchGameName} from './match-game';
 import {isSinglePlayerMatch} from './match-kind';
+import {useReadNotifications} from './useReadNotifications';
 
 type Room={id:string;title:string;members:Record<string,string>};
 type Item={id:string;stamp:number;room:Room;sender:string;kind:'text'|'match'|'audio'|'video'|'photo'|'movie'|'file';text:string;match_event?:'joined'|'invited'|'rematch';match_id?:string;game_name?:string;pageIndex?:number;status?:'delivered'|'read'|'pending'|'sent'};
@@ -300,6 +302,12 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   const [outgoing,setOutgoing]=useState<Item[]>([]);
   const bubbles=useRef(new Map<string,React.ComponentRef<typeof View>>());
   const seen=useRef(new Set<string>());
+  const roomNotification=useCallback((item:InAppNotification)=>{
+    if(item.event==='audio'||item.event==='video')return false;
+    const target=notificationTarget(item.url,p.baseUrl);
+    return target?.kind==='chat'&&target.id===room.id;
+  },[p.baseUrl,room.id]);
+  useReadNotifications(p,readable?roomNotification:null);
   useEffect(()=>{
     let live=true,timer:ReturnType<typeof setTimeout>;
     const check=async()=>{

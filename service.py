@@ -6691,7 +6691,8 @@ class GamePlatform:
                 self._store.put_user(replace(user, notifications=entries[:index] + updated))
             return [item.id for item in older]
 
-    def read_notification(self, *, caller_id: str, notification_id: str) -> tuple[UserNotification, tuple[str, ...]]:
+    def read_notification(self, *, caller_id: str, notification_id: str,
+                          acknowledge_message: bool = True) -> tuple[UserNotification, tuple[str, ...]]:
         with self._lock:
             user = self._require_user(caller_id)
             entries = self._notification_entries(user)
@@ -6699,7 +6700,8 @@ class GamePlatform:
             if index is None:
                 raise NotFoundError("notification not found")
             item = entries[index]
-            if item.event in ("text", "audio", "video", "match") and getattr(self._store, "scalable", False):
+            if (acknowledge_message and item.event in ("text", "audio", "video", "match")
+                    and getattr(self._store, "scalable", False)):
                 from game_platform.messenger import acknowledge
                 fields = parse_qs(urlsplit(item.url).fragment)
                 if all(key in fields for key in ("chat", "sender", "message")):

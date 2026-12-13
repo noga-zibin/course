@@ -656,6 +656,15 @@ def read_notification(platform: Platform, caller_id: CallerId,
     )
 
 
+@router.post("/users/me/notifications/{notification_id}/dismiss")
+def dismiss_notification(platform: Platform, caller_id: CallerId, notification_id: str) -> list[str]:
+    """Dismiss the viewed inbox group while leaving message receipts to the chat."""
+    _, dismissed_ids = platform.read_notification(
+        caller_id=caller_id, notification_id=notification_id, acknowledge_message=False,
+    )
+    return list(dismissed_ids)
+
+
 @router.get("/daily-seed/today")
 def daily_seed_today(
     platform: Platform, caller_id: CallerId

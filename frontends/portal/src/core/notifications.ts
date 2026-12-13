@@ -20,6 +20,13 @@ export function pendingNotifications(items: InAppNotification[], baseUrl: string
   return [...byMatch.values()];
 }
 
+export function notificationIsForMatch(item:InAppNotification, matchId:string, inviteCode:string|null|undefined, baseUrl:string):boolean {
+  if(item.match_id)return item.match_id===matchId;
+  const target=notificationTarget(item.url,baseUrl);
+  if(target?.kind==='match'||target?.kind==='rematch')return target.id===matchId;
+  return target?.kind==='invite'&&target.id===inviteCode;
+}
+
 /** A confirmed human move that hands control to a different human player. */
 export function handsTurnToOpponent(before: Match, after: Match, userId: string): boolean {
   if (before.localMode || after.localMode || before.match_kind && before.match_kind !== 'multiplayer' || after.match_kind && after.match_kind !== 'multiplayer' || before.id !== after.id || before.status !== 'ongoing' || after.status !== 'ongoing' || after.move_count <= before.move_count) return false;

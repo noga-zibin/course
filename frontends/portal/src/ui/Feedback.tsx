@@ -1,11 +1,14 @@
-import React,{useEffect,useMemo,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {AppState,Image,Pressable,View} from 'react-native';
 import {PortalApi} from '../core/api';
 import {portalBugReports} from '../core/bug-report-outbox';
 import {requestId} from '../core/random-id';
+import {notificationTarget} from '../core/notifications';
+import type {InAppNotification} from '../core/types';
 import {copyText} from '../platform/i18n';
 import {Button,Card,Copy,Field,Notice,Row,Title,colors} from './components';
 import {useApp} from './context';
+import {useReadNotifications} from './useReadNotifications';
 
 type Summary={id:string;title:string;created_at:string;updated_at:string;state:string};
 type Turn={id?:string;at:string;role:string;state:string;text:string;analysis?:string;reproduced?:boolean};
@@ -20,12 +23,19 @@ const label=(state:string)=>copyText(states[state]||state);
 const date=(at:string)=>new Date(at).toLocaleString();
 const problem=(e:unknown)=>e instanceof Error?e.message:String(e);
 
-export function Feedback({selected,onSelect}:{selected:string;onSelect:(id:string)=>void}){
+export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:(id:string)=>void;readable:boolean}){
   const {p,openAccount}=useApp();
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
   const [index,setIndex]=useState<Index|null>(null),[proposals,setProposals]=useState<Proposal[]>([]);
   const [draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [refresh,setRefresh]=useState(0);
+  const feedbackSnapshot=p.notifications.filter(item=>item.event==='feedback').map(item=>item.id).join(',');
+  const listedReports=useMemo(()=>new Set(index?.items.map(item=>item.id)),[index]);
+  const listedNotification=useCallback((item:InAppNotification)=>{
+    const target=notificationTarget(item.url,p.baseUrl);
+    return item.event==='feedback'&&target?.kind==='feedback'&&listedReports.has(target.id);
+  },[listedReports,p.baseUrl]);
+  useReadNotifications(p,readable&&!selected&&index?listedNotification:null);
   const submitting=useRef(false);
   const active=useRef(true);
   useEffect(()=>{active.current=true;return ()=>{active.current=false;};},[]);
@@ -51,7 +61,7 @@ export function Feedback({selected,onSelect}:{selected:string;onSelect:(id:strin
       if(live&&watchOpen)timer=setTimeout(load,10000);
     };
     void load(true);return ()=>{live=false;clearTimeout(timer);};
-  },[api,p.account?.id,refresh,selected]);
+  },[api,p.account?.id,refresh,selected,feedbackSnapshot]);
   const submit=async()=>{
     if(submitting.current)return;
     submitting.current=true;setBusy(true);setError('');
@@ -71,7 +81,7 @@ export function Feedback({selected,onSelect}:{selected:string;onSelect:(id:strin
     finally{submitting.current=false;if(active.current){setBusy(false);setRefresh(v=>v+1);}}
   };
   if(!p.account)return <Card><Title>{copyText('Feedback')}</Title><Copy>{copyText('Sign in to start a feedback conversation and see your reports.')}</Copy><Button onPress={openAccount}>{copyText('Log in')}</Button></Card>;
-  if(selected)return <Thread key={selected} id={selected} api={api} back={()=>onSelect('')}/>;
+  if(selected)return <Thread key={selected} id={selected} api={api} readable={readable} back={()=>onSelect('')}/>;
   return <View style={{gap:16,width:'100%',maxWidth:800,alignSelf:'center'}}>
     <Title>{copyText('Feedback')}</Title>
     <Copy muted>{copyText('Report a bug, suggest a game, or tell us what would make BuildPlay better.')}</Copy>
@@ -94,11 +104,16 @@ export function Feedback({selected,onSelect}:{selected:string;onSelect:(id:strin
   </View>;
 }
 
-function Thread({id,api,back}:{id:string;api:PortalApi;back:()=>void}){
+function Thread({id,api,back,readable}:{id:string;api:PortalApi;back:()=>void;readable:boolean}){
   const {p}=useApp();
   const [detail,setDetail]=useState<Detail|null>(null),[events,setEvents]=useState<Turn[]>([]);
   const [draft,setDraft]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
   const [state,setState]=useState('');
+  const threadNotification=useCallback((item:InAppNotification)=>{
+    const target=notificationTarget(item.url,p.baseUrl);
+    return item.event==='feedback'&&target?.kind==='feedback'&&target.id===id;
+  },[id,p.baseUrl]);
+  useReadNotifications(p,readable&&detail&&state?threadNotification:null);
   const attempt=useRef({text:'',id:''}),sending=useRef(false),offset=useRef(0);
   const path='/me/feedback/'+encodeURIComponent(id);
   useEffect(()=>{

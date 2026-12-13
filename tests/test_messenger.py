@@ -129,6 +129,11 @@ def test_group_receipts_follow_first_recipient_and_only_sync_changes():
     ack(first, "delivered")
     notice = api.ok("GET", "/users/me/notifications", as_user=second)["items"][0]
     assert notice["body"] == "See you soon" and "Friday" in notice["title"]
+    dismiss = f"/users/me/notifications/{notice['id']}/dismiss"
+    assert api.request("POST", dismiss, as_user=outsider).status_code == 404
+    assert api.ok("POST", dismiss, as_user=second) == [notice["id"]]
+    assert api.ok("GET", "/users/me/notifications", as_user=second)["items"] == []
+    assert api.ok("GET", path, as_user=sender)["items"][0]["status"] == "delivered"
     api.ok("POST", f"/users/me/notifications/{notice['id']}/read", as_user=second)
     ack(first, "delivered")
     changes = api.ok("GET", delta, as_user=sender)

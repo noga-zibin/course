@@ -932,12 +932,14 @@ export class PortalStore {
     guard();
     await this.refreshNotifications();
   }
-  async readNotification(id: string) {
+  async readNotification(id: string, dismiss = false) {
     const guard = this.capture();
-    const saved = await this.request('POST', `/users/me/notifications/${encodeURIComponent(id)}/read`); guard();
+    const operation = dismiss ? 'dismiss' : 'read';
+    const saved = await this.request('POST', `/users/me/notifications/${encodeURIComponent(id)}/${operation}`); guard();
     // The acknowledgement names the consumed snapshot and its older match
     // updates. Exact IDs preserve a newer move even when timestamps are equal.
-    for (const dismissed of [id, ...(saved.dismissed_notification_ids || [])]) this.dismissedNotificationIds.add(dismissed);
+    const dismissedIds = dismiss ? saved : saved.dismissed_notification_ids || [];
+    for (const dismissed of [id, ...dismissedIds]) this.dismissedNotificationIds.add(dismissed);
     const notifications = this.state.notifications.filter(item => !this.dismissedNotificationIds.has(item.id));
     this.patch({notifications, unreadNotifications: Math.max(0, this.state.unreadNotifications - (this.state.notifications.length - notifications.length))});
     return saved;
@@ -2202,6 +2204,7 @@ export class PortalStore {
   actions = {
     flushDeviceTurns: () => this.flushDeviceTurns(),
     clearNotifications: () => this.clearNotifications(),
+    dismissNotification: (id: string) => this.readNotification(id, true),
     refreshNotifications: (more = false) => this.refreshNotifications(more), readNotification: (id: string) => this.perform(() => this.readNotification(id), false), snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationPromptReady: false, creationReminder: false}),
     bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),

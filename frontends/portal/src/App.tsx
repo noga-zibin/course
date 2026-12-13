@@ -34,7 +34,8 @@ import {configureReporter,createReporter,reportClientIssue,reportHttpError} from
 import {portalBugReports} from './core/bug-report-outbox';
 import {ErrorBoundary} from './ui/ErrorBoundary';
 import {readLocalUiTest} from './platform/legacy';
-import {chatReceipt,notificationTarget} from './core/notifications';
+import {chatReceipt,notificationIsForMatch,notificationTarget} from './core/notifications';
+import {useReadNotifications} from './ui/useReadNotifications';
 import {playerLink,matchInvitePath} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
 import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult} from './platform/auth-handoff';
@@ -301,6 +302,16 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     else await openMatch(target.id);
   };
   const notificationDelivery = useNotificationDelivery(p, openNotificationUrl, setNotice, localOnly);
+  const destinationVisible=!account&&!inbox&&!matchMenuOpen&&!call&&!incomingCall&&!p.notificationPromptReady;
+  const visibleMatch=p.selectedMatch;
+  const matchDestinationId=destinationVisible&&!matchChatOpen&&p.replayIndex===null&&visibleMatch&&
+    !visibleMatch.localMode&&(visibleMatch.status==='waiting_for_players'||p.game?.id===visibleMatch.game_id&&p.game.version===visibleMatch.game_version)
+    ?visibleMatch.id:null;
+  const matchInviteCode=visibleMatch?.invite_code;
+  const visitedMatchNotification=useCallback((item:InAppNotification)=>
+    Boolean(matchDestinationId&&notificationIsForMatch(item,matchDestinationId,matchInviteCode,p.baseUrl)),
+  [matchDestinationId,matchInviteCode,p.baseUrl]);
+  useReadNotifications(p,matchDestinationId?visitedMatchNotification:null);
   const openNotification = async (item: InAppNotification) => {
     const scope=notificationScope.current;
     await openNotificationUrl(item.url);
@@ -329,12 +340,12 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     const isCall=(item:InAppNotification)=>item.event==='audio'||item.event==='video';
     const ringing=fresh.find(item=>isCall(item)&&Date.now()-Date.parse(item.created_at)<180_000);
     if(ringing&&!call&&!incomingCall)setCallInvite({url:ringing.url,scope:chatScope,notificationId:ringing.id});
-    const update=fresh.find(item=>!isCall(item) && item.event !== 'feedback');
+    const update=fresh.find(item=>!isCall(item) && item.event !== 'feedback' && !visitedMatchNotification(item));
     if (observed.initialized && update) setNotificationBanner(update);
-    else setNotificationBanner(current=>p.notifications.some(item=>item.id===current?.id)?current:null);
+    else setNotificationBanner(current=>current&&!visitedMatchNotification(current)&&p.notifications.some(item=>item.id===current.id)?current:null);
     if (p.notifications.length || p.ready) observed.initialized = true;
     for (const item of p.notifications) observed.ids.add(item.id);
-  }, [p.notifications]);
+  }, [p.notifications,visitedMatchNotification]);
   useEffect(() => {
     if (matchMenuOpen || account || inbox || !p.notificationPrompt || p.notificationPromptReady || !notificationDelivery.status) return;
     let active = true;
@@ -543,13 +554,13 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       if(next.notificationId&&notificationScope.current===next.owner)await p.actions.readNotification(next.notificationId);
     });
   };
-  const chatView=Chats&&<Chats key={shareSession} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={!account&&!inbox&&!matchMenuOpen&&!call&&!incomingCall&&!p.notificationPromptReady} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
+  const chatView=Chats&&<Chats key={shareSession} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
   const boardMatch=p.selectedMatch;
   const activePlayers=boardMatch?.players.filter(player=>player.kind==='human'&&player.active!==false&&player.user_id)??[];
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
   const matchMembers=ownsSeat&&boardMatch&&!isSinglePlayerMatch(boardMatch)
     ? [...new Set(activePlayers.map(player=>player.user_id!))].sort() : [];
-  const matchChat=matchChatOpen&&Chats&&<Chats key={JSON.stringify(matchMembers)} initialRoom="" friend="" friendCode=""
+  const matchChat=matchChatOpen&&Chats&&<Chats key={JSON.stringify(matchMembers)} readable={destinationVisible} initialRoom="" friend="" friendCode=""
     matchReactionId={boardMatch?.status==='ongoing'?boardMatch.id:undefined}
     initialMembers={matchMembers.length>=2&&matchMembers.length<=8?JSON.stringify(matchMembers):undefined}
     openInvite={async code=>{closeMatchChat();await openInvite(code);}} onCall={enterCall}
@@ -583,7 +594,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       : screen==='daily-seed' ? <DailySeedPage/>
       : screen==='streak' ? <><Title>{copyText('Streak')}</Title><DailyPanel/></>
       : Build ? <Build selected={buildId} onSelect={openBuild} onGame={id=>void openGame(id)} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
-      : Feedback ? <Feedback selected={feedbackId} onSelect={openFeedback} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
+      : Feedback ? <Feedback selected={feedbackId} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Leaderboard ? <Leaderboard/>
       : Record ? <Record/>
       : screen==='chats' ? chatView

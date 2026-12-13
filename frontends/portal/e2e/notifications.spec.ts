@@ -106,6 +106,31 @@ test('a turn update appears in-app with push disabled and opens its match',async
   expect((await inbox(request,bob)).items.some((item:any)=>item.id===entry.id)).toBe(false);
 });
 
+test('visiting a match clears its updates, including a later turn on the open board',async({page,request})=>{
+  const alice=await createUser(request,uniqueName('Match visitor'));
+  const bob=await createUser(request,uniqueName('Match opponent'));
+  const game=await createGame(request,uniqueName('Visited match'));
+  const visited=await createMatch(request,alice,game);
+  const other=await createMatch(request,alice,game);
+  await acceptInvite(request,alice,bob,visited.id);
+  await acceptInvite(request,alice,bob,other.id);
+  await move(request,bob,visited.id,0,0);
+  await move(request,bob,other.id,1,0);
+
+  await loginAs(page,alice);
+  await page.goto('/match/'+visited.invite_code);
+  await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled();
+  const remaining=async()=>(await inbox(request,alice)).items.map((item:any)=>item.match_id);
+  await expect.poll(remaining).toEqual([other.id]);
+
+  await move(request,alice,visited.id,3,1);
+  await move(request,bob,visited.id,4,2);
+  await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeEnabled();
+  await expect.poll(remaining,{timeout:15000}).toEqual([other.id]);
+  await page.reload();
+  await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
+});
+
 test('a free rematch starts with both players and the opponent can open it from the inbox',async({page,request})=>{
   const alice=await createUser(request,uniqueName('Rematch host')),bob=await createUser(request,uniqueName('Rematch recipient'));
   const match=await createMatch(request,bob,await createGame(request,uniqueName('Rematch game')));await acceptInvite(request,bob,alice,match.id);
@@ -313,12 +338,13 @@ test('a foreground turn banner leaves the portrait board touch targets clear',as
   const other=await createUser(request,uniqueName('Turn alert opponent'));
   const game=await createGame(request,uniqueName('Portrait turn alert'));
   const match=await createMatch(request,owner,game);
+  const notifiedMatch=await createMatch(request,owner,game);
   await acceptInvite(request,owner,other,match.id);
   await move(request,other,match.id,0,0);
   await loginAs(page,owner);
   await page.setViewportSize({width:402,height:714});
   const item={id:'portrait-turn',event:'turn',title:'Your turn',body:'Your opponent played.',
-    url:'/match/'+match.invite_code,created_at:new Date().toISOString(),read_at:null};
+    url:'/match/'+notifiedMatch.invite_code,created_at:new Date().toISOString(),read_at:null};
   let items:typeof item[]=[];
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
   const initial=page.waitForResponse(response=>response.url().includes('/users/me/notifications?'));
@@ -368,4 +394,44 @@ test('feedback updates light the bell quietly and can be cleared together',async
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();
   await expect(bell).not.toContainText('Unread notifications:');
   await expect(bell.locator('svg')).not.toHaveCSS('stroke','rgb(255, 104, 104)');
+});
+
+test('opening feedback and chat clears only notifications for the loaded destinations',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Destination notifications'));
+  const report='a'.repeat(32),room='c'.repeat(64),otherRoom='d'.repeat(64);
+  const created_at='2026-01-01T12:00:00Z';
+  const item=(id:string,event:string,url:string)=>({id,event,url,title:id,body:id,created_at,read_at:null});
+  let items=[
+    item('Feedback update','feedback','/portal#feedback='+report),
+    item('Chat update','text','/portal#chat='+room),
+    item('Other chat','text','/portal#chat='+otherRoom),
+    item('Call','audio','/portal#chat='+room),
+  ];
+  await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
+  await page.route('**/users/me/notifications/*/dismiss',route=>{
+    const id=decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-2)!);
+    items=items.filter(entry=>entry.id!==id);
+    return route.fulfill({json:[id]});
+  });
+  await page.route('**/me/feedback',route=>route.fulfill({json:{trusted:true,owner:false,items:[
+    {id:report,title:'Feedback fixture',created_at,updated_at:created_at,state:'verified'},
+  ]}}));
+  await page.route('**/messenger/rooms/'+room+'/info',route=>route.fulfill({json:{
+    id:room,title:'Visited chat',members:{[user.id]:user.display_name,friend:'Ada'},
+  }}));
+  await page.route('**/messenger/inbox?*',route=>route.fulfill({json:{items:[],older:null}}));
+  await page.route('**/messenger/rooms/'+room+'*',route=>{
+    if(new URL(route.request().url()).pathname==='/messenger/rooms/'+room)return route.fulfill({json:{items:[],older:null}});
+    return route.fallback();
+  });
+  await loginAs(page,user);
+  await page.goto('/portal#feedback');
+  await expect(page.getByText('Feedback fixture',{exact:true})).toBeVisible();
+  const bell=page.getByTestId('toolbar-notifications');
+  await expect(bell).toContainText('Unread notifications: 3');
+  expect(items.map(entry=>entry.id)).toEqual(['Chat update','Other chat','Call']);
+  await page.goto('/portal#chat='+room);
+  await expect(page.getByRole('heading',{name:'Visited chat',exact:true})).toBeVisible();
+  await expect(bell).toContainText('Unread notifications: 2');
+  expect(items.map(entry=>entry.id)).toEqual(['Other chat','Call']);
 });
