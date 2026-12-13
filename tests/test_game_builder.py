@@ -220,3 +220,52 @@ def test_codex_runner_allows_only_opted_in_web_search(monkeypatch, web_search, i
     else:
         with pytest.raises(CodexError, match="outside the BuildPlay authoring scope"):
             session.run("Instructions", "Research prompt", web_search=web_search)
+
+
+def test_builder_can_preview_record_and_publish_only_the_tested_candidate(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    body, payload = object(), {"name": "Example"}
+    calls = []
+    packages = []
+    published = []
+
+    def prepare(args, game_id, secret, platform):
+        packages.append(args["package"])
+        return body, payload, set()
+
+    def preview(candidate, *, example, clicks):
+        assert candidate is body
+        calls.append(("preview", example, clicks))
+        return {"views": [{"device": "desktop"}, {"device": "phone"}]}
+
+    def record(candidate, secret, stage):
+        assert candidate is body
+        calls.append(("record", secret))
+
+    def publish(candidate, changes, game_id, secret, stage):
+        assert candidate is body and changes is payload and game_id is None
+        calls.append(("publish", secret))
+        return {"id": "example", "name": "Example"}
+
+    def respond(instructions, prompt, *, tools, call_tool, web_search):
+        assert {item["name"] for item in tools} >= {"playwright_game_test", "test_game", "submit_game"}
+        args = {"package": {"name": "Example"}}
+        assert "error" in call_tool("submit_game", {"test_id": "untested"})
+        assert "views" in call_tool("playwright_game_test", {**args, "example": 1, "clicks": ["Start"]})
+        tested = call_tool("test_game", args)
+        assert tested["required_tests"] == "passed"
+        assert "error" in call_tool("submit_game", {"test_id": "wrong"})
+        call_tool("submit_game", {"test_id": tested["test_id"]})
+        pytest.fail("Publication should complete the turn")
+
+    monkeypatch.setattr(agent, "prepare_candidate", prepare)
+    monkeypatch.setattr(agent, "stage_tests", record)
+    monkeypatch.setattr(agent, "publish_candidate", publish)
+    monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(game_builder, "preview_game", preview)
+    agent.author({"secret": "private"}, [{"role": "user", "text": "Continue the build."}], None,
+                 lambda stage: None, lambda id, name: published.append((id, name)))
+    assert packages == [{"name": "Example"}, {"name": "Example"}]
+    assert calls == [("preview", 1, ["Start"]), ("preview", 0, []),
+                     ("record", "private"), ("publish", "private")]
+    assert published == [("example", "Example")]

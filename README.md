@@ -1425,12 +1425,14 @@ reasoning. Put the existing feedback job's Linux username in a
 to apply that setting. Game creation requires the configured account's existing
 Codex login. Existing conversations remain readable while the runner is disabled.
 
-Each turn runs in a separate restricted systemd unit. The builder has no Codex
-execution environment, and uses the BuildPlay tools to read the authoring
-contracts and call the game and test APIs. BuildPlay keeps the write credential
-in the private conversation record and supplies it for testing and future
-updates. Automated play tests exercise rules and declarative controls. Browser
-layout audits run separately.
+Each turn runs in a separate restricted systemd unit. The builder uses scoped
+tools to read authoring contracts, preview its draft in the game playground
+with Playwright, record the required game API tests, and publish the tested
+candidate. The Playwright preview uses the installed browser audit runtime
+in `/opt/buildplay-game-audit` and opens only the playground in a separate
+unit without network access. Scheduled browser chaos audits are independent.
+BuildPlay keeps the write credential in the private conversation record and
+supplies it for testing and future updates.
 
 ## Agent game imports
 
