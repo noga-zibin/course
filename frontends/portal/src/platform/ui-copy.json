@@ -1,4 +1,13 @@
 {
+  "Clear all": {
+    "es": "Borrar todo",
+    "fr": "Tout effacer",
+    "de": "Alle entfernen",
+    "pt": "Limpar tudo",
+    "zh": "全部清除",
+    "hi": "सभी हटाएँ",
+    "ar": "مسح الكل"
+  },
   "Today": {
     "es": "Hoy",
     "fr": "Aujourd’hui",

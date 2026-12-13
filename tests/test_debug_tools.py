@@ -204,6 +204,7 @@ def test_debug_endpoints_are_not_in_the_api_schema(api: Api) -> None:
         "/users/me/invites",
         "/users/me/notifications",
         "/users/me/notifications/{notification_id}/read",
+        "/users/me/notifications/{through_id}/clear",
         "/users/me/recent-games",
         "/users/me/recent-games/{game_id}",
         "/users/me/recruitment",

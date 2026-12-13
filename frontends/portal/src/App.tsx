@@ -322,7 +322,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     const isCall=(item:InAppNotification)=>item.event==='audio'||item.event==='video';
     const ringing=fresh.find(item=>isCall(item)&&Date.now()-Date.parse(item.created_at)<180_000);
     if(ringing&&!call&&!incomingCall)setCallInvite({url:ringing.url,scope:chatScope,notificationId:ringing.id});
-    const update=fresh.find(item=>!isCall(item));
+    const update=fresh.find(item=>!isCall(item) && item.event !== 'feedback');
     if (observed.initialized && update) setNotificationBanner(update);
     else setNotificationBanner(current=>p.notifications.some(item=>item.id===current?.id)?current:null);
     if (p.notifications.length || p.ready) observed.initialized = true;

@@ -366,3 +366,33 @@ def test_inbox_groups_chat_by_conversation_and_preserves_newer_messages_and_call
     seen = api.ok("POST", "/users/me/notifications/photo/read", as_user=user_id)
     assert set(seen["dismissed_notification_ids"]) == {"first", "photo"}
     assert [row["id"] for row in _feed(api, user_id)["items"]] == ["last", "ring", "other"]
+
+
+def test_feedback_groups_by_report_and_clear_preserves_new_arrivals():
+    from game_platform.models import UserNotification
+
+    api = Api()
+    user_id, other = api.new_user("recipient"), api.new_user("other")
+    platform = api.platform
+    user = platform.get_user(user_id)
+
+    def feedback(key, report):
+        return UserNotification(id=key, event="feedback", title=key, body=key,
+                                url="/portal#feedback=" + report * 32, created_at=platform._clock())
+
+    entries = (feedback("latest", "a"), feedback("separate", "b"), feedback("older", "a"))
+    platform._store.put_user(replace(user, notifications=entries))
+    assert _feed(api, user_id)["unread_count"] == 2
+    first = _feed(api, user_id, limit=1)
+    assert [row["id"] for row in first["items"]] == ["latest"]
+    assert [row["id"] for row in _feed(api, user_id, cursor=first["next_cursor"])["items"]] == ["separate"]
+    arrival = feedback("arrival", "a")
+    platform._store.put_user(replace(user, notifications=(arrival, *entries)))
+    path = "/users/me/notifications/latest/clear"
+    assert api.request("POST", path).status_code == 401
+    assert api.request("POST", path, as_user=other).status_code == 400
+    for _ in range(2):
+        assert api.ok("POST", path, as_user=user_id) == ["latest", "separate", "older"]
+        assert [row["id"] for row in _feed(api, user_id)["items"]] == ["arrival"]
+    read = api.ok("POST", "/users/me/notifications/arrival/read", as_user=user_id)
+    assert set(read["dismissed_notification_ids"]) == {"arrival", "latest", "older"}

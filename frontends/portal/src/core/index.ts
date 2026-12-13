@@ -919,6 +919,19 @@ export class PortalStore {
     })().finally(() => {if (this.notificationPromise === pending) this.notificationPromise = null;});
     this.notificationPromise = pending; return pending;
   }
+  async clearNotifications() {
+    const newest = this.state.notifications[0];
+    if (!newest) return;
+    const guard = this.capture();
+    const dismissed: string[] = await this.request('POST', `/users/me/notifications/${encodeURIComponent(newest.id)}/clear`);
+    guard();
+    for (const id of dismissed) this.dismissedNotificationIds.add(id);
+    const notifications = this.state.notifications.filter(item => !this.dismissedNotificationIds.has(item.id));
+    this.patch({notifications, unreadNotifications: notifications.length, notificationCursor: null});
+    if (this.notificationPromise) await this.notificationPromise.catch(() => {});
+    guard();
+    await this.refreshNotifications();
+  }
   async readNotification(id: string) {
     const guard = this.capture();
     const saved = await this.request('POST', `/users/me/notifications/${encodeURIComponent(id)}/read`); guard();
@@ -2188,6 +2201,7 @@ export class PortalStore {
   }
   actions = {
     flushDeviceTurns: () => this.flushDeviceTurns(),
+    clearNotifications: () => this.clearNotifications(),
     refreshNotifications: (more = false) => this.refreshNotifications(more), readNotification: (id: string) => this.perform(() => this.readNotification(id), false), snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationPromptReady: false, creationReminder: false}),
     bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),

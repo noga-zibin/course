@@ -339,3 +339,30 @@ test('a foreground turn banner leaves the portrait board touch targets clear',as
   await expect(banner).toHaveCount(0);
   await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
 });
+
+test('feedback updates light the bell quietly and can be cleared together',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Feedback inbox'));
+  await loginAs(page,user);
+  await page.setViewportSize({width:390,height:667});
+  const item=(id:string,report:string)=>({id,event:'feedback',title:'Report update',body:id,
+    url:'/portal#feedback='+report.repeat(32),created_at:'2026-12-01T12:00:00Z',read_at:null});
+  let items:ReturnType<typeof item>[]=[];
+  await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
+  await page.route('**/users/me/notifications/latest/clear',route=>{
+    const dismissed=items.map(entry=>entry.id);
+    items=[];
+    return route.fulfill({json:dismissed});
+  });
+  const initial=page.waitForResponse(response=>response.url().includes('/users/me/notifications?'));
+  await page.goto('/portal');
+  await initial;
+  items=[item('latest','a'),item('other','b'),item('older','a')];
+  const bell=page.getByTestId('toolbar-notifications');
+  await expect(bell).toContainText('Unread notifications: 2',{timeout:15000});
+  await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
+  await bell.click();
+  await expect(page.getByTestId('notification-latest')).toBeVisible();
+  await expect(page.getByTestId('notification-older')).toHaveCount(0);
+  await page.getByRole('button',{name:'Clear all',exact:true}).click();
+  await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();
+});

@@ -639,6 +639,11 @@ def list_notifications(
     )
 
 
+@router.post("/users/me/notifications/{through_id}/clear")
+def clear_notifications(platform: Platform, caller_id: CallerId, through_id: str) -> list[str]:
+    return platform.clear_notifications(caller_id=caller_id, through_id=through_id)
+
+
 @router.post("/users/me/notifications/{notification_id}/read")
 def read_notification(platform: Platform, caller_id: CallerId,
                       notification_id: str) -> NotificationReadOut:

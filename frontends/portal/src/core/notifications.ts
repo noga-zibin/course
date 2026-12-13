@@ -4,6 +4,7 @@ import type {InAppNotification, Match} from './types';
 export function notificationMatchKey(item: InAppNotification, baseUrl: string): string {
   if (item.match_id) return `match:${item.match_id}`;
   const target = notificationTarget(item.url, baseUrl);
+  if (target?.kind === 'feedback' && item.event === 'feedback') return `feedback:${target.id}`;
   if (target?.kind === 'chat' && item.event !== 'audio' && item.event !== 'video') return `chat:${target.id}`;
   if (target?.kind === 'match' || target?.kind === 'rematch') return `match:${target.id}`;
   return target?.kind === 'invite' ? `invite:${target.id}` : `notification:${item.id}`;

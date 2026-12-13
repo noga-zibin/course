@@ -297,7 +297,10 @@ Match invite links are shared through the device's usual sharing flow. The legac
 recipient options are no longer supported. Sharing sends no platform notification.
 `GET /users/me/notifications?limit=20&cursor=...` returns the newest entries, an exact
 unread count and the next cursor; `POST /users/me/notifications/{id}/read` marks one
-read. The inbox retains the latest 100 entries per account and works independently of
+read along with older updates for the same match, chat or feedback report.
+`POST /users/me/notifications/{id}/clear` dismisses that entry and all older entries
+across pages. Newer arrivals stay unread. Feedback updates appear under the bell
+without opening a foreground banner. The inbox retains the latest 100 entries per account and works independently of
 push subscription and permission. Requests are authenticated and scoped to the caller.
 
 The pieces:

@@ -6634,8 +6634,13 @@ class GamePlatform:
     def _notification_group(item: UserNotification) -> tuple[str, str]:
         if item.match_id:
             return "match", item.match_id
+        fields = parse_qs(urlsplit(item.url).fragment)
+        if item.event == "feedback":
+            report = fields.get("feedback", [""])[0]
+            if re.fullmatch(r"[0-9a-f]{32}", report):
+                return "feedback", report
         if item.event not in ("audio", "video"):
-            room = parse_qs(urlsplit(item.url).fragment).get("chat", [""])[0]
+            room = fields.get("chat", [""])[0]
             if re.fullmatch(r"[0-9a-f]{64}", room):
                 return "chat", room
         return "notification", item.id
@@ -6670,6 +6675,21 @@ class GamePlatform:
             "next_cursor": page[-1].id if page and len(available) > len(page) else None,
             "unread_count": len(unread),
         }
+
+    def clear_notifications(self, *, caller_id: str, through_id: str) -> list[str]:
+        """Dismiss the inbox snapshot without opening its messages or calls."""
+        with self._lock:
+            user = self._require_user(caller_id)
+            entries = user.notifications
+            index = next((i for i, item in enumerate(entries) if item.id == through_id), None)
+            if index is None:
+                raise InvalidRequestError("notification snapshot expired")
+            now = self._clock()
+            older = entries[index:]
+            updated = tuple(item if item.read_at else replace(item, read_at=now) for item in older)
+            if updated != older:
+                self._store.put_user(replace(user, notifications=entries[:index] + updated))
+            return [item.id for item in older]
 
     def read_notification(self, *, caller_id: str, notification_id: str) -> tuple[UserNotification, tuple[str, ...]]:
         with self._lock:

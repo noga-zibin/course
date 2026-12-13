@@ -26,6 +26,8 @@ export function NotificationInbox({visible, onClose, onOpen}: {visible:boolean; 
   const {p,run} = useApp();
   return <Dialog visible={visible} title={copyText('Notifications')} onClose={onClose}>
     <Copy small muted>{copyText('Your messages, calls, match updates and feedback replies appear here.')}</Copy>
+    {p.notifications.length > 0 && <Button secondary disabled={!p.network}
+      onPress={() => run(p.actions.clearNotifications)}>{copyText('Clear all')}</Button>}
     {!p.notifications.length && <Empty>{copyText('No notifications yet.')}</Empty>}
     {p.notifications.map(item => <NotificationItem key={item.id} item={item} onOpen={onOpen}/>)}
     {p.notificationCursor && <Button secondary onPress={() => run(() => p.actions.refreshNotifications(true))}>{copyText('Load more notifications')}</Button>}
