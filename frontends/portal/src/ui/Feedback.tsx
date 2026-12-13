@@ -138,7 +138,7 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
   const [state,setState]=useState('');
   const [confirmDelete,setConfirmDelete]=useState(false);
   const removed=useRef(onRemoved);removed.current=onRemoved;
-  const viewport=useRef<View>(null);
+  const viewport=useRef<React.ComponentRef<typeof View>>(null);
   const [keyboardHeight,setKeyboardHeight]=useState<number|null>(null);
   const webHeightBeforeFocus=useRef(0);
   useEffect(()=>{
