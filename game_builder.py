@@ -243,7 +243,9 @@ class BuildAgent:
         instructions = (INSTRUCTIONS + "\n\n" + guide + "\n\nThe Portal user authorizes publishing "
                         "their requested game to this BuildPlay instance once the API checks pass. "
                         "Follow only the HTTP authoring workflow. Automated play tests provide rules and "
-                        "declarative event evidence. Browser layout and gesture audits are separate.")
+                        "declarative event evidence. Browser layout and gesture audits are separate. "
+                        "The idea review is complete. Implement the requested game or revision and use "
+                        "submit_game whenever the request is clear.")
         secret, game_id = row["secret"], row.get("game_id")
         prompt = json.dumps({"conversation": conversation(messages), "revision": bool(game_id)},
                             ensure_ascii=False)
