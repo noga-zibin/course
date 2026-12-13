@@ -1179,6 +1179,7 @@
   "ui.site_bug.send": "Enviar informe",
   "ui.site_bug.sending": "Enviando…",
   "ui.site_bug.queued": "El informe se guardó en este dispositivo. Se enviará cuando vuelvas a conectarte.",
+  "ui.site_bug.feedback": "Ver mis comentarios",
   "ui.site_bug.sent": "¡Gracias! Tu informe se ha enviado.",
   "ui.site_bug.screenshot_alt": "Captura de pantalla tomada antes de abrir este informe",
   "ui.site_bug.capture_unavailable": "La captura de pantalla no está disponible. Puedes enviar el informe de todos modos.",

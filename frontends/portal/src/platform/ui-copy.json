@@ -6037,5 +6037,239 @@
     "zh": "{game} 已从目录中移除。请选择其他游戏。",
     "hi": "{game} को सूची से हटा दिया गया है। कोई दूसरा खेल चुनें।",
     "ar": "أُزيلت لعبة {game} من الكتالوج. اختر لعبة أخرى."
+  },
+  "View my feedback": {
+    "es": "Ver mis comentarios",
+    "fr": "Voir mes retours",
+    "de": "Mein Feedback ansehen",
+    "pt": "Ver meus comentários",
+    "zh": "查看我的反馈",
+    "hi": "मेरे सुझाव देखें",
+    "ar": "عرض ملاحظاتي"
+  },
+  "Sign in to start a feedback conversation and see your reports.": {
+    "es": "Inicia sesión para enviar comentarios y ver tus informes.",
+    "fr": "Connectez-vous pour envoyer un retour et consulter vos signalements.",
+    "de": "Melde dich an, um Feedback zu geben und deine Meldungen zu sehen.",
+    "pt": "Entre para enviar comentários e ver seus relatos.",
+    "zh": "登录即可发送反馈并查看你的报告。",
+    "hi": "सुझाव देने और अपनी रिपोर्ट देखने के लिए साइन इन करें।",
+    "ar": "سجّل الدخول لإرسال ملاحظاتك وعرض بلاغاتك."
+  },
+  "Report a bug, suggest a game, or tell us what would make BuildPlay better.": {
+    "es": "Informa de un error, propón un juego o dinos cómo mejorar BuildPlay.",
+    "fr": "Signalez un problème, proposez un jeu ou dites-nous comment améliorer BuildPlay.",
+    "de": "Melde einen Fehler, schlage ein Spiel vor oder sag uns, wie wir BuildPlay verbessern können.",
+    "pt": "Relate um erro, sugira um jogo ou diga como melhorar o BuildPlay.",
+    "zh": "报告问题、推荐游戏，或告诉我们如何改进 BuildPlay。",
+    "hi": "कोई बग बताएँ, खेल सुझाएँ या बताएँ कि BuildPlay को कैसे बेहतर बनाया जा सकता है।",
+    "ar": "أبلغ عن مشكلة أو اقترح لعبة أو أخبرنا كيف نحسّن BuildPlay."
+  },
+  "Community feedback is reviewed daily.": {
+    "es": "Revisamos los comentarios de la comunidad a diario.",
+    "fr": "Les retours de la communauté sont examinés chaque jour.",
+    "de": "Feedback aus der Community wird täglich geprüft.",
+    "pt": "Os comentários da comunidade são analisados diariamente.",
+    "zh": "社区反馈每天都会审核。",
+    "hi": "समुदाय के सुझावों की रोज़ समीक्षा होती है।",
+    "ar": "نراجع ملاحظات المجتمع يوميًا."
+  },
+  "Trusted reporter": {
+    "es": "Usuario de confianza",
+    "fr": "Utilisateur de confiance",
+    "de": "Vertrauenswürdiger Nutzer",
+    "pt": "Pessoa de confiança",
+    "zh": "受信任的用户",
+    "hi": "विश्वसनीय उपयोगकर्ता",
+    "ar": "مستخدم موثوق"
+  },
+  "Your feedback can authorize significant changes to BuildPlay. Please use that responsibility carefully.": {
+    "es": "Tus comentarios pueden autorizar cambios importantes en BuildPlay. Usa esta facultad con responsabilidad.",
+    "fr": "Vos retours peuvent autoriser des changements importants dans BuildPlay. Faites-en usage avec discernement.",
+    "de": "Dein Feedback kann größere Änderungen an BuildPlay freigeben. Bitte nutze diese Möglichkeit verantwortungsvoll.",
+    "pt": "Seus comentários podem autorizar mudanças importantes no BuildPlay. Use essa responsabilidade com cuidado.",
+    "zh": "你的反馈可以授权对 BuildPlay 进行重大更改。请谨慎使用这项权限。",
+    "hi": "आपके सुझाव BuildPlay में बड़े बदलावों को मंज़ूरी दे सकते हैं। कृपया इस अधिकार का सावधानी से उपयोग करें।",
+    "ar": "قد تسمح ملاحظاتك بإجراء تغييرات كبيرة على BuildPlay. يرجى استخدام هذه الصلاحية بحرص."
+  },
+  "New feedback": {
+    "es": "Nuevo comentario",
+    "fr": "Nouveau retour",
+    "de": "Neues Feedback",
+    "pt": "Novo comentário",
+    "zh": "新的反馈",
+    "hi": "नया सुझाव",
+    "ar": "ملاحظات جديدة"
+  },
+  "Submit feedback": {
+    "es": "Enviar comentario",
+    "fr": "Envoyer le retour",
+    "de": "Feedback senden",
+    "pt": "Enviar comentário",
+    "zh": "提交反馈",
+    "hi": "सुझाव भेजें",
+    "ar": "إرسال الملاحظات"
+  },
+  "Awaiting your approval": {
+    "es": "Pendiente de tu aprobación",
+    "fr": "En attente de votre approbation",
+    "de": "Wartet auf deine Freigabe",
+    "pt": "Aguardando sua aprovação",
+    "zh": "等待你的批准",
+    "hi": "आपकी मंज़ूरी की प्रतीक्षा",
+    "ar": "بانتظار موافقتك"
+  },
+  "Approve": {
+    "es": "Aprobar",
+    "fr": "Approuver",
+    "de": "Genehmigen",
+    "pt": "Aprovar",
+    "zh": "批准",
+    "hi": "मंज़ूर करें",
+    "ar": "موافقة"
+  },
+  "Decline": {
+    "es": "Rechazar",
+    "fr": "Refuser",
+    "de": "Ablehnen",
+    "pt": "Recusar",
+    "zh": "拒绝",
+    "hi": "अस्वीकार करें",
+    "ar": "رفض"
+  },
+  "Your conversations": {
+    "es": "Tus conversaciones",
+    "fr": "Vos conversations",
+    "de": "Deine Unterhaltungen",
+    "pt": "Suas conversas",
+    "zh": "你的会话",
+    "hi": "आपकी बातचीत",
+    "ar": "محادثاتك"
+  },
+  "No feedback yet.": {
+    "es": "Aún no hay comentarios.",
+    "fr": "Aucun retour pour le moment.",
+    "de": "Noch kein Feedback.",
+    "pt": "Ainda não há comentários.",
+    "zh": "暂无反馈。",
+    "hi": "अभी कोई सुझाव नहीं है।",
+    "ar": "لا توجد ملاحظات بعد."
+  },
+  "All feedback": {
+    "es": "Todos los comentarios",
+    "fr": "Tous les retours",
+    "de": "Alle Rückmeldungen",
+    "pt": "Todos os comentários",
+    "zh": "全部反馈",
+    "hi": "सभी सुझाव",
+    "ar": "جميع الملاحظات"
+  },
+  "Feedback conversation": {
+    "es": "Conversación de comentarios",
+    "fr": "Conversation de suivi",
+    "de": "Feedback-Unterhaltung",
+    "pt": "Conversa sobre o relato",
+    "zh": "反馈会话",
+    "hi": "सुझाव पर बातचीत",
+    "ar": "محادثة الملاحظات"
+  },
+  "You": {
+    "es": "Tú",
+    "fr": "Vous",
+    "de": "Du",
+    "pt": "Você",
+    "zh": "你",
+    "hi": "आप",
+    "ar": "أنت"
+  },
+  "Submitted screenshot": {
+    "es": "Captura enviada",
+    "fr": "Capture envoyée",
+    "de": "Eingereichter Screenshot",
+    "pt": "Captura enviada",
+    "zh": "提交的截图",
+    "hi": "भेजा गया स्क्रीनशॉट",
+    "ar": "لقطة الشاشة المرسلة"
+  },
+  "Reproduced": {
+    "es": "Reproducido",
+    "fr": "Reproduit",
+    "de": "Reproduziert",
+    "pt": "Reproduzido",
+    "zh": "已复现",
+    "hi": "समस्या दोहराई गई",
+    "ar": "أُعيد إنتاج المشكلة"
+  },
+  "Reply to this report": {
+    "es": "Responder a este informe",
+    "fr": "Répondre à ce signalement",
+    "de": "Auf diese Meldung antworten",
+    "pt": "Responder a este relato",
+    "zh": "回复此报告",
+    "hi": "इस रिपोर्ट का उत्तर दें",
+    "ar": "الرد على هذا البلاغ"
+  },
+  "Send reply": {
+    "es": "Enviar respuesta",
+    "fr": "Envoyer la réponse",
+    "de": "Antwort senden",
+    "pt": "Enviar resposta",
+    "zh": "发送回复",
+    "hi": "उत्तर भेजें",
+    "ar": "إرسال الرد"
+  },
+  "Your messages, calls, match updates and feedback replies appear here.": {
+    "es": "Aquí aparecen tus mensajes, llamadas y novedades de partidas y comentarios.",
+    "fr": "Retrouvez ici vos messages, appels, actualités de parties et réponses à vos retours.",
+    "de": "Hier erscheinen Nachrichten, Anrufe, Spielupdates und Antworten auf dein Feedback.",
+    "pt": "Suas mensagens, chamadas, atualizações de partidas e respostas aos comentários aparecem aqui.",
+    "zh": "你的消息、来电、对局动态和反馈回复会显示在这里。",
+    "hi": "आपके संदेश, कॉल, मैच के अपडेट और सुझावों के उत्तर यहाँ दिखाई देते हैं।",
+    "ar": "تظهر هنا رسائلك ومكالماتك وتحديثات المباريات والردود على ملاحظاتك."
+  },
+  "Investigating": {
+    "es": "En investigación",
+    "fr": "En cours d’analyse",
+    "de": "In Untersuchung",
+    "pt": "Em investigação",
+    "zh": "正在调查",
+    "hi": "जाँच जारी है",
+    "ar": "قيد التحقيق"
+  },
+  "Awaiting your reply": {
+    "es": "Esperando tu respuesta",
+    "fr": "En attente de votre réponse",
+    "de": "Wartet auf deine Antwort",
+    "pt": "Aguardando sua resposta",
+    "zh": "等待你的回复",
+    "hi": "आपके उत्तर की प्रतीक्षा",
+    "ar": "بانتظار ردّك"
+  },
+  "Awaiting live verification": {
+    "es": "Pendiente de verificación en producción",
+    "fr": "En attente de vérification en production",
+    "de": "Wartet auf Prüfung im Livebetrieb",
+    "pt": "Aguardando verificação em produção",
+    "zh": "等待线上验证",
+    "hi": "लाइव सत्यापन की प्रतीक्षा",
+    "ar": "بانتظار التحقق على الموقع"
+  },
+  "Fixed and verified": {
+    "es": "Corregido y verificado",
+    "fr": "Corrigé et vérifié",
+    "de": "Behoben und geprüft",
+    "pt": "Corrigido e verificado",
+    "zh": "已修复并验证",
+    "hi": "ठीक किया और सत्यापित किया गया",
+    "ar": "أُصلح وتم التحقق منه"
+  },
+  "Acknowledged": {
+    "es": "Confirmado",
+    "fr": "Pris en compte",
+    "de": "Bestätigt",
+    "pt": "Confirmado",
+    "zh": "已确认",
+    "hi": "पुष्टि हो गई",
+    "ar": "تم التأكيد"
   }
 }

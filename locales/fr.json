@@ -1179,6 +1179,7 @@
   "ui.site_bug.send": "Envoyer le signalement",
   "ui.site_bug.sending": "Envoi…",
   "ui.site_bug.queued": "Le signalement a été enregistré sur cet appareil. Il sera envoyé à la reconnexion.",
+  "ui.site_bug.feedback": "Voir mes retours",
   "ui.site_bug.sent": "Merci ! Votre signalement a été envoyé.",
   "ui.site_bug.screenshot_alt": "Capture d’écran prise avant l’ouverture de ce signalement",
   "ui.site_bug.capture_unavailable": "Capture d’écran indisponible. Vous pouvez tout de même envoyer le signalement.",

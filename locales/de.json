@@ -1179,6 +1179,7 @@
   "ui.site_bug.send": "Meldung senden",
   "ui.site_bug.sending": "Wird gesendet…",
   "ui.site_bug.queued": "Die Meldung wurde auf diesem Gerät gespeichert. Sie wird gesendet, sobald Sie wieder online sind.",
+  "ui.site_bug.feedback": "Mein Feedback ansehen",
   "ui.site_bug.sent": "Vielen Dank! Ihre Meldung wurde gesendet.",
   "ui.site_bug.screenshot_alt": "Vor dem Öffnen dieser Meldung aufgenommener Screenshot",
   "ui.site_bug.capture_unavailable": "Screenshot nicht verfügbar. Sie können die Meldung trotzdem senden.",

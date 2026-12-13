@@ -228,6 +228,7 @@ class ReviewEvent(BaseModel):
     text: Annotated[str, StringConstraints(max_length=4000)]
     at: AwareDatetime
     historical: bool = False
+    expected_updated_at: Annotated[str, StringConstraints(max_length=100)] | None = None
 
 
 def utc_now():
@@ -609,7 +610,8 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
     @private.post("/admin/bug-reports/{identifier}/events", dependencies=[Depends(automation_dependency)])
     def record_event(identifier: str, event: ReviewEvent, platform=Depends(platform_dependency)):
         row = platform._store.set_bug_report_status(identifier, {"timeline": event.model_dump(mode="json"),
-            "event_id": str(event.id)}, changed_by="feedback-worker", now=utc_now())
+            "event_id": "agent-" + str(event.id), "expected_updated_at": event.expected_updated_at},
+            changed_by="feedback-worker", now=utc_now())
         if row is None:
             raise HTTPException(404, "Feedback not found")
         return {"accepted": True}

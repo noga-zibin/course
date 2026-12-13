@@ -1179,6 +1179,7 @@
   "ui.site_bug.send": "发送报告",
   "ui.site_bug.sending": "正在发送…",
   "ui.site_bug.queued": "报告已保存在此设备上。重新连接网络后将自动发送。",
+  "ui.site_bug.feedback": "查看我的反馈",
   "ui.site_bug.sent": "谢谢！您的报告已发送。",
   "ui.site_bug.screenshot_alt": "打开此报告前拍摄的屏幕截图",
   "ui.site_bug.capture_unavailable": "无法获取屏幕截图。您仍然可以发送报告。",

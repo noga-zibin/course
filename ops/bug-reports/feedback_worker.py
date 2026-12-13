@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Dispatch feedback, persist structured decisions, deliver mail, and audit handling."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import fcntl
 from datetime import datetime, time as wall_time, timedelta
 from zoneinfo import ZoneInfo
@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
+import uuid
 import threading
 import time
 import urllib.parse
@@ -163,6 +165,36 @@ def finish(state, job, delivery=None):
         log_event(db, job["seq"], "review completed")
 
 
+def conversation_turn(repo, prompt, thread, row, job, api, live_updates):
+    if not live_updates:
+        return agent.invoke(repo, prompt, agent.REPORT, thread_file=thread)
+    path = repo.parent / "public-analysis.txt"
+    prompt += (f" Before lengthy work, write one short player-facing initial assessment to {path}. "
+               "Use an atomic rename when ready. It should describe what you observed and what you will check. "
+               "Only that text and the final structured public fields will appear in the portal.")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        turn = pool.submit(agent.invoke, repo, prompt, agent.REPORT, thread_file=thread)
+        while True:
+            wait([turn], timeout=1)
+            try:
+                with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
+                    data = stream.read(5001) if stat.S_ISREG(os.fstat(stream.fileno()).st_mode) else b""
+                text = data.decode().strip()
+                if text and len(data) <= 5000 and len(text) <= 1200:
+                    api.request("/admin/bug-reports/" + row["id"] + "/events", method="POST", body={
+                        "id": str(uuid.uuid5(uuid.UUID(job["run"]), "analysis")), "state": "investigating",
+                        "at": datetime.now(NEW_YORK).isoformat(), "text": text,
+                        "expected_updated_at": row["updated_at"]})
+                break
+            except FileNotFoundError:
+                if turn.done():
+                    break
+            except (OSError, UnicodeError, RuntimeError):
+                # Keep the final result and guarded report write even if the interim note failed.
+                break
+        return turn.result()
+
+
 def investigate(state, config, job, row, evidence, api):
     policy = review.with_review_policy(config, row, review.authorizations(state, config))["_review_policy"]
     contactable = bool(row.get("reporter_user_id") and not row.get("automatic"))
@@ -188,9 +220,9 @@ def investigate(state, config, job, row, evidence, api):
         prompt = (f"Handle only BuildPlay report {row['id']}. Reporter user ID: {row.get('reporter_user_id')}. "
                   f"Trusted or owner: {policy['preauthorized']}. Instructions URL: {agent.URL}. "
                   f"Read the freshly checked-out copy at {policy_path} and private evidence at {evidence_file}. "
-                  "If screenshot is present, decode and inspect it locally. Write only the requested result. "
+                  "Work in this fresh checkout. If a screenshot is present, inspect it locally. Return the requested result. "
                   "For pending_owner keep next_steps within 500 characters. Do not change reports or send mail.")
-        result = checked_result(agent.invoke(repo, prompt, agent.REPORT, thread_file=thread), contactable,
+        result = checked_result(conversation_turn(repo, prompt, thread, row, job, api, contactable and policy["preauthorized"]), contactable,
                                 handled_reply=job["source"] == "reply" and (row["status"] == "handled" or row.get("reply_to_handled", False)))
         verify_authority(result, policy)
         if result["commit"]:

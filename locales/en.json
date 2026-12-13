@@ -1179,6 +1179,7 @@
   "ui.site_bug.send": "Send report",
   "ui.site_bug.sending": "Sending…",
   "ui.site_bug.queued": "Report saved on this device. It will send when you reconnect.",
+  "ui.site_bug.feedback": "View my feedback",
   "ui.site_bug.sent": "Thanks! Your report was sent.",
   "ui.site_bug.screenshot_alt": "Screenshot captured before opening this report",
   "ui.site_bug.capture_unavailable": "Screenshot unavailable. You can still send the report.",

@@ -1179,6 +1179,7 @@
   "ui.site_bug.send": "إرسال البلاغ",
   "ui.site_bug.sending": "جارٍ الإرسال…",
   "ui.site_bug.queued": "تم حفظ البلاغ على هذا الجهاز. سيُرسل عند استعادة الاتصال.",
+  "ui.site_bug.feedback": "عرض ملاحظاتي",
   "ui.site_bug.sent": "شكرًا! تم إرسال بلاغك.",
   "ui.site_bug.screenshot_alt": "لقطة شاشة التُقطت قبل فتح هذا البلاغ",
   "ui.site_bug.capture_unavailable": "لقطة الشاشة غير متاحة. ما زال بإمكانك إرسال البلاغ.",

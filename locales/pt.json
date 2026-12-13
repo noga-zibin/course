@@ -1179,6 +1179,7 @@
   "ui.site_bug.send": "Enviar relato",
   "ui.site_bug.sending": "Enviando…",
   "ui.site_bug.queued": "O relato foi salvo neste dispositivo. Ele será enviado quando você se reconectar.",
+  "ui.site_bug.feedback": "Ver meus comentários",
   "ui.site_bug.sent": "Obrigado! Seu relato foi enviado.",
   "ui.site_bug.screenshot_alt": "Captura de tela feita antes de abrir este relato",
   "ui.site_bug.capture_unavailable": "Captura de tela indisponível. Você ainda pode enviar o relato.",
