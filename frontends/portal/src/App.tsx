@@ -77,7 +77,7 @@ function AppLoginHandoff({session, accountName, onLogin, complete}: {
   </Card>;
 }
 
-type HeaderNavigation={feedback:()=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
+type HeaderNavigation={feedback:(id:string)=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
 function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onCloseMatchMenu,history}: {openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onCloseMatchMenu:()=>void;history:MatchHistoryController}) {
   // The signed-in user's theme choice (account setting) restyles the
   // portal: applyTheme swaps the shared palette and rebuilds the shared
@@ -474,7 +474,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     onCloseMatchMenu();if(destination==='account')setAccount(true);else setInbox(true);
   };
   const menuDismissed=()=>{const destination=menuDestination;setMenuDestination(null);if(destination==='account')setAccount(true);else if(destination==='inbox')setInbox(true);};
-  React.useImperativeHandle(headerNavigation,()=>({feedback:()=>navigate('feedback'),games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
+  React.useImperativeHandle(headerNavigation,()=>({feedback:openFeedback,games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
   const navigationProps={
     gamesLabel:t('ui.portal.nav_games','Games'),matchesLabel:t('ui.portal.nav_matches','Matches'),
     onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onFeedback:()=>navigate('feedback'),onChats:()=>{setFriendCode('');setFriend('');setChat('');navigate('chats');},
@@ -689,7 +689,10 @@ export default function App() {
         {EmbeddedGameHost&&embedded?<EmbeddedGameHost spec={JSON.parse(embedded.textContent||'null')}/>:
           <PortalApp openMatchChat={openMatchChat} matchChatOpen={boardVisible&&chatMatch===matchKey} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onCloseMatchMenu={()=>setMatchMenuOpen(false)} history={{...history,onScene}}/>}
       </ErrorBoundary>
-      <BugReporter onFeedback={()=>{if(headerNavigation.current)headerNavigation.current.feedback();else if(Platform.OS==='web')window.location.assign('/portal#feedback');}} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
+      <BugReporter onFeedback={id=>{
+        if(headerNavigation.current)headerNavigation.current.feedback(id);
+        else if(Platform.OS==='web')window.location.assign(id ? '/portal#feedback='+encodeURIComponent(id) : '/portal#feedback');
+      }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
       <BugButton toolbarLinks={<ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         onMatchChat={boardVisible&&!embedded?openMatchChat:undefined}

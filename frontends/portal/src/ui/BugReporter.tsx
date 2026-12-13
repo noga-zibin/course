@@ -26,13 +26,13 @@ type CaptureContext = {
 // parent/modal effect can overwrite newer native keystrokes with an older value.
 function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClose,onSent,onFeedback}: {
   p:PortalState;screenshot:string|null;captureError:string;captured:CaptureContext;
-  draft:{current:string};inputRef:React.RefObject<React.ComponentRef<typeof TextInput>|null>;onClose:()=>void;onSent:(submittedText:string)=>void;onFeedback:()=>void;
+  draft:{current:string};inputRef:React.RefObject<React.ComponentRef<typeof TextInput>|null>;onClose:()=>void;onSent:(submittedText:string)=>void;onFeedback:(id:string)=>void;
 }) {
   const [text,setText]=useState(draft.current),[error,setError]=useState(''),[sent,setSent]=useState<{id?:string}|null>(null);
   const [submitting,setSubmitting]=useState(false);
   const sending=useRef(false);
   const layoutRecorded=useRef(false);
-  if(sent)return <View style={{gap:18}}><Notice>{sent.id?copyText("Thanks! Your report was sent."):copyText("Report saved on this device. It will send when you reconnect.")}</Notice>{sent.id&&<Copy small muted>{copyText("Report {v0}",{v0:sent.id})}</Copy>}<Button secondary onPress={()=>{onClose();onFeedback();}}>{copyText("View my feedback")}</Button><Button onPress={onClose}>{copyText("Close")}</Button></View>;
+  if(sent)return <View style={{gap:18}}><Notice>{sent.id?copyText("Thanks! Your report was sent."):copyText("Report saved on this device. It will send when you reconnect.")}</Notice>{sent.id&&<Copy small muted>{copyText("Report {v0}",{v0:sent.id})}</Copy>}<Button secondary onPress={()=>{onClose();onFeedback(p.account ? sent.id ?? '' : '');}}>{copyText("View my feedback")}</Button><Button onPress={onClose}>{copyText("Close")}</Button></View>;
   const preview=<>
     <View collapsable={false} onLayout={()=>{
       if(layoutRecorded.current)return;
@@ -75,7 +75,7 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
   </View>;
 }
 
-export function BugReporter({p,screen,onFeedback}: {p:PortalState;screen:string;onFeedback:()=>void}) {
+export function BugReporter({p,screen,onFeedback}: {p:PortalState;screen:string;onFeedback:(id:string)=>void}) {
   const [report,setReport]=useState<{screenshot:string|null;error:string;captured:CaptureContext}|null>(null);
   const scope=JSON.stringify([p.baseUrl,p.account?.id??'visitor']);
   if(!accountDrafts.has(scope))accountDrafts.set(scope,{current:''});

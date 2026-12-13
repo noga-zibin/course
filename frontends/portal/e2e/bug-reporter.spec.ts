@@ -194,7 +194,10 @@ test('a rejected capture from a previous account cannot enter the next report di
   await page.getByRole('button',{name:'Send report',exact:true}).click();
   const submitted=await sent;expect(submitted.headers()['x-user-id']).toBe(bob.id);
   expect(JSON.stringify(submitted.postDataJSON().diagnostics)).not.toContain('alice-private-capture-failure-marker');
-  await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
+  const receipt=await (await submitted.response())!.json();
+  await page.getByRole('button',{name:'View my feedback',exact:true}).click();
+  await expect(page).toHaveURL(url=>url.hash==='#feedback='+receipt.id);
+  await expect(page.getByText(submitted.postDataJSON().text,{exact:true}).first()).toBeVisible();
 });
 
 test('a late report success preserves a newer reopened draft',async({page})=>{
