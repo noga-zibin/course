@@ -96,6 +96,9 @@ test('verified-account Google linking requires confirmation, ignores closed call
   await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Link a verified login',exact:true}).click();await page.getByRole('button',{name:'Confirm link',exact:true}).click();
   await page.evaluate(id=>{(window as any).__testGoogle.token=id;},user.id);
+  await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
+  await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Continue with: Google',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click();
   await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toHaveCount(0);
   expect(requests).toEqual([{caller:user.id,body:{id_token:user.id}}]);

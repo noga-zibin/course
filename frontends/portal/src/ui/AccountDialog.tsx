@@ -47,14 +47,14 @@ function OAuthProviderButton({provider, label, onPress}: {provider: string; labe
 
 export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>void}) {
   const {p}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
-  const [method,setMethod]=useState('google'),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
+  const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const [codeRequestError,setCodeRequestError]=useState('');
   const [editing,setEditing]=useState(false),[error,setError]=useState(''),[confirmLink,setConfirmLink]=useState<number|null>(null),[approvedLink,setApprovedLink]=useState<number|null>(null);
   const [confirmDeletion,setConfirmDeletion]=useState(false),[privacy,setPrivacy]=useState(false),[magicSent,setMagicSent]=useState(false);
   const scope=JSON.stringify([p.baseUrl,p.account?.id]),current=useRef({scope,visible,epoch:0,dialog:0}),revision=useRef(0);
   if(current.current.scope!==scope||current.current.visible!==visible)current.current={scope,visible,epoch:current.current.epoch+1,dialog:current.current.dialog+(current.current.visible!==visible?1:0)};
   const epoch=current.current.epoch;
-  useEffect(()=>{++revision.current;setMethod('google');setName(p.account?.display_name||'');setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);setMagicSent(false);},[visible,scope]);
+  useEffect(()=>{++revision.current;setMethod('');setName(p.account?.display_name||'');setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);setMagicSent(false);},[visible,scope]);
   const [success,setSuccess]=useState('');
   const savedLinks=p.account?.linked??p.account?.linked_accounts;
   const [fresh,setFresh]=useState<{epoch:number;source:unknown;links:LinkedLogin[]}|null>(null);
@@ -72,10 +72,12 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
   const linked:LinkedLogin[]=fresh?.epoch===epoch&&fresh.source===savedLinks?fresh.links:savedLinks??[];
   const deletion=accountDeletion(p.account,p.profile);
   const close=()=>{++revision.current;setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);onClose();};
-  const verifiedMethods=[...(p.authConfig?.google_client_id?[{value:'google',label:'Google'}]:[]),...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone')}]:[])];
+  const googleClientId=p.authConfig?.google_client_id;
+  const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone')}]:[])];
   const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
   const oauthProviders=configuredOAuthProviders(p.authConfig);
-  const selected=methods.some(item=>item.value===method)?method:methods[0]?.value;
+  const selected=methods.some(item=>item.value===method)?method:googleClientId?'':methods[0]?.value;
+  const hasVerifiedLogin=Boolean(googleClientId||verifiedMethods.length||oauthProviders.length);
   const callingCode=selected==='phone'?phoneLoginRegion()?.callingCode:undefined;
   const allowed=!p.account||approvedLink===epoch;
   const act=async(task:()=>Promise<unknown>,showError=setError)=>{
@@ -173,25 +175,27 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
           </View>;
         })}
       </Card>
-      {(verifiedMethods.length>0||oauthProviders.length>0)&&!allowed&&<>{confirmLink===epoch?<Card testID="confirm-login-link"><Title small>{copyText('Link this login to your current account?')}</Title><Copy>{copyText('All linked login methods open the same BuildPlay account, with the same profile, matches and tokens.')}</Copy><Row><Button onPress={()=>{if(current.current.epoch===epoch&&current.current.visible){setApprovedLink(epoch);setConfirmLink(null);}}}>{copyText('Confirm link')}</Button><Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button></Row></Card>:<Button secondary onPress={()=>{setSuccess('');setConfirmLink(epoch);}}>{copyText('Link a verified login')}</Button>}</>}
-      {verifiedMethods.length===0&&oauthProviders.length===0&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
+      {hasVerifiedLogin&&!allowed&&<>{confirmLink===epoch?<Card testID="confirm-login-link"><Title small>{copyText('Link this login to your current account?')}</Title><Copy>{copyText('All linked login methods open the same BuildPlay account, with the same profile, matches and tokens.')}</Copy><Row><Button onPress={()=>{if(current.current.epoch===epoch&&current.current.visible){setApprovedLink(epoch);setConfirmLink(null);}}}>{copyText('Confirm link')}</Button><Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button></Row></Card>:<Button secondary onPress={()=>{setSuccess('');setConfirmLink(epoch);}}>{copyText('Link a verified login')}</Button>}</>}
+      {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
     </>}
     {(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{t('ui.auth.verified_bonus','Get 10 tokens with your first verified login, then 10 on each later day you visit, up to 100 free tokens total. Days do not need to be consecutive. Guests receive no free tokens.')}</Copy>}
+    {/* Remount when the method changes so an earlier Google prompt cannot finish the old attempt. */}
+    {allowed&&googleClientId&&<GoogleLogin
+      key={`${epoch}:${selected??''}`}
+      clientId={googleClientId}
+      onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}
+      onBrowserLogin={()=>authenticate(guard=>p.actions.browserLogin(Boolean(p.account),guard,true),copyText('Login verified and linked.'))}
+      onNativeLogin={getToken=>authenticate(async guard=>{
+        const token=await getToken();
+        if(token===null)return false;
+        guard();
+        await p.actions.google(token,Boolean(p.account),guard);
+      },googleSuccess)}
+    />}
     {allowed&&methods.length>0&&<>
-      <Choices label={t('ui.auth.login_method','Continue with')} value={selected} options={methods} onChange={value=>{++revision.current;setMethod(value);setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');}}/>
-      {selected==='google'?<GoogleLogin
-        clientId={p.authConfig.google_client_id}
-        onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}
-        onBrowserLogin={()=>authenticate(guard=>p.actions.browserLogin(Boolean(p.account),guard,true),copyText('Login verified and linked.'))}
-        onNativeLogin={getToken=>authenticate(async guard=>{
-          const token=await getToken();
-          if(token===null)return false;
-          guard();
-          await p.actions.google(token,Boolean(p.account),guard);
-        },googleSuccess)}
-      />
-      :selected==='guest'?<><Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/><Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button></>
-      :<><Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');}} hint={selected==='phone'&&!verification?(callingCode
+      <Choices label={t('ui.auth.login_method','Continue with')} value={selected??''} options={methods} onChange={value=>{++revision.current;setMethod(value);setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');}}/>
+      {selected==='guest'&&<><Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/><Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button></>}
+      {(selected==='phone'||selected==='email')&&<><Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');}} hint={selected==='phone'&&!verification?(callingCode
         ?copyText('Local numbers use {v0}. For another country, include + and the country code.',{v0:callingCode})
         :copyText('Include + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
         {codeRequestError&&<View testID="verification-request-error"><Notice error>{codeRequestError}</Notice></View>}
