@@ -1,4 +1,4 @@
-"""Run one ephemeral Astra session in a disposable checkout and a bounded cgroup."""
+"""Run one ephemeral Codex session in a disposable checkout and a bounded cgroup."""
 from contextlib import contextmanager
 import json
 import os
@@ -8,7 +8,7 @@ import tempfile
 import uuid
 
 ROOT = Path(__file__).resolve().parent
-MODEL = "gpt-6.2-astra"
+MODEL = "gpt-6.2-sol"
 POLICY = "ops/bug-reports/report-instructions.md"
 URL = "https://github.com/yoav-zibin/course/blob/main/" + POLICY
 
@@ -99,4 +99,4 @@ def invoke(repo, prompt, contract, *, thread_file=None):
     except (subprocess.SubprocessError, OSError) as exc:
         # Stop descendants even if the CLI wrapper or parent timed out.
         subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True, timeout=10)
-        raise RuntimeError("Astra session failed or timed out") from exc
+        raise RuntimeError("Codex session failed or timed out") from exc

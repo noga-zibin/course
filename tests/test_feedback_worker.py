@@ -1,4 +1,4 @@
-"""Recovery tests for the boundary between Astra, report writes and email delivery."""
+"""Recovery tests for the boundary between Codex, report writes and email delivery."""
 import importlib
 import json
 from pathlib import Path
