@@ -392,7 +392,7 @@ def test_private_snapshot_and_get_compute_policy_and_replace_forged_flags(state_
     impostor["diagnostics"]["context"]["user"]["id"] = OWNER_ID
     reports = {row["id"]: row for row in (authorized, impostor)}
     pending.pending_ids.return_value = set(reports)
-    pending.get.side_effect = lambda identifier: copy.deepcopy(reports[identifier])
+    pending.get.side_effect = lambda identifier, *, include_deleted=False: copy.deepcopy(reports[identifier])
     result = review.snapshot(state_dir)
     assert result["unhandled_reports"] == 2
     path = Path(result["private_snapshot"])
