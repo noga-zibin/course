@@ -27,7 +27,7 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     user_id = owner["X-User-Id"]
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     monkeypatch.setattr(agent, "catalog", lambda: {"existing": {"id": "existing", "name": "Square Game"}})
-    monkeypatch.setattr(agent, "review", lambda history, games: {
+    monkeypatch.setattr(agent, "review", lambda history, games, refresh: {
         "name": "Three Squares", "ready": len(history) > 1, "matches": ["existing", "invented"],
         "question": "How should it differ from Square Game?",
     })
