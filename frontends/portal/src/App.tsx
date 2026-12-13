@@ -133,6 +133,7 @@ function PortalApp({matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible
   const content = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealSharedDraft=useCallback(()=>content.current?.scrollToEnd({animated:false}),[]);
   const [notice, setNotice] = useState('');
+  const [statusMessage, notifyStatus] = useState('');
   const [inbox,setInbox] = useState<boolean|null>(null), [notificationBanner,setNotificationBanner] = useState<InAppNotification|null>(null);
   const analyticsId = p.ready && !localOnly && p.baseUrl === 'https://buildplay.fun'
     ? p.account?.canonical_user_id || p.account?.id || null : null;
@@ -553,6 +554,7 @@ function PortalApp({matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible
   const CallOverlay=call?(require('./ui/CallOverlay') as typeof import('./ui/CallOverlay')).CallOverlay:null;
   const contentBody=<>
     {(notice || p.error) && <Notice error={notice!=='Call ended'} onDismiss={()=>{setNotice('');p.actions.clearError();}}>{notice || p.error}</Notice>}
+    {statusMessage && <Notice role="status" onDismiss={()=>notifyStatus('')}>{statusMessage}</Notice>}
     {p.storageError && <Notice error>{p.storageError}</Notice>}
     {appSession && p.ready && <AppLoginHandoff
       key={JSON.stringify([appSession, p.account?.id])}
@@ -582,7 +584,7 @@ function PortalApp({matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible
       {game_id:gameId,target_player_count:target,nonce:randomUUID()});
     await openMatch(match.id,match);
   }} : undefined;
-  return <Context.Provider value={{p,callGame,notificationDelivery,notify:setNotice,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
+  return <Context.Provider value={{p,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
     <SafeAreaView style={[s.safe,{direction:getDirection()}]} edges={['top','bottom','left','right']}>
       <StatusBar style="light" />
       {!matchFocused&&<View style={{height:headerHeight}}/>}

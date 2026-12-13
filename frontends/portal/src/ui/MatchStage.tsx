@@ -33,7 +33,7 @@ import {JoinCodeShareCard, JoinWithCodePanel} from './JoinCode';
 const THREE_MINUTE_CHESS_ID='a2e9e477-2404-4ec1-afe0-f24940d87f61';
 
 export function MatchStage({chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,menuHeader,menuExtras,history,onMenuDismissed}:{chat:ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
-  const {p,run,navigate,notify,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
+  const {p,run,navigate,notify,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
   const match=p.selectedMatch!, game=p.game;
   const gameTitle=game?.name||matchGameName(match,p,copyText('Tic-tac-toe'))||copyText('Match');
   const backgammon=game?.id===BACKGAMMON_GAME_ID;
@@ -118,7 +118,7 @@ export function MatchStage({chat,closeChat,invitePrompt=false,menuOpen=false,onC
   useEffect(()=>{if(!menuOpen){setHelp(false);setConfirm('');}},[menuOpen]);
   const inviteUrl=match.invite_code?matchInviteUrl(match.invite_code,p.baseUrl):null;
   const recordShare=(channel:InviteShareChannel)=>p.account&&currentSharingScope.current===sharingScope?p.actions.recordInviteShare(match.id,channel):Promise.resolve();
-  const shareMatch=()=>run(async()=>{if(inviteUrl&&await performInviteShare('share_link',()=>shareInvite(inviteUrl),recordShare)==='copied')notify(copyText('Invite link copied.'));});
+  const shareMatch=()=>run(async()=>{if(inviteUrl&&await performInviteShare('share_link',()=>shareInvite(inviteUrl),recordShare)==='copied')notifyStatus(copyText('Invite link copied.'));});
   const shareButton=<Button icon={<NavigationGlyph kind="share"/>} compact secondary disabled={!inviteUrl} onPress={shareMatch}>{copyText('Share match')}</Button>;
   const toggleGameSounds=()=>{
     if(!soundPreferenceLoaded)return;
@@ -215,7 +215,7 @@ export function MatchStage({chat,closeChat,invitePrompt=false,menuOpen=false,onC
   const showingFinalBoard=over&&(playedWhileOpen.current!==voteMatchScope||p.replayIndex!==null||
     !game?.declarative_ui||!message||rendererError||match.awaitingHandoff||paintedFinal===`${voteMatchScope}:${match.move_count}`);
   const showBoardOutcome=match.end_reason!=='timed_out'||Boolean(match.outcome);
-  return <View style={fittedBoard?{flex:1,minHeight:0,minWidth:0}:{gap:22,minWidth:0}}>
+  return <View testID={over?'finished-match':undefined} style={fittedBoard?{flex:1,minHeight:0,minWidth:0}:{gap:22,minWidth:0}}>
     {waiting&&details}
     {showingFinalBoard&&
       <Row style={{paddingHorizontal:14,paddingVertical:6,justifyContent:'space-between',backgroundColor:colors.surface}}>

@@ -27,6 +27,8 @@ function randomStream(value:number){
 
 async function boardPoints(page:Page){
   return page.evaluate(()=>{
+    // Local play can finish while the final snapshot is still waiting to sync.
+    if(document.querySelector('[data-testid="finished-match"]'))return 'finished' as const;
     const stage=document.querySelector('[data-testid="game-stage"]');
     if(!stage)return null;
     const board=stage.querySelector('[aria-label="Game board. Use pieces and highlighted destinations."]')??stage;
@@ -159,8 +161,6 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
     }
     const touch=isMobile?await page.context().newCDPSession(page):null;
     const passDevice=page.getByRole('button',{name:'Pass the device',exact:true});
-    // Match end is tracked from the single-player sync payload (matchStatus):
-    // the portal no longer renders a finished-match bar to probe.
     const alerts=page.getByRole('alert');
     for(let i=0;i<72;i++){
       if(matchStatus==='over')break;
@@ -190,6 +190,10 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
       // A completed move can swap out the stage between browser calls.
       // Read its existence and geometry together, then wait for the next UI.
       const board=await boardPoints(page);
+      if(board==='finished'){
+        await expect.poll(()=>matchStatus,{timeout:12_000,message:'Expected the finished match to sync'}).toBe('over');
+        break;
+      }
       if(!board){
         await expect.poll(async()=>await passDevice.isVisible()||await ready.isVisible()||matchStatus==='over'||await stage.isVisible(),
           {timeout:6000,message:'Expected the board, a seat handoff, or a finished match'}).toBe(true);

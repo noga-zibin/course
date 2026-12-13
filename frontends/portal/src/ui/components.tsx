@@ -100,10 +100,10 @@ export function Card({children, style, testID}: {children: ReactNode; style?: Vi
 }
 
 function textContent(value:ReactNode):string {return React.Children.toArray(value).map(child=>typeof child==='string'||typeof child==='number'?String(child):React.isValidElement<{children?:ReactNode}>(child)?textContent(child.props.children):'').join(' ').slice(0,1000);}
-export function Notice({children, error, onDismiss, busy}: {children: ReactNode; error?: boolean; onDismiss?: () => void; busy?:boolean}) {
+export function Notice({children, error, onDismiss, busy, role='alert'}: {children: ReactNode; error?: boolean; onDismiss?: () => void; busy?:boolean; role?:'alert'|'status'}) {
   const message=textContent(children);
   useEffect(()=>{if(error)recordDiagnosticLog('error','visible_error',message);},[error,message]);
-  return <View accessibilityRole="alert" style={[styles.notice, error && {borderColor: colors.error}]}>{busy&&<LoadingSpinner decorative color={colors.accent}/>}<Copy style={[{flex: 1}, error && {color: colors.error}]}>{children}</Copy>{onDismiss && <Button secondary compact label={copyText("Dismiss message")} onPress={onDismiss}>×</Button>}</View>;
+  return <View role={role} style={[styles.notice, error && {borderColor: colors.error}]}>{busy&&<LoadingSpinner decorative color={colors.accent}/>}<Copy style={[{flex: 1}, error && {color: colors.error}]}>{children}</Copy>{onDismiss && <Button secondary compact label={copyText("Dismiss message")} onPress={onDismiss}>×</Button>}</View>;
 }
 
 export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomClearance,drawer,scrollBody=true}: {title:string;children:ReactNode;onClose:()=>void;wide?:boolean;avoidKeyboard?:boolean;bottomClearance?:number;drawer?:boolean;scrollBody?:boolean}) {

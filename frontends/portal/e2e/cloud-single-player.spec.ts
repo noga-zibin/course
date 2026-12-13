@@ -83,6 +83,12 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
   });
   await page.getByRole('button',{name:'Share match',exact:true}).click();
   await expect(page.locator('html')).toHaveAttribute('data-shared-match',page.url());
+  // A browser without Web Share confirms the clipboard copy as a status message.
+  await page.evaluate(()=>{Object.defineProperty(navigator,'share',{configurable:true,value:undefined});});
+  await page.getByRole('button',{name:'Share match',exact:true}).click();
+  await ensureMatchMenuClosed(page);
+  await expect(page.getByRole('status').filter({hasText:'Invite link copied.'})).toBeVisible();
+  await expect(page.getByRole('alert').filter({hasText:'Invite link copied.'})).toHaveCount(0);
   const spectator=await browser.newPage();
   try{
     await spectator.goto(page.url());
