@@ -8,6 +8,7 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   const prompt = 'Make Three Squares, a game about claiming squares.';
   const title = 'Three Squares';
   const base = {id, title, game_id: null, updated_at: 1};
+  const kept = {...base, id: 'builder-example-02', title: 'Keep this conversation', stage: 'awaiting_reply'};
   const userTurn = {sequence: 0, role: 'user', text: prompt};
   let opened = false;
   let thread = {...base, stage: 'checking_catalog', active: true, before: null,
@@ -16,7 +17,7 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
     const req = route.request();
     const url = new URL(req.url());
     if (req.method() === 'GET' && url.pathname === '/me/game-builds') {
-      return route.fulfill({json: {available: true, next_cursor: null, items: opened ? [thread] : []}});
+      return route.fulfill({json: {available: true, next_cursor: null, items: opened ? [thread, kept] : [kept]}});
     }
     if (req.method() === 'POST' && url.pathname === '/me/game-builds') {
       expect(req.postDataJSON().text).toBe(prompt);
@@ -27,6 +28,11 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
       thread = {...thread, stage: 'ready', active: false,
                 messages: [...thread.messages, {sequence: 2, role: 'user', text: 'Use an L-shaped board.'}]};
       Object.assign(thread, {game_id: 'three-squares'});
+    }
+    if (req.method() === 'DELETE') {
+      expect(url.pathname).toBe('/me/game-builds/' + id);
+      opened = false;
+      return route.fulfill({status: 204});
     }
     return route.fulfill({json: thread});
   });
@@ -46,6 +52,21 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   await page.getByRole('button', {name: 'Send', exact: true}).click();
   await expect(page.getByRole('link', {name: 'Play Three Squares'})).toHaveAttribute('href', '/game/three-squares');
   await page.getByRole('button', {name: 'Back to Build'}).click();
-  await page.getByRole('button', {name: /Three Squares/}).click();
+  await page.getByRole('button', {name: /^Three Squares/}).click();
   await expect(page.getByRole('textbox', {name: 'What would you like to change?'})).toBeVisible();
+  await page.getByRole('button', {name: 'Back to Build'}).click();
+  const remove = page.getByRole('button', {name: 'Delete conversation: Three Squares'});
+  await remove.click();
+  const confirm = page.getByRole('dialog');
+  await expect(confirm.getByRole('heading', {name: 'Delete conversation?'})).toBeVisible();
+  await confirm.getByRole('button', {name: 'Cancel'}).click();
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await confirm.getByRole('button', {name: 'Delete conversation', exact: true}).click();
+  await expect(remove).toHaveCount(0);
+  const keep = page.getByRole('button', {name: 'Delete conversation: Keep this conversation'});
+  await expect(keep).toBeVisible();
+  await page.reload();
+  await expect(keep).toBeVisible();
+  await expect(remove).toHaveCount(0);
 });

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from game_platform.api import create_app
 from game_platform import game_builder
-from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, Conversations, run_turn
+from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, BuildDeleted, Conversations, run_turn
 from game_platform.game_builder_codex import MODEL, CodexError, Session, command
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import Query, query_store
@@ -125,6 +125,45 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     assert [id for id, secret in applied] == [None, "three-squares"]
     assert applied[0][1] == applied[1][1]
     assert client.get(BUILD, headers=owner).json()["items"][0]["title"] == "Three Squares"
+
+
+def test_delete_build_is_private_and_prevents_worker_and_client_retries():
+    store = query_store("builder")
+    platform = ScalablePlatform(store=store)
+    owner = credentials(platform.create_user(display_name="Builder"))
+    other = credentials(platform.create_user(display_name="Other player"))
+    client = TestClient(create_app(
+        platform, game_builder_codex_user="test-builder", game_builder_origin="http://127.0.0.1:8000"))
+    user_id = owner["X-User-Id"]
+    conversations = Conversations(store)
+    id = REQUEST["id"]
+    kept = {"id": "builder-keep-0001", "text": "Keep this separate conversation."}
+    url = BUILD + "/" + id
+    assert client.post(BUILD, headers=owner, json=REQUEST).status_code == 202
+    assert client.post(BUILD, headers=owner, json=kept).status_code == 202
+    claimed = conversations.claim(user_id, id)
+    assert claimed
+
+    assert client.delete(url, headers=other).status_code == 404
+    assert client.get(url, headers=owner).status_code == 200
+    conversations.update(claimed, stage="publishing")
+    assert client.delete(url, headers=owner).status_code == 409
+    conversations.update(claimed, stage="awaiting_reply", message="Which board should it use?")
+
+    reply = {"id": "builder-reply-001", "text": "Use a square board."}
+    assert client.post(url + "/messages", headers=owner, json=reply).status_code == 202
+    claimed = conversations.claim(user_id, id)
+    assert claimed
+    assert client.delete(url, headers=owner).status_code == 204
+    assert client.delete(url, headers=owner).status_code == 204
+    assert client.get(url, headers=owner).status_code == 404
+    assert client.post(url + "/messages", headers=owner, json=reply).status_code == 404
+    assert client.post(BUILD, headers=owner, json=REQUEST).status_code == 404
+    assert [item["id"] for item in client.get(BUILD, headers=owner).json()["items"]] == [kept["id"]]
+    assert [row["id"] for row in conversations.due()] == [kept["id"]]
+    assert conversations.claim(user_id, id) is None
+    with pytest.raises(BuildDeleted):
+        conversations.update(claimed, stage="ready", message="Late worker reply")
 
 
 def test_review_research_can_use_web_search_and_sees_catalog_aliases_outside_shortlist(monkeypatch):

@@ -6542,6 +6542,24 @@
     "hi": "बातचीत हटाएँ?",
     "ar": "هل تريد حذف المحادثة؟"
   },
+  "Delete conversation: {v0}": {
+    "es": "Eliminar conversación: {v0}",
+    "fr": "Supprimer la conversation : {v0}",
+    "de": "Unterhaltung löschen: {v0}",
+    "pt": "Excluir conversa: {v0}",
+    "zh": "删除对话：{v0}",
+    "hi": "बातचीत हटाएँ: {v0}",
+    "ar": "حذف المحادثة: {v0}"
+  },
+  "Any game already published from this conversation will stay available.": {
+    "es": "Los juegos ya publicados desde esta conversación seguirán disponibles.",
+    "fr": "Tout jeu déjà publié depuis cette conversation restera disponible.",
+    "de": "Spiele, die über diese Unterhaltung bereits veröffentlicht wurden, bleiben verfügbar.",
+    "pt": "Os jogos já publicados a partir desta conversa continuarão disponíveis.",
+    "zh": "通过此对话发布的游戏仍可游玩。",
+    "hi": "इस बातचीत से पहले ही प्रकाशित किए गए गेम उपलब्ध रहेंगे।",
+    "ar": "ستظل أي لعبة نُشرت من هذه المحادثة متاحة."
+  },
   "This removes the conversation from Feedback and asks BuildPlay to stop any work in progress.": {
     "es": "La conversación desaparecerá de Comentarios y se pedirá a BuildPlay que detenga el trabajo en curso.",
     "fr": "La conversation sera retirée des retours et BuildPlay recevra une demande d’arrêt du travail en cours.",

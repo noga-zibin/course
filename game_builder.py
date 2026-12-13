@@ -15,7 +15,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, ValidationError
 
@@ -116,6 +116,10 @@ HTTP = build_opener(ProxyHandler({}), NoRedirects())
 
 class BuildError(Exception):
     """A safe diagnostic for the game author."""
+
+
+class BuildDeleted(Exception):
+    """The owner removed the conversation while a worker held its lease."""
 
 
 def request_json(base, path, *, body=None, method=None, headers=None, timeout=220):
@@ -404,6 +408,21 @@ class Conversations:
         return {"items": [summary(row) for row in rows if not row.get("tombstone")],
                 "next_cursor": rows[-1]["id"] if len(docs) > 30 else None}
 
+    def delete(self, owner, id):
+        ref = self.ref(owner, id)
+        with self.store.atomic():
+            row = self.store.raw_get(ref)
+            if not row or row.get("owner") != owner:
+                raise HTTPException(404, "Game conversation not found.")
+            if row.get("tombstone"):
+                return
+            if row.get("stage") in ("publishing", "updating") and row.get("lease_until", 0) > time.time():
+                raise HTTPException(409, "Wait for the game to finish publishing, then try deleting the conversation again.")
+            self.store.assert_account_write_allowed([owner])
+            # Keep the ID reserved so a retry of the original request cannot
+            # recreate the conversation or queue another build.
+            self.store.raw_put(ref, {"id": id, "owner": owner, "tombstone": True})
+
     def send(self, owner, id, message, *, create=False):
         text = message.text.strip()
         if not text:
@@ -458,6 +477,8 @@ class Conversations:
         ref = self.ref(row["owner"], row["id"])
         with self.store.atomic():
             current = self.store.raw_get(ref)
+            if current and current.get("tombstone"):
+                raise BuildDeleted()
             if not current or not current.get("request_id") or current["lease"] != row["lease"]:
                 raise BuildError("This worker no longer owns the build.")
             self.store.assert_account_write_allowed([row["owner"]])
@@ -511,6 +532,8 @@ def run_turn(agent, platform, store, row):
         reply = agent.author(row, messages, platform, stage, published)
         saved = store.get(owner, id)
         store.update(row, stage="ready" if saved["stage"] == "ready" else "awaiting_reply", message=reply)
+    except BuildDeleted:
+        return
     except BuildError as exc:
         store.update(row, stage="failed", message=str(exc))
     except Exception as exc:
@@ -542,6 +565,8 @@ def install(app, caller_dep, *, codex_user="", origin=""):
                         if row:
                             run_turn(agent, platform, store, row)
                             break
+                    except BuildDeleted:
+                        pass
                     except Exception as exc:
                         logger.warning("Game builder could not update the conversation (%s)", type(exc).__name__)
                 else:
@@ -597,6 +622,13 @@ def install(app, caller_dep, *, codex_user="", origin=""):
             raise HTTPException(404, "Game conversation not found.")
         storage = require_store()
         return storage.detail(owner, storage.get(owner, id), before)
+
+    @router.delete("/{id}", status_code=204)
+    def delete(id: str, owner=Depends(caller_dep)):
+        if not ID.fullmatch(id):
+            raise HTTPException(404, "Game conversation not found.")
+        require_store().delete(owner, id)
+        return Response(status_code=204)
 
     @router.post("/{id}/messages", status_code=202)
     def reply(id: str, message: MessageIn, owner=Depends(caller_dep)):

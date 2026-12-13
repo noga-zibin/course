@@ -3,7 +3,7 @@ import {AppState, Platform, Pressable, Text, View} from 'react-native';
 import {PortalApi} from '../core/api';
 import {requestId} from '../core/random-id';
 import {copyText} from '../platform/i18n';
-import {Button, Card, colors, Copy, Field, Notice, Row, Title} from './components';
+import {Button, Card, colors, Copy, Dialog, Field, Notice, Row, Title} from './components';
 import {useApp} from './context';
 
 const path = '/me/game-builds';
@@ -53,7 +53,7 @@ export function Build(props: Props) {
     <Copy>{copyText('Log in to build a game and return to it later.')}</Copy>
     <Row><Button onPress={openAccount}>{copyText('Log in')}</Button></Row>
   </Card>;
-  return <Conversation key={props.selected} {...props} api={api} />;
+  return <Conversation key={JSON.stringify([p.account.id, props.selected])} {...props} api={api} />;
 }
 
 function mergeThread(previous: Thread | null, latest: Thread): Thread {
@@ -71,6 +71,7 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState<Summary | null>(null);
   const [refresh, setRefresh] = useState(0);
   const live = useRef(true);
   const inFlight = useRef(false);
@@ -174,6 +175,32 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     }
   };
 
+  const deleteConversation = async () => {
+    if (!deleting || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await api.request('DELETE', path + '/' + encodeURIComponent(deleting.id), undefined, account);
+      if (!live.current) return;
+      setIndex(previous => previous && {
+        ...previous, items: previous.items.filter(item => item.id !== deleting.id),
+      });
+      setDeleting(null);
+    } catch (problem) {
+      if (live.current) setError(message(problem));
+    } finally {
+      inFlight.current = false;
+      if (live.current) setBusy(false);
+    }
+  };
+
+  const closeDeleteDialog = () => {
+    if (inFlight.current) return;
+    setError('');
+    setDeleting(null);
+  };
+
   const turns = [...(older?.messages || []), ...(thread?.messages || [])];
   return <View style={{gap: 16, width: '100%', maxWidth: 800, alignSelf: 'center'}}>
     {selected ? <>
@@ -207,18 +234,30 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
           style={{minHeight: 150}} maxLength={6000} value={draft} onChangeText={setDraft} editable={!busy} />
         <Row><Button onPress={send} busy={busy} disabled={busy || !index || !draft.trim()}>{copyText('Start building')}</Button></Row>
       </>}
-      {!!error && <Notice error>{error}</Notice>}
+      {!!error && !deleting && <Notice error>{error}</Notice>}
       <Title small>{copyText('Your games')}</Title>
       {!index && !error && <Copy muted>{copyText('Loading…')}</Copy>}
-      {index?.available && index.items.length === 0 && <Copy muted>{copyText('Your games and build conversations will appear here.')}</Copy>}
+      {index?.available && index.items.length === 0 && !index.next_cursor && <Copy muted>{copyText('Your games and build conversations will appear here.')}</Copy>}
       {index?.items.slice().sort((a, b) => b.updated_at - a.updated_at).map(item =>
-        <Pressable key={item.id} accessibilityRole="button" onPress={() => onSelect(item.id)}>
-          <Card>
+        <Card key={item.id}>
+          <Pressable accessibilityRole="button" onPress={() => onSelect(item.id)} style={{gap: 8}}>
             <Copy style={{fontWeight: '700'}}>{item.title}</Copy>
             <Copy small muted>{stageLabel(item.stage)}</Copy>
-          </Card>
-        </Pressable>)}
+          </Pressable>
+          <Row><Button compact secondary disabled={busy}
+            label={copyText('Delete conversation: {v0}', {v0: item.title})}
+            onPress={() => {setError(''); setDeleting(item);}}>{copyText('Delete conversation')}</Button></Row>
+        </Card>)}
       {index?.next_cursor && <Row><Button compact secondary onPress={loadMore} disabled={busy}>{copyText('Show more')}</Button></Row>}
+      {deleting && <Dialog visible title={copyText('Delete conversation?')} onClose={closeDeleteDialog}>
+        <Copy>{deleting.title}</Copy>
+        <Copy>{copyText('Any game already published from this conversation will stay available.')}</Copy>
+        {!!error && <Notice error>{error}</Notice>}
+        <Row>
+          <Button secondary disabled={busy} onPress={closeDeleteDialog}>{copyText('Cancel')}</Button>
+          <Button danger busy={busy} onPress={deleteConversation}>{copyText('Delete conversation')}</Button>
+        </Row>
+      </Dialog>}
     </>}
   </View>;
 }
