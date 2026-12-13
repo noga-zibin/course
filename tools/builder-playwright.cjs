@@ -1,7 +1,7 @@
 // Run only the BuildPlay playground and its checked-in renderer in this browser.
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const {chromium} = require('playwright');
+const {chromium, errors} = require('playwright');
 const origin = 'https://buildplay-preview.invalid';
 const pagePath = '/static/declarative-test.html';
 const assets = new Set([
@@ -55,7 +55,20 @@ async function preview(browser, {staticDir, portalDir, candidate, clicks = []}) 
       }
       const scene = JSON.parse(await page.locator('#scene').textContent());
       for (const name of clicks) {
-        await rendered.getByRole('button', {name, exact: true}).click();
+        const button = rendered.getByRole('button', {name, exact: true});
+        if (device === 'phone') await button.tap();
+        else await button.click();
+      }
+      if (clicks.length) {
+        // Moves arrive from the sandboxed frame via postMessage. Allow the
+        // final click to return before its message without requiring a move
+        // from actions such as opening a menu or selecting a piece.
+        try {
+          await page.waitForFunction(() => document.querySelector('#messages').textContent.length > 0,
+            null, {timeout: 2500});
+        } catch (error) {
+          if (!(error instanceof errors.TimeoutError)) throw error;
+        }
       }
       const actions = (await rendered.getByRole('button').allTextContents()).slice(0, 24);
       views.push({device, viewport, pieces: scene.pieces?.length || 0, targets: scene.targets?.length || 0,
