@@ -3,7 +3,7 @@ import json
 from game_platform.deploy.retain_portal_entry_scripts import retain_entry_scripts
 
 
-def test_portal_deploy_keeps_only_previous_hashed_entry_scripts(tmp_path):
+def test_portal_deploy_keeps_two_previous_hashed_entry_scripts(tmp_path):
     active = tmp_path / "active"
     next_app = tmp_path / "next"
     bundle = "_expo/static/js/web"
@@ -37,6 +37,8 @@ def test_portal_deploy_keeps_only_previous_hashed_entry_scripts(tmp_path):
     assert (next_app / shared_entry).stat().st_ino == current_before
     assert json.loads((next_app / "entry.json").read_text()) == next_manifest
 
+    # An already-deployed release records only its immediately preceding scripts.
+    add(next_app, "previous-entry.json", json.dumps({"scripts": [f"/static/app/{old_entry}"]}))
     same_app = tmp_path / "unchanged-web-build"
     add(same_app, next_entry, "Rebuilt current entry")
     add(same_app, shared_entry, "Shared entry")
@@ -50,4 +52,13 @@ def test_portal_deploy_keeps_only_previous_hashed_entry_scripts(tmp_path):
     add(newer_app, "entry.json", json.dumps({"scripts": [f"/static/app/{newer_entry}"]}))
     retain_entry_scripts(same_app, newer_app)
     assert (newer_app / next_entry).read_text() == "Rebuilt current entry"
-    assert not (newer_app / old_entry).exists()
+    assert (newer_app / old_entry).read_text() == "Previous entry"
+
+    latest_app = tmp_path / "latest-web-build"
+    latest_entry = f"{bundle}/index-{'f' * 32}.js"
+    add(latest_app, latest_entry, "Latest generation")
+    add(latest_app, "entry.json", json.dumps({"scripts": [f"/static/app/{latest_entry}"]}))
+    retain_entry_scripts(newer_app, latest_app)
+    assert (latest_app / newer_entry).read_text() == "New generation"
+    assert (latest_app / next_entry).read_text() == "Rebuilt current entry"
+    assert not (latest_app / old_entry).exists()

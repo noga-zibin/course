@@ -150,6 +150,9 @@ jobs:
           install -d -m 755 "$release"
           tar -xzf "$staging/portal-web.tar.gz" -C "$release" --no-same-owner --no-same-permissions
           chmod -R a+rX "$release"
+          if git cat-file -e "$sha:deploy/retain_portal_entry_scripts.py"; then
+            git show "$sha:deploy/retain_portal_entry_scripts.py" | python3 - static/app "$release/app"
+          fi
           git show "$sha:requirements.txt" > "$staging/requirements.txt"
           git show "$previous:requirements.txt" > "$staging/previous-requirements.txt"
           if git cat-file -e "$sha:deploy/switch-quickjs.sh"; then
