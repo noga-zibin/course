@@ -135,7 +135,7 @@ test('the docked match remote frees the board in focus mode and its compact cont
   await expect(group).toHaveAttribute('data-match-controls','docked');
   await expect(group.getByRole('button')).toHaveCount(13);
   await expect(group.getByTestId('toolbar-match-chat')).toHaveAccessibleName('Chats');
-  await expect(group.getByTestId('toolbar-store')).toBeVisible();
+  await expect(group.getByTestId('toolbar-store')).toHaveCount(0);
   await expect(group.getByRole('button',{name:'Back to matches',exact:true})).toHaveCount(0);
   const initial=await assertPair();
   const initialBoard=(await board.boundingBox())!;

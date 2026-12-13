@@ -15,7 +15,8 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
   const [failed,setFailed]=useState('');
   let picture='';
   try{if(account?.picture_url)picture=new URL(account.picture_url,baseUrl).href;}catch{}
-  return <>{(['notifications','store','account'] as const).map(kind=>{
+  const kinds=compact?(['notifications','account'] as const):(['notifications','store','account'] as const);
+  return <>{kinds.map(kind=>{
     const bell=kind==='notifications',store=kind==='store',label=bell?copyText('Notifications'):store?t('ui.nav.store',{},'Store'):copyText(account?'Account menu':'Log in');
     const hint=bell?(unread?copyText('Unread notifications: {v0}',{v0:unread}):undefined):store?undefined:account?.display_name;
     return <Pressable key={kind} testID={`${compact?'toolbar':'header'}-${kind}`} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}

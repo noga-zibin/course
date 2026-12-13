@@ -35,7 +35,8 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
     return route.fulfill({status:409,json:{detail:"you don't have enough tokens"}});
   });
   await page.goto('/portal');
-  await page.getByTestId('toolbar-store').click();
+  await openMatchMenu(page);
+  await page.getByTestId('header-store').click();
   const balance=page.getByTestId('store-token-balance');
   try {
     await expect(balance.getByText('Your tokens',{exact:true})).toBeVisible();
@@ -72,7 +73,8 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
     return route.fulfill({status:409,json:{detail:"you don't have enough tokens"}});
   });
   await page.goto('/portal');
-  await page.getByTestId('toolbar-store').click();
+  await openMatchMenu(page);
+  await page.getByTestId('header-store').click();
   const balance=page.getByTestId('store-token-balance');
   const bronze=page.getByTestId('store-item-frame-bronze');
   const silver=page.getByTestId('store-item-frame-silver');
