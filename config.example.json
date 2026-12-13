@@ -58,7 +58,8 @@
   },
   "auth": {
     "google": {
-      "client_id": ""
+      "client_id": "",
+      "redirect_origins": []
     },
     "sms": {
       "provider": "log",

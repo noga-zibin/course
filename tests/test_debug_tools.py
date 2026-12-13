@@ -72,6 +72,7 @@ def test_debug_endpoints_are_not_in_the_api_schema(api: Api) -> None:
         "/auth/email/start",
         "/auth/email/verify",
         "/auth/google",
+        "/auth/google/redirect/exchange",
         "/auth/me",
         "/auth/oauth/{provider}/callback",
         "/auth/oauth/{provider}/link",

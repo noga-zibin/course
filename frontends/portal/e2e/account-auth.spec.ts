@@ -336,7 +336,9 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
     const response = await route.fetch();
     const html = await response.text();
     expect(html).toContain('ticket: null');
-    await route.fulfill({response, body: html.replace('ticket: null', `ticket: "${ticket}"`)});
+    const headers = response.headers();
+    delete headers['content-length'];
+    await route.fulfill({response, headers, body: html.replace('ticket: null', `ticket: "${ticket}"`)});
   });
   await page.route('**/auth/google/redirect/exchange', route => {
     expect(nonce).toMatch(/^[a-f0-9]{32}$/);

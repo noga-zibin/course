@@ -146,7 +146,7 @@ def test_google_redirect_returns_a_one_time_tab_bound_login(monkeypatch, link):
             "credential": "google-credential", "g_csrf_token": "fixture-csrf",
         })
         assert returned.status_code == 200
-        assert returned.headers["cache-control"] == "no-store"
+        assert returned.headers["cache-control"] == "private, no-store"
         assert "google-credential" not in returned.text
         assert "player@example.com" not in returned.text
         return re.search(r'ticket: "([A-Za-z0-9_-]{43})"', returned.text)[1]
