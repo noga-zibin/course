@@ -68,6 +68,7 @@ export function Feedback({selected,onSelect}:{selected:string;onSelect:(id:strin
   return <View style={{gap:16,width:'100%',maxWidth:800,alignSelf:'center'}}>
     <Title>{copyText('Feedback')}</Title>
     <Copy muted>{copyText('Report a bug, suggest a game, or tell us what would make BuildPlay better.')}</Copy>
+    {index&&!index.trusted&&<Copy small muted>{copyText('Community feedback is reviewed daily.')}</Copy>}
     {index?.trusted&&<Card style={{borderLeftWidth:3,borderLeftColor:colors.accent}}>
       <Copy style={{fontWeight:'700'}}>{copyText('Trusted reporter')}</Copy>
       <Copy>{copyText('Your feedback can authorize significant changes to BuildPlay. Please use that responsibility carefully.')}</Copy>

@@ -91,6 +91,7 @@ class FeedbackReview(BaseModel):
     message: Annotated[str, StringConstraints(max_length=4000)] = ""
     reproduced: bool = False
     analysis_summary: Annotated[str, StringConstraints(max_length=2000)] = ""
+    approval_question: Annotated[str, StringConstraints(max_length=500)] = ""
 
 
 class BugReportStatusChange(BaseModel):
@@ -296,8 +297,14 @@ def changed_report(row, change, *, changed_by, now):
         # Authorization is checked in the same transaction as appending the message.
         if row.get("automatic") or row.get("reporter_user_id") != change["author_id"]:
             raise HTTPException(404, "Feedback not found")
-        return {**row, "reply_to_handled": row["status"] == "handled" or row.get("reply_to_handled", False), "status": "open", "feedback_state": None, "feedback_run": None,
+        return {**row, "reply_to_handled": row["status"] == "handled" or row.get("reply_to_handled", False),
+                "previous_closed_state": row.get("feedback_state") if row["status"] == "handled" else row.get("previous_closed_state"),
+                "status": "open", "feedback_state": None, "feedback_run": None,
                 "updated_at": now, "changed_by": "reporter", "latest_reply": change["event_id"], "latest_reply_at": now}
+    if (change.get("feedback") or {}).get("state") == "acknowledged" and row.get("reply_to_handled"):
+        return {**row, "status": "handled", "feedback_state": row.get("previous_closed_state") or "closed",
+                "feedback_run": str(change["feedback"]["run"]), "reply_to_handled": False,
+                "updated_at": now, "changed_by": changed_by}
     if "mail_delivered" in change:
         stage = change["mail_delivered"]
         if stage == row.get("mail_stage") and stage in ("receipt", "release"):
@@ -333,7 +340,7 @@ def changed_report(row, change, *, changed_by, now):
         elif row.get("feedback_state"):
             updates.update(feedback_state=None, feedback_run=None)
         if (change.get("feedback") or {}).get("state") == "pending_owner":
-            updates.update(approval_question=change["feedback"].get("message", ""), approval_requested_at=now)
+            updates.update(approval_question=change["feedback"].get("approval_question") or change["feedback"].get("message", ""), approval_requested_at=now)
         if change["status"] == "handling" and change.get("commit"):
             if change["commit"] != row.get("release_commit") or not row.get("released_at"):
                 updates.update(release_commit=change["commit"], released_at=now, rolled_out_at=None)

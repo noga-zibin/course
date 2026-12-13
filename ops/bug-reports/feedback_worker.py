@@ -27,11 +27,18 @@ def daily_review_at(timestamp):
     return (slot if created <= slot else slot + timedelta(days=1)).timestamp()
 
 
-def daily_approvals(config, api):
+def daily_approvals(state, config, api):
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from outbound_mail import OutboundMail, OWNER
     today = datetime.now(NEW_YORK).date().isoformat()
+    directory = state / "daily-approvals"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    snapshot = directory / (today + ".json")
+    if snapshot.exists():
+        payload = json.loads(snapshot.read_text())
+        OutboundMail().enqueue("Daily feedback approvals", payload, key="daily-feedback-approvals/" + today)
+        return
     proposals = []
     for page in api.pages(status="escalated"):
         for row in page:
@@ -41,9 +48,11 @@ def daily_approvals(config, api):
             proposals.append(row["id"] + "\n" + (row.get("approval_question") or row["text"])[:500])
     if proposals:
         body = "Review these requests in Feedback:\n" + config["api_base"] + "/portal#feedback\n\n"
-        OutboundMail().enqueue("Daily feedback approvals", {"to": [OWNER],
+        payload = {"to": [OWNER],
             "subject": "BuildPlay feedback awaiting your approval · " + today,
-            "text": body + "\n\n".join(proposals)}, key="daily-feedback-approvals/" + today)
+            "text": body + "\n\n".join(proposals)}
+        review.save_json(snapshot, payload)
+        OutboundMail().enqueue("Daily feedback approvals", payload, key="daily-feedback-approvals/" + today)
 
 
 
@@ -251,7 +260,8 @@ def process(state, config, job):
         change = {"expected_updated_at": saved["expected"], "expected_status": saved["status"],
                   "status": "handled" if stage == "acknowledged" else agent.STATES[stage], "resolution": notes, "changes_summary": result["changes_summary"],
                   "commit": result["commit"] or None, "rollout_verified": stage == "verified",
-                  "feedback": {"run": job["run"], "state": stage, "message": message, "analysis_summary": result.get("analysis_summary", "")[:2000], "reproduced": result.get("reproduced", False), "score": result["score"], "rationale": result["rationale"]}}
+                  "feedback": {"run": job["run"], "state": stage, "message": message, "approval_question": result["next_steps"][:500] if stage == "pending_owner" else "",
+                               "analysis_summary": result.get("analysis_summary", "")[:2000], "reproduced": result.get("reproduced", False), "score": result["score"], "rationale": result["rationale"]}}
         row = api.request("/admin/bug-reports/" + row["id"] + "/status", method="POST", body=change)
         if row.get("feedback_run") != job["run"]:
             raise RuntimeError("Report write was not confirmed")
@@ -377,7 +387,7 @@ def main():
     with (state / ("feedback-" + args.command + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.command == "approvals":
-            daily_approvals(config, review.BugAPI(config))
+            daily_approvals(state, config, review.BugAPI(config))
             return
         if args.command == "evaluate":
             evaluate(state, config)

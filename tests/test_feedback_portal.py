@@ -52,3 +52,28 @@ def test_private_thread_replies_transitions_and_notification(api):
     assert [n.url for n in inbox if n.event == "feedback"] == ["/portal#feedback=" + identifier]
     assert not any(n.event == "feedback" for n in api.platform._store.get_user(other).notifications)
     assert api.request("GET", "/me/feedback-approvals", as_user=reporter).status_code == 403
+
+
+def test_only_google_linked_owner_decides_the_current_proposal(api):
+    from game_platform.config import BugReportConfig
+    owner = verified_user(api, "Owner", "google")
+    reporter = api.new_user("Player")
+    api.client.app.state.bug_report_config = BugReportConfig(feedback_owner_id=owner,
+                                                             feedback_approval_thread=uuid.uuid4())
+    identifier = api.request("POST", "/bug-reports", as_user=reporter, json=payload()).json()["id"]
+    path = "/admin/bug-reports/" + identifier
+    row = api.client.get(path, auth=AUTH).json()
+    result = api.client.post(path + "/status", auth=AUTH, json={"status": "escalated", "resolution": "Needs a decision.",
+        "expected_updated_at": row["updated_at"], "expected_status": row["status"],
+        "feedback": {"run": str(uuid.uuid4()), "state": "pending_owner", "score": 4, "rationale": "Product change",
+                     "approval_question": "Change the menu for all players?", "message": "Waiting for a decision."}})
+    assert result.is_success, result.text
+    proposals = "/me/feedback-approvals"
+    item = api.request("GET", proposals, as_user=owner).json()["items"][0]
+    assert item["proposal"] == "Change the menu for all players?"
+    assert api.request("GET", "/me/feedback", as_user=owner).json()["trusted"] is True
+    choice = {"decision": "approved", "version": item["updated_at"]}
+    assert api.request("POST", proposals + "/" + identifier, as_user=reporter, json=choice).status_code == 403
+    assert api.request("POST", proposals + "/" + identifier, as_user=owner, json=choice).is_success
+    assert api.request("POST", proposals + "/" + identifier, as_user=owner, json=choice).status_code == 409
+    assert api.request("GET", proposals, as_user=owner).json()["items"] == []

@@ -115,3 +115,17 @@ def test_pending_followups_back_off_after_legacy_job(worker, tmp_path, monkeypat
             job = db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchone()
             assert json.loads(job["input"])["pending_delay"] == expected_delay
             assert job["due"] == 1000 + expected_delay
+
+
+def test_daily_routing_uses_new_york_time_and_leaves_trusted_reports_ready(worker, tmp_path, monkeypatch):
+    from datetime import datetime
+    stamp = datetime.fromisoformat("2026-07-07T20:00:00+00:00").timestamp()
+    monkeypatch.setattr(worker.time, "time", lambda: stamp)
+    monkeypatch.setattr(worker.review, "with_review_policy", lambda _, row: {"_review_policy": {"preauthorized": row["trust"]}})
+    for trusted in (True, False):
+        worker.schedule_report(tmp_path, {}, {"id": str(trusted), "trust": trusted, "status": "open",
+            "updated_at": "2026-07-07T20:00:00+00:00"})
+    with worker.queue.database(tmp_path) as db:
+        due = {row["report"]: row["due"] for row in db.execute("SELECT report,due FROM jobs")}
+    assert due["True"] == stamp
+    assert due["False"] == datetime.fromisoformat("2026-07-08T19:00:00+00:00").timestamp()
