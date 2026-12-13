@@ -19,7 +19,7 @@ from dataclasses import replace
 from threading import Condition
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StringConstraints, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
@@ -298,6 +298,11 @@ def changed_report(row, change, *, changed_by, now):
         raise ConflictError("this bug report changed; reload it before updating")
     if not row.get("turn_count") and (milestones := legacy_milestones(row)):
         row = {**row, "legacy_milestones": milestones}
+    if change.get("start_investigation"):
+        # Keep the input version valid for the worker's guarded final result.
+        if row["status"] == "open" and not row.get("feedback_state"):
+            return {**row, "feedback_state": "investigating"}
+        return row
     if "timeline" in change:
         return row
     if "portal_reply" in change:
@@ -608,6 +613,15 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
 
     private = APIRouter(include_in_schema=False,
                         dependencies=[Depends(master_dependency)])
+
+    @private.post("/admin/bug-reports/{identifier}/investigation", dependencies=[Depends(automation_dependency)])
+    def start_investigation(identifier: str, version: Annotated[str, Body(embed=True, min_length=1, max_length=100)],
+                            platform=Depends(platform_dependency)):
+        row = platform._store.set_bug_report_status(identifier, {"start_investigation": True,
+            "expected_updated_at": version}, changed_by="feedback-worker", now=utc_now())
+        if row is None:
+            raise HTTPException(404, "Feedback not found")
+        return {"accepted": True}
 
     @private.get("/admin/bug-reports/{identifier}/events")
     def private_events(identifier: str, after: int = Query(0, ge=0), platform=Depends(platform_dependency)):

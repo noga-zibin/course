@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Image,Pressable,View} from 'react-native';
+import {AppState,Image,Pressable,View} from 'react-native';
 import {PortalApi} from '../core/api';
 import {portalBugReports} from '../core/bug-report-outbox';
 import {requestId} from '../core/random-id';
@@ -31,19 +31,26 @@ export function Feedback({selected,onSelect}:{selected:string;onSelect:(id:strin
   useEffect(()=>{active.current=true;return ()=>{active.current=false;};},[]);
   useEffect(()=>{
     if(!p.account||selected)return;
-    let live=true;
-    const load=async()=>{
+    let live=true,timer:ReturnType<typeof setTimeout>;
+    let watchOpen=false;
+    const load=async(initial=false)=>{
+      if(!initial&&AppState.currentState==='background'){
+        timer=setTimeout(load,10000);
+        return;
+      }
       try{
         const data=await api.request<Index>('GET','/me/feedback',undefined,p.account);
         if(!live)return;
         setIndex(data);
-        if(data.owner){
+        watchOpen=data.items.some(item=>item.state==='open'||item.state==='investigating');
+        if(initial&&data.owner){
           const pending=await api.request<{items:Proposal[]}>('GET','/me/feedback-approvals',undefined,p.account);
           if(live)setProposals(pending.items);
         }
       }catch(e){if(live)setError(problem(e));}
+      if(live&&watchOpen)timer=setTimeout(load,10000);
     };
-    void load();return ()=>{live=false;};
+    void load(true);return ()=>{live=false;clearTimeout(timer);};
   },[api,p.account?.id,refresh,selected]);
   const submit=async()=>{
     if(submitting.current)return;

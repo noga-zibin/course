@@ -58,7 +58,8 @@ def test_manual_report_starts_without_a_public_placeholder(worker, tmp_path, mon
     with pytest.raises(ReviewStarted):
         worker.process(tmp_path, {}, job)
     investigate.assert_called_once()
-    api.request.assert_not_called()
+    api.request.assert_called_once_with("/admin/bug-reports/" + identifier + "/investigation",
+                                        method="POST", body={"version": "v1"})
 
 
 def test_stale_reply_is_requeued_for_new_state(worker, tmp_path, monkeypatch):

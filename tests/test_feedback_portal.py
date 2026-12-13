@@ -32,10 +32,20 @@ def test_private_thread_replies_transitions_and_notification(api):
     assert api.request("GET", path, as_user=other).status_code == 404
     assert api.request("GET", path + "/events", as_user=other).status_code == 404
     assert api.client.get(path).status_code == 401
+    start = "/admin/bug-reports/" + identifier + "/investigation"
+    initial = api.request("GET", path, as_user=reporter).json()
+    assert initial["state"] == "open"
+    for _ in range(2):
+        assert api.client.post(start, auth=AUTH, json={"version": initial["updated_at"]}).is_success
+    assert api.request("GET", "/me/feedback", as_user=reporter).json()["items"][0]["state"] == "investigating"
+    assert api.request("GET", path + "/events", as_user=reporter).json() == {
+        "items": [], "total": 0, "state": "investigating"}
     reply = {"id": str(uuid.uuid4()), "text": "It happens after reopening the menu."}
     assert api.request("POST", path + "/messages", as_user=other, json=reply).status_code == 404
     for _ in range(2):
         assert api.request("POST", path + "/messages", as_user=reporter, json=reply).is_success
+    assert api.client.post(start, auth=AUTH, json={"version": initial["updated_at"]}).status_code == 409
+    assert api.request("GET", path, as_user=reporter).json()["state"] == "open"
     row = api.client.get("/admin/bug-reports/" + identifier, auth=AUTH).json()
     result = api.client.post("/admin/bug-reports/" + identifier + "/status", auth=AUTH, json={
         "status": "handling", "resolution": "Private engineering notes.", "expected_status": row["status"],
