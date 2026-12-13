@@ -1,7 +1,6 @@
 import {PresenceDot} from './Presence';
 import React,{useId,useState} from 'react';
 import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
-import Svg,{Path} from 'react-native-svg';
 import type {Account} from '../core/types';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 import {copyText,t} from '../platform/i18n';
@@ -10,13 +9,6 @@ import {colors} from './components';
 import {BugGlyph} from './BugGlyph';
 import {NavigationGlyph} from './NavigationGlyph';
 
-// Two stacked tiles form a B, with a play arrow cut into the lower tile.
-function BrandMark({size=28}:{size?:number}){
-  return <Svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-    <Path fill="#81b82d" d="M4 6a3 3 0 0 1 3-3h12a7 7 0 0 1 7 7c0 4-3 7-7 7H4Z"/>
-    <Path fill="#c6f432" fillRule="evenodd" d="M4 14h16a8 8 0 0 1 0 16H7a3 3 0 0 1-3-3Zm10 3v10l8-5Z"/>
-  </Svg>;
-}
 type Actions={account:Account|null;baseUrl:string;unread:number;ready:boolean;onAccount:()=>void;onNotifications:()=>void;onStore:()=>void};
 function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false}:{compact?:boolean}&Actions){
   const description=useId();
@@ -39,9 +31,10 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
 export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,clock,...actions}:Actions&{
   onMatchChat?:()=>void;onGames:()=>void;short:boolean;centered:boolean;turnStatus?:string;clock?:React.ReactNode;
 }){
+  const markSize=centered?18:28;
   const brand=<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
     testID="toolbar-brand" onPress={onGames} style={({pressed})=>[s.brand,centered&&s.centerBrand,pressed&&s.pressed]}>
-    <BrandMark size={centered?18:28}/>{!short&&<Text numberOfLines={1} style={s.wordmark}>BuildPlay</Text>}
+    <Image accessible={false} source={require('../../assets/home-mark.png')} style={{width:markSize,height:markSize}}/>{!short&&<Text numberOfLines={1} style={s.wordmark}>BuildPlay</Text>}
     {centered&&<Text numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
   </Pressable>;
   return <View pointerEvents="box-none" style={[s.toolbar,centered&&s.wideToolbar]}>
