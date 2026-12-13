@@ -10,7 +10,7 @@ import {Button,Card,Copy,Dialog,Field,Notice,Row,Title,colors} from './component
 import {useApp} from './context';
 import {useReadNotifications} from './useReadNotifications';
 
-type Summary={id:string;title:string;created_at:string;updated_at:string;state:string};
+type Summary={id:string;title:string;created_at:string;updated_at:string;state:string;verification_requested?:boolean};
 type Turn={id?:string;at:string;role:string;state:string;text:string;analysis?:string;reproduced?:boolean};
 type Detail=Summary&{text:string;screenshot:string|null;milestones:Turn[]};
 type Index={trusted:boolean;owner:boolean;items:Summary[]};
@@ -25,17 +25,27 @@ const problem=(e:unknown)=>e instanceof Error?e.message:String(e);
 
 function conversationGroups(items:Summary[],proposals:Proposal[]){
   const decisions=new Map(proposals.map(item=>[item.id,item]));
-  const groups:{title:string;rows:{item:Summary;proposal?:Proposal;own:boolean}[]}[]=[
-    {title:'Needs your attention',rows:[]},{title:'In progress',rows:[]},{title:'Finished',rows:[]},
+  const groups:{
+    title:string;rows:{item:Summary;proposal?:Proposal;own:boolean}[];
+  }[]=[
+    {title:'Needs your attention',rows:[]},
+    {title:'In progress',rows:[]},
+    {title:'Fixed, awaiting verification',rows:[]},
+    {title:'Resolved',rows:[]},
   ];
+  const [attention,progress,verification,resolved]=groups;
   for(const item of items){
     const proposal=decisions.get(item.id);
     const finished=['verified','handled','closed','acknowledged','declined'].includes(item.state);
-    const section=proposal||item.state==='pending_user'?0:finished?2:1;
-    groups[section].rows.push({item,proposal,own:true});
+    let group=progress;
+    if(proposal)group=attention;
+    else if(item.state==='pending_verification'||item.verification_requested)group=verification;
+    else if(item.state==='pending_user')group=attention;
+    else if(finished)group=resolved;
+    group.rows.push({item,proposal,own:true});
     decisions.delete(item.id);
   }
-  for(const item of decisions.values())groups[0].rows.push({item,proposal:item,own:false});
+  for(const item of decisions.values())attention.rows.push({item,proposal:item,own:false});
   for(const group of groups)group.rows.sort((a,b)=>Date.parse(b.item.created_at)-Date.parse(a.item.created_at)||b.item.id.localeCompare(a.item.id));
   return groups;
 }
@@ -120,7 +130,7 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
       <View key={group.title} style={{gap:10}}><Title small>{copyText(group.title)}</Title>
         {group.rows.map(({item,proposal,own})=><Card key={item.id}>
           {own&&<Pressable accessibilityRole="button" onPress={()=>onSelect(item.id)}>
-            <Copy numberOfLines={2} style={{fontWeight:'700'}}>{item.title}</Copy><Copy small muted>{label(item.state)} · {date(item.created_at)}</Copy>
+            <Copy numberOfLines={2} style={{fontWeight:'700'}}>{item.title}</Copy><Copy small muted>{item.verification_requested?copyText('Your verification requested'):label(item.state)} · {date(item.created_at)}</Copy>
           </Pressable>}
           {proposal&&<><Copy>{proposal.proposal}</Copy><Row>
             <Button compact disabled={busy} onPress={()=>decide(proposal,'approved')}>{copyText('Approve')}</Button>

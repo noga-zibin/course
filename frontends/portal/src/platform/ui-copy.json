@@ -6533,6 +6533,33 @@
     "hi": "आपके ध्यान की ज़रूरत है",
     "ar": "يتطلب انتباهك"
   },
+  "Fixed, awaiting verification": {
+    "es": "Corregido, pendiente de verificación",
+    "fr": "Corrigé, en attente de vérification",
+    "de": "Behoben, Prüfung steht aus",
+    "pt": "Corrigido, aguardando verificação",
+    "zh": "已修复，等待验证",
+    "hi": "ठीक किया गया, सत्यापन बाकी है",
+    "ar": "أُصلح، بانتظار التحقق"
+  },
+  "Your verification requested": {
+    "es": "Te pedimos que verifiques la corrección",
+    "fr": "Veuillez vérifier le correctif",
+    "de": "Bitte prüfe die Korrektur",
+    "pt": "Confira se a correção funcionou",
+    "zh": "请确认修复是否有效",
+    "hi": "कृपया जाँचें कि सुधार काम करता है",
+    "ar": "يُرجى التحقق من نجاح الإصلاح"
+  },
+  "Resolved": {
+    "es": "Resueltos",
+    "fr": "Résolus",
+    "de": "Abgeschlossen",
+    "pt": "Resolvidos",
+    "zh": "已处理",
+    "hi": "निपटाए गए",
+    "ar": "تمت المعالجة"
+  },
   "In progress": {
     "es": "En curso",
     "fr": "En cours",

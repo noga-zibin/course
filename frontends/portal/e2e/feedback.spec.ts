@@ -45,9 +45,12 @@ test('feedback conversation can be reopened from its notification',async({baseUR
 test('feedback groups actionable conversations and keeps a long thread reply above the keyboard',async({page,request})=>{
   const user=await createUser(request,uniqueName('Feedback reader'));
   const rows=[
-    {id:'1'.repeat(32),title:'Finished report',state:'verified',created_at:'2026-10-03T10:00:00Z'},
-    {id:'2'.repeat(32),title:'Independent investigation',state:'pending_verification',created_at:'2026-10-02T10:00:00Z'},
+    {id:'1'.repeat(32),title:'Verified report',state:'verified',created_at:'2026-10-03T10:00:00Z'},
+    {id:'2'.repeat(32),title:'BuildPlay is checking the fix',state:'pending_verification',created_at:'2026-10-02T10:00:00Z'},
     {id:'3'.repeat(32),title:'Waiting on my answer',state:'pending_user',created_at:'2026-10-01T10:00:00Z'},
+    {id:'4'.repeat(32),title:'Fix ready for me to check',state:'pending_user',verification_requested:true,created_at:'2026-10-04T10:00:00Z'},
+    {id:'5'.repeat(32),title:'Independent investigation',state:'investigating',created_at:'2026-10-05T10:00:00Z'},
+    {id:'6'.repeat(32),title:'Closed without a fix',state:'closed',created_at:'2026-10-06T10:00:00Z'},
   ];
   const selected=rows[2],path='/me/feedback/'+selected.id;
   const events=Array.from({length:12},(_,i)=>({id:String(i),role:'agent',at:'2026-10-01T11:00:00Z',
@@ -59,10 +62,14 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await loginAs(page,user);
   await page.setViewportSize({width:390,height:844});
   await page.goto('/portal#feedback');
-  const attention=page.getByText('Needs your attention',{exact:true}),progress=page.getByText('In progress',{exact:true}),finished=page.getByText('Finished',{exact:true});
-  await expect(attention).toBeVisible();
-  expect((await attention.boundingBox())!.y).toBeLessThan((await progress.boundingBox())!.y);
-  expect((await progress.boundingBox())!.y).toBeLessThan((await finished.boundingBox())!.y);
+  const section=(name:string)=>page.getByRole('heading',{name,exact:true}).locator('..');
+  await expect(section('Needs your attention').getByRole('button')).toHaveText([/Waiting on my answer.*Awaiting your reply/]);
+  await expect(section('In progress').getByRole('button')).toHaveText([/Independent investigation/]);
+  await expect(section('Fixed, awaiting verification').getByRole('button')).toHaveText([
+    /Fix ready for me to check.*Your verification requested/,
+    /BuildPlay is checking the fix.*Awaiting live verification/,
+  ]);
+  await expect(section('Resolved').getByRole('button')).toHaveText([/Closed without a fix/,/Verified report/]);
   await page.getByRole('button',{name:/Waiting on my answer/}).click();
   const input=page.getByRole('textbox',{name:'Reply to this report'}),send=page.getByRole('button',{name:'Send reply',exact:true});
   await input.fill('It worked.');

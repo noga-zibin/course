@@ -237,8 +237,11 @@ def utc_now():
 
 
 def public_summary(row):
+    state = row.get("feedback_state") or row["status"]
     return {"id": row["id"], "title": row["text"][:160], "created_at": row["created_at"],
-            "updated_at": row["updated_at"], "state": row.get("feedback_state") or row["status"]}
+            "updated_at": row["updated_at"], "state": state,
+            # The review worker carries the published commit when asking the reporter to verify a fix.
+            "verification_requested": state == "pending_user" and bool(row.get("commit"))}
 
 
 def awaiting_decision(row):

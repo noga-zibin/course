@@ -100,13 +100,21 @@ def test_background_feedback_checks_are_silent_until_the_phase_changes(api):
     review("pending_verification", "handling", "Fixed and awaiting verification.", revision=commit)
     investigate()
     review("pending_verification", "handling", "The app release is still pending.", revision=commit)
+    review("pending_user", "open", "Please confirm the fix on your device.", revision=commit)
+    summary = api.request("GET", "/me/feedback", as_user=reporter).json()["items"][0]
+    assert summary["state"] == "pending_user" and summary["verification_requested"] is True
+    assert "commit" not in summary and "release_commit" not in summary
+    review("pending_user", "open", "Which browser did you use?")
+    summary = api.request("GET", "/me/feedback", as_user=reporter).json()["items"][0]
+    assert summary["state"] == "pending_user" and summary["verification_requested"] is False
     review("verified", "handled", "The fix is live in production.", revision=commit)
 
     result = api.request("GET", events, as_user=reporter).json()
     assert result["state"] == "verified"
-    assert [item["state"] for item in result["items"]] == ["investigating", "pending_verification", "verified"]
+    assert [item["state"] for item in result["items"]] == [
+        "investigating", "pending_verification", "pending_user", "pending_user", "verified"]
     notifications = api.platform._store.get_user(reporter).notifications
-    assert len([entry for entry in notifications if entry.event == "feedback"]) == 3
+    assert len([entry for entry in notifications if entry.event == "feedback"]) == 5
 
 
 def test_only_google_linked_owner_decides_the_current_proposal(api):
