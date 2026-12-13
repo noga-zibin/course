@@ -419,6 +419,7 @@ def evaluate(state, config):
                 j.report,j.source,j.input,j.prepared,j.error,j.attempts,j.finished,j.delivery,j.delivered
                 FROM activity a JOIN jobs j ON j.seq=a.job WHERE a.id>? AND a.id<=? ORDER BY a.id LIMIT 32""",
                 (after, end))]
+        known = {item["run"]: item for item in packet}
         with agent.checkout(config, state) as repo:
             path = repo.parent / "activity.json"
             path.write_text(json.dumps(packet))
@@ -432,8 +433,9 @@ def evaluate(state, config):
                 "or change authorization policy. Return one review per distinct run UUID. Relate each finding "
                 "only to that run's report. Set revisit only for an outcome needing correction; queued and "
                 "in-flight work already has an agent assigned or pending. "
-                "Keep player data out of Git. If everything was handled correctly record that finding.", agent.AUDIT)
-        known = {item["run"]: item for item in packet}
+                "Keep player data out of Git. If everything was handled correctly record that finding. "
+                f"Before returning, check the reviews array against these {len(known)} distinct run UUIDs "
+                f"in packet order (use these values in the run field):\n" + "\n".join(known), agent.AUDIT)
         reviews = result["reviews"]
         if (not isinstance(result["findings"], str) or not result["findings"].strip() or
                 not isinstance(result["changes"], str) or not isinstance(reviews, list)
