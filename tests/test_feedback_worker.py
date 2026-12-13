@@ -62,19 +62,30 @@ def test_manual_report_starts_without_a_public_placeholder(worker, tmp_path, mon
                                         method="POST", body={"version": "v1"})
 
 
-def test_stale_reply_is_requeued_for_new_state(worker, tmp_path, monkeypatch):
+@pytest.mark.parametrize("already_queued", [False, True])
+def test_stale_reply_uses_the_current_arrival_version(worker, tmp_path, monkeypatch, already_queued):
+    identifier = "a" * 32
+    old, new = "2026-07-07T19:00:00+00:00", "2026-07-07T19:01:00+00:00"
     with worker.queue.database(tmp_path) as db:
-        worker.queue.enqueue(db, "a" * 32, "one", "reply", {"text": "It still happens"})
-        db.execute("UPDATE jobs SET prepared=?", (json.dumps({"result": {"state": "pending_user"}, "expected": "old"}),))
+        worker.queue.enqueue(db, identifier, "one", "reply", {"version": old})
+        db.execute("UPDATE jobs SET prepared=?", (json.dumps({"result": {"state": "pending_user"}, "expected": old}),))
         job = db.execute("SELECT * FROM jobs").fetchone()
     api = Mock()
-    api.get.return_value = {"id": job["report"], "updated_at": "new"}
+    current = {"id": identifier, "updated_at": new, "status": "open", "changed_by": "reporter"}
+    api.get.return_value = current
     monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+    if already_queued:
+        worker.schedule_report(tmp_path, {}, current)
     worker.process(tmp_path, {}, job)
     api.request.assert_not_called()
     with worker.queue.database(tmp_path) as db:
-        new = db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchone()
-        assert new["report"] == job["report"] and new["input"] == job["input"]
+        pending = db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchall()
+        assert len(pending) == 1
+        assert pending[0]["event"] == f"version:{identifier}:{new}"
+        assert json.loads(pending[0]["input"]) == {"version": new}
+        assert [row["kind"] for row in db.execute(
+            "SELECT kind FROM activity WHERE job=? ORDER BY id", (job["seq"],)
+        )] == ["queued", "review started", "review superseded"]
 
 
 def test_no_verified_closure_without_commit_or_email(worker):

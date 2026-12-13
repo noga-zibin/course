@@ -175,11 +175,11 @@ def verify_authority(result, policy):
         raise ValueError("Implementation requires an owner decision")
 
 
-def finish(state, job, delivery=None):
+def finish(state, job, delivery=None, *, event="review completed"):
     with queue.database(state) as db:
         db.execute("UPDATE jobs SET finished=?, error=NULL, delivery=?, delivered=? WHERE seq=?",
                    (time.time(), json.dumps(delivery) if delivery else None, None if delivery else time.time(), job["seq"]))
-        log_event(db, job["seq"], "review completed")
+        log_event(db, job["seq"], event)
 
 
 def conversation_turn(repo, prompt, thread, row, job, api, live_updates):
@@ -305,7 +305,7 @@ def process(state, config, job):
     saved = json.loads(job["prepared"]) if job["prepared"] else None
     if not saved:
         if evidence.get("version", row["updated_at"]) != row["updated_at"]:
-            finish(state, job)
+            finish(state, job, event="review superseded")
             return
         if row.get("reporter_user_id") and not row.get("automatic") and row["status"] == "open" and not row.get("feedback_state"):
             api.request("/admin/bug-reports/" + row["id"] + "/investigation",
@@ -322,11 +322,10 @@ def process(state, config, job):
             cancel_report(state, job["report"])
             return
         if current["updated_at"] != saved["expected"]:
-            # Re-evaluate replies against the newer state, without replaying a stale decision.
-            with queue.database(state) as db:
-                if job["source"] not in ("recovery", "submission", "followup"):
-                    queue.enqueue(db, row["id"], job["event"] + ":" + current["updated_at"], job["source"], evidence)
-            finish(state, job)
+            # Use the arrivals key so a reply seen during review is queued only once.
+            if current.get("changed_by") == "reporter":
+                schedule_report(state, config, current)
+            finish(state, job, event="review superseded")
             return
         if stage == "acknowledged" and row["status"] == "handled":
             # The incoming evidence and reviewed disposition are already in the job ledger.
