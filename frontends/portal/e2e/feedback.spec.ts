@@ -31,6 +31,15 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await expect(page).toHaveURL(new RegExp('feedback='+id+'$'));
   await expect(page.getByText('We reproduced the small-screen issue.',{exact:true})).toBeVisible();
   await expect(page.getByText('Private review',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Delete conversation',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'Reply to this report'})).toBeVisible();
+  await page.getByRole('button',{name:'Delete conversation',exact:true}).click();
+  await dialog.getByRole('button',{name:'Delete conversation',exact:true}).click();
+  await expect(page.getByText('No feedback yet.',{exact:true})).toBeVisible();
+  const archived=await (await request.get(path,{headers:E2E_ADMIN_HEADERS})).json();
+  expect(archived.status).toBe('deleted');
 });
 
 test('feedback groups actionable conversations and keeps a long thread reply above the keyboard',async({page,request})=>{

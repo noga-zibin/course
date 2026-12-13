@@ -194,3 +194,28 @@ def test_report_deletion_retires_only_its_queued_work(worker, tmp_path, monkeypa
     with worker.queue.database(tmp_path) as db:
         assert [r[0] for r in db.execute("SELECT event FROM jobs WHERE finished IS NULL")] == ["other"]
         assert db.execute("SELECT count(*) FROM activity WHERE kind='cancelled by reporter'").fetchone()[0] == 2
+
+
+def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monkeypatch):
+    import threading
+    import uuid
+    started, stopped = threading.Event(), threading.Event()
+    run = str(uuid.uuid4())
+    def invoke(*args, **kwargs):
+        assert kwargs["run"] == run
+        started.set()
+        assert stopped.wait(5)
+        raise RuntimeError("unit stopped")
+    def stop(identifier):
+        assert identifier == run
+        stopped.set()
+    def state(*args):
+        assert started.wait(5)
+        return {"state": "deleted"}
+    monkeypatch.setattr(worker.agent, "invoke", invoke)
+    monkeypatch.setattr(worker.agent, "stop_review", stop)
+    api = Mock()
+    api.request.side_effect = state
+    with pytest.raises(RuntimeError, match="unit stopped"):
+        worker.conversation_turn(tmp_path/"repo", "", tmp_path/"thread", {"id":"a"*32,"reporter_user_id":"reporter"},
+                                 {"run":run}, api, False)
