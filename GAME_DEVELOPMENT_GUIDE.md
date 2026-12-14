@@ -30,6 +30,11 @@ filenames. The scratch directory is deleted when the request ends.
    including in free and offline matches. Use `win` with the winning
    player IDs, `draw` for a tie, `loss` for a solo or cooperative defeat, or
    `finished` for a game that ends without a competitive result.
+   On irregular boards, derive setup and legal movement from one coordinate system.
+   Check point and region sizes and starting inventories for each supported roster.
+   For races with several pieces, the computer should advance the whole side toward
+   distinct goal slots and clear starting areas so other seats can finish. Rehearse a
+   complete game to catch bots that undo moves or get stuck at a goal entrance.
 2. Define state, move and view schemas and complete initial, intermediate and terminal examples.
    For public games, omit `viewFor` or follow the [identity view contract](docs/server-side-game-api.md#public-rules-state-and-private-projections)
    and derive player-specific display data inside the presentation reducer.

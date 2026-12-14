@@ -14,6 +14,7 @@ from game_platform import game_builder, game_builder_materials
 from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, BuildDeleted, Conversations, run_turn
 from game_platform.game_builder_codex import MODEL, CodexError, Session, command
 from game_platform.game_contract import verify_examples
+from game_platform.game_logic import InvalidMoveError
 from game_platform.game_walkthrough import replay_walkthrough
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import Query, query_store
@@ -327,6 +328,32 @@ def test_generated_materials_replay_original_rules(public):
     assert replay_walkthrough(draft["server_code"], schemas, material["walkthrough"], [2],
                               all_state_public=public) == []
     assert len(material["images"]) == 4 and "<text" not in material["images"][0]["svg"]
+
+
+def test_rehearsal_reports_a_repeated_position_with_its_actor(monkeypatch):
+    class Loop:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def call(self, name, state=None, player=None, move=None, *, ctx, seed):
+            if name == "computerMove":
+                return {"type": "step"}
+            seat = 0
+            if name == "applyMove":
+                if player != ctx["players"][state["seat"]]["id"]:
+                    raise InvalidMoveError("Out of turn")
+                seat = 1 - state["seat"]
+            return {"state": {"seat": seat}, "turn": [ctx["players"][seat]["id"]]}
+
+    monkeypatch.setattr(game_builder_materials, "GameLogic", Loop)
+    monkeypatch.setattr(game_builder_materials, "MAX_MOVES_PER_MATCH", 6)
+    draft = {
+        "server_code": "",
+        "allowed_player_counts": [2],
+        "unit_tests": {field + "_schema": {} for field in ("state", "move", "view")},
+    }
+    with pytest.raises(ValueError, match="6 moves, 2 distinct states.*recurred 3 times"):
+        game_builder_materials.rehearse(draft)
 
 
 def test_action_prefixes_preserve_maximum_continuation_and_priority():

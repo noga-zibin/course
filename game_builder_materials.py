@@ -5,6 +5,7 @@ import json
 import re
 import resource
 import sys
+from collections import Counter
 from html import escape
 
 from game_platform.declarative_ui import DeclarativeLogic
@@ -72,7 +73,18 @@ def rehearse(draft):
             if len(turns) <= 24:
                 break
     if best is None:
+        visits = Counter(
+            (entry["player"], json.dumps(entry["before"]["state"], sort_keys=True))
+            for entry in turns
+        )
+        repeated = max(visits.values(), default=0)
+        progress = (
+            f" Seed {seed}: {len(turns)} moves, {len(visits)} distinct states including the actor. "
+            + (f"The same state and actor recurred {repeated} times. Check the bot's progress score, "
+               "blocked goal slots, and reversible move tie-breaks. " if repeated > 1 else "")
+        )
         raise ValueError("No complete walkthrough was found in three bounded self-play games. "
+                         + progress +
                          "Check for phases or move restrictions that prevent progress. "
                          f"Initial state: {json.dumps(initial['state'])[:700]}. "
                          f"Last six moves: {json.dumps([entry['move'] for entry in turns[-6:]])[:500]}. "
