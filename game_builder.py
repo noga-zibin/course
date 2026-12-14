@@ -85,7 +85,8 @@ unstructured authoring turn or when the worker requests them.
 
 1. The rules interface is newMatch(ctx), applyMove(state,id,move,ctx),
    computerMove(state,id,ctx), and randomMove(state,id,ctx). The worker assembles
-   these bodies into const game during a structured rules turn.
+   these bodies into const game during a structured rules turn and passes roster
+   seat numbers to the structured callbacks.
    Supply runnable JavaScript and Draft 2020-12 JSON
    Schemas. ctx.players supplies IDs and ctx.random() is seeded.
    newMatch/applyMove return {state,turn:[id]} while playing. A terminal result is
@@ -211,7 +212,9 @@ newMatch(ctx) {
     return normalizeRosterTurn(createOriginalMatch(ctx), ctx);
 },
 applyMove(state, id, move, ctx) {
-    const result = normalizeRosterTurn(applyOriginalMove(state, id, move, ctx), ctx);
+    const playerSeat = ctx.players.findIndex(player => player.id === id);
+    if (playerSeat < 0) throw new InvalidMove("Illegal move");
+    const result = normalizeRosterTurn(applyOriginalMove(state, playerSeat, move, ctx), ctx);
     if (result.turn !== null || result.payouts !== undefined) return result;
     const payouts = {};
     if (ctx.pot > 0) {
@@ -779,8 +782,10 @@ class BuildAgent:
                         "the generators return must be accepted by applyMove, with exactly the offered move fields. "
                         "Property order has no meaning in JSON. Compare the move's field names and values, not "
                         "JSON.stringify(move), and reject null, arrays and malformed moves as InvalidMove. "
-                        "Parameters for each body are new_match(ctx), apply_move(state,id,move,ctx), "
-                        "computer_move(state,id,ctx), random_move(state,id,ctx), and view_for(state,id,ctx). "
+                        "Parameters for each body are new_match(ctx), apply_move(state,playerSeat,move,ctx), "
+                        "computer_move(state,playerSeat,ctx), random_move(state,playerSeat,ctx), and "
+                        "view_for(state,playerSeat,ctx). playerSeat is a zero-based numeric roster index. "
+                        "The adapter converts the incoming server string ID before calling your function. "
                         "Return an empty view_for body for public state. "
                         "Every ongoing seat must have a legal continuation, including an explicit pass or transition "
                         "when ordinary moves are blocked. Separate random roll actions from board movement when "
@@ -801,7 +806,7 @@ class BuildAgent:
                         "a winning move immediately for the actor who made it, before changing the turn. "
                         "For a race or capture game, choose computer moves that bring pieces toward the game's "
                         "actual finish without repeatedly returning to the same positions. "
-                        "Start apply_move by checking the caller's id against the current actor's ID, even for "
+                        "Start apply_move by checking playerSeat against the current actor's seat, even for "
                         "rolls and passes. Preserve player inventories, reject out-of-bounds input before mutating, "
                         "and apply any rule priorities over the whole turn. Each engine call has a 100ms limit. "
                         "If choosing several actions per turn, expose one action at a time. For game rules that "
@@ -870,12 +875,16 @@ class BuildAgent:
                         payload.pop("view_for", None)
                         if not new_match_source or not apply_source or not all(bodies.values()):
                             raise BuildError("Every required rules callback needs a JavaScript body.")
-                        methods = [signature + " {\n" + body + "\n}" for signature, body in bodies.items()]
+                        methods = [
+                            signature + " {\n"
+                            "const playerSeat = ctx.players.findIndex(player => player.id === id);\n" + body + "\n}"
+                            for signature, body in bodies.items()
+                        ]
                         source = "\n".join([
                             helper_source,
                             ROSTER_TURN,
                             "function createOriginalMatch(ctx) {\n" + new_match_source + "\n}",
-                            "function applyOriginalMove(state, id, move, ctx) {\n" + apply_source + "\n}",
+                            "function applyOriginalMove(state, playerSeat, move, ctx) {\n" + apply_source + "\n}",
                             "const game = {",
                             ",\n".join([RULE_ADAPTERS, *methods]),
                             "};",

@@ -40,7 +40,11 @@ def rehearse(draft):
             if isinstance(offered, list) and move not in offered:
                 raise ValueError("computerMove did not return one of the actual legal_moves. Use the same "
                                  "offered moves for players and bots. Generate chance outcomes in applyMove.")
-            after = logic.call("applyMove", state, player, move, ctx=ctx, seed=seed + ply + 1)
+            try:
+                after = logic.call("applyMove", state, player, move, ctx=ctx, seed=seed + ply + 1)
+            except InvalidMoveError as exc:
+                seat = next(i for i, entry in enumerate(players) if entry["id"] == player)
+                raise ValueError(f"applyMove rejected computerMove on move {ply + 1}, seat {seat}: {move!r}.") from exc
             if ply == 0:
                 wrong_player = next((p["id"] for p in players if p["id"] not in result["turn"]), None)
                 if wrong_player:
