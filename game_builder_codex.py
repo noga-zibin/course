@@ -94,7 +94,8 @@ class Session:
     def deny(self, event):
         self.send({"id": event["id"], "error": {"code": -32601, "message": "Unavailable in the game builder."}})
 
-    def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None, web_search=False):
+    def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
+            web_search=False, effort="medium"):
         self.request(1, "initialize", {
             "clientInfo": {"name": "buildplay-builder", "version": "1.0"},
             "capabilities": {"experimentalApi": True},
@@ -111,7 +112,7 @@ class Session:
                 or thread["sandbox"]["type"] != "readOnly" or thread["runtimeWorkspaceRoots"]):
             raise CodexError("Codex returned an unexpected permission or model configuration.")
         thread_id = thread["thread"]["id"]
-        turn = {"threadId": thread_id, "effort": "medium", "environments": [],
+        turn = {"threadId": thread_id, "effort": effort, "environments": [],
                 "input": [{"type": "text", "text": prompt}]}
         if schema:
             turn["outputSchema"] = schema

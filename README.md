@@ -1431,8 +1431,8 @@ deployments refresh the database when a new monthly edition is available.
 
 ## Portal game builder
 
-**Build** uses the VM's authenticated Codex CLI with GPT-6 Luna and medium
-reasoning. Put the existing feedback job's Linux username in a
+**Build** uses the VM's authenticated Codex CLI with GPT-6 Luna. Catalog checks
+use medium reasoning and authoring uses high reasoning. Put the existing feedback job's Linux username in a
 `builder-codex-user` file beside the server config. Use the staged reload above
 to apply that setting. Game creation requires the configured account's existing
 Codex login. Existing conversations remain readable while the runner is disabled.

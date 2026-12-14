@@ -78,7 +78,8 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     })
     applied = []
 
-    def author(row, messages, platform, stage, publish):
+    def author(row, messages, platform, stage, publish, *, catalog_review):
+        assert (catalog_review is None) == bool(row["game_id"])
         applied.append((row["game_id"], row["secret"]))
         stage("play_tests")
         publish("three-squares", "Three Squares")
@@ -184,8 +185,12 @@ def test_only_a_blocking_review_sets_waiting_for_reply(review_outcome, author_ou
     store.send(owner, id, game_builder.MessageIn(**REQUEST), create=True)
     row = store.claim(owner, id)
 
-    def author(*args):
+    def author(*args, catalog_review):
         assert author_outcome is not None
+        assert catalog_review == {
+            "game": "Three Squares", "findings": "Catalog reply",
+            "games_checked": 1, "related_games": ["A related game"],
+        }
         in_progress = store.detail(owner, store.get(owner, id))
         assert in_progress["active"] and in_progress["stage"] == "designing"
         return {"outcome": author_outcome, "message": "Builder reply"}
@@ -218,6 +223,7 @@ def test_review_research_can_use_web_search_and_sees_catalog_aliases_outside_sho
         searches.append(web_search)
         context = json.loads(prompt)
         assert context["conversation"] == history
+        assert context["latest_player_message"] == history[0]["text"]
         if not web_search:
             return json.dumps({"matches": [1] if context["catalog"][0]["ref"] == 1 else []})
         assert context["catalog"][0]["name"] == "Square Game"
@@ -284,7 +290,13 @@ def test_builder_can_preview_record_and_publish_only_the_tested_candidate(monkey
         calls.append(("publish", secret))
         return {"id": "example", "name": "Example"}
 
-    def respond(instructions, prompt, *, tools, call_tool, schema, web_search):
+    catalog_review = {"game": "Example", "findings": "No match.", "games_checked": 5, "related_games": []}
+
+    def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort):
+        context = json.loads(prompt)
+        assert context["catalog_review"] == catalog_review
+        assert context["latest_player_message"] == "Continue the build."
+        assert effort == "high"
         assert {item["name"] for item in tools} >= {"playwright_game_test", "test_game", "submit_game"}
         args = {"package": {"name": "Example"}}
         assert "error" in call_tool("submit_game", {"test_id": "untested"})
@@ -300,8 +312,10 @@ def test_builder_can_preview_record_and_publish_only_the_tested_candidate(monkey
     monkeypatch.setattr(agent, "publish_candidate", publish)
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(game_builder, "preview_game", preview)
-    agent.author({"secret": "private"}, [{"role": "user", "text": "Continue the build."}], None,
-                 lambda stage: None, lambda id, name: published.append((id, name)))
+    messages = [{"role": "user", "text": "Continue the build."},
+                {"role": "assistant", "text": "The last attempt ended before publication."}]
+    agent.author({"secret": "private"}, messages, None,
+                 lambda stage: None, lambda id, name: published.append((id, name)), catalog_review=catalog_review)
     assert packages == [{"name": "Example"}, {"name": "Example"}]
     assert calls == [("preview", 1, ["Start"]), ("preview", 0, []),
                      ("record", "private"), ("publish", "private")]
