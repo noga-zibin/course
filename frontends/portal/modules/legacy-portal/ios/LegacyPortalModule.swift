@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import QuickLook
 
 /// App-owned files and launch settings for native builds.
 public final class LegacyPortalModule: Module {
@@ -11,6 +12,15 @@ public final class LegacyPortalModule: Module {
     Function("readLocalUiTest") {
       ProcessInfo.processInfo.environment["BUILDPLAY_LOCAL_UI_TEST"] == "1"
     }
+
+    AsyncFunction("openChatAttachment") { (uri: String, _: String) -> Bool in
+      guard let url = URL(string: uri), url.isFileURL,
+            QLPreviewController.canPreview(url as NSURL),
+            let presenter = self.appContext?.utilities?.currentViewController() else { return false }
+      let preview = ChatFilePreview(url: url)
+      presenter.present(preview, animated: true)
+      return true
+    }.runOnQueue(.main)
 
     Function("installAnalyticsWorklet") {
       guard let appContext = self.appContext else { throw Exceptions.RuntimeLost() }
@@ -44,5 +54,23 @@ public final class LegacyPortalModule: Module {
         }
       }
     }
+  }
+}
+
+private final class ChatFilePreview: QLPreviewController, QLPreviewControllerDataSource {
+  private let url: URL
+
+  init(url: URL) {
+    self.url = url
+    super.init(nibName: nil, bundle: nil)
+    dataSource = self
+  }
+
+  required init?(coder: NSCoder) { return nil }
+
+  func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+
+  func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+    url as NSURL
   }
 }

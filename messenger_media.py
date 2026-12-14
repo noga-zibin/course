@@ -1,6 +1,7 @@
 """Room attachments stay outside message pages and are served only to their recipients."""
 import hashlib
 import json
+import mimetypes
 import os
 from pathlib import Path
 import tempfile
@@ -15,6 +16,8 @@ from game_platform.messenger import deliver, ensure_store, room_for
 LIMIT = 32 * 1024 * 1024
 INLINE_IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/heic", "image/heif"}
 VIDEOS = {"video/mp4", "video/webm", "video/quicktime", "video/3gpp", "video/x-m4v"}
+PREVIEW_FILES = {"application/pdf", "text/plain", "text/csv", "audio/mpeg", "audio/mp4",
+                 "audio/wav", "audio/x-wav", "audio/ogg", "audio/webm", "audio/flac", "audio/aac"}
 
 
 def owner_directory(store, sender):
@@ -33,8 +36,11 @@ def install(app):
         directory = owner_directory(store, caller_id)
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         mime = request.headers.get("content-type", "").split(";")[0].lower()
+        if mime in ("", "application/octet-stream"):
+            mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
         kind = "photo" if mime in INLINE_IMAGES else "movie" if mime in VIDEOS else "file"
-        media = {"name": Path(filename).name[:200], "mime": mime if kind != "file" else "application/octet-stream"}
+        media = {"name": Path(filename).name[:200],
+                 "mime": mime if kind != "file" or mime in PREVIEW_FILES else "application/octet-stream"}
         size = 0
         digest = hashlib.sha256()
         with tempfile.NamedTemporaryFile(dir=directory) as temp:

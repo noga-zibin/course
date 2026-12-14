@@ -253,7 +253,7 @@ test('a single friend code previews the player before opening a direct chat',asy
   expect(await people()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
 
-test('the photo and video picker sends selected media without confirmation',async({page,request})=>{
+test('the attachment menu sends selected photos, videos and files without confirmation',async({page,request})=>{
   const me=await createUser(request,uniqueName('Media sender'));
   await loginAs(page,me);
   const room={id:'b'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
@@ -269,11 +269,29 @@ test('the photo and video picker sends selected media without confirmation',asyn
     uploaded.push([new URL(request.url()).searchParams.get('filename'),request.headers()['content-type']]);
     await route.fulfill({json:{sent:true}});
   });
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=32;
+      const context=canvas.getContext('2d')!;
+      const stream=canvas.captureStream(10);
+      const timer=setInterval(()=>context.fillRect(0,0,32,32),30);
+      const track=stream.getVideoTracks()[0];
+      const stop=track.stop.bind(track);
+      track.stop=()=>{clearInterval(timer);stop();};
+      return stream;
+    }});
+  });
   await page.goto('/portal#chat='+room.id);
   const message=page.getByRole('textbox',{name:'Message',exact:true});
   await message.fill('Keep this draft');
-  const picker=page.getByRole('button',{name:'Photo or video',exact:true});
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),picker.click()]);
+  const picker=page.getByRole('button',{name:'Add attachment',exact:true});
+  await picker.click();
+  const camera=page.getByRole('button',{name:'Camera',exact:true});
+  await expect(camera).toBeVisible();
+  const menuBottom=(await page.getByRole('button',{name:'Files',exact:true}).boundingBox())!;
+  expect(menuBottom.y+menuBottom.height).toBeLessThanOrEqual((await picker.boundingBox())!.y);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Photos',exact:true}).click()]);
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ncZkAAAAASUVORK5CYII=','base64');
   await chooser.setFiles([
     {name:'photo.png',mimeType:'image/png',buffer:png},
@@ -287,6 +305,14 @@ test('the photo and video picker sends selected media without confirmation',asyn
   await expect(page.getByText('photo.png',{exact:true})).toHaveCount(0);
   await expect(page.getByText('clip.mp4',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Send to Ada',exact:true})).toHaveCount(1);
+  await picker.click();
+  const [files]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Files',exact:true}).click()]);
+  await files.setFiles({name:'notes.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7')});
+  await expect.poll(()=>uploaded.at(-1)).toEqual(['notes.pdf','application/pdf']);
+  await picker.click();
+  await camera.click();
+  await page.getByRole('button',{name:'Take photo',exact:true}).click();
+  await expect.poll(()=>uploaded.at(-1)).toEqual(['Camera photo.jpg','image/jpeg']);
   await expect(message).toHaveValue('Keep this draft');
 });
 
@@ -297,6 +323,7 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   const thread='/messenger/rooms/'+room.id;
   const now=Date.now();
   const items=[
+    {id:'document',kind:'file',text:'notes.pdf',room,sender:me.id,stamp:now-2},
     {id:'clip',kind:'movie',text:'sample.webm',room,sender:me.id,stamp:now-1},
     {id:'photo',kind:'photo',text:'sample.png',room,sender:me.id,stamp:now},
   ];
@@ -325,9 +352,10 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   }));
   await page.route('**'+thread+'/attachments/**',route=>{
     expect(route.request().headers()['x-user-id']).toBe(me.id);
-    return route.request().url().endsWith('/photo')
-      ?route.fulfill({contentType:'image/png',body:Buffer.from(media.photo,'base64')})
-      :route.fulfill({contentType:'video/webm',body:Buffer.from(media.video)});
+    const id=route.request().url().split('/').at(-1);
+    if(id==='document')return route.fulfill({contentType:'application/pdf',body:'%PDF-1.7'});
+    return id==='photo'?route.fulfill({contentType:'image/png',body:Buffer.from(media.photo,'base64')}):
+      route.fulfill({contentType:'video/webm',body:Buffer.from(media.video)});
   });
   await page.goto('/portal#chat='+room.id);
   const thumbnail=page.getByRole('button',{name:'Open photo',exact:true});
@@ -381,10 +409,15 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   await expect.poll(()=>player.evaluate(video=>(video as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(player).toHaveCount(0);
+  await page.getByRole('button',{name:'notes.pdf',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'notes.pdf',exact:true})).toBeVisible();
+  await expect(page.locator('iframe[title="notes.pdf"]')).toHaveAttribute('src',/^blob:/);
+  await expect(page.getByRole('link',{name:'Download notes.pdf'})).toHaveAttribute('download','notes.pdf');
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
 });
 
-test('pasting a photo keeps the message text and queues the image for explicit sending',async({page,request})=>{
+test('pasting a photo sends it immediately and keeps the message text',async({page,request})=>{
   const me=await createUser(request,uniqueName('Photo sender'));
   await loginAs(page,me);
   const room={id:'c'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
@@ -412,19 +445,15 @@ test('pasting a photo keeps the message text and queues the image for explicit s
       resolve();
     }));
   });
-  await expect(page.getByText('clipboard.png',{exact:true})).toBeVisible();
-  expect(uploads).toBe(0);
-  await expect(message).toHaveValue('My caption');
-  await page.getByRole('button',{name:'Send to Ada',exact:true}).click();
+  await expect.poll(()=>uploads).toBe(1);
   await expect(page.getByText('clipboard.png',{exact:true})).toHaveCount(0);
-  expect(uploads).toBe(1);
+  await expect(message).toHaveValue('My caption');
 
   await message.evaluate(input=>{
     const clipboardData=new DataTransfer();
     clipboardData.items.add(new File([],'empty.png',{type:'image/png'}));
     input.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
   });
-  await page.getByRole('button',{name:'Send to Ada',exact:true}).click();
   await expect(page.getByText('This file is empty or could not be read. Attach it again.',{exact:true})).toBeVisible();
   await expect(page.getByText('empty.png',{exact:true})).toBeVisible();
   await expect(message).toHaveValue('My caption');

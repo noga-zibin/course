@@ -2,15 +2,16 @@ import {ANIMAL_EMOJI} from '../core/reactions';
 import {isOnline} from '../platform/connectivity';
 import {PhotoPaste} from './PhotoPaste';
 import {ChatAttachment} from './ChatAttachment';
+import {ChatCamera} from './ChatCamera';
 import {uploadFile} from '../platform/chat-share';
 import {MAX_CHAT_ATTACHMENT_BYTES,type DraftItem} from '../platform/chat-share-types';
-import {launchImageLibraryAsync} from 'expo-image-picker';
+import {launchCameraAsync,launchImageLibraryAsync,requestCameraPermissionsAsync} from 'expo-image-picker';
 import {getDocumentAsync} from 'expo-document-picker';
 import {PresenceDot} from './Presence';
 import {friendInviteUrl} from '../core/links';
 import {notificationTarget} from '../core/notifications';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {AppState,Dimensions,Image,Linking,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,type ViewStyle,useWindowDimensions} from 'react-native';
+import {AppState,Dimensions,Image,Linking,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,type ViewStyle,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
 import {getItem,setItem} from '../platform/storage';
 import {readContacts,type PhoneContact} from '../platform/contact-book';
@@ -222,13 +223,15 @@ function DraftPhoto({item}:{item:DraftItem}){
   return uri?<Image source={{uri}} accessibilityLabel="Photo attachment preview" resizeMode="contain" style={size}/>:<View style={size}/>;
 }
 type ChatGame = {id:string;name:string;allowed_player_counts?:number[]};
+const attachmentSources=['Camera','Photos','Files'] as const;
+type AttachmentSource=(typeof attachmentSources)[number];
 const chatGameLimit=12;
 const canPlayInChat=(game:ChatGame)=>game.allowed_player_counts?.some(count=>count>=2)??true;
 
 function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted}:ShareProps & {muted:boolean;setMuted:(muted:boolean)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void}){
   const {p,run,openMatch,notify,callGame}=useApp();
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
-  const {height:windowHeight}=useWindowDimensions();
+  const {height:windowHeight,width:windowWidth}=useWindowDimensions();
   const transcript=useRef<React.ComponentRef<typeof ScrollView>>(null),viewport=useRef<React.ComponentRef<typeof View>>(null);
   const scroll=useRef({nearBottom:true,y:0,height:0,first:''});
   const sharedDraftRevealed=useRef(false);
@@ -299,6 +302,10 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     await feed.refresh();
   }));
   const [picked,setPicked]=useState<DraftItem[]>([]);
+  const attachmentButton=useRef<React.ComponentRef<typeof View>>(null);
+  const iosAttachmentSource=useRef<AttachmentSource|null>(null);
+  const [attachmentMenu,setAttachmentMenu]=useState<{left:number;top:number}|null>(null);
+  const [cameraOpen,setCameraOpen]=useState(false);
   const mediaAction=usePendingAction();
   const queued=[...(shared??[]),...picked];
   const removeItem=async(item:DraftItem)=>{
@@ -322,15 +329,11 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     }
     await removeItem(item);await feed.refresh();
   };
-  const pickMedia=()=>mediaAction.perform(()=>run(async()=>{
-    const result=await launchImageLibraryAsync({mediaTypes:['images','videos'],allowsMultipleSelection:true,quality:1});
-    if(result.canceled)return;
-    scroll.current.nearBottom=true;
-    for(const asset of result.assets){
-      const item:DraftItem={id:randomUUID(),uri:asset.uri,
-        name:asset.fileName||(asset.type==='video'?'Video':'Photo'),mime:asset.mimeType||asset.file?.type,
-        file:asset.file,size:asset.fileSize};
+  const sendAttachments=async(attachments:Omit<DraftItem,'id'>[])=>{
+    for(const attachment of attachments){
+      const item={...attachment,id:randomUUID()};
       await run(async()=>{
+        scroll.current.nearBottom=true;
         try{await sendItem(item);}
         catch(error){
           setPicked(rows=>[...rows,item]);
@@ -338,7 +341,29 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
         }
       });
     }
-  }));
+  };
+  const pickAttachment=(source:AttachmentSource)=>{
+    if(source==='Camera'&&Platform.OS==='web'){setCameraOpen(true);return;}
+    return mediaAction.perform(()=>run(async()=>{
+      if(source==='Files'){
+        const result=await getDocumentAsync({type:'*/*',multiple:true,copyToCacheDirectory:true,base64:false});
+        if(!result.canceled)await sendAttachments(result.assets.map(asset=>({
+          name:asset.name,uri:asset.uri,mime:asset.mimeType,file:asset.file,size:asset.size,
+        })));
+        return;
+      }
+      if(source==='Camera'&&!(await requestCameraPermissionsAsync()).granted){
+        throw new Error(copyText('Allow camera access to take a photo.'));
+      }
+      const result=source==='Camera'
+        ?await launchCameraAsync({mediaTypes:['images'],quality:1})
+        :await launchImageLibraryAsync({mediaTypes:['images','videos'],allowsMultipleSelection:true,quality:1});
+      if(!result.canceled)await sendAttachments(result.assets.map(asset=>({
+        uri:asset.uri,name:asset.fileName||asset.file?.name||(asset.type==='video'?'Video':'Photo'),
+        mime:asset.mimeType||asset.file?.type,file:asset.file,size:asset.fileSize??asset.file?.size,
+      })));
+    }));
+  };
   const [outgoing,setOutgoing]=useState<Item[]>([]);
   const bubbles=useRef(new Map<string,React.ComponentRef<typeof View>>());
   const seen=useRef(new Set<string>());
@@ -523,20 +548,46 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     {queued.map(item=><View key={item.id} style={s.section}>{item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}<Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
       <Button compact disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
       <Button compact secondary disabled={mediaAction.pending} onPress={()=>run(()=>removeItem(item))}>Remove</Button></Row></View>)}
-    <Row><Button secondary compact disabled={mediaAction.pending} onPress={pickMedia}>Photo or video</Button><Button secondary compact onPress={()=>run(async()=>{
-      const result=await getDocumentAsync({type:'*/*',multiple:true,copyToCacheDirectory:true,base64:false});
-      if(!result.canceled)setPicked(rows=>[...rows,...result.assets.map(asset=>({id:randomUUID(),name:asset.name,uri:asset.uri,mime:asset.mimeType,file:asset.file,size:asset.size}))]);
-    })}>Attach file</Button></Row>
     {animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
-    <Row><PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}
-      onPhoto={photo=>{
-        if((photo.size??0)>MAX_CHAT_ATTACHMENT_BYTES){notify('Choose a photo of 32 MB or less.');return;}
-        setPicked(rows=>[...rows,{...photo,id:randomUUID()}]);
-      }}><TextInput accessibilityLabel="Message" placeholder="Message" placeholderTextColor={colors.muted} style={s.composer}
+    <Row>
+      <View ref={attachmentButton} collapsable={false}>
+        <Button secondary compact label="Add attachment" expanded={!!attachmentMenu} disabled={mediaAction.pending}
+          onPress={()=>attachmentButton.current?.measureInWindow((x,y)=>setAttachmentMenu({
+            left:Math.max(4,Math.min(x,windowWidth-136)),top:y,
+          }))}>+</Button>
+      </View>
+      <PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}
+        onPhoto={photo=>{void sendAttachments([photo]);}}>
+        <TextInput accessibilityLabel="Message" placeholder="Message" placeholderTextColor={colors.muted} style={s.composer}
         value={draft} maxLength={2000} onChangeText={setDraft} returnKeyType="send" blurOnSubmit={false}
         onSubmitEditing={submitDraft}/></PhotoPaste>
       <Button compact secondary label={copyText('Emoji')} expanded={animalsOpen} onPress={()=>setAnimalsOpen(!animalsOpen)}>☺</Button>
       <Button compact label={copyText('Send')} disabled={sendingText||!draft.trim()} onPress={submitDraft}>➤</Button></Row>
+    <Modal visible={!!attachmentMenu} transparent onRequestClose={()=>setAttachmentMenu(null)} onDismiss={()=>{
+      const source=iosAttachmentSource.current;
+      iosAttachmentSource.current=null;
+      if(source)void pickAttachment(source);
+    }}>
+      {attachmentMenu&&
+      <View style={{flex:1}}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={()=>setAttachmentMenu(null)}
+          accessibilityRole="button" accessibilityLabel={copyText('Close attachment menu')}/>
+        <View pointerEvents="box-none" style={{position:'absolute',left:attachmentMenu.left,
+          top:0,height:attachmentMenu.top,justifyContent:'flex-end'}}>
+          <View style={s.attachmentMenu}>
+            {attachmentSources.map(source=><Button key={source} compact secondary onPress={()=>{
+              setAttachmentMenu(null);
+              // iOS can present its picker once the attachment menu's modal has dismissed.
+              if(Platform.OS==='ios')iosAttachmentSource.current=source;
+              else return pickAttachment(source);
+            }}>{source}</Button>)}
+          </View>
+        </View>
+      </View>}
+    </Modal>
+    {cameraOpen&&<ChatCamera onClose={()=>setCameraOpen(false)} onPhoto={photo=>{
+      setCameraOpen(false);void sendAttachments([photo]);
+    }}/>}
     {/* Wait until the conversation and the shared draft are both laid out. */}
     {!!shared?.length&&(feed.page.room||feed.error)&&
       <View collapsable={false} onLayout={onSharedDraftLayout}/>}
@@ -700,6 +751,8 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
   </View>;
 }
 const s=StyleSheet.create({
+  attachmentMenu:{width:132,padding:6,gap:4,
+    backgroundColor:colors.background,borderRadius:10,borderWidth:1,borderColor:colors.muted},
   callButton:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:22,backgroundColor:colors.raised},
   conversation:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,paddingHorizontal:4,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.border},
   previewColumn:{flex:1,minWidth:0,gap:4},previewLine:{flexDirection:'row',alignItems:'center',gap:5},

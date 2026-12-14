@@ -1,14 +1,20 @@
 package com.buildplay.legacyportal
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import android.view.View
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.common.annotations.FrameworkAPI
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
 
 /** App-owned files, launch settings and gesture handling for native builds. */
 class LegacyPortalModule : Module() {
@@ -22,6 +28,25 @@ class LegacyPortalModule : Module() {
     Function("readLocalUiTest") {
       appContext.currentActivity?.intent?.getBooleanExtra("buildplayLocalUiTest", false) ?: false
     }
+
+    AsyncFunction("openChatAttachment") { uri: String, mime: String ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction false
+      val path = Uri.parse(uri).path ?: return@AsyncFunction false
+      val file = File(path).canonicalFile
+      if (file.parentFile != File(activity.cacheDir, "chat-attachments").canonicalFile) return@AsyncFunction false
+      val contentUri = FileProvider.getUriForFile(activity, "${activity.packageName}.FileSystemFileProvider", file)
+      val type = mime.takeUnless { it == "application/octet-stream" }
+        ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+        ?: "application/octet-stream"
+      val intent = Intent(Intent.ACTION_VIEW).setDataAndType(contentUri, type)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      try {
+        activity.startActivity(intent)
+        true
+      } catch (_: ActivityNotFoundException) {
+        false
+      }
+    }.runOnQueue(Queues.MAIN)
 
     Function("installStorageWorklet") {
       val pointer = (appContext.reactContext as? ReactApplicationContext)?.javaScriptContextHolder?.get() ?: 0L

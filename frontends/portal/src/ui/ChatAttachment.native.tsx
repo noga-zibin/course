@@ -4,10 +4,13 @@ import {useVideoPlayer,VideoView} from 'expo-video';
 import {File,Directory,Paths} from 'expo-file-system';
 import {shareAsync} from 'expo-sharing';
 import {randomUUID} from 'expo-crypto';
+import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Button,Dialog,usePendingAction} from './components';
 import {ChatPhotoViewer} from './ChatPhotoViewer';
 import {useApp} from './context';
 import {copyText} from '../platform/i18n';
+
+const nativeViewer=requireOptionalNativeModule<{openChatAttachment?:(uri:string,mime:string)=>Promise<boolean>}>('LegacyPortal');
 
 function Movie({uri}:{uri:string}){
   const player=useVideoPlayer(uri,player=>player.play());
@@ -37,7 +40,9 @@ export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:stri
       const clean=name.replace(/[^\w. -]/g,'_').replace(/^\.+/,'')||'Attachment';
       const file=await File.downloadFileAsync(url,new File(directory,randomUUID()+'-'+clean),{headers:source.headers});
       if(kind==='movie')setMovie(file);
-      else await shareAsync(file.uri);
+      else if(!await nativeViewer?.openChatAttachment?.(file.uri,file.type||'application/octet-stream')){
+        await shareAsync(file.uri);
+      }
     }))}>{pending?'Loading attachment…':kind==='movie'?'Play video':name}</Button>
     {movie&&<Dialog visible instant fullScreen title={copyText('Video')} onClose={()=>setMovie(null)}>
       <Movie uri={movie.uri}/>

@@ -1,18 +1,18 @@
 import React,{useEffect,useState} from 'react';
-import {Pressable,View} from 'react-native';
+import {Pressable} from 'react-native';
 import {Button,Dialog,Notice} from './components';
 import {ChatPhotoViewer} from './ChatPhotoViewer';
 import {useApp} from './context';
 import {copyText} from '../platform/i18n';
 
-export type AttachmentProps={url:string;kind:string;name:string};
+type Attachment = {src:string;format:'pdf'|'audio'|'text'|'other';text?:string};
 
-export function ChatAttachment({url,kind,name}:AttachmentProps){
-  const {p}=useApp();
+export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:string}){
+  const {p}=useApp(),account=p.account!;
   const photo=kind==='photo',movie=kind==='movie';
-  const [load,setLoad]=useState(photo),[src,setSrc]=useState(''),[error,setError]=useState('');
-  const [open,setOpen]=useState(false),[mediaError,setMediaError]=useState('');
-  const account=p.account!;
+  const [load,setLoad]=useState(photo),[attachment,setAttachment]=useState<Attachment|null>(null);
+  const [open,setOpen]=useState(false),[error,setError]=useState(''),[mediaError,setMediaError]=useState('');
+  const src=attachment?.src;
   useEffect(()=>{
     if(!load)return;
     const controller=new AbortController();
@@ -20,38 +20,51 @@ export function ChatAttachment({url,kind,name}:AttachmentProps){
     void (async()=>{
       const res=await fetch(url,{headers:{'X-User-Id':account.id,'X-User-Password':account.password},signal:controller.signal});
       if(!res.ok)throw new Error('Attachment unavailable');
-      const blob=await res.blob();
-      if(!controller.signal.aborted){objectUrl=URL.createObjectURL(blob);setSrc(objectUrl);}
+      let blob=await res.blob();
+      let format:Attachment['format']='other',text:string|undefined;
+      if(kind==='file'){
+        if((blob.type==='application/pdf'||/\.pdf$/i.test(name))&&await blob.slice(0,5).text()==='%PDF-'){
+          format='pdf';
+          if(blob.type!=='application/pdf')blob=new Blob([blob],{type:'application/pdf'});
+        }else if(blob.type.startsWith('audio/')){
+          format='audio';
+        }else if((['text/plain','text/csv'].includes(blob.type)||/\.(txt|csv)$/i.test(name))&&blob.size<=1024*1024){
+          format='text';
+          text=await blob.text();
+        }
+      }
+      if(controller.signal.aborted)return;
+      objectUrl=URL.createObjectURL(blob);
+      setAttachment({src:objectUrl,format,text});
     })().catch(()=>{
-      if(!controller.signal.aborted){setError('Attachment unavailable');setLoad(false);}
+      if(!controller.signal.aborted){setError(copyText('Attachment unavailable'));setLoad(false);}
     });
     return ()=>{controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
-  },[load,url,account.id,account.password]);
-  const close=()=>{setOpen(false);setMediaError('');};
+  },[load,url,account.id,account.password,kind,name]);
   const show=()=>{setOpen(true);if(!src){setError('');setLoad(true);}};
-  if(photo&&src&&!error)return <>
-    <Pressable accessibilityRole="button" accessibilityLabel={copyText('Open photo')} onPress={show} style={{alignSelf:'flex-start',maxWidth:'100%'}}>
-      <img src={src} alt={name} data-bug-chat-media="" onError={()=>setError('This photo could not be displayed.')}
-        style={{display:'block',width:240,maxWidth:'100%',height:180,objectFit:'contain'}}/>
-    </Pressable>
-    {open&&<Dialog visible instant fullScreen title={copyText('Photo')} onClose={close}>
-      <ChatPhotoViewer source={{uri:src}} name={name}/>
+  return <>
+    {photo&&src&&!mediaError?
+      <Pressable accessibilityRole="button" accessibilityLabel={copyText('Open photo')} onPress={show}
+        style={{alignSelf:'flex-start',maxWidth:'100%'}}>
+        <img src={src} alt={name} data-bug-chat-media="" onError={()=>setMediaError(copyText('This photo could not be displayed.'))}
+          style={{display:'block',width:240,maxWidth:'100%',height:180,objectFit:'contain'}}/>
+      </Pressable>:
+      <Button secondary compact onPress={show}>{photo?copyText('Open photo'):movie?copyText('Play video'):name}</Button>}
+    {open&&<Dialog visible instant fullScreen title={photo?copyText('Photo'):movie?copyText('Video'):name} onClose={()=>setOpen(false)}>
+      {src&&attachment?<>
+        {photo&&!mediaError&&<ChatPhotoViewer source={{uri:src}} name={name}/>}
+        {movie&&!mediaError&&<video src={src} controls playsInline autoPlay aria-label={name}
+          onError={()=>setMediaError(copyText('This video could not be played.'))}
+          style={{width:'100%',height:0,flexGrow:1,objectFit:'contain'}}/>}
+        {attachment.format==='pdf'&&<iframe src={src} title={name} style={{width:'100%',height:0,flexGrow:1,border:0}}/>}
+        {attachment.format==='audio'&&<audio src={src} controls aria-label={name}
+          onError={()=>setMediaError(copyText('This audio could not be played.'))}/>}
+        {attachment.format==='text'&&<pre style={{color:'white',whiteSpace:'pre-wrap',overflowWrap:'anywhere',overflow:'auto'}}>{attachment.text}</pre>}
+        {!!mediaError&&<Notice error>{mediaError}</Notice>}
+        {kind==='file'&&attachment.format==='other'&&<Notice>Download this file to open it on your device.</Notice>}
+        {(kind==='file'||mediaError)&&<a href={src} download={name} style={{color:'white'}}>{copyText('Download')} {name}</a>}
+      </>:error?<><Notice error>{error}</Notice><Button compact secondary onPress={show}>Retry attachment</Button></>:
+        <Notice busy>Loading attachment…</Notice>}
     </Dialog>}
   </>;
-  if(movie)return <>
-    <Button secondary compact onPress={show}>Play video</Button>
-    {open&&<Dialog visible instant fullScreen title={copyText('Video')} onClose={close}>
-      {src?<video src={src} controls playsInline autoPlay
-        aria-label={name} onError={()=>setMediaError('This video could not be played.')}
-        style={{width:'100%',height:0,flexGrow:1,objectFit:'contain'}}/>
-        :error?<Button compact secondary onPress={show}>Retry attachment</Button>:<Notice busy>Loading attachment…</Notice>}
-      {!!(error||mediaError)&&<Notice error>{error||mediaError}</Notice>}
-    </Dialog>}
-  </>;
-  if(src)return <View style={{gap:4}}>{!!error&&<Notice error>{error}</Notice>}
-    <a href={src} download={name} style={{color:'white'}}>{copyText('Download')} {name}</a>
-  </View>;
-  return <View>{!!error&&<Notice error>{error}</Notice>}
-    <Button secondary compact disabled={load} onPress={()=>{setError('');setLoad(true);}}>{load?'Loading attachment…':name}</Button>
-  </View>;
 }

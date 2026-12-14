@@ -376,6 +376,16 @@ def test_attachment_delivery_retry_and_recipient_access(tmp_path, monkeypatch):
     download = path + "/attachments/" + alice + "/" + nonce
     assert api.request("GET", download, as_user=other).status_code == 404
     assert api.request("GET", download, as_user=bob).content == b"sample video"
+    for filename, upload_mime, download_mime in [
+        ("notes.pdf", "application/octet-stream", "application/pdf"),
+        ("document.html", "text/html", "application/octet-stream"),
+    ]:
+        nonce = str(uuid.uuid4())
+        upload = f"{path}/attachments/{nonce}?filename={filename}"
+        assert api.client.put(upload, headers={**headers, "Content-Type": upload_mime}, content=b"file").status_code == 200
+        download = api.request("GET", f"{path}/attachments/{alice}/{nonce}", as_user=bob)
+        assert download.headers["Content-Type"] == download_mime
+        assert download.content == b"file"
 
 
 def test_call_game_seats_connected_players_and_host_can_move_immediately():
