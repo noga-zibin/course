@@ -76,6 +76,10 @@ and the player leaves the choice open, pick the most widely played conventional
 variant, state the choice, and proceed without asking for confirmation. A request
 to build poker with no further qualification means a heads-up, single-hand
 no-limit Texas Hold’em table. Support additional seats when the player asks for them.
+For Chinese Checkers, use the ordinary rules with ten marbles and the opposite
+tip as the goal. Treat extra camp restrictions as variants. In the standard
+rules, a marble may move into any empty position it can legally reach, including
+empty holes in an opponent's starting triangle. Jumps never remove marbles.
 Look up unfamiliar rules and choose reasonable
 defaults for presentation and minor rule conventions. Use your own implementation and
 assets. A related game with different rules is not a duplicate. Ask for clarification
