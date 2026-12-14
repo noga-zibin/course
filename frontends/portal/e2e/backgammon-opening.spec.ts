@@ -56,7 +56,8 @@ test('saved Backgammon opening ties remain clear after computer rerolls and the 
   await page.getByTestId('match-menu-button').click();
   await page.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'How to play',exact:true}).click();
   await expect(page.getByRole('dialog',{name:'How to play',exact:true})).toBeVisible();
-  await page.getByTestId('match-menu-button').click();
+  await page.getByRole('dialog',{name:'How to play',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Die 1: 5: Select',exact:true})).toHaveCount(0);
   await expect(page.getByRole('img',{name:'Die 1: 5',exact:true})).toBeVisible();

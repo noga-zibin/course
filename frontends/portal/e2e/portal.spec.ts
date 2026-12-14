@@ -119,8 +119,7 @@ test('short screens refit the complete board after rotation and resizing without
   const modalCenter=await port.evaluate(node=>{const box=node.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};});
   await page.mouse.move(modalCenter.x,modalCenter.y);await page.mouse.wheel(0,1800);
   await expect.poll(()=>port.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
-  await page.getByTestId('match-menu-button').click();
-  await expect(page.getByTestId('match-menu-button')).toHaveAttribute('aria-expanded','false');
+  await ensureMatchMenuClosed(page);
   await expect(page.getByTestId('match-details')).toHaveCount(0);
   await expect(canvas).toHaveAttribute('viewBox','0 0 600 560');
   await expect.poll(async()=>{const box=(await board.boundingBox())!;return box.y>=-1&&box.y+box.height<=481;}).toBe(true);

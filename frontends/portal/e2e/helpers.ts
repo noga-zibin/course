@@ -58,15 +58,14 @@ export async function loginAs(page:Page,user:any){await page.addInitScript(accou
 
 export async function ensureMatchMenuOpen(page:Page){
   const menu=page.getByTestId('match-menu-button');
-  await expect(menu).toBeVisible();
-  if(await menu.getAttribute('aria-expanded')!=='true')await menu.click();
-  await expect(menu).toHaveAttribute('aria-expanded','true');
+  if(!await page.getByTestId('portal-drawer').isVisible())await menu.click();
+  await expect(page.getByTestId('portal-drawer')).toBeVisible();
 }
 
 export async function ensureMatchMenuClosed(page:Page){
   const menu=page.getByTestId('match-menu-button');
-  await expect(menu).toBeVisible();
-  if(await menu.getAttribute('aria-expanded')==='true')await menu.click();
+  const drawer=page.getByTestId('portal-drawer');
+  if(await drawer.isVisible())await drawer.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(menu).toHaveAttribute('aria-expanded','false');
 }
 

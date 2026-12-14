@@ -21,14 +21,14 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,alignHeader=false,
   const viewport=()=>({width:Math.min(window.visualViewport?.width??window.innerWidth,document.documentElement.clientWidth||window.innerWidth),height:window.visualViewport?.height??window.innerHeight,
     x:window.visualViewport?.offsetLeft??0,y:window.visualViewport?.offsetTop??0});
   const [screen,setScreen]=useState(viewport);
-  const grouped=Boolean(onToggleFocus)&&!reportOpen&&(!modalOpen||menuExpanded||focused),docked=grouped&&!focused;
+  const grouped=Boolean(onToggleFocus)&&!reportOpen&&!menuExpanded&&(!modalOpen||focused),docked=grouped&&!focused;
   const compact=matchControlsSize(screen.width,insets);
   const size=docked?matchDockSize(screen.width,insets,Boolean(history)):grouped?compact:{width:BUG_WIDTH,height:BUG_HEIGHT};
   const {width:controlWidth,height:controlHeight}=size;
   const split=docked&&size.height>MATCH_DOCK_HEIGHT;
   const bounds=bugBounds(screen.width,screen.height,insets,screen,size);
   const defaultHeaderPoint={x:bounds.left,y:Math.min(bounds.bottom,bounds.top+14)};
-  const point=alignHeader&&!grouped&&!saved?defaultHeaderPoint:resolveBugPoint(docked?null:saved,bounds);
+  const point=alignHeader&&!grouped&&!saved&&!menuExpanded?defaultHeaderPoint:resolveBugPoint(docked?null:saved,bounds);
   const buttons=docked&&history?historyButtons({...history,disabled:history.disabled||modalOpen}):[];
   const current=useRef({bounds,point});current.current={bounds,point};
   const drag=useRef<{id:number;start:BugPoint;origin:BugPoint;next?:BugPoint}|null>(null),suppressClick=useRef(false);
@@ -134,6 +134,6 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,alignHeader=false,
       {matchStatus&&<span data-testid="history-status" aria-live="polite" title={matchStatus} dir="auto" style={{fontSize:14,fontWeight:600,lineHeight:'18px',color:'#d7e0ed',display:'-webkit-box',WebkitLineClamp:matchClock?1:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{matchStatus}</span>}
       {matchClock}
     </div>}
-    {docked&&!menuExpanded&&toolbarLinks}
+    {docked&&toolbarLinks}
   </div>,host):null;
 }

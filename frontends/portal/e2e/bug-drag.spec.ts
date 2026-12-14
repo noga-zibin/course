@@ -157,9 +157,10 @@ test('the docked match remote frees the board in focus mode and its compact cont
     if(isMobile)await focus.tap();else await focus.click();
     await expect(group).toHaveAttribute('data-match-controls','docked');
     if(isMobile)await menu.tap();else await menu.click();
-    await expect(menu).toHaveAttribute('aria-expanded','true');await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toBeVisible();await expect(page.getByTestId('drawer-items')).toBeVisible();
-    for(const id of ['history-start','history-previous','history-play','history-next','history-end'])await expect(page.getByTestId(id)).toBeDisabled();
-    if(isMobile)await menu.tap();else await menu.click();
+    const drawer=page.getByRole('dialog',{name:'Match menu',exact:true});
+    await expect(group).toHaveCount(0);await expect(drawer).toBeVisible();await expect(page.getByTestId('drawer-items')).toBeVisible();
+    const close=drawer.getByRole('button',{name:'Close dialog',exact:true});
+    if(isMobile)await close.tap();else await close.click();
     await expect(menu).toHaveAttribute('aria-expanded','false');await expect(page.getByTestId('drawer-items')).toHaveCount(0);
     const dock=(await group.boundingBox())!;
     if(isMobile)await focus.tap();else await focus.click();

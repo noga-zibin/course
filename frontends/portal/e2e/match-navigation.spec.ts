@@ -103,7 +103,7 @@ test('single-player matches use the shared navigation and resume the played boar
     await expect(matchesNavigation(page)).toHaveCount(0);
     await activate(page.getByTestId('match-menu-button'),isMobile);
     await expect(page.getByText('1 move · 2 players · Pass and play',{exact:true})).toBeVisible();
-    await activate(page.getByTestId('match-menu-button'),isMobile);
+    await activate(page.getByTestId('portal-drawer').getByRole('button',{name:'Close dialog',exact:true}),isMobile);
     await expect(matchesNavigation(page)).toHaveCount(0);
     await expect(backToMatches(page)).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Report a bug or request a feature',exact:true})).toBeVisible();

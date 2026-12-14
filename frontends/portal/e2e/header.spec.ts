@@ -89,7 +89,7 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
 });
 
 async function closeTopDialog(page:Page,label='Close dialog'){await page.getByRole('dialog').last().getByRole('button',{name:label,exact:true}).click();}
-async function openMatchMenu(page:Page){const menu=page.getByTestId('match-menu-button');if(await menu.getAttribute('aria-expanded')!=='true')await menu.click();await expect(page.getByTestId('drawer-items')).toBeVisible();}
+async function openMatchMenu(page:Page){const menu=page.getByTestId('match-menu-button');if(!await page.getByTestId('portal-drawer').isVisible())await menu.click();await expect(page.getByTestId('drawer-items')).toBeVisible();}
 
 test('the drawer shows account attention counts and hides cleared badges',async({page,request})=>{
   await loginAs(page,await createUser(request,'Menu badge fixture'));
@@ -100,6 +100,12 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   await page.goto('/portal');
   await expect(page.getByTestId('toolbar-notifications').getByText('5',{exact:true})).toBeVisible();
   await openMatchMenu(page);
+  const drawer=page.getByTestId('portal-drawer');
+  await expect(page.getByTestId('match-floating-controls')).toHaveCount(0);
+  await expect(page.getByTestId('toolbar-brand')).toHaveCount(0);
+  const box=(await drawer.boundingBox())!;
+  expect(Math.abs(box.y)).toBeLessThan(1);
+  expect(Math.abs(box.y+box.height-page.viewportSize()!.height)).toBeLessThan(1);
   const matches=page.getByTestId('header-matches'),build=page.getByTestId('header-build'),feedback=page.getByTestId('header-feedback');
   await expect(matches.getByText('2',{exact:true})).toBeVisible();
   await expect(build.getByText('3',{exact:true})).toBeVisible();
@@ -222,7 +228,9 @@ test('header icons open inbox, account and the bug form from the match menu with
   await closeTopDialog(page);
   await expect(page.getByTestId('history-play')).toBeEnabled();
   await openMatchMenu(page);
-  const menu=page.getByTestId('match-menu-button');await menu.focus();await page.keyboard.press('Space');
+  const closeMenu=page.getByTestId('portal-drawer').getByRole('button',{name:'Close dialog',exact:true});
+  await closeMenu.focus();await page.keyboard.press('Space');
+  const menu=page.getByTestId('match-menu-button');
   await expect(page.getByTestId('drawer-items')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Report a bug or request a feature',exact:true})).toBeVisible();
   await menu.click();await expect(account).toBeVisible();

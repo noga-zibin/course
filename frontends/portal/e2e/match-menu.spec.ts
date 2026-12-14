@@ -66,7 +66,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await expect(page.getByTestId('history-play')).toBeEnabled();
   await rememberBoard(page);const matchUrl=page.url();
   await menu.focus();await page.keyboard.press('Enter');
-  await expect(menu).toHaveAttribute('aria-expanded','true');await expect(matchMenu(page)).toBeVisible();
+  await expect(group).toHaveCount(0);await expect(matchMenu(page)).toBeVisible();
   await expect(matchMenu(page).getByTestId('portal-dialog-scroll')).toHaveCSS('scrollbar-gutter','stable');
   await expect(title).toBeVisible();await expect(matchMenu(page).getByTestId('drawer-items')).toBeVisible();
   await assertBoardUnchanged(page);
@@ -75,10 +75,11 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await expect(matchMenu(page).getByText('1 move · 2 players · Pass and play',{exact:true})).toBeVisible();
   await expect(matchMenu(page).getByText('Game in progress',{exact:true})).toBeVisible();
   await expect(matchMenu(page).getByText('Current turn',{exact:true})).toBeVisible();
-  for(const id of historyIds)await expect(page.getByTestId(id)).toBeDisabled();
   await matchMenu(page).getByRole('button',{name:'How to play',exact:true}).click();
   await expect(page.getByTestId('game-instructions')).toContainText(game.game_logic_rules);
-  await menu.click();await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('dialog',{name:'How to play',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
+  await matchMenu(page).getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(menu).toHaveAttribute('aria-expanded','false');await assertBoardUnchanged(page);
   await menu.click();await expect(matchMenu(page)).toBeVisible();
   await matchMenu(page).getByRole('button',{name:'How to play',exact:true}).click();
@@ -90,7 +91,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await expect(title).toHaveCount(0);await expect(page.getByTestId('drawer-items')).toHaveCount(0);
   await assertBoardUnchanged(page);await expect(page.getByTestId('history-play')).toBeEnabled();
   await menu.click();await expect(matchMenu(page)).toBeVisible();
-  await menu.focus();await page.keyboard.press('Space');
+  await matchMenu(page).getByRole('button',{name:'Close dialog',exact:true}).focus();await page.keyboard.press('Space');
   await expect(matchMenu(page)).toHaveCount(0);await assertBoardUnchanged(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();expect(page.url()).toBe(matchUrl);

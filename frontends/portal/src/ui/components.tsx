@@ -120,7 +120,7 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
     {web
       ? <div aria-hidden="true" onClick={onClose} style={{position:'absolute',inset:0}}/>
       : <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose} style={StyleSheet.absoluteFill}/>}
-    <View style={[styles.modal,wide&&{maxWidth:760},fullScreenStyle,drawer&&{direction:getDirection(),width:'90%',maxWidth:360,maxHeight:'100%',height:'100%',borderRadius:0,paddingTop:Math.max(insets.top+12,web?bottomClearance??52:48),paddingBottom:insets.bottom+12}]}>
+    <View testID={web&&drawer?"portal-drawer":undefined} style={[styles.modal,wide&&{maxWidth:760},fullScreenStyle,drawer&&{direction:getDirection(),width:'90%',maxWidth:360,maxHeight:'100%',height:'100%',borderRadius:0,paddingTop:Math.max(insets.top+12,48),paddingBottom:insets.bottom+12}]}>
       <Row style={{justifyContent:'space-between'}}><Title small>{title}</Title><Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button></Row>
       {scrollBody
         ? <ScrollView ref={scrollRef} onTouchStart={()=>{followEnd.current=false;}}
