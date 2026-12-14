@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import replace
 from pydantic import TypeAdapter
-from game_platform.models import Match, User
+from game_platform.models import Match, User, UserNotification
 from game_platform.push import NativeFirstPush, PushMessage, RoutedPushNotifier, route_pushes
 
 from game_platform.service import (
@@ -777,6 +777,18 @@ class ScalablePlatform(GamePlatform):
     def subscribe_push(self, **kwargs):
         subscribe = super().subscribe_push
         return self._retry_transaction(lambda: subscribe(**kwargs))
+
+    def clear_notifications(self, *, caller_id: str, through_id: str) -> list[str]:
+        clear = super().clear_notifications
+        return self._retry_transaction(lambda: clear(caller_id=caller_id, through_id=through_id))
+
+    def read_notification(self, *, caller_id: str, notification_id: str,
+                          acknowledge_message: bool = True) -> tuple[UserNotification, tuple[str, ...]]:
+        read = super().read_notification
+        return self._retry_transaction(lambda: read(
+            caller_id=caller_id, notification_id=notification_id,
+            acknowledge_message=acknowledge_message,
+        ))
 
     def _retry_transaction(self, operation):
         from game_platform.query_store import retry_transaction

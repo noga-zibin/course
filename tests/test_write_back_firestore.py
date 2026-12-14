@@ -185,6 +185,59 @@ def test_rejects_an_operation_that_read_an_older_local_revision(ram_store):
     assert ref.get().to_dict() == {"turn": 1}
 
 
+def test_clear_notifications_retries_when_opening_a_notification_wins(ram_store, monkeypatch):
+    from dataclasses import replace
+
+    from game_platform.models import UserNotification
+    from game_platform.scaling_service import ScalablePlatform
+    from game_platform.tests.helpers import Api
+
+    store, cache, client = ram_store
+    client.allow_commit.set()
+    api = Api(store=store)
+    platform = ScalablePlatform(store=store)
+    api.platform = api.client.app.state.platform = platform
+    inbox = "/users/me/notifications"
+    try:
+        user_id = api.new_user("Player")
+        snapshot = UserNotification(
+            id="snapshot", event="match_ended", title="Match over", body="Match over",
+            url="/match/sample", match_id="sample", created_at=platform._clock(),
+        )
+        older = replace(snapshot, id="older", match_id="other")
+        newer = replace(snapshot, id="newer", created_at=platform._clock())
+        put_user = store.put_user
+        put_user(replace(store.get_user(user_id), notifications=(snapshot, older)))
+        assert api.ok("GET", inbox, as_user=user_id)["items"][0]["id"] == snapshot.id
+        put_user(replace(store.get_user(user_id), notifications=(newer, snapshot, older)))
+
+        with ThreadPoolExecutor(max_workers=1) as concurrent_reader:
+            opened = False
+
+            def put_with_concurrent_read(user):
+                nonlocal opened
+                put_user(user)
+                if not opened:
+                    opened = True
+                    item, _ = concurrent_reader.submit(
+                        platform.read_notification, caller_id=user_id, notification_id=snapshot.id,
+                    ).result(timeout=5)
+                    assert item.read_at is not None
+
+            monkeypatch.setattr(store, "put_user", put_with_concurrent_read)
+            assert api.ok("POST", f"{inbox}/{snapshot.id}/clear", as_user=user_id) == [
+                snapshot.id, older.id,
+            ]
+
+        cache.flush()
+        page = api.ok("GET", inbox, as_user=user_id)
+        assert page["unread_count"] == 1
+        assert [item["id"] for item in page["items"]] == [newer.id]
+    finally:
+        platform.close_workers()
+        api.client.close()
+
+
 def test_direct_reference_writes_roll_back_with_the_store_operation(ram_store):
     store, cache, remote = ram_store
     ref = store.ref("meta", "direct")
