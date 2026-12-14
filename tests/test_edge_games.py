@@ -7,7 +7,7 @@ import pytest
 from game_platform.agent_import import GameImport
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_logic import GameLogic, InvalidMoveError
-from game_platform.tools.game_ui_driver import scene_event
+from game_platform.tests.fixture_game_actions import scene_event
 
 pytestmark = pytest.mark.game_specific
 

@@ -1808,6 +1808,12 @@ def get_game(request: Request, platform: Platform, game_id: str, caller_id: Opti
     return cached_public_payload(platform, ("game-detail", game_id), render).response(request)
 
 
+@router.get("/games/{game_id}/match-display")
+def get_match_display(platform: Platform, game_id: str, caller_id: OptionalCallerId):
+    game = platform.get_game(game_id, caller_id=caller_id, include_code=False)
+    return {"game_id": game.id, "match_display": game.match_display}
+
+
 @router.get("/games/{game_id}/versions/{version}")
 def get_game_version(request: Request, platform: Platform, game_id: str, version: int, caller_id: OptionalCallerId) -> GameOut:
     game = platform.get_game_version(game_id, version, caller_id=caller_id)

@@ -13,9 +13,11 @@ async function restore(page:Page,user:any){await page.addInitScript(user=>{local
 async function game(request:APIRequestContext,name:string){const id=await createGame(request,name);const response=await request.get(`/games/${id}`);expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
 
 test('Chess uses the landscape board area without a duplicate title and remains playable',{tag:'@game-specific'},async({page,request})=>{
-  const id='5ceeb4a4-da2f-4218-884e-d485968d9c78';
+  const id='landscape-board-fixture';
   const chess=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/chess.json'),'utf8'));
   const game={...chess,id,version:1,renderer_type:'declarative',
+    match_display:{compact_landscape:true,reveal_boards_in_landscape:true,active_outline_width:4,
+      hidden_labels:['title'],hidden_control_strings:['text_20'],animate_own_paths:true,show_destinations:true},
     game_schemas:Object.fromEntries(['state','move','view'].map(key=>[key,chess.unit_tests[key+'_schema']]))};
   await loginAs(page,await createUser(request,uniqueName('Chess player')));
   await page.context().route(url=>url.pathname===`/games/${id}`||url.pathname===`/games/${id}/versions/1`,

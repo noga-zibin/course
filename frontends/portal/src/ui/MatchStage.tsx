@@ -5,7 +5,7 @@ import {CosmeticFrame} from './CosmeticFrame';
 import {matchPlayerLabel} from '../core/player-label';
 import type {LocalMatch} from '../core/types';
 import {copyText,moveCountLabel,playerCountLabel} from '../platform/i18n';
-import React,{useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
+import React,{useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {ActivityIndicator,Image,Platform,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {shareInvite} from '../platform/share';
 import {matchInviteUrl} from '../core/links';
@@ -14,8 +14,7 @@ import {GameRenderer} from '../game/GameRenderer';
 import {GAME_SOUND_PREFERENCE_KEY,unlockGameSounds} from '../game/gameSound';
 import * as storage from '../platform/storage';
 import {preparePresentationRuntime} from '../game/preparePresentationResponse';
-import {BACKGAMMON_GAME_ID,backgammonMatchPresentation} from '../game/backgammonMatchPresentation';
-import {CHECKERS_GAME_ID,CHESS_GAME_ID,fillsMatchLandscape,matchBoardPresentation} from '../game/matchBoardLayout';
+import {fillsMatchLandscape,matchBoardFrame,matchBoardPresentation} from '../game/matchBoardLayout';
 import {Button,Card,Copy,Dialog,Empty,Notice,Row,Title,colors} from './components';
 import {text,useApp} from './context';
 import {reportClientIssue} from '../core/reporting';
@@ -32,20 +31,16 @@ import {PreviousOpponents} from './PreviousOpponents';
 import {GameVoteCard} from './GameVote';
 import {JoinCodeShareCard, JoinWithCodePanel} from './JoinCode';
 
-const THREE_MINUTE_CHESS_ID='a2e9e477-2404-4ec1-afe0-f24940d87f61';
-
 export function MatchStage({openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,menuHeader,menuExtras,history,onMenuDismissed}:{openChat:()=>void;chat:ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
   const {p,run,navigate,notify,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
   const match=p.selectedMatch!, game=p.game;
   const gameTitle=game?.name||matchGameName(match,p,copyText('Tic-tac-toe'))||copyText('Match');
-  const backgammon=game?.id===BACKGAMMON_GAME_ID;
+  const display=game?.match_display;
   const {width,height}=useWindowDimensions();
-  const fillBoard=fillsMatchLandscape(match.game_id,width,height);
-  const checkers=match.game_id===CHECKERS_GAME_ID;
-  const checkersDrag=checkers&&game?.declarative_ui?.ui_code?.includes("checkers-drop-");
-  const chessDrag=match.game_id===CHESS_GAME_ID&&game?.declarative_ui?.ui_code?.includes("chess-drop-");
-  const blitzChessDrag=match.game_id===THREE_MINUTE_CHESS_ID&&match.game_version>=2;
-  const boardPresentation=backgammon?backgammonMatchPresentation:matchBoardPresentation(match.game_id,fillBoard);
+  const fillBoard=fillsMatchLandscape(display,width,height);
+  const boardPresentation=useMemo(()=>matchBoardPresentation(display,fillBoard),[display,fillBoard]);
+  const showDestinations=Boolean(display?.show_destinations &&
+    match.game_version >= (display.destinations_from_version ?? 1));
   const hasInstructions=Boolean(game&&(game.tutorial_text||game.game_logic_rules||game.game_ui_rules));
   const sharingScope=JSON.stringify([p.baseUrl,p.account?.id,match.id]),currentSharingScope=useRef(sharingScope);currentSharingScope.current=sharingScope;
   const [confirm,setConfirm]=useState(''),[rendererError,setRendererError]=useState('');
@@ -54,10 +49,7 @@ export function MatchStage({openChat,chat,closeChat,invitePrompt=false,menuOpen=
   const [rematching,setRematching]=useState(false);
   const rematchInFlight=useRef(false);
   const [frame,setFrame]=useState<{width:number;height:number}>();
-  const stretchBackgammon=backgammon&&fillBoard&&frame&&frame.width>0&&frame.height>0;
-  const boardFrame=stretchBackgammon
-    ? {width:Math.min(frame.width,3*frame.height),height:Math.min(frame.height,frame.width)}
-    : undefined;
+  const boardFrame=matchBoardFrame(display,fillBoard,frame);
   const declined=match.end_reason==='rematch_declined';
   const fittedBoard=match.status!=='waiting_for_players'&&!match.awaitingHandoff;
   useEffect(()=>{
@@ -102,10 +94,7 @@ export function MatchStage({openChat,chat,closeChat,invitePrompt=false,menuOpen=
   const turns=match.turn_of_player_indices||[],yourTurn=participant&&Boolean(seat&&turns.includes(seat.player_index));
   const conflict=p.conflicts[match.id],pending=match.pending||0;
   const message=p.actions.presentationMessage();
-  const feedback = p.actions.localTurnFeedback();
-  const feedbackText = feedback?.kind === 'card_drawn' ? copyText("You drew {card}.", {card:feedback.card})
-    : feedback?.kind === 'question_answered' ? (feedback.answer ? copyText("The answer is yes.") : copyText("The answer is no."))
-    : feedback?.kind === 'memory_mismatch' ? copyText("You flipped {first} and {second}.", feedback) : null;
+  const feedbackText = p.actions.localTurnFeedback();
   const handoffNotice=match.awaitingHandoff&&p.replayIndex===null&&message
     ?matchHandoffNotice(message.view?.handoff_notice,{...game?.declarative_ui?.strings,...message.strings},message.players)
     :undefined;
@@ -248,7 +237,7 @@ export function MatchStage({openChat,chat,closeChat,invitePrompt=false,menuOpen=
       :(game?.declarative_ui&&message||sendingMove)?<View testID={game?.declarative_ui&&message?'game-stage':undefined} style={[{backgroundColor:colors.surface,width:'100%',minWidth:0},fittedBoard&&{flex:1,minHeight:0}]} onLayout={event=>{if(fittedBoard){const {width,height}=event.nativeEvent.layout;setFrame({width,height});}}}>
         <View ref={boardInput} pointerEvents={sendingMove?'none':'auto'} accessibilityElementsHidden={sendingMove}
           importantForAccessibility={sendingMove?'no-hide-descendants':'auto'} style={boardFrame?{...boardFrame,alignSelf:'center',marginVertical:'auto'}:fittedBoard?{flex:1,minHeight:0}:undefined}>
-          {game?.declarative_ui&&message?<GameRenderer spec={game.declarative_ui} message={message} showToolbar={false} showDestinationsAfterSelection={backgammon||chessDrag||checkersDrag||blitzChessDrag} publicView={game.all_state_public===true} omitPieceId={backgammon&&hasInstructions?'help':undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onScene={onBoardScene} onError={error=>{history.stopPlayback();setRendererError(error.message);reportClientIssue('game_error',error);}}/>
+          {game?.declarative_ui&&message?<GameRenderer spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} showDestinationsAfterSelection={showDestinations} publicView={game.all_state_public===true} omitPieceId={hasInstructions?display?.instructions_piece:undefined} boardPresentation={boardPresentation} frameHeight={fittedBoard?(boardFrame?.height??frame?.height):undefined} fillFrame={Boolean(boardFrame)} soundEnabled={Platform.OS==='web'&&soundEnabled} presentationHistory={p.actions.presentationHistory()} contextKey={`${p.account?.id||'visitor'}:${match.id}:${game.version}`} onMove={submit} onAnimationStateChange={history.onAnimationStateChange} onScene={onBoardScene} onError={error=>{history.stopPlayback();setRendererError(error.message);reportClientIssue('game_error',error);}}/>
             :<Empty>{copyText("Loading the match’s saved game version…")}</Empty>}
         </View>
         {sendingMove&&<View testID="sending-move" style={[StyleSheet.absoluteFill,styles.moveOverlay]} accessible accessibilityRole="progressbar"

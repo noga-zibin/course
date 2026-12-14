@@ -23,6 +23,7 @@ import {useBoardInput,type BoardInputResult} from './BoardInput';
 import {liveMoveDuration,pieceAnimation,STATIC_PIECE_Z_MAX} from './pieceAnimations';
 import {animateMoveScene,moveSoundForScene} from './moveFeedback';
 import {playGameMoveSound,unlockGameSounds} from './gameSound';
+import type {MovePulse} from './matchBoardLayout';
 
 export type GameRendererProps = {
   spec: unknown;
@@ -47,6 +48,7 @@ export type GameRendererProps = {
     animateOwnPaths?: boolean;
     motion?: Partial<Motion>;
   };
+  movePulse?: MovePulse;
   frameHeight?: number;
   fillFrame?: boolean;
   soundEnabled?: boolean;
@@ -91,7 +93,7 @@ type Gesture = {
 };
 type Display = {scene: Scene; previous: Scene; animate: boolean; feedback?:boolean; serial: number; replay:boolean;ghosts:Piece[];inferGroups?:boolean;moves?:Map<string,MoveTrack>;tracks?:Map<string,SceneTrack>;started?:number};
 
-function Renderer({spec, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onScene,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,frameHeight,fillFrame=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
+function Renderer({spec, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onScene,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
   const [display, setDisplay] = useState<Display>({scene: {}, previous: {}, animate: false, serial: 0,replay:false,ghosts:[]});
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -114,7 +116,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   const alive = useRef(true), revision = useRef(0), renderedRevision = useRef(-1), sent = useRef(false);
   const local = useRef<Json>(null), latest = useRef<StateMessage | null>(null), lastPaint = useRef<StateMessage | null>(null);
   const sceneRef = useRef<Scene>({}), queue = useRef(Promise.resolve());
-  const battleshipShot = useRef<{moveCount:number;pieces:Map<string,'mark_hit'|'mark_miss'>}|null>(null);
+  const movePulses = useRef<{moveCount:number;pieces:Map<string,string>}|null>(null);
   const lastResponse = useRef<PresentationResult | null>(null);
   const lastTimelineKey = useRef<string | undefined>(undefined);
   const animationKeys = useRef(new Map<string,string>());
@@ -239,36 +241,30 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
     if (!prepared || !alive.current || atRevision !== revision.current) return;
     const {result,resolved} = prepared;
     const raw = result.scene;
-    const next = boardPresentation ? boardPresentation.presentScene(resolved,latest.current!,sceneRef.current,lastPaint.current) : resolved;
+    let next = boardPresentation ? boardPresentation.presentScene(resolved,latest.current!,sceneRef.current,lastPaint.current) : resolved;
     const message=latest.current!;
     const moveCount=message.move_count;
     const previousMoveCount=lastPaint.current?.move_count;
     const newMove=stateChange&&!message.replay&&typeof moveCount==='number'&&Number.isInteger(moveCount)&&
       typeof previousMoveCount==='number'&&Number.isInteger(previousMoveCount)&&moveCount>previousMoveCount;
-    const isBattleship=!!spec.piece_types.mark_hit&&!!spec.piece_types.mark_miss&&
-      spec.boards.some(board=>board.id==='own')&&spec.boards.some(board=>board.id==='target');
-    let newShot=false;
-    if(isBattleship&&newMove){
-      const before=new Map<string,Piece>();
-      for(const piece of sceneRef.current.pieces||[])before.set(piece.id,piece);
-      const marks=new Map<string,'mark_hit'|'mark_miss'>();
+    let pulseDuration=0;
+    if(movePulse&&newMove){
+      const before=new Map((sceneRef.current.pieces||[]).map(piece=>[piece.id,piece.type]));
+      const marks=new Map<string,string>();
       for(const piece of next.pieces||[]){
-        if(!/^(own|target)_\d+_\d+$/.test(piece.id)||
-          (piece.type!=='mark_hit'&&piece.type!=='mark_miss'))continue;
-        if(before.get(piece.id)?.type!==piece.type)marks.set(piece.id,piece.type);
+        if(movePulse.boards.includes(piece.board)&&movePulse.piece_types.includes(piece.type)&&
+           before.get(piece.id)!==piece.type)marks.set(piece.id,piece.type);
       }
-      if(marks.size){battleshipShot.current={moveCount:moveCount!,pieces:marks};newShot=true;}
-      else battleshipShot.current=null;
-    }else if(isBattleship&&typeof moveCount==='number'&&battleshipShot.current?.moveCount===moveCount){
-      // Keep the same animation key on repeated state deliveries. This avoids
-      // restarting the effect while the previous frame is still being painted.
-    }else if(stateChange)battleshipShot.current=null;
-    const shot=battleshipShot.current;
-    if(isBattleship&&typeof moveCount==='number'&&shot?.moveCount===moveCount&&next.pieces){
-      next.pieces=next.pieces.map(piece=>{
-        const mark=shot.pieces.get(piece.id);
-        return mark&&piece.type===mark?{...piece,animation:{kind:'pulse',key:`battleship-shot-${moveCount}-${piece.id}`,duration_ms:620}}:piece;
-      });
+      movePulses.current=marks.size?{moveCount:moveCount!,pieces:marks}:null;
+      if(marks.size)pulseDuration=movePulse.duration_ms;
+    }else if(stateChange&&movePulses.current?.moveCount!==moveCount){
+      movePulses.current=null;
+    }
+    const pulse=movePulses.current;
+    if(movePulse&&pulse&&pulse.moveCount===moveCount&&next.pieces){
+      next={...next,pieces:next.pieces.map(piece=>pulse.pieces.get(piece.id)===piece.type
+        ? {...piece,animation:{kind:'pulse',key:`move-pulse-${moveCount}-${piece.id}`,duration_ms:movePulse.duration_ms}}
+        : piece)};
     }
     if(newMove&&typeof moveCount==='number'){
       const before=sceneRef.current;
@@ -323,7 +319,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
       timelineGhosts=plan.ghosts;
       timelineDuration=plan.duration;
     }
-    animate=animate||newShot;
+    animate=animate||pulseDuration>0;
     if (result.timeline) lastTimelineKey.current=result.timeline.key;
     animate=animate && !current.current.reducedMotion;
     local.current = result.local_state === undefined ? null : copy(result.local_state);
@@ -351,14 +347,14 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
         let movement=0;
         if (!explicit) {
           if (moves) movement=Math.max(0,...[...moves.values()].map(track=>track.duration));
-          else if (newShot) movement=620;
+          else if (pulseDuration) movement=pulseDuration;
           else if (newMove && !replay && !groupScene && spec.motion?.move_ms===undefined)
             movement=liveMoveDuration(spec,before,next,ghosts);
           else movement=spec.motion?.move_ms??1440;
         }
         const regularDuration=explicit?Math.max(0,...[...tracks!.values()].map(track=>track.duration+track.delay)):
           Math.max(movement,...(next.pieces||[]).filter(p=>animations===null||p.animation?.kind!=='move').map(p=>(p.animation?.duration_ms??(p.animation?.kind==='roll'?spec.motion?.roll_ms??650:0))+(p.animation?.delay_ms||0)))+(spec.motion?.roll_settle_ms??0)+(spec.motion?.turn_pause_ms??0);
-        const duration=timelineDuration??Math.max(newShot?620:0,regularDuration);
+        const duration=timelineDuration??Math.max(pulseDuration,regularDuration);
         motionUntil.current=Date.now()+duration;setMotionBusy(true);callbacks.current.onAnimationStateChange?.(true);
         if(motionTimer.current)clearTimeout(motionTimer.current);
         motionTimer.current=setTimeout(()=>{if(alive.current){setMotionBusy(false);setDisplay(old=>({...old,animate:false,ghosts:[],tracks:undefined,moves:undefined}));callbacks.current.onAnimationStateChange?.(false);}},duration);
@@ -399,7 +395,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
         } else report(reason);
       }
     }
-  },[spec,report,omitPieceId,boardPresentation,publicView,autoAdvance,stateContext,suppressAutoAdvance]);
+  },[spec,report,omitPieceId,boardPresentation,movePulse,publicView,autoAdvance,stateContext,suppressAutoAdvance]);
 
   const messageJSON = useMemo(()=>JSON.stringify(message),[message]);
   const historyJSON = useMemo(()=>JSON.stringify(presentationHistory??null),[presentationHistory]);
@@ -900,7 +896,7 @@ function Tool({label,text,onPress,disabled=false,fontFamily}:{label:string;text:
 }
 
 // Artwork is immutable within a validated game spec. A stack of identical
-// checkers, its drag preview and its lifted copy can share one parsed document.
+// pieces, its drag preview and its lifted copy can share one parsed document.
 const svgArtwork=new WeakMap<{uri:string},ReturnType<typeof parse>>();
 function parsedArtwork(asset:{uri:string},uri:string) {
   if(svgArtwork.has(asset))return svgArtwork.get(asset)??null;

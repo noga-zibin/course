@@ -104,7 +104,7 @@ export function Walkthrough({game, data, viewportHeight, onExit}: {
     : null;
   const board = message
     ? <View testID="walkthrough-stage" style={{backgroundColor: colors.surface, width: '100%', minWidth: 0}}>
-        <GameRenderer spec={game.declarative_ui} message={message} showToolbar={false} suppressAutoAdvance
+        <GameRenderer spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} suppressAutoAdvance
           frameHeight={dockNavigation && bodyHeight > 0
             ? Math.max(96, bodyHeight - (range ? 0 : captionHeight + 16)) : undefined}
           contextKey={`walkthrough:${game.id}:${game.version}`}

@@ -142,7 +142,7 @@ A master-password update preserves the game's original secret.
 Every content field accepted by the complete import is optional in PATCH:
 `name`, `description`, `alternative_names`, `hidden_alternative_names`, `category`,
 `allowed_player_counts`, `allows_leave_mid_match`,
-`allows_join_mid_match`, `all_state_public`, `pass_and_play_handoff`,
+`allows_join_mid_match`, `all_state_public`, `pass_and_play_handoff`, `match_display`,
 `declarative_ui`, `client_code`, `server_code`,
 `language`, `rules`, `ui_instructions`, `tutorial`, `walkthrough`, `images`, `unit_tests`,
 and `translations`. Omitted fields retain their current values. Supplied
@@ -166,6 +166,7 @@ actual values, and validates the fields and dependencies that changed:
 | Name, description, textual `rules`, `ui_instructions`, tutorial, images, language or translations | Validate the relevant text, translation, tutorial or image contracts and size limits. Do not run random walks or require a recorded presentation test flow for these edits alone. |
 | `all_state_public` | Validate the flag and size limits. Setting it to true requires identical state and view schemas and an omitted or identity `viewFor`. It also clears the stored handoff flag. |
 | `pass_and_play_handoff` | Validate that the resulting game has hidden state. This field needs no server-logic checks or recorded presentation flow. |
+| `match_display` | Validate the platform layout and display options. Apply them across the game’s versions without changing pinned rules, reducers or walkthroughs. |
 | Supplied values equal the current values | No new game version or heavy validation. |
 
 Changing textual `rules` documents the game; changing `allowed_player_counts`
@@ -176,6 +177,30 @@ against the retained server code, and changed server code uses retained tests.
 A patch cannot remove required code or leave the stored package and runtime
 schemas inconsistent. Matches retain their pinned code and presentation. A
 metadata edit is visible on matches pinned to the version being edited.
+
+### Match display options
+
+Set optional `match_display` fields on creation or PATCH. The live
+`GET /games/schema` documents the accepted keys. A PATCH replaces the entire
+settings object. Send `{}` to restore platform defaults. A downloaded match
+keeps using the saved settings while offline and refreshes them when it next
+loads its package online.
+
+- Use `compact_landscape`, `fixed_frame`, and `landscape_max_aspect` for
+  match framing. Use `controls_below_board` to place the controls underneath.
+- Use `animate_own_paths` to play the scene’s authored paths on your own moves.
+  Use `move_pulse` to mark newly added or changed piece types on specified boards.
+- Use `show_destinations` to expose the selected piece’s available destinations,
+  or `instructions_piece` to suppress a redundant help piece when the match
+  menu already provides instructions.
+- Scene filters and style overrides refer to the game’s declared IDs and string
+  keys. `conditional_labels` tests your audience’s projected view.
+  `grid_move_identity` can associate a previous and current piece by authored
+  row and column paths when IDs are position-based. Prefer stable piece IDs
+  when authoring a new reducer.
+- Private pass-and-play feedback is configured with `turn_feedback`. See the
+  [rules API](server-side-game-api.md#local-turn-feedback).
+
 
 For a presentation update, construct the complete resulting import payload,
 record the full test flow for it under the credential used by PATCH, and then

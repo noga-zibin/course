@@ -435,8 +435,6 @@ def main():
     payload, combined_cases = package_with_fixtures()
     target = DEST / 'backgammon.json'
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
-    (ROOT / 'static' / 'backgammon-declarative-ui.json').write_text(
-        json.dumps(payload['declarative_ui'], ensure_ascii=False, indent=2) + '\n')
     (ROOT / 'tests/fixtures/declarative/backgammon-combined-cases.json').write_text(
         json.dumps(combined_cases, ensure_ascii=False, indent=2) + '\n')
     authority = hashlib.sha256(payload['server_code'].encode()).hexdigest()

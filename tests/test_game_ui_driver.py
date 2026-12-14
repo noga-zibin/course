@@ -2,6 +2,7 @@
 
 import io
 import json
+from pathlib import Path
 import stat
 import urllib.error
 
@@ -10,18 +11,25 @@ import pytest
 from game_platform.agent_import import GameImport
 from game_platform.game_contract import ContractLogic
 from game_platform.game_traces import replay_match
+from game_platform.game_ui_actions import replay_actions
+from game_platform.tests.fixture_game_actions import scene_event
 from game_platform.tests.game_cases import game_cases
+from game_platform.tools.declarative_demo import DEMO_KINDS
 from game_platform.tools import game_ui_driver as release
 
 
-@pytest.mark.parametrize("kind", game_cases(release.DEMO_KINDS))
+PACKAGES = Path(__file__).resolve().parents[1] / "games" / "declarative"
+
+
+@pytest.mark.parametrize("kind", game_cases(DEMO_KINDS))
 def test_every_packaged_ui_trace_agrees_with_authoring_replay(kind):
-    body = GameImport.model_validate(json.loads((release.PACKAGES / f"{kind}.json").read_text()))
-    index = release.DEMO_KINDS.index(kind) % 5
+    body = GameImport.model_validate(json.loads((PACKAGES / f"{kind}.json").read_text()))
+    index = DEMO_KINDS.index(kind) % 5
     mode, human_seat = [("pass_and_play", None), ("multiplayer", None),
                         ("against_computers", 0), ("against_computers", 1),
                         ("multiplayer", None)][index]
-    trace, observations = release.play_trace(body, seed=903 + index, mode=mode, human_seat=human_seat)
+    trace, observations = release.play_trace(body, seed=903 + index, mode=mode, human_seat=human_seat,
+                                             find_event=scene_event)
     assert trace["moves"] and len(observations) == len(trace["moves"])
     assert len(trace["states"]) == len(trace["moves"]) + 1
     initial = ContractLogic(body.server_code, body.unit_tests).call(
@@ -103,3 +111,21 @@ def test_publication_retries_a_concurrent_catalog_update(monkeypatch, method, pa
     assert result == {"id": "same-publication"}
     assert len(requests) == 2 and requests[0] == requests[1]
     assert requests[0][0] == (method or "POST")
+
+
+
+def test_explicit_scene_path_checks_each_input_and_plays_the_expected_move():
+    class UI:
+        def reduce(self, event, local):
+            if event["event"]["type"] == "change":
+                return {"scene": {"controls": [{"id": "confirm"}]}, "local_state": event["event"]["value"]}
+            return {"scene": {}, "make_move": {"text": local}}
+
+    frame = {"scene": {"controls": [{"id": "input", "kind": "text"}]}}
+    actions = [{"id": "input", "type": "change", "value": "one"}, {"id": "confirm", "type": "tap"}]
+    move = {"text": "one"}
+    assert replay_actions(UI(), {}, frame, move, actions)["make_move"] == move
+    with pytest.raises(ValueError, match="event is not offered"):
+        replay_actions(UI(), {}, frame, move, list(reversed(actions)))
+    with pytest.raises(ValueError, match="end by emitting"):
+        replay_actions(UI(), {}, frame, {"text": "two"}, actions)

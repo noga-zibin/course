@@ -5,25 +5,26 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import vm from 'node:vm';
 import {contentBounds, position} from '../../frontends/portal/src/game/validation';
-import {backgammonMatchPresentation} from '../../frontends/portal/src/game/backgammonMatchPresentation';
+import {matchBoardPresentation} from '../../frontends/portal/src/game/matchBoardLayout';
 
 const directory=process.argv[2], packages=process.argv[3];
 const key='buildplay.shared.v1.visitor',filename=createHash('sha256').update(key).digest('hex')+'.json';
 const date='2026-01-01T00:00:00.000Z';
 type Point={x:number;y:number};
 type Action={id:string; label?:string; at?:Point; to?:Point; lift?:number; until?:string; absent?:string; spentDie?:Point};
-async function published(slug:string,id:string,version:number) {
+async function published(slug:string,id:string) {
   let raw;
   if(packages)raw=JSON.parse(readFileSync(path.join(packages,slug+'-public.json'),'utf8'));
   else {
-    const response=await fetch('https://buildplay.fun/games/'+id+'/versions/'+version);
-    if(!response.ok)throw Error('Could not read '+slug+' version '+version);
+    const response=await fetch('https://buildplay.fun/games/'+id);
+    if(!response.ok)throw Error('Could not read the published package for '+slug);
     raw=await response.json();
   }
-  if(raw.id!==id||raw.version!==version||!raw.server_code||!raw.declarative_ui||!raw.supports_local_practice)throw Error('Incomplete pinned game '+slug);
+  if(raw.id!==id||!Number.isSafeInteger(raw.version)||raw.deleted||raw.published===false||
+    !raw.server_code||!raw.declarative_ui||!raw.supports_local_practice)throw Error('Incomplete published game '+slug);
   // Store only the fields read by the local player and rules runtime.
   return Object.fromEntries(['id','version','name','description','server_code','declarative_ui','game_schemas','renderer_type',
-    'allowed_player_counts','all_state_public','supports_local_practice','ui_instructions','game_logic_rules'].map(k=>[k,raw[k]]));
+    'allowed_player_counts','all_state_public','public_rules_state','supports_local_practice','match_display','game_ui_rules','game_logic_rules','tutorial_text'].map(k=>[k,raw[k]]));
 }
 function makeCase(slug:string,game:any,mode:string,level:number,setup=false,midgame=false){
   const bg=slug==='backgammon',computer=mode==='computer';
@@ -68,9 +69,13 @@ function makeCase(slug:string,game:any,mode:string,level:number,setup=false,midg
   const state=view(),spec=game.declarative_ui;
   const message={type:'state_changed',state,view:state,status:'ongoing',move_count:ctx.move_count,last_move_player_index:previous,
     players,my_player_index:seat(),acting_for_player_index:seat(),turn_of_player_index:seat(),turn_of_player_indices:[seat()],locale:'en',direction:'ltr',strings:spec.strings||{}};
-  let scene=ui.reduce(message,{}).scene;
-  if(bg)scene=backgammonMatchPresentation.presentScene!(scene,message as any);
-  const bounds=contentBounds(spec,scene,bg?spec.boards.filter(backgammonMatchPresentation.visibleBoard):undefined);
+  const presentation=matchBoardPresentation(game.match_display,false);
+  const raw=ui.reduce(message,{}).scene;
+  const scene=presentation?.presentScene(raw,message as any)??raw;
+  if(game.match_display?.instructions_piece&&(game.game_logic_rules||game.game_ui_rules||game.tutorial_text)){
+    scene.pieces=scene.pieces?.filter(piece=>piece.id!==game.match_display.instructions_piece);
+  }
+  const bounds=contentBounds(spec,scene,presentation?.visibleBoard?spec.boards.filter(presentation.visibleBoard):undefined);
   const at=(v:any):Point=>{if(!v)throw Error('Missing control in '+id);const {x,y}=position(spec,v);return{x,y};};
   const piece=(name:string)=>scene.pieces?.find((p:any)=>p.id===name);
   const actions:Action[]=[];
@@ -136,8 +141,8 @@ function makeCase(slug:string,game:any,mode:string,level:number,setup=false,midg
   writeFileSync(path.join(dir,'scenario.json'),JSON.stringify(scenario,null,2));return scenario;
 }
 async function main(){
-  const bg=await published('backgammon','5f5293c3-2a3a-4eec-b631-9debf59be0ca',11);
-  const four=await published('connect4','e299b14e-480d-44f3-8132-74282a46cebc',6);
+  const bg=await published('backgammon','5f5293c3-2a3a-4eec-b631-9debf59be0ca');
+  const four=await published('connect4','e299b14e-480d-44f3-8132-74282a46cebc');
   const cases=[makeCase('connect4',four,'pass',0),makeCase('connect4',four,'computer',0),makeCase('backgammon',bg,'pass',1),
     ...[0,1,2,3].map(i=>makeCase('backgammon',bg,'computer',i)),makeCase('backgammon',bg,'computer',1,true),
     makeCase('backgammon',bg,'pass',1,false,true)];

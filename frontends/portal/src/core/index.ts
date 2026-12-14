@@ -1,3 +1,4 @@
+import {readTurnFeedback, turnFeedbackText, type TurnFeedback} from '../game/matchBoardLayout';
 import {requiresPassAndPlayHandoff, usesPublicRulesState} from './public-game-state';
 import {matchPlayerLabel} from './player-label';
 import {AccountScopeChangedError,visibleErrorMessage} from './account-scope';
@@ -78,26 +79,6 @@ const bundled = { ...bundledV1, ...bundledPublic, game_schemas: {...bundledV1.ga
 const bundledPackages = [bundledV1, bundledV2, bundled];
 const bundledPackage = (id: string, version: number) => bundledPackages.find(game => game.id === id && game.version === version);
 const LOCAL_COMPUTER_MOVE_LIMIT = 200;
-type LocalTurnFeedback =
-  | {kind: 'card_drawn'; card: string}
-  | {kind: 'question_answered'; answer: boolean}
-  | {kind: 'memory_mismatch'; first: number; second: number};
-
-function readLocalTurnFeedback(input: unknown): LocalTurnFeedback | null {
-  if (!input || typeof input !== 'object') return null;
-  const value = input as Record<string, unknown>;
-  if (value.kind === 'card_drawn' && typeof value.card === 'string' && /^(?:[2-9]|10|[AJQK])[♣♦♥♠]$/u.test(value.card)) {
-    return {kind: value.kind, card: value.card};
-  }
-  if (value.kind === 'question_answered' && typeof value.answer === 'boolean') {
-    return {kind: value.kind, answer: value.answer};
-  }
-  const validFace = (face: unknown): face is number => typeof face === 'number' && Number.isInteger(face) && face >= 1 && face <= 8;
-  if (value.kind === 'memory_mismatch' && validFace(value.first) && validFace(value.second) && value.first !== value.second) {
-    return {kind: value.kind, first: value.first, second: value.second};
-  }
-  return null;
-}
 class RemovedSavedMatchError extends Error {
   constructor(){super(copyText('This saved copy was removed from this device.'));}
 }
@@ -122,7 +103,7 @@ export class PortalStore {
   private matchIndexRevision = 0;
   private randomOpponentRequest?: {scope: string; id: string};
   private selection = 0;
-  private localTurnFeedback: {matchId: string; moveCount: number; selection: number; generation: number; feedback: LocalTurnFeedback} | null = null;
+  private localTurnFeedback: {matchId: string; moveCount: number; selection: number; generation: number; feedback: TurnFeedback} | null = null;
   private replaySelection = 0;
   private localOnly = false;
   private accountSelectionWrites: Promise<void> = Promise.resolve();
@@ -1099,7 +1080,8 @@ export class PortalStore {
     // Polls for the same immutable rules can reuse the verified presentation.
     // Only a versioned lookup can do this. Catalog opens must check the latest version.
     if(version!==undefined&&prepared?.generation===generation&&prepared.owner===owner&&
-      prepared.game.id===id&&prepared.game.version===version&&this.exactPackage(id,version))
+      prepared.game.id===id&&prepared.game.version===version&&this.exactPackage(id,version)&&
+      (Object.hasOwn(prepared.game, 'match_display') || id===bundled.id || this.localOnly || !isOnline()))
       return Promise.resolve(localizeGame(prepared.game));
     const key=JSON.stringify([generation,this.state.baseUrl,owner,id,version,matchId]);
     const current=this.pendingPackages.get(key);
@@ -1133,8 +1115,22 @@ export class PortalStore {
     const path = version === undefined ? `/games/${encodeURIComponent(id)}` : `/games/${encodeURIComponent(id)}/versions/${version}`;
     const cached = version !== undefined && isValidDownloadedGame(this.data.responses[path],id,version);
     let game: Game;
-    if (cached) game = await this.cached(path);
-    else {
+    if (cached) {
+      game = await this.cached(path);
+      // Match display settings are game-wide. Refresh them independently
+      // of the immutable rules package, and keep the download usable offline.
+      if (!this.localOnly && isOnline() && Date.now() >= this.retryAfter) {
+        const displayPath = `/games/${encodeURIComponent(id)}/match-display`;
+        const display = await this.api.request('GET',displayPath,undefined,this.state.account,
+          undefined,false,1000).catch(() => undefined);
+        guard();
+        if (display?.game_id === id && Object.hasOwn(display, 'match_display') &&
+            !equal(game.match_display, display.match_display)) {
+          game = {...game, match_display: display.match_display};
+          await this.cache(path,game);
+        }
+      }
+    } else {
       // Verify identity and completeness before saving: a partial response or a
       // different version must never become an immutable offline package.
       try {
@@ -1936,9 +1932,11 @@ export class PortalStore {
     if (!receipt || !match?.awaitingHandoff || this.state.replayIndex !== null ||
         receipt.selection !== this.selection || receipt.generation !== this.generation ||
         receipt.matchId !== match.id || receipt.moveCount !== match.move_count) return null;
-    return receipt.feedback;
+    const game = this.state.game;
+    return turnFeedbackText(game?.match_display, receipt.feedback, getLocale(),
+      gameTexts(game)?.strings ?? game?.declarative_ui?.strings);
   }
-  private keepLocalTurnFeedback(next: LocalMatch, selection: number, feedback: LocalTurnFeedback | null) {
+  private keepLocalTurnFeedback(next: LocalMatch, selection: number, feedback: TurnFeedback | null) {
     if (selection !== this.selection || this.state.selectedMatch?.id !== next.id) return;
     this.localTurnFeedback = next.awaitingHandoff && feedback
       ? {matchId: next.id, moveCount: next.move_count, selection, generation: this.generation, feedback}
@@ -1969,7 +1967,7 @@ export class PortalStore {
       next_actors:next.turn_of_player_indices,
     };
     const feedback = next.awaitingHandoff && next.last_move_player_index === actor
-      ? readLocalTurnFeedback(result.local_turn_feedback) : null;
+      ? readTurnFeedback(game.match_display, result.local_turn_feedback) : null;
     return {next,human,computer,turnTrace,feedback};
   }
   private observePracticeTurn(next:LocalMatch) {

@@ -28,7 +28,6 @@ import {NativeGestureRoot} from './ui/NativeGestureRoot';
 import {matchDockSize} from './ui/bugPosition';
 import {diagnosticPath,recordDiagnosticPage,recordDiagnosticEvent,rememberDiagnosticSecrets} from './core/diagnostics';
 import {installWebApp,updatePortalAnalytics} from './ui/webApp';
-import {BACKGAMMON_GAME_ID} from './game/backgammonMatchPresentation';
 import {fillsMatchLandscape} from './game/matchBoardLayout';
 import {getDirection} from './platform/i18n';
 import {configureReporter,createReporter,reportClientIssue,reportHttpError} from './core/reporting';
@@ -93,8 +92,8 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const detailPadding = width < 600 ? 14 : 28;
   const insets=useSafeAreaInsets();
   const fittedBoard=boardVisible&&!p.selectedMatch?.awaitingHandoff;
-  const backgammonStage=fittedBoard&&p.selectedMatch?.game_id===BACKGAMMON_GAME_ID;
-  const fillBoard=fittedBoard&&fillsMatchLandscape(p.selectedMatch?.game_id,width,height);
+  const fixedFrame=fittedBoard&&p.game?.match_display?.fixed_frame;
+  const fillBoard=fittedBoard&&fillsMatchLandscape(p.game?.match_display,width,height);
   const [localOnly]=useState(readLocalUiTest);
   const [feedbackId,setFeedbackId]=useState('');
   const [buildId,setBuildId]=useState('');
@@ -659,7 +658,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       </Dialog>}
       <View style={{flex:1,flexDirection:'row',minHeight:0}}>
         {((Feedback&&feedbackId)||(Build&&buildId))&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
-        backgammonStage||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
+        fixedFrame||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
         fullChats?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} enabled={Platform.OS==='ios'}
           style={{flex:1,minWidth:0,minHeight:0,marginBottom:call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</KeyboardAvoidingView>:
         <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}

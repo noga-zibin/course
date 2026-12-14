@@ -4,13 +4,16 @@ import {createHash} from 'node:crypto';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import {BACKGAMMON_GAME_ID, backgammonMatchPresentation} from '../../frontends/portal/src/game/backgammonMatchPresentation';
+import {matchBoardPresentation} from '../../frontends/portal/src/game/matchBoardLayout';
 import {contentBounds, position} from '../../frontends/portal/src/game/validation';
 import type {Piece, Target} from '../../frontends/portal/src/game/types';
 
 const output = process.argv[2];
 const pkg = JSON.parse(readFileSync(path.join(__dirname, '../../games/declarative/backgammon.json'), 'utf8'));
-const game = {id: BACKGAMMON_GAME_ID, version: 10, name: 'Backgammon', description: pkg.description, renderer_type: 'declarative',
+const matchDisplay = JSON.parse(readFileSync(path.join(__dirname,
+  '../../tests/fixtures/portal-parity/backgammon-match-display.json'), 'utf8'));
+const game = {id: '5f5293c3-2a3a-4eec-b631-9debf59be0ca', version: 10, name: 'Backgammon', description: pkg.description,
+  renderer_type: 'declarative', match_display: matchDisplay,
   all_state_public: pkg.all_state_public, allowed_player_counts: pkg.allowed_player_counts, supports_local_practice: true,
   server_code: pkg.server_code, declarative_ui: pkg.declarative_ui, ui_instructions: pkg.ui_instructions,
   game_logic_rules: pkg.rules, game_schemas: Object.fromEntries(['move','view','state'].map(k=>[k,pkg.unit_tests[k+'_schema']]))};
@@ -42,10 +45,10 @@ const msg={type:'state_changed',state,view:state,status:'ongoing',move_count:ctx
   players,my_player_index:seat(),acting_for_player_index:seat(),turn_of_player_index:seat(),turn_of_player_indices:[seat()],
   locale:'en',direction:'ltr',strings:game.declarative_ui.strings||{}};
 const spec=game.declarative_ui;
-const presentation=backgammonMatchPresentation!;
-const scene=presentation.presentScene!(ui.reduce(msg,{}).scene,msg as any);
-scene.pieces=scene.pieces?.filter(piece=>piece.id!=='help');
-const bounds=contentBounds(spec,scene,spec.boards.filter(presentation.visibleBoard));
+const presentation=matchBoardPresentation(game.match_display,false)!;
+const scene=presentation.presentScene(ui.reduce(msg,{}).scene,msg as any);
+scene.pieces=scene.pieces?.filter(piece=>piece.id!==game.match_display.instructions_piece);
+const bounds=contentBounds(spec,scene,presentation.visibleBoard?spec.boards.filter(presentation.visibleBoard):undefined);
 const at=(item:Piece|Target)=>{const {x,y}=position(spec,item);return {x,y};};
 // Use one die, and prefer a long cross-board drag with a visible checker at both ends.
 const choices=displayed.legalMoves.flatMap((move:{from:number;to:number;die:number})=>{

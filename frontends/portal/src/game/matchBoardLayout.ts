@@ -1,87 +1,149 @@
 import type {GameRendererProps} from './GameRenderer';
-import {BACKGAMMON_GAME_ID} from './backgammonMatchPresentation';
+import type {Piece, PieceType, Point, Scene, StateMessage} from './types';
+import {pieceActions} from './validation';
 
-export const CONNECT_FOUR_GAME_ID='e299b14e-480d-44f3-8132-74282a46cebc';
-export const CHECKERS_GAME_ID='04aad4ba-8cf6-4dd5-8d65-9dead4dab5ee';
-export const CHESS_GAME_ID='5ceeb4a4-da2f-4218-884e-d485968d9c78';
-export const FOUR_PLAYER_CHESS_GAME_ID='9ec4c247-3a06-4099-a529-7912e53f31fa';
-export const MONOPOLY_CITY_GAME_ID='1a94829a-e417-4c3f-b344-c6581412dcb7';
-export const CHUTES_AND_LADDERS_GAME_ID='88301920-51b3-4588-aa64-f8f6e3150a59';
-export const MEHEN_GAME_ID='da9757af-4ab4-4e8e-88ae-eb06f1cec5b5';
-export const POKER_GAME_ID='52558ab7-e15e-4295-832a-31088ccd2ad1';
+type Path = string[];
+type GridMoveIdentity = {
+  board: string; id_prefix: string; origin: Point; step: Point; rows: number; columns: number;
+  from_row: Path; from_column: Path; to_row: Path; to_column: Path;
+};
+export type MovePulse = {piece_types: string[]; boards: string[]; duration_ms: number};
+export type MatchDisplay = {
+  compact_landscape?: boolean;
+  fixed_frame?: boolean;
+  landscape_max_aspect?: number;
+  reveal_boards_in_landscape?: boolean;
+  active_outline_width?: number;
+  animate_own_paths?: boolean;
+  controls_below_board?: boolean;
+  show_destinations?: boolean;
+  destinations_from_version?: number;
+  instructions_piece?: string;
+  hidden_boards?: string[];
+  hide_labels?: boolean;
+  hidden_labels?: string[];
+  hidden_pieces?: string[];
+  hidden_control_strings?: string[];
+  conditional_labels?: Record<string, {path: Path; test: 'truthy' | 'present'}[]>;
+  label_positions?: Record<string, Point>;
+  piece_min_y?: Record<string, number>;
+  alternate_tap_pieces?: Record<string, string>;
+  piece_styles?: Record<string, Partial<PieceType>>;
+  grid_move_identity?: GridMoveIdentity;
+  roll_settle_ms?: number;
+  turn_pause_ms?: number;
+  move_pulse?: MovePulse;
+  turn_feedback?: {string_key: string; when?: Record<string, string | boolean | number>; parameters?: string[]}[];
+  feedback_strings?: Record<string, Record<string, string>>;
+};
 
-export function fillsMatchLandscape(gameId:string|undefined,width:number,height:number) {
-  return (gameId===CHESS_GAME_ID||gameId===BACKGAMMON_GAME_ID)&&width>height&&height<600;
+export function fillsMatchLandscape(display: MatchDisplay | null | undefined, width: number, height: number) {
+  return Boolean(display?.compact_landscape && width > height && height < 600);
 }
 
-const chessPresentation:NonNullable<GameRendererProps['boardPresentation']>={
-  activeOutlineWidth:4,
-  presentScene:(scene,message)=>{
-    const strings=message.strings as Record<string,string>|undefined;
-    return {...scene,labels:scene.labels?.filter(label=>label.id!=='title'),
-      controls:scene.controls?.filter(control=>control.label!==(strings?.text_20||'Resign'))};
-  },
-  animateOwnPaths:true,
-};
-const chessLandscapePresentation={...chessPresentation,visibleBoard:()=>true};
-export const chessMatchPresentation=(landscape:boolean)=>landscape?chessLandscapePresentation:chessPresentation;
+export function matchBoardFrame(display: MatchDisplay | null | undefined, landscape: boolean,
+    frame: {width: number; height: number} | undefined) {
+  if (!display?.landscape_max_aspect || !landscape || !frame || frame.width <= 0 || frame.height <= 0) return;
+  return {width: Math.min(frame.width, display.landscape_max_aspect * frame.height),
+    height: Math.min(frame.height, frame.width)};
+}
 
-const fourPlayerChessMatchPresentation:NonNullable<GameRendererProps['boardPresentation']>={
-  presentScene:(scene,message,previousScene,previousMessage)=>{
-    const view=message.view&&typeof message.view==='object'&&!Array.isArray(message.view)
-      ? message.view as Record<string,unknown> : null;
-    const lastMove=view?.lastMove;
-    if(!previousScene||!previousMessage||message.replay||previousMessage.replay||
-      !Number.isSafeInteger(message.move_count)||message.move_count!==previousMessage.move_count!+1||
-      !Number.isInteger(message.last_move_player_index)||!lastMove||typeof lastMove!=='object'||Array.isArray(lastMove))return scene;
-    const move=lastMove as Record<string,unknown>;
-    const {fr,fc,tr,tc}=move;
-    const valid=[fr,fc,tr,tc].every(value=>Number.isInteger(value)&&Number(value)>=0&&Number(value)<14);
-    if(!valid)return scene;
-    const at=(r:number,c:number)=>(piece:{id:string;board:string;position:{x:number;y:number}|{cell:string}})=>
-      piece.board==='main'&&'x' in piece.position&&piece.position.x===21+c*42&&piece.position.y===21+r*42;
-    const from=previousScene.pieces?.find(piece=>/^piece_\d+_\d+$/.test(piece.id)&&at(Number(fr),Number(fc))(piece));
-    const to=scene.pieces?.find(piece=>/^piece_\d+_\d+$/.test(piece.id)&&at(Number(tr),Number(tc))(piece));
-    if(!from||!to||from.id===to.id)return scene;
-    return {...scene,pieces:scene.pieces?.map(piece=>piece.id===to.id?{...piece,id:from.id}:piece)};
-  },
-  pieceTypeOverrides:{
-    seat_0:{shape:'circle',width:38,height:38,font_size:30,border_color:'#7f1d1d'},
-    seat_1:{shape:'circle',width:38,height:38,font_size:30,border_color:'#1e3a8a'},
-    seat_2:{shape:'circle',width:38,height:38,font_size:30,border_color:'#14532d'},
-    seat_3:{shape:'circle',width:38,height:38,font_size:30,border_color:'#581c87'},
-  },
-  animateOwnPaths:true,
-};
-
-export const checkersMatchPresentation:NonNullable<GameRendererProps['boardPresentation']>={
-  presentScene:scene=>({...scene,labels:[]}),
-  animateOwnPaths:true,
-};
-
-export const connectFourMatchPresentation:NonNullable<GameRendererProps['boardPresentation']>={
-  presentScene:scene=>scene,
-  animateOwnPaths:true,
-};
-
-const authoredMovePathPresentation:NonNullable<GameRendererProps['boardPresentation']>={
-  presentScene:scene=>scene,
-  animateOwnPaths:true,
-};
-
-const pokerMatchPresentation:NonNullable<GameRendererProps['boardPresentation']>={
-  presentScene:scene=>scene,
-  controlsBelowBoard:true,
-};
-
-export function matchBoardPresentation(gameId:string,landscape:boolean) {
-  switch(gameId) {
-    case CHESS_GAME_ID: return chessMatchPresentation(landscape);
-    case FOUR_PLAYER_CHESS_GAME_ID: return fourPlayerChessMatchPresentation;
-    case CHECKERS_GAME_ID: return checkersMatchPresentation;
-    case CONNECT_FOUR_GAME_ID: return connectFourMatchPresentation;
-    case MONOPOLY_CITY_GAME_ID:
-    case CHUTES_AND_LADDERS_GAME_ID: return authoredMovePathPresentation;
-    case POKER_GAME_ID: return pokerMatchPresentation;
+function readPath(value: unknown, path: Path): unknown {
+  for (const key of path) {
+    if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) return undefined;
+    value = (value as Record<string, unknown>)[key];
   }
+  return value;
+}
+
+function remapMovingPiece(grid: GridMoveIdentity, message: StateMessage, pieces: Piece[] | undefined,
+    previousScene?: Scene, previousMessage?: StateMessage | null): Piece[] | undefined {
+  if (!previousScene || !previousMessage || message.replay || previousMessage.replay ||
+      !Number.isSafeInteger(message.move_count) || message.move_count !== previousMessage.move_count! + 1 ||
+      !Number.isInteger(message.last_move_player_index)) return pieces;
+  const at = (candidates: Piece[] | undefined, rowPath: Path, columnPath: Path) => {
+    const row = readPath(message.view, rowPath), column = readPath(message.view, columnPath);
+    if (typeof row !== 'number' || !Number.isInteger(row) || row < 0 || row >= grid.rows ||
+        typeof column !== 'number' || !Number.isInteger(column) || column < 0 || column >= grid.columns) return;
+    return candidates?.find(piece => piece.board === grid.board && piece.id.startsWith(grid.id_prefix) &&
+      'x' in piece.position && piece.position.x === grid.origin.x + column * grid.step.x &&
+      piece.position.y === grid.origin.y + row * grid.step.y);
+  };
+  const from = at(previousScene.pieces, grid.from_row, grid.from_column);
+  const to = at(pieces, grid.to_row, grid.to_column);
+  if (!from || !to || from.id === to.id || pieces?.some(piece => piece.id === from.id)) return pieces;
+  return pieces?.map(piece => piece === to ? {...piece, id: from.id} : piece);
+}
+
+export function matchBoardPresentation(display: MatchDisplay | null | undefined, landscape: boolean):
+    GameRendererProps['boardPresentation'] {
+  if (!display) return;
+  const {
+    hidden_boards: hiddenBoards, hidden_labels: hiddenLabels, hidden_pieces: hiddenPieces,
+    alternate_tap_pieces: alternatePieces, label_positions: positions, piece_min_y: minimums,
+    conditional_labels: conditions, hidden_control_strings: hiddenControls, grid_move_identity: grid,
+    roll_settle_ms: roll, turn_pause_ms: pause,
+  } = display;
+  return {
+    visibleBoard: landscape && display.reveal_boards_in_landscape ? () => true :
+      hiddenBoards?.length ? board => !hiddenBoards.includes(board.id) : undefined,
+    presentScene(scene, message, previousScene, previousMessage) {
+      const view = message.view ?? message.state;
+      const labels = display.hide_labels ? [] : scene.labels?.flatMap(label => {
+        if (hiddenLabels?.includes(label.id)) return [];
+        if (conditions && Object.hasOwn(conditions, label.id) && !conditions[label.id].some(condition => {
+          const value = readPath(view, condition.path);
+          return condition.test === 'present' ? value != null : Boolean(value);
+        })) return [];
+        return [positions && Object.hasOwn(positions, label.id) ? {...label, ...positions[label.id]} : label];
+      });
+      const pieces = scene.pieces?.flatMap(piece => {
+        if (hiddenPieces?.includes(piece.id)) return [];
+        if (alternatePieces && Object.hasOwn(alternatePieces, piece.id) &&
+            scene.pieces?.some(other => other.id === alternatePieces[piece.id] && !other.hidden && pieceActions(other).includes('tap'))) return [];
+        const minY = minimums && Object.hasOwn(minimums, piece.id) ? minimums[piece.id] : undefined;
+        return [minY !== undefined && 'y' in piece.position && piece.position.y < minY
+          ? {...piece, position: {...piece.position, y: minY}} : piece];
+      });
+      const suppressed = new Set(hiddenControls?.map(key => readPath(message.strings, [key])));
+      const controls = scene.controls?.filter(control => !suppressed.has(control.label));
+      return {...scene, labels, controls, pieces: grid ? remapMovingPiece(grid, message, pieces, previousScene, previousMessage) : pieces};
+    },
+    pieceTypeOverrides: display.piece_styles,
+    activeOutlineWidth: display.active_outline_width,
+    controlsBelowBoard: display.controls_below_board,
+    animateOwnPaths: display.animate_own_paths,
+    motion: roll === undefined && pause === undefined ? undefined : {
+      ...(roll === undefined ? {} : {roll_settle_ms: roll}),
+      ...(pause === undefined ? {} : {turn_pause_ms: pause}),
+    },
+  };
+}
+
+export type TurnFeedback = {stringKey: string; parameters: Map<string, string>};
+
+export function readTurnFeedback(display: MatchDisplay | null | undefined, receipt: unknown): TurnFeedback | null {
+  if (!receipt || typeof receipt !== 'object' || !display?.turn_feedback) return null;
+  for (const entry of display.turn_feedback) {
+    if (!Object.entries(entry.when ?? {}).every(([key, value]) => readPath(receipt, [key]) === value)) continue;
+    const parameters = new Map<string, string>();
+    for (const key of entry.parameters ?? []) {
+      const value = readPath(receipt, [key]);
+      if ((typeof value === 'string' && value.length <= 80) || (typeof value === 'number' && Number.isFinite(value))) {
+        parameters.set(key, String(value));
+      }
+    }
+    if (parameters.size === (entry.parameters?.length ?? 0)) return {stringKey: entry.string_key, parameters};
+  }
+  return null;
+}
+
+export function turnFeedbackText(display: MatchDisplay | null | undefined, feedback: TurnFeedback | null,
+    locale: string, gameStrings?: Record<string, string>): string | null {
+  if (!feedback) return null;
+  const {stringKey, parameters} = feedback;
+  const template = display?.feedback_strings?.[locale]?.[stringKey] ??
+    gameStrings?.[stringKey] ?? display?.feedback_strings?.en?.[stringKey];
+  if (typeof template !== 'string' || !template.trim()) return null;
+  return template.replace(/\{(\w+)\}/g, (token, key) => parameters.get(key) ?? token);
 }

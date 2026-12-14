@@ -1,5 +1,6 @@
 import datetime as dt
 import subprocess
+from dataclasses import replace
 
 import pytest
 
@@ -142,14 +143,19 @@ def test_match_display_can_be_changed_on_a_pinned_package(api):
     path = f"/games/{game['id']}"
     pinned = f"{path}/versions/{game['version']}"
     assert api.ok('GET', pinned)['match_display'] == display
+    stored = api.platform._store.get_game(game['id'])
+    api.platform._store.add_game_version(replace(stored, version=stored.version + 1))
 
     secret = {'game_addition_request_id_and_secret': body['game_addition_request_id_and_secret']}
     rejected = api.client.patch(path, json={**secret, 'match_display': {'unsupported_option': True}})
     assert rejected.status_code == 422
     updated = api.ok('PATCH', path, json={**secret, 'match_display': {'controls_below_board': True}})
-    assert updated['version'] == game['version']
+    assert updated['version'] == game['version'] + 1
     loaded = api.ok('GET', pinned)
     assert loaded['match_display'] == {'controls_below_board': True}
+    assert api.ok('GET', f'{path}/match-display') == {
+        'game_id': game['id'], 'match_display': updated['match_display'],
+    }
     assert loaded['declarative_ui'] == game['declarative_ui']
     assert loaded['server_code'] == game['server_code']
 

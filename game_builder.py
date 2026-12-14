@@ -26,6 +26,7 @@ from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdat
 from game_platform.game_builder_codex import CodexError, CodexInterrupted, run_codex
 from game_platform.game_traces import traces_supported
 from game_platform.i18n import LOCALE_CODES
+from game_platform.match_display import MatchDisplay
 from game_platform.service import InvalidRequestError
 
 logger = logging.getLogger(__name__)
@@ -156,9 +157,8 @@ what to build, answer the request and set outcome=answered. Provide a short list
 with the key rule or mechanic for each suggestion when useful. If asked what is missing
 from BuildPlay, compare against the supplied catalog, including names, aliases and
 equivalent rules. Use the catalog for BuildPlay availability and qualify uncertain
-matches. For example, if asked to find chess variants absent from BuildPlay, search for
-variants, filter out catalog matches, and explain the remaining options before inviting
-the player to pick one.
+matches. When looking for missing variants, search public sources for candidates, filter
+out catalog matches, and explain the remaining options before inviting the player to pick one.
 
 When the player asks to build a specific game, compare names, aliases and rules with the
 catalog. In matches, return integer refs only for existing games that closely match the
@@ -232,7 +232,7 @@ PRIVATE_RULES_REVIEW = output_object({
 PRESENTATION_STAGE = output_object({
     "viewport_json": TEXT_FIELD, "boards_json": TEXT_FIELD, "piece_types_json": TEXT_FIELD,
     "strings_json": TEXT_FIELD, "helpers": TEXT_FIELD, "reduce": TEXT_FIELD,
-    "ui_instructions": TEXT_FIELD, "captions": TEXT_LIST,
+    "ui_instructions": TEXT_FIELD, "captions": TEXT_LIST, "match_display_json": TEXT_FIELD, "action_paths_json": TEXT_FIELD,
 })
 LOCALIZATION_STAGE = output_object({
     locale: output_object({"metadata": TEXT_LIST, "captions": TEXT_LIST, "client": TEXT_LIST})
@@ -367,10 +367,11 @@ def rules_schema(fields):
     return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
 
 
-def tool(name, description, properties=None):
+def tool(name, description, properties=None, *, optional=()):
     return {"type": "function", "name": name, "description": description,
             "inputSchema": {"type": "object", "properties": properties or {},
-                            "required": list(properties or {}), "additionalProperties": False}}
+                            "required": [key for key in properties or {} if key not in optional],
+                            "additionalProperties": False}}
 
 
 TOOLS = [
@@ -397,8 +398,11 @@ TOOLS = [
     tool("rehearse_game_draft", "Run the saved original rules in QuickJS to find a complete match. "
          "Returns the first three moves, final move and outcome for walkthrough writing."),
     tool("make_game_materials", "Derive illustrations, examples and a legal walkthrough from the saved draft "
-         "and its completed rehearsal. Supply five captions: goal, first three moves, final move.",
-         {"captions": {"type": "array", "items": {"type": "string"}, "minItems": 5, "maxItems": 5}}),
+         "and its completed rehearsal. Supply five captions: goal, first three moves, final move. "
+         "For complex moves, supply action_paths mapping the 1-based rehearsal move number "
+         "to the exact sequence of offered UI events that plays it.",
+         {"captions": {"type": "array", "items": {"type": "string"}, "minItems": 5, "maxItems": 5},
+          "action_paths": {"type": "object", "additionalProperties": True}}, optional=("action_paths",)),
     tool("save_game_localizations", "Save translations by locale with three arrays: metadata (name, "
          "description, rules, instructions), captions, and client. Keep the source order.",
          {"locales": {"type": "object", "additionalProperties": {
@@ -677,7 +681,7 @@ class BuildAgent:
                     input_draft = {key: draft[key] for key in ("declarative_ui", "unit_tests", "server_code")}
                     input_draft["all_state_public"] = draft.get("all_state_public", False)
                     additions = self.draft_materials("complete", input_draft, rehearsal=rehearsal,
-                                                     captions=args["captions"])
+                                                     captions=args["captions"], action_paths=args.get("action_paths"))
                     updated = {**draft, **additions}
                     self.check_candidate_fields(updated)
                     tested = None
@@ -1042,6 +1046,10 @@ class BuildAgent:
                             "Actions 'move' require nonempty move_targets. Return {scene,local_state} when "
                             "there is no move. Use the locale strings from frame.strings. Make the board "
                             "and its real legal moves playable via tap and, for movable pieces, drag/drop. "
+                            "For optional platform match layout or animation settings, use match_display_json "
+                            "with the match_display field from the live import schema. Otherwise supply '{}'. "
+                            "For moves with long action paths or free-form input, action_paths_json may map "
+                            "the 1-based rehearsal move number to its array of offered UI events. Otherwise supply '{}'. "
                             "The following rehearsal is the real opening and finish for the five captions "
                             "(goal, three opening moves, final move). " + json.dumps(review),
                             PRESENTATION_STAGE,
@@ -1059,9 +1067,15 @@ class BuildAgent:
                         language_errors = localization_errors(presentation, draft["server_code"])
                         if language_errors:
                             raise BuildError("\n".join(language_errors))
+                        display = MatchDisplay.model_validate_json(payload.get("match_display_json", "{}"))
+                        if settings := display.to_storage():
+                            draft["match_display"] = settings
                         draft["declarative_ui"] = presentation
                         draft["ui_instructions"] = payload["ui_instructions"]
-                        prepared = call_tool("make_game_materials", {"captions": payload["captions"]})
+                        prepared = call_tool("make_game_materials", {
+                            "captions": payload["captions"],
+                            "action_paths": json.loads(payload.get("action_paths_json", "{}")),
+                        })
                         if "error" in prepared:
                             raise BuildError(prepared["error"])
                         following = (

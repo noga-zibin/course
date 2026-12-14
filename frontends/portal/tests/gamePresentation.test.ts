@@ -1,50 +1,64 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {backgammonMatchPresentation} from '../src/game/backgammonMatchPresentation';
 import type {Piece,StateMessage} from '../src/game/types';
-import {chessMatchPresentation,connectFourMatchPresentation,matchBoardPresentation,MEHEN_GAME_ID,MONOPOLY_CITY_GAME_ID,POKER_GAME_ID} from '../src/game/matchBoardLayout';
+import {fillsMatchLandscape,matchBoardFrame,matchBoardPresentation,readTurnFeedback,turnFeedbackText} from '../src/game/matchBoardLayout';
 
-test('Chess, Connect Four and Monopoly City opt into their own move paths',()=>{
-  assert.equal(chessMatchPresentation(false).animateOwnPaths,true);
-  assert.equal(chessMatchPresentation(true).animateOwnPaths,true);
-  assert.equal(connectFourMatchPresentation.animateOwnPaths,true);
-  assert.equal(matchBoardPresentation(MONOPOLY_CITY_GAME_ID,false)?.animateOwnPaths,true);
-  assert.equal(matchBoardPresentation(MEHEN_GAME_ID,false),undefined);
-  assert.equal(matchBoardPresentation('other-game',false),undefined);
-  // The presentation layer exposes no selection-footer behaviour for any
-  // game, listed or not (Uno below has no registry entry of its own).
-  for(const id of [MONOPOLY_CITY_GAME_ID,POKER_GAME_ID,'b167b753-0bde-4ce8-960b-063b658bcce4'])
-    assert.equal('showSelectionFooter' in (matchBoardPresentation(id,false)??{}),false);
-  assert.equal(backgammonMatchPresentation?.animateOwnPaths,undefined);
+const frame = (fields: Partial<StateMessage> = {}): StateMessage =>
+  ({type:'state_changed', status:'ongoing', ...fields});
+
+test('games opt independently into frame sizing, control placement and own paths',()=>{
+  const display={compact_landscape:true,landscape_max_aspect:3,controls_below_board:true,animate_own_paths:true};
+  assert.equal(fillsMatchLandscape(display,844,390),true);
+  assert.equal(fillsMatchLandscape(display,390,844),false);
+  assert.equal(fillsMatchLandscape(display,1200,650),false);
+  assert.equal(fillsMatchLandscape({},844,390),false);
+  assert.deepEqual(matchBoardFrame(display,true,{width:900,height:250}),{width:750,height:250});
+  const presentation=matchBoardPresentation(display,true);
+  assert.equal(presentation?.controlsBelowBoard,true);
+  assert.equal(presentation?.animateOwnPaths,true);
+  assert.equal(matchBoardPresentation(undefined,false),undefined);
 });
 
-test('Poker keeps its betting controls below the board',()=>{
-  assert.equal(matchBoardPresentation(POKER_GAME_ID,false)?.controlsBelowBoard,true);
-  assert.equal(connectFourMatchPresentation.controlsBelowBoard,undefined);
+test('scene options respect active alternate pieces and view conditions',()=>{
+  const presentation=matchBoardPresentation({
+    alternate_tap_pieces:{tool:'token'},hidden_pieces:['duplicate'],piece_min_y:{instructions:-18},
+    conditional_labels:{notice:[{path:['public','offer'],test:'present'}]},
+    label_positions:{notice:{x:5,y:7}},hidden_control_strings:['leave'],
+  },false)!;
+  const piece=(id:string,actions:Piece['actions']):Piece=>
+    ({id,type:'square',board:'main',position:{x:0,y:-40},actions});
+  const tool=piece('tool',['tap']),token=piece('token',['tap']),instructions=piece('instructions',['tap']);
+  const notice={id:'notice',text:'Prompt',x:10,y:10};
+  const result=presentation.presentScene({pieces:[tool,token,instructions,piece('duplicate',[])],labels:[notice]},
+    frame({view:{public:{offer:0}}}));
+  assert.deepEqual(result.pieces,[token,{...instructions,position:{x:0,y:-18}}]);
+  assert.deepEqual(result.labels,[{...notice,x:5,y:7}]);
+  const inactive={...token,hidden:true};
+  const neutral=presentation.presentScene({pieces:[tool,inactive],labels:[notice]},frame({view:{public:{offer:null}}}));
+  assert.deepEqual(neutral.pieces,[tool,inactive]);
+  assert.deepEqual(neutral.labels,[]);
 });
 
-test('the Backgammon match has one doubling control when the cube is tappable',()=>{
-  const button:Piece={id:'double',type:'tool_button',board:'main',position:{x:0,y:0},actions:['tap']};
-  const cube:Piece={id:'cube',type:'cube',board:'off',position:{x:0,y:0},actions:['tap']};
-  const message={view:{}} as StateMessage;
-  const show=backgammonMatchPresentation!.presentScene;
-  assert.deepEqual(show({pieces:[button,cube]},message).pieces,[cube]);
-  for(const inactive of [{...cube,actions:[]},{...cube,hidden:true}]){
-    assert.deepEqual(show({pieces:[button,inactive]},message).pieces,[button,inactive]);
-  }
+test('grid position identities follow the previous piece on a consecutive live move',()=>{
+  const presentation=matchBoardPresentation({grid_move_identity:{
+    board:'grid',id_prefix:'slot_',origin:{x:5,y:5},step:{x:10,y:10},rows:3,columns:3,
+    from_row:['move','from','0'],from_column:['move','from','1'],
+    to_row:['move','to','0'],to_column:['move','to','1'],
+  }},false)!;
+  const from:Piece={id:'slot_0_0',type:'token',board:'grid',position:{x:5,y:5}};
+  const to:Piece={...from,id:'slot_0_1',position:{x:15,y:5}};
+  const before=frame({move_count:1});
+  const after=frame({move_count:2,last_move_player_index:0,view:{move:{from:[0,0],to:[0,1]}}});
+  assert.deepEqual(presentation.presentScene({pieces:[to]},after,{pieces:[from]},before).pieces,[{...to,id:from.id}]);
+  assert.deepEqual(presentation.presentScene({pieces:[to]},{...after,replay:true},{pieces:[from]},before).pieces,[to]);
 });
 
-test('Backgammon keeps checker, die, and cube actions without redundant badges or tools',()=>{
-  const presentation=backgammonMatchPresentation!;
-  const checker:Piece={id:'checker_0_1',type:'checker',board:'main',
-    position:{x:30,y:30},actions:['move'],move_targets:['point_5']};
-  const tools:Piece[]=['help','hint','undo'].map(id=>({id,type:'tool_button',
-    board:'main',position:{x:30,y:-80},actions:['tap']}));
-  const die:Piece={id:'die_0',type:'die',board:'main',position:{x:30,y:60},actions:['tap']};
-  const cube:Piece={id:'cube',type:'cube',board:'off',position:{x:30,y:90},actions:['tap']};
-  const scene=presentation.presentScene({pieces:[checker,die,cube,...tools],
-    labels:[{id:'hint_move',text:'Try a move',x:30,y:30}]},{view:{}} as StateMessage);
-  assert.deepEqual(scene.pieces,[checker,die,cube,{...tools[0],position:{x:30,y:-18}}]);
-  assert.deepEqual(scene.labels,[]);
-  assert.equal('showSelectionFooter' in presentation,false);
+test('turn feedback matches authored receipts and formats only declared fields',()=>{
+  const options={turn_feedback:[{string_key:'notice',when:{kind:'selected'},parameters:['item']}],
+    feedback_strings:{en:{notice:'Selected {item}.'},es:{notice:'Selección: {item}.'}}};
+  const feedback=readTurnFeedback(options,{kind:'selected',item:'Blue'});
+  assert.equal(turnFeedbackText(options,feedback,'es'),'Selección: Blue.');
+  assert.equal(turnFeedbackText(options,feedback,'xx'),'Selected Blue.');
+  assert.equal(readTurnFeedback(options,{kind:'other',item:'Blue'}),null);
+  assert.equal(readTurnFeedback(options,{kind:'selected',item:{hidden:'Blue'}}),null);
 });

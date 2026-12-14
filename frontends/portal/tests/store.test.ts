@@ -890,10 +890,14 @@ test('the outgoing seat can read its own turn feedback before showing the pass s
     ...JSON.parse(readFileSync(new URL('../src/core/bundled-tictactoe.json', import.meta.url), 'utf8')),
     id: 'private-turn-feedback',
     all_state_public: false,
+    match_display: {
+      turn_feedback:[{string_key:'selected',when:{kind:'selection'},parameters:['item']}],
+      feedback_strings:{en:{selected:'You selected {item}.'}},
+    },
   };
   const restore = mockedFetch(url => url.pathname.startsWith('/games/private-turn-feedback') ? fixture : undefined);
   const runtime = testRuntime();
-  const feedback = {kind:'card_drawn', card:'7♥'};
+  const feedback = {kind:'selection', item:'blue'};
   const store = new PortalStore(async (...args) => {
     const result = await runtime(...args);
     return args[1] === 'applyMove' ? {...result,local_turn_feedback:feedback} : result;
@@ -903,7 +907,7 @@ test('the outgoing seat can read its own turn feedback before showing the pass s
     await store.actions.startPractice(fixture.id, {humans:2, computers:0});
     await store.actions.revealLocal();
     await store.actions.submitMove({cell:0});
-    assert.deepEqual(store.actions.localTurnFeedback(), feedback);
+    assert.equal(store.actions.localTurnFeedback(), 'You selected blue.');
     assert.equal(store.actions.presentationMessage().acting_for_player_index, null);
     assert.equal(store.actions.presentationMessage().local_play_mode, 'pass');
     await store.actions.revealLocal();

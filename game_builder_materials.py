@@ -11,7 +11,7 @@ from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_logic import GameLogic, InvalidMoveError
 from game_platform.game_traces import MAX_MOVES_PER_MATCH
 from game_platform.game_walkthrough import _players
-from game_platform.tools.game_ui_driver import scene_event, ui_message
+from game_platform.game_ui_actions import replay_actions, scene_event, ui_message
 
 
 def rehearse(draft):
@@ -158,7 +158,7 @@ def image_for(spec, scene, caption, *, cover=False):
     return {"caption": caption, "svg": "".join([*output, "</g></svg>"])}
 
 
-def complete(draft, rehearsal, captions):
+def complete(draft, rehearsal, captions, action_paths=None):
     steps = rehearsal["turns"]
     spec = draft["declarative_ui"]
     ui = DeclarativeLogic(spec)
@@ -170,6 +170,14 @@ def complete(draft, rehearsal, captions):
     if len(set(captions)) != 5:
         raise ValueError("The five captions must be distinct.")
 
+    paths = {} if action_paths is None else action_paths
+    move_numbers = {str(index) for index in range(1, len(steps) + 1)}
+    if (not isinstance(paths, dict) or len(paths) > 40 or any(
+            key not in move_numbers or
+            not isinstance(path, list) or not 1 <= len(path) <= 32
+            for key, path in paths.items())):
+        raise ValueError("Supply at most 40 action_paths keyed by rehearsal move number, with 1–32 events each.")
+
     seen_actions = set()
     for index, entry in enumerate(steps):
         move = entry["move"]
@@ -177,7 +185,8 @@ def complete(draft, rehearsal, captions):
         if isinstance(move, dict):
             shape = tuple((field, value if field in ("type", "kind", "action") and isinstance(value, str)
                            else type(value).__name__) for field, value in sorted(move.items()))
-        if index >= 3 and index != len(steps) - 1 and (shape in seen_actions or len(seen_actions) >= 16):
+        path = paths.get(str(index + 1))
+        if path is None and index >= 3 and index != len(steps) - 1 and (shape in seen_actions or len(seen_actions) >= 16):
             continue
         first_of_kind = shape not in seen_actions
         seen_actions.add(shape)
@@ -187,7 +196,10 @@ def complete(draft, rehearsal, captions):
                              public_rules_state=public)
         try:
             frame = ui.reduce(message)
-            scene_event(ui, message, frame, move)
+            if path is None:
+                scene_event(ui, message, frame, move)
+            else:
+                replay_actions(ui, message, frame, move, path)
             # Probe an interior option as well as the rehearsed move. In particular,
             # a wager UI with only minimum and maximum buttons cannot play its rules.
             if first_of_kind and isinstance(move, dict) and isinstance(message["view"], dict):
@@ -280,7 +292,7 @@ def main():
         if data["operation"] == "rehearse":
             result = rehearse(data["draft"])
         else:
-            result = complete(data["draft"], data["rehearsal"], data["captions"])
+            result = complete(data["draft"], data["rehearsal"], data["captions"], data.get("action_paths"))
         print(json.dumps({"result": result}, ensure_ascii=False))
     except Exception as error:
         print(json.dumps({"error": str(error)[:3000]}))

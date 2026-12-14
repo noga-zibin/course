@@ -1187,42 +1187,6 @@
     "hi": "अगला खिलाड़ी तैयार होने तक उसका बोर्ड छिपा रहता है।",
     "ar": "تبقى لوحة اللاعب التالي مخفية حتى يكون مستعدًا."
   },
-  "You drew {card}.": {
-    "es": "Robaste {card}.",
-    "fr": "Vous avez pioché {card}.",
-    "de": "Du hast {card} gezogen.",
-    "pt": "Você comprou {card}.",
-    "zh": "你抽到了 {card}。",
-    "hi": "आपने {card} निकाला।",
-    "ar": "لقد سحبت {card}."
-  },
-  "The answer is yes.": {
-    "es": "La respuesta es sí.",
-    "fr": "La réponse est oui.",
-    "de": "Die Antwort ist ja.",
-    "pt": "A resposta é sim.",
-    "zh": "答案是肯定的。",
-    "hi": "जवाब हाँ है।",
-    "ar": "الإجابة نعم."
-  },
-  "The answer is no.": {
-    "es": "La respuesta es no.",
-    "fr": "La réponse est non.",
-    "de": "Die Antwort ist nein.",
-    "pt": "A resposta é não.",
-    "zh": "答案是否定的。",
-    "hi": "जवाब नहीं है।",
-    "ar": "الإجابة لا."
-  },
-  "You flipped {first} and {second}.": {
-    "es": "Volteaste {first} y {second}.",
-    "fr": "Vous avez retourné {first} et {second}.",
-    "de": "Du hast {first} und {second} aufgedeckt.",
-    "pt": "Você virou {first} e {second}.",
-    "zh": "你翻开了 {first} 和 {second}。",
-    "hi": "आपने {first} और {second} पलटे।",
-    "ar": "لقد كشفت {first} و{second}."
-  },
   "I’m ready": {
     "es": "Estoy listo",
     "fr": "Je suis prêt",

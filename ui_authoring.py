@@ -1,26 +1,13 @@
 """Server-owned declarative play tests for a recorded game submission."""
 
 import json
-import math
-from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from game_platform import game_traces as traces
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_contract import ContractLogic
-from game_platform.tools.game_ui_driver import offered_events, ui_message
-
-
-class Action(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    type: str = Field(max_length=12)
-    id: str = Field(max_length=80)
-    piece_id: str | None = Field(default=None, max_length=80)
-    target_id: str | None = Field(default=None, max_length=80)
-    delta: float | None = None
-    factor: float | None = None
-    value: Annotated[str, Field(max_length=4000)] | int | float | bool | None = None
+from game_platform.game_ui_actions import Action, check_event, ui_message
 
 
 class PlayIn(BaseModel):
@@ -66,45 +53,6 @@ def scenario_goal(item):
     if item.get("winner") is not None:
         return {"type": "win", "player_index": item["winner"]}
     return {"type": "finish"}
-
-
-def check_event(scene, event):
-    if event["type"] != "change":
-        if event in offered_events(scene):
-            return
-        kind = event["type"]
-        if kind in ("rotate", "scale"):
-            key = "delta" if kind == "rotate" else "factor"
-            value = event.get(key, 0)
-            if event.keys() == {"type", "id", key} and (
-                0 < abs(value) <= 360 if kind == "rotate" else 0 < value <= 100
-            ) and any(piece["id"] == event["id"] and not piece.get("hidden")
-                      and kind in piece.get("actions", []) for piece in scene.get("pieces", [])):
-                return
-    else:
-        control = next((c for c in scene.get("controls", []) if c["id"] == event["id"]), None)
-        value = event.get("value")
-        if control and not control.get("disabled") and event.keys() == {"type", "id", "value"}:
-            if control.get("kind") == "text" and isinstance(value, str) and len(value) <= 4000:
-                return
-            if control.get("kind") == "choice" and any(
-                type(option["value"]) is type(value) and option["value"] == value
-                for option in control.get("options", [])
-            ):
-                return
-            if control.get("kind") == "number" and type(value) in (int, float):
-                if math.isfinite(value) and control.get("min", value) <= value <= control.get("max", value):
-                    step = control.get("step")
-                    base = control.get("min", 0)
-                    if not step:
-                        return
-                    steps = (value - base) / step
-                    if math.isfinite(steps):
-                        offset = round(steps) * step
-                        tolerance = 4 * math.ulp(1.0) * max(abs(value), abs(base), abs(offset))
-                        if abs(value - (base + offset)) <= tolerance:
-                            return
-    raise ValueError("The event is not offered by the current scene")
 
 
 class Play:

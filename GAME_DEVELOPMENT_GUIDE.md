@@ -50,11 +50,17 @@ filenames. The scratch directory is deleted when the request ends.
    by default. Return optional `animations` alongside `scene` to animate a
    local interaction or your own accepted move, such as turning a Twist Five
    plate; see [explicit scene animations](docs/declarative-games.md#animate-your-own-turn-and-local-interactions).
-   Games without this function keep the existing default animations.
+   Use [match display options](docs/agent-game-import.md#match-display-options)
+   when the match host should change framing, show destinations, or animate
+   confirmed moves for the person who made them.
 4. Inspect the reducer with `POST /games/declarative/validate` as needed. Use
    the [declarative play tests](docs/agent-game-import.md#declarative-play-tests)
    to exercise the actual controls and their effect on game state. Review
    enabled actions, piece visibility, spectator views and complete matches.
+   When the Builder cannot infer a long interaction from a legal move,
+   provide `action_paths` to `make_game_materials`, keyed by the 1-based
+   rehearsal move number. The server checks each event against the scene
+   and verifies that the final event plays the rehearsed move.
 5. Write a [guided walkthrough](docs/declarative-games.md#guided-walkthroughs) that
    teaches someone who has never read the rules. Introduce the goal, play a
    complete match, and explain the decisions behind the first three moves.
@@ -90,13 +96,11 @@ payload. Name, textual rules, images and other metadata edits need only the
 relevant artifact/translation checks. See [partial updates](docs/agent-game-import.md#updating-a-game)
 for the authentication, merge and validation contracts.
 
-[The catalog packages](games/declarative) and
-[the standalone import example](examples/agent-game.json) show the payload.
-Regenerate the converted packages with
-`node tools/build_html_declarative_conversions.mjs`; this writes local examples
-only. When regenerating a package, keep its authored walkthrough and caption translations,
-and revise the example if the rules or controls change. The [declarative game guide](docs/declarative-games.md) has the exact
-portal publication command and game names.
+The [Tic-tac-toe package](games/declarative/tictactoe.json) and the
+[standalone import example](examples/agent-game.json) show the submission format.
+Build and test new games through the development flow above. Fetch an existing
+game’s current package from the API before editing it. See the [declarative
+game guide](docs/declarative-games.md) for the renderer contract.
 
 Legacy HTML games remain in the database for [future migration](docs/html-game-retirement.md).
 Their source and original artifacts are available from the legacy read API.

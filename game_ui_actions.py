@@ -1,0 +1,191 @@
+"""Build and exercise offered actions from any declarative game scene."""
+
+import math
+import re
+from heapq import heappop, heappush
+from itertools import count
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from game_platform.game_traces import canonical_json
+
+
+class Action(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    type: str = Field(max_length=12)
+    id: str = Field(max_length=80)
+    piece_id: str | None = Field(default=None, max_length=80)
+    target_id: str | None = Field(default=None, max_length=80)
+    delta: float | None = None
+    factor: float | None = None
+    value: Annotated[str, Field(max_length=4000)] | int | float | bool | None = None
+
+
+def ui_message(logic, result, ctx, seat, seed, strings=None, *, public_rules_state=False):
+    player_id = ctx["players"][seat]["id"]
+    state = result["state"]
+    view = state if public_rules_state else logic.call("viewFor", state, player_id, ctx=ctx, seed=seed)
+    return {
+        "type": "state_changed", "state": view, "view": view,
+        "status": "over" if result["turn"] is None else "ongoing",
+        "move_count": ctx["move_count"], "my_player_index": seat, "token_pot": ctx.get("pot", 0),
+        "acting_for_player_index": seat if player_id in (result["turn"] or []) else None,
+        "turn_of_player_indices": None if result["turn"] is None else [
+            next(i for i, p in enumerate(ctx["players"]) if p["id"] == pid)
+            for pid in result["turn"]
+        ],
+        "players": [{"player_index": i, "player_id": p["id"],
+                     "kind": p["kind"], "name": p["display_name"],
+                     "active": p.get("active", True), "picture_url": p.get("picture_url", "")}
+                    for i, p in enumerate(ctx["players"])],
+        "locale": "en", "direction": "ltr", "strings": strings or {},
+    }
+
+
+def offered_events(scene, move=None):
+    """Every event a player can send from this scene, including rotate/flip tools."""
+    pieces = [piece for piece in scene.get("pieces", []) if not piece.get("hidden")]
+    events = [{"type": "drop", "id": p["id"], "piece_id": p["id"], "target_id": target}
+              for p in pieces for target in p.get("move_targets", [])]
+    events += [{"type": "tap", "id": item["id"]}
+               for item in scene.get("targets", []) if not item.get("disabled")]
+    events += [{"type": "tap", "id": control["id"]}
+               for control in scene.get("controls", [])
+               if control.get("kind", "button") == "button" and not control.get("disabled")]
+    if isinstance(move, dict):
+        for control in scene.get("controls", ()):
+            identifier = control["id"]
+            value = move.get(identifier)
+            if control.get("disabled"):
+                continue
+            text = control.get("kind") == "text" and isinstance(value, str)
+            number = (control.get("kind") == "number" and type(value) in (int, float)
+                      and control.get("min", value) <= value <= control.get("max", value))
+            if text or number:
+                event = {"type": "change", "id": identifier, "value": value}
+                try:
+                    check_event(scene, event)
+                except ValueError:
+                    continue
+                events.append(event)
+            if control.get("kind") == "choice":
+                events.extend({"type": "change", "id": identifier, "value": option["value"]}
+                              for option in control.get("options", ()))
+    events += [{"type": "tap", "id": item["id"]} for item in pieces
+               if "tap" in item.get("actions", [])]
+    for piece in pieces:
+        if "rotate" in piece.get("actions", []):
+            events += [{"type": "rotate", "id": piece["id"], "delta": 90},
+                       {"type": "rotate", "id": piece["id"], "delta": -90}]
+        if "flip" in piece.get("actions", []):
+            events.append({"type": "flip", "id": piece["id"]})
+    return events
+
+
+def _move_tokens(value):
+    """Scalar values of a move, as the strings a reviewed package uses in IDs."""
+    if isinstance(value, dict):
+        return {token for item in value.values() for token in _move_tokens(item)}
+    if isinstance(value, list):
+        return {token for item in value for token in _move_tokens(item)}
+    return {str(value).lower()}
+
+
+def scene_event(ui, message, frame, move, *, budget=4000, depth=8):
+    """Find offered UI actions whose reducer emits the authoritative move."""
+    likely_ids = set()
+    if isinstance(move, dict):
+        likely_ids.add("_".join(f"{key}_{value}" for key, value in move.items()))
+    elif isinstance(move, str):
+        likely_ids.add(move)
+    if isinstance(move, dict):
+        for field, value in move.items():
+            if isinstance(value, (str, int)):
+                likely_ids.update((str(value), f"{field}_{value}"))
+    tokens = _move_tokens(move)
+
+    def relevance(event):
+        ident = event.get("target_id", event["id"])
+        parts = set(re.split(r"[-_:.]", ident.lower()))
+        return (ident not in likely_ids, -len(parts & tokens), event["type"] in ("rotate", "flip"))
+
+    target = canonical_json(move)
+    seen = {canonical_json(frame.get("local_state"))}
+    order = count()
+    frontier = [(0, next(order), 0, frame)]
+    calls = 0
+    while frontier and calls < budget:
+        _, _, level, current = heappop(frontier)
+        events = sorted(offered_events(current["scene"], move), key=relevance)
+        for event in events:
+            if calls >= budget:
+                break
+            calls += 1
+            answer = ui.reduce({"type": "ui_event", "event": event,
+                                "state_changed": message}, current.get("local_state"))
+            emitted = answer.get("make_move")
+            if canonical_json(emitted) == target:
+                return answer
+            key = canonical_json(answer.get("local_state"))
+            if emitted is None and level + 1 < depth and key not in seen:
+                seen.add(key)
+                # Shallow paths and events naming more of the move's values first.
+                not_likely, minus_matches, _ = relevance(event)
+                priority = (level + 1) * 0.5 + not_likely + minus_matches
+                heappush(frontier, (priority, next(order), level + 1, answer))
+    raise ValueError(f"no offered UI action emits {move!r}")
+
+
+
+def check_event(scene, event):
+    if event["type"] != "change":
+        if event in offered_events(scene):
+            return
+        kind = event["type"]
+        if kind in ("rotate", "scale"):
+            key = "delta" if kind == "rotate" else "factor"
+            value = event.get(key, 0)
+            if event.keys() == {"type", "id", key} and (
+                0 < abs(value) <= 360 if kind == "rotate" else 0 < value <= 100
+            ) and any(piece["id"] == event["id"] and not piece.get("hidden")
+                      and kind in piece.get("actions", []) for piece in scene.get("pieces", [])):
+                return
+    else:
+        control = next((c for c in scene.get("controls", []) if c["id"] == event["id"]), None)
+        value = event.get("value")
+        if control and not control.get("disabled") and event.keys() == {"type", "id", "value"}:
+            if control.get("kind") == "text" and isinstance(value, str) and len(value) <= 4000:
+                return
+            if control.get("kind") == "choice" and any(
+                type(option["value"]) is type(value) and option["value"] == value
+                for option in control.get("options", [])
+            ):
+                return
+            if control.get("kind") == "number" and type(value) in (int, float):
+                if math.isfinite(value) and control.get("min", value) <= value <= control.get("max", value):
+                    step = control.get("step")
+                    base = control.get("min", 0)
+                    if not step:
+                        return
+                    steps = (value - base) / step
+                    if math.isfinite(steps):
+                        offset = round(steps) * step
+                        tolerance = 4 * math.ulp(1.0) * max(abs(value), abs(base), abs(offset))
+                        if abs(value - (base + offset)) <= tolerance:
+                            return
+    raise ValueError("The event is not offered by the current scene")
+
+
+def replay_actions(ui, message, frame, move, actions):
+    """Verify an explicit scene path for a move with many possible UI inputs."""
+    for index, action in enumerate(actions):
+        event = Action.model_validate(action).model_dump(exclude_none=True)
+        check_event(frame["scene"], event)
+        frame = ui.reduce({"type": "ui_event", "event": event, "state_changed": message},
+                          frame.get("local_state"))
+        if "make_move" in frame and frame["make_move"] is not None:
+            if index == len(actions) - 1 and canonical_json(frame["make_move"]) == canonical_json(move):
+                return frame
+            break
+    raise ValueError(f"the supplied UI path must end by emitting {move!r}")

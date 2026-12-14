@@ -136,12 +136,13 @@ game edit. The resulting version pins the policy for its matches. See the
 When a private pass-and-play move advances to another seat, `applyMove` may
 return a `local_turn_feedback` receipt for the outgoing player. The Portal
 holds it in memory until that player passes, then shows the privacy screen.
-Games can return one of these shapes.
-
-- `{kind: "card_drawn", card: "7♥"}` for a newly drawn card, with rank and suit.
-- `{kind: "question_answered", answer: true}` for a yes/no question.
-- `{kind: "memory_mismatch", first: 1, second: 2}` for two distinct card faces
-  in the range 1–8.
+Configure `match_display.turn_feedback` to match the receipt’s fields and
+select a string key. Each entry declares which scalar receipt fields may fill
+the string’s placeholders. For example, rules can emit
+`{kind: "selection", item: "Blue"}` and a matching configuration entry can use
+`{when: {kind: "selection"}, string_key: "selection_notice", parameters: ["item"]}`.
+Provide `"Selected {item}."` in the game’s usual client strings and their
+translations, or supply localized text in `match_display.feedback_strings`.
 
 Include only values the outgoing player is entitled to see. The Portal still
 uses the ordinary next-player view after the second player confirms readiness.

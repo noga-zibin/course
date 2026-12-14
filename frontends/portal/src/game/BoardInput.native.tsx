@@ -137,7 +137,7 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
     // Small standalone image pieces can be drawn before the touch. Keep the
     // original on-demand SVG path for groups, external labels and large scenes.
     // A pending save briefly disables input. Keep its prepared graphics
-    // mounted so the same checkers can move again on the next turn.
+    // mounted so the same pieces can move again on the next turn.
     if(sources.length>8)return [];
     return sources.flatMap(piece=>{
       const geometry=play.geometry.pieces[piece.id];

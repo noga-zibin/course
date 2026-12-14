@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from game_platform.agent_import import GameImport
 from game_platform.declarative_ui import DeclarativeLogic
+from game_platform.tests.fixture_game_actions import scene_event
 from game_platform.tools.game_ui_driver import play_trace
 
 pytestmark = pytest.mark.game_specific
@@ -16,7 +17,7 @@ def test_replacement_finishes_through_offered_ui(kind, count):
     package = json.loads((ROOT / 'games/declarative' / f'{kind}.json').read_text())
     package['game_addition_request_id_and_secret'] = 'test-only-replacement-fixture'
     body = GameImport.model_validate(package)
-    trace, observations = play_trace(body, seed=903, mode='pass_and_play', num_players=count)
+    trace, observations = play_trace(body, seed=903, mode='pass_and_play', num_players=count, find_event=scene_event)
     assert observations and trace['moves']
     assert trace['states'][-1]['winners']
     assert len(trace['states']) == len(trace['moves']) + 1
