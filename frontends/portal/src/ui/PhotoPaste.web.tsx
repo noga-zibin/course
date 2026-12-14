@@ -2,7 +2,7 @@ import React from 'react';
 import type {PhotoPasteProps} from './PhotoPaste';
 
 export function PhotoPaste({children,onPhoto}:PhotoPasteProps) {
-  return <div style={{display:'flex',flex:1,minWidth:120}} onPaste={event=>{
+  return <div style={{display:'flex',flex:1,minWidth:0}} onPaste={event=>{
     const {files,items}=event.clipboardData;
     const photos=Array.from(files).filter(file=>file.type.startsWith('image/'));
     if(!photos.length){

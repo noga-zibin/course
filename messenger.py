@@ -23,6 +23,10 @@ class Conversation(BaseModel):
     title: str = Field(default="", max_length=80)
 
 
+class GroupName(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
 class Message(BaseModel):
     nonce: uuid.UUID
     kind: Literal["text", "match", "audio", "video"] = "text"
@@ -317,6 +321,27 @@ def install(app):
         ensure_store(platform)
         return room_for(platform, caller_id, room_id)
 
+    @app.patch("/messenger/rooms/{room_id}/info")
+    def rename_group(room_id: str, body: GroupName, platform: Platform, caller_id: CallerId):
+        store = ensure_store(platform)
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(400, "Enter a group name")
+
+        def rename():
+            room = room_for(platform, caller_id, room_id)
+            if len(room["members"]) < 3:
+                raise HTTPException(400, "Only group chats can be renamed")
+            if room.get("title") == title:
+                return previews.public(previews.load(store, caller_id, room_id))
+            store.raw_put(store.ref("messenger_rooms", room_id), dict(room, title=title))
+            for member in room["members"]:
+                if store.get_user(member):
+                    previews.save(store, dict(previews.load(store, member, room_id), title=title))
+            return previews.public(previews.load(store, caller_id, room_id))
+
+        return retry_transaction(store, rename)
+
     @app.post("/messenger/rooms")
     def create_room(body: Conversation, platform: Platform, caller_id: CallerId):
         store = ensure_store(platform)
@@ -330,7 +355,7 @@ def install(app):
                 raise HTTPException(400, "Choose up to seven other players")
             if len(ids) < 2:
                 raise HTTPException(400, "Choose another player")
-            return thread(platform, ids, body.title.strip())
+            return thread(platform, ids, body.title.strip() if len(ids) > 2 else "")
 
         return retry_transaction(store, create_or_open)
 

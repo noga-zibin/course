@@ -35,7 +35,7 @@ def load(store, owner, room):
 
 
 def public(state):
-    return {key: state[key] for key in ("room", "unread", "muted", "latest", "sender", "status")}
+    return {key: state[key] for key in ("room", "unread", "muted", "latest", "sender", "status", "title") if key in state}
 
 
 def save(store, state, *, announce=True):

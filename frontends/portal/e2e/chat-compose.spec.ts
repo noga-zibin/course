@@ -163,10 +163,12 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   const items=[{...row,id:'first',stamp:stamps[0],text:'Earlier message'},
     {...row,id:'00000000-0000-5000-8000-000000000001',stamp:stamps[1],kind:'match',text:match.invite_code},
     {...row,id:'later',stamp:stamps[1]+1,text:'Later that evening'},
-    ...['Yesterday','Today'].flatMap((day,i)=>Array.from({length:14},(_,j)=>({
-      ...row,id:day+j,stamp:stamps[i+1]+2+j,text:day+' message '+j,
+    ...['Yesterday','Today'].flatMap((day,i)=>Array.from({length:20},(_,j)=>({
+      ...row,id:day+j,stamp:stamps[i+1]+2+j,
+      ...(day==='Today'&&j===18?{sender:peer.id,text:'מה שלומך?'}:{text:day+' message '+j}),
     })))];
   await page.route('**/messenger/inbox*',r=>r.fulfill({json:{items:[],older:null}}));
+  await page.route('**/messenger/acknowledge',r=>r.fulfill({json:{ok:true}}));
   await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{
     items:new URL(r.request().url()).searchParams.has('after')?[]:items,older:null,room,
@@ -175,7 +177,19 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   const headings=page.getByRole('heading').filter({hasText:/^(Oct 30, 2026|Yesterday|Today)$/});
   await expect(headings).toHaveText(['Oct 30, 2026','Yesterday','Today']);
   const transcript=page.getByTestId('chat-transcript');
-  await expect(transcript.getByText('Today message 13',{exact:true})).toBeInViewport();
+  const outgoing=transcript.getByText('Today message 19',{exact:true});
+  const incoming=transcript.getByText('מה שלומך?',{exact:true});
+  await expect(outgoing).toBeInViewport();
+  await expect(incoming).toBeInViewport();
+  await expect(incoming).toHaveCSS('direction','rtl');
+  const incomingBox=(await incoming.boundingBox())!;
+  expect(incomingBox.x+incomingBox.width).toBeLessThan((await outgoing.boundingBox())!.x);
+  const chatBar=page.getByTestId('chat-bar');
+  await expect(chatBar.getByRole('button',{name:'Audio call',exact:true})).toBeVisible();
+  await expect(chatBar.getByRole('button',{name:'Video call',exact:true})).toBeVisible();
+  await chatBar.getByRole('button',{name:'Menu',exact:true}).click();
+  await expect(page.getByTestId('portal-drawer')).toBeVisible();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect.poll(()=>transcript.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
   const composer=page.getByRole('textbox',{name:'Message',exact:true});
   const send=page.getByRole('button',{name:'Send',exact:true});
@@ -216,7 +230,8 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
   const calls={id:'82e1b5c1-bc34-4021-bfba-b04e24968292',sender:'peer',room:group,kind:'audio',text:'',stamp:+yesterday};
   const own={id:'c157c25b-95c4-4a1a-8fe1-02e7ac8cea81',sender:me.id,room:direct,kind:'text',text:'See you there',stamp:Date.now()};
   let muted=true;
-  const groupInfo=()=>({room:group.id,latest:calls.id,sender:calls.sender,unread:3,muted,status:null});
+  let title=group.title;
+  const groupInfo=()=>({room:group.id,latest:calls.id,sender:calls.sender,unread:3,muted,status:null,title});
   await page.route('**/messenger/inbox*',route=>{
     const first=!new URL(route.request().url()).searchParams.has('after');
     return route.fulfill({json:{items:first?[calls,own]:[],older:null,summaries:{cursor:1,rooms:{
@@ -228,6 +243,11 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
     items:new URL(route.request().url()).searchParams.has('after')?[]:[calls],older:null,room:group,
   }}));
   await page.route('**/mute?muted=false',route=>{muted=false;return route.fulfill({json:groupInfo()});});
+  await page.route('**/messenger/rooms/'+group.id+'/info',route=>{
+    expect(route.request().method()).toBe('PATCH');
+    title=route.request().postDataJSON().title;
+    return route.fulfill({json:groupInfo()});
+  });
   await page.goto('/portal#chats');
   const row=page.getByRole('button').filter({has:page.getByText('Friday group',{exact:true})}).first();
   await expect(row.getByText('Yesterday',{exact:true})).toBeVisible();
@@ -236,9 +256,17 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
   await expect(page.getByLabel('Read',{exact:true})).toBeVisible();
   await row.click();
   await expect(page.getByText('Incoming · Audio call',{exact:true})).toBeVisible();
+  const bar=page.getByTestId('chat-bar');
+  await bar.getByRole('button',{name:'Friday group',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Participants',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Unmute chat',exact:true}).click();
   await expect(page.getByRole('button',{name:'Mute chat',exact:true})).toBeVisible();
   expect(muted).toBe(false);
+  await page.getByRole('textbox',{name:'Group name',exact:true}).fill('Friday games');
+  await page.getByRole('button',{name:'Save group name',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Friday games',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(bar.getByRole('button',{name:'Friday games',exact:true})).toBeVisible();
 });
 
 test('a single friend code previews the player before opening a direct chat',async({page,request})=>{
@@ -517,7 +545,8 @@ test('a chat message sent offline survives navigation and is delivered once on r
   await expect(input).toHaveValue('');
   await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
   expect(nonces).toEqual([]);
-  await page.getByRole('button',{name:'Chats',exact:true}).last().click();
+  await page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true}).click();
+  await page.getByRole('button',{name:'Chats',exact:true}).click();
   await context.setOffline(false);
   await expect.poll(()=>nonces.length).toBe(1);
   await page.reload();
@@ -590,6 +619,7 @@ test('the chat game picker fills with favorites first and paginates past duplica
   });
 
   await page.goto('/portal#chat='+room.id);
+  await page.getByTestId('chat-bar').getByRole('button',{name:'Friend',exact:true}).click();
   await page.getByRole('button',{name:'Play',exact:true}).click();
   const suggestions=page.getByRole('button',{name:/^(Favorite |Weekly game )/});
   await expect(suggestions).toHaveText([

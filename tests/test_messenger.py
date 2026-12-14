@@ -111,6 +111,32 @@ def test_group_picker_combines_selected_people_and_user_codes():
         assert {row["kind"] for row in inbox["items"]} == {"audio", "video"}
 
 
+def test_renaming_a_group_updates_member_previews_without_a_new_message():
+    api = Api(store=query_store("rename_group"))
+    alice, bob, carol, outsider = [api.new_user(name) for name in ("Alice", "Bob", "Carol", "Other")]
+    room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob, carol]})
+    path = "/messenger/rooms/" + room["id"]
+    api.ok("POST", path, as_user=alice, json={"nonce": str(uuid.uuid4()), "text": "Hello"})
+    api.ok("PUT", path + "/mute?muted=true", as_user=bob)
+    before = api.ok("GET", "/messenger/inbox?summary_after=-1", as_user=bob)
+    title = {"title": "  Game night  "}
+
+    assert api.request("PATCH", path + "/info", as_user=outsider, json=title).status_code == 404
+    assert api.request("PATCH", path + "/info", as_user=bob, json={"title": "  "}).status_code == 400
+    updated = api.ok("PATCH", path + "/info", as_user=bob, json=title)
+    assert updated["title"] == "Game night" and updated["muted"] and updated["unread"] == 1
+    assert api.ok("GET", path + "/info", as_user=carol)["title"] == "Game night"
+    delta = api.ok("GET", f"/messenger/inbox?after={before['latest']}&summary_after={before['summaries']['cursor']}",
+                   as_user=bob)
+    assert delta["items"] == []
+    assert delta["summaries"]["rooms"][room["id"]] == updated
+    assert api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob, carol]})["title"] == "Game night"
+
+    direct = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
+    direct_path = f"/messenger/rooms/{direct['id']}/info"
+    assert api.request("PATCH", direct_path, as_user=bob, json=title).status_code == 400
+
+
 def test_group_receipts_follow_first_recipient_and_only_sync_changes():
     api = Api(store=query_store("group_receipts"))
     sender, first, second, outsider = [api.new_user(n) for n in ("Sender", "First", "Second", "Other")]
