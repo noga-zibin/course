@@ -135,6 +135,25 @@ def test_category_assignment_and_metadata_only_move_between_carousels(api):
     assert game_id in category_ids('word-puzzles')
 
 
+def test_match_display_can_be_changed_on_a_pinned_package(api):
+    body = payload()
+    display = {"compact_landscape": True, "hidden_labels": ["heading"]}
+    game = api.ok('POST', '/games/declarative', json={**body, 'match_display': display})
+    path = f"/games/{game['id']}"
+    pinned = f"{path}/versions/{game['version']}"
+    assert api.ok('GET', pinned)['match_display'] == display
+
+    secret = {'game_addition_request_id_and_secret': body['game_addition_request_id_and_secret']}
+    rejected = api.client.patch(path, json={**secret, 'match_display': {'unsupported_option': True}})
+    assert rejected.status_code == 422
+    updated = api.ok('PATCH', path, json={**secret, 'match_display': {'controls_below_board': True}})
+    assert updated['version'] == game['version']
+    loaded = api.ok('GET', pinned)
+    assert loaded['match_display'] == {'controls_below_board': True}
+    assert loaded['declarative_ui'] == game['declarative_ui']
+    assert loaded['server_code'] == game['server_code']
+
+
 def test_anonymous_import_publishes_an_ownerless_game(api):
     body = payload()
     result = api.client.post('/games', json=body)

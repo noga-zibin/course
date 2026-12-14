@@ -409,6 +409,7 @@ class Game:
     hidden_alternative_names: tuple[str, ...] = ()
     category: str | None = None
     popularity_score: float | None = None
+    match_display: dict[str, JsonValue] | None = None
     home_category_while_new: bool | None = None
     all_state_public: bool = False
     # None uses the existing default for this version's state visibility.

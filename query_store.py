@@ -1796,13 +1796,14 @@ class QueryStore:
         return self._apply_current_game_visibility(game_id, game)
 
     def _apply_current_game_visibility(self, game_id, game):
-        # Only the current visibility flags are needed, even for a full version.
+        # Current game-wide settings are available without reading code chunks.
         header = self.raw_get(self.ref("games", game_id))
         if not game or header is None or header.get("tombstone"):
             return game
         _, current = self._cached_game_metadata("games", header)
         placement = header.get("carousel_placement") or {}
         return replace(game, deleted=current.deleted, published=current.published,
+                       match_display=current.match_display,
                        category=placement.get("category", current.category),
                        popularity_score=placement.get("popularity_score", current.popularity_score))
 

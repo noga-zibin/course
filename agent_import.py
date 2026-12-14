@@ -18,6 +18,7 @@ from game_platform.game_catalog import COMPUTED_CATEGORIES, game_categories
 from game_platform.i18n import LOCALE_CODES as LANGUAGES
 from game_platform.game_logic import GameLogicError
 from game_platform.public_game_state import verify_public_view
+from game_platform.match_display import MatchDisplay
 from game_platform.models import GameRules, package_secret_hash, with_package_secret_hash
 from game_platform.schemas import GameOut, Name, PlayerCounts
 from game_platform.service import InvalidRequestError
@@ -119,6 +120,8 @@ class GameImport(BaseModel):
         default=None, exclude_if=lambda value: value is None,
         description="Portal category ID from GET /v2/games/carousels. New Games is automatic.")
     popularity_score: PopularityScore | None = Field(default=None, exclude_if=lambda value: value is None)
+    match_display: MatchDisplay | None = Field(
+        default=None, description="Optional platform match layout and presentation settings.")
     description: str = Field(min_length=1, max_length=2000)
     allowed_player_counts: PlayerCounts
     allows_leave_mid_match: bool = False
@@ -250,7 +253,7 @@ LOGIC_FIELDS = frozenset({'server_code', 'unit_tests', 'allowed_player_counts',
 PRESENTATION_FIELDS = frozenset({'declarative_ui', 'client_code'})
 BROWSER_AUDIT_FIELDS = LOGIC_FIELDS | PRESENTATION_FIELDS
 METADATA_FIELDS = frozenset({'alternative_names', 'hidden_alternative_names', 'category',
-                             'popularity_score', 'pass_and_play_handoff'})
+                             'popularity_score', 'pass_and_play_handoff', 'match_display'})
 
 
 def merge_update(game, patch):
@@ -273,6 +276,7 @@ def merge_update(game, patch):
         hidden_alternative_names=list(game.hidden_alternative_names),
         category=game.category,
         popularity_score=game.popularity_score,
+        match_display=game.match_display,
         allowed_player_counts=list(game.rules.allowed_player_counts),
         allows_leave_mid_match=game.rules.allows_leave_mid_match,
         allows_join_mid_match=game.rules.allows_join_mid_match,
@@ -291,6 +295,8 @@ def merge_update(game, patch):
         game_addition_request_id_and_secret=patch.game_addition_request_id_and_secret,
     )
     supplied = patch.model_dump(exclude_unset=True)
+    if 'match_display' in supplied and patch.match_display is not None:
+        supplied['match_display'] = patch.match_display.to_storage()
     if 'cover' in supplied:
         if 'images' in supplied:
             raise InvalidRequestError('Supply either cover or images')
@@ -312,6 +318,8 @@ def merge_update(game, patch):
         values['translations'] = patch.translations
     if 'walkthrough' in supplied:
         values['walkthrough'] = patch.walkthrough
+    if values["match_display"] is not None:
+        values["match_display"] = MatchDisplay.model_validate(values["match_display"])
     body = GameImport.model_construct(**values)
     body._check_pass_and_play_handoff()
     if 'translations' not in changed:
@@ -608,6 +616,7 @@ def publish_new_game(platform, body):
         hidden_alternative_names=tuple(body.hidden_alternative_names),
         category=body.category,
         popularity_score=body.popularity_score,
+        match_display=body.match_display.to_storage() if body.match_display else None,
         all_state_public=body.all_state_public,
         pass_and_play_handoff=body.pass_and_play_handoff,
         code=body.client_code, server_code=body.server_code,
@@ -656,6 +665,7 @@ def publish_game_update(platform, target, body, changed, verified):
         hidden_alternative_names=tuple(body.hidden_alternative_names),
         category=body.category,
         popularity_score=body.popularity_score,
+        match_display=body.match_display.to_storage() if body.match_display else None,
         all_state_public=body.all_state_public,
         pass_and_play_handoff=body.pass_and_play_handoff,
         rules=body.game_rules(), code=body.client_code, server_code=body.server_code,

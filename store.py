@@ -882,7 +882,10 @@ class InMemoryStore:
         if not 1 <= version <= len(versions):
             return None
         game = versions[version - 1]
-        return self._with_deleted_flag(game) if game is not None else None
+        if game is None:
+            return None
+        latest = self._latest_version(game_id)
+        return self._with_deleted_flag(replace(game, match_display=latest.match_display if latest else None))
 
     def _with_deleted_flag(self, game: Game) -> Game:
         return replace(game, deleted=game.id in self._deleted_game_ids,
