@@ -10,14 +10,48 @@ export async function captureBugScreenshot():Promise<string> {
     if(node===document.scrollingElement)continue;
     if(node.scrollTop||node.scrollLeft){const id=String(scrolls.length);scrolls.push({node,id,top:node.scrollTop,left:node.scrollLeft});node.setAttribute('data-bug-scroll-id',id);}
   }
+  const chatPhotos:Array<{node:HTMLImageElement;id:string;snapshot:string}>=[];
+  for(const node of document.querySelectorAll<HTMLImageElement>('img[data-bug-chat-media]')){
+    const rect=node.getBoundingClientRect();
+    if(!node.complete||!node.naturalWidth||!rect.width||!rect.height||
+        rect.right<=0||rect.bottom<=0||rect.left>=width||rect.top>=height||
+        node.closest('[data-private="true"],[data-bug-overlay]'))continue;
+    // Use decoded pixels at capture size. The cloned tree can then render
+    // private blob images without decoding the original attachment again.
+    const ratio=Math.min(1,Math.max(rect.width,rect.height)/Math.max(node.naturalWidth,node.naturalHeight),1600/Math.max(node.naturalWidth,node.naturalHeight));
+    const raster=document.createElement('canvas');
+    raster.width=Math.max(1,Math.round(node.naturalWidth*ratio));
+    raster.height=Math.max(1,Math.round(node.naturalHeight*ratio));
+    const context=raster.getContext('2d');
+    if(!context)continue;
+    try{
+      context.drawImage(node,0,0,raster.width,raster.height);
+      const snapshot=raster.toDataURL('image/png'),id=String(chatPhotos.length);
+      node.setAttribute('data-bug-chat-photo-id',id);
+      chatPhotos.push({node,id,snapshot});
+    }catch{
+      // Leave images the browser cannot read to the standard capture path.
+    }
+  }
   let svg:string;
   try {
     svg=await toSvg(document.body,{width,height,backgroundColor:'#10141f',skipFonts:true,
       imagePlaceholder:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
       filter:node=>!(node instanceof Element&&(['NOSCRIPT','SCRIPT'].includes(node.tagName)||node.hasAttribute('data-bug-overlay')||node.getAttribute('type')==='password'||node.getAttribute('data-private')==='true')),
     });
-  } finally {for(const {node} of scrolls)node.removeAttribute('data-bug-scroll-id');}
+  } finally {
+    for(const {node} of scrolls)node.removeAttribute('data-bug-scroll-id');
+    for(const {node} of chatPhotos)node.removeAttribute('data-bug-chat-photo-id');
+  }
   const documentCopy=new DOMParser().parseFromString(decodeURIComponent(svg.slice(svg.indexOf(',')+1)),'image/svg+xml');
+  for(const {id,snapshot} of chatPhotos){
+    const photo=documentCopy.querySelector(`[data-bug-chat-photo-id="${id}"]`);
+    if(photo){
+      photo.removeAttribute('data-bug-chat-photo-id');
+      photo.removeAttribute('srcset');
+      photo.setAttribute('src',snapshot);
+    }
+  }
   // The live toolbar is an open top-layer popover. Its cloned popover starts
   // closed, so render it as the same fixed overlay in the captured document.
   const toolbar=documentCopy.querySelector<HTMLElement>('[data-portal-toolbar-host]');

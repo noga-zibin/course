@@ -290,6 +290,97 @@ test('the photo and video picker sends selected media without confirmation',asyn
   await expect(message).toHaveValue('Keep this draft');
 });
 
+test('chat media opens full screen and a report screenshot retains a photo',async({page,request})=>{
+  const me=await createUser(request,uniqueName('Media viewer'));
+  await loginAs(page,me);
+  const room={id:'e'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
+  const thread='/messenger/rooms/'+room.id;
+  const now=Date.now();
+  const items=[
+    {id:'clip',kind:'movie',text:'sample.webm',room,sender:me.id,stamp:now-1},
+    {id:'photo',kind:'photo',text:'sample.png',room,sender:me.id,stamp:now},
+  ];
+  await page.goto('/portal');
+  const media=await page.evaluate(async()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=64;
+    const context=canvas.getContext('2d')!;
+    context.fillStyle='#f000c0';
+    context.fillRect(0,0,64,64);
+    const stream=canvas.captureStream(10);
+    const recorder=new MediaRecorder(stream,{mimeType:'video/webm'});
+    const video=new Promise<Blob>(resolve=>{recorder.ondataavailable=event=>resolve(event.data);});
+    recorder.start();
+    context.fillRect(0,0,64,64);
+    await new Promise(resolve=>setTimeout(resolve,250));
+    recorder.stop();
+    const bytes=Array.from(new Uint8Array(await (await video).arrayBuffer()));
+    stream.getTracks().forEach(track=>track.stop());
+    return {photo:canvas.toDataURL('image/png').split(',')[1],video:bytes};
+  });
+  await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:[],older:null}}));
+  await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({
+    json:{items:new URL(route.request().url()).searchParams.has('after')?[]:items,older:null,room},
+  }));
+  await page.route('**'+thread+'/attachments/**',route=>{
+    expect(route.request().headers()['x-user-id']).toBe(me.id);
+    return route.request().url().endsWith('/photo')
+      ?route.fulfill({contentType:'image/png',body:Buffer.from(media.photo,'base64')})
+      :route.fulfill({contentType:'video/webm',body:Buffer.from(media.video)});
+  });
+  await page.goto('/portal#chat='+room.id);
+  const thumbnail=page.getByRole('button',{name:'Open photo',exact:true});
+  const photo=thumbnail.getByAltText('sample.png');
+  await expect(photo).toBeVisible();
+  await expect.poll(()=>photo.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBe(64);
+  await expect(photo).toBeInViewport();
+  const sample=await photo.evaluate(node=>{
+    const bounds=node.getBoundingClientRect();
+    return {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
+  });
+  await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
+  const screenshot=page.getByRole('img',{name:'Screenshot captured before opening this report'});
+  await expect(screenshot).toBeVisible();
+  const [red,green,blue]=await screenshot.evaluate(async(node,{x,y})=>{
+    const image=node as HTMLImageElement;
+    await image.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=1;
+    const context=canvas.getContext('2d')!;
+    const scale=image.naturalWidth/window.innerWidth;
+    context.drawImage(image,Math.floor(x*scale),Math.floor(y*scale),1,1,0,0,1,1);
+    return Array.from(context.getImageData(0,0,1,1).data);
+  },sample);
+  expect(red).toBeGreaterThan(200);
+  expect(green).toBeLessThan(40);
+  expect(blue).toBeGreaterThan(150);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+
+  await thumbnail.click();
+  await expect(page.getByRole('heading',{name:'Photo',exact:true})).toBeVisible();
+  const openedPhoto=page.getByAltText('sample.png').last();
+  await expect.poll(()=>openedPhoto.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBe(64);
+  await expect.poll(async()=>{
+    const bounds=await openedPhoto.boundingBox();
+    return !!bounds&&bounds.width>0&&bounds.width===bounds.height;
+  }).toBe(true);
+  const original=(await openedPhoto.boundingBox())!.width;
+  await page.getByRole('button',{name:'Zoom in',exact:true}).click();
+  await expect.poll(async()=>(await openedPhoto.boundingBox())!.width).toBeGreaterThan(original);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(thumbnail).toBeVisible();
+
+  await page.getByRole('button',{name:'Play video',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Video',exact:true})).toBeVisible();
+  const player=page.locator('video[aria-label="sample.webm"]');
+  await expect(player).toBeVisible();
+  await expect.poll(()=>player.evaluate(video=>(video as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(player).toHaveCount(0);
+  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
+});
+
 test('pasting a photo keeps the message text and queues the image for explicit sending',async({page,request})=>{
   const me=await createUser(request,uniqueName('Photo sender'));
   await loginAs(page,me);
