@@ -168,7 +168,7 @@ export function Catalog({viewport}: {viewport: CatalogViewport}) {
   const [proposal,setProposal]=useState(false);
   const [name,setName]=useState(''),[description,setDescription]=useState(''),[rules,setRules]=useState('');
   return <CoversContext.Provider value={covers}>
-    <View style={{gap:10}}><Title>{t('ui.games.title','Let’s play.')}</Title><Copy muted>{copyText('Play against computers, pass the device, or invite friends. All matches save to your account across web, iPhone, and Android.')}</Copy></View>
+    <View style={{gap:10}}><Title>{t('ui.games.title','Let’s play.')}</Title><Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy></View>
     <GameSearch/>
     {!p.account && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}
     {p.account&&p.savedGames.length>0&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={t('ui.games.favorites','Favorites')}/>}

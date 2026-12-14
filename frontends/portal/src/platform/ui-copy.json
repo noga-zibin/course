@@ -4022,14 +4022,14 @@
     "hi": "मैच स्थानीय रूप से सहेजा गया। इसे क्लाउड में सहेजने और आमंत्रण लिंक पाने के लिए इंटरनेट से जुड़ें।",
     "ar": "تم حفظ المباراة محليًا. اتصل بالإنترنت لحفظها في السحابة والحصول على رابط دعوة."
   },
-  "Play against computers, pass the device, or invite friends. All matches save to your account across web, iPhone, and Android.": {
-    "es": "Juega contra computadoras, pasa el dispositivo o invita a amigos. Todas las partidas se guardan en tu cuenta en la web, iPhone y Android.",
-    "fr": "Jouez contre des ordinateurs, passez l’appareil ou invitez des amis. Toutes les parties sont enregistrées dans votre compte sur le Web, iPhone et Android.",
-    "de": "Spiele gegen Computer, reiche das Gerät weiter oder lade Freunde ein. Alle Partien werden in deinem Konto für Web, iPhone und Android gespeichert.",
-    "pt": "Jogue contra computadores, passe o dispositivo ou convide amigos. Todas as partidas são salvas na sua conta na web, no iPhone e no Android.",
-    "zh": "对战电脑、传递设备，或邀请好友。所有对局都会保存到你的账号，可在网页、iPhone 和 Android 上使用。",
-    "hi": "कंप्यूटर से खेलें, डिवाइस पास करें या दोस्तों को बुलाएँ। सभी मैच वेब, iPhone और Android पर आपके खाते में सहेजे जाते हैं।",
-    "ar": "العب ضد الكمبيوتر أو مرّر الجهاز أو ادعُ أصدقاءك. تُحفظ جميع المباريات في حسابك عبر الويب وiPhone وAndroid."
+  "Play against computers, pass the device, or invite friends.": {
+    "es": "Juega contra computadoras, pasa el dispositivo o invita a amigos.",
+    "fr": "Jouez contre des ordinateurs, passez l’appareil ou invitez des amis.",
+    "de": "Spiele gegen Computer, reiche das Gerät weiter oder lade Freunde ein.",
+    "pt": "Jogue contra computadores, passe o dispositivo ou convide amigos.",
+    "zh": "对战电脑、传递设备，或邀请好友。",
+    "hi": "कंप्यूटर से खेलें, डिवाइस पास करें या दोस्तों को बुलाएँ।",
+    "ar": "العب ضد الكمبيوتر أو مرّر الجهاز أو ادعُ أصدقاءك."
   },
   "A match against computers, saved to your account. Your seat is chosen randomly.": {
     "es": "Una partida contra computadoras, guardada en tu cuenta. Tu asiento se elige al azar.",
