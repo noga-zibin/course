@@ -644,7 +644,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
         {((Feedback&&feedbackId)||(Build&&buildId))&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
         backgammonStage||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
         fullChats?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} enabled={Platform.OS==='ios'}
-          style={[s.content,{flex:1,minHeight:0,padding:detailPadding,marginBottom:call?.owner===chatScope?callControlsHeight:0}]}>{contentBody}</KeyboardAvoidingView>:
+          style={[s.content,{flex:1,minHeight:0,alignSelf:'stretch',padding:detailPadding,marginBottom:call?.owner===chatScope?callControlsHeight:0}]}>{contentBody}</KeyboardAvoidingView>:
         <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
           contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:width<600?14:28}]}
           keyboardShouldPersistTaps="handled"
