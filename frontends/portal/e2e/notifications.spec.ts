@@ -330,7 +330,7 @@ test('dismissing a floating chat alert preserves its badge and opening a new ale
   await expect(alert).toBeVisible({timeout:15000});
   await alert.click();
   await expect(page).toHaveURL(new RegExp('#chat='+room+'$'));
-  await expect(page.getByRole('heading',{name:'Ada',exact:true})).toBeVisible();
+  await expect(page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true})).toBeVisible();
 });
 
 test('a foreground turn banner leaves the portrait board touch targets clear',async({page,request})=>{
@@ -417,7 +417,7 @@ test('opening feedback and chat clears only notifications for the loaded destina
     {id:report,title:'Feedback fixture',created_at,updated_at:created_at,state:'verified'},
   ]}}));
   await page.route('**/messenger/rooms/'+room+'/info',route=>route.fulfill({json:{
-    id:room,title:'Visited chat',members:{[user.id]:user.display_name,friend:'Ada'},
+    id:room,title:'Visited chat',members:{[user.id]:user.display_name,friend:'Ada',other:'Bo'},
   }}));
   await page.route('**/messenger/inbox?*',route=>route.fulfill({json:{items:[],older:null}}));
   await page.route('**/messenger/rooms/'+room+'*',route=>{
@@ -431,7 +431,9 @@ test('opening feedback and chat clears only notifications for the loaded destina
   await expect(bell).toContainText('Unread notifications: 3');
   expect(items.map(entry=>entry.id)).toEqual(['Chat update','Other chat','Call']);
   await page.goto('/portal#chat='+room);
-  await expect(page.getByRole('heading',{name:'Visited chat',exact:true})).toBeVisible();
-  await expect(bell).toContainText('Unread notifications: 2');
+  const bar=page.getByTestId('chat-bar');
+  await expect(bar.getByRole('button',{name:'Visited chat',exact:true})).toBeVisible();
+  await bar.getByRole('button',{name:'Menu',exact:true}).click();
+  await expect(page.getByTestId('header-notifications')).toContainText('Unread notifications: 2');
   expect(items.map(entry=>entry.id)).toEqual(['Other chat','Call']);
 });

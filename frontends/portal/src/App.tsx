@@ -521,9 +521,16 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     else if(destination==='inbox')setInbox(true);
     else if(destination==='report')openBugReport();
   };
+  useEffect(()=>{
+    if(Platform.OS!=='ios'&&!matchMenuOpen&&menuDestination==='report'){
+      setMenuDestination(null);
+      openBugReport();
+    }
+  },[matchMenuOpen,menuDestination]);
   const openHeaderDialog=(destination:NonNullable<typeof menuDestination>)=>{
     // iOS presents sibling modals after the current modal finishes dismissing.
-    if(Platform.OS==='ios'&&matchMenuOpen){setMenuDestination(destination);onCloseMatchMenu();return;}
+    // A report captures the chat once the drawer has closed.
+    if(matchMenuOpen&&(Platform.OS==='ios'||destination==='report')){setMenuDestination(destination);onCloseMatchMenu();return;}
     onCloseMatchMenu();showHeaderDialog(destination);
   };
   const menuDismissed=()=>{const destination=menuDestination;setMenuDestination(null);showHeaderDialog(destination);};

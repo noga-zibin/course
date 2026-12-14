@@ -284,7 +284,7 @@ test('a single friend code previews the player before opening a direct chat',asy
   await expect(page.getByText(friend.display_name,{exact:true})).toBeVisible();
   expect(await people()).not.toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
   await page.getByRole('button',{name:'Start chat',exact:true}).click();
-  await expect(page.getByRole('heading',{name:friend.display_name})).toBeVisible();
+  await expect(page.getByTestId('chat-bar').getByRole('button',{name:friend.display_name,exact:true})).toBeVisible();
   expect(await people()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
 
@@ -430,7 +430,8 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
     return {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
   });
   await expect.poll(()=>photo.evaluate((node,{x,y})=>document.elementFromPoint(x,y)===node,sample)).toBe(true);
-  await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
+  await page.getByTestId('chat-bar').getByRole('button',{name:'Menu',exact:true}).click();
+  await page.getByRole('button',{name:'Report a bug',exact:true}).click();
   const screenshot=page.getByRole('img',{name:'Screenshot captured before opening this report'});
   await expect(screenshot).toBeVisible();
   const [red,green,blue]=await screenshot.evaluate(async(node,{x,y})=>{
