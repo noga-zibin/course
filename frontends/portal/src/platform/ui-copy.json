@@ -6434,11 +6434,20 @@
     "hi": "आपके जवाब का इंतज़ार",
     "ar": "في انتظار ردّك"
   },
-  "Designing the game": {
-    "es": "Diseñando el juego",
-    "fr": "Conception du jeu",
-    "de": "Spiel wird entworfen",
-    "pt": "A conceber o jogo",
+  "Builder replied": {
+    "es": "El asistente respondió",
+    "fr": "L’assistant a répondu",
+    "de": "Der Assistent hat geantwortet",
+    "pt": "O assistente respondeu",
+    "zh": "创建助手已回复",
+    "hi": "निर्माण सहायक ने जवाब दिया",
+    "ar": "ردّ مساعد الإنشاء"
+  },
+  "Building the game": {
+    "es": "Creando el juego",
+    "fr": "Création du jeu",
+    "de": "Spiel wird erstellt",
+    "pt": "A criar o jogo",
     "zh": "正在设计游戏",
     "hi": "खेल तैयार किया जा रहा है",
     "ar": "جارٍ تصميم اللعبة"

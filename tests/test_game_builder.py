@@ -73,8 +73,8 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     monkeypatch.setattr(agent, "catalog", lambda: {"existing": {"id": "existing", "name": "Square Game"}})
     monkeypatch.setattr(agent, "review", lambda history, games, refresh: {
-        "name": "Three Squares", "ready": len(history) > 1, "matches": ["existing", "invented"],
-        "question": "How should it differ from Square Game?",
+        "name": "Three Squares", "outcome": "build" if len(history) > 1 else "clarification",
+        "matches": ["existing", "invented"], "message": "How should it differ from Square Game?",
     })
     applied = []
 
@@ -82,7 +82,7 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
         applied.append((row["game_id"], row["secret"]))
         stage("play_tests")
         publish("three-squares", "Three Squares")
-        return "Your game is ready."
+        return {"message": "Your game is ready."}
 
     monkeypatch.setattr(agent, "author", author)
     created = client.post(BUILD, headers=owner, json=REQUEST)
@@ -166,6 +166,39 @@ def test_delete_build_is_private_and_prevents_worker_and_client_retries():
         conversations.update(claimed, stage="ready", message="Late worker reply")
 
 
+@pytest.mark.parametrize(("review_outcome", "author_outcome", "expected"), [
+    ("answered", None, "answered"),
+    ("build", "incomplete", "failed"),
+    ("build", "clarification", "failed"),
+])
+def test_only_a_blocking_review_sets_waiting_for_reply(review_outcome, author_outcome, expected):
+    backing_store = query_store("builder")
+    platform = ScalablePlatform(store=backing_store)
+    owner = platform.create_user(display_name="Builder").id
+    store = Conversations(backing_store)
+    id = REQUEST["id"]
+    store.send(owner, id, game_builder.MessageIn(**REQUEST), create=True)
+    row = store.claim(owner, id)
+
+    def author(*args):
+        assert author_outcome is not None
+        in_progress = store.detail(owner, store.get(owner, id))
+        assert in_progress["active"] and in_progress["stage"] == "designing"
+        return {"outcome": author_outcome, "message": "Builder reply"}
+
+    agent = SimpleNamespace(
+        catalog=lambda: {"existing": {"id": "existing", "name": "A related game"}},
+        review=lambda *args: {"name": "Three Squares", "outcome": review_outcome,
+                              "message": "Catalog reply", "matches": ["existing"]},
+        author=author,
+    )
+    run_turn(agent, platform, store, row)
+
+    result = store.detail(owner, store.get(owner, id))
+    assert result["stage"] == expected and not result["active"]
+    assert result["game_id"] is None
+
+
 def test_review_research_can_use_web_search_and_sees_catalog_aliases_outside_shortlist(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     monkeypatch.setattr(game_builder, "CATALOG_BATCH", 1)
@@ -185,13 +218,13 @@ def test_review_research_can_use_web_search_and_sees_catalog_aliases_outside_sho
             return json.dumps({"matches": [1] if context["catalog"][0]["ref"] == 1 else []})
         assert context["catalog"][0]["name"] == "Square Game"
         assert context["other_catalog_names_and_aliases"] == [["Tile Game", "Tile Chase"]]
-        return json.dumps({"name": "", "ready": False, "question": reply, "matches": []})
+        return json.dumps({"name": "", "outcome": "answered", "message": reply, "matches": []})
 
     monkeypatch.setattr(agent, "respond", respond)
     result = agent.review(history, games, lambda: None)
 
     assert searches == [False, False, True]
-    assert result == {"name": "", "ready": False, "question": reply, "matches": []}
+    assert result == {"name": "", "outcome": "answered", "message": reply, "matches": []}
 
 
 @pytest.mark.parametrize(("web_search", "item_type", "mode", "allowed"), [
@@ -247,7 +280,7 @@ def test_builder_can_preview_record_and_publish_only_the_tested_candidate(monkey
         calls.append(("publish", secret))
         return {"id": "example", "name": "Example"}
 
-    def respond(instructions, prompt, *, tools, call_tool, web_search):
+    def respond(instructions, prompt, *, tools, call_tool, schema, web_search):
         assert {item["name"] for item in tools} >= {"playwright_game_test", "test_game", "submit_game"}
         args = {"package": {"name": "Example"}}
         assert "error" in call_tool("submit_game", {"test_id": "untested"})
