@@ -5,8 +5,11 @@ import {Video} from '../platform/call-media';
 import {ApiError,PortalApi} from '../core/api';
 import {useApp} from './context';
 import {Button,Copy,Title,Row,colors} from './components';
+import {copyText} from '../platform/i18n';
 
 export type Call = {room:string;id:string;video:boolean;members:Record<string,string>};
+export type CallOverlayProps = {call:Call; readyToPlay:boolean; onParticipants:(count:number)=>void;
+  hangup:(invitationEnded?:boolean)=>void;play:()=>void};
 function Tile({stream,label,local,index}:{stream:any;label:string;local:boolean;index:number}) {
   const {width,height}=useWindowDimensions();
   const pos=useRef(new Animated.ValueXY()).current;
@@ -28,7 +31,7 @@ function Tile({stream,label,local,index}:{stream:any;label:string;local:boolean;
   </Animated.View>;
 }
 
-export function CallOverlay({call,hangup,play}:{call:Call;hangup:(invitationEnded?:boolean)=>void;play:()=>void}) {
+export function CallOverlay({call,readyToPlay,onParticipants,hangup,play}:CallOverlayProps) {
   const {p,notify}=useApp();
   const me=p.account?.canonical_user_id||p.account!.id;
   const [minimized,setMinimized]=useState(false);
@@ -36,24 +39,28 @@ export function CallOverlay({call,hangup,play}:{call:Call;hangup:(invitationEnde
   const [muted,setMuted]=useState(false),[camera,setCamera]=useState(call.video);
   const finish=useRef(hangup);finish.current=hangup;
   const alert=useRef(notify);alert.current=notify;
+  const participants=useRef(onParticipants);participants.current=onParticipants;
   const session=useRef<{close:()=>void;mute:(v:boolean)=>void;camera:(v:boolean)=>void}|null>(null);
   useEffect(()=>{
     const path=`/messenger/rooms/${call.room}/calls/${call.id}`,api=new PortalApi(p.baseUrl),account=p.account;
     const engine=require('../../../../static/shared/call-engine.js');
     let invitationEnded=false;
+    let active=true;
     const live=engine.start({me,video:call.video,changed:setStreams,ended:(message:string)=>{
       alert.current(message);
       finish.current(invitationEnded);
     },request:async(method:string,suffix:string,body?:unknown)=>{
       try{
-        return await api.request(method,path+suffix,body,account);
+        const result=await api.request(method,path+suffix,body,account);
+        if(active&&(method==='GET'||suffix==='/join'))participants.current(result.peers.length);
+        return result;
       }catch(error){
         if(method==='POST'&&suffix==='/join'&&error instanceof ApiError&&error.status===410)invitationEnded=true;
         throw error;
       }
     }});
     session.current=live;
-    return ()=>{live.close();session.current=null;};
+    return ()=>{active=false;live.close();session.current=null;};
   },[call.id,me,p.baseUrl,p.account?.id]);
   const local=streams[me],entries=Object.entries(streams);
   const compact=minimized||!!p.selectedMatch;
@@ -74,7 +81,7 @@ export function CallOverlay({call,hangup,play}:{call:Call;hangup:(invitationEnde
     <View style={{position:'absolute',bottom:8,alignSelf:'center',padding:6,borderRadius:14,backgroundColor:colors.surface}}>
       <Row><Button compact secondary onPress={()=>{session.current?.mute(!muted);setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
       {call.video&&<Button compact secondary onPress={()=>{session.current?.camera(!camera);setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
-      <Button compact secondary onPress={()=>{setMinimized(true);play();}}>Play a game</Button>
+      <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>
       {!p.selectedMatch&&<Button compact secondary onPress={()=>setMinimized(!minimized)}>{compact?'Expand':'Minimize'}</Button>}<Button compact danger onPress={()=>hangup()}>End call</Button></Row>
     </View>
   </View>;

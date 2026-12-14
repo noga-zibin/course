@@ -38,12 +38,24 @@ export function configureReporter(next:Reporter){
 }
 export function reportClientIssue(kind:string,error:unknown){recordDiagnosticLog('error',kind,error);report?.(kind,error);}
 
-export function reportHttpError(method:string,url:string,status:number) {
+export function isCallGameConflict(method:string,path:string,status:number) {
+  return status===409&&method.toUpperCase()==='POST'&&/^\/messenger\/rooms\/[^/]+\/calls\/[^/]+\/matches\/?$/.test(path);
+}
+
+export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown}) {
   if(!Number.isInteger(status)||status<400||status===404||status>=600)return;
   const path=diagnosticPath(url);
   if(/^\/(?:bug-reports|client-errors)\/?$/.test(path))return;
   const verb=method.toUpperCase();
   const message=`HTTP ${status} ${verb} ${path}`;
+  if(isCallGameConflict(verb,path,status)){
+    // PortalApi classifies these conflicts after it reads the response body.
+    if(!response)return;
+    if(response.detail==='Wait for another player to join the call'){
+      recordDiagnosticLog('warn',message);
+      return;
+    }
+  }
   if(status===409&&verb==='POST'&&/^\/(?:users\/me\/cosmetics\/[^/]+|store\/purchase)\/?$/.test(path)){
     // The Store refreshes the wallet and reports conflicts it cannot explain.
     recordDiagnosticLog('warn',message);

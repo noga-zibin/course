@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {configureReporter,createReporter} from '../src/core/reporting';
+import {ApiError,PortalApi} from '../src/core/api';
 import type {BugReportBody} from '../src/core/bug-report-outbox';
 import {observeHttpResponses} from '../src/platform/http-diagnostics';
 test('diagnostic reports redact remembered credentials and URL secrets and carry no auth headers',async()=>{
@@ -112,5 +113,23 @@ test('an expired call join keeps the 410 response without filing an automatic re
       'HTTP 410 POST /messenger/rooms/room/calls/call',
       'HTTP 503 POST /messenger/rooms/room/calls/call/join',
     ]);
+  }finally{configureReporter(()=>{});}
+});
+
+test('call game launch reports unexpected conflicts and keeps the waiting response visible',async()=>{
+  const reports:string[]=[];
+  configureReporter((kind,error)=>{if(kind==='http_error')reports.push(String(error));});
+  try{
+    const path='/messenger/rooms/room/calls/call/matches';
+    let detail='Wait for another player to join the call';
+    const observed=observeHttpResponses(async()=>new Response(JSON.stringify({detail,code:'unknown'}),{status:409}));
+    const api=new PortalApi('https://example.test',()=> 'en',observed);
+    await assert.rejects(api.request('POST',path),
+      error=>error instanceof ApiError&&error.status===409&&error.message===detail);
+    assert.deepEqual(reports,[]);
+    detail='Game request already used';
+    await assert.rejects(api.request('POST',path),
+      error=>error instanceof ApiError&&error.status===409&&error.message===detail);
+    assert.deepEqual(reports,[`HTTP 409 POST ${path}`]);
   }finally{configureReporter(()=>{});}
 });

@@ -111,7 +111,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const [pickGame,setPickGame]=useState(0);
   const [chat,setChat]=useState(''),[friend,setFriend]=useState(''),[friendCode,setFriendCode]=useState('');
   const [incomingCall,setIncomingCall]=useState<(Call & {owner:string; caller:string; url:string; notificationId?:string})|null>(null);
-  const [call,setCall]=useState<(Call & {owner:string})|null>(null);
+  const [call,setCall]=useState<(Call & {owner:string;participants:number})|null>(null);
   const [endedCalls,setEndedCalls]=useState<{scope:string;ids:ReadonlySet<string>}|null>(null);
   const chatScope=JSON.stringify([p.baseUrl,p.account?.id]);
   useEffect(()=>{setCall(null);setIncomingCall(null);},[chatScope]);
@@ -554,7 +554,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     closeMatchChat();
     recordDiagnosticEvent('call_open',{video:next.video});
     setIncomingCall(null);setCallInvite(null);
-    setCall({...next,owner:chatScope});
+    setCall({...next,owner:chatScope,participants:0});
   };
   const finishCall=(invitationEnded?:boolean)=>{
     if(invitationEnded&&call?.owner===chatScope){
@@ -626,7 +626,8 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       : screen==='matches' ? <Matches />
       : <LocalMatches />}
   </>;
-  const callGame = call?.owner===chatScope && call ? {room:call.room, start:async(gameId:string,target?:number)=>{
+  const readyToPlay=Boolean(call&&call.participants>=2);
+  const callGame = call?.owner===chatScope && call ? {room:call.room, ready:readyToPlay, start:async(gameId:string,target?:number)=>{
     const match=await p.actions.messengerRequest('POST',`/messenger/rooms/${call.room}/calls/${call.id}/matches`,
       {game_id:gameId,target_player_count:target,nonce:randomUUID()});
     await openMatch(match.id,match);
@@ -664,7 +665,11 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
         <Row><Button onPress={()=>respondToCall(true)}>{copyText('Accept call')}</Button>
           <Button danger onPress={()=>respondToCall(false)}>{copyText('Decline call')}</Button></Row>
       </Dialog>}
-      {CallOverlay&&call?.owner===chatScope&&<CallOverlay key={call.id} call={call} hangup={finishCall} play={()=>{setPickGame(v=>v+1);navigate('chats');setFriendCode('');setFriend('');setChat(call.room);}}/>}
+      {CallOverlay&&call?.owner===chatScope&&<CallOverlay key={call.id} call={call} hangup={finishCall}
+        readyToPlay={readyToPlay}
+        onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
+          ? {...current,participants:count}:current)}
+        play={()=>{setPickGame(v=>v+1);navigate('chats');setFriendCode('');setFriend('');setChat(call.room);}}/>}
       {!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
       {AccountDialog&&account!==null&&<AccountDialog visible={account} onClose={()=>setAccount(false)} />}
       {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}

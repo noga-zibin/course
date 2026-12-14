@@ -5,10 +5,10 @@ import {WebView} from 'react-native-webview';
 import {ApiError,PortalApi} from '../core/api';
 import {useApp} from './context';
 import {Button,Copy,Row,Title,colors} from './components';
-import type {Call} from './CallOverlay';
+import type {CallOverlayProps} from './CallOverlay';
+import {copyText} from '../platform/i18n';
 
 type Point={x:number;y:number};
-type Props={call:Call;hangup:(invitationEnded?:boolean)=>void;play:()=>void};
 function DragTarget({label,point,move}:{label:string;point:Point;move:(p:Point)=>void}){
   const live=useRef({point,move});live.current={point,move};
   const responder=React.useMemo(()=>{
@@ -21,7 +21,7 @@ function DragTarget({label,point,move}:{label:string;point:Point;move:(p:Point)=
     style={{position:'absolute',left:point.x,top:point.y,width:110,height:94}}/>;
 }
 
-export function CallOverlay({call,hangup,play}:Props){
+export function CallOverlay({call,readyToPlay,onParticipants,hangup,play}:CallOverlayProps){
   const {p,notify}=useApp(),account=p.account!,me=account.canonical_user_id||account.id;
   const browser=useRef<WebView<object>>(null),disposed=useRef(false),started=useRef(false);
   const invitationEnded=useRef(false);
@@ -67,7 +67,10 @@ export function CallOverlay({call,hangup,play}:Props){
       if(!valid||!Number.isSafeInteger(msg.id))return;
       try{
         const value=await api.request(msg.method,path+msg.suffix,msg.body,account);
-        if(!disposed.current)dispatch({type:'result',id:msg.id,value});
+        if(!disposed.current){
+          if(msg.method==='GET'||msg.suffix==='/join')onParticipants(value.peers.length);
+          dispatch({type:'result',id:msg.id,value});
+        }
         else if(msg.suffix==='/join')void api.request('DELETE',path,undefined,account).catch(()=>{});
       }catch(error){
         if(msg.method==='POST'&&msg.suffix==='/join'&&error instanceof ApiError&&error.status===410)invitationEnded.current=true;
@@ -99,7 +102,7 @@ export function CallOverlay({call,hangup,play}:Props){
     <View style={{position:'absolute',bottom:8,alignSelf:'center',borderRadius:14,padding:6,backgroundColor:colors.surface}}>
       <Row><Button compact secondary onPress={()=>{dispatch({type:'mute',value:!muted});setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
         {call.video&&<Button compact secondary onPress={()=>{dispatch({type:'camera',value:!camera});setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
-        <Button compact secondary onPress={()=>{setMinimized(true);play();}}>Play a game</Button>
+        <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>
         {!p.selectedMatch&&<Button compact secondary onPress={()=>setMinimized(!minimized)}>{compact?'Expand':'Minimize'}</Button>}
         <Button compact danger onPress={leave}>End call</Button></Row></View>
   </View>;

@@ -2,6 +2,7 @@ import {visitorId} from './visitor';
 import {rememberDiagnosticSecrets,startDiagnosticRequest} from './diagnostics';
 import type { Account } from './types';
 import { readCampaignCode } from './attribution';
+import {isCallGameConflict,reportHttpError} from './reporting';
 export class ApiError extends Error { constructor(public status: number, message: string, public detail?: any) { super(message); } }
 export class ApiTimeoutError extends Error { name='ApiTimeoutError'; }
 export class OfflineReadError extends TypeError {}
@@ -38,7 +39,11 @@ export class PortalApi {
       responseResolved=performance.now();
       const text = await response.text(); let value: any;
       received=true;finish(response.status,{...timings(performance.now()),responseBytes:text.length,requestId:response.headers.get('x-request-id')||requestId,serverTiming:response.headers.get('server-timing')?.slice(0,300)});
-      try { value = text ? JSON.parse(text) : null; } catch { throw new ApiError(response.status || 502, 'Invalid server response'); }
+      try { value = text ? JSON.parse(text) : null; }
+      catch { throw new ApiError(response.status || 502, 'Invalid server response'); }
+      finally {
+        if(isCallGameConflict(method,path,response.status))reportHttpError(method,path,response.status,{detail:value?.detail});
+      }
       if (!response.ok) { const detail = value?.detail; throw new ApiError(response.status, typeof detail === 'string' ? detail : detail?.message || response.statusText || 'Request failed', detail); }
       return value;
     } catch(error) {

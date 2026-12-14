@@ -230,6 +230,7 @@ const canPlayInChat=(game:ChatGame)=>game.allowed_player_counts?.some(count=>cou
 
 function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted}:ShareProps & {muted:boolean;setMuted:(muted:boolean)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void}){
   const {p,run,openMatch,notify,callGame}=useApp();
+  const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
   const {height:windowHeight,width:windowWidth}=useWindowDimensions();
   const transcript=useRef<React.ComponentRef<typeof ScrollView>>(null),viewport=useRef<React.ComponentRef<typeof View>>(null);
@@ -519,7 +520,8 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       <Button compact secondary onPress={()=>run(async()=>{await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id));onPeople();})}>Block</Button></Row>)}
     {games&&<View style={s.section}><Field label="Find a game" value={query} onChangeText={setQuery}/>
       {gameError&&<Notice error>{gameError}</Notice>}
-      {results.map(game=><Button key={game.id} compact secondary disabled={launchGame.pending} onPress={()=>launchGame.perform(()=>run(async()=>{
+      {waitingForCallPlayer&&<Copy muted>{copyText('Waiting for others to join…')}</Copy>}
+      {results.map(game=><Button key={game.id} compact secondary disabled={launchGame.pending||waitingForCallPlayer} onPress={()=>launchGame.perform(()=>run(async()=>{
         if(callGame?.room===room.id){await callGame.start(game.id);return;}
         const count=Object.keys(room.members).length;
         const allowed=game.allowed_player_counts||[2];
