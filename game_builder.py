@@ -1152,7 +1152,10 @@ class BuildAgent:
                         "diagnostic": last_error or reply["message"][:2000],
                     }
                 try:
-                    staged = catalog_review is not None and not game_id and tested is None
+                    # Once a complete candidate exists, an interrupted validation
+                    # or failed server check should resume it in place.
+                    complete_draft = all(key in draft for key in ("declarative_ui", "walkthrough", "translations"))
+                    staged = catalog_review is not None and not game_id and tested is None and not complete_draft
                     input_context = dict(context)
                     build_options = {}
                     if staged:
