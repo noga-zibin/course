@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Image, ScrollView, StyleSheet, View} from 'react-native';
+import {Image, StyleSheet, View} from 'react-native';
 import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
 import {useApp, text} from './context';
 import {copyText} from '../platform/i18n';
@@ -50,7 +50,7 @@ export function Record() {
   const refresh = () => setVersion(count => count + 1);
   const identity = p.profile?.id || p.account?.canonical_user_id || p.account?.id || 'visitor';
   const finished = finishedRecordMatches(p.myMatches);
-  const form = recentForm(p.myMatches, p.account?.id);
+  const form = recentForm(p.myMatches, identity);
   const rematch = (match: Match) => run(async () => {
     if (rematching) return;
     setRematching(match.id);
@@ -127,7 +127,7 @@ export function Record() {
     <Copy small muted>{label}</Copy>
   </View>;
 
-  return <ScrollView contentContainerStyle={s.page}>
+  return <View style={s.page}>
     <Title>{copyText('My record')}</Title>
     {!p.account
       ? <Card style={s.note}>
@@ -135,7 +135,10 @@ export function Record() {
           <Button secondary onPress={openAccount}>{copyText('Log in')}</Button>
         </Card>
       : error
-        ? <Notice error>{error}</Notice>
+        ? <Card style={s.note}>
+            <Notice error>{error}</Notice>
+            <Button compact secondary onPress={refresh}>{copyText('Try again')}</Button>
+          </Card>
         : !data
           ? <Copy muted>{copyText('Loading…')}</Copy>
           : <>
@@ -162,8 +165,7 @@ export function Record() {
               </Row>
               <Copy small>{daily.counted_today
                 ? copyText('Today counts toward your streak. Nice — you showed up.')
-                : copyText('Play today to keep your streak going — any game counts, win or lose.')}</Copy>
-              <Copy small muted>{copyText('Wins don’t matter for your streak — showing up does. A freeze covers one missed day, and a lost streak can be bought back.')}</Copy>
+                : copyText('Finish one mission today to keep your streak.')}</Copy>
               {daily.lost_streak > 0 && <View testID="record-revive" style={s.lost}>
                 <Copy style={{fontWeight: '700'}}>{copyText('You lost your {count}-day streak.', {count: daily.lost_streak})}</Copy>
                 <Row><Button compact disabled={!canRevive(daily) || !p.network} onPress={() => buyStreak('revive')}>
@@ -237,7 +239,7 @@ export function Record() {
     {p.account && data && <Card style={s.note}>
       <Copy small muted>{copyText('Only multiplayer matches count toward your record. Single-player practice never does.')}</Copy>
     </Card>}
-  </ScrollView>;
+  </View>;
 }
 
 const s = StyleSheet.create({

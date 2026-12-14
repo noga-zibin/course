@@ -1895,24 +1895,30 @@ export class PortalStore {
     if(match.move_count>0&&!presentOpening)await this.recoverPresentation(match);
     if (!this.localOnly && this.state.account && isOnline()) void this.sync().catch(() => {}); return match;
   }
-  async startDailySeedChallenge(gameId: string, version: number) {
-    const game = await this.loadPinnedGame(gameId, version);
-    // The server reserves the day's ranked attempt: a match id, the day's
-    // seed and the pinned game version. The ranked match is an ordinary
-    // local computer match played under that id and seed; when it syncs
-    // back finished, the server replays and verifies it before scoring.
+  async startDailySeedChallenge() {
+    const guard = this.capture();
+    // The reservation determines the date and exact game version even if
+    // midnight passed while the challenge page was open.
     const start = await this.request('POST', '/daily-seed/start');
-    if (!start || start.game_id !== game.id) throw new Error(copyText('Today’s Daily Seed is a different game. Reload and try again.'));
-    const counts = game.allowed_player_counts.filter(count => count >= 2);
-    if (!counts.length) throw new Error(copyText('This game cannot be played against the computer.'));
-    const total = Math.min(...counts);
+    guard();
     if (start.ranked) {
       const existing = this.state.localMatches.find(match => match.id === start.match_id);
-      if (existing) { await this.selectMatch(existing.id, undefined, existing, false); return existing; }
-      return this.startPractice(game.id, {gameVersion: start.game_version, humans: 1, computers: total - 1, matchId: start.match_id, practiceSeed: start.seed, dailySeed: {date: start.date, ranked: true}});
+      if (existing || start.has_cloud_save) {
+        await this.selectMatch(start.match_id, undefined, existing, false);
+        guard();
+        return this.state.selectedMatch?.id === start.match_id ? this.state.selectedMatch : null;
+      }
     }
-    // The ranked attempt is used up: this play is practice, never scored.
-    return this.startPractice(game.id, {gameVersion: start.game_version, humans: 1, computers: total - 1, dailySeed: {date: start.date, ranked: false}});
+    const game = await this.loadPinnedGame(start.game_id, start.game_version);
+    guard();
+    const counts = game.allowed_player_counts.filter(count => count >= 2);
+    if (!counts.length) throw new Error(copyText('This game cannot be played against the computer.'));
+    return this.startPractice(game.id, {
+      gameVersion: start.game_version, humans: 1, computers: Math.min(...counts) - 1,
+      ...(start.ranked ? {matchId: start.match_id} : {}),
+      practiceSeed: start.seed,
+      dailySeed: {date: start.date, ranked: start.ranked},
+    });
   }
   private currentLocalTurnFeedback() {
     const receipt = this.localTurnFeedback;
@@ -2347,7 +2353,7 @@ export class PortalStore {
     setTheme: (theme: string) => this.perform(async () => { if (this.state.account) await this.updateProfile({ theme }); }),
     dailySeedToday: () => this.read('/daily-seed/today'),
     dailySeedLeaderboard: (day: string) => this.read(`/daily-seed/leaderboard?day=${encodeURIComponent(day)}`),
-    startDailySeedChallenge: (gameId: string, version: number) => this.perform(() => this.startDailySeedChallenge(gameId, version)),
+    startDailySeedChallenge: () => this.perform(() => this.startDailySeedChallenge()),
     clearError: () => this.patch({ error: null }),
   };
 }

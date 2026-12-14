@@ -65,10 +65,8 @@ export function DailyPanel() {
   return <View testID="daily-panel" style={s.panel}>
     <Row>
       <WeeklyBadge/>
-      {p.account && <DailyBadge details={panel && <Row>
-        <Copy small>{copyText('Day streak: {count}', {count: panel.streak.count})}</Copy>
-        <Copy small muted>{copyText('Best streak: {best}', {best: panel.streak.best})}</Copy>
-      </Row>}/>}
+      {p.account && <DailyBadge onBalanceChanged={balance =>
+        setPanel(current => current && {...current, token_balance: balance})}/>}
     </Row>
     {content}
   </View>;

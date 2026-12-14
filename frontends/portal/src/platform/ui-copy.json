@@ -6667,5 +6667,68 @@
     "zh": "请选择国家，或输入 + 和国家区号。",
     "hi": "कोई देश चुनें या + और देश का कोड दर्ज करें।",
     "ar": "اختر بلدًا أو أدخل + ورمز البلد."
+  },
+  "Your ranked result could not be verified.": {
+    "es": "No se pudo verificar tu resultado en la clasificación.",
+    "fr": "Ton résultat classé n’a pas pu être vérifié.",
+    "de": "Dein Ranglistenergebnis konnte nicht bestätigt werden.",
+    "pt": "Não foi possível verificar seu resultado no ranking.",
+    "zh": "无法验证你的排位成绩。",
+    "hi": "तुम्हारे रैंक वाले नतीजे की पुष्टि नहीं हो सकी।",
+    "ar": "تعذّر التحقق من نتيجتك في التصنيف."
+  },
+  "Resume ranked attempt": {
+    "es": "Continuar el intento clasificatorio",
+    "fr": "Reprendre la tentative classée",
+    "de": "Ranglistenversuch fortsetzen",
+    "pt": "Continuar tentativa ranqueada",
+    "zh": "继续排位挑战",
+    "hi": "रैंक वाला प्रयास जारी रखें",
+    "ar": "استئناف المحاولة المصنّفة"
+  },
+  "This Daily Seed has ended.": {
+    "es": "Este desafío de Daily Seed ha terminado.",
+    "fr": "Ce défi Daily Seed est terminé.",
+    "de": "Diese Daily-Seed-Challenge ist beendet.",
+    "pt": "Este desafio do Daily Seed terminou.",
+    "zh": "本次每日种子挑战已结束。",
+    "hi": "आज की डेली सीड चुनौती खत्म हो चुकी है।",
+    "ar": "انتهى تحدّي Daily Seed هذا."
+  },
+  "Daily Seed · practice attempt": {
+    "es": "Daily Seed · intento de práctica",
+    "fr": "Daily Seed · tentative d’entraînement",
+    "de": "Daily Seed · Übungsversuch",
+    "pt": "Daily Seed · tentativa de treino",
+    "zh": "每日种子 · 练习挑战",
+    "hi": "डेली सीड · अभ्यास का प्रयास",
+    "ar": "Daily Seed · محاولة تدريبية"
+  },
+  "No friends appear in the global top 100 yet.": {
+    "es": "Aún no hay amigos entre los 100 primeros del mundo.",
+    "fr": "Aucun ami ne figure encore dans le top 100 mondial.",
+    "de": "In den weltweiten Top 100 sind noch keine Freunde.",
+    "pt": "Nenhum amigo aparece entre os 100 primeiros do mundo ainda.",
+    "zh": "还没有好友进入全球前 100 名。",
+    "hi": "अभी कोई दोस्त वैश्विक शीर्ष 100 में नहीं है।",
+    "ar": "لا يظهر أي صديق ضمن أفضل 100 عالميًا حتى الآن."
+  },
+  "No players yet. Finish a multiplayer match to qualify.": {
+    "es": "Aún no hay jugadores. Termina una partida multijugador para clasificarte.",
+    "fr": "Aucun joueur pour le moment. Termine une partie multijoueur pour te qualifier.",
+    "de": "Noch keine Spieler. Beende ein Mehrspielermatch, um dich zu qualifizieren.",
+    "pt": "Ainda não há jogadores. Termine uma partida multijogador para se classificar.",
+    "zh": "暂无玩家。完成一场多人对局即可获得资格。",
+    "hi": "अभी कोई खिलाड़ी नहीं है। जगह पाने के लिए एक मल्टीप्लेयर मैच पूरा करें।",
+    "ar": "لا يوجد لاعبون بعد. أكمل مباراة متعددة اللاعبين للتأهل."
+  },
+  "Try again": {
+    "es": "Volver a intentar",
+    "fr": "Réessayer",
+    "de": "Erneut versuchen",
+    "pt": "Tentar novamente",
+    "zh": "重试",
+    "hi": "फिर कोशिश करें",
+    "ar": "إعادة المحاولة"
   }
 }

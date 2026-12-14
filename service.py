@@ -3361,6 +3361,8 @@ class GamePlatform:
             "status": (
                 "ranked"
                 if result is not None
+                else "rejected"
+                if attempt is not None and attempt.status == "rejected"
                 else "started"
                 if attempt is not None
                 else "not_played"
@@ -3422,6 +3424,7 @@ class GamePlatform:
             view = self._daily_seed_view(record, caller_id)
             view["match_id"] = attempt.match_id
             view["ranked"] = attempt.status == "reserved"
+            view["has_cloud_save"] = view["ranked"] and self._store.get_match(attempt.match_id) is not None
             return view
 
     def daily_seed_leaderboard(
@@ -3500,6 +3503,8 @@ class GamePlatform:
         day = self._store.get_daily_seed_day(attempt.date)
         verified = (
             day is not None
+            and not day.finalized
+            and attempt.date == self._daily_seed_today()[0]
             and match.owner_user_id == attempt.user_id
             and match.game_id == attempt.game_id
             and match.game_version == attempt.game_version

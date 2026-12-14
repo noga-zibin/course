@@ -4,6 +4,13 @@ async function openFilters(page:Page){await page.getByRole('button',{name:'Filte
 async function showItems(page:Page){await page.getByRole('button',{name:'Show items',exact:true}).click();}
 async function openMore(page:Page,name:string){await page.getByRole('button',{name:'More',exact:true}).click();await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();}
 
+async function closeCompactPreview(page: Page) {
+  if (page.viewportSize()!.width >= 1000) return;
+  const review = page.getByRole('dialog', {name: 'Review your look'});
+  await expect(review.getByText('Preview only · not equipped', {exact: true})).toBeInViewport();
+  await review.getByRole('button', {name: 'Close dialog', exact: true}).click();
+}
+
 
 test('shop collection filters, safe previews and mobile layout', async ({page,request,baseURL}) => {
   if (!baseURL || !['127.0.0.1','localhost'].includes(new URL(baseURL).hostname)) throw Error('Shop checks require a disposable local server.');
@@ -45,6 +52,7 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   const narwhal = page.getByTestId('store-item-avatar-animal-narwhal');
   await expect(page.locator('[data-testid^="store-item-avatar-"]')).toHaveCount(1);
   await narwhal.getByRole('button',{name:'Preview: Narwhal',exact:true}).click();
+  await closeCompactPreview(page);
   await expect(page.getByTestId('store-preview').getByRole('img')).toHaveAttribute('src', /shop\/narwhal\.png/);
   await expect(narwhal.getByRole('button',{name:'Buy',exact:true})).toBeDisabled();
   await page.getByRole('button',{name:'Frames',exact:true}).click();
@@ -52,6 +60,7 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   await fivePerRow();
   for(const tier of ['Common','Uncommon','Rare','Super Rare','Legendary']) await expect(page.getByRole('button',{name:`${tier} (5)`,exact:true})).toBeAttached();
   await page.getByTestId('store-item-frame-platinum').getByRole('button',{name:'Preview: Platinum frame',exact:true}).click();
+  await closeCompactPreview(page);
   await expect(page.getByTestId('store-preview').getByTestId('cosmetic-frame-frame-platinum')).toBeVisible();
   const flame=page.getByTestId('store-item-frame-flame');
   await expect(flame.getByText('Legendary',{exact:true})).toBeVisible();
@@ -83,6 +92,7 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   const finishes=[];
   for(const [id,label] of superRareNames){
     await page.getByTestId(`store-item-effect-${id}`).getByRole('button',{name:`Preview: ${label}`,exact:true}).click();
+    await closeCompactPreview(page);
     await expect(page.getByTestId('store-preview-name')).not.toHaveCSS('background-image','none');
     finishes.push(await page.getByTestId('store-preview-name').evaluate(node=>getComputedStyle(node).backgroundImage));
   }
@@ -91,8 +101,10 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   await expect(page.getByTestId('store-item-effect-glow')).toBeVisible();
   await fivePerRow();
   await page.getByTestId('store-item-effect-glow').getByRole('button',{name:'Preview: Soft glow',exact:true}).click();
+  await closeCompactPreview(page);
   await expect(page.getByTestId('store-preview-name')).not.toHaveCSS('text-shadow','none');
   await page.getByTestId('store-item-effect-pulse').getByRole('button',{name:'Preview: Prismatic foil',exact:true}).click();
+  await closeCompactPreview(page);
   const name=page.getByTestId('store-preview-name');
   await expect(name).toHaveCSS('animation-name','none');
   await expect(name).not.toHaveCSS('background-image','none');
@@ -138,6 +150,7 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-item-details').getByText('Profile size',{exact:true})).toBeVisible();
   expect(applied).toEqual([]);
   await page.getByRole('button',{name:'Try in my look',exact:true}).click();
+  await closeCompactPreview(page);
   await openMore(page,'Collections');
   await expect(page.getByRole('heading',{name:'Collections',exact:true})).toBeVisible();
   const collectionArt=await page.getByTestId('store-collection-ocean').getByTestId('cosmetic-frame-frame-tide').boundingBox();
@@ -207,6 +220,7 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   const woodland=page.getByTestId('store-item-background-woodland');
   await expect(woodland.getByText('New',{exact:true})).toBeVisible();
   await woodland.getByRole('button',{name:'Preview: Woodland clearing',exact:true}).click();
+  await closeCompactPreview(page);
   await expect(page.getByTestId('store-preview').getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
   await expect(page.getByTestId('store-preview-halo')).toHaveCount(0);
   expect(applied).toBe(0);

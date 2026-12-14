@@ -408,7 +408,29 @@ def test_tampered_save_syncs_but_is_rejected():
     assert store.get_daily_seed_result("2026-06-15", user.id) is None
     assert store.get_daily_seed_attempt(start["match_id"]).status == "rejected"
     view = platform.daily_seed_today(caller_id=user.id)
+    assert view["status"] == "rejected"
     assert view["streak"] == {"current": 0, "best": 0}
+    assert platform.daily_seed_start(caller_id=user.id)["ranked"] is False
+
+
+def test_save_after_midnight_does_not_change_yesterdays_ranking():
+    platform, store, clock = make_platform()
+    game = add_game(store, "race")
+    user = platform.create_user(display_name="alice")
+    start = platform.daily_seed_start(caller_id=user.id)
+    snapshot = play_challenge(
+        game, match_id=start["match_id"], user_id=user.id,
+        user_name="alice", seed=start["seed"], human_adds=[3, 3, 2],
+    )
+
+    clock.advance(days=1)
+    match = platform.sync_single_player(caller_id=user.id, snapshot=snapshot)
+
+    assert match.status == "over"
+    assert store.get_daily_seed_attempt(start["match_id"]).status == "rejected"
+    board = platform.daily_seed_leaderboard(caller_id=user.id, day="yesterday")
+    assert board["finalized"] is True
+    assert board["entries"] == []
 
 
 def test_wrong_seed_is_rejected():

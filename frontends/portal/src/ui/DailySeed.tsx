@@ -21,7 +21,7 @@ export interface DailySeedResult {
 export interface DailySeedToday {
   date: string; game_id: string; game_version: number; game_name: string;
   seed: number; prize_pool_tokens: number; prizes: number[];
-  status: 'not_played' | 'started' | 'ranked';
+  status: 'not_played' | 'started' | 'ranked' | 'rejected';
   attempt_match_id: string | null;
   result: DailySeedResult | null;
   streak: {current: number; best: number};
@@ -108,8 +108,10 @@ function DailySeedCard({covers}: {covers: CatalogCovers}) {
       <Copy muted>{copyText('Loading today’s challenge…')}</Copy>
     </Card>;
   }
+  const practiceOnly = today.status === 'ranked' || today.status === 'rejected';
   const statusLine = today.status === 'ranked' && today.result
     ? copyText('You finished: {v0} · Rank #{v1} · Streak {v2}', {v0: resultLabel(today.result.kind), v1: today.result.rank ?? '—', v2: today.streak.current})
+    : today.status === 'rejected' ? copyText('Your ranked result could not be verified.')
     : today.status === 'started'
       ? copyText('Ranked attempt in progress · Streak {v0} · Best {v1}', {v0: today.streak.current, v1: today.streak.best})
       : copyText('First play today is ranked · Streak {v0} · Best {v1}', {v0: today.streak.current, v1: today.streak.best});
@@ -130,10 +132,11 @@ function DailySeedCard({covers}: {covers: CatalogCovers}) {
     </Row>
     <Row>
       <Button compact testID="daily-seed-play" onPress={() => run(async () => {
-        const match = await p.actions.startDailySeedChallenge(today.game_id, today.game_version);
+        const match = await p.actions.startDailySeedChallenge();
         if (match) showSelectedMatch(match.id);
       })}>
-        {today.status === 'ranked' ? copyText('Play again (practice)') : copyText('Play today’s challenge')}
+        {practiceOnly ? copyText('Play again (practice)')
+          : today.status === 'started' ? copyText('Resume ranked attempt') : copyText('Play today’s challenge')}
       </Button>
       <Button compact secondary onPress={() => setBoardOpen(true)}>{copyText('Leaderboard')}</Button>
     </Row>
@@ -176,7 +179,7 @@ export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean
         : board.date}
         {board.finalized ? copyText(' · Final — prizes paid') : ''}</Copy>
       <Copy small muted>{copyText('Ranked by result, then the game’s score, then fewest moves. The 60-token pool pays 30/20/10 to the top 3 at midnight ET; ties split.')}</Copy>
-      {board.entries.length === 0 && <Copy muted>{copyText('No ranked results yet. Be the first to play today’s challenge.')}</Copy>}
+      {board.entries.length === 0 && <Copy muted>{copyText('No ranked players yet.')}</Copy>}
       {board.entries.map(entry => (
         <View key={entry.user_id} style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
           <Copy style={{fontWeight: '800', minWidth: 34}}>#{entry.rank}</Copy>
@@ -202,19 +205,25 @@ export function DailySeedBanner({match}: {match: Match}) {
   const [today, setToday] = useState<DailySeedToday | null>(null);
 
   useEffect(() => {
-    if (!marker?.ranked || !p.account || match.status !== 'over') return;
+    if (!marker?.ranked || !p.account || match.status !== 'over' || match.cloud_pending || !p.network) return;
     let current = true;
     p.actions.dailySeedToday()
       .then((value: DailySeedToday) => { if (current) setToday(value); })
       .catch(() => {});
     return () => { current = false; };
-  }, [marker?.date, match.id, match.status, (match as any).pending]);
+  }, [marker?.date, marker?.ranked, match.id, match.status, match.cloud_pending, p.account?.id, p.baseUrl, p.network]);
 
   if (!marker || match.status !== 'over') return null;
   if (!marker.ranked) {
-    return <Copy testID="daily-seed-banner" small muted>{copyText('Daily Seed · practice attempt — today’s ranked play is already recorded.')}</Copy>;
+    return <Copy testID="daily-seed-banner" small muted>{copyText('Daily Seed · practice attempt')}</Copy>;
   }
-  const result = today && today.date === marker.date ? today.result : null;
+  if (today && today.date !== marker.date) {
+    return <Copy testID="daily-seed-banner" small muted>{copyText('This Daily Seed has ended.')}</Copy>;
+  }
+  const result = today?.result;
+  if (today?.status === 'rejected') {
+    return <Copy testID="daily-seed-banner" small muted>{copyText('Your ranked result could not be verified.')}</Copy>;
+  }
   if (result) {
     return <Copy testID="daily-seed-banner" small style={{fontWeight: '700', color: colors.accent}}>
       {copyText('Daily Seed · {v0} · Rank #{v1}', {v0: resultLabel(result.kind), v1: result.rank ?? '—'})}

@@ -201,14 +201,17 @@ export function Store() {
   const lookCost=missing.reduce((sum,item)=>sum+item.price,0);
   const passTier=(item:Cosmetic)=>pass?.tiers.find(tier=>tier.reward_item_id===item.id);
   const favoriteSet=new Set(favorites);
+  const browsingOwned = category === 'owned';
   const sectionItems = catalog.filter(item => category === 'owned' ? owned.has(item.id) : category === 'names' ? ['name_color', 'name_effect'].includes(item.kind) : item.kind === category);
   const visible = catalog.filter(item => {
     if (category === 'owned' ? !owned.has(item.id)
       : category === 'names' ? !['name_color', 'name_effect'].includes(item.kind)
       : item.kind !== category) return false;
     return (!favoritesOnly||favoriteSet.has(item.id))
-      && (!affordableOnly||(balance!==undefined&&item.price<=balance))
-      && (!unownedOnly||!owned.has(item.id))
+      && (browsingOwned || (
+        (!affordableOnly || owned.has(item.id) || (balance !== undefined && item.price <= balance))
+        && (!unownedOnly || !owned.has(item.id))
+      ))
       && (rarity === 'All' || item.rarity === rarity)
       && item.name.toLocaleLowerCase(p.locale).includes(query.trim().toLocaleLowerCase(p.locale));
   });
@@ -219,9 +222,14 @@ export function Store() {
   // One preview column plus five equally sized product columns on desktop.
   const sidebarWidth = layoutWidth ? Math.floor((layoutWidth - 5 * gap) / 6) : 184;
   const cardWidth = gridWidth ? Math.floor((gridWidth - (columns - 1) * gap) / columns) : undefined;
-  const activeFilters=Number(favoritesOnly)+Number(affordableOnly)+Number(unownedOnly)+Number(sort!=='rarity');
+  const activeFilters=Number(favoritesOnly)+Number(!browsingOwned&&affordableOnly)+Number(!browsingOwned&&unownedOnly)+Number(sort!=='rarity');
   const resetFilters=()=>{setRarity('All');setFavoritesOnly(false);setAffordableOnly(false);setUnownedOnly(false);setSort('rarity');};
   const sampleSize = Math.min(small ? 84 : 112, Math.max(64, (cardWidth || 172) - 28));
+
+  const previewItem = (item: Cosmetic) => {
+    setTryOn(old => ({...old, [item.kind]: item}));
+    if (!wide || Platform.OS !== 'web') setReviewOpen(true);
+  };
 
   const renderItem = (item: Cosmetic) => {
     const isOwned = owned.has(item.id), isWorn = worn.has(item.id), isPreview = tryOn[item.kind]?.id === item.id;
@@ -244,7 +252,7 @@ export function Store() {
       <View style={s.itemFoot}>
         <Copy small muted style={{textAlign:'center'}}>{isWorn?copyText('Wearing'):isOwned ? copyText('Owned') : copyText('{price} tokens', {price: item.price})}</Copy>
         {passTier(item)&&<Pressable accessibilityRole="button" onPress={()=>setCategory('rewards')}><Copy small style={{fontSize:10,textAlign:'center',color:colors.blue}}>{copyText('Also earn with the pass')}</Copy></Pressable>}
-        <Button compact secondary disabled={pending} selected={isPreview} label={`${copyText('Preview')}: ${item.name}`} onPress={() => setTryOn(old => ({...old, [item.kind]: item}))}>{copyText('Preview')}</Button>
+        <Button compact secondary disabled={pending} selected={isPreview} label={`${copyText('Preview')}: ${item.name}`} onPress={() => previewItem(item)}>{copyText('Preview')}</Button>
         {!isOwned ? <Button compact disabled={!canAfford || pending} onPress={() => change('POST', item)}>{copyText('Buy')}</Button>
           : isWorn ? <Button compact secondary disabled={pending} onPress={() => change('DELETE', item)}>{t('ui.store.take_off', {}, 'Take off')}</Button>
           : <Button compact disabled={pending} onPress={() => change('PUT', item)}>{t('ui.store.wear', {}, 'Wear')}</Button>}
@@ -417,7 +425,7 @@ export function Store() {
     <Dialog visible={filtersOpen} title={copyText('Filters & sort')} onClose={()=>setFiltersOpen(false)}>
       <View testID="store-filter-panel" style={{gap:18}}>
         <View style={{gap:9}}><Copy style={{fontWeight:'700'}}>{copyText('Show only')}</Copy>
-          <Row><Button compact secondary selected={affordableOnly} onPress={()=>setAffordableOnly(value=>!value)}>{copyText('Affordable')}</Button><Button compact secondary selected={unownedOnly} onPress={()=>setUnownedOnly(value=>!value)}>{copyText('Not owned')}</Button><Button compact secondary selected={favoritesOnly} onPress={()=>setFavoritesOnly(value=>!value)}>{copyText('Favorites')}</Button></Row>
+          <Row>{!browsingOwned && <><Button compact secondary selected={affordableOnly} onPress={()=>setAffordableOnly(value=>!value)}>{copyText('Affordable')}</Button><Button compact secondary selected={unownedOnly} onPress={()=>setUnownedOnly(value=>!value)}>{copyText('Not owned')}</Button></>}<Button compact secondary selected={favoritesOnly} onPress={()=>setFavoritesOnly(value=>!value)}>{copyText('Favorites')}</Button></Row>
           {favoritesOnly&&<Copy small muted>{copyText('Favorites are saved on this device for this account.')}</Copy>}
         </View>
         <View style={{gap:9}}><Copy style={{fontWeight:'700'}}>{copyText('Sort')}</Copy><Row>{([['rarity','Rarity'],['price-low','Price ↑'],['price-high','Price ↓'],['name','Name']] as const).map(([value,label])=><Button compact secondary key={value} selected={sort===value} onPress={()=>setSort(value)}>{copyText(label)}</Button>)}</Row></View>
@@ -431,7 +439,7 @@ export function Store() {
         <Copy style={{textAlign:'center'}}>{copyText(detail.rarity||'Common')} · {owned.has(detail.id)?copyText('Owned'):copyText('{price} tokens',{price:detail.price})}</Copy>
         <Copy small muted style={{textAlign:'center'}}>{copyText('Shown large above. Your profile uses the same artwork at a smaller size.')}</Copy>
         <View style={{alignItems:'center'}}>{renderLook(52,detail)}<Copy small muted>{copyText('Profile size')}</Copy></View>
-        <Button disabled={pending} onPress={()=>{setTryOn(old=>({...old,[detail.kind]:detail}));setDetail(null);}}>{copyText('Try in my look')}</Button>
+        <Button disabled={pending} onPress={()=>{setDetail(null);previewItem(detail);}}>{copyText('Try in my look')}</Button>
         <Button secondary onPress={()=>favorite(detail)}>{copyText(favoriteSet.has(detail.id)?'Remove favorite':'Save favorite')}</Button>
         {passTier(detail)&&<Button secondary onPress={()=>{setCategory('rewards');setDetail(null);}}>{copyText('Earn with the pass')}</Button>}
       </View>}
@@ -439,6 +447,7 @@ export function Store() {
     <Dialog visible={reviewOpen} title={copyText('Review your look')} onClose={()=>setReviewOpen(false)} wide>
       <View testID="store-look-review" style={{gap:14}}>
         {renderLook(Math.max(120,Math.min(220,width-120)))}
+        <Copy small muted>{copyText('Preview only · not equipped')}</Copy>
         {replaceLook&&<Copy small muted>{copyText('This saved look replaces your current outfit. Unlisted slots return to their defaults.')}</Copy>}
         {selected.map(item=><Row key={item.id}><View style={{flex:1,gap:3}}><Copy>{item.name}</Copy><Copy small muted>{copyText(KIND_LABELS[item.kind])}</Copy></View><Copy small>{owned.has(item.id)?copyText('Owned'):copyText('{price} tokens',{price:item.price})}</Copy><Button secondary compact disabled={pending} label={`${copyText('Remove from look')}: ${item.name}`} onPress={()=>setTryOn(old=>{const next={...old};delete next[item.kind];return next;})}>×</Button></Row>)}
         <Copy style={{fontWeight:'700'}}>{copyText('Total')}: {copyText('{price} tokens',{price:lookCost})}</Copy>

@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Image, ScrollView, StyleSheet, View} from 'react-native';
+import {Image, StyleSheet, View} from 'react-native';
 import {Button, Card, Choices, Copy, Notice, Row, Title} from './components';
 import {useApp} from './context';
 import {copyText} from '../platform/i18n';
@@ -13,6 +13,7 @@ export function Leaderboard() {
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [error, setError] = useState('');
+  const [version, setVersion] = useState(0);
 
   const needsSignIn = scope === 'friends' && !p.account;
 
@@ -32,7 +33,7 @@ export function Leaderboard() {
     return () => {
       current = false;
     };
-  }, [scope, p.baseUrl, p.account?.id, needsSignIn]);
+  }, [scope, p.baseUrl, p.account?.id, needsSignIn, version]);
 
   const renderEntry = (entry: LeaderboardEntry, index: number) => {
     let picture = '';
@@ -54,7 +55,7 @@ export function Leaderboard() {
     </Card>;
   };
 
-  return <ScrollView contentContainerStyle={s.page}>
+  return <View style={s.page}>
     <Title>{copyText('Leaderboard')}</Title>
     <Choices
       label={copyText('Leaderboard')}
@@ -80,13 +81,16 @@ export function Leaderboard() {
           <Button secondary onPress={openAccount}>{copyText('Log in')}</Button>
         </Card>
       : error
-        ? <Notice error>{error}</Notice>
+        ? <Card style={s.note}>
+            <Notice error>{error}</Notice>
+            <Button compact secondary onPress={() => setVersion(current => current + 1)}>{copyText('Try again')}</Button>
+          </Card>
         : !data
           ? <Copy muted>{copyText('Loading…')}</Copy>
           : data.entries.length === 0
-            ? <Copy muted>{copyText('No players yet. Play a match to appear here.')}</Copy>
+            ? <Copy muted>{copyText(scope === 'friends' ? 'No friends appear in the global top 100 yet.' : 'No players yet. Finish a multiplayer match to qualify.')}</Copy>
             : data.entries.map(renderEntry)}
-  </ScrollView>;
+  </View>;
 }
 
 const s = StyleSheet.create({

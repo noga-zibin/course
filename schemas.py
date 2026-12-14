@@ -266,7 +266,8 @@ class DailySeedStreakOut(BaseModel):
 class DailySeedTodayOut(BaseModel):
     """Today's Daily Seed challenge (see daily_seed.py) and where the
     caller stands in it: status is "not_played", "started" (ranked attempt
-    reserved) or "ranked" (a verified result is on the board)."""
+    reserved), "rejected" (the result could not be verified), or "ranked"
+    (a verified result is on the board)."""
 
     date: str
     game_id: str
@@ -289,6 +290,7 @@ class DailySeedStartOut(DailySeedTodayOut):
 
     match_id: str
     ranked: bool
+    has_cloud_save: bool = False
 
 
 class DailySeedEntryOut(BaseModel):

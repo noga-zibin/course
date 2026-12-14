@@ -4,7 +4,7 @@ import {AppState, Pressable, StyleSheet, View} from 'react-native';
 import {copyText, playerText} from '../platform/i18n';
 import {getItem, setItem} from '../platform/storage';
 import {type DailyStatus, type Leaderboard, type WeeklyBoard, WELCOME_BACK_SHOWN_KEY, bonusLabel, canBuyFreeze, canRevive, missionLabel, shouldShowWelcomeBack, standing} from '../core/daily';
-import {Button, Card, Choices, Copy, Dialog, Row, Title, colors} from './components';
+import {Button, Card, Choices, Copy, Dialog, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
 
 function useAnswer<T>(path: string | null, refreshInForeground = false) {
@@ -36,10 +36,11 @@ function useAnswer<T>(path: string | null, refreshInForeground = false) {
 
 /** A streak badge beside the home heading; it adds no height above the game rows,
  * which load as they near the screen. Missions open in a dialog. */
-export function DailyBadge({details}: {details?: React.ReactNode} = {}) {
+export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: number) => void}) {
   const {p, run, navigate} = useApp();
   const {value: daily, set, reload} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true);
   const [open, setOpen] = useState(false);
+  const {pending, perform} = usePendingAction();
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const welcomeChecked = useRef(false);
   // The welcome-back popup shows once per server day, on the first home visit
@@ -58,7 +59,11 @@ export function DailyBadge({details}: {details?: React.ReactNode} = {}) {
   }, [daily]);
   if (!daily) return null;
   const finished = daily.missions.filter(mission => mission.done).length;
-  const buy = (what: 'freeze' | 'revive') => run(async () => set(await p.actions.request('POST', `/users/me/daily/${what}`, {})));
+  const buy = (what: 'freeze' | 'revive') => perform(() => run(async () => {
+    const updated: DailyStatus = await p.actions.request('POST', `/users/me/daily/${what}`, {});
+    set(updated);
+    onBalanceChanged(updated.token_balance);
+  }));
   const dismissWelcome = () => setWelcomeOpen(false);
   const viewRecord = () => { setWelcomeOpen(false); navigate('record'); };
   return <>
@@ -89,22 +94,22 @@ export function DailyBadge({details}: {details?: React.ReactNode} = {}) {
         : copyText('Log in with Google, email or phone to earn mission tokens.')}</Copy>
       {daily.lost_streak > 0 && <View testID="daily-revive" style={styles.lost}>
         <Copy style={{fontWeight: '700'}}>{copyText('You lost your {count}-day streak.', {count: daily.lost_streak})}</Copy>
-        <Row><Button compact disabled={!canRevive(daily)} onPress={() => buy('revive')}>
+        <Row><Button compact disabled={!canRevive(daily) || pending || !p.network} onPress={() => buy('revive')}>
           {copyText('Revive it · {price} tokens', {price: daily.revive_price})}</Button></Row>
       </View>}
       <Row style={{alignItems: 'center', justifyContent: 'space-between'}}>
         <Copy small>{`🧊 ${copyText('Streak freezes: {count} of {max}', {count: daily.freezes, max: daily.max_freezes})}  ·  ${daily.token_balance} ✦`}</Copy>
-        <Button compact secondary testID="daily-buy-freeze" disabled={!canBuyFreeze(daily)} onPress={() => buy('freeze')}>
+        <Button compact secondary testID="daily-buy-freeze" disabled={!canBuyFreeze(daily) || pending || !p.network} onPress={() => buy('freeze')}>
           {copyText('Buy a freeze · {price} tokens', {price: daily.freeze_price})}</Button>
       </Row>
       <Copy small muted>{copyText('A freeze covers one missed day, and you earn one every 7 days. Days change at midnight UTC.')}</Copy>
-      {details}
+      <Copy small muted>{copyText('Best streak: {best}', {best: daily.best_streak})}</Copy>
     </Dialog>
     <Dialog visible={welcomeOpen} title={copyText('Welcome back!')} onClose={dismissWelcome}>
       {daily.streak > 0 && <>
         <Copy testID="welcome-back-streak" style={{fontWeight: '800', fontSize: 22}}>{`🔥 ${copyText('{count}-day streak', {count: daily.streak})}`}</Copy>
         <Copy muted small>{daily.counted_today ? copyText('Today counts toward your streak. Nice — you showed up.')
-          : copyText('Play today to keep your streak going — any game counts, win or lose.')}</Copy>
+          : copyText('Finish one mission today to keep your streak.')}</Copy>
       </>}
       {daily.lost_streak > 0 && <Copy testID="welcome-back-revive" style={{fontWeight: '700'}}>
         {`${copyText('You lost your {count}-day streak.', {count: daily.lost_streak})} ${copyText('Buy it back for {price} tokens from My record.', {price: daily.revive_price})}`}</Copy>}
@@ -122,7 +127,8 @@ export function WeeklyBadge() {
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<'everyone' | 'friends'>('everyone');
   const {value: board} = useAnswer<WeeklyBoard>(open ? '/leaderboards/weekly' : null);
-  const rows = board && (scope === 'friends' && board.friends ? board.friends : board.everyone);
+  const showFriends = scope === 'friends' && Boolean(board?.friends);
+  const rows = board && (showFriends ? board.friends : board.everyone);
   return <>
     <Pressable testID="weekly-badge" accessibilityRole="button" hitSlop={8}
       accessibilityLabel={copyText('Weekly leaderboard')} onPress={() => setOpen(true)}
@@ -130,7 +136,7 @@ export function WeeklyBadge() {
       <Copy style={{fontWeight: '800'}}>🏆 {copyText('Leaderboard')}</Copy>
     </Pressable>
     <Dialog visible={open} title={copyText('Weekly leaderboard')} onClose={() => setOpen(false)}>
-      {board?.friends && <Choices label={copyText('Show')} value={scope} onChange={setScope}
+      {board?.friends && <Choices label={copyText('Show')} value={showFriends ? 'friends' : 'everyone'} onChange={setScope}
         options={[{value: 'everyone' as const, label: copyText('Everyone')}, {value: 'friends' as const, label: copyText('Friends')}]}/>}
       {rows?.length === 0 && <Copy muted>{copyText('No points yet this week.')}</Copy>}
       {rows?.map(row => <Row key={`${scope}:${row.rank}`} style={row.you ? [styles.row, styles.mine] : styles.row}>
