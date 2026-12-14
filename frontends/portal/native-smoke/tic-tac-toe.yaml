@@ -2,6 +2,13 @@ appId: ${APP_ID}
 name: Play one offline Tic-tac-toe turn
 ---
 # CI opens the single-player screen in local-only mode before starting the flow.
+# A fresh iOS simulator can ask for confirmation before delivering the deep link.
+- runFlow:
+    when:
+      platform: iOS
+      visible: '^Open in [“"]BuildPlay[”"]\?$'
+    commands:
+      - tapOn: '^Open$'
 - extendedWaitUntil:
     visible: '^Single-player matches$'
     timeout: 60000
