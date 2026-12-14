@@ -105,8 +105,8 @@ jobs:
             adb shell svc wifi disable
             adb shell svc data disable
             python3 scripts/native-smoke.py fun.buildplay.debug "$GITHUB_WORKSPACE/android-test-results"
-            if [ -n "${BUILDPLAY_GOOGLE_SERVICES_FILE:-}" ]; then bash scripts/verify-native-analytics.sh android "$GITHUB_WORKSPACE/BuildPlay.apk" "${ANDROID_SERIAL:-emulator-5554}" "$GITHUB_WORKSPACE/android-test-results/analytics.json"; fi
             bash scripts/smoke-tic-tac-toe.sh android "${ANDROID_SERIAL:-emulator-5554}" fun.buildplay.debug "$GITHUB_WORKSPACE/android-test-results/tic-tac-toe" "$RUNNER_TEMP/portal-maestro/maestro/bin/maestro"
+            if [ -n "${BUILDPLAY_GOOGLE_SERVICES_FILE:-}" ]; then bash scripts/verify-native-analytics.sh android "$GITHUB_WORKSPACE/BuildPlay.apk" "${ANDROID_SERIAL:-emulator-5554}" "$GITHUB_WORKSPACE/android-test-results/analytics.json"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -322,6 +322,14 @@ jobs:
           bash scripts/smoke-ios-simulator.sh \
             "$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app" \
             "$GITHUB_WORKSPACE/ios-smoke-results"
+      - name: Play Tic-tac-toe offline on the iOS simulator
+        timeout-minutes: 12
+        run: |
+          app="$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app"
+          results="$GITHUB_WORKSPACE/ios-smoke-results"
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          bash scripts/smoke-tic-tac-toe.sh ios "$(cat "$results/simulator.udid")" "$bundle_id" \
+            "$results/tic-tac-toe" "$RUNNER_TEMP/portal-maestro/maestro/bin/maestro"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -332,14 +340,6 @@ jobs:
         run: |
           bash scripts/verify-native-analytics.sh ios "$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app" \
             "$(cat "$GITHUB_WORKSPACE/ios-smoke-results/simulator.udid")" "$GITHUB_WORKSPACE/ios-smoke-results/analytics.json"
-      - name: Play Tic-tac-toe offline on the iOS simulator
-        timeout-minutes: 12
-        run: |
-          app="$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app"
-          results="$GITHUB_WORKSPACE/ios-smoke-results"
-          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
-          bash scripts/smoke-tic-tac-toe.sh ios "$(cat "$results/simulator.udid")" "$bundle_id" \
-            "$results/tic-tac-toe" "$RUNNER_TEMP/portal-maestro/maestro/bin/maestro"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

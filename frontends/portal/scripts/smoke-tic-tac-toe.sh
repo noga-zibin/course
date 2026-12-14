@@ -17,7 +17,7 @@ case "$platform" in
       -p "$app_id" --ez buildplayLocalUiTest true
     ;;
   ios)
-    SIMCTL_CHILD_BUILDPLAY_LOCAL_UI_TEST=1 xcrun simctl launch --terminate-running-process "$device" "$app_id"
+    # The simulator smoke has already launched this build in local-only mode.
     xcrun simctl openurl "$device" "$route"
     ;;
   *)
