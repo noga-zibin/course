@@ -120,7 +120,7 @@ export class PortalStore {
   private expandedCarouselGeneration: Partial<Record<GameCarousel, number>> = {};
   private refreshPromise: Promise<void> | null = null;
   private pendingPackages = new Map<string,Promise<Game>>();
-  private preparedPackage?: {generation:number; owner:string; game:Game};
+  private preparedPackage?: {generation:number; owner:string; game:Game; online:boolean};
   private offlineDownloadPromise: Promise<void> | null = null;
   private matchIndexSync: Promise<void> | null = null;
   private offlineDownloadScope = '';
@@ -1077,17 +1077,18 @@ export class PortalStore {
   }
   private pinnedGame(id: string, version?: number, matchId?: string, prefetched?:Promise<Game|undefined>): Promise<Game> {
     const generation=this.generation,owner=this.identity(),prepared=this.preparedPackage;
-    // Polls for the same immutable rules can reuse the verified presentation.
-    // Only a versioned lookup can do this. Catalog opens must check the latest version.
+    const online=!this.localOnly&&isOnline();
+    // Reuse artwork on polls. A package prepared offline gets another
+    // chance to pick up current display settings when the device reconnects.
     if(version!==undefined&&prepared?.generation===generation&&prepared.owner===owner&&
       prepared.game.id===id&&prepared.game.version===version&&this.exactPackage(id,version)&&
-      (Object.hasOwn(prepared.game, 'match_display') || id===bundled.id || this.localOnly || !isOnline()))
+      (prepared.online||!online||id===bundled.id))
       return Promise.resolve(localizeGame(prepared.game));
     const key=JSON.stringify([generation,this.state.baseUrl,owner,id,version,matchId]);
     const current=this.pendingPackages.get(key);
     if(current)return current;
     const pending=this.loadPinnedGame(id,version,matchId,prefetched).then(game=>{
-      if(this.generation===generation&&this.identity()===owner)this.preparedPackage={generation,owner,game};
+      if(this.generation===generation&&this.identity()===owner)this.preparedPackage={generation,owner,game,online};
       return game;
     }).finally(()=>this.pendingPackages.delete(key));
     this.pendingPackages.set(key,pending);
