@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 MESSAGE_PAGE = 30
 LEASE_SECONDS = 480
 AUTHOR_SESSIONS = 3
-CANDIDATE_TESTS = 3
+CANDIDATE_TESTS = 4
 RETRY_DELAYS = (0.5, 1)
 TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
 ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -863,7 +863,11 @@ class BuildAgent:
                         "engine calls applyMove to execute it. Do not return a new state from either selector. "
                         "If state already contains the complete legal choices, sample them directly in these "
                         "selectors instead of rebuilding geometry or generating the same choices again. In "
-                        "long races, retain varied random choices without routinely undoing progress. "
+                        "long races, use seeded randomness across broadly progressive choices and occasionally "
+                        "sample from all legal choices. Uniform backtracking can prevent a full random walk. "
+                        "Build immutable geometry once at module initialization. Reuse it from move generation "
+                        "and scoring rather than reconstructing it for each candidate. When possible score a "
+                        "candidate by substituting its new position in the cost matrix without copying the board. "
                         "Use ctx.random() for bot choices too. Math.random() is unavailable in every callback. "
                         "For computerMove, prefer ordinary actions that let players progress through the game. "
                         "Choose an action type before choosing its amount so many possible amounts do not make "
