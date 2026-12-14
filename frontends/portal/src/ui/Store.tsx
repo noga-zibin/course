@@ -32,7 +32,7 @@ function absolute(path: string, base: string): string {
 
 export function Store() {
   const {p, run, openAccount,navigate} = useApp();
-  const {width} = useWindowDimensions();
+  const {width, height} = useWindowDimensions();
   const wide = width >= 1000;
   const small = width < 600;
   const gap = small ? 10 : 16;
@@ -446,7 +446,7 @@ export function Store() {
     </Dialog>
     <Dialog visible={reviewOpen} title={copyText('Review your look')} onClose={()=>setReviewOpen(false)} wide>
       <View testID="store-look-review" style={{gap:14}}>
-        {renderLook(Math.max(120,Math.min(220,width-120)))}
+        {renderLook(Math.max(120, Math.min(220, width - 120, height - 510)))}
         <Copy small muted>{copyText('Preview only · not equipped')}</Copy>
         {replaceLook&&<Copy small muted>{copyText('This saved look replaces your current outfit. Unlisted slots return to their defaults.')}</Copy>}
         {selected.map(item=><Row key={item.id}><View style={{flex:1,gap:3}}><Copy>{item.name}</Copy><Copy small muted>{copyText(KIND_LABELS[item.kind])}</Copy></View><Copy small>{owned.has(item.id)?copyText('Owned'):copyText('{price} tokens',{price:item.price})}</Copy><Button secondary compact disabled={pending} label={`${copyText('Remove from look')}: ${item.name}`} onPress={()=>setTryOn(old=>{const next={...old};delete next[item.kind];return next;})}>×</Button></Row>)}

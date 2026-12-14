@@ -181,6 +181,8 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-item-frame-dragon')).toHaveCount(0);
   await expect(page.getByTestId('store-item-frame-blossom')).toHaveCount(0);
   await expect(page.locator('[data-testid^="store-item-frame-"]').first()).toHaveAttribute('data-testid','store-item-frame-bronze');
+  await openMore(page, 'Owned');
+  await expect(page.getByTestId('store-item-frame-blossom')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
 

@@ -34,8 +34,7 @@ function useAnswer<T>(path: string | null, refreshInForeground = false) {
   }, reload: () => setVersion(count => count + 1)};
 }
 
-/** A streak badge beside the home heading; it adds no height above the game rows,
- * which load as they near the screen. Missions open in a dialog. */
+/** Shows mission progress and opens the daily streak controls. */
 export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: number) => void}) {
   const {p, run, navigate} = useApp();
   const {value: daily, set, reload} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true);
@@ -127,8 +126,8 @@ export function WeeklyBadge() {
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<'everyone' | 'friends'>('everyone');
   const {value: board} = useAnswer<WeeklyBoard>(open ? '/leaderboards/weekly' : null);
-  const showFriends = scope === 'friends' && Boolean(board?.friends);
-  const rows = board && (showFriends ? board.friends : board.everyone);
+  const displayedScope = board?.friends ? scope : 'everyone';
+  const rows = displayedScope === 'friends' ? board?.friends : board?.everyone;
   return <>
     <Pressable testID="weekly-badge" accessibilityRole="button" hitSlop={8}
       accessibilityLabel={copyText('Weekly leaderboard')} onPress={() => setOpen(true)}
@@ -136,10 +135,10 @@ export function WeeklyBadge() {
       <Copy style={{fontWeight: '800'}}>🏆 {copyText('Leaderboard')}</Copy>
     </Pressable>
     <Dialog visible={open} title={copyText('Weekly leaderboard')} onClose={() => setOpen(false)}>
-      {board?.friends && <Choices label={copyText('Show')} value={showFriends ? 'friends' : 'everyone'} onChange={setScope}
+      {board?.friends && <Choices label={copyText('Show')} value={displayedScope} onChange={setScope}
         options={[{value: 'everyone' as const, label: copyText('Everyone')}, {value: 'friends' as const, label: copyText('Friends')}]}/>}
       {rows?.length === 0 && <Copy muted>{copyText('No points yet this week.')}</Copy>}
-      {rows?.map(row => <Row key={`${scope}:${row.rank}`} style={row.you ? [styles.row, styles.mine] : styles.row}>
+      {rows?.map(row => <Row key={`${displayedScope}:${row.rank}`} style={row.you ? [styles.row, styles.mine] : styles.row}>
         <Copy style={styles.rank}>{row.rank <= 3 && row.points > 0 ? ['🥇', '🥈', '🥉'][row.rank - 1] : `#${row.rank}`}</Copy>
         <Copy numberOfLines={1} style={{flex: 1, fontWeight: row.you ? '800' : '400'}}>{playerText(row.display_name)}</Copy>
         <Copy style={{fontWeight: '800'}}>{String(row.points)}</Copy>
