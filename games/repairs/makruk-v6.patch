@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -128 +128 @@
--    return String(strings[key] || key).replace(/\{(\\w+)\}/g, function (_, k) {
-+    return String(strings[key] || key).replace(/\{(\w+)\}/g, function (_, k) {

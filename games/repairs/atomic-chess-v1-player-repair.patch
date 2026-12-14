@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -116 +116 @@
--          board, position: pos, hit_area: {x: 0, y: 0, width: unit - 1, height: unit - 1},
-+          board, position: pos, hit_area: {x: -(unit - 1) / 2, y: -(unit - 1) / 2, width: unit - 1, height: unit - 1},

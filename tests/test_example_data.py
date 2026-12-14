@@ -66,7 +66,6 @@ def test_the_example_data_covers_many_match_states() -> None:
     assert users == {f"user{n}": f"user{n}" for n in range(1, 9)}
     assert [(game.id, game.version) for game in snapshot.game_versions] == [
         ("tictactoe", 1),
-        ("nim", 1),
     ]
 
     def seats(match: Match) -> str:
@@ -93,7 +92,7 @@ def test_the_example_data_covers_many_match_states() -> None:
         ("ttt-ongoing", "ongoing", None, [1], "user2 user1"),
         ("ttt-x-won", "over", "finished", None, "user4 user2"),
         ("ttt-draw", "over", "finished", None, "user6 user5"),
-        ("nim-ongoing", "ongoing", None, [0], "user7 user3"),
+        ("ttt-second-ongoing", "ongoing", None, [0], "user7 user3"),
         ("ttt-waiting", "waiting_for_players", None, None, "user4"),
         ("ttt-ready", "ongoing", None, [0], "user6 user8"),
     ]

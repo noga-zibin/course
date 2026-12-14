@@ -1,6 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -147 +147,2 @@
--      text: T("drawable_tiles", {count: drawable}), aria_label: T("drawable_tiles", {count: drawable}), actions: canDraw ? ["tap"] : []});
-+      text: T("boneyard_count", {count: v.boneyard_count || 0}), aria_label: T("drawable_tiles", {count: drawable}), actions: canDraw ? ["tap"] : []});
-+    label("draw_count", T("drawable_tiles", {count: drawable}), 18, 259, 284, 15, quietColor);

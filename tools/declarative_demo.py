@@ -1,7 +1,7 @@
-"""Serve the ordinary portal with thirty-five games in a disposable local store.
+"""Serve the ordinary portal with Tic-tac-toe in a disposable local store.
 
 Every game is added through the normal HTTP submission endpoint, including all
-validation. This takes a few minutes. No existing data file, production
+validation. No existing data file, production
 configuration, cloud database or external translator is opened.
 """
 from __future__ import annotations
@@ -24,13 +24,7 @@ from game_platform.api import create_app
 from game_platform.service import GamePlatform
 from game_platform.store import InMemoryStore
 
-KINDS = ('tictactoe','connect4','reversi','nim','mancala','gomoku','hex','domineering','memory','pig',
-         'battleship','checkers','chess',
-         'four_player_chess','quoridor','crazy_eights','go_fish','hearts','spades','guess_who',
-         'mau_mau','dos','kisolo','thirty_one','gobblet','chutes_ladders',
-         'six_mens_morris','connect6','ataxx','whist','scopa',
-         'sim','paper_soccer','hackenbush','cartographers','dots_boxes','catan','oware','quarto','codenames','pentago','onitama','trivial_pursuit','love_letter','mastermind','scattergories','chinese_checkers','abalone','havannah')
-DEMO_KINDS = (*KINDS, 'backgammon', 'twistfive', 'lanterntrails', 'crownfields', 'flipside', 'stitchtime', 'walledmeadows', 'carioca', 'threethirteen', 'castlerows', 'escape_circuit', 'crosswind_cove', 'cablecar_couriers', 'lantern_quay', 'beacon_blackout', 'tidepool_atlas', 'pendulum_foundry', 'go_9', 'go_13', 'go_19', 'scrabble')
+DEMO_KINDS = ('tictactoe',)
 
 
 @contextmanager

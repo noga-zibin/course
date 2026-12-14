@@ -1,6 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -35 +35,2 @@
--        ...(action ? {actions: ['tap'], aria_label: text('table_play', {card: face(value)})} : {}),
-+        actions: action ? ['tap'] : [],
-+        ...(action ? {aria_label: text('table_play', {card: face(value)})} : {}),

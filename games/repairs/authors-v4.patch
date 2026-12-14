@@ -1,7 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -39,2 +39,2 @@
--    const tile = (id, type, x, y, value, chosen = false) =>
--      scene.pieces.push({id, type, board: 'table', position: {x, y}, text: value, selected: chosen});
-+    const tile = (id, type, x, y, value) =>
-+      scene.pieces.push({id, type, board: 'table', position: {x, y}, text: value, actions: []});

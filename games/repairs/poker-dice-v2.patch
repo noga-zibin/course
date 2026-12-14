@@ -1,8 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -27,3 +27,4 @@
-         ...(value ? {aria_label: text(action || 'dice_value', {n: i + 1, value: FACES[value - 1]})} : {}),
--        ...(action ? {actions: ['tap'], selected} : {}),
-+        actions: action ? ['tap'] : [],
-+        ...(action ? {selected} : {}),
-       });

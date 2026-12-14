@@ -1,8 +1,0 @@
---- a/server.js
-+++ b/server.js
-@@ -135 +135,4 @@
--    return finishGame(st, ctx, tie ? null : bw);
-+    var winnerId = tie ? null : bw;
-+    var result = finishGame(st, ctx, winnerId);
-+    result.outcome = winnerId ? { kind: 'win', winner_ids: [winnerId] } : { kind: 'draw' };
-+    return result;

@@ -53,11 +53,6 @@
     "package_file": "declarative/tictactoe.json"
   },
   {
-    "op": "create_game",
-    "id": "nim",
-    "package_file": "declarative/nim.json"
-  },
-  {
     "op": "create_match",
     "id": "ttt-ongoing",
     "as": "user1",
@@ -212,29 +207,29 @@
   },
   {
     "op": "create_match",
-    "id": "nim-ongoing",
+    "id": "ttt-second-ongoing",
     "as": "user3",
-    "game": "nim"
+    "game": "tictactoe"
   },
   {
     "op": "join",
     "as": "user7",
-    "match": "nim-ongoing"
+    "match": "ttt-second-ongoing"
   },
   {
     "op": "move",
     "as": "user7",
-    "match": "nim-ongoing",
+    "match": "ttt-second-ongoing",
     "move": {
-      "take": 1
+      "cell": 0
     }
   },
   {
     "op": "move",
     "as": "user3",
-    "match": "nim-ongoing",
+    "match": "ttt-second-ongoing",
     "move": {
-      "take": 2
+      "cell": 1
     }
   },
   {

@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -106 +106 @@
--      label('prompt', prompt, 14, 180, 19);
-+      if (over || active || !current.length) label('prompt', prompt, 14, 180, 19);

@@ -1,8 +1,0 @@
---- a/server.js
-+++ b/server.js
-@@ -143 +143 @@
--  if (allUp(state.hands[justPlayed]) && !state.lastChance && state.phase === 'play') {
-+  if ((allUp(state.hands[justPlayed]) || !state.stock.length) && !state.lastChance && state.phase === 'play') {
-@@ -145 +145 @@
--    state.log += ' | ' + displayName(ctx, justPlayed) + ' has all up! Last turn for others.';
-+    if (allUp(state.hands[justPlayed])) state.log += ' | ' + displayName(ctx, justPlayed) + ' has all up! Last turn for others.';

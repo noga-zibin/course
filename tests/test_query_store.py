@@ -1533,7 +1533,7 @@ def test_portal_catalog_copies_existing_sources_without_regeneration(store):
     with pytest.raises(ValueError):
         clock.set_day(dt.date(2026, 10, 1))
     catalog = copy_catalog(store, run_id="copies", copies=2, now=clock())
-    assert len(catalog) == 4
+    assert len(catalog) == 2
     counts = store.counts()
     assert copy_catalog(store, run_id="copies", copies=2, now=clock()) == catalog
     assert store.counts() == counts

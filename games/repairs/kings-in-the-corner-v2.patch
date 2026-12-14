@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -299 +299 @@
--        actions: active ? (legal.length > 0 ? ["tap", "move"] : ["tap"]) : [],
-+        actions: active ? (cardTargets.length > 0 ? ["tap", "move"] : ["tap"]) : [],

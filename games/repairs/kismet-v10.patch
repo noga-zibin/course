@@ -1,7 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -118,2 +118,2 @@
--    label("basic", 14, 227, T("basic"), 16, "#ffdc87");
--    label("kismet-section", 14, 465, T("title"), 16, "#ffdc87");
-+    label("basic", 14, 212, T("basic"), 16, "#ffdc87");
-+    label("kismet-section", 14, 450, T("title"), 16, "#ffdc87");

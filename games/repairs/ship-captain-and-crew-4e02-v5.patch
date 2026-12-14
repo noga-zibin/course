@@ -1,8 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -223 +223 @@
--        index: i, board: "table", x: dbRowX(600, dice.length, i, 64), y: 49,
-+        index: i, board: "table", x: dbRowX(600, dice.length, i, 64), y: sels.indexOf(i) >= 0 ? 37 : 49,
-@@ -225 +225 @@
--        selected: !!setAside[i] || sels.indexOf(i) >= 0, z: i,
-+        selected: !!setAside[i], z: i,

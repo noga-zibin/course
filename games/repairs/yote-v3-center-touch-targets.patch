@@ -1,9 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -41,5 +41,5 @@
-       targets.set(id, change);
-       scene.targets.push({id, board: YOTE_BOARD, position: position(cell), color: '#00000000',
--        hit_area: {x: 0, y: 0, width: CELL, height: CELL}, aria_label: text(action, {square: square(cell)})});
-+        hit_area: {x: -CELL / 2, y: -CELL / 2, width: CELL, height: CELL}, aria_label: text(action, {square: square(cell)})});
-     };
-     const piece = (id, type, cell, extra = {}) =>

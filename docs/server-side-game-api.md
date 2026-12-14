@@ -101,9 +101,8 @@ history frames.
 `pass_and_play_handoff` controls the **Pass the device** screen for
 hidden-state games. Set it to `false` if every seat may see the same
 gameplay information. Future draws and solutions may stay hidden from all
-seats. Aurora Stations, for example, keeps the research stack on the server
-and sends its size to everyone. The active player's action buttons can
-still differ.
+seats. For a face-down stack, the server can send its size to all seats.
+The active player's action buttons can still differ.
 
 Set it to `true` or omit it if any seat sees private information, such
 as a hand, role, clue, or a concealed choice during entry. Compare the

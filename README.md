@@ -81,7 +81,7 @@ in bounded, paginated queries.
 | `frontends/portal/` | Shared React Native + web portal and its small native modules; Expo generates the Android/iOS projects |
 | `docs/ab-experiments.md` | Advertisement campaign experiment framework and workflow |
 | `games/`     | The example games' code: tic-tac-toe, poker, take-away and a debug game, plus community game sources |
-| `data.example.json` | Example data: 8 users, the 3 games and 23 matches        |
+| `data.example.json` | Example data: 8 users, Tic-tac-toe and six matches        |
 | `example_data.py`, `example_data/` | How `data.example.json` is generated     |
 | `tests/`    | Pytest suite, fixtures and shared helpers in `tests/helpers.py` |
 | `tests/web/` | JavaScript regression tests for Portal and games            |
@@ -1145,20 +1145,18 @@ and token payouts).
 
 ### Example games
 
-The `games/declarative/` directory contains eleven complete portable packages,
-including Tic-tac-toe, Nim, Memory and Backgammon. Each includes authoritative
-rules, its presentation package, schemas, translations, tutorial and examples.
+The local authoring playground ships a Tic-tac-toe package with rules,
+presentation, schemas, translations, tutorial and examples. Published games
+load their own versioned packages from storage.
 
 ## Example data
 
 `data.example.json` contains eight test users (`user1` through `user8`, with
-matching passwords), declarative Tic-tac-toe and Nim, and six waiting, ongoing,
-won and drawn matches. Keep these fixtures confined to local test databases.
+matching passwords), Tic-tac-toe, and six waiting, ongoing, won and drawn matches. Keep these fixtures confined to local test databases.
 
 The matches are listed in `tests/test_example_data.py`. To change them, edit
-`example_data/operations.json` — for the built-in games the moves are the games'
-own moves (`{cell}` for Tic-tac-toe and `{take}` for Nim), played by
-the server code — and regenerate from the directory above `game_platform`:
+`example_data/operations.json`. The moves use Tic-tac-toe's `{cell}` format.
+Regenerate from the directory above `game_platform`:
 
 ```bash
 python -m game_platform.example_data                  # applies them; writes data.example.json

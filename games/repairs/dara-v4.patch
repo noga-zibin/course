@@ -1,7 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -368 +368 @@
--      labels.push({ id: "player_" + seat, text: phase === "drop" ? T("player_drop", params) : T("player_move", params), x: seat === 0 ? 24 : 560, y: 10, font_size: 14 });
-+      labels.push({ id: "player_" + seat, text: phase === "drop" ? T("player_drop", params) : T("player_move", params), x: seat === 0 ? 24 : 560, y: 70, font_size: 14 });
-@@ -371 +370,0 @@
--    labels.push({ id: "board_label", text: T("board_label"), x: 310, y: 66, font_size: 13 });

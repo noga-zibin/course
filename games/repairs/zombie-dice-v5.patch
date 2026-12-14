@@ -1,8 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -195 +195 @@
--        x: dbRowX(500, roll.length, i, 76), y: 42, text: ZD_FACE_GLYPH[d.face] || d.face,
-+        x: dbRowX(500, roll.length, i, 146), y: 42, text: ZD_FACE_GLYPH[d.face] || d.face,
-@@ -198 +198 @@
--        id: "roll_cap_" + i, x: 210 + dbRowX(500, roll.length, i, 76) - 38, y: 356, font_size: 12,
-+        id: "roll_cap_" + i, x: 210 + dbRowX(500, roll.length, i, 146) - 58, y: 356, font_size: 12,

@@ -1145,9 +1145,9 @@ carry moves, which are rules-domain data:
   then adds its one-based move number to that seed, wrapping at 2³².
   Without `vary_seed`, every call uses the starting seed.
 
-Complete import examples keep the walkthrough alongside the rules in `games/declarative/`.
-For published editions with different rules or without a complete checked-in import,
-`games/walkthroughs/` stores the lesson, translated captions, game ID and rules hash.
+The published game record stores the walkthrough alongside the game package.
+The portal reads it from the same versioned game detail as the board and rules.
+The Tic-tac-toe fixture includes a complete example for local development.
 
 ## Native host checklist
 
@@ -1239,25 +1239,12 @@ edition's original rule allowing any card, without a follow-suit restriction.
 With the checkout importable as `game_platform` and dependencies installed:
 
 ```sh
-python -m game_platform.tools.build_declarative_examples
-python -m game_platform.tools.build_declarative_backgammon
-python -m game_platform.tools.build_declarative_go
-python -m game_platform.tools.build_edge_games
-node tools/build_html_declarative_conversions.mjs
 python -m game_platform.tools.declarative_demo --port 8134
 ```
 
-Open `http://127.0.0.1:8134/portal` to play the included games in an isolated,
-ephemeral local platform. This runner uses no production data. Its fixtures
-support local development and do not substitute for the publication gate.
-The scene playground can load the same examples from
-`GET /games/declarative/examples` and
-`GET /games/declarative/examples/{kind}`.
-
-The Go examples share one rules engine and one native presentation. Select
-`go_9`, `go_13` or `go_19` in the playground or publication tool. Two passes
-open area scoring. Players can mark dead groups, accept the same score or
-resume play. White receives 7.5 komi on each board.
+Open the local portal to play the Tic-tac-toe example in an isolated, ephemeral
+platform. The scene playground serves the same example at
+`GET /games/declarative/examples/tictactoe`.
 
 The checked-in examples contain **public example submission secrets**. Replace
 the secret with a new private value before beginning a real publication test

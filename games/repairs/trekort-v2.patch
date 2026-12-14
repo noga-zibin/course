@@ -1,7 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -35,2 +35,2 @@
--      if (move) scene.pieces.push({id: 'highlight_' + id, board: 'table', type: 'halo', position});
--      scene.pieces.push({id: 'card_' + id, board: 'table', type, position, text: face(value)});
-+      if (move) scene.pieces.push({id: 'highlight_' + id, board: 'table', type: 'halo', position, actions: []});
-+      scene.pieces.push({id: 'card_' + id, board: 'table', type, position, text: face(value), actions: []});

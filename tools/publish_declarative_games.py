@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from game_platform.agent_import import GameImport
+from game_platform.agent_import import GameImport, GameSubmission
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_contract import ContractLogic
 from game_platform.public_game_state import verify_public_view
@@ -28,7 +28,6 @@ from game_platform.game_traces import RESOLUTIONS, canonical_json, step4_require
 from game_platform.tools.declarative_demo import DEMO_KINDS
 
 PACKAGES = Path(__file__).resolve().parents[1] / "games" / "declarative"
-CATALOG_ADDITIONS = ("ludo", "junction_words", "spectrum_ladder")
 
 
 def ui_message(logic, result, ctx, seat, seed, strings=None, *, public_rules_state=False):
@@ -1222,18 +1221,22 @@ def publication_evidence(kind, body, entry, game):
             "verified_sessions": entry["sessions"]}
 
 
-def publish(base, state_path, kinds):
+def publish(base, state_path, kinds, *, package_directory=None):
     state = json.loads(state_path.read_text()) if state_path.exists() else {"base_url": base, "games": {}}
     if state["base_url"] != base:
         raise ValueError("use a different private state file for each target server")
     evidence = []
+    package_directory = PACKAGES if package_directory is None else package_directory
     for kind in kinds:
         entry = state["games"].setdefault(kind, {"secret": secrets.token_urlsafe(32)})
-        package = json.loads((PACKAGES / f"{kind}.json").read_text())
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", kind):
+            raise ValueError("Package names must contain only letters, numbers, hyphens or underscores")
+        package = json.loads((package_directory / f"{kind}.json").read_text())
         package["game_addition_request_id_and_secret"] = entry["secret"]
         if entry.get("id"):
             package["game_id"] = entry["id"]
-        body = GameImport.model_validate(package)
+        model = GameImport if entry.get("id") else GameSubmission
+        body = model.model_validate(package)
         source_hash = hashlib.sha256(canonical_json(body.model_dump(exclude={"game_id"})).encode()).hexdigest()
         if entry.get("source_hash") != source_hash:
             entry.update(source_hash=source_hash, steps={}, sessions=[])
@@ -1333,14 +1336,15 @@ def main():
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--state-file", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--kinds", nargs="+", choices=(*DEMO_KINDS, *CATALOG_ADDITIONS), default=list(DEMO_KINDS))
+    parser.add_argument("--packages", type=Path, default=PACKAGES)
+    parser.add_argument("--kinds", nargs="+", default=list(DEMO_KINDS))
     args = parser.parse_args()
     checkout = PACKAGES.parents[1]
     if args.state_file.resolve().is_relative_to(checkout):
         parser.error("private state file must be outside the checkout")
     if args.report.resolve() == args.state_file.resolve():
         parser.error("report and private state must use different files")
-    evidence = publish(args.base_url.rstrip("/"), args.state_file, args.kinds)
+    evidence = publish(args.base_url.rstrip("/"), args.state_file, args.kinds, package_directory=args.packages)
     args.report.write_text(json.dumps({"base_url": args.base_url, "games": evidence}, indent=2) + "\n")
 
 

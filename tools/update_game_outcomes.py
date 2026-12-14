@@ -14,8 +14,6 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
-CATALOG = ROOT / "games" / "repairs" / "match-outcomes.json"
 MARKER = "// Report the game's outcome independently of its token settlement."
 
 # Each expression selects winning players from the game's terminal rules state.
@@ -204,6 +202,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("check", "publish", "rollout"))
     parser.add_argument("--base-url", default="https://buildplay.fun")
+    parser.add_argument("--catalog", type=Path, required=True, help="Reviewed versioned game manifest")
     parser.add_argument("--secret-file", type=Path)
     parser.add_argument("--game", action="append", help="Only process the named game or ID")
     parser.add_argument("--shard", default=0, type=int)
@@ -221,7 +220,7 @@ def main():
         credential = json.loads(args.secret_file.read_text()).get("master_password")
         if not credential:
             parser.error("secret file must contain a nonempty master_password")
-    catalog = json.loads(CATALOG.read_text())
+    catalog = json.loads(args.catalog.read_text())
     entries = [e for e in catalog if not args.game or e["name"] in args.game or e["id"] in args.game]
     if not entries:
         parser.error("no games matched")

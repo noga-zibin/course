@@ -1,9 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -219,5 +219,5 @@
-     for (let q = view.lastFrom; q <= landing; q++) steps.push(q);
-     if (steps[steps.length - 1] !== view.lastTo) steps.push(view.lastTo);
--    return [{ piece_id: `pawn_${seat}`, duration_ms: 650,
-+    return [{ piece_id: `pawn_${seat}`, duration_ms: 850 + 140 * (steps.length - 1),
-               path: steps.map(q => pawnPoint(q, seat)) }];
-   }

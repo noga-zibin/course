@@ -1,8 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -268 +268 @@
--      labels.push({ id: "rolled", text: T("pending_line", { list: (v.pending || []).join(", ") }), x: 330, y: 70, font_size: 17 });
-+      labels.push({ id: "rolled", text: T("pending_line", { list: (v.pending || []).join(", ") }), x: 24, y: 70, font_size: 17 });
-@@ -270 +270 @@
--    labels.push({ id: "castle", text: T("legend_line"), x: 24, y: 70, font_size: 13 });
-+    labels.push({ id: "castle", text: T("legend_line"), x: 24, y: 654, font_size: 13 });

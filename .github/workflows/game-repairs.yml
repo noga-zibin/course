@@ -3,15 +3,20 @@ on:
   workflow_dispatch:
     inputs:
       patch:
-        description: Optional patch filename from the chaos repair manifest
+        description: Patch filename from the reviewed repair archive
         type: string
+        required: true
+      archive_ref:
+        description: Git revision containing the reviewed repair archive
+        type: string
+        required: true
       seed:
         description: Browser input seed
         type: string
         default: '271828'
 
 concurrency:
-  group: workflow-game-repairs:${{ github.ref }}:${{ inputs.patch || 'default' }}
+  group: workflow-game-repairs:${{ github.ref }}:${{ inputs.patch }}
   cancel-in-progress: false
 
 permissions:
@@ -21,19 +26,21 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        patch: ${{ fromJSON(inputs.patch && format('[{0}]', toJSON(inputs.patch)) || '["azul-v1.patch","boggle-v2.patch","catan-v5.patch","kings-in-the-corner-v2.patch","splendor-v2.patch"]') }}
     defaults:
       run:
         working-directory: game_platform
     env:
-      PATCH_NAME: ${{ matrix.patch }}
+      PATCH_NAME: ${{ inputs.patch }}
     steps:
       - uses: actions/checkout@v4
         with:
           path: game_platform
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.archive_ref }}
+          path: repair_archive
+          persist-credentials: false
+          sparse-checkout: games/repairs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
@@ -42,7 +49,7 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Prepare exact versioned repair candidate
         id: prepare
-        run: PYTHONPATH=.. python audit/game-repair.py "$PATCH_NAME" "$RUNNER_TEMP/game-repair"
+        run: PYTHONPATH=.. python audit/game-repair.py "$PATCH_NAME" "$RUNNER_TEMP/game-repair" --archive "$GITHUB_WORKSPACE/repair_archive/games/repairs"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -56,9 +63,9 @@ jobs:
         env:
           E2E_GAME_CATALOG: ${{ runner.temp }}/game-repair/game-catalog.json
           CHAOS_SEED: ${{ inputs.seed || '271828' }}
-          CHAOS_ALL_ROSTERS: ${{ inputs.patch && '1' || '' }}
-          CHAOS_EXTENDED_CASES: ${{ inputs.patch && '1' || '' }}
-          CHAOS_CAPTURE_BOARD: ${{ inputs.patch && '1' || '' }}
+          CHAOS_ALL_ROSTERS: '1'
+          CHAOS_EXTENDED_CASES: '1'
+          CHAOS_CAPTURE_BOARD: '1'
         run: npx playwright test -c playwright.chaos.config.ts
       - name: Generate the publication playthroughs
         if: ${{ !cancelled() && steps.prepare.outcome != 'failure' }}
@@ -66,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: game-repair-${{ matrix.patch }}
+          name: game-repair
           path: |
             ${{ runner.temp }}/game-repair/
             game_platform/test-results/

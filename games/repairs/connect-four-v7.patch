@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -8 +8 @@
-- let status=m.status==='over'&&!s.over?t('early'):s.over?s.winner===-1?t('draw'):t('wins',{n:s.winner+1}):m.replay?t('history'):t(active?'turn':'waiting',{n:s.turn+1});
-+ let status=m.status==='over'&&!s.over?t('early'):s.over?s.winner===-1?t('draw'):t('wins',{n:s.winner+1}):m.replay?t('history'):t(active?'turn':'waiting',{n:active?m.move_count+1:s.turn+1});

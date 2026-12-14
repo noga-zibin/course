@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -19 +19 @@
--      scene.pieces.push({id, type, board: "surface", position: {x, y}, ...options});
-+      scene.pieces.push({id, type, board: "surface", position: {x, y}, actions: [], ...options});

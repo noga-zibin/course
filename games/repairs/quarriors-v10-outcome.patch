@@ -1,6 +1,0 @@
---- a/server.js
-+++ b/server.js
-@@ -56 +56,2 @@
--  return { state: st, turn: null, payouts: st.finalPayouts };
-+  return { state: st, turn: null, payouts: st.finalPayouts,
-+      outcome: st.winner ? { kind: 'win', winner_ids: [st.winner] } : { kind: 'draw' } };

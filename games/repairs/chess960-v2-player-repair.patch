@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -130 +130 @@
--        hit_area: {x: 0, y: 0, width: UNIT - 1, height: UNIT - 1}, color: '#00000000',
-+        hit_area: {x: -(UNIT - 1) / 2, y: -(UNIT - 1) / 2, width: UNIT - 1, height: UNIT - 1}, color: '#00000000',

@@ -1,8 +1,0 @@
---- a/server.js
-+++ b/server.js
-@@ -67 +67,4 @@
--    return { state: S, turn: null, payouts: endPayouts(S.winners, ctx) };
-+    const outcome = S.winners.length === 1
-+      ? { kind: "win", winner_ids: [ctx.players[S.winners[0]].id] }
-+      : { kind: "draw" };
-+    return { state: S, turn: null, payouts: endPayouts(S.winners, ctx), outcome };

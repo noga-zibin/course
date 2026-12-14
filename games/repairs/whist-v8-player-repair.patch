@@ -1,7 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -0,0 +1 @@
-+const captionSize = (name, width, maximum, extra = 0) => Math.max(4, Math.min(maximum, Math.floor(width / Math.max(1, Array.from(name).length + extra) / .66)));
-@@ -83 +84 @@
--        label(`played_${seat}`, `${seat + 1} · ${nameOf(seat, 8)}`, x - 50, 302, 19,
-+        label(`played_${seat}`, `${seat + 1} · ${nameOf(seat, Infinity)}`, x - 50, 302, captionSize(nameOf(seat, Infinity), 126, 19, 5),

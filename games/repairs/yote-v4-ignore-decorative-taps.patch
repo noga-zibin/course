@@ -1,9 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -44,5 +44,5 @@
-     };
-     const piece = (id, type, cell, extra = {}) =>
--      scene.pieces.push({id, type, board: YOTE_BOARD, position: position(cell), ...extra});
-+      scene.pieces.push({id, type, board: YOTE_BOARD, position: position(cell), actions: [], ...extra});
-     const label = (id, value, x, y, font_size, color = '#f5f1e8') =>
-       scene.labels.push({id, text: value, x, y, font_size, color});

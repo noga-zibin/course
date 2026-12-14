@@ -1,7 +1,0 @@
---- a/server.js
-+++ b/server.js
-@@ -128,2 +128,2 @@
--      var atk = st.buff;
--      st.rolled.forEach(function(r3){ var f3 = faceOf(r3); if(f3[0] === 'c') atk += f3[1]; });
-+      var atk = st.summoned.length ? st.buff : 0;
-+      st.summoned.forEach(function(i){ atk += faceOf(st.rolled[i])[1]; });

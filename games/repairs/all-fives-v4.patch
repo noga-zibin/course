@@ -1,8 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -299 +299 @@
--        id: "ends_value", x: 520, y: 196, font_size: 15,
-+        id: "ends_value", x: 440, y: 196, font_size: 14,
-@@ -304 +304 @@
--      id: "boneyard", x: 700, y: 196, font_size: 15,
-+      id: "boneyard", x: 24, y: 70, font_size: 15,

@@ -1,7 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -76 +75,0 @@
--    scene.labels = [{id: "status_line", text: status, x: 220, y: 20, font_size: 22, color: "#F4FBF9"}];
-@@ -220 +219 @@
--    var hasGuide = false;
-+    var hasGuide = pieces.some(function (piece) { return piece.id === "status"; });

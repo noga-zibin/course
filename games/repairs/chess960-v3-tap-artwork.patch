@@ -1,8 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -114 +114 @@
--          asset: color + '_' + PIECES.indexOf(upper)});
-+          asset: color + '_' + PIECES.indexOf(upper), actions: []});
-@@ -123 +123 @@
--        scene.pieces.push({id: 'dot_' + square, type: 'hint', board: BOARD, position: pos});
-+        scene.pieces.push({id: 'dot_' + square, type: 'hint', board: BOARD, position: pos, actions: []});

@@ -1,6 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -177 +177,2 @@
--const KN_PATHS = pgPaths(KN_POINTS, KN_EDGES);
-+// Scene paths are viewport-relative; the stones above are board-relative.
-+const KN_PATHS = pgPaths(KN_POINTS.map(point => ({x: point.x + 200, y: point.y + 90})), KN_EDGES);

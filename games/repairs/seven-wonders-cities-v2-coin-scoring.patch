@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -249,0 +250,2 @@
-+    const coinRate = t("cost_coins", {value: 3}) + " = " + t("effect_vp", {value: 1});
-+    label("score_coin_rate", coinRate, 14, top - 19, 13, "#d7c5a3");

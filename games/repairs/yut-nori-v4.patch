@@ -1,8 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -229 +229 @@
--      labels.push({ id: "pending", text: T("pending_line", { list: v.pending.join(" + ") }), x: 330, y: 70, font_size: 17 });
-+      labels.push({ id: "pending", text: T("pending_line", { list: v.pending.join(" + ") }), x: 24, y: 70, font_size: 17 });
-@@ -231 +231 @@
--    labels.push({ id: "sticks", text: T("sticks_label"), x: 24, y: 70, font_size: 13 });
-+    labels.push({ id: "sticks", text: T("sticks_label"), x: 24, y: 654, font_size: 13 });

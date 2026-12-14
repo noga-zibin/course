@@ -1,7 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -468,2 +468,2 @@
--    labels.push({ id: "board_label", text: T("board_label"), x: 30, y: 70, font_size: 13 });
--    if (phase === "play") labels.push({ id: "tile_count", text: T("tile_label", { count: (v.callIndex || 0) + 1 }), x: 566, y: 70, font_size: 13 });
-+    labels.push({ id: "board_label", text: T("board_label"), x: 30, y: 73, font_size: 13 });
-+    if (phase === "play") labels.push({ id: "tile_count", text: T("tile_label", { count: (v.callIndex || 0) + 1 }), x: 566, y: 100, font_size: 13 });

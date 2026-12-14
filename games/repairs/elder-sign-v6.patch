@@ -1,8 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -290 +290 @@
--    // team vitals (top-right column): one vitals_line per seat
-+    // Give each teammate a separate readout below the objective.
-@@ -297 +297 @@
--      labels.push({ id: "vitals_" + seat, x: 566, y: 8 + seat * 20, font_size: 13, text: text });
-+      labels.push({ id: "vitals_" + seat, x: 24 + (seat % 2) * 448, y: 640 + Math.floor(seat / 2) * 18, font_size: 13, text: text });

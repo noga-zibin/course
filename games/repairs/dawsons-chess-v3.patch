@@ -1,4 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -98,0 +99 @@
-+        selected: local.source === square,

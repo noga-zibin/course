@@ -13,15 +13,12 @@ from game_platform.declarative_ui import client_document
 from game_platform.game_traces import RESOLUTIONS, canonical_json
 from game_platform.tools.publish_declarative_games import offered_events, publication_configurations, play_trace, scene_event
 
-REPAIRS = Path(__file__).resolve().parents[1] / "games" / "repairs"
-
-
-def load_repair(patch_name):
-    return next(row for row in json.loads((REPAIRS / "chaos-audit.json").read_text())
+def load_repair(archive, patch_name):
+    return next(row for row in json.loads((archive / "chaos-audit.json").read_text())
                 if row["patch"] == patch_name)
 
 
-def update_fields(game, repair):
+def update_fields(game, repair, archive):
     spec = copy.deepcopy(game["declarative_ui"])
     schemas = game["game_schemas"]
     with tempfile.TemporaryDirectory() as working_dir:
@@ -38,7 +35,7 @@ def update_fields(game, repair):
         server.write_text(server_source, encoding="utf-8")
         schema_file.write_text(json.dumps(schemas, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
                                encoding="utf-8")
-        subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i", str(REPAIRS / repair["patch"])],
+        subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i", str(archive / repair["patch"])],
                        cwd=working_dir, check=True, stdout=subprocess.DEVNULL)
         spec["ui_code"] = ui.read_text(encoding="utf-8")
         spec["boards"] = json.loads(boards.read_text(encoding="utf-8"))
@@ -67,11 +64,11 @@ def update_fields(game, repair):
     return fields
 
 
-def prepare(repair, out):
+def prepare(repair, out, archive):
     url = f'https://buildplay.fun/games/{repair["id"]}/versions/{repair["version"]}'
     with urlopen(url, timeout=90) as response:
         game = json.load(response)
-    fields = update_fields(game, repair)
+    fields = update_fields(game, repair, archive)
     game.update(fields)
     game.pop("client_code", None)
     game["code"] = client_document(game["declarative_ui"])
@@ -196,7 +193,8 @@ def record_traces(out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("patch", help="Patch filename listed in games/repairs/chaos-audit.json")
+    parser.add_argument("patch", help="Patch filename listed in the archive manifest")
+    parser.add_argument("--archive", type=Path, help="Directory containing the reviewed patch and manifest")
     parser.add_argument("out", type=Path)
     parser.add_argument("--traces", action="store_true")
     args = parser.parse_args()
@@ -204,7 +202,10 @@ def main():
     if args.traces:
         record_traces(args.out)
     else:
-        prepare(load_repair(args.patch), args.out)
+        if args.archive is None:
+            parser.error("preparing a repair requires --archive")
+        archive = args.archive.resolve()
+        prepare(load_repair(archive, args.patch), args.out, archive)
 
 
 if __name__ == "__main__":

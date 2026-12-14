@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -448 +448 @@
--      labels.push({ id: "citylabel_" + i, text: cityName(i), x: MAP_X + cp.x + 13, y: MAP_Y + cp.y - 13, font_size: 17 });
-+      labels.push({ id: "citylabel_" + i, text: cityName(i), x: MAP_X + cp.x + 13, y: MAP_Y + cp.y - 13, font_size: 17, color: "#182d3e" });

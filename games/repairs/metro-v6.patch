@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -108 +108 @@
--  return { id, type, board, position, ...options };
-+  return { id, type, board, position, actions: [], ...options };

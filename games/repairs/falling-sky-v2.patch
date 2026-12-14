@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -111 +111 @@
--        position, aria_label: regionLabel});
-+        position, aria_label: regionLabel, actions: []});

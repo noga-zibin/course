@@ -1,5 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -25 +25 @@
--      scene.pieces.push({id, type, board: 'table', position: {x, y}});
-+      scene.pieces.push({id, type, board: 'table', position: {x, y}, actions: []});

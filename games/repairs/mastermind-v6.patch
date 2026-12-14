@@ -1,9 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -84 +84,2 @@
--        ...(actionLabel ? {actions: ['tap'], scale: id.startsWith('color_') ? 1.28 : 1.12} : {}),
-+        actions: actionLabel ? ['tap'] : [],
-+        ...(actionLabel ? {scale: id.startsWith('color_') ? 1.28 : 1.12} : {}),
-@@ -137 +138 @@
--        pieces.push({id: type + '_' + r, type, board: 'main', position: {x, y},
-+        pieces.push({id: type + '_' + r, type, board: 'main', position: {x, y}, actions: [],

@@ -1,6 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -73,2 +73,3 @@
-       const piece = {id, type, board: boardId, position: pos, text: value, aria_label, actions: []};
-+      if (source === id) piece.selected = true;
-       if (legal) {

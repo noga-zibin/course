@@ -1,8 +1,0 @@
---- a/ui.js
-+++ b/ui.js
-@@ -327 +327 @@
--      const y = 566 + oppRow * 24;
-+      const y = 560 + oppRow * 28;
-@@ -339 +339 @@
--        id: "lm_" + seat, x: 620, y: y, font_size: 13,
-+        id: "lm_" + seat, x: 28, y: y + 14, font_size: 13,

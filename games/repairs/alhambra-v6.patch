@@ -1,8 +1,0 @@
---- a/server.js
-+++ b/server.js
-@@ -416,2 +416,3 @@
--      var idx2 = (typeof move.y === 'number' && typeof move.x === 'number') ? move.y * 9 + move.x : -1;
--      if(idx2 < 0 || grid[idx2] <= 0) throw new InvalidMove('There is no building there');
-+      if(!cityCell(move.x,move.y)) throw new InvalidMove('There is no building there');
-+      var idx2 = move.y * 9 + move.x;
-+      if(!(grid[idx2] > 0)) throw new InvalidMove('There is no building there');

@@ -52,55 +52,55 @@ def copy_catalog(store, *, run_id, copies, now):
         raise ValueError("choose a run ID and 1..1000 catalog copies")
     base = Path(__file__).parent / "games" / "declarative"
     result = []
-    for name in ("tictactoe", "nim"):
-        source = json.loads((base / (name + ".json")).read_text(encoding="utf-8"))
-        client, server = client_document(source["declarative_ui"]), source["server_code"]
-        schemas = {key: source["unit_tests"][key + "_schema"]
-                   for key in ("state", "move", "view")}
-        package = {
-            "declarative_ui": source["declarative_ui"], "unit_tests": source["unit_tests"],
-            "rules_text": source["rules"], "ui_text": source["ui_instructions"],
-            "tutorial": source["tutorial"], "images": source["images"],
-            "translations": source["translations"],
-        }
-        digest = hashlib.sha256(
-            (client + server + json.dumps(schemas, sort_keys=True)).encode()
-        ).hexdigest()
-        for i in range(copies):
-            game_id = f"portal-catalog:{run_id}:{name}:{i}"
-            existing = store.get_game(game_id)
-            if existing is None:
-                store.add_game_version(
-                    Game(
-                        id=game_id,
-                        version=1,
-                        name=f"Portal copy {name} {i}",
-                        description="Duplicate of the shipped game; no AI generation",
-                        rules=GameRules(
-                            allowed_player_counts=tuple(source["allowed_player_counts"]),
-                            allows_leave_mid_match=source.get("allows_leave_mid_match", False),
-                            allows_join_mid_match=source.get("allows_join_mid_match", False),
-                        ),
-                        code=client,
-                        server_code=server,
-                        game_schemas=schemas,
-                        import_package=package,
-                        created_at=now,
-                        updated_at=now,
-                    )
+    name = "tictactoe"
+    source = json.loads((base / (name + ".json")).read_text(encoding="utf-8"))
+    client, server = client_document(source["declarative_ui"]), source["server_code"]
+    schemas = {key: source["unit_tests"][key + "_schema"]
+               for key in ("state", "move", "view")}
+    package = {
+        "declarative_ui": source["declarative_ui"], "unit_tests": source["unit_tests"],
+        "rules_text": source["rules"], "ui_text": source["ui_instructions"],
+        "tutorial": source["tutorial"], "images": source["images"],
+        "translations": source["translations"],
+    }
+    digest = hashlib.sha256(
+        (client + server + json.dumps(schemas, sort_keys=True)).encode()
+    ).hexdigest()
+    for i in range(copies):
+        game_id = f"portal-catalog:{run_id}:{name}:{i}"
+        existing = store.get_game(game_id)
+        if existing is None:
+            store.add_game_version(
+                Game(
+                    id=game_id,
+                    version=1,
+                    name=f"Portal copy {name} {i}",
+                    description="Duplicate of the shipped game; no AI generation",
+                    rules=GameRules(
+                        allowed_player_counts=tuple(source["allowed_player_counts"]),
+                        allows_leave_mid_match=source.get("allows_leave_mid_match", False),
+                        allows_join_mid_match=source.get("allows_join_mid_match", False),
+                    ),
+                    code=client,
+                    server_code=server,
+                    game_schemas=schemas,
+                    import_package=package,
+                    created_at=now,
+                    updated_at=now,
                 )
-            elif (existing.code != client or existing.server_code != server
-                  or not existing.is_declarative):
-                raise ValueError(
-                    "catalog run already exists with different game source"
-                )
-            elif existing.game_schemas is None:
-                store.put_game_version(replace(existing, game_schemas=schemas))
-            elif existing.game_schemas != schemas:
-                raise ValueError(
-                    "catalog run already exists with different game schemas"
-                )
-            result.append({"id": game_id, "kind": name, "source_sha256": digest})
+            )
+        elif (existing.code != client or existing.server_code != server
+              or not existing.is_declarative):
+            raise ValueError(
+                "catalog run already exists with different game source"
+            )
+        elif existing.game_schemas is None:
+            store.put_game_version(replace(existing, game_schemas=schemas))
+        elif existing.game_schemas != schemas:
+            raise ValueError(
+                "catalog run already exists with different game schemas"
+            )
+        result.append({"id": game_id, "kind": name, "source_sha256": digest})
     return result
 
 
