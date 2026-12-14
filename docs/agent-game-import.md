@@ -3,9 +3,10 @@
 For writing a game, start with [GAME_DEVELOPMENT_GUIDE.md](../GAME_DEVELOPMENT_GUIDE.md);
 this document is the endpoint reference.
 
-`POST /games` accepts a complete game and publishes it in one request:
-the game is live for every player, in every language, as soon as the call
-returns. `POST /games/declarative` is an alias for creating the same kind of game.
+For new authoring, follow [Declarative play tests](#declarative-play-tests).
+The final passing `POST /game-test/play` publishes the staged package.
+`POST /games` and its alias `POST /games/declarative` remain available for
+complete packages that already satisfy the recorded verification requirements.
 Both POST routes create games only. Use `PATCH /games/{game_id}` to update an
 existing game; reusing an existing submission secret in a POST is rejected with
 guidance to use PATCH. The API does not call a paid model or claim human approval.
@@ -348,23 +349,6 @@ if the first request succeeded. Save the game ID and use PATCH for subsequent
 changes. Validation concurrency is bounded per server process; there are no
 distributed user quotas.
 
-## Example agent client
-
-After recording steps 1–5 for the exact payload, publish it with:
-
-```python
-import json, os
-import httpx
-
-base = os.environ['BUILDPLAY_BASE_URL'].rstrip('/')
-with open('examples/agent-game.json') as f:
-    game = json.load(f)
-response = httpx.post(base + '/games', json=game, timeout=35)
-response.raise_for_status()
-published = response.json()
-print(published['id'], published['version'])
-```
-
 ## Declarative play tests
 
 1. Read `GET /games/schema` and `GET /v2/games/carousels`. Prepare the game
@@ -440,8 +424,8 @@ and production settings outside the task's scope.
    completion. Drive the complete candidate with the declarative play tests
    above and report which scenarios passed.
 5. Submit only to the agreed isolated test instance with your assigned account.
-   Record the response ID and validation results. A 201 means the game is
-   published; never claim otherwise.
+   Record the validation results and the game ID from the final
+   `status: published` response. A 201 from staging inputs is a submission receipt.
 6. Obtain deployment/publication authorization where needed before submitting to
    production. Do not alter production settings, existing games or other users' games.
 
