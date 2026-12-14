@@ -228,7 +228,7 @@ type AttachmentSource=(typeof attachmentSources)[number];
 const chatGameLimit=12;
 const canPlayInChat=(game:ChatGame)=>game.allowed_player_counts?.some(count=>count>=2)??true;
 
-function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted}:ShareProps & {muted:boolean;setMuted:(muted:boolean)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void}){
+function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,fill}:ShareProps & {fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void}){
   const {p,run,openMatch,notify,callGame}=useApp();
   const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
@@ -510,12 +510,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     }
   }
 
-  return <View style={s.panel}>
-    <Row><Button compact secondary onPress={back}>Chats</Button><Avatar id={peer(room,me)} label={heading}/><View style={{flex:1}}><Title small>{heading}</Title><Copy small muted>{Object.keys(room.members).length} participants</Copy></View></Row>
-    <Row><Button compact secondary onPress={()=>run(()=>send('audio'))}>Audio call</Button><Button compact secondary onPress={()=>run(()=>send('video'))}>Video call</Button>
-      <Button compact secondary onPress={()=>setGames(!games)}>Play</Button><Button compact secondary onPress={()=>setSettings(!settings)}>People</Button></Row>
-    <Button secondary compact icon={<NavigationGlyph kind={muted?'bellOff':'notifications'} size={18}/>} disabled={muteAction.pending}
-      onPress={()=>muteAction.perform(()=>run(()=>setMuted(!muted)))}>{copyText(muted?'Unmute chat':'Mute chat')}</Button>
+  const options=<>
     {settings&&Object.entries(room.members).filter(([id])=>id!==me).map(([id,n])=><Row key={id}><PresenceDot id={id}/><Copy>{n}</Copy>
       <Button compact secondary onPress={()=>run(async()=>{await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id));onPeople();})}>Block</Button></Row>)}
     {games&&<View style={s.section}><Field label="Find a game" value={query} onChangeText={setQuery}/>
@@ -530,10 +525,23 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
         await send('match',match.id);await openMatch(match.id,match);
       }))}>{game.name}</Button>)}
       {p.myMatches.filter(m=>m.match_kind==='multiplayer'&&!m.cloud_pending&&m.status!=='over').map(m=><Button key={m.id} secondary compact onPress={()=>run(()=>send('match',m.id))}>Share {matchGameName(m,p)||m.game_id} match</Button>)}</View>}
+  </>;
+  const attachmentDrafts=queued.map(item=><View key={item.id} style={s.section}>{item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}<Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
+    <Button compact disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
+    <Button compact secondary disabled={mediaAction.pending} onPress={()=>run(()=>removeItem(item))}>Remove</Button></Row></View>);
+
+  return <View style={[s.panel,fill&&s.fill]}>
+    <Row><Button compact secondary onPress={back}>Chats</Button><Avatar id={peer(room,me)} label={heading}/><View style={{flex:1}}><Title small>{heading}</Title><Copy small muted>{Object.keys(room.members).length} participants</Copy></View></Row>
+    <Row><Button compact secondary onPress={()=>run(()=>send('audio'))}>Audio call</Button><Button compact secondary onPress={()=>run(()=>send('video'))}>Video call</Button>
+      <Button compact secondary onPress={()=>setGames(!games)}>Play</Button><Button compact secondary onPress={()=>setSettings(!settings)}>People</Button></Row>
+    <Button secondary compact icon={<NavigationGlyph kind={muted?'bellOff':'notifications'} size={18}/>} disabled={muteAction.pending}
+      onPress={()=>muteAction.perform(()=>run(()=>setMuted(!muted)))}>{copyText(muted?'Unmute chat':'Mute chat')}</Button>
+    {fill?(settings||games)&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{options}</ScrollView>:options}
     {feed.error&&<Notice error>{feed.error}</Notice>}
-    <View ref={viewport} collapsable={false} style={{maxHeight:Math.max(120,Math.floor(windowHeight*0.40))}}>
-    <ScrollView ref={transcript} testID="chat-transcript" contentContainerStyle={s.timeline}
+    <View ref={viewport} collapsable={false} style={fill?s.fill:{maxHeight:Math.max(120,Math.floor(windowHeight*0.40))}}>
+    <ScrollView ref={transcript} testID="chat-transcript" style={fill?s.fill:undefined} contentContainerStyle={s.timeline}
       stickyHeaderIndices={Platform.OS==='web'?undefined:stickyHeaders} nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
+      onLayout={()=>{if(scroll.current.nearBottom)transcript.current?.scrollToEnd({animated:false});}}
       onScroll={({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>{
         scroll.current.y=contentOffset.y;
         scroll.current.nearBottom=contentOffset.y+layoutMeasurement.height>=contentSize.height-32;
@@ -547,9 +555,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       }}>
       {children}
     </ScrollView></View>
-    {queued.map(item=><View key={item.id} style={s.section}>{item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}<Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
-      <Button compact disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
-      <Button compact secondary disabled={mediaAction.pending} onPress={()=>run(()=>removeItem(item))}>Remove</Button></Row></View>)}
+    {fill?!!queued.length&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{attachmentDrafts}</ScrollView>:attachmentDrafts}
     {animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
     <Row>
       <View ref={attachmentButton} collapsable={false}>
@@ -596,10 +602,10 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   </View>;
 }
 
-export function Chats({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:ShareProps & {initialMembers?:string;readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>}){
+export function Chats({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false}:ShareProps & {fill?:boolean;initialMembers?:string;readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>}){
   const {p,openAccount}=useApp();
   if(!p.account)return <View style={s.panel}><Title>Chats</Title><Copy>Message friends, make a call, or play a game together.</Copy><Button onPress={openAccount}>Continue to chats</Button></View>;
-  return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame}}/>;
+  return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame,fill}}/>;
 }
 export function Calls({onCall}:{onCall:(call:Call)=>void}){
   const {p,openAccount}=useApp();
@@ -638,7 +644,7 @@ function CallList({onCall}:{onCall:(call:Call)=>void}){
     {!!feed.page.older&&<Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button>}
   </View>;
 }
-function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0}:Parameters<typeof Chats>[0]){
+function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false}:Parameters<typeof Chats>[0]){
   const {p,run}=useApp(),scope=JSON.stringify([p.baseUrl,p.account!.id]);
   const me=p.account!.canonical_user_id||p.account!.id,wide=useWindowDimensions().width>=820&&!initialMembers;
   const [room,setRoom]=useState<Room|null>(null),[openingRoster,setOpeningRoster]=useState(Boolean(initialMembers)),[compose,setCompose]=useState(false),[title,setTitle]=useState('');
@@ -696,8 +702,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
     existing.push({id:key,ids:ids.filter(id=>id!==me),title,game:matchGameName(m,p)||'Multiplayer game'});
   }
   if(openingRoster)return <Copy muted>{copyText('Loading…')}</Copy>;
-  return <View style={[s.layout,wide&&{flexDirection:'row'}]}>
-    {(wide||!room||compose)&&<View style={[s.panel,wide&&{width:330,flexGrow:0}]}>
+  const conversationList=<>
       <Title>Chats</Title>
       {!!shared?.length&&<Row><Copy>Choose a conversation for your shared items.</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>Discard share</Button></Row>}
       <Copy small muted>Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.</Copy>
@@ -740,6 +745,10 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
         {existing.map((r,j)=><Pressable key={r.id} accessibilityRole="button" onPress={()=>void run(()=>open(r.ids))} style={s.thread}>
           <Avatar id={r.ids.length===1?r.ids[0]:undefined} label={r.title} index={j}/><View style={{flex:1}}><Copy style={{fontWeight:'700'}}>{r.title}</Copy><Copy muted small>{r.game}</Copy></View></Pressable>)}
         {!!inbox.page.older&&<Button compact secondary onPress={()=>run(inbox.older)}>Earlier conversations</Button>}</>}
+  </>;
+  return <View style={[s.layout,fill&&s.fill,wide&&{flexDirection:'row'}]}>
+    {(wide||!room||compose)&&<View style={[s.panel,fill&&s.fill,wide&&{width:330,flexGrow:0,flexBasis:'auto'}]}>
+      {fill?<ScrollView style={s.fill} contentContainerStyle={s.listContent} keyboardShouldPersistTaps="handled">{conversationList}</ScrollView>:conversationList}
     </View>}
     {options&&<Dialog visible title={name(options,me)} onClose={()=>setOptions(null)}>
       <Button secondary icon={<NavigationGlyph kind="bellOff"/>} disabled={muteAction.pending} onPress={()=>muteAction.perform(()=>run(async()=>{
@@ -748,7 +757,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
     </Dialog>}
     {room&&!compose?<Thread key={room.id} matchReactionId={room.id===matchRoom.current?matchReactionId:undefined} muted={inbox.page.summaries?.[room.id]?.muted??false}
       setMuted={muted=>changeMute(room,muted)}
-      {...{shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,onCall,openInvite,pickGame,readable}} back={()=>setRoom(null)} onPeople={()=>setCompose(true)}/>:
+      {...{shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,onCall,openInvite,pickGame,readable,fill}} back={()=>setRoom(null)} onPeople={()=>setCompose(true)}/>:
      wide&&<View style={[s.panel,s.empty]}><Title small>Choose a conversation</Title><Copy muted>Messages, calls, and shared games appear here.</Copy></View>}
   </View>;
 }
@@ -760,6 +769,9 @@ const s=StyleSheet.create({
   previewColumn:{flex:1,minWidth:0,gap:4},previewLine:{flexDirection:'row',alignItems:'center',gap:5},
   conversationName:{flex:1,fontWeight:'700',fontSize:16},unread:{minWidth:22,height:22,paddingHorizontal:5,borderRadius:11,alignItems:'center',justifyContent:'center',backgroundColor:'#62d999'},
   layout:{gap:14,alignItems:'stretch'},panel:{flexGrow:1,flexShrink:1,minWidth:0,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:20,padding:16,gap:14},
+  fill:{flex:1,minHeight:0},
+  listContent:{gap:14},
+  threadOptions:{flexGrow:0,flexShrink:1,maxHeight:'35%'},
   thread:{flexDirection:'row',alignItems:'center',padding:10,gap:12,borderRadius:12},active:{backgroundColor:colors.raised},
   avatar:{width:40,height:40,borderRadius:20,alignItems:'center',justifyContent:'center'},empty:{alignItems:'center',justifyContent:'center',minHeight:320},
   dateHeader:{alignSelf:'center',paddingVertical:4,

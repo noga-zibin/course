@@ -4,7 +4,7 @@ import {AccountScopeChangedError,visibleErrorMessage} from './core/account-scope
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
 import {copyText} from './platform/i18n';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {StatusBar} from 'expo-status-bar';
 import {usePortal} from './core';
@@ -112,6 +112,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const [chat,setChat]=useState(''),[friend,setFriend]=useState(''),[friendCode,setFriendCode]=useState('');
   const [incomingCall,setIncomingCall]=useState<(Call & {owner:string; caller:string; url:string; notificationId?:string})|null>(null);
   const [call,setCall]=useState<(Call & {owner:string;participants:number})|null>(null);
+  const [callControlsHeight,setCallControlsHeight]=useState(0);
   const [endedCalls,setEndedCalls]=useState<{scope:string;ids:ReadonlySet<string>}|null>(null);
   const chatScope=JSON.stringify([p.baseUrl,p.account?.id]);
   useEffect(()=>{setCall(null);setIncomingCall(null);},[chatScope]);
@@ -554,6 +555,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     closeMatchChat();
     recordDiagnosticEvent('call_open',{video:next.video});
     setIncomingCall(null);setCallInvite(null);
+    setCallControlsHeight(0);
     setCall({...next,owner:chatScope,participants:0});
   };
   const finishCall=(invitationEnded?:boolean)=>{
@@ -579,7 +581,8 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       if(next.notificationId&&notificationScope.current===next.owner)await p.actions.readNotification(next.notificationId);
     });
   };
-  const chatView=Chats&&<Chats key={shareSession} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
+  const fullChats=screen==='chats'&&!gameVisible;
+  const chatView=Chats&&<Chats key={shareSession} fill={fullChats} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
   const boardMatch=p.selectedMatch;
   const activePlayers=boardMatch?.players.filter(player=>player.kind==='human'&&player.active!==false&&player.user_id)??[];
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
@@ -640,6 +643,8 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       <View style={{flex:1,flexDirection:'row',minHeight:0}}>
         {((Feedback&&feedbackId)||(Build&&buildId))&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
         backgammonStage||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
+        fullChats?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} enabled={Platform.OS==='ios'}
+          style={[s.content,{flex:1,minHeight:0,padding:detailPadding,marginBottom:call?.owner===chatScope?callControlsHeight:0}]}>{contentBody}</KeyboardAvoidingView>:
         <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
           contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:width<600?14:28}]}
           keyboardShouldPersistTaps="handled"
@@ -666,7 +671,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
           <Button danger onPress={()=>respondToCall(false)}>{copyText('Decline call')}</Button></Row>
       </Dialog>}
       {CallOverlay&&call?.owner===chatScope&&<CallOverlay key={call.id} call={call} hangup={finishCall}
-        readyToPlay={readyToPlay}
+        readyToPlay={readyToPlay} onControlsHeight={setCallControlsHeight}
         onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
           ? {...current,participants:count}:current)}
         play={()=>{setPickGame(v=>v+1);navigate('chats');setFriendCode('');setFriend('');setChat(call.room);}}/>}

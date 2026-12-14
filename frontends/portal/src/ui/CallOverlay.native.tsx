@@ -21,7 +21,7 @@ function DragTarget({label,point,move}:{label:string;point:Point;move:(p:Point)=
     style={{position:'absolute',left:point.x,top:point.y,width:110,height:94}}/>;
 }
 
-export function CallOverlay({call,readyToPlay,onParticipants,hangup,play}:CallOverlayProps){
+export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onControlsHeight}:CallOverlayProps){
   const {p,notify}=useApp(),account=p.account!,me=account.canonical_user_id||account.id;
   const browser=useRef<WebView<object>>(null),disposed=useRef(false),started=useRef(false);
   const invitationEnded=useRef(false);
@@ -99,7 +99,8 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play}:CallOv
     </View>}
     {compact&&ids.map(id=><DragTarget key={id} label={'Move '+(id===me?'your video':call.members[id])}
       point={positions[id]} move={pos=>setOffsets(v=>({...v,[id]:pos}))}/>)}
-    <View style={{position:'absolute',bottom:8,alignSelf:'center',borderRadius:14,padding:6,backgroundColor:colors.surface}}>
+    <View onLayout={({nativeEvent:{layout}})=>onControlsHeight(layout.height+8)}
+      style={{position:'absolute',bottom:8,alignSelf:'center',borderRadius:14,padding:6,backgroundColor:colors.surface}}>
       <Row><Button compact secondary onPress={()=>{dispatch({type:'mute',value:!muted});setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
         {call.video&&<Button compact secondary onPress={()=>{dispatch({type:'camera',value:!camera});setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
         <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>

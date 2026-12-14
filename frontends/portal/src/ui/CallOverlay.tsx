@@ -9,7 +9,7 @@ import {copyText} from '../platform/i18n';
 
 export type Call = {room:string;id:string;video:boolean;members:Record<string,string>};
 export type CallOverlayProps = {call:Call; readyToPlay:boolean; onParticipants:(count:number)=>void;
-  hangup:(invitationEnded?:boolean)=>void;play:()=>void};
+  hangup:(invitationEnded?:boolean)=>void;play:()=>void;onControlsHeight:(height:number)=>void};
 function Tile({stream,label,local,index}:{stream:any;label:string;local:boolean;index:number}) {
   const {width,height}=useWindowDimensions();
   const pos=useRef(new Animated.ValueXY()).current;
@@ -31,7 +31,7 @@ function Tile({stream,label,local,index}:{stream:any;label:string;local:boolean;
   </Animated.View>;
 }
 
-export function CallOverlay({call,readyToPlay,onParticipants,hangup,play}:CallOverlayProps) {
+export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onControlsHeight}:CallOverlayProps) {
   const {p,notify}=useApp();
   const me=p.account?.canonical_user_id||p.account!.id;
   const [minimized,setMinimized]=useState(false);
@@ -78,7 +78,8 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play}:CallOv
       </View></>}
 
     {compact&&entries.map(([id,stream],i)=><Tile key={id} stream={stream} local={id===me} label={id===me?'You':call.members[id]||'Participant'} index={i}/>)}
-    <View style={{position:'absolute',bottom:8,alignSelf:'center',padding:6,borderRadius:14,backgroundColor:colors.surface}}>
+    <View onLayout={({nativeEvent:{layout}})=>onControlsHeight(layout.height+8)}
+      style={{position:'absolute',bottom:8,alignSelf:'center',padding:6,borderRadius:14,backgroundColor:colors.surface}}>
       <Row><Button compact secondary onPress={()=>{session.current?.mute(!muted);setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
       {call.video&&<Button compact secondary onPress={()=>{session.current?.camera(!camera);setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
       <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>

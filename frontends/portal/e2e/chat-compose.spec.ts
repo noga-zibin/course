@@ -145,6 +145,7 @@ test('a cached conversation resumes both cursors and applies a read receipt with
 });
 
 test('day headings stay pinned while scrolling messages and an existing multiplayer match',async({page,request})=>{
+  await page.setViewportSize({width:390,height:844});
   const owner=await createUser(request,uniqueName('Host')),peer=await createUser(request,uniqueName('Friend'));
   const gameName=uniqueName('Chat Tic-tac-toe'),gameId=await createGame(request,gameName);
   const headers=(user:typeof owner)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -176,6 +177,10 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   const transcript=page.getByTestId('chat-transcript');
   await expect(transcript.getByText('Today message 13',{exact:true})).toBeInViewport();
   await expect.poll(()=>transcript.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
+  const composer=page.getByRole('textbox',{name:'Message',exact:true});
+  const send=page.getByRole('button',{name:'Send',exact:true});
+  await expect(composer).toBeInViewport({ratio:1});
+  await expect(send).toBeInViewport({ratio:1});
   async function verifyPinned(day:string,index:number){
     const message=transcript.getByText(day+' message '+index,{exact:true});
     await message.evaluate(element=>{
@@ -194,6 +199,8 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   await verifyPinned('Yesterday',6);
   await verifyPinned('Yesterday',2);
   await verifyPinned('Today',1);
+  await expect(composer).toBeInViewport({ratio:1});
+  await expect(send).toBeInViewport({ratio:1});
   const card=page.getByRole('button',{name:gameName+' · Open match',exact:true});
   await expect(card).toHaveCount(1);
   await card.click();
