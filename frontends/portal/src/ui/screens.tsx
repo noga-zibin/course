@@ -8,7 +8,7 @@ import React, {createContext, useCallback, useContext, useEffect, useMemo, useRe
 import {FlatList, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {categoryKey, CAROUSEL_PAGE_SIZE} from '../core';
 import type {Game, GameCarousel, Match} from '../core/types';
-import {Button, Card, Choices, Copy, Dialog, Empty, Field, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
+import {Button, Card, Choices, Copy, Dialog, Empty, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
 import {text, useApp} from './context';
 import {MatchOutcome} from './MatchOutcome';
 import {GameInstructions} from './GameInstructions';
@@ -160,13 +160,11 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
 function GameCardSeparator() {return <View style={{width:GAME_CARD_GAP}}/>;}
 
 export function Catalog({viewport}: {viewport: CatalogViewport}) {
-  const {p,run,openAccount} = useApp(), t=useText();
+  const {p,navigate,openAccount} = useApp(), t=useText();
   const personalRowCount=(p.account?1:0)+(p.account&&p.savedGames.length?1:0);
   const covers=useMemo(()=>new CatalogCovers(),[p.baseUrl,p.account?.id,p.network,p.locale]);
   useEffect(()=>()=>covers.close(),[covers]);
   useEffect(()=>viewport.subscribe(covers.schedule),[viewport,covers]);
-  const [proposal,setProposal]=useState(false);
-  const [name,setName]=useState(''),[description,setDescription]=useState(''),[rules,setRules]=useState('');
   return <CoversContext.Provider value={covers}>
     <View style={{gap:10}}><Title>{t('ui.games.title','Let’s play.')}</Title><Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy></View>
     <GameSearch/>
@@ -176,12 +174,11 @@ export function Catalog({viewport}: {viewport: CatalogViewport}) {
     {p.gameCategories.length ? p.gameCategories.map((row,index) =>
       <GameCarouselRow viewport={viewport} key={row.id} rowIndex={index+personalRowCount} kind={categoryKey(row.id)} title={t(`ui.games.category.${row.id}`,row.title)}/>)
       : <GameCarouselRow viewport={viewport} rowIndex={personalRowCount} kind="popularGames" title={t('ui.games.popular','Popular games')}/>}
-    <Card><Title small>{t('ui.proposal.title','Missing a game? Propose it')}</Title><Copy muted>{t('ui.proposal.explainer','Tell us which game you would like to play here. Our AI agents will review your proposal and create the game within 24 hours.')}</Copy><Row><Button secondary onPress={()=>setProposal(true)}>{t('ui.proposal.submit','Propose a game')}</Button></Row></Card>
+    <Card>
+      <Title small>{t('ui.proposal.title','Missing a game? Propose it')}</Title>
+      <Row><Button secondary onPress={()=>navigate('build')}>{t('ui.proposal.submit','Propose a game')}</Button></Row>
+    </Card>
     {Platform.OS === 'web' && <a href="/privacy" style={{color:colors.blue,alignSelf:'flex-start'}}>{copyText('Privacy')}</a>}
-    <Dialog visible={proposal} title={t('ui.proposal.title','Propose a game')} onClose={()=>setProposal(false)}>
-      <Field label={t('ui.proposal.name_label','Game name')} value={name} onChangeText={setName} maxLength={120}/><Field label={t('ui.proposal.description_label','Why this game?')} multiline value={description} onChangeText={setDescription} maxLength={2000}/><Field label={t('ui.proposal.rules_label','Link to the rules (optional)')} value={rules} onChangeText={setRules} autoCapitalize="none" keyboardType="url"/>
-      <Button disabled={!name.trim()} onPress={()=>run(async()=>{await p.actions.request('POST','/game-proposals',{game_name:name.trim(),description:description.trim(),rules_url:rules.trim(),proposer_name:p.account?.display_name||''});setProposal(false);setName('');})}>{t('ui.proposal.submit','Submit proposal')}</Button>
-    </Dialog>
   </CoversContext.Provider>;
 }
 
