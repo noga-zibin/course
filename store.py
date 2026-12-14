@@ -1065,7 +1065,7 @@ class InMemoryStore:
                 updated = {**updated, "turn_count": len(events) + 1,
                            "conversation": [*events, {**event, "id": key or str(len(events) + 1)}]}
                 if not change.get("timeline", {}).get("historical"):
-                    notify_feedback(self, row, event, now)
+                    notify_feedback(self, updated, event, now)
             row = updated
             self._bug_reports[report_id] = row
             return copy.deepcopy(report_summary(row))

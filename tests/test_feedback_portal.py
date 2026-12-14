@@ -104,9 +104,15 @@ def test_background_feedback_checks_are_silent_until_the_phase_changes(api):
     summary = api.request("GET", "/me/feedback", as_user=reporter).json()["items"][0]
     assert summary["state"] == "pending_user" and summary["verification_requested"] is True
     assert "commit" not in summary and "release_commit" not in summary
+    inbox = api.request("GET", "/users/me/notifications", as_user=reporter).json()["items"]
+    assert inbox[0]["title"] == "Fix ready to verify"
+    assert inbox[0]["url"] == "/portal#feedback=" + identifier
     review("pending_user", "open", "Which browser did you use?")
     summary = api.request("GET", "/me/feedback", as_user=reporter).json()["items"][0]
     assert summary["state"] == "pending_user" and summary["verification_requested"] is False
+    inbox = api.request("GET", "/users/me/notifications", as_user=reporter).json()["items"]
+    assert inbox[0]["title"] == "Reply requested"
+    assert inbox[0]["url"] == "/portal#feedback=" + identifier
     review("verified", "handled", "The fix is live in production.", revision=commit)
 
     result = api.request("GET", events, as_user=reporter).json()

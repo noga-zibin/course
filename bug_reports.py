@@ -236,12 +236,16 @@ def utc_now():
     return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
+def feedback_verification_requested(row):
+    # The review worker carries the published commit when asking the reporter to verify a fix.
+    return row.get("feedback_state") == "pending_user" and bool(row.get("commit"))
+
+
 def public_summary(row):
     state = row.get("feedback_state") or row["status"]
     return {"id": row["id"], "title": row["text"][:160], "created_at": row["created_at"],
             "updated_at": row["updated_at"], "state": state,
-            # The review worker carries the published commit when asking the reporter to verify a fix.
-            "verification_requested": state == "pending_user" and bool(row.get("commit"))}
+            "verification_requested": feedback_verification_requested(row)}
 
 
 def awaiting_decision(row):
@@ -306,7 +310,10 @@ def notify_feedback(store, row, event, now):
               "pending_owner": "Awaiting approval", "pending_verification": "Awaiting live verification",
               "verified": "Fix verified", "closed": "Report closed", "approved": "Proposal approved",
               "declined": "Proposal declined", "acknowledged": "Reply acknowledged"}
-    entry = UserNotification(id=uuid.uuid4().hex, event="feedback", title=titles.get(event["state"], "Feedback update"),
+    title = titles.get(event["state"], "Feedback update")
+    if event["state"] == "pending_user" and feedback_verification_requested(row):
+        title = "Fix ready to verify"
+    entry = UserNotification(id=uuid.uuid4().hex, event="feedback", title=title,
         body=event["text"][:180] or row["text"][:180], url="/portal#feedback=" + row["id"],
         created_at=dt.datetime.fromisoformat(now))
     store.put_user(replace(user, notifications=(entry, *user.notifications)[:100]))

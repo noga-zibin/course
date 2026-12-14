@@ -2094,7 +2094,7 @@ class QueryStore:
                     self.raw_put(body.document("event-" + key), {"turn": count + 1})
                 updated = {**updated, "turn_count": count + 1}
                 if not change.get("timeline", {}).get("historical"):
-                    notify_feedback(self, row, event, now)
+                    notify_feedback(self, updated, event, now)
             row = updated
             self.raw_put(ref, row)
         return row
