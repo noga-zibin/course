@@ -11,10 +11,16 @@ import time
 import uuid
 
 MODEL = "gpt-6-luna"
+IDLE_SECONDS = 240
+TURN_SECONDS = 900
 
 
 class CodexError(Exception):
     pass
+
+
+class CodexInterrupted(CodexError):
+    """The runner can start a fresh session for the same request."""
 
 
 def command(account, unit, *, web_search=False):
@@ -60,11 +66,17 @@ class Session:
         self.selector.register(process.stdout, selectors.EVENT_READ)
 
     def send(self, event):
-        self.process.stdin.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
-        self.process.stdin.flush()
+        try:
+            self.process.stdin.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
+            self.process.stdin.flush()
+        except BrokenPipeError as exc:
+            raise CodexInterrupted("The game builder lost its Codex session.") from exc
 
     def read(self, deadline):
         while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CodexInterrupted("The game builder timed out.")
             end = self.buffer.find(b"\n")
             if end != -1:
                 line = self.buffer[:end]
@@ -72,11 +84,11 @@ class Session:
                 return json.loads(line)
             if len(self.buffer) > 4_000_000:
                 raise CodexError("The game builder received an oversized response.")
-            if not self.selector.select(max(0, deadline - time.monotonic())):
-                raise CodexError("The game builder timed out. Ask it to continue.")
+            if not self.selector.select(remaining):
+                raise CodexInterrupted("The game builder timed out.")
             chunk = os.read(self.process.stdout.fileno(), 65536)
             if not chunk:
-                raise CodexError("The game builder lost its Codex session. Try again in this chat.")
+                raise CodexInterrupted("The game builder lost its Codex session.")
             self.buffer.extend(chunk)
 
     def request(self, id, method, params):
@@ -119,7 +131,8 @@ class Session:
         # A turn can begin emitting events as soon as it starts. Handle both
         # its RPC response and its notifications in the same loop.
         self.send({"id": 3, "method": "turn/start", "params": turn})
-        deadline = time.monotonic() + 240
+        turn_deadline = time.monotonic() + TURN_SECONDS
+        deadline = min(turn_deadline, time.monotonic() + IDLE_SECONDS)
         text = ""
         while True:
             event = self.read(deadline)
@@ -131,7 +144,7 @@ class Session:
                 success = not isinstance(content, dict) or "error" not in content
                 self.send({"id": event["id"], "result": {"success": success,
                            "contentItems": [{"type": "inputText", "text": json.dumps(content, ensure_ascii=False)}]}})
-                deadline = time.monotonic() + 240
+                deadline = min(turn_deadline, time.monotonic() + IDLE_SECONDS)
             elif method and "id" in event:
                 self.deny(event)
             elif method == "item/started":
@@ -146,7 +159,7 @@ class Session:
                     text = item["text"]
             elif method == "turn/completed":
                 if params["turn"]["status"] != "completed" or not text.strip():
-                    raise CodexError("Codex did not finish the build turn. Ask it to continue in this chat.")
+                    raise CodexInterrupted("Codex did not finish the build turn.")
                 return text
 
 

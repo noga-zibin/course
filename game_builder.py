@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from contextlib import asynccontextmanager
+from http.client import HTTPException as HTTPClientError
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -21,13 +22,17 @@ from pydantic import BaseModel, Field, ValidationError
 
 from game_platform.agent_import import GameImport, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_browser import preview_game
-from game_platform.game_builder_codex import CodexError, run_codex
+from game_platform.game_builder_codex import CodexError, CodexInterrupted, run_codex
 from game_platform.game_traces import traces_supported
 from game_platform.service import InvalidRequestError
 
 logger = logging.getLogger(__name__)
 MESSAGE_PAGE = 30
 LEASE_SECONDS = 480
+AUTHOR_SESSIONS = 3
+CANDIDATE_TESTS = 3
+RETRY_DELAYS = (0.5, 1)
+TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
 ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 DOC_ROOT = Path(__file__).parent
 DOCS = {
@@ -82,9 +87,15 @@ and phone. Use test_game to record the exact candidate's required /game-test ste
 run the browser preview, then submit_game with the test_id it returns. The tools execute
 the workflow on your behalf. Earlier chats claiming these tools are missing are obsolete.
 When asked to build or to continue a previously blocked build, generate the agreed
-candidate and use these tools in this turn. Diagnose and fix actionable failures
-before publishing. Work stops when you send a final reply. Never end with a promise
-to build, test, or publish later. If work could not finish, report what stopped it.
+candidate and use these tools in this request. Save large drafts a section at a time
+with save_game_draft: rules and examples, presentation, then walkthrough and translations.
+Use read_game_draft to recover sections and test_game_draft to check the complete draft.
+Retry a temporary failure using the same draft. For a validation error, use the
+diagnostic to fix the affected fields before testing again. If build_progress is present,
+continue that attempt from the saved draft and any successful test ID. Keep the same
+rules and reuse completed work. Finish through submit_game once the tests pass.
+Never end with a promise to build later, or ask the player to retry a temporary error.
+Report the concrete blocker if the available attempts cannot resolve it.
 Never claim a game was published or tested until the tool confirms it. The chat displays the
 verified play link and supports continued revisions. Be concise.
 """
@@ -155,6 +166,14 @@ class BuildError(Exception):
     """A safe diagnostic for the game author."""
 
 
+class TransientBuildError(BuildError):
+    """An interrupted session or temporarily unavailable dependency."""
+
+
+class PublicationUnconfirmed(BuildError):
+    """A revision may have committed even though the response was lost."""
+
+
 class BuildDeleted(Exception):
     """The owner removed the conversation while a worker held its lease."""
 
@@ -184,7 +203,12 @@ TOOLS = [
     tool("test_game", "Validate this exact candidate, record all required game API test steps, "
          "and run the Playwright preview. Returns a test_id to publish the tested candidate.",
          {"package": {"type": "object", "additionalProperties": True}}),
-    tool("submit_game", "Publish the exact candidate that passed test_game in this turn.",
+    tool("save_game_draft", "Save or replace top-level fields of the current draft. Partial drafts are allowed.",
+         {"fields": {"type": "object", "additionalProperties": True}}),
+    tool("read_game_draft", "Read selected top-level fields saved for this request.",
+         {"fields": {"type": "array", "items": {"type": "string"}, "maxItems": 16}}),
+    tool("test_game_draft", "Run test_game on the current draft without sending the package again."),
+    tool("submit_game", "Publish the exact candidate that passed testing in this request.",
          {"test_id": {"type": "string"}}),
 ]
 
@@ -201,20 +225,42 @@ class BuildAgent:
     def respond(self, instructions, prompt, **options):
         try:
             return run_codex(self.codex_user, instructions, prompt, **options)
+        except CodexInterrupted as exc:
+            raise TransientBuildError(str(exc)) from None
         except CodexError as exc:
             raise BuildError(str(exc)) from None
 
     def game_api(self, path, *, body=None, method=None, secret=None):
+        read_only = body is None and method in (None, "GET")
+        delays = (*RETRY_DELAYS, None) if read_only else (None,)
+        for delay in delays:
+            try:
+                return self.request_game_api(path, body=body, method=method, secret=secret,
+                                             timeout=20 if read_only else 220)
+            except TransientBuildError:
+                if delay is None:
+                    raise
+                time.sleep(delay)
+
+    def request_game_api(self, path, *, body, method, secret, timeout):
         try:
-            return request_json(self.origin, path, body=body, method=method,
+            return request_json(self.origin, path, body=body, method=method, timeout=timeout,
                                 headers={"X-Game-Secret": secret} if secret else None)
         except HTTPError as exc:
-            raw = exc.read(24_000).decode(errors="replace")
-            if secret:
-                raw = raw.replace(secret, "[private credential]")
-            if exc.code >= 500:
-                raise BuildError(f"BuildPlay's game API returned HTTP {exc.code}.") from None
-            raise BuildError(f"HTTP {exc.code}: {raw[:16000]}") from None
+            with exc:
+                if exc.code in TRANSIENT_HTTP:
+                    raise TransientBuildError(f"BuildPlay's game API temporarily returned HTTP {exc.code}.") from None
+                if exc.code >= 500:
+                    raise BuildError(f"BuildPlay's game API returned HTTP {exc.code}.") from None
+                try:
+                    raw = exc.read(24_000).decode(errors="replace")
+                except (OSError, HTTPClientError):
+                    raw = "The response details were unavailable."
+                if secret:
+                    raw = raw.replace(secret, "[private credential]")
+                raise BuildError(f"HTTP {exc.code}: {raw[:16000]}") from None
+        except (OSError, HTTPClientError, json.JSONDecodeError) as exc:
+            raise TransientBuildError("BuildPlay's game API did not return a usable response.") from exc
 
     def catalog(self):
         games = {}
@@ -237,14 +283,20 @@ class BuildAgent:
         refs = {i: game for i, game in enumerate(games.values(), 1)}
 
         def inspect(batch, instructions, schema, *, web_search=False, other_names=None):
-            refresh()
             catalog = [{"ref": ref, **{key: refs[ref][key] for key in ("name", "aliases", "description")}}
                        for ref in batch]
             context = {**turn_context(history), "catalog": catalog}
             if other_names:
                 context["other_catalog_names_and_aliases"] = other_names
             data = json.dumps(context, ensure_ascii=False)
-            return json.loads(self.respond(instructions, data, schema=schema, web_search=web_search))
+            for delay in (RETRY_DELAYS[0], None):
+                refresh()
+                try:
+                    return json.loads(self.respond(instructions, data, schema=schema, web_search=web_search))
+                except (TransientBuildError, json.JSONDecodeError):
+                    if delay is None:
+                        raise
+                    time.sleep(delay)
 
         candidates = list(refs)
         if len(candidates) > CATALOG_BATCH:
@@ -305,19 +357,24 @@ class BuildAgent:
             record = {**common, **trace["record"], "session_id": secrets.token_hex(16)}
             self.game_api("/game-test/verify-match", body={**record, **trace["match"]}, secret=secret)
             if trace["observation"] is not None:
+                stage("play_tests")
                 self.game_api("/game-test/moves", body={**record, **trace["observation"]}, secret=secret)
+        stage("play_tests")
         status = self.game_api("/game-test/status?" + urlencode({"submission_id": common["submission_id"]}),
                                secret=secret)
         if not status["complete"]:
             raise BuildError(json.dumps(status["gaps"], ensure_ascii=False)[:16000])
 
-    def prepare_candidate(self, arguments, saved_game, secret, platform):
-        supplied = arguments["package"]
+    @staticmethod
+    def check_candidate_fields(supplied):
         if not isinstance(supplied, dict) or ({"game_id", "secret", "client_code",
                                               "game_addition_request_id_and_secret"} & supplied.keys()):
             raise BuildError("Supply only supported game content fields in package.")
         if len(json.dumps(supplied).encode()) > 850_000:
             raise BuildError("The candidate exceeds the game package size limit.")
+
+    def prepare_candidate(self, arguments, saved_game, secret, platform):
+        supplied = arguments["package"]
         payload = {**supplied, "game_addition_request_id_and_secret": secret}
         target = platform.find_game_by_id(saved_game) if saved_game else None
         if saved_game and target is None:
@@ -362,13 +419,14 @@ class BuildAgent:
         context = {**turn_context(conversation(messages)), "revision": bool(game_id)}
         if catalog_review is not None:
             context["catalog_review"] = catalog_review
-        prompt = json.dumps(context, ensure_ascii=False)
         attempts = 0
         previews = 0
         tested = None
+        draft = {}
+        last_error = ""
 
         def call_tool(name, args):
-            nonlocal attempts, previews, tested
+            nonlocal attempts, previews, tested, draft, last_error
             stage("refining" if attempts else "designing")
             try:
                 if name == "read_contract":
@@ -380,9 +438,23 @@ class BuildAgent:
                     current, _ = merge_update(target, GameUpdate(game_addition_request_id_and_secret=secret))
                     return current.model_dump(exclude={"game_addition_request_id_and_secret", "client_code",
                                                        "game_id"}, exclude_none=True)
+                if name == "save_game_draft":
+                    self.check_candidate_fields(args["fields"])
+                    updated = {**draft, **args["fields"]}
+                    self.check_candidate_fields(updated)
+                    if updated != draft:
+                        tested = None
+                        draft = updated
+                    return {"saved_fields": sorted(draft)}
+                if name == "read_game_draft":
+                    return {field: draft[field] for field in args["fields"] if field in draft}
+                if name == "test_game_draft":
+                    if not draft:
+                        raise BuildError("Save draft fields before testing the draft.")
+                    name, args = "test_game", {"package": draft}
                 if name in {"playwright_game_test", "test_game"}:
                     if name == "test_game":
-                        if attempts >= 3:
+                        if attempts >= CANDIDATE_TESTS:
                             raise BuildError("The build reached its test limit. Continue in this chat.")
                         attempts += 1
                         tested = None
@@ -390,6 +462,10 @@ class BuildAgent:
                         if previews >= 4:
                             raise BuildError("The build reached its Playwright preview limit. Continue in this chat.")
                         previews += 1
+                    self.check_candidate_fields(args["package"])
+                    if draft != args["package"]:
+                        draft = args["package"]
+                        tested = None
                     body, payload, changed = self.prepare_candidate(args, game_id, secret, platform)
                     game_changed = not game_id or bool(changed & PRESENTATION_FIELDS)
                     report = {"state": "not_required"}
@@ -402,6 +478,7 @@ class BuildAgent:
                         stage("play_tests")
                         report = preview_game(body, example=example, clicks=clicks)
                         if "error" in report:
+                            last_error = str(report["error"])[:2000].replace(secret, "[private credential]")
                             return report
                     if name == "playwright_game_test":
                         return report
@@ -409,6 +486,7 @@ class BuildAgent:
                         self.stage_tests(body, secret, stage)
                     test_id = secrets.token_hex(12)
                     tested = (test_id, body, payload)
+                    last_error = ""
                     return {"test_id": test_id, "browser": report, "required_tests": "passed" if game_changed else "run by PATCH as needed"}
                 if name != "submit_game":
                     raise BuildError("Unknown BuildPlay authoring tool.")
@@ -417,7 +495,11 @@ class BuildAgent:
                 _, body, payload = tested
                 try:
                     game = self.publish_candidate(body, payload, game_id, secret, stage)
-                except (BuildError, OSError):
+                except BuildError as exc:
+                    if game_id and isinstance(exc, TransientBuildError):
+                        raise PublicationUnconfirmed(
+                            "The game API did not confirm the update. Check the published game before retrying."
+                        ) from exc
                     if not game_id:
                         # Recover a game whose create response was lost.
                         game = platform.find_game_by_addition_request_id(secret)
@@ -427,14 +509,39 @@ class BuildAgent:
                     raise
                 published(game["id"], game["name"])
                 raise Published()
+            except PublicationUnconfirmed:
+                raise
             except (BuildError, ValueError, KeyError, TypeError) as exc:
-                return {"error": str(exc)[:16000].replace(secret, "[private credential]")}
+                error = str(exc)[:16000].replace(secret, "[private credential]")
+                last_error = error[:2000]
+                return {"error": error}
 
-        stage("designing")
         try:
-            reply = self.respond(instructions, prompt, tools=TOOLS, call_tool=call_tool,
-                                 schema=AUTHOR_SCHEMA, web_search=True, effort="high")
-            return json.loads(reply)
+            for session_index in range(AUTHOR_SESSIONS):
+                stage("refining" if attempts else "designing")
+                if session_index:
+                    context["build_progress"] = {
+                        "saved_fields": sorted(draft),
+                        "test_id": tested[0] if tested else None,
+                        "remaining_tests": CANDIDATE_TESTS - attempts,
+                        "diagnostic": last_error or reply["message"][:2000],
+                    }
+                try:
+                    raw = self.respond(instructions, json.dumps(context, ensure_ascii=False),
+                                       tools=TOOLS, call_tool=call_tool, schema=AUTHOR_SCHEMA,
+                                       web_search=True, effort="high")
+                    reply = json.loads(raw)
+                except (TransientBuildError, json.JSONDecodeError) as exc:
+                    message = (str(exc) if isinstance(exc, TransientBuildError)
+                               else "The authoring session ended without a valid result.")
+                    reply = {"outcome": "incomplete", "message": message}
+                if game_id and reply["outcome"] != "incomplete":
+                    return reply
+                if attempts >= CANDIDATE_TESTS and not tested:
+                    break
+            if reply["outcome"] != "incomplete":
+                return {"outcome": "incomplete", "message": "The build ended before the game was published."}
+            return reply
         except Published:
             return {"message": ("Your game has been updated. Keep chatting here to revise it."
                                 if game_id else "Your game is ready. Keep chatting here to revise it.")}

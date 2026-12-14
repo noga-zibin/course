@@ -1,6 +1,8 @@
 """Regression coverage for the portal's private authoring conversations."""
 import json
+from io import BytesIO
 from types import SimpleNamespace
+from urllib.error import HTTPError, URLError
 
 import pytest
 from fastapi.testclient import TestClient
@@ -320,3 +322,73 @@ def test_builder_can_preview_record_and_publish_only_the_tested_candidate(monkey
     assert calls == [("preview", 1, ["Start"]), ("preview", 0, []),
                      ("record", "private"), ("publish", "private")]
     assert published == [("example", "Example")]
+
+
+def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its_draft(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    body = object()
+    stages = []
+    published = []
+    calls = []
+    session_count = 0
+
+    def respond(instructions, prompt, *, call_tool, **options):
+        nonlocal session_count
+        session_count += 1
+        context = json.loads(prompt)
+        if session_count == 1:
+            call_tool("save_game_draft", {"fields": {"name": "Three Squares"}})
+            return json.dumps({"outcome": "incomplete", "message": "The rules need to be drafted."})
+        if session_count == 2:
+            assert context["build_progress"]["diagnostic"] == "The rules need to be drafted."
+            assert context["build_progress"]["saved_fields"] == ["name"]
+            assert call_tool("read_game_draft", {"fields": ["name"]}) == {"name": "Three Squares"}
+            call_tool("save_game_draft", {"fields": {"server_code": "rules"}})
+            calls.append(call_tool("test_game_draft", {})["test_id"])
+            raise game_builder.TransientBuildError("The game builder lost its Codex session.")
+        assert session_count == 3
+        assert context["build_progress"]["test_id"] == calls[0]
+        assert context["build_progress"]["remaining_tests"] == 2
+        call_tool("submit_game", {"test_id": calls[0]})
+        pytest.fail("Publication should complete the original request")
+
+    def prepare(args, game_id, secret, platform):
+        assert args["package"] == {"name": "Three Squares", "server_code": "rules"}
+        return body, args["package"], set()
+
+    monkeypatch.setattr(agent, "prepare_candidate", prepare)
+    monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(agent, "stage_tests", lambda *_: None)
+    monkeypatch.setattr(game_builder, "preview_game", lambda *args, **kwargs: {"views": []})
+    monkeypatch.setattr(agent, "publish_candidate",
+                        lambda *_: {"id": "three-squares", "name": "Three Squares"})
+    agent.author({"secret": "private"}, [{"role": "user", "text": "Build Three Squares."}], None,
+                 stages.append, lambda id, name: published.append((id, name)))
+    assert published == [("three-squares", "Three Squares")]
+    assert stages.count("refining") == 2
+
+
+@pytest.mark.parametrize(("method", "body", "request_count"), [
+    (None, None, 3),
+    ("PATCH", {"name": "Three Squares"}, 1),
+])
+def test_game_api_retries_temporary_reads_without_replaying_writes(monkeypatch, method, body, request_count):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    attempts = []
+
+    def request(*args, **options):
+        attempts.append(options["method"])
+        if len(attempts) == 1:
+            raise URLError("connection reset")
+        if len(attempts) == 2:
+            raise HTTPError("http://127.0.0.1:8000", 503, "Unavailable", {}, BytesIO(b""))
+        return {"name": "Three Squares"}
+
+    monkeypatch.setattr(game_builder.time, "sleep", lambda _: None)
+    monkeypatch.setattr(game_builder, "request_json", request)
+    if body is None:
+        assert agent.game_api("/games/schema") == {"name": "Three Squares"}
+    else:
+        with pytest.raises(game_builder.TransientBuildError):
+            agent.game_api("/games/three-squares", body=body, method=method)
+    assert attempts == [method] * request_count
