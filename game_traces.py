@@ -906,7 +906,7 @@ def evaluate(store, secret, body, *, submission_id=None):
     checks = rows_for_submission(store, submission_id, kind="server_check")
     steps["step2"] = {"done": any(row.get("passed") for row in checks)}
     ui_test = store.raw_get(store.ref(TRACE_KIND, "ui:" + submission_id))
-    if ui_test is not None or latest.get("ui_required"):
+    if ui_test is not None:
         complete = bool(ui_test and ui_test["complete"] and steps["step2"]["done"])
         gaps = []
         if not steps["step2"]["done"]:
@@ -977,6 +977,10 @@ def evaluate(store, secret, body, *, submission_id=None):
             "step 4 (against the computer) is incomplete: missing "
             + "; ".join(steps["step4"]["missing"])
         )
+    if latest.get("ui_required"):
+        gaps = [gap for gap in gaps if gap.startswith("step 2 ")]
+        gaps.append("finish the declarative scenarios at POST /game-test/play")
+        steps["ui"] = {"done": False}
     steps["complete"] = not gaps
     return steps, gaps
 
