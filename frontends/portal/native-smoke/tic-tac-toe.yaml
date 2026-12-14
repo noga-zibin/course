@@ -29,7 +29,7 @@ name: Play one offline Tic-tac-toe turn
 - assertVisible: '^Cell 6$'
 - tapOn: '^Match menu$'
 - scrollUntilVisible:
-    element: '.*(?<![0-9])1 move\b.*'
+    element: '^1 move .*Pass and play$'
     direction: DOWN
     timeout: 20000
 - takeScreenshot: tic-tac-toe-turn
