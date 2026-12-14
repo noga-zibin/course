@@ -596,8 +596,9 @@ def test_logic_edits_need_no_browser_verdict_and_explicit_audits_still_merge_can
     base = "/game-test/browser-audit"
     patch_path = f"/games/{game.id}"
     credential = {"game_addition_request_id_and_secret": SECRET}
-    metadata = {**credential, "alternative_names": ["Another counter"]}
-    assert api.client.patch(patch_path, json=metadata).status_code == 200
+    metadata = {**credential, "alternative_names": ["Another counter"], "popularity_score": 72.5}
+    updated_metadata = api.ok("PATCH", patch_path, json=metadata)
+    assert updated_metadata["popularity_score"] == 72.5
     assert api.client.post(base + "/status", json={"secret": SECRET}).json() == {"state": "missing"}
 
     change = {**credential, "server_code": original.server_code + "\n// audited edit\n"}

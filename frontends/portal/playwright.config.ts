@@ -9,7 +9,6 @@ const platformCI=process.env.PORTAL_PLATFORM_CI==='1';
 
 export default defineConfig({
   testDir:path.join(__dirname,'e2e'), fullyParallel:true, timeout:45000, retries:process.env.CI?1:0,
-  testIgnore:platformCI?['**/{backgammon-dice,backgammon-opening,crownfields,flipside,lanterntrails,stitchtime,twistfive}.spec.ts']:undefined,
   grepInvert:platformCI?/@game-specific/:undefined,
   reporter:process.env.CI?[['github'],['html',{outputFolder:path.join(root,'playwright-report'),open:'never'}]]:'list',
   // Page-level mocks cannot route requests owned by a service worker.

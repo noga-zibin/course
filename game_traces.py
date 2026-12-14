@@ -45,7 +45,8 @@ TRACE_KIND = "game_test_traces"
 CHUNK_CHARS = 180_000
 MAX_MOVES_PER_MATCH = 1000
 NON_TESTED_FIELDS = frozenset({
-    "game_id", "alternative_names", "hidden_alternative_names", "category", "pass_and_play_handoff",
+    "game_id", "alternative_names", "hidden_alternative_names", "category",
+    "popularity_score", "pass_and_play_handoff",
 })
 
 # The five play resolutions, mirroring RESOLUTIONS in static/game-test.js.
