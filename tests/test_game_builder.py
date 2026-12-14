@@ -1,6 +1,7 @@
 """Regression coverage for the portal's private authoring conversations."""
 import json
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
@@ -401,7 +402,7 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
 
     def temporary_directory(**options):
         directory = original_temp_dir(**options)
-        scratch_paths.append(game_builder.Path(directory.name))
+        scratch_paths.append(Path(directory.name))
         return directory
 
     def respond(instructions, prompt, *, call_tool, **options):
@@ -409,8 +410,6 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
         session_count += 1
         context = json.loads(prompt)
         if session_count == 1:
-            assert "error" in call_tool("read_scratch_file", {"filename": "../outside"})
-            assert "error" in call_tool("write_scratch_file", {"filename": "/outside", "text": "test"})
             assert call_tool("write_scratch_file", {"filename": "rules.js", "text": "draft α"}) == {
                 "filename": "rules.js",
             }
@@ -419,6 +418,8 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
         if session_count == 2:
             assert context["build_progress"]["diagnostic"] == "The rules need to be drafted."
             assert context["build_progress"]["saved_fields"] == ["name"]
+            assert "error" in call_tool("read_scratch_file", {"filename": "../outside"})
+            assert "error" in call_tool("write_scratch_file", {"filename": "/outside", "text": "test"})
             assert call_tool("read_scratch_file", {"filename": "rules.js"}) == {"text": "draft α"}
             assert call_tool("read_game_draft", {"fields": ["name"]}) == {"name": "Three Squares"}
             call_tool("save_game_draft", {"fields": {"server_code": "rules"}})
