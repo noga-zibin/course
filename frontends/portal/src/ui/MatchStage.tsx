@@ -19,6 +19,7 @@ import {Button,Card,Copy,Dialog,Empty,Notice,Row,Title,colors} from './component
 import {text,useApp} from './context';
 import {reportClientIssue} from '../core/reporting';
 import {MatchOutcome} from './MatchOutcome';
+import {DailySeedBanner} from './DailySeed';
 import {MatchReactions} from './MatchReactions';
 import {TurnClock} from './TurnClock';
 import {GameInstructions} from './GameInstructions';
@@ -220,6 +221,7 @@ export function MatchStage({openChat,chat,closeChat,invitePrompt=false,menuOpen=
     {showingFinalBoard&&
       <Row style={{paddingHorizontal:14,paddingVertical:6,justifyContent:'space-between',backgroundColor:colors.surface}}>
         {!singlePlayer&&showBoardOutcome&&<MatchOutcome match={match} testID="finished-board-outcome"/>}
+        {singlePlayer&&match.dailySeed&&!menuOpen&&<DailySeedBanner match={match}/>}
         {playAgainButton}{shareButton}
       </Row>}
     {showingFinalBoard&&p.account&&playedWhileOpen.current===voteMatchScope&&<GameVoteCard key={voteMatchScope} match={match} gameTitle={gameTitle}/>}

@@ -225,7 +225,7 @@ export function DailySeedBanner({match}: {match: Match}) {
     return <Copy testID="daily-seed-banner" small muted>{copyText('Your ranked result could not be verified.')}</Copy>;
   }
   if (result) {
-    return <Copy testID="daily-seed-banner" small style={{fontWeight: '700', color: colors.accent}}>
+    return <Copy testID="daily-seed-banner" accessibilityLiveRegion="polite" small style={{fontWeight: '700', color: colors.accent}}>
       {copyText('Daily Seed · {v0} · Rank #{v1}', {v0: resultLabel(result.kind), v1: result.rank ?? '—'})}
       {result.prize_tokens > 0 ? copyText(' · +{v0} tokens', {v0: result.prize_tokens}) : ''}
     </Copy>;
