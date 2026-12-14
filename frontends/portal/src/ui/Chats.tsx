@@ -237,7 +237,7 @@ function ChatIcon({label,children,onPress,expanded}: {label:string;children:Reac
   const {pending,perform}=usePendingAction();
   return <Pressable accessibilityRole="button" accessibilityLabel={copyText(label)}
     accessibilityState={{expanded,disabled:pending}} disabled={pending} onPress={()=>perform(onPress)}
-    style={({pressed,focused})=>[s.chatIcon,{backgroundColor:pressed?colors.border:colors.raised},
+    style={({pressed,focused}: {pressed:boolean;focused?:boolean})=>[s.chatIcon,{backgroundColor:pressed?colors.border:colors.raised},
       pending&&{opacity:0.5},focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2}]}>
     {children}
   </Pressable>;
@@ -762,9 +762,9 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
     existing.push({id:key,ids:ids.filter(id=>id!==me),title,game:matchGameName(m,p)||'Multiplayer game'});
   }
   if(openingRoster)return <Copy muted>{copyText('Loading…')}</Copy>;
-  const showThread=room&&!compose;
+  const activeRoom=compose?null:room;
   const conversationList=<>
-      <Row>{menu&&!showThread&&<ChatMenuButton menu={menu}/>}<Title>Chats</Title></Row>
+      <Row>{menu&&!activeRoom&&<ChatMenuButton menu={menu}/>}<Title>Chats</Title></Row>
       {!!shared?.length&&<Row><Copy>Choose a conversation for your shared items.</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>Discard share</Button></Row>}
       <Copy small muted>Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.</Copy>
       {!compose && <Copy small muted>Open New chat to find your saved contacts.</Copy>}
@@ -816,8 +816,8 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
         await changeMute(options,!inbox.page.summaries?.[options.id]?.muted);setOptions(null);
       }))}>{copyText(inbox.page.summaries?.[options.id]?.muted?'Unmute chat':'Mute chat')}</Button>
     </Dialog>}
-    {showThread?<Thread key={showThread.id} matchReactionId={showThread.id===matchRoom.current?matchReactionId:undefined} muted={inbox.page.summaries?.[showThread.id]?.muted??false}
-      setMuted={muted=>changeMute(showThread,muted)} rename={title=>rename(showThread,title)} room={currentRoom(showThread)}
+    {activeRoom?<Thread key={activeRoom.id} matchReactionId={activeRoom.id===matchRoom.current?matchReactionId:undefined} muted={inbox.page.summaries?.[activeRoom.id]?.muted??false}
+      setMuted={muted=>changeMute(activeRoom,muted)} rename={title=>rename(activeRoom,title)} room={currentRoom(activeRoom)}
       {...{shared,removeShared,revealSharedDraft,endedCalls,me,scope,onCall,openInvite,pickGame,readable,fill,menu}} back={()=>setRoom(null)} onPeople={()=>setCompose(true)}/>:
      wide&&<View style={[s.panel,s.empty]}><Title small>Choose a conversation</Title><Copy muted>Messages, calls, and shared games appear here.</Copy></View>}
   </View>;
