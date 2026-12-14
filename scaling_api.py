@@ -10,6 +10,7 @@ from game_platform.schemas import (
 )
 from game_platform.game_catalog import game_categories
 from game_platform.move_history import history_prefix
+from game_platform.paging import decode_cursor, encode_cursor
 from game_platform.public_payload import PublicPayload, cached_public_payload
 
 
@@ -217,6 +218,21 @@ def install(app, *, debug_tools):
         limit: int = Query(50, ge=1, le=100),
         cursor: str | None = None,
     ):
+        if not getattr(platform._store, "scalable", False):
+            scope = ["saved-games", caller_id]
+            try:
+                start = int(decode_cursor(scope, cursor) or 0)
+                if start < 0:
+                    raise ValueError("invalid saved-games cursor")
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            games = platform.list_saved_games(caller_id=caller_id)
+            end = start + limit
+            return {
+                "items": [GameSummaryOut.of(game) for game in games[start:end]],
+                "next_cursor": encode_cursor(scope, str(end)) if end < len(games) else None,
+            }
+
         store = store_of(platform)
         # A legacy library (saved_game_ids on the user record) is normalized
         # lazily on this first touch; it is one user's small list.

@@ -68,8 +68,7 @@ def test_html_games_are_archived_and_only_declarative_games_use_portal_apis(quer
     assert all(row["id"] != html.id for row in api.ok("GET", "/games/popular"))
     assert [row["id"] for row in api.ok("GET", "/users/me/saved-games", as_user=owner)] == [native.id]
     assert [row["id"] for row in api.ok("GET", "/users/me/recent-games", as_user=owner)] == [native.id]
-    if query_mode:
-        assert [row["id"] for row in api.ok("GET", "/v2/users/me/saved-games", as_user=owner)["items"]] == [native.id]
+    assert [row["id"] for row in api.ok("GET", "/v2/users/me/saved-games", as_user=owner)["items"]] == [native.id]
     assert api.platform._store.get_game(html.id).code == html.code
     archive = api.ok("GET", "/legacy/games")
     assert [game["id"] for game in archive["items"]] == [html.id]
