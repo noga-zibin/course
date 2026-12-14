@@ -163,10 +163,8 @@ def complete(draft, rehearsal, captions):
     spec = draft["declarative_ui"]
     ui = DeclarativeLogic(spec)
     public = draft["all_state_public"]
-    logic = None
-    if not public:
-        schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
-        logic = GameLogic(draft["server_code"], game_schemas=schemas)
+    schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
+    logic = GameLogic(draft["server_code"], game_schemas=schemas)
     if len(captions) != 5 or any(not isinstance(c, str) or not c.strip() for c in captions):
         raise ValueError("Supply five distinct captions: goal, first three moves, and finish.")
     if len(set(captions)) != 5:
@@ -200,6 +198,24 @@ def complete(draft, rehearsal, captions):
                     middle = alternatives[len(alternatives) // 2]
                     if middle != move:
                         scene_event(ui, message, frame, middle)
+                # A range can expose only its two endpoints as examples. Ask the
+                # rules whether an unlisted value is legal before requiring it in the UI.
+                for field, value in move.items():
+                    if type(value) is not int:
+                        continue
+                    amounts = [item[field] for item in alternatives if type(item.get(field)) is int and
+                               {**item, field: value} == move]
+                    if len(amounts) < 2 or max(amounts) - min(amounts) < 2:
+                        continue
+                    middle = {**move, field: (min(amounts) + max(amounts)) // 2}
+                    if middle in alternatives:
+                        continue
+                    try:
+                        logic.call("applyMove", entry["before"]["state"], entry["player"], middle,
+                                   ctx=ctx, seed=rehearsal["seed"] + index + 1)
+                    except InvalidMoveError:
+                        continue
+                    scene_event(ui, message, frame, middle)
         except ValueError as exc:
             raise ValueError(f"Walkthrough move {index + 1} cannot be played through the UI: {exc}") from exc
 
