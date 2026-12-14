@@ -7,8 +7,8 @@ import path from 'node:path';
 const reportingAssets=[
   '/static/shared/device-storage.js?v=1',
   '/static/shared/bug-report-outbox.js?v=3',
-  '/static/site-bug-report.js?v=11',
-  '/static/site-bug-report.css?v=11',
+  '/static/site-bug-report.js?v=12',
+  '/static/site-bug-report.css?v=12',
   '/static/app/site-bug-capture.js?v=1',
 ];
 const filesIn=directory=>readdirSync(directory,{withFileTypes:true}).flatMap(item=>item.isDirectory()

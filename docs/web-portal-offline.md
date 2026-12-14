@@ -14,7 +14,7 @@ from main `674ae95` are retained, including game deep links and computer limits.
 
 ## Published games
 
-Published through buildplay.fun's POST /games import using the student's Google-linked account:
+The games were published through the BuildPlay import API.
 
 | Game | Players | Published game ID |
 | --- | --- | --- |
@@ -183,6 +183,6 @@ no guessed service name or restart command is provided.
 Check that `/static/portal-sw.js` is served as JavaScript over HTTPS, the manifest
 and shell assets return 200, and the iPhone procedure above passes. Increment the
 worker cache version whenever shell assets change. The worker has a portal-only
-cache prefix and does not delete other students' caches. Rollback must also serve
+cache prefix and preserves unrelated caches. Rollback must also serve
 a worker with a new cache version; merely reverting a cached JavaScript file will
 not replace an already installed offline shell.

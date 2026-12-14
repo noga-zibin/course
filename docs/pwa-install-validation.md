@@ -13,7 +13,7 @@
   hide installation help in standalone mode. Safari instructions remain available
   without the Chromium-only install event.
 - Preserve the existing push notification handlers and per-account offline queue.
-  API/auth requests and other students' pages remain outside the cache allowlist.
+  API/auth requests and private pages remain outside the cache allowlist.
 
 ## Checks actually run
 

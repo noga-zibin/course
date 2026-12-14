@@ -58,9 +58,6 @@ code matches the existing catalog game; it was not this fresh generation.
   deployment, but the exact hosting product is not established.
 - The server reads runtime configuration and stores platform data in a JSON file.
   Its Muse key and authentication configuration belong on that server.
-- The repository's public privacy page lists the course contact address. The email
-  supplied by the student says Yoav successfully generated backgammon; neither
-  fact proves which account performs deployment.
 
 Sources: main's README (Install, Run, Config file, Operating a public server),
 `main.py`, `config.py`, `static/privacy.html`, observed DNS/HTTP headers, and
@@ -111,7 +108,3 @@ human/computer seats. Multiplayer games retain their existing seat limits.
 The builder now provides `1 (solo)` in its player-count editor and Solo,
 Vs computer, and Local multiplayer playtest presets. The portal prevents adding
 computer seats beyond a game's maximum. The model prompt explains one-seat turns.
-
-Separate homework completion remains: reserve three distinct games in the class
-spreadsheet, create them under the student's Google account on the live site,
-and verify their supported modes. A guest preview draft is not that submission.
