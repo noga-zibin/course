@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 # The file layout version. This is version 1 of the clean layout: the
 # current field layout (turn sets, publication state, push subscriptions,
 # invites, rematch links, replay snapshots, speed matches, experiments,
-# feedback and game popularity aggregates). There is no migration path: a file
+# and feedback). There is no migration path: a file
 # whose format_version is not 1 is rejected rather than loaded, so an older
 # or newer file can never silently lose games, re-expose unpublished games or
 # match details, or drop subscriptions, invites, experiments or feedback.

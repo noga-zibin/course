@@ -58,15 +58,20 @@ def install(app, *, debug_tools):
     @app.get("/v2/games/popular", response_model=game_page_out)
     def popular_games(request: Request, platform: Platform, limit: int = Query(8, ge=1, le=100),
                       cursor: str | None = None):
+        catalog = platform.game_catalog()
+        try:
+            result = platform.page_popular_games(limit=limit, cursor=cursor, catalog=catalog)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
         def render():
-            try:
-                result = platform.page_popular_games(limit=limit, cursor=cursor)
-            except ValueError as exc:
-                raise HTTPException(400, str(exc)) from exc
             payload = game_page_out(items=[GameSummaryOut.of(game) for game in result.items],
                                     next_cursor=result.next_cursor)
             return PublicPayload.build(payload.model_dump_json().encode())
-        return cached_public_payload(platform, ("catalog-popular", limit, cursor), render).response(request)
+
+        key = ("catalog-popular", catalog.response_revision, tuple(game.id for game in result.items),
+               result.next_cursor)
+        return cached_public_payload(platform, key, render).response(request)
 
     @app.get("/v2/games/carousels")
     def catalog_carousels(request: Request):

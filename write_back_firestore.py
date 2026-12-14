@@ -105,7 +105,7 @@ class WriteBackFirestore:
             "invites", "user_codes", "retired_match_codes", "matches", "account_deletion_fences",
             "match_deletion_fences", "requests", "jobs", "outbox", "token_ledger_pending",
             "invite_history", "funnel_events", "funnel_totals", "push_subscriptions",
-            "game_popularity", "matchmaking", "cleanup", "users", "recruitment_nodes",
+            "matchmaking", "cleanup", "users", "recruitment_nodes",
             "experiments", "experiment_assignments", "experiment_events",
             "messenger_rooms", "messenger_events", "messenger_receipts", "messenger_discovery", "identities",
         )
@@ -132,8 +132,7 @@ class WriteBackFirestore:
     def _warm_games(self, namespace):
         """Keep every current and historical game header and its code chunks resident."""
         self._game_collections = {f"{namespace}_games", f"{namespace}_game_versions"}
-        for collection in sorted(self._game_collections | {f"{namespace}_game_popularity",
-                                                            f"{namespace}_translation_bundles"}):
+        for collection in sorted(self._game_collections | {f"{namespace}_translation_bundles"}):
             documents = self._complete_documents.setdefault(collection, {})
             page = self.native.collection(collection).order_by("__name__").limit(32)
             query = page

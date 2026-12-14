@@ -204,23 +204,6 @@ class SavingStore:
                 self._set_dirty()
             return row
 
-    def record_game_match_start(self, game_id: str, player_count: int) -> None:
-        with self._lock:
-            self._inner.record_game_match_start(game_id, player_count)
-            self._set_dirty()
-
-    def game_popularity_score(self, game_id: str) -> int:
-        with self._lock:
-            return self._inner.game_popularity_score(game_id)
-
-    def list_popular_game_ids(self, limit: int) -> list[tuple[str, int]]:
-        with self._lock:
-            return self._inner.list_popular_game_ids(limit)
-
-    def page_popularity(self, limit, after=None):
-        with self._lock:
-            return self._inner.page_popularity(limit, after)
-
     def put_player_stats(self, stats: PlayerStats) -> None:
         with self._lock:
             self._inner.put_player_stats(stats)

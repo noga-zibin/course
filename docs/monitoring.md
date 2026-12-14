@@ -167,7 +167,7 @@ An already dispatched commit can be followed by a newer commit. A process crash
 can lose accepted writes awaiting persistence.
 
 Before serving, the adapter loads current games, historical versions, their
-code chunks, popularity and translation bundles. It retains these documents
+code chunks and translation bundles. It retains these documents
 and serves game metadata queries locally. A standby warms while the previous
 server serves traffic, then reconciles document paths changed during staging
 after the old writer drains. The health check probes the persisted schema.

@@ -64,7 +64,7 @@ def test_html_games_are_archived_and_only_declarative_games_use_portal_apis(quer
     store = api.platform._store
     store.put_user(replace(store.get_user(owner), saved_game_ids=(html.id, native.id),
                            recent_game_ids=(html.id, native.id)))
-    store.record_game_match_start(html.id, 10)
+    store.put_weekly_players(html.id, {api.platform._utc_today().isoformat(): ["test-player"]})
     assert all(row["id"] != html.id for row in api.ok("GET", "/games/popular"))
     assert [row["id"] for row in api.ok("GET", "/users/me/saved-games", as_user=owner)] == [native.id]
     assert [row["id"] for row in api.ok("GET", "/users/me/recent-games", as_user=owner)] == [native.id]

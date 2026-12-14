@@ -44,7 +44,6 @@ def index_config(namespace):
         "experiment_assignments": {"user_id": "order"},
         "experiment_events": {"user_id": "order"},
         "games": {"deleted": "order", "published": "order"},
-        "game_popularity": {"score": "desc"},
         "matches": {
             "owner_user_id": "order",
             "participants": "array",

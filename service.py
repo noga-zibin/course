@@ -385,13 +385,6 @@ PILOT_CAMPAIGNS: Final = (
 # Sentinel for "argument not passed" in update_game: server_code/game_schemas
 # may be explicitly set to None (removing them), so None cannot mean "unchanged".
 UNSET: Final = object()
-FEATURED_GAME_IDS = (
-    "5ceeb4a4-da2f-4218-884e-d485968d9c78",  # Chess
-    "5f5293c3-2a3a-4eec-b631-9debf59be0ca",  # Backgammon
-    "e299b14e-480d-44f3-8132-74282a46cebc",  # Connect Four
-)
-
-
 # Login codes sent by text/email live this long, survive this many wrong guesses, and
 # can be re-requested this often per identifier (sliding window of one hour).
 VERIFICATION_TTL_SECONDS: Final = 600
@@ -2762,8 +2755,9 @@ class GamePlatform:
         if cached is not None:
             return cached()
         read = getattr(self._store, "list_games_without_code", self._store.list_games)
-        catalog = GameCatalog.build(self._plain_read(read))
-        catalog.weekly_players.update(self._store.list_weekly_players())
+        games, weekly_players = self._plain_read(lambda: (read(), self._store.list_weekly_players()))
+        catalog = GameCatalog.build(games)
+        catalog.weekly_players.update(weekly_players)
         return catalog
 
     def page_game_category(self, category: str, *, limit: int, cursor: str | None,
@@ -2778,119 +2772,29 @@ class GamePlatform:
         if category not in catalog.rows:
             raise NotFoundError("game category not found")
         ids = catalog.category_ids(category, now=self._clock())
+        return self._page_catalog_games(catalog, ids, scope, start, limit)
+
+    @staticmethod
+    def _page_catalog_games(catalog: GameCatalog, ids: tuple[str, ...], scope: object,
+                            start: int, limit: int) -> Page[Game]:
         end = start + limit
         return Page(
             [catalog.games[game_id] for game_id in ids[start:end]],
             encode_cursor(scope, str(end)) if end < len(ids) else None,
         )
 
-    def list_popular_games(self, *, limit: int = 8) -> list[Game]:
-        """Returns three featured catalog titles, followed by the persistent ranking."""
-        if type(limit) is not int or not 1 <= limit <= 20:
-            raise InvalidRequestError("limit must be between 1 and 20")
-        from contextlib import nullcontext
-
-        read_game = getattr(self._store, "get_game_without_code", None)
-        # QueryStore serves these read-only summaries through its read cache;
-        # opening a write transaction would bypass it and fetch every row again.
-        with nullcontext() if read_game is not None else self._lock:
-            read_game = read_game or self._store.get_game
-            games = []
-
-            def append_visible(game_id):
-                game = read_game(game_id)
-                if game is not None and game.is_declarative and game.published and not game.deleted:
-                    games.append(game)
-            for game_id in FEATURED_GAME_IDS:
-                append_visible(game_id)
-                if len(games) == limit:
-                    return games
-            list_rankings = getattr(self._store, "list_popular_game_ids", None)
-            rankings = list_rankings(limit) if list_rankings is not None else ()
-            for game_id, _score in rankings:
-                if game_id not in FEATURED_GAME_IDS:
-                    append_visible(game_id)
-                if len(games) == limit:
-                    break
-            return games
-
-    def game_popularity_score(
-        self, *, game_id: str, caller_id: str | None = None
-    ) -> int:
-        """Returns a visible game's cumulative player count in started matches."""
-        game = self.get_game(game_id, caller_id=caller_id, include_code=False)
-        reader = getattr(self._store, "game_popularity_score", None)
-        return self._plain_read(lambda: int(reader(game.id))) if reader is not None else 0
-
-    def page_popular_games(self, *, limit: int, cursor: str | None) -> Page[Game]:
-        """Featured games, scored games, then games with no recorded starts."""
+    def page_popular_games(self, *, limit: int, cursor: str | None,
+                           catalog: GameCatalog | None = None) -> Page[Game]:
         page_size(limit)
-        store = self._store
-        scope = ["popular-games", getattr(store, "namespace", None)]
-        token = decode_cursor(scope, cursor) or "featured:0"
-        stage, value = token.split(":", 1)
-        games = []
+        scope = ["weekly-popular-games", getattr(self._store, "namespace", None)]
+        start = int(decode_cursor(scope, cursor) or 0)
+        if start < 0:
+            raise ValueError("invalid popularity cursor")
+        if catalog is None:
+            catalog = self.game_catalog()
+        return self._page_catalog_games(catalog, catalog.popular_ids(now=self._clock()), scope, start, limit)
 
-        def next_page(stage, value=""):
-            return Page(games, encode_cursor(scope, f"{stage}:{value}"))
-
-        def read():
-            nonlocal stage, value
-            get_game = getattr(store, "get_game_without_code", store.get_game)
-            if stage == "featured":
-                index = int(value)
-                if not 0 <= index < len(FEATURED_GAME_IDS):
-                    raise ValueError("invalid featured cursor")
-                for i, game_id in enumerate(FEATURED_GAME_IDS[index:], start=index):
-                    if self._is_carousel_game(game := get_game(game_id)):
-                        games.append(game)
-                    if len(games) == limit:
-                        return next_page("featured", i + 1) if i + 1 < len(FEATURED_GAME_IDS) else next_page("ranked")
-                stage, value = "ranked", ""
-            if stage == "ranked":
-                remaining = limit - len(games)
-                after = None
-                if value:
-                    score, separator, document_id = value.partition(":")
-                    if not separator or not document_id:
-                        raise ValueError("invalid popularity cursor")
-                    after = (int(score), document_id)
-                ranked = store.page_popularity(remaining + 1, after)
-                for game_id, score, _ in ranked[:remaining]:
-                    if score > 0 and game_id not in FEATURED_GAME_IDS and self._is_carousel_game(game := get_game(game_id)):
-                        games.append(game)
-                if len(ranked) > remaining:
-                    _, score, document_id = ranked[remaining - 1]
-                    return next_page("ranked", f"{score}:{document_id}")
-                if len(games) == limit:
-                    return next_page("catalog")
-                stage, value = "catalog", ""
-            if stage != "catalog":
-                raise ValueError("invalid popularity cursor")
-            remaining = limit - len(games)
-            if getattr(store, "scalable", False):
-                catalog = store.page("games", filters=[("deleted", "==", False), ("published", "==", True)],
-                                     limit=remaining, cursor=value or None, scope=scope)
-            else:
-                after = decode_cursor(scope, value or None) or ""
-                rows = sorted((game for game in store.list_games() if game.id > after), key=lambda game: game.id)
-                catalog = Page(rows[:remaining], encode_cursor(scope, rows[remaining - 1].id)
-                               if len(rows) > remaining else None)
-            games.extend(game for game in catalog.items if self._is_carousel_game(game)
-                         and game.id not in FEATURED_GAME_IDS and not store.game_popularity_score(game.id))
-            return next_page("catalog", catalog.next_cursor) if catalog.next_cursor else Page(games)
-
-        return self._plain_read(read)
-
-    @staticmethod
-    def _is_carousel_game(game: Game | None) -> bool:
-        return game is not None and game.is_declarative and game.published and not game.deleted
-
-    def _record_game_match_start(self, match: Match) -> None:
-        """Adds this start once, in the same storage unit of work as the match."""
-        recorder = getattr(self._store, "record_game_match_start", None)
-        if recorder is not None:
-            recorder(match.game_id, len(match.seats))
+    def _record_started_match_activity(self, match: Match) -> None:
         for user_id in match.human_user_ids:
             self._record_recent_game_for_user(user_id, match.game_id, occurred_at=match.updated_at)
         if match.effective_match_kind == "multiplayer":
@@ -5003,7 +4907,7 @@ class GamePlatform:
                 turn_started_at=self._clock() if match.turn_seconds else None,
             )
         )
-        self._record_game_match_start(saved)
+        self._record_started_match_activity(saved)
         self._schedule_computer_moves(saved)
         return self._store.get_match(match.id) or saved
 

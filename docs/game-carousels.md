@@ -7,8 +7,11 @@ reviewers. A game appears in one public category at a time. New Games shows
 up to five games created in the past seven days, newest first. Popular Games,
 right below it, shows up to ten games ranked by how many different accounts
 made a move in them in the past seven days; it is hidden until there is play. The ranking
-is part of the catalog snapshot, so it follows the same refresh interval. All other
-games appear in their assigned categories. Unassigned games appear
+is part of the catalog snapshot, so it follows the same refresh interval. The chat game picker fills up to twelve slots with
+eligible favorites first, then uses the same seven-day ranking to fill any
+remaining slots. The popular games API offers the full ranking so the picker can
+page past favorites and games without multiplayer support. All other games appear
+in their assigned categories. Unassigned games appear
 alphabetically at the end of Miscellaneous, the last row. The Portal hides
 New Games when the window is empty.
 

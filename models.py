@@ -89,15 +89,6 @@ class GameVoteTotals:
 
 
 @dataclass(frozen=True, kw_only=True)
-class GamePopularity:
-    """All-time started-match totals; score sums the seats present at each start."""
-
-    game_id: str
-    matches_started: int
-    score: int
-
-
-@dataclass(frozen=True, kw_only=True)
 class DailySeedDay:
     """One day's Daily Seed challenge (see daily_seed.py).
 
@@ -182,8 +173,7 @@ class PerGameStats:
 class PlayerStats:
     """One player's incremental competitive record.
 
-    Updated inside the match finish transaction (the GamePopularity
-    precedent): request handlers never scan the match history to build it,
+    Updated inside the match finish transaction so request handlers never scan the match history to build it,
     because the query store caps match listings at 100.
     """
 

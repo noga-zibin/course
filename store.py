@@ -18,7 +18,6 @@ from game_platform.models import (
     ExperimentAssignment,
     ExperimentEvent,
     Game,
-    GamePopularity,
     GameVote,
     GameVoteTotals,
     PlayerStats,
@@ -310,16 +309,6 @@ class Store(Protocol):
 
     def delete_experiment_event(self, event_id: str) -> None: ...
 
-    def record_game_match_start(self, game_id: str, player_count: int) -> None: ...
-
-    def game_popularity_score(self, game_id: str) -> int: ...
-
-    def list_popular_game_ids(self, limit: int) -> list[tuple[str, int]]: ...
-
-    def page_popularity(
-        self, limit: int, after: tuple[int, str] | None = None
-    ) -> list[tuple[str, int, str]]: ...
-
     def get_weekly_players(self, game_id: str) -> dict:
         """A game's recent players by day (see engagement.add_player)."""
         ...
@@ -426,7 +415,6 @@ class Snapshot:
     experiment_events: tuple[ExperimentEvent, ...] = ()
     # Optional so existing data files load without a migration. Admin-only data.
     feedback: tuple[Feedback, ...] = ()
-    game_popularity: tuple[GamePopularity, ...] = ()
     game_votes: tuple[GameVote, ...] = ()
     leaderboards: dict[str, list[dict]] = field(default_factory=dict)
     weekly_players: dict[str, dict] = field(default_factory=dict)
@@ -492,8 +480,6 @@ class InMemoryStore:
         self._experiments: dict[str, Experiment] = {}
         self._experiment_assignments: dict[tuple[str, str], ExperimentAssignment] = {}
         self._experiment_events: dict[str, ExperimentEvent] = {}
-        # One small aggregate per game, also persisted by snapshot stores.
-        self._game_popularity: dict[str, tuple[int, int]] = {}
         self._game_votes: dict[tuple[str, str], GameVote] = {}
         self._leaderboards: dict[str, list[dict]] = {}
         self._weekly_players: dict[str, dict] = {}
@@ -549,10 +535,6 @@ class InMemoryStore:
             store.put_experiment_event(event)
         for feedback in snapshot.feedback:
             store.put_feedback(feedback)
-        store._game_popularity = {
-            row.game_id: (row.matches_started, row.score)
-            for row in snapshot.game_popularity
-        }
         for vote in snapshot.game_votes:
             store._game_votes[(vote.game_id, vote.user_id)] = vote
         store._game_vote_totals = store._count_game_votes()
@@ -604,10 +586,6 @@ class InMemoryStore:
             experiment_assignments=tuple(self._experiment_assignments.values()),
             experiment_events=tuple(self._experiment_events.values()),
             feedback=tuple(self._feedback.values()),
-            game_popularity=tuple(
-                GamePopularity(game_id=game_id, matches_started=matches, score=score)
-                for game_id, (matches, score) in sorted(self._game_popularity.items())
-            ),
             game_votes=tuple(self._game_votes.values()),
             leaderboards=dict(self._leaderboards),
             weekly_players=dict(self._weekly_players),
@@ -695,29 +673,6 @@ class InMemoryStore:
 
     def delete_experiment_event(self, event_id: str) -> None:
         self._experiment_events.pop(event_id, None)
-
-    def record_game_match_start(self, game_id: str, player_count: int) -> None:
-        if type(player_count) is not int or player_count < 1:
-            raise ValueError("player_count must be a positive integer")
-        matches, score = self._game_popularity.get(game_id, (0, 0))
-        self._game_popularity[game_id] = (matches + 1, score + player_count)
-
-    def list_popular_game_ids(self, limit: int) -> list[tuple[str, int]]:
-        return sorted(
-            ((game_id, score) for game_id, (_, score) in self._game_popularity.items()),
-            key=lambda item: (-item[1], item[0]),
-        )[:limit]
-
-    def game_popularity_score(self, game_id: str) -> int:
-        return self._game_popularity.get(game_id, (0, 0))[1]
-
-    def page_popularity(self, limit, after=None):
-        rows = [
-            (game_id, score, game_id)
-            for game_id, (_, score) in self._game_popularity.items()
-            if after is None or (score, game_id) < after
-        ]
-        return sorted(rows, key=lambda row: (row[1], row[2]), reverse=True)[:limit]
 
     def get_weekly_players(self, game_id: str) -> dict:
         return {day: list(players) for day, players in self._weekly_players.get(game_id, {}).items()}

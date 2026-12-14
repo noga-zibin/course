@@ -1693,11 +1693,18 @@ def list_games(
 
 @router.get("/games/popular", include_in_schema=False)
 def list_popular_games(request: Request, platform: Platform, limit: int = 8) -> list[GameSummaryOut]:
-    """Featured games followed by the most-played games, up to the requested limit."""
+    """Games ranked by distinct players over the last seven days."""
+    if not 1 <= limit <= 20:
+        raise InvalidRequestError("limit must be between 1 and 20")
+    catalog = platform.game_catalog()
+    result = platform.page_popular_games(limit=limit, cursor=None, catalog=catalog)
+
     def render():
-        summaries = [GameSummaryOut.of(game) for game in platform.list_popular_games(limit=limit)]
+        summaries = [GameSummaryOut.of(game) for game in result.items]
         return PublicPayload.build(_GAME_SUMMARY_LIST.dump_json(summaries))
-    return cached_public_payload(platform, ("catalog-popular", "legacy", limit), render).response(request)
+
+    key = ("catalog-popular", "legacy", catalog.response_revision, tuple(game.id for game in result.items))
+    return cached_public_payload(platform, key, render).response(request)
 
 
 @router.get("/games/{game_id}/leaderboard")
@@ -1722,19 +1729,6 @@ def vote_on_game(platform: Platform, caller_id: CallerId, game_id: str, body: Ga
     return GameVoteOut(**platform.vote_on_game(
         game_id=game_id, caller_id=caller_id, vote=body.vote, match_id=body.match_id, comment=body.comment,
     ))
-
-
-@router.get("/games/{game_id}/popularity", include_in_schema=False)
-def game_popularity_score(
-    platform: Platform, game_id: str, caller_id: OptionalCallerId
-) -> dict[str, int | str]:
-    """Small debugging read for a game's current aggregate popularity score."""
-    return {
-        "game_id": game_id,
-        "score": platform.game_popularity_score(
-            game_id=game_id, caller_id=caller_id
-        ),
-    }
 
 
 @router.get("/games/versions")

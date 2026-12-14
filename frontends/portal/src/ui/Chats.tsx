@@ -221,6 +221,10 @@ function DraftPhoto({item}:{item:DraftItem}){
   const size={width:160,height:120};
   return uri?<Image source={{uri}} accessibilityLabel="Photo attachment preview" resizeMode="contain" style={size}/>:<View style={size}/>;
 }
+type ChatGame = {id:string;name:string;allowed_player_counts?:number[]};
+const chatGameLimit=12;
+const canPlayInChat=(game:ChatGame)=>game.allowed_player_counts?.some(count=>count>=2)??true;
+
 function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted}:ShareProps & {muted:boolean;setMuted:(muted:boolean)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void}){
   const {p,run,openMatch,notify,callGame}=useApp();
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
@@ -239,7 +243,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     });
   };
   const [draft,setDraft]=useState(''),[games,setGames]=useState(false),[query,setQuery]=useState('');
-  const [results,setResults]=useState<{id:string;name:string;allowed_player_counts?:number[]}[]>([]);
+  const [results,setResults]=useState<ChatGame[]>([]);
   useEffect(()=>{if(pickGame)setGames(true);},[pickGame]);
   const muteAction=usePendingAction();
   const [settings,setSettings]=useState(false);
@@ -249,11 +253,30 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     if(!games)return;
     let live=true;
     const timer=setTimeout(async()=>{
+      const options=new Map<string,ChatGame>();
       try {
-        const options=query.trim()?await p.actions.suggestGames(query):
-          (await p.actions.messengerRequest('GET','/v2/games/popular?limit=12')).items;
-        if(live){setResults(options);setGameError('');}
-      } catch(error){if(live){setResults([]);setGameError(error instanceof Error?error.message:'Unable to load games');}}
+        if(query.trim()){
+          const matches=await p.actions.suggestGames(query);
+          for(const game of matches){if(canPlayInChat(game))options.set(game.id,game);}
+        }else{
+          for(const path of ['/v2/users/me/saved-games','/v2/games/popular']){
+            let cursor:string|null=null;
+            do{
+              if(!live||options.size>=chatGameLimit)break;
+              const params=new URLSearchParams({limit:String(chatGameLimit-options.size)});
+              if(cursor)params.set('cursor',cursor);
+              const page:{items:ChatGame[];next_cursor:string|null}=await p.actions.messengerRequest('GET',path+'?'+params);
+              for(const game of page.items){
+                if(canPlayInChat(game)&&!options.has(game.id))options.set(game.id,game);
+              }
+              cursor=page.next_cursor;
+            }while(cursor);
+          }
+        }
+        if(live){setResults([...options.values()]);setGameError('');}
+      }catch(error){
+        if(live){setResults([...options.values()]);setGameError(error instanceof Error?error.message:'Unable to load games');}
+      }
     },180);
     return()=>{live=false;clearTimeout(timer);};
   },[query,games,p.actions]);
@@ -454,7 +477,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       <Button compact secondary onPress={()=>run(async()=>{await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id));onPeople();})}>Block</Button></Row>)}
     {games&&<View style={s.section}><Field label="Find a game" value={query} onChangeText={setQuery}/>
       {gameError&&<Notice error>{gameError}</Notice>}
-      {results.filter(g=>g.allowed_player_counts?.some(n=>n>=2)??true).map(game=><Button key={game.id} compact secondary disabled={launchGame.pending} onPress={()=>launchGame.perform(()=>run(async()=>{
+      {results.map(game=><Button key={game.id} compact secondary disabled={launchGame.pending} onPress={()=>launchGame.perform(()=>run(async()=>{
         if(callGame?.room===room.id){await callGame.start(game.id);return;}
         const count=Object.keys(room.members).length;
         const allowed=game.allowed_player_counts||[2];

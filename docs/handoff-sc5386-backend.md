@@ -314,7 +314,7 @@ Cursors bind to namespace, filters and caller; concurrent writes may shift pages
   omitted; fetch one game's detail/source when needed.
 - Game carousels: `/v2/games/popular` and `/v2/users/me/recent-games` return
   game summaries with cursors. The capability response advertises `game_carousels`.
-  Popular starts with featured titles and ends with unplayed catalog titles.
+  Popular ranks games by the number of distinct accounts that moved in the last seven days.
   Recent is account-scoped and uses retained started matches to recover older history.
 - Builder (deleted Nov 7, 2026): `/v2/builder/games` survives as a legacy path returning the caller's published games; `/v2/game-drafts` was removed.
 - Matches: `/v2/matches`, `/v2/matches/open`; history uses

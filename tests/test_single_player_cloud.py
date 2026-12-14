@@ -108,7 +108,6 @@ def test_private_session_upload_records_only_owner_recent_game_and_retry_does_no
     assert store.get_user(owner) == before_retry
     assert store.get_user(owner).recent_game_ids == (later, game, previous)
     assert store.get_user(owner).notifications == ()
-    assert api.ok("GET", f"/games/{game}/popularity")["score"] == 0
 
 
 def test_lost_ack_retry_is_idempotent_and_other_device_branch_is_preserved(api: Api):

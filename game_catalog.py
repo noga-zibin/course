@@ -60,10 +60,13 @@ class GameCatalog:
             reverse=True,
         ))
 
+    def popular_ids(self, *, now: datetime) -> tuple[str, ...]:
+        ranked = engagement.popular_ranking(self.weekly_players, now.astimezone(timezone.utc).date())
+        return tuple(game_id for game_id in ranked if game_id in self.games)
+
     def category_ids(self, category: str, *, now: datetime) -> tuple[str, ...]:
         if category == POPULAR_CATEGORY:
-            ranked = engagement.popular_ranking(self.weekly_players, now.astimezone(timezone.utc).date())
-            return tuple(game_id for game_id in ranked if game_id in self.games)[:engagement.POPULAR_LIMIT]
+            return self.popular_ids(now=now)[:engagement.POPULAR_LIMIT]
         cutoff = now - NEW_GAMES_WINDOW
         newest = []
         for game_id in self._ids_by_creation:

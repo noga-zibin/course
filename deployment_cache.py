@@ -119,6 +119,8 @@ def restore(archive, platform, client, namespace):
     payloads = {code: PublicPayload.build(archive.read(code)) for code in i18n.LOCALE_CODES}
     games = _catalog_games.validate_json(archive.read("catalog"))
     catalog = GameCatalog.build(games)
+    # Recent play changes independently of the prepared catalog and translations.
+    catalog.weekly_players.update(platform._store.list_weekly_players())
     platform._store.seed_game_catalog(catalog)
     preload_legacy_catalog(platform, catalog)
     for code, payload in payloads.items():

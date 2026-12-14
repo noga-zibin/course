@@ -105,7 +105,6 @@ INTERNAL_COLLECTIONS = ANALYTICS_KINDS | frozenset(
         "token_ledger",
         "token_ledger_pending",
         "dashboard_runs",
-        "game_popularity",
         "game_votes",
         "game_vote_totals",
         "leaderboards",
@@ -140,15 +139,13 @@ def _read_refresh_seconds(cache_key):
     kind = cache_key[0]
     if kind == "doc":
         parts = cache_key[1].split("/")
-        if parts[-2].endswith(("_game_versions", "_game_popularity")) or (
+        if parts[-2].endswith("_game_versions") or (
             len(parts) >= 4 and parts[-2] == "body"
             and parts[-4].endswith(("_games", "_game_versions"))
         ):
             return GAME_CATALOG_REFRESH_SECONDS
         # Current game headers carry visibility. Keep their short refresh
         # interval so changes from other writers are picked up promptly.
-    elif kind == "query" and cache_key[1] == "game_popularity":
-        return GAME_CATALOG_REFRESH_SECONDS
     elif kind == "query" and cache_key[1] == "games":
         if ("published", "==", True) in cache_key[2]:
             return GAME_CATALOG_REFRESH_SECONDS
@@ -494,8 +491,6 @@ class QueryStore:
         elif kind == "game_versions":
             self._public_game_payloads.drop_where(
                 lambda k: k[0] in ("game-version", "game-version-batch") or k[0] == "i18n-game-version")
-        elif kind == "game_popularity":
-            self._public_game_payloads.drop_where(lambda k: k[0] == "catalog-popular")
 
     def _kind_for_path(self, path):
         prefix = self.namespace + "_"
@@ -586,69 +581,6 @@ class QueryStore:
     def delete_translation(self, locale, source_hash):
         self.translation_memory.delete(locale, source_hash)
         self._public_game_payloads.drop_where(lambda k: k[0].startswith("i18n-") and k[1] == locale)
-
-    def record_game_match_start(self, game_id, player_count):
-        """Adds one started match's player count to its durable popularity score.
-
-        Called inside the match-start unit of work, so a match transition and its
-        score update commit together. One small aggregate document per game keeps
-        the browse query bounded regardless of match history size.
-        """
-        if type(player_count) is not int or player_count < 1:
-            raise ValueError("player_count must be a positive integer")
-        ref = self.collection("game_popularity").document(key(game_id))
-        current = self.raw_get(ref) or {
-            "game_id": game_id,
-            "matches_started": 0,
-            "score": 0,
-        }
-        self.raw_put(
-            ref,
-            {
-                "game_id": game_id,
-                "matches_started": current.get("matches_started", 0) + 1,
-                "score": current.get("score", 0) + player_count,
-            },
-        )
-
-    def list_popular_game_ids(self, limit):
-        def fetch():
-            query = self.collection("game_popularity").order_by(
-                "score", direction="DESCENDING"
-            ).limit(limit)
-            with self._time_firestore():
-                rows = list(query.stream())
-            return [
-                (data["game_id"], data["score"])
-                for row in rows
-                if (data := row.to_dict()) and data.get("score", 0) > 0
-            ]
-
-        if getattr(self._local, "uow", None) is not None:
-            return fetch()
-        # Use the same bounded, background-refreshed cache as other queries.
-        # Committed popularity writes invalidate this key immediately.
-        return self._cache.get_or_fetch(("query", "game_popularity", "ranking", limit), fetch)
-
-    def game_popularity_score(self, game_id):
-        data = self.raw_get(self.collection("game_popularity").document(key(game_id)))
-        return int(data.get("score", 0)) if data else 0
-
-    def page_popularity(self, limit, after=None):
-        """Return a bounded score page with a document ID tie-breaker."""
-        collection = self.collection("game_popularity")
-
-        def fetch():
-            query = (collection.order_by("score", direction="DESCENDING")
-                     .order_by("__name__", direction="DESCENDING"))
-            if after is not None:
-                score, document_id = after
-                query = query.start_after({"score": score, "__name__": collection.document(document_id)})
-            with self._time_firestore():
-                return [(data["game_id"], data["score"], row.id)
-                        for row in query.limit(limit).stream() if (data := row.to_dict())]
-
-        return self._cache.get_or_fetch(("query", "game_popularity", "page", limit, after), fetch)
 
     def iter_played_game_activity(self, user_id):
         for row in self.iter_started_match_headers(user_id):
@@ -862,7 +794,7 @@ class QueryStore:
             self.raw_put(self.ref("leaderboards", game_id), {"game_id": game_id, "entries": entries})
 
     # Game votes: one document per account and game, and one totals document per game
-    # (like game_popularity), written together so the totals never need recounting.
+    # written together so the totals never need recounting.
 
     def _game_vote_ref(self, game_id, user_id):
         return self.ref("game_votes", json.dumps([game_id, user_id]))

@@ -367,3 +367,43 @@ test('choosing a conversation for a shared photo reveals the draft after the mes
   await expect(page.getByLabel('Photo attachment preview',{exact:true})).toBeInViewport();
   await expect(page.getByRole('button',{name:'Send to Photo recipient',exact:true})).toBeInViewport();
 });
+
+test('the chat game picker fills with favorites first and paginates past duplicate suggestions',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Picker player'));
+  const room={id:'a'.repeat(64),title:'',members:{[user.id]:user.display_name,other:'Friend'}};
+  const thread='/messenger/rooms/'+room.id;
+  const favorite=(n:number)=>({id:'favorite-'+n,name:'Favorite '+n,allowed_player_counts:[2]});
+  const popular=(n:number)=>({id:'popular-'+n,name:'Weekly game '+n,allowed_player_counts:[2]});
+  const requested:string[]=[];
+  await loginAs(page,user);
+  await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:[],older:null}}));
+  await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({json:{items:[],room,older:null}}));
+  await page.route('**/v2/users/me/saved-games?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    if(params.get('limit')!=='12'&&!params.has('cursor'))return route.fallback();
+    requested.push('favorites:'+params.toString());
+    return route.fulfill({json:params.has('cursor')
+      ? {items:[favorite(2)],next_cursor:null}
+      : {items:[favorite(1),{id:'solo',name:'Solo favorite',allowed_player_counts:[1]}],next_cursor:'favorite-tail'}});
+  });
+  await page.route('**/v2/games/popular?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    requested.push('popular:'+params.toString());
+    return route.fulfill({json:params.has('cursor')
+      ? {items:[popular(10)],next_cursor:'unused-tail'}
+      : {items:[favorite(1),...Array.from({length:9},(_,i)=>popular(i+1))],next_cursor:'popular-tail'}});
+  });
+
+  await page.goto('/portal#chat='+room.id);
+  await page.getByRole('button',{name:'Play',exact:true}).click();
+  const suggestions=page.getByRole('button',{name:/^(Favorite |Weekly game )/});
+  await expect(suggestions).toHaveText([
+    'Favorite 1','Favorite 2',...Array.from({length:10},(_,i)=>'Weekly game '+(i+1)),
+  ]);
+  await expect(page.getByRole('button',{name:'Solo favorite',exact:true})).toHaveCount(0);
+  expect(requested).toEqual([
+    'favorites:limit=12','favorites:limit=11&cursor=favorite-tail',
+    'popular:limit=10','popular:limit=1&cursor=popular-tail',
+  ]);
+});
