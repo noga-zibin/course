@@ -90,6 +90,11 @@ test('the Build reply field and Send stay above the keyboard in a long conversat
 
   const input = page.getByRole('textbox', {name: 'Reply to the builder'});
   const send = page.getByRole('button', {name: 'Send', exact: true});
+  const history = page.getByTestId('conversation-history');
+  await expect(history.getByText(/^Draft update 11\./)).toBeInViewport();
+  await expect.poll(() => history.evaluate(node =>
+    node.scrollTop > 0 && node.scrollHeight - node.clientHeight - node.scrollTop <= 2,
+  )).toBe(true);
   await input.fill('Keep the opening rules.');
   // Simulate the iPhone browser keeping its layout viewport full-height
   // while reducing only the part visible above the software keyboard.

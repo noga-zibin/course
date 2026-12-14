@@ -174,6 +174,8 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   const headings=page.getByRole('heading').filter({hasText:/^(Oct 30, 2026|Yesterday|Today)$/});
   await expect(headings).toHaveText(['Oct 30, 2026','Yesterday','Today']);
   const transcript=page.getByTestId('chat-transcript');
+  await expect(transcript.getByText('Today message 13',{exact:true})).toBeInViewport();
+  await expect.poll(()=>transcript.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
   async function verifyPinned(day:string,index:number){
     const message=transcript.getByText(day+' message '+index,{exact:true});
     await message.evaluate(element=>{

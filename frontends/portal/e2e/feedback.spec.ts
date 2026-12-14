@@ -71,6 +71,19 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   ]);
   await expect(section('Resolved').getByRole('button')).toHaveText([/Closed without a fix/,/Verified report/]);
   await page.getByRole('button',{name:/Waiting on my answer/}).click();
+  const history=page.getByTestId('conversation-history');
+  const atEnd=()=>history.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2);
+  await expect(history.getByText(/^Investigation update 11 /)).toBeInViewport();
+  await expect.poll(atEnd).toBe(true);
+  events.push({...events[0],id:'next',text:'A new investigation update'});
+  await expect(history.getByText('A new investigation update',{exact:true})).toBeInViewport();
+  await expect.poll(atEnd).toBe(true);
+  await history.evaluate(node=>{node.scrollTop=0;});
+  await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
+  events.push({...events[0],id:'later',text:'Another investigation update'});
+  await expect(history.getByText('Another investigation update',{exact:true})).toHaveCount(1);
+  await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
+  expect(await history.evaluate(node=>node.scrollTop)).toBe(0);
   const input=page.getByRole('textbox',{name:'Reply to this report'}),send=page.getByRole('button',{name:'Send reply',exact:true});
   await input.fill('It worked.');
   // A mobile browser reduces the visible viewport when the software keyboard opens.

@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Keyboard, Platform, ScrollView, View} from 'react-native';
+import {useScrollAtEnd} from './useScrollAtEnd';
 
 type ComposerLayout = {inputHeight: number; onFocus: () => void};
 
@@ -10,6 +11,7 @@ export function ThreadLayout({children, renderComposer, overlay}: {
   overlay?: React.ReactNode;
 }) {
   const viewport = useRef<React.ComponentRef<typeof View>>(null);
+  const historyScroll = useScrollAtEnd();
   const [keyboardHeight, setKeyboardHeight] = useState<number | null>(null);
   const webHeightBeforeFocus = useRef(0);
 
@@ -59,7 +61,7 @@ export function ThreadLayout({children, renderComposer, overlay}: {
 
   return <View ref={viewport} collapsable={false} style={{flex:1,minHeight:0,width:'100%',maxWidth:800,alignSelf:'center'}}>
     <View style={{flex:1,minHeight:0,maxHeight:keyboardHeight??undefined,flexDirection:keyboardHeight===null?'column':'column-reverse',gap:10}}>
-      <ScrollView style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:4}}>
+      <ScrollView {...historyScroll} testID="conversation-history" style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:4}}>
         {children}
       </ScrollView>
       {renderComposer&&<View style={{gap:8,flexShrink:0}}>{renderComposer({inputHeight,onFocus})}</View>}

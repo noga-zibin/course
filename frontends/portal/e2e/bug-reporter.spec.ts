@@ -11,6 +11,8 @@ test('the report composer and send button stay visible below the preview on a sh
   await page.getByRole('button',{name:label,exact:true}).first().click();
   const dialog=page.getByRole('dialog',{name:'Report a bug or feature request',exact:true});
   await expect(dialog.getByRole('img',{name:'Screenshot captured before opening this report'})).toBeVisible();
+  const preview=dialog.getByTestId('bug-report-scroll');
+  await expect.poll(()=>preview.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
   const input=dialog.getByRole('textbox',{name:'Bug or feature request'});
   const send=dialog.getByRole('button',{name:'Send report',exact:true});
   await expect(input).toBeInViewport({ratio:1});

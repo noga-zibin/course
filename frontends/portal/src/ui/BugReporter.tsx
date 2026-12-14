@@ -6,6 +6,7 @@ import Constants from 'expo-constants';
 import {Button,Copy,Field,Notice} from './components';
 import {BugReportDialog} from './BugReportDialog';
 import {configureBugControl} from './bugControl';
+import {useScrollAtEnd} from './useScrollAtEnd';
 import {captureBugScreenshot} from '../platform/screenshot';
 import {diagnosticPath,diagnosticSnapshot,recordDiagnosticEvent,recordDiagnosticLog} from '../core/diagnostics';
 import {portalBugReports} from '../core/bug-report-outbox';
@@ -32,6 +33,7 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
   const [submitting,setSubmitting]=useState(false);
   const sending=useRef(false);
   const layoutRecorded=useRef(false);
+  const formScroll=useScrollAtEnd();
   if(sent)return <View style={{gap:18}}><Notice>{sent.id?copyText("Thanks! Your report was sent."):copyText("Report saved on this device. It will send when you reconnect.")}</Notice>{sent.id&&<Copy small muted>{copyText("Report {v0}",{v0:sent.id})}</Copy>}<Button secondary onPress={()=>{onClose();onFeedback(p.account ? sent.id ?? '' : '');}}>{copyText("View my feedback")}</Button><Button onPress={onClose}>{copyText("Close")}</Button></View>;
   const preview=<>
     <View collapsable={false} onLayout={()=>{
@@ -62,13 +64,13 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
       finally{sending.current=false;setSubmitting(false);}
     }}>{submitting?copyText("Sending…"):copyText("Send report")}</Button>;
   if(Platform.OS==='web')return <View style={{gap:12,flexShrink:1,minHeight:0}}>
-    <ScrollView style={{flexShrink:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10}}>
+    <ScrollView {...formScroll} testID="bug-report-scroll" style={{flexShrink:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10}}>
       {preview}
     </ScrollView>
     <View style={{gap:12,flexShrink:0}}>{input}{sendError}{send}</View>
   </View>;
   return <View style={{flexShrink:1,gap:12}}>
-    <ScrollView style={{flexShrink:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10}}>
+    <ScrollView {...formScroll} style={{flexShrink:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10}}>
       {preview}{input}{sendError}
     </ScrollView>
     {send}
