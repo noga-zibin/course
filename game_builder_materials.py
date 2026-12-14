@@ -11,7 +11,7 @@ from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_logic import GameLogic, InvalidMoveError
 from game_platform.game_traces import MAX_MOVES_PER_MATCH
 from game_platform.game_walkthrough import _players
-from game_platform.tools.publish_declarative_games import scene_event, ui_message
+from game_platform.tools.game_ui_driver import scene_event, ui_message
 
 
 def rehearse(draft):

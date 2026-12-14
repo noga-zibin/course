@@ -8,7 +8,7 @@ from game_platform.agent_import import GameImport
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_contract import verify_examples
 from game_platform.game_logic import GameLogic, InvalidMoveError
-from game_platform.tools.publish_declarative_games import ui_message
+from game_platform.tools.game_ui_driver import ui_message
 
 pytestmark = pytest.mark.game_specific
 

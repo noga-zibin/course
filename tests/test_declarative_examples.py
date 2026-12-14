@@ -14,7 +14,7 @@ from game_platform.game_logic import GameLogic, InvalidMoveError
 from game_platform.public_game_state import uses_public_rules_state
 from game_platform.tests.game_cases import game_cases
 from game_platform.tools.declarative_demo import DEMO_KINDS
-from game_platform.tools.publish_declarative_games import scene_event
+from game_platform.tools.game_ui_driver import scene_event
 
 EXAMPLES = Path(__file__).resolve().parents[1] / 'games' / 'declarative'
 ARCHIVED_HTML_KINDS = ('mau_mau','dos','kisolo','thirty_one','gobblet','chutes_ladders',

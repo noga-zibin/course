@@ -22,7 +22,6 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, ValidationError
 
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
-from game_platform.game_builder_browser import preview_game
 from game_platform.game_builder_codex import CodexError, CodexInterrupted, run_codex
 from game_platform.game_traces import traces_supported
 from game_platform.i18n import LOCALE_CODES
@@ -116,8 +115,9 @@ unstructured authoring turn or when the worker requests them.
 4. Supply actual translations for es, fr, de, pt, zh, hi and ar. Translate the
    four metadata texts, five captions and all UI labels in the requested order.
    Keep rules and captions concise to leave room for complete translations.
-5. Run test_game_draft and submit_game with the test_id it returned. Final chat
-   is never a substitute for submitting a tested game.
+5. Start with test_game_draft. Use play_game for the returned declarative scenes
+   until the API publishes. Pursue each response's goal, including the requested
+   winning seat. Use the current scene IDs and revision for every action.
 
 In unstructured authoring, define const game and const gameUI in their respective
 source files and save complete artifacts with save_game_draft. For a
@@ -127,13 +127,13 @@ and supply a popularity_score between 0 and 100 based on the game's expected rel
 appeal in that category. Write JavaScript inside the draft. Omit game_id, client_code and any
 credentials.
 
-Use test_game_draft to run the required checks and the desktop and phone preview on
-the exact saved candidate. Call submit_game with the resulting test_id as soon as
-the requested game is complete and the checks pass.
-Retry a temporary failure using the same draft. For a validation error, use the
-diagnostic to fix the affected fields before testing again. If build_progress is present,
-continue that attempt from the saved draft and any successful test ID. Keep the same
-rules and reuse completed work. Finish through submit_game once the tests pass.
+Use test_game_draft to validate the exact saved candidate and start its play tests.
+Read the scene and player view. Choose tap, drop, rotate, flip, or change events.
+A drop names the piece and its declared target. Send a short sequence only when
+its actions are known. Actions left after a scenario ends will not be applied.
+When restart_required is returned, restart that scenario and pursue its goal.
+For a validation error, fix the draft and test the new candidate. On a temporary
+failure, call play_game with no events to recover the current revision.
 Never end with a promise to build later, or ask the player to retry a temporary error.
 Report the concrete blocker if the available attempts cannot resolve it.
 Never claim a game was published or tested until the tool confirms it. The chat displays the
@@ -366,14 +366,14 @@ TOOLS = [
     tool("read_contract", "Read a BuildPlay authoring contract or the live import schema and categories.",
          {"document": {"type": "string", "enum": [*DOCS, "import_schema", "categories"]}}),
     tool("read_current_game", "Read the published package for the game in this conversation."),
-    tool("playwright_game_test", "Open the BuildPlay game test page in isolated Playwright with a candidate. "
-         "Inspect example zero or choose an example index. Optionally click named board buttons in order.",
-         {"package": {"type": "object", "additionalProperties": True},
-          "example": {"type": "integer", "minimum": 0},
-          "clicks": {"type": "array", "items": {"type": "string"}, "maxItems": 6}}),
-    tool("test_game", "Validate this exact candidate, record all required game API test steps, "
-         "and run the Playwright preview. Returns a test_id to publish the tested candidate.",
+    tool("test_game", "Validate the candidate, run server checks and return its first declarative play-test scene.",
          {"package": {"type": "object", "additionalProperties": True}}),
+    tool("play_game", "Read or advance the current UI test. Follow its goal and send the revision and scene events. "
+         "Use empty events to read the scene, or restart=true to replay the current scenario. "
+         "The last passing scenario publishes automatically.",
+         {"revision": {"type": "integer", "minimum": 0},
+          "events": {"type": "array", "items": {"type": "object", "additionalProperties": True}, "maxItems": 16},
+          "restart": {"type": "boolean"}}),
     tool("save_game_draft", "Save or replace top-level fields of the current draft. Partial drafts are allowed.",
          {"fields": {"type": "object", "additionalProperties": True}}),
     tool("read_game_draft", "Read selected top-level fields saved for this request.",
@@ -392,8 +392,6 @@ TOOLS = [
                             for key in ("metadata", "captions", "client")},
          }}}),
     tool("test_game_draft", "Run test_game on the current draft without sending the package again."),
-    tool("submit_game", "Publish the exact candidate that passed testing in this request.",
-         {"test_id": {"type": "string"}}),
 ]
 
 
@@ -522,32 +520,7 @@ class BuildAgent:
         report = self.game_api("/game-test/server-check", body=common, secret=secret)
         if not report.get("passed"):
             raise BuildError(json.dumps(report, ensure_ascii=False)[:16000].replace(secret, "[private credential]"))
-        stage("play_tests")
-        # The existing authoring driver runs game rules/presentation in QuickJS.
-        # It receives only the candidate, with a total wall-clock limit.
-        try:
-            run = subprocess.run([sys.executable, "-m", "game_platform.game_builder_traces"],
-                                 input=body.model_dump_json(exclude={"game_addition_request_id_and_secret"}),
-                                 text=True, capture_output=True, check=False, timeout=180)
-        except subprocess.TimeoutExpired:
-            raise BuildError("The automated play tests took too long. Simplify the game or its testable controls.") from None
-        if run.returncode or not run.stdout:
-            raise BuildError("The automated play-test driver could not complete.")
-        result = json.loads(run.stdout)
-        if "error" in result:
-            raise BuildError(result["error"])
-        for trace in result["traces"]:
-            stage("play_tests")
-            record = {**common, **trace["record"], "session_id": secrets.token_hex(16)}
-            self.game_api("/game-test/verify-match", body={**record, **trace["match"]}, secret=secret)
-            if trace["observation"] is not None:
-                stage("play_tests")
-                self.game_api("/game-test/moves", body={**record, **trace["observation"]}, secret=secret)
-        stage("play_tests")
-        status = self.game_api("/game-test/status?" + urlencode({"submission_id": common["submission_id"]}),
-                               secret=secret)
-        if not status["complete"]:
-            raise BuildError(json.dumps(status["gaps"], ensure_ascii=False)[:16000])
+        return common
 
     @staticmethod
     def check_candidate_fields(supplied):
@@ -602,8 +575,7 @@ class BuildAgent:
         instructions = (INSTRUCTIONS + "\n\n" + GAME_DEFAULTS + "\n\n" + RESEARCH +
                         "\n\nThe Portal user authorizes publishing "
                         "their requested game to this BuildPlay instance once the API checks pass. "
-                        "Use the provided tools for the HTTP authoring workflow and Playwright playground. "
-                        "The browser preview checks presentation. Complete match evidence comes from the game APIs. "
+                        "Drive the declarative play-test scenes using the authoring tools. "
                         "For a new game, catalog_review is the completed BuildPlay catalog check. "
                         "Use its findings to satisfy any request to check for a duplicate. Public web search "
                         "does not determine BuildPlay availability. Implement the reviewed game now, "
@@ -619,7 +591,6 @@ class BuildAgent:
             context["catalog_review"] = catalog_review
         author_tools = [entry for entry in TOOLS if game_id or entry["name"] != "read_current_game"]
         attempts = 0
-        previews = 0
         tested = None
         draft = {}
         last_error = ""
@@ -627,7 +598,7 @@ class BuildAgent:
         rehearsals = 0
 
         def call_tool(name, args):
-            nonlocal attempts, previews, tested, draft, last_error, rehearsal, rehearsals
+            nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals
             stage("refining" if attempts else "designing")
             try:
                 if name == "read_contract":
@@ -710,63 +681,33 @@ class BuildAgent:
                     if not draft:
                         raise BuildError("Save draft fields before testing the draft.")
                     name, args = "test_game", {"package": draft}
-                if name in {"playwright_game_test", "test_game"}:
-                    if name == "test_game":
+                if name == "test_game":
+                    self.check_candidate_fields(args["package"])
+                    if draft != args["package"]:
+                        draft, tested = args["package"], None
+                    if tested is None:
                         if attempts >= CANDIDATE_TESTS:
                             raise BuildError("The build reached its test limit. Continue in this chat.")
                         attempts += 1
-                        tested = None
-                    else:
-                        if previews >= 4:
-                            raise BuildError("The build reached its Playwright preview limit. Continue in this chat.")
-                        previews += 1
-                    self.check_candidate_fields(args["package"])
-                    if draft != args["package"]:
-                        draft = args["package"]
-                        tested = None
-                    body, payload, changed = self.prepare_candidate(args, game_id, secret, platform)
-                    game_changed = not game_id or bool(changed & PRESENTATION_FIELDS)
-                    report = {"state": "not_required"}
-                    if game_changed or name == "playwright_game_test":
-                        example = args.get("example", 0)
-                        clicks = args.get("clicks", [])
-                        if (type(example) is not int or not isinstance(clicks, list) or len(clicks) > 6
-                                or any(not isinstance(click, str) or not 1 <= len(click) <= 150 for click in clicks)):
-                            raise BuildError("Use a valid example index and up to six board button names.")
-                        stage("play_tests")
-                        report = preview_game(body, example=example, clicks=clicks)
-                        if "error" in report:
-                            last_error = str(report["error"])[:2000].replace(secret, "[private credential]")
-                            return report
-                    if name == "playwright_game_test":
-                        return report
-                    if game_changed:
-                        self.stage_tests(body, secret, stage)
-                    test_id = secrets.token_hex(12)
-                    tested = (test_id, body, payload)
-                    last_error = ""
-                    return {"test_id": test_id, "browser": report, "required_tests": "passed" if game_changed else "run by PATCH as needed"}
-                if name != "submit_game":
+                        body, payload, changed = self.prepare_candidate(args, game_id, secret, platform)
+                        if game_id and not changed & PRESENTATION_FIELDS:
+                            game = self.publish_candidate(body, payload, game_id, secret, stage)
+                            published(game["id"], game["name"])
+                            raise Published()
+                        tested = self.stage_tests(body, secret, stage)
+                    args = {}
+                    name = "play_game"
+                if name != "play_game":
                     raise BuildError("Unknown BuildPlay authoring tool.")
-                if tested is None or args.get("test_id") != tested[0]:
-                    raise BuildError("Run test_game with the candidate first, then submit_game with its test_id.")
-                _, body, payload = tested
-                try:
-                    game = self.publish_candidate(body, payload, game_id, secret, stage)
-                except BuildError as exc:
-                    if game_id and isinstance(exc, TransientBuildError):
-                        raise PublicationUnconfirmed(
-                            "The game API did not confirm the update. Check the published game before retrying."
-                        ) from exc
-                    if not game_id:
-                        # Recover a game whose create response was lost.
-                        game = platform.find_game_by_addition_request_id(secret)
-                        if game is not None:
-                            published(game.id, game.name)
-                            raise Published() from None
-                    raise
-                published(game["id"], game["name"])
-                raise Published()
+                if tested is None:
+                    raise BuildError("Run test_game with the candidate first.")
+                stage("play_tests")
+                report = self.game_api("/game-test/play", body={**tested, **args}, secret=secret)
+                if report["status"] == "published":
+                    published(report["game_id"], report["name"])
+                    raise Published()
+                last_error = ""
+                return report
             except PublicationUnconfirmed:
                 raise
             except (BuildError, ValueError, KeyError, TypeError) as exc:
@@ -1086,9 +1027,8 @@ class BuildAgent:
                         if saved.get("error") or saved.get("remaining_locales"):
                             raise BuildError(saved.get("error") or "Some required translations are missing.")
                         following = (
-                            "The original game draft is complete. Now call test_game_draft to run the authoritative "
-                            "checks and the local Playwright page. Immediately call submit_game with the returned "
-                            "test_id when the checks pass. Continue with any concrete validation diagnostic.",
+                            "The game draft is complete. Call test_game_draft to start, then use play_game "
+                            "to meet every displayed scenario goal. The last passing scenario publishes the game.",
                             AUTHOR_SCHEMA,
                         )
                 except (BuildError, ValueError, KeyError, TypeError) as exc:
@@ -1110,7 +1050,7 @@ class BuildAgent:
                 if session_index:
                     context["build_progress"] = {
                         "saved_fields": sorted(draft),
-                        "test_id": tested[0] if tested else None,
+                        "play_test_started": tested is not None,
                         "remaining_tests": CANDIDATE_TESTS - attempts,
                         "diagnostic": last_error or reply["message"][:2000],
                     }

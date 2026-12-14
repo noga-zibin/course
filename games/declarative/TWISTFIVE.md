@@ -68,7 +68,7 @@ rigid units with their marbles. (The other sites found were offline or bare.)
   random walks with fuzzed inputs, rule cases, rejected moves, computer
   strength and speed, presentation (targets, previews, tools, rigid-turn
   mapping, spectators, end screen) and all eight languages.
-- `tests/test_publish_declarative_games.py`: a full match through offered UI
+- `tests/test_game_ui_driver.py`: a full match through offered UI
   events and authoritative replay.
 - `frontends/portal/e2e/twistfive.spec.ts`: a full practice match against the
   computer in the real portal, on desktop and phone, including a plate turned

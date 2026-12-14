@@ -13,7 +13,7 @@ from game_platform.agent_import import GameImport
 from game_platform.declarative_ui import verify_example_presentations
 from game_platform.game_traces import RESOLUTIONS
 from game_platform.public_game_state import verify_public_view
-from game_platform.tools.publish_declarative_games import (
+from game_platform.tools.game_ui_driver import (
     offered_events, play_trace, publication_configurations, scene_event,
 )
 

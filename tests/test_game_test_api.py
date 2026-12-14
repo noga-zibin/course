@@ -445,8 +445,27 @@ def test_new_session_abandons_the_previous_open_one(api):
     assert data["session"] is None
 
 
-def test_full_flow_then_import(api):
-    # The import gate refuses an untested game first.
+def play_counter_candidate(api, secret=SECRET, body=BODY, *, submission_id=None):
+    if submission_id is None:
+        submission_id = submit(api, secret, body)
+        report = api.ok("POST", "/game-test/server-check", json={"secret": secret, "submission_id": submission_id})
+        assert report["passed"], report
+    common = {"secret": secret, "submission_id": submission_id}
+    result = api.ok("POST", "/game-test/play", json=common)
+    for _ in range(5):
+        if result["status"] == "published":
+            break
+        assert result["status"] == "playing", result
+        result = api.ok("POST", "/game-test/play", json={
+            **common, "revision": result["revision"], "events": [{"type": "tap", "id": "add"}] * 3,
+        })
+    assert result["status"] == "published", result
+    assert len(result["completed"]) == len(gt.RESOLUTIONS)
+    assert api.ok("POST", "/game-test/play", json=common)["game_id"] == result["game_id"]
+    return submission_id, result
+
+
+def test_full_flow_publishes_only_after_declarative_play(api):
     response = api.client.post("/games", json=BODY)
     assert response.status_code == 422
     assert "Game testing is incomplete" in response.text
@@ -454,17 +473,52 @@ def test_full_flow_then_import(api):
     submission_id, report = run_full_flow(api, SECRET, BODY)
     assert report["states_visited"] >= 4
     assert report["terminal_states"] >= 1
+    assert api.client.post("/games", json=BODY).status_code == 422
 
-    response = api.client.get("/game-test/status", params={"secret": SECRET})
-    assert response.status_code == 200
-    status = response.json()
-    assert status["complete"] is True, status
-    assert status["gaps"] == []
+    _, published = play_counter_candidate(api, submission_id=submission_id)
+    game = api.ok("GET", "/games/" + published["game_id"])
+    assert game["name"] == BODY["name"]
+    assert game["published"]
+    status = api.ok("GET", "/game-test/status", params={"secret": SECRET})
+    assert status["complete"] and status["gaps"] == []
 
-    # And now the very same payload imports.
-    response = api.client.post("/games", json=BODY)
-    assert response.status_code == 201, response.text
-    assert response.json()["name"] == BODY["name"]
+
+def test_declarative_play_checks_the_requested_winner_and_revision(api):
+    package = json.loads((pathlib.Path(__file__).resolve().parents[1] /
+                          "games" / "declarative" / "tictactoe.json").read_text())
+    package.update(category="abstract-strategy", popularity_score=50, game_addition_request_id_and_secret=SECRET)
+    submission = submit(api, body=package)
+    common = {"secret": SECRET, "submission_id": submission}
+    assert api.client.post("/game-test/play", json=common).status_code == 422
+    assert api.ok("POST", "/game-test/server-check", json=common)["passed"]
+    initial = api.ok("POST", "/game-test/play", json=common)
+    assert initial["goal"] == {"type": "win", "player_index": 0}
+
+    def events(cells):
+        return [{"type": "tap", "id": f"cell_{cell}"} for cell in cells]
+
+    assert api.client.post("/game-test/play", json={
+        **common, "revision": initial["revision"], "events": events([0, 0]),
+    }).status_code == 422
+    assert api.ok("POST", "/game-test/play", json=common)["move_count"] == 0
+
+    wrong = api.ok("POST", "/game-test/play", json={
+        **common, "revision": initial["revision"], "events": events([0, 3, 1, 4, 8, 5]),
+    })
+    assert wrong["status"] == "restart_required"
+    assert not wrong["completed"]
+    retry = api.ok("POST", "/game-test/play", json={
+        **common, "revision": initial["revision"], "events": events([0]),
+    })
+    assert retry["stale_revision"] and retry["move_count"] == 6
+    restarted = api.ok("POST", "/game-test/play", json={**common, "revision": wrong["revision"], "restart": True})
+    winner = api.ok("POST", "/game-test/play", json={
+        **common, "revision": restarted["revision"], "events": events([0, 3, 1, 4, 2, 8]),
+    })
+    assert winner["events_applied"] == 5
+    assert winner["goal"] == {"type": "win", "player_index": 1}
+    assert winner["move_count"] == 0
+    assert winner["completed"][0]["outcome"]["winner_ids"] == ["authoring-seat-0"]
 
 
 @pytest.mark.parametrize("master", ["admin", "管理员"])
@@ -639,7 +693,7 @@ def test_creating_game_does_not_queue_or_require_browser_chaos(api):
 
     # Even an explicitly enabled optional audit API cannot gate publication.
     api.client.app.state.browser_audit_enabled = True
-    submission_id, _ = run_full_flow(api, SECRET, BODY)
+    submission_id, published = play_counter_candidate(api)
     status = api.client.get('/game-test/status', params={
         'secret': SECRET, 'submission_id': submission_id,
     })
@@ -648,5 +702,4 @@ def test_creating_game_does_not_queue_or_require_browser_chaos(api):
     assert 'browser_audit' not in status.json()['steps']
     store = api.client.app.state.platform._store
     assert store.raw_get(browser.audit_ref(store, submission_id)) is None
-    published = api.client.post('/games/declarative', json=BODY)
-    assert published.status_code == 201, published.text
+    assert published['status'] == 'published'

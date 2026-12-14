@@ -11,7 +11,7 @@ from game_platform.agent_import import GameImport
 from game_platform.game_contract import ContractLogic
 from game_platform.game_traces import replay_match
 from game_platform.tests.game_cases import game_cases
-from game_platform.tools import publish_declarative_games as release
+from game_platform.tools import game_ui_driver as release
 
 
 @pytest.mark.parametrize("kind", game_cases(release.DEMO_KINDS))
@@ -83,77 +83,6 @@ def test_creation_conflict_retains_resource_id_for_interrupted_publication(monke
             {"game_addition_request_id_and_secret": "private-release-secret-0123456789"})
     assert getattr(caught.value, "existing_game_id", None) == "published-game"
     assert len(attempts) == 1
-
-
-@pytest.mark.parametrize("lost_local_id", [False, True])
-def test_resume_checks_actual_published_source_and_skips_unchanged_import(tmp_path, monkeypatch, lost_local_id):
-    calls = []
-    tested_body = None
-    created = False
-    game = {"id": "published-game", "version": 1, "name": "Tic-tac-toe (Declarative)",
-            "renderer_type": "declarative", "server_code": "reviewed rules"}
-
-    def request(base, path, body=None, *, method=None):
-        nonlocal tested_body, created
-        calls.append((path, body, method))
-        if path == "/game-test/submissions":
-            # Simulate step 1 on a server with the prior platform-owned host.
-            from game_platform.declarative_ui import _client_document
-            tested_body = GameImport.model_validate(body["body"]).model_dump()
-            tested_body["client_code"] = _client_document(tested_body["declarative_ui"], asset_query="?v=2")
-            return {"submission_id": "submission"}
-        if path.startswith("/game-test/submission?"):
-            return {"submission_id": "submission", "body": tested_body}
-        if path == "/game-test/server-check":
-            return {"passed": True}
-        if path == "/game-test/verify-match":
-            return {"verified": True}
-        if path == "/game-test/moves":
-            return {"md5": "verified observation"}
-        if path.startswith("/game-test/status?"):
-            return {"steps": {"complete": True}}
-        if path in ("/games/declarative", "/games/published-game"):
-            if body is not None:
-                if path == "/games/declarative":
-                    if created:
-                        raise release.ExistingPublication(game["id"])
-                    created = True
-                assert body["client_code"] == tested_body["client_code"]
-                assert method == (None if path == "/games/declarative" else "PATCH")
-                if method == "PATCH":
-                    from game_platform.agent_import import GameUpdate
-                    GameUpdate.model_validate(body)
-            return dict(game)
-        raise AssertionError(path)
-
-    monkeypatch.setattr(release, "request", request)
-    path = tmp_path / "private-state.json"
-    first = release.publish("https://example.test", path, ["tictactoe"])
-    assert sum(route == "/game-test/verify-match" for route, _, _ in calls) == 5
-    assert sum(route == "/game-test/moves" for route, _, _ in calls) == 2
-    if lost_local_id:
-        state = json.loads(path.read_text())
-        del state["games"]["tictactoe"]["id"]
-        release.save_private(path, state)
-    calls.clear()
-    again = release.publish("https://example.test", path, ["tictactoe"])
-    assert again == first
-    if lost_local_id:
-        assert [route for route, _, _ in calls[-2:]] == ["/games/declarative", "/games/published-game"]
-        assert calls[-1][2] == "PATCH"
-        assert json.loads(path.read_text())["games"]["tictactoe"]["id"] == game["id"]
-        assert all(route != "/game-test/verify-match" for route, _, _ in calls)
-    else:
-        assert calls == [("/games/published-game", None, None)]
-    # A changed remote record cannot be skipped merely because the local
-    # private file says it was once published. PATCH with the existing secret
-    # restores the reviewed package through the single update API.
-    game["server_code"] = "different rules"
-    calls.clear()
-    release.publish("https://example.test", path, ["tictactoe"])
-    assert any(route == "/games/published-game" and method == "PATCH"
-               for route, _, method in calls)
-    assert all(route != "/games/declarative" for route, _, _ in calls)
 
 
 @pytest.mark.parametrize("method,path", [(None, "/games/declarative"), ("PATCH", "/games/published-game")])

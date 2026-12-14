@@ -600,6 +600,70 @@ def game_edit_target(request, platform, game_id, presented):
     return target
 
 
+def publish_new_game(platform, body):
+    package = verify_submission(body)
+    game = platform.import_agent_game(
+        name=body.name, description=body.description, rules=body.game_rules(),
+        alternative_names=tuple(body.alternative_names),
+        hidden_alternative_names=tuple(body.hidden_alternative_names),
+        category=body.category,
+        popularity_score=body.popularity_score,
+        all_state_public=body.all_state_public,
+        pass_and_play_handoff=body.pass_and_play_handoff,
+        code=body.client_code, server_code=body.server_code,
+        game_schemas=body.game_schemas(), import_package=package,
+        request_id=body.game_addition_request_id_and_secret, _create_only=True)
+    return GameOut.of(game)
+
+
+def publish_game_update(platform, target, body, changed, verified):
+    game_id = target.id
+    # Preserve package extensions and the original secret, including when an
+    # administrator supplies the master password. Never persist that password.
+    package = copy.deepcopy(target.import_package or {})
+    schemas = body.game_schemas() if changed & LOGIC_FIELDS else target.game_schemas
+    if verified is not None:
+        if verified.get('public_rules_state'):
+            package['public_rules_state'] = True
+        elif not body.all_state_public:
+            package.pop('public_rules_state', None)
+        for key, field in {
+            'language': 'language', 'translations': 'translations', 'rules_text': 'rules',
+            'ui_text': 'ui_instructions', 'tutorial': 'tutorial', 'images': 'images',
+            'unit_tests': 'unit_tests', 'declarative_ui': 'declarative_ui',
+            'walkthrough': 'walkthrough',
+        }.items():
+            if key in package or field in changed:
+                package[key] = verified[key]
+        # Older complete imports did not store their source language explicitly.
+        if package.get('translations'):
+            package['language'] = body.language
+        persisted_package = with_package_secret_hash(package, package_secret_hash(target.import_package))
+        if len(to_json(persisted_package)) > MAX_PACKAGE_BYTES:
+            raise HTTPException(422, 'Combined metadata and images exceed 400000 bytes')
+        stored_content = {'import_package': persisted_package, 'game_schemas': schemas,
+                          'code': body.client_code, 'server_code': body.server_code,
+                          'name': body.name, 'description': body.description,
+                          'alternative_names': body.alternative_names,
+                          'hidden_alternative_names': body.hidden_alternative_names}
+        if len(to_json(stored_content)) > MAX_BODY_BYTES:
+            raise HTTPException(422, 'Stored game package exceeds 900000 bytes; reduce code or schemas')
+    # Authored translations stay inside the capability-protected package.
+    # Global reviewed translation memory belongs to administrators.
+    game = platform.import_agent_game(
+        name=body.name, description=body.description,
+        alternative_names=tuple(body.alternative_names),
+        hidden_alternative_names=tuple(body.hidden_alternative_names),
+        category=body.category,
+        popularity_score=body.popularity_score,
+        all_state_public=body.all_state_public,
+        pass_and_play_handoff=body.pass_and_play_handoff,
+        rules=body.game_rules(), code=body.client_code, server_code=body.server_code,
+        game_schemas=schemas, import_package=package, existing_game_id=game_id,
+        preserve_secret=True, _expected_game=target)
+    return GameOut.of(game)
+
+
 def make_router(platform_dependency):
     router = APIRouter()
 
@@ -667,19 +731,7 @@ def make_router(platform_dependency):
             await run_in_threadpool(game_traces.assert_complete, platform, body)
         except InvalidRequestError as exc:
             raise HTTPException(422, str(exc)) from exc
-        package = await run_in_threadpool(verify_submission, body)
-        game = await run_in_threadpool(platform.import_agent_game,
-            name=body.name, description=body.description, rules=body.game_rules(),
-            alternative_names=tuple(body.alternative_names),
-            hidden_alternative_names=tuple(body.hidden_alternative_names),
-            category=body.category,
-            popularity_score=body.popularity_score,
-            all_state_public=body.all_state_public,
-            pass_and_play_handoff=body.pass_and_play_handoff,
-            code=body.client_code, server_code=body.server_code,
-            game_schemas=body.game_schemas(), import_package=package,
-            request_id=body.game_addition_request_id_and_secret, _create_only=True)
-        return GameOut.of(game)
+        return await run_in_threadpool(publish_new_game, platform, body)
 
     @router.post('/game-test/browser-audit/edits/{game_id}', status_code=202,
                  summary='Validate and queue the merged candidate for a gameplay edit',
@@ -738,50 +790,7 @@ def make_router(platform_dependency):
                 verified = await run_in_threadpool(verify_submission, body, changed_fields=changed)
         except (InvalidRequestError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from exc
-        # Preserve package extensions and the original secret, including when an
-        # administrator supplies the master password. Never persist that password.
-        package = copy.deepcopy(target.import_package or {})
-        schemas = body.game_schemas() if changed & LOGIC_FIELDS else target.game_schemas
-        if verified is not None:
-            if verified.get('public_rules_state'):
-                package['public_rules_state'] = True
-            elif not body.all_state_public:
-                package.pop('public_rules_state', None)
-            for key, field in {
-                'language': 'language', 'translations': 'translations', 'rules_text': 'rules',
-                'ui_text': 'ui_instructions', 'tutorial': 'tutorial', 'images': 'images',
-                'unit_tests': 'unit_tests', 'declarative_ui': 'declarative_ui',
-                'walkthrough': 'walkthrough',
-            }.items():
-                if key in package or field in changed:
-                    package[key] = verified[key]
-            # Older complete imports did not store their source language explicitly.
-            if package.get('translations'):
-                package['language'] = body.language
-            persisted_package = with_package_secret_hash(package, package_secret_hash(target.import_package))
-            if len(to_json(persisted_package)) > MAX_PACKAGE_BYTES:
-                raise HTTPException(422, 'Combined metadata and images exceed 400000 bytes')
-            stored_content = {'import_package': persisted_package, 'game_schemas': schemas,
-                              'code': body.client_code, 'server_code': body.server_code,
-                              'name': body.name, 'description': body.description,
-                              'alternative_names': body.alternative_names,
-                              'hidden_alternative_names': body.hidden_alternative_names}
-            if len(to_json(stored_content)) > MAX_BODY_BYTES:
-                raise HTTPException(422, 'Stored game package exceeds 900000 bytes; reduce code or schemas')
-        # Authored translations stay inside the capability-protected package.
-        # Global reviewed translation memory belongs to administrators.
-        game = await run_in_threadpool(platform.import_agent_game,
-            name=body.name, description=body.description,
-            alternative_names=tuple(body.alternative_names),
-            hidden_alternative_names=tuple(body.hidden_alternative_names),
-            category=body.category,
-            popularity_score=body.popularity_score,
-            all_state_public=body.all_state_public,
-            pass_and_play_handoff=body.pass_and_play_handoff,
-            rules=body.game_rules(), code=body.client_code, server_code=body.server_code,
-            game_schemas=schemas, import_package=package, existing_game_id=game_id,
-            preserve_secret=True, _expected_game=target)
-        return GameOut.of(game)
+        return await run_in_threadpool(publish_game_update, platform, target, body, changed, verified)
 
     public_schema = _request_schema(GameSubmission)
 

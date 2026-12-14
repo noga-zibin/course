@@ -1,35 +1,9 @@
 """Server-recorded traces for the /game-test flow.
 
-The game-test page drives a linear, five-step test run (see
-GAME_DEVELOPMENT_GUIDE.md §9). Every step reports back here, and the rows it
-leaves in the `game_test_traces` collection are what POST /games checks
-before it accepts a game:
-
-- one `submission` row per step 1: the exact import payload the agent is
-  testing (stored chunked, like game bodies), its canonical hash, the game
-  name and the submission secret's hash — never the secret itself;
-- one `server_check` row per step 2 run, with the run's metadata (duration,
-  walks completed, moves made, distinct states visited, terminal states);
-- one `move` row per move played in steps 3–5, holding the creation time,
-  an md5 of the state, view and move, and the UI configuration played in;
-- one `session` row per match played in steps 3–5, holding the match's
-  full record — roster, seed, and every state and move — appended one
-  move at a time as the match is played. Each appended move is verified
-  on arrival (the server re-applies it to the previous recorded state
-  and compares), so a match's evidence is durable from its first move:
-  if the page dies mid-match, the recorded prefix survives and the page
-  resumes the match from it when the inputs are loaded again;
-- one `match_verified` row per match the server re-played and confirmed:
-  pass-and-play and multiplayer matches played to the end (steps 3 and 5),
-  and against-the-computer sessions (step 4), which may stop at the move
-  cap. Verification of the two single-player modes is strict about the
-  turn: every next turn must name exactly one player (or be null). A
-  session writes this row when its terminal move is appended (or, for a
-  capped step-4 session, when the session is closed); the whole-match
-  verify endpoint remains for pages that still record that way.
-
-The publication gate uses the exact candidate and its credential. Steps 2–5
-are recorded against that submission ID and survive submissions for other games.
+The submission stores the exact candidate under its credential hash. The server
+check and declarative scenario progress are durable per submission. The older
+whole-match and incremental traces remain available for diagnostics and existing
+integrations.
 """
 
 import datetime as dt
@@ -49,7 +23,7 @@ NON_TESTED_FIELDS = frozenset({
     "popularity_score", "pass_and_play_handoff",
 })
 
-# The five play resolutions, mirroring RESOLUTIONS in static/game-test.js.
+# The five declarative play-test profiles.
 RESOLUTIONS = (
     {"label": "iPhone 16 Pro Max (phone)", "width": 430, "height": 932},
     {"label": "Samsung Galaxy S25 Ultra (phone)", "width": 412, "height": 915},
@@ -146,7 +120,7 @@ def submission_by_id(store, digest, submission_id):
 
 
 def record_submission(store, *, secret, game_name, body_dict, browser_version=None, runtime_schemas=None,
-                      public_rules_state=False):
+                      public_rules_state=False, ui_required=False):
     """Step 1: store the exact import payload under test, chunked like a
     game body, and return the submission row."""
     submission_id = secrets_module.token_hex(16)
@@ -173,6 +147,8 @@ def record_submission(store, *, secret, game_name, body_dict, browser_version=No
         row["public_rules_state"] = True
     if credential_redacted:
         row["credential_redacted"] = True
+    if ui_required:
+        row["ui_required"] = True
     with store.atomic():
         for i, part in enumerate(parts):
             store.raw_put(
@@ -929,6 +905,15 @@ def evaluate(store, secret, body, *, submission_id=None):
     submission_id = latest["id"]
     checks = rows_for_submission(store, submission_id, kind="server_check")
     steps["step2"] = {"done": any(row.get("passed") for row in checks)}
+    ui_test = store.raw_get(store.ref(TRACE_KIND, "ui:" + submission_id))
+    if ui_test is not None or latest.get("ui_required"):
+        complete = bool(ui_test and ui_test["complete"] and steps["step2"]["done"])
+        gaps = []
+        if not steps["step2"]["done"]:
+            gaps.append("step 2 (server code tests) has not passed for the tested inputs")
+        if not complete:
+            gaps.append("finish the declarative scenarios at POST /game-test/play")
+        return {**steps, "ui": {"done": complete}, "complete": complete}, gaps
     verified = rows_for_submission(store, submission_id, kind="match_verified")
     moves = rows_for_submission(store, submission_id, kind="move")
     gaps = []
@@ -1033,7 +1018,7 @@ def _iso(value):
 
 
 # ---------------------------------------------------------------------------
-# HTTP endpoints used by the test page
+# HTTP authoring and trace endpoints
 # ---------------------------------------------------------------------------
 
 
@@ -1171,7 +1156,7 @@ def make_router(platform_dependency):
         # The inputs are stored server-side from here on, so they must pass
         # the same verification as a final submission (translations,
         # artifacts and all the code checks) before anything is recorded.
-        from game_platform.agent_import import game_edit_target, verify_submission
+        from game_platform.agent_import import game_edit_target, is_master, verify_submission
 
         if body.game_id:
             game_edit_target(request, platform, body.game_id, payload.secret)
@@ -1182,6 +1167,7 @@ def make_router(platform_dependency):
             game_name=payload.game_name,
             body_dict=body.model_dump(),
             public_rules_state=verified.get("public_rules_state", False),
+            ui_required=not body.game_id and not is_master(request, payload.secret),
         )
         return {
             "submission_id": row["id"],
@@ -1231,6 +1217,66 @@ def make_router(platform_dependency):
         }
         record_row(store, record)
         return report
+
+    from game_platform.ui_authoring import PlayIn
+
+    @router.post("/game-test/play", dependencies=[Depends(validation_slot)])
+    def play_candidate(request: Request, payload: PlayIn, platform=Depends(platform_dependency)):
+        from game_platform import ui_authoring
+        from game_platform.agent_import import (
+            GameUpdate, game_edit_target, is_master, merge_update, publish_game_update,
+            publish_new_game, verify_submission,
+        )
+        from game_platform.game_logic import GameLogicError, InvalidMoveError
+        from game_platform.schemas import GameOut
+        from game_platform.service import ConflictError, InvalidRequestError
+
+        store = store_of(platform)
+        check_secret(payload.secret, request)
+        submission = owned_submission(store, payload.secret, payload.submission_id)
+        body = stored_body(store, submission, payload.secret)
+        target = None
+        if body.game_id:
+            target = game_edit_target(request, platform, body.game_id, payload.secret)
+        elif is_master(request, payload.secret):
+            raise HTTPException(422, "Use a new game secret to publish a game")
+        try:
+            progress, response = ui_authoring.play(
+                store, submission, body, payload, target_version=target.version if target else None,
+            )
+            if response["status"] != "complete":
+                return response
+
+            # Import after the trace transaction commits. A retry after a lost
+            # response can recover the already-published content.
+            candidate = GameUpdate.model_validate(body.model_dump(exclude_none=True))
+            if target is not None:
+                merged, changed = merge_update(target, candidate)
+                if changed and target.version != progress["target_version"]:
+                    raise ConflictError("The game changed during testing; submit the new candidate")
+                if changed:
+                    verified = verify_submission(merged, changed_fields=changed)
+                    game = publish_game_update(platform, target, merged, changed, verified)
+                else:
+                    game = GameOut.of(target)
+            else:
+                existing = platform.find_game_by_addition_request_id(payload.secret)
+                if existing is not None:
+                    _, changed = merge_update(existing, candidate)
+                    if changed or not existing.published:
+                        raise ConflictError("This secret already identifies a different published game")
+                    game = GameOut.of(existing)
+                else:
+                    game = publish_new_game(platform, GameSubmission.model_validate(body.model_dump()))
+            ref = ui_authoring.progress_ref(store, submission["id"])
+            with store.atomic():
+                row = store.raw_get(ref)
+                store.raw_put(ref, {**row, "game_id": game.id, "version": game.version})
+            return {**response, "status": "published", "game_id": game.id, "version": game.version, "name": game.name}
+        except ConflictError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (InvalidRequestError, GameLogicError, InvalidMoveError, ValueError) as exc:
+            raise HTTPException(422, str(exc).replace(payload.secret, "[private credential]")) from exc
 
     @router.post("/game-test/moves", status_code=201)
     def record_move(request: Request, payload: MoveIn, platform=Depends(platform_dependency)):

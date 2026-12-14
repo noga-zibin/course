@@ -347,61 +347,39 @@ def test_action_prefixes_preserve_maximum_continuation_and_priority():
     assert vm.eval("prefixes({start:{2:['a','b']},a:{2:['end']}}, [2,2])") == '[["a",[2]]]'
 
 
-def test_builder_can_preview_record_and_publish_only_the_tested_candidate(monkeypatch):
+def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
-    body, payload = object(), {"name": "Example"}
     calls = []
-    packages = []
     published = []
-
-    def prepare(args, game_id, secret, platform):
-        packages.append(args["package"])
-        return body, payload, set()
-
-    def preview(candidate, *, example, clicks):
-        assert candidate is body
-        calls.append(("preview", example, clicks))
-        return {"views": [{"device": "desktop"}, {"device": "phone"}]}
-
-    def record(candidate, secret, stage):
-        assert candidate is body
-        calls.append(("record", secret))
-
-    def publish(candidate, changes, game_id, secret, stage):
-        assert candidate is body and changes is payload and game_id is None
-        calls.append(("publish", secret))
-        return {"id": "example", "name": "Example"}
-
     catalog_review = {"game": "Example", "findings": "No match.", "games_checked": 5, "related_games": []}
+    package = {"name": "Example"}
+
+    def api(path, *, body, secret):
+        assert path == "/game-test/play" and secret == "private"
+        assert body["submission_id"] == "staged"
+        calls.append(body)
+        if "events" in body:
+            return {"status": "published", "game_id": "example", "name": "Example"}
+        return {"status": "playing", "revision": 0, "goal": {"type": "finish"}}
 
     def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort, advance=None):
         context = json.loads(prompt)
         assert context["catalog_review"] == catalog_review
-        assert context["latest_player_message"] == "Continue the build."
-        assert effort == "xhigh"
         assert schema is game_builder.PLAN_STAGE and callable(advance)
-        assert {item["name"] for item in tools} >= {"playwright_game_test", "test_game", "submit_game"}
-        args = {"package": {"name": "Example"}}
-        assert "error" in call_tool("submit_game", {"test_id": "untested"})
-        assert "views" in call_tool("playwright_game_test", {**args, "example": 1, "clicks": ["Start"]})
-        tested = call_tool("test_game", args)
-        assert tested["required_tests"] == "passed"
-        assert "error" in call_tool("submit_game", {"test_id": "wrong"})
-        call_tool("submit_game", {"test_id": tested["test_id"]})
+        assert {item["name"] for item in tools} >= {"test_game", "play_game"}
+        action = {"revision": 0, "events": [{"type": "tap", "id": "start"}], "restart": False}
+        assert "error" in call_tool("play_game", action)
+        assert call_tool("test_game", {"package": package})["goal"] == {"type": "finish"}
+        call_tool("play_game", action)
         pytest.fail("Publication should complete the turn")
 
-    monkeypatch.setattr(agent, "prepare_candidate", prepare)
-    monkeypatch.setattr(agent, "stage_tests", record)
-    monkeypatch.setattr(agent, "publish_candidate", publish)
+    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (object(), package, set()))
+    monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged", "secret": "private"})
+    monkeypatch.setattr(agent, "game_api", api)
     monkeypatch.setattr(agent, "respond", respond)
-    monkeypatch.setattr(game_builder, "preview_game", preview)
-    messages = [{"role": "user", "text": "Continue the build."},
-                {"role": "assistant", "text": "The last attempt ended before publication."}]
-    agent.author({"secret": "private"}, messages, None,
+    agent.author({"secret": "private"}, [{"role": "user", "text": "Continue the build."}], None,
                  lambda stage: None, lambda id, name: published.append((id, name)), catalog_review=catalog_review)
-    assert packages == [{"name": "Example"}, {"name": "Example"}]
-    assert calls == [("preview", 1, ["Start"]), ("preview", 0, []),
-                     ("record", "private"), ("publish", "private")]
+    assert len(calls) == 2 and calls[-1]["events"] == [{"type": "tap", "id": "start"}]
     assert published == [("example", "Example")]
 
 
@@ -425,12 +403,12 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
             assert context["build_progress"]["saved_fields"] == ["name"]
             assert call_tool("read_game_draft", {"fields": ["name"]}) == {"name": "Three Squares"}
             call_tool("save_game_draft", {"fields": {"server_code": "rules"}})
-            calls.append(call_tool("test_game_draft", {})["test_id"])
+            calls.append(call_tool("test_game_draft", {})["revision"])
             raise game_builder.TransientBuildError("The game builder lost its Codex session.")
         assert session_count == 3
-        assert context["build_progress"]["test_id"] == calls[0]
+        assert context["build_progress"]["play_test_started"] is True
         assert context["build_progress"]["remaining_tests"] == 2
-        call_tool("submit_game", {"test_id": calls[0]})
+        call_tool("play_game", {"revision": calls[0], "events": [{"type": "tap", "id": "play"}], "restart": False})
         pytest.fail("Publication should complete the original request")
 
     def prepare(args, game_id, secret, platform):
@@ -439,10 +417,10 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
 
     monkeypatch.setattr(agent, "prepare_candidate", prepare)
     monkeypatch.setattr(agent, "respond", respond)
-    monkeypatch.setattr(agent, "stage_tests", lambda *_: None)
-    monkeypatch.setattr(game_builder, "preview_game", lambda *args, **kwargs: {"views": []})
-    monkeypatch.setattr(agent, "publish_candidate",
-                        lambda *_: {"id": "three-squares", "name": "Three Squares"})
+    monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged", "secret": "private"})
+    monkeypatch.setattr(agent, "game_api", lambda path, *, body, secret:
+                        {"status": "published", "game_id": "three-squares", "name": "Three Squares"}
+                        if body.get("events") else {"status": "playing", "revision": 0})
     agent.author({"secret": "private"}, [{"role": "user", "text": "Build Three Squares."}], None,
                  stages.append, lambda id, name: published.append((id, name)))
     assert published == [("three-squares", "Three Squares")]

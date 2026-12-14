@@ -18,9 +18,8 @@ game, follow the partial-update instructions below.
 For a named traditional game, check the BuildPlay catalog, verify the standard
 rules against public references, and write original rules and presentation from
 an empty draft. The Portal builder rehearses public-state rules to produce a
-walkthrough and replay examples. It previews the exact draft in Playwright,
-records the required match traces, and publishes the candidate after it passes
-those checks.
+walkthrough and replay examples. It then plays the candidate through the
+declarative scene API until the server confirms publication.
 
 1. Write deterministic rules implementing the [server game API](docs/server-side-game-api.md).
    When a move ends the match, return `turn: null` and report the
@@ -49,23 +48,10 @@ those checks.
    local interaction or your own accepted move, such as turning a Twist Five
    plate; see [explicit scene animations](docs/declarative-games.md#animate-your-own-turn-and-local-interactions).
    Games without this function keep the existing default animations.
-4. Review scenes in `/static/declarative-test.html`; validate them with
-   `POST /games/declarative/validate`. Include phone/tablet, spectators, covered
-   pieces, available actions and complete matches in the review.
-   In a live web match, open the match menu to enable **Sound on** and check the
-   shared move feedback: placements pulse, cards flip, dice roll, moving pieces lift,
-   and captured pieces shrink away. Sounds default off, save per browser, and play
-   only for newly accepted moves. Check with reduced motion enabled as well.
-   In the published **Battleship** game, start a match from the Portal game
-   page. During setup, tap an arrow once to lay the selected ship in that
-   direction. **Next ship** changes the ship and **Rotate ship** changes its
-   direction. Check that unavailable starting squares prevent overlaps and
-   touching ships, including diagonal contact. Review all five placements,
-   then select **Confirm fleet**. **Undo last ship** also works after placing
-   the fifth ship. **Deploy random fleet** replaces the entire draft and
-   submits it immediately. In battle, tap an untried square on the large
-   target grid. The small grid shows incoming shots on your fleet. Check the
-   shot coordinate, hit or miss, sunk hulls and final winner in both seats.
+4. Inspect the reducer with `POST /games/declarative/validate` as needed. Use
+   the [declarative play tests](docs/agent-game-import.md#declarative-play-tests)
+   to exercise the actual controls and their effect on game state. Review
+   enabled actions, piece visibility, spectator views and complete matches.
 5. Write a [guided walkthrough](docs/declarative-games.md#guided-walkthroughs) that
    teaches someone who has never read the rules. Introduce the goal, play a
    complete match, and explain the decisions behind the first three moves.
@@ -75,42 +61,17 @@ those checks.
    translations and an `alternative_names` array. Research established names,
    regional spellings and names in other languages for the same game. Portal
    search uses these names regardless of the player's selected language. Use
-   an empty array when you cannot confirm an alternative. Record the complete REST test flow described in the
-   [import guide](docs/agent-game-import.md). The trace endpoints retain their
-   `/game-test/*` names; the old HTML submission page is removed.
-6. Set `category` to the closest permanent Portal category ID from
-   `GET /v2/games/carousels` (`new` is managed automatically). Include it in
-   the package submitted to `POST /games/declarative`. Keep its submission
-   secret private, save the returned game ID and verify placement in the chosen
-   carousel after the catalog refreshes.
-
-Before submitting a new game or a gameplay edit, we recommend running the
-Playwright chaos audit against the complete candidate package. It exercises
-random browser interactions on desktop and mobile for every supported player
-count and saves reproducible failure replays. This is a development recommendation;
-the create, edit and recorded-test APIs do not enqueue it or require its verdict.
-
-On a development machine or an isolated CI runner with the Python requirements
-installed, prepare the browser tooling and run:
-
-```sh
-npm ci
-npm --prefix frontends/portal ci
-npm run build:portal
-npx playwright install --with-deps chromium
-PYTHONPATH=.. python audit/submission-browser.py candidate --game-package /path/to/game.json
-```
-
-Use the complete merged package for an edit. The command creates a disposable
-local game, writes `test-results/development-chaos.json` with seeds and failure
-replays, and exits unsuccessfully if an issue is found. It does not publish the
-candidate or save its submission credential in the report. Inspect the replay,
-fix the issue, and rerun before submitting. Keep these browser runs off the
-shared production VM.
-
-The separately scheduled weekly Codex audit runs the published catalog on GitHub
-runners, investigates failures, and validates repairs. See
-[the weekly audit procedure](audit/weekly-chaos-codex.md).
+   an empty array when you cannot confirm an alternative.
+6. Read the standing categories from `GET /v2/games/carousels`. Set the
+   closest `category` and a `popularity_score` from 0 to 100. Stage the complete
+   package with `POST /game-test/submissions` and run
+   `POST /game-test/server-check`.
+7. Call `POST /game-test/play` to get the scene and goal. Send events from that
+   scene until the response says `status: published`. The server supplies each
+   scenario, including the winning seats, play modes and viewport profiles.
+   Save the returned game ID and verify the game in its Portal category.
+   In the Portal builder, `test_game_draft` starts the checks and `play_game`
+   continues the same submission.
 
 Update an existing game only through `PATCH /games/{game_id}`, including its
 submission secret or the configured master password in
@@ -128,7 +89,6 @@ for the authentication, merge and validation contracts.
 
 [The catalog packages](games/declarative) and
 [the standalone import example](examples/agent-game.json) show the payload.
-`tools/publish_declarative_games.py` runs the recorded publication flow.
 Regenerate the converted packages with
 `node tools/build_html_declarative_conversions.mjs`; this writes local examples
 only. When regenerating a package, keep its authored walkthrough and caption translations,

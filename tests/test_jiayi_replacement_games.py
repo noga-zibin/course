@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from game_platform.agent_import import GameImport
 from game_platform.declarative_ui import DeclarativeLogic
-from game_platform.tools.publish_declarative_games import play_trace
+from game_platform.tools.game_ui_driver import play_trace
 
 pytestmark = pytest.mark.game_specific
 

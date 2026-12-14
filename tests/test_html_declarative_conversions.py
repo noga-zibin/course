@@ -16,7 +16,7 @@ from game_platform.game_logic import GameLogic, InvalidMoveError
 from game_platform.game_testing import test_server_code as run_random_walks
 from game_platform.models import GameRules
 from game_platform.tests.test_declarative_example_hints import inputs
-from game_platform.tools.publish_declarative_games import offered_events
+from game_platform.tools.game_ui_driver import offered_events
 
 pytestmark = pytest.mark.game_specific
 

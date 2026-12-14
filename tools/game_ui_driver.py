@@ -1,15 +1,6 @@
-"""Publish the reviewed packages through the ordinary authoring and import APIs.
-
-Runs real QuickJS rules and presentation events, then asks the server to replay
-every trace. This is protocol/rules evidence; run the browser suite separately
-for layout and gestures. It creates authoring traces and game records, never
-production accounts or matches. Private submission secrets stay in a mode-0600
-file outside the checkout. Re-running resumes the same publications.
-"""
+"""Declarative event and trace helpers for game authoring and catalog diagnostics."""
 from __future__ import annotations
 
-import argparse
-import hashlib
 import json
 import os
 import re
@@ -20,7 +11,6 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from game_platform.agent_import import GameImport, GameSubmission
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_contract import ContractLogic
 from game_platform.public_game_state import verify_public_view
@@ -1212,141 +1202,3 @@ def request(base, path, data=None, *, method=None):
             for value in private_values:
                 detail = detail.replace(value, "[private secret]")
             raise RuntimeError(f"{safe_path}: HTTP {exc.code}: {detail[:5000]}") from None
-
-
-def publication_evidence(kind, body, entry, game):
-    return {"kind": kind, "id": game["id"], "name": game["name"], "version": game["version"],
-            "renderer_type": game["renderer_type"], "authoring_complete": True,
-            "server_code_sha256": hashlib.sha256(body.server_code.encode()).hexdigest(),
-            "verified_sessions": entry["sessions"]}
-
-
-def publish(base, state_path, kinds, *, package_directory=None):
-    state = json.loads(state_path.read_text()) if state_path.exists() else {"base_url": base, "games": {}}
-    if state["base_url"] != base:
-        raise ValueError("use a different private state file for each target server")
-    evidence = []
-    package_directory = PACKAGES if package_directory is None else package_directory
-    for kind in kinds:
-        entry = state["games"].setdefault(kind, {"secret": secrets.token_urlsafe(32)})
-        if not re.fullmatch(r"[a-zA-Z0-9_-]+", kind):
-            raise ValueError("Package names must contain only letters, numbers, hyphens or underscores")
-        package = json.loads((package_directory / f"{kind}.json").read_text())
-        package["game_addition_request_id_and_secret"] = entry["secret"]
-        if entry.get("id"):
-            package["game_id"] = entry["id"]
-        model = GameImport if entry.get("id") else GameSubmission
-        body = model.model_validate(package)
-        source_hash = hashlib.sha256(canonical_json(body.model_dump(exclude={"game_id"})).encode()).hexdigest()
-        if entry.get("source_hash") != source_hash:
-            entry.update(source_hash=source_hash, steps={}, sessions=[])
-        save_private(state_path, state)
-        if entry.get("id") and entry.get("published_source_hash") == source_hash:
-            current = request(base, f"/games/{urllib.parse.quote(entry['id'], safe='')}")
-            actual_hash = hashlib.sha256(canonical_json(current).encode()).hexdigest()
-            if actual_hash == entry.get("published_game_hash"):
-                evidence.append(publication_evidence(kind, body, entry, current))
-                print(f"Already current {kind}: {current['id']} v{current['version']}", flush=True)
-                continue
-        common = {"secret": entry["secret"]}
-        if entry.get("submission_game_id") != body.game_id:
-            entry.update(steps={}, sessions=[])
-        if not entry.get("submission_id") or not entry["steps"].get("submitted"):
-            submitted = request(base, "/game-test/submissions", {**common, "game_name": body.name, "body": package})
-            entry["submission_id"] = submitted["submission_id"]
-            entry["submission_game_id"] = body.game_id
-            entry["steps"]["submitted"] = True
-            save_private(state_path, state)
-        common["submission_id"] = entry["submission_id"]
-        if not entry["steps"].get("server_check"):
-            checked = request(base, "/game-test/server-check", common)
-            if not checked.get("passed"):
-                raise RuntimeError(f"{kind}: server checks failed: {checked}")
-            entry["steps"]["server_check"] = True
-            save_private(state_path, state)
-        for i, (mode, count, seat) in enumerate(publication_configurations(body)):
-            step_key = f"{i}:{mode}:{count}:{seat if seat is not None else 'all'}"
-            if step_key in entry["steps"]:
-                continue
-            observation = None
-            for attempt in range(6):
-                trace, observations = play_trace(body, seed=903 + i + 1009 * attempt, mode=mode,
-                                                 human_seat=seat, num_players=count)
-                if mode != "against_computers":
-                    break
-                observation = next((row for row in observations if row["player_index"] == seat), None)
-                if observation is not None:
-                    break
-            else:
-                raise ValueError(f"{kind}: no trace gave human seat {seat + 1} a turn with {count} players")
-            config = {"num_players": len(trace["players"]), "resolution": RESOLUTIONS[i % len(RESOLUTIONS)]["label"],
-                      "orientation": "vertical" if i % 2 == 0 else "horizontal",
-                      "human_player_index": seat}
-            session = f"release-{kind}-{secrets.token_hex(8)}"
-            record = {**common, "mode": mode, "config": config, "session_id": session}
-            verified = request(base, "/game-test/verify-match", {**record, **trace})
-            if not verified.get("verified"):
-                raise RuntimeError(f"{kind}: trace replay failed")
-            if observation is not None:
-                request(base, "/game-test/moves", {**record, **observation})
-            entry["steps"][step_key] = True
-            entry["sessions"].append({"mode": mode, "config": config, "moves_verified": len(trace["moves"])})
-            save_private(state_path, state)
-        tested_query = urllib.parse.urlencode(common)
-        status_path = "/game-test/status?" + tested_query
-        status = request(base, status_path)
-        if not status.get("steps", {}).get("complete"):
-            raise RuntimeError(f"{kind}: authoring gate incomplete: {status.get('gaps')}")
-        # Freeze the exact tested host, even if a deployment changed the default
-        # renderer asset version between step 1 and this final import. Known old
-        # platform hosts remain valid; regenerating one would change the hash.
-        tested = request(base, "/game-test/submission?" + tested_query)
-        recorded = GameImport.model_validate(tested["body"])
-        if tested["submission_id"] != entry["submission_id"] or (
-            recorded.model_dump(exclude={"client_code"}) != body.model_dump(exclude={"client_code"})
-        ):
-            raise RuntimeError(f"{kind}: the selected tested package changed; restart its authoring flow")
-        # Creation and updates share the tested payload, but updates always
-        # name the saved game explicitly and use the single PATCH endpoint.
-        if entry.get("id"):
-            game = request(base, f"/games/{urllib.parse.quote(entry['id'], safe='')}",
-                           recorded.model_dump(exclude_none=True), method="PATCH")
-        else:
-            try:
-                game = request(base, "/games/declarative", recorded.model_dump(exclude_none=True))
-            except ExistingPublication as existing:
-                # Creation may have committed before its response or local ID
-                # was saved. Recover the secret-bound ID, then use PATCH.
-                entry["id"] = existing.existing_game_id
-                save_private(state_path, state)
-                game = request(base, f"/games/{urllib.parse.quote(entry['id'], safe='')}",
-                               recorded.model_dump(exclude_none=True), method="PATCH")
-        entry["id"] = game["id"]
-        entry["version"] = game["version"]
-        entry["published_source_hash"] = source_hash
-        entry["published_game_hash"] = hashlib.sha256(canonical_json(game).encode()).hexdigest()
-        save_private(state_path, state)
-        evidence.append(publication_evidence(kind, body, entry, game))
-        print(f"Published {kind}: {game['id']} v{game['version']}", flush=True)
-    return evidence
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-url", required=True)
-    parser.add_argument("--state-file", type=Path, required=True)
-    parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--packages", type=Path, default=PACKAGES)
-    parser.add_argument("--kinds", nargs="+", default=list(DEMO_KINDS))
-    args = parser.parse_args()
-    checkout = PACKAGES.parents[1]
-    if args.state_file.resolve().is_relative_to(checkout):
-        parser.error("private state file must be outside the checkout")
-    if args.report.resolve() == args.state_file.resolve():
-        parser.error("report and private state must use different files")
-    evidence = publish(args.base_url.rstrip("/"), args.state_file, args.kinds, package_directory=args.packages)
-    args.report.write_text(json.dumps({"base_url": args.base_url, "games": evidence}, indent=2) + "\n")
-
-
-if __name__ == "__main__":
-    main()

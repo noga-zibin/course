@@ -160,7 +160,7 @@ actual values, and validates the fields and dependencies that changed:
 | Actual change | Validation |
 |---|---|
 | `server_code`, `unit_tests`, allowed player counts or join/leave behavior | Validate test artifacts, schemas and rosters; run approved examples, settlement and move checks, and random walks against the resulting server logic. A fresh recorded presentation test flow is not required when the presentation is unchanged. |
-| `declarative_ui` or its generated `client_code` | Validate the resulting presentation and localization, including its examples, and require the complete recorded `/game-test/*` flow for the resulting full payload. Review the changed scenes and interactions in the scene playground. |
+| `declarative_ui` or its generated `client_code` | Validate the resulting presentation and localization, including its examples, and require the complete recorded `/game-test/*` flow for the resulting full payload. |
 | Walkthrough | Validate translated captions and replay at least one legal move against the resulting rules. |
 | Name, description, textual `rules`, `ui_instructions`, tutorial, images, language or translations | Validate the relevant text, translation, tutorial or image contracts and size limits. Do not run random walks or require a recorded presentation test flow for these edits alone. |
 | `all_state_public` | Validate the flag and size limits. Setting it to true requires identical state and view schemas and an omitted or identity `viewFor`. It also clears the stored handoff flag. |
@@ -227,23 +227,11 @@ is inserted. The checks, in order:
    `language` one of the 8 supported locales, `allowed_player_counts`
    unique integers 1–10, each code field 1–200,000 chars, 4–6 images,
    `game_addition_request_id_and_secret` 16–200 chars, required.
-2a. **Recorded test flow.** The game must have completed the five-step test
-   REST flow under this secret: the endpoint looks up
-   the exact recorded candidate for `game_addition_request_id_and_secret`,
-   matches the payload with search names excluded, and requires steps 2–5
-   complete for that submission (server code tests passed; one verified
-   pass-and-play match and one verified multiplayer match per allowed player
-   count; every screen size and both orientations covered at least once
-   across steps 3–5 together; recorded against-the-computer matches for the
-   required seat pairs — the smallest player count from its first and last
-   seat, plus the largest count from its last seat).
-   A shortfall returns 422 naming the missing steps. Any code change after
-   step 1 therefore needs a fresh run before resubmitting. Step 1 itself is
-   the `POST /game-test/submissions` call, which runs this endpoint's full
-   verification (checks 2–8) on the payload before storing it. Retrieve the stored
-   inputs with `GET /game-test/submission`, specifying the credential and the
-   returned `submission_id`. Use the same ID for status and session operations.
-   Reads without an ID retain the latest-submission behavior for older callers.
+2a. **Recorded test flow.** Stage the exact candidate with
+   `POST /game-test/submissions`, run the server check, and complete the
+   [declarative play tests](#declarative-play-tests). New games cannot be imported before completing their declarative scenarios.
+   Older submissions and existing-game automation can still use the trace
+   endpoints. The Portal builder uses declarative play for gameplay edits.
 3. **Translations — all 8 languages.** `translations` must cover exactly the
    7 languages other than the game's own language. Each entry is checked for
    exact key coverage of the client string table and the tutorial vocabulary
@@ -377,6 +365,63 @@ published = response.json()
 print(published['id'], published['version'])
 ```
 
+## Declarative play tests
+
+1. Read `GET /games/schema` and `GET /v2/games/carousels`. Prepare the game
+   package and generate a private game secret. For a gameplay edit, stage the
+   complete merged package with its existing `game_id`.
+2. Send `POST /game-test/submissions` with `secret`, `game_name` and `body`.
+   The body's `game_addition_request_id_and_secret` must match `secret`. Keep
+   the returned `submission_id`.
+3. Send `POST /game-test/server-check` with `secret` and `submission_id`.
+   Continue once it returns `passed: true`.
+4. Send `POST /game-test/play` with those same two fields. Read the returned
+   `scene`, `view`, `player_index`, `configuration`, `goal` and `revision`.
+   Repeat the endpoint with the current revision and up to 16 UI events from
+   the scene. Each event is applied in order. For example:
+
+   ```json
+   {
+     "secret": "<private credential>",
+     "submission_id": "<submission ID>",
+     "revision": 0,
+     "events": [
+       {"type": "tap", "id": "piece-4"},
+       {"type": "drop", "id": "piece-4", "piece_id": "piece-4", "target_id": "square-8"}
+     ]
+   }
+   ```
+
+The server owns the match seed, rules state and each seat's local interaction
+state. It runs the game's reducer and applies any emitted move through the
+authoritative rules. Use target IDs in the scene for drags. Use the supported
+piece actions for rotations, flips and scaling. Use `change` for controls
+accepting values. The response reports how many events it applied. A sequence
+stops when a scenario ends, so refresh IDs before sending the next sequence.
+
+Competitive pass-and-play requires a terminal win for each seat at each allowed
+player count. Use explicit terminal outcomes in the package examples. Games
+whose examples establish a cooperative or noncompetitive completion can use a
+finish goal instead. Computer scenarios advance the bots on the server and
+check that the configured human seat can make a move. Multiplayer scenarios
+run to a terminal state. The plan covers the five viewport profiles and both
+orientations. The reducer receives the dimensions in
+`state_changed.test_viewport`. This checks declarative scenes and action
+semantics. Browser rendering and physical gesture behavior have separate
+platform coverage.
+
+When the outcome misses a goal, the response is `restart_required`. Send the
+current revision and `"restart": true` to retry that scenario with a fresh seed.
+Sending only the secret and submission ID reads the current scene. A stale
+revision returns the current state with `stale_revision: true`, so a retry
+cannot play the same event twice. If you change the candidate, stage it and
+run the server check again.
+
+The final passing call publishes the stored package and returns
+`status: published`, `game_id` and `version`. Read the published game with
+`GET /games/{game_id}` and verify the chosen carousel. Updates use the existing
+game and version rules.
+
 ## Instructions for a game-writing agent
 
 Use steps 1–6 below for an authorized new-game task. For an explicitly authorized
@@ -390,27 +435,10 @@ and production settings outside the task's scope.
 3. Implement server rules and a declarative presentation. Supply a tutorial, cover,
    supporting illustrations and a complete walkthrough with an explained opening and finish. Use translation tables, accessible controls and
    player/spectator views. Never expose secret state through `viewFor`.
-4. Write independent rule assertions and illegal-move/privacy tests, plus the
-   required initial/intermediate/terminal examples. Generated replay snapshots
-   alone do not establish rule correctness. Run random walks to completion.
-   Inspect scenes, layout and gestures in `/static/declarative-test.html` on
-   phone, tablet and laptop sizes in both orientations. This playground emits
-   UI events and previews scenes; it does not apply the game's rules or play
-   complete matches. Exercise actual gameplay in browser integration tests and
-   record steps 1–5 through the `/game-test/*` REST endpoints. The
-   `tools/publish_declarative_games.py` example records rules and presentation
-   traces for server replay; browser checks provide the layout and gesture
-   evidence separately. Cover every supported player count and the required
-   pass-and-play, multiplayer and computer-seat scenarios. Keep fixed controls
-   usable, and verify pieces and targets reach at least 32×32 CSS pixels when
-   magnified for precise play. Require contrast of 4.5:1 for normal text and
-   3:1 for large text and essential control boundaries. Repeat logic calls with
-   identical inputs, context and random seed to check determinism; applying a
-   move twice to successive states is not an equivalent idempotence test. Report
-   what was actually tested, including any untested modes or viewports. Save the
-   traces, wait for server verification, then retrieve the stored submission
-   and replay traces to verify persistence. Browser access must be provided to
-   the agent separately; the text-only generation API cannot operate the page.
+4. Write independent rule assertions and illegal-move tests. Supply the
+   initial, intermediate and terminal examples and run random walks to
+   completion. Drive the complete candidate with the declarative play tests
+   above and report which scenarios passed.
 5. Submit only to the agreed isolated test instance with your assigned account.
    Record the response ID and validation results. A 201 means the game is
    published; never claim otherwise.
@@ -442,21 +470,3 @@ For an authorized existing-game edit:
 For a batch, assign one game per agent only when delegation is explicitly
 requested. Keep credentials out of agent prompts and payload artifacts. Track
 successes and failures individually; do not silently substitute duplicate games.
-
-## Recommended browser chaos audit
-
-Before submitting a new game or a gameplay edit, run the optional Playwright
-chaos audit against its complete candidate package on a development machine or
-an isolated CI runner. Follow the setup and command in
-[the game development guidelines](../GAME_DEVELOPMENT_GUIDE.md).
-
-The audit checks desktop and mobile interactions for all supported player counts
-and saves seeded failure replays. Review and repair any findings before submitting.
-Game creation, edits and `POST /game-test/submissions` do not queue chaos jobs,
-and `GET /game-test/status` reports the required recorded gameplay checks without
-waiting for a chaos verdict. The ordinary logic, schema, translation and recorded
-presentation checks described above still apply.
-
-The weekly Codex audit separately tests all published games on GitHub runners
-and investigates and verifies repairs. It does not run browser tests on the
-production API VM.

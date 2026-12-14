@@ -9,7 +9,7 @@ from pathlib import Path
 
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_logic import GameLogic
-from game_platform.tools.publish_declarative_games import ui_message
+from game_platform.tools.game_ui_driver import ui_message
 from game_platform.tools.reviewed_walkthrough import include_reviewed_walkthrough
 
 PACKAGES = Path(__file__).resolve().parents[1] / 'games' / 'declarative'

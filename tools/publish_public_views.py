@@ -22,7 +22,7 @@ from game_platform.agent_import import GameImport
 from game_platform.firestore_logging import log_firestore_attempt
 from game_platform.game_traces import inputs_hash
 from game_platform.public_game_state import uses_public_rules_state
-from game_platform.tools.publish_declarative_games import request, save_private
+from game_platform.tools.game_ui_driver import request, save_private
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'https://buildplay.fun'

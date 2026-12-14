@@ -899,7 +899,6 @@ Once the server is running, open these pages in a browser:
   leave, delete or hide), and renders its declarative scene with platform-owned
   boards, pieces and controls. The page polls for other players' moves. Links like
   `/match/<code>` open a match directly, also for people who aren't playing in it.
-- `/static/declarative-test.html`: inspect declarative scenes and their UI events.
   Use the [recorded REST test flow](docs/agent-game-import.md) to verify complete
   matches and publish the tested package.
 - `/console`: API console. Pick an operation, fill in its parameters and JSON
@@ -1319,12 +1318,11 @@ Making a new move after undo clears the redo branch. Restart resets the session.
 
 ### Declarative authoring and recorded tests
 
-Use `/static/declarative-test.html` for scene previews and
-`POST /games/declarative/validate` for bounded presentation probes. The HTML
-submission page has been removed. The `/game-test/*` REST endpoints continue
-to record submissions, server checks and verified play traces for declarative
-publication. `tools/publish_declarative_games.py` exercises the complete flow.
-See [the import API](docs/agent-game-import.md) for the test gate and payload.
+Stage the candidate with `POST /game-test/submissions`, run the server check
+and drive the returned board scenes with `POST /game-test/play`. The final
+passing scenario publishes the game. See the
+[authoring API](docs/agent-game-import.md#declarative-play-tests) for requests
+and responses.
 
 ## UI tests and CI/CD
 
@@ -1435,12 +1433,9 @@ use medium reasoning and authoring uses high reasoning. Put the existing feedbac
 to apply that setting. Game creation requires the configured account's existing
 Codex login. Existing conversations remain readable while the runner is disabled.
 
-Each turn runs in a separate restricted systemd unit. The builder uses scoped
-tools to read authoring contracts, preview its draft in the game playground
-with Playwright, record the required game API tests, and publish the tested
-candidate. The Playwright preview uses the installed browser audit runtime
-in `/opt/buildplay-game-audit` and opens only the playground in a separate
-unit without network access. Scheduled browser chaos audits are independent.
+Each turn runs in a separate restricted systemd unit. The builder reads the
+authoring contracts, validates its draft and plays the returned declarative
+scenes through the game API. The server publishes when the scenarios pass.
 BuildPlay keeps the write credential in the private conversation record and
 supplies it for testing and future updates.
 

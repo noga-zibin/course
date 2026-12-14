@@ -1,3 +1,5 @@
+> Historical validation record. Current game submissions use the [declarative play-test API](agent-game-import.md#declarative-play-tests).
+
 # Declarative games validation
 
 ## Persistent action hints

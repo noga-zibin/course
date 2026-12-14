@@ -11,7 +11,7 @@ from urllib.request import urlopen
 from game_platform.agent_import import GameImport
 from game_platform.declarative_ui import client_document
 from game_platform.game_traces import RESOLUTIONS, canonical_json
-from game_platform.tools.publish_declarative_games import offered_events, publication_configurations, play_trace, scene_event
+from game_platform.tools.game_ui_driver import offered_events, publication_configurations, play_trace, scene_event
 
 def load_repair(archive, patch_name):
     return next(row for row in json.loads((archive / "chaos-audit.json").read_text())

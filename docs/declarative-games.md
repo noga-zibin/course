@@ -77,16 +77,12 @@ Guess Who. These packages retain their existing server rules and present only
 the legal actions and viewer-filtered state through the shared scene renderer.
 Published games are searchable in the Portal by their public names.
 
-Connect6 is a separate 19-by-19 declarative game. Its publication selection is
-`--kinds connect6`; the publisher creates a unique game submission secret and
-stores it in the private state file outside the checkout. Creating a new game
-does not require the administrator/master password.
+Connect6 is a separate 19-by-19 declarative game.
 
 Ataxx is a 7-by-7 clone-and-jump game with corner starts and automatic conversion
 of adjacent opposing pieces. A player without a legal move passes; the game ends
 when the board fills, a side is eliminated, neither side can move, or after 300
-moves, with the piece majority winning. Select it for publication with
-`--kinds ataxx`. See the [Ataxx rules reference](https://playabstractgames.com/en/ataxx/rules/).
+moves, with the piece majority winning. See the [Ataxx rules reference](https://playabstractgames.com/en/ataxx/rules/).
 
 Catan is a three- to four-player game on a 19-hex island: settlements and
 cities sit on vertex anchors, roads on edge anchors, and the hex board carries
@@ -95,8 +91,7 @@ with the bank, ports or each other, move the robber and play development
 cards. First to 10 points wins by default; the first player may set the
 target (3–15) before placing settlements. Resource and
 development-card hands are hidden information — only hand counts are public —
-so the package declares `all_state_public: false`. Select it for publication
-with `--kinds catan`.
+so the package declares `all_state_public: false`.
 
 Hex is the existing two-player connection game on a 7-by-7 rhombus. Players
 place one stone per turn and connect their opposite edges; the two paths cannot
@@ -115,13 +110,9 @@ and `hex_family_ui.js` presentation:
 - **Havannah** supports two players. Connect two corners, three edges, or close
   a ring to win.
 
-Build only these three new packages with
-`python tools/build_declarative_hex_family.py`, then use
-`python -m game_platform.tools.publish_declarative_games --base-url
-https://buildplay.fun --state-file <private-file> --report <report-file>
---kinds chinese_checkers abalone havannah`. Keep the private state file
-outside the checkout. Hex and Catan already have separate portal packages; the
-family builder leaves them unchanged.
+Build these sample packages with `python tools/build_declarative_hex_family.py`.
+Use the [declarative play-test flow](agent-game-import.md#declarative-play-tests)
+to publish them to the intended server.
 
 Codenames is a four- to eight-player team word game: Red and Blue each have a
 spymaster and operatives racing to find their words on a 5-by-5 grid of 25
@@ -147,8 +138,7 @@ whose opponent's side is empty must sow into it if possible. The game ends
 when a captured store passes 24, when the player to move cannot feed an
 empty opponent side, or when at most six seeds remain on the board; in the
 last two endings the remaining seeds go to neither store. All state is
-public, so the package declares `all_state_public: true`. Select it for
-publication with `--kinds oware`.
+public, so the package declares `all_state_public: true`.
 
 Pentago is a two-player game on a 6×6 board made of four 3×3 quadrants.
 Each turn is one move: place a marble on an empty cell, then rotate one
@@ -156,8 +146,7 @@ quadrant a quarter turn clockwise or counterclockwise — the rotation is
 mandatory. Five marbles in a row (across, down or diagonally) wins, checked
 after the placement and again after the rotation: a placement five wins for
 the mover regardless of the rotation, and after the rotation the mover wins
-when both players have five. A full board with no five is a draw. Select it
-for publication with `--kinds pentago`.
+when both players have five. A full board with no five is a draw.
 
 Onitama is a two-player duel on a 5-by-5 board, Red against Blue, each side
 leading one master and four students from its back rank, the master on its
@@ -171,7 +160,6 @@ no legal move must instead pass one card in the same swap. Capturing the
 opponent's master, or moving your own master onto the opponent's temple
 square, wins the pot; 500 moves without a win is a draw with the pot split.
 All state is public, so the package declares `all_state_public: true`.
-Select it for publication with `--kinds onitama`.
 
 Trivial Pursuit is a two- to four-player trivia game on a loop of 24
 squares (the full game allows up to six players; this package caps at
@@ -185,8 +173,7 @@ row also earns the wedge of that question's category, even on a plain
 square. A player holding all six wedges wins by answering one more question
 correctly, and after 300 questions with no winner the player with the most
 wedges (then most correct answers, then earliest seat) wins. Its bank holds
-60 original questions, ten per category. Select it for publication with
-`--kinds trivial_pursuit`.
+60 original questions, ten per category.
 
 Love Letter is a two- to four-player game of deduction over a 16-card deck
 (Guard ×5, Priest ×2, Baron ×2, Handmaid ×2, Prince ×2, King, Countess,
@@ -203,8 +190,7 @@ and start the next round; first to 7 tokens (2 players), 5 (3 players) or 4
 (4 players) wins the match and the pot. Hands, the deck order and the
 face-down card are hidden information — views show only the viewer's own
 hand, public discards and token counts — so the package declares
-`all_state_public: false`. Select it for publication with
-`--kinds love_letter`.
+`all_state_public: false`.
 
 Mastermind is a two-player, single-round code-breaking game: seat 0 is the
 codemaker, who sets a secret code of four pegs chosen from six colors (repeats
@@ -217,8 +203,7 @@ if the guesses run out, the codemaker wins, and the winner takes the pot.
 There is no role swap or multi-round scoring in this edition. The secret code
 is hidden information — only hand-filtered views that omit it reach the
 codebreaker and spectators until the match ends and it is revealed — so the
-package declares `all_state_public: false`. Select it for publication with
-`--kinds mastermind`.
+package declares `all_state_public: false`.
 
 Scattergories is a two- to six-player turn-based adaptation of the word
 game: a match is three rounds, each with one letter and six categories
@@ -242,14 +227,13 @@ an unplayed pool piece to the opponent. Any row, column or main diagonal
 whose four pieces share at least one attribute value wins immediately for
 the player who placed; a full board with no winning line is a draw with the
 pot split. All state is public, so the package declares
-`all_state_public: true`. Select it for publication with `--kinds quarto`.
+`all_state_public: true`.
 
 Whist is a four-player partnership game played as one thirteen-trick hand.
 Scopa is a two-player, single-deal variant using a 40-card deck; the final
 score includes sweeps, cards, diamonds, the seven of diamonds and primiera.
 Build their packages with `python -m game_platform.tools.build_whist` and
-`python -m game_platform.tools.build_scopa`, respectively. They can be selected
-for publication as `--kinds whist` and `--kinds scopa`.
+`python -m game_platform.tools.build_scopa`, respectively.
 
 The Backgammon package keeps the regular audited game's rules as its base,
 with reviewed wrappers for retained rolls and unambiguous moves that use several
@@ -1008,9 +992,7 @@ contents as `ui_code` when assembling the JSON request. The same applies to
 
 ## Validate, playtest and publish
 
-Use the scene playground at `/static/declarative-test.html` to enter a package
-and a state message, render the scene and inspect JSON responses. The server
-probe is also available directly:
+To inspect a reducer response in isolation, call the server probe:
 
 ```text
 POST /games/declarative/validate
@@ -1027,11 +1009,8 @@ responses return 422; a full validation queue returns 429 with `Retry-After`.
 platform-generated `client_code` compatibility host for existing test tools.
 Native clients use the package directly and do not need this HTML.
 
-Complete the recorded test flow for the exact final payload through the
-`/game-test/*` REST endpoints. The removed HTML authoring page is no longer
-available. `tools/publish_declarative_games.py` records and verifies complete
-traces before submission; the scene playground supports visual review.
-Submit the resulting complete package to `POST /games/declarative`:
+Use the [declarative play-test API](agent-game-import.md#declarative-play-tests)
+to play and publish the exact candidate. The submission package has this shape:
 
 ```text
 {
@@ -1243,29 +1222,15 @@ python -m game_platform.tools.declarative_demo --port 8134
 ```
 
 Open the local portal to play the Tic-tac-toe example in an isolated, ephemeral
-platform. The scene playground serves the same example at
+platform. The same package is available at
 `GET /games/declarative/examples/tictactoe`.
 
 The checked-in examples contain **public example submission secrets**. Replace
 the secret with a new private value before beginning a real publication test
 flow, then keep that value and the returned game ID for PATCH updates.
 
-For reviewed packages, `tools/publish_declarative_games.py` runs the ordinary
-authoring APIs, server checks and verified rules/UI protocol playthroughs,
-then creates through `POST /games/declarative` or updates the saved game ID
-through `PATCH /games/{id}`. It does not bypass the five-step
-gate or create player accounts/matches. Its private state file must be outside
-the checkout; keep it to update the same records instead of creating duplicates.
-Protocol playthroughs do not verify pixel layout or touch gestures. Review the
-live portal after publication for visual and touch behavior.
-
-```sh
-python -m game_platform.tools.publish_declarative_games \
-  --base-url https://buildplay.fun \
-  --state-file ~/.local/state/buildplay/html-conversion-publication.json \
-  --report ~/.local/state/buildplay/html-conversion-report.json \
-  --kinds battleship checkers chess four_player_chess quoridor crazy_eights go_fish hearts spades guess_who
-```
+For reviewed packages, the [declarative play-test API](agent-game-import.md#declarative-play-tests)
+records the required scenarios and publishes the tested candidate.
 
 See [the validation record](declarative-validation.md) for the portal playthrough
 and test environment's limits.
