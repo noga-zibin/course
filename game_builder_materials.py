@@ -86,6 +86,10 @@ def rehearse(draft):
         ctx = {**last["ctx"], "players": stakes, "pot": sum(player["max_loss"] for player in stakes)}
         logic.call("applyMove", last["before"]["state"], last["player"], last["move"], ctx=ctx,
                    seed=best["seed"] + last["ctx"]["move_count"] + 1)
+    opening = best["turns"][0]
+    best["initial_view"] = opening["before"]["state"] if draft.get("all_state_public") else logic.call(
+        "viewFor", opening["before"]["state"], opening["player"], ctx=opening["ctx"], seed=best["seed"],
+    )
     return best
 
 
@@ -158,8 +162,11 @@ def complete(draft, rehearsal, captions):
     steps = rehearsal["turns"]
     spec = draft["declarative_ui"]
     ui = DeclarativeLogic(spec)
-    if not draft.get("all_state_public"):
-        raise ValueError("Automatic materials require a draft with public rules state.")
+    public = draft["all_state_public"]
+    logic = None
+    if not public:
+        schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
+        logic = GameLogic(draft["server_code"], game_schemas=schemas)
     if len(captions) != 5 or any(not isinstance(c, str) or not c.strip() for c in captions):
         raise ValueError("Supply five distinct captions: goal, first three moves, and finish.")
     if len(set(captions)) != 5:
@@ -177,16 +184,16 @@ def complete(draft, rehearsal, captions):
         seen_actions.add(shape)
         ctx = entry["ctx"]
         seat = next(i for i, player in enumerate(ctx["players"]) if player["id"] == entry["player"])
-        message = ui_message(None, entry["before"], ctx, seat, rehearsal["seed"], spec.get("strings"),
-                             public_rules_state=True)
+        message = ui_message(logic, entry["before"], ctx, seat, rehearsal["seed"], spec.get("strings"),
+                             public_rules_state=public)
         try:
             scene_event(ui, message, ui.reduce(message), move)
         except ValueError as exc:
             raise ValueError(f"Walkthrough move {index + 1} cannot be played through the UI: {exc}") from exc
 
     def picture(result, ctx, seat, caption, *, cover=False):
-        message = ui_message(None, result, ctx, seat, rehearsal["seed"], spec.get("strings"),
-                             public_rules_state=True)
+        message = ui_message(logic, result, ctx, seat, rehearsal["seed"], spec.get("strings"),
+                             public_rules_state=public)
         if "acting_for_player_index" in message:
             message["acting_for_player_index"] = None
         scene = ui.reduce(message)["scene"]
@@ -201,13 +208,18 @@ def complete(draft, rehearsal, captions):
         seat = next(i for i, p in enumerate(ctx["players"]) if p["id"] == player)
         other = (seat + 1) % len(ctx["players"])
         after_ctx = {**ctx, "move_count": ctx["move_count"] + 1}
+        seed = rehearsal["seed"] + index + int(index != 0)
+        before_views = [ui_message(logic, before, ctx, i, seed, public_rules_state=public)["view"]
+                        for i in (seat, other)]
+        after_views = [ui_message(logic, after, after_ctx, i, seed, public_rules_state=public)["view"]
+                       for i in (seat, other)]
         cases.append({
             "name": kind.title() + " move", "description": "Replay a witnessed legal move.",
-            "kind": kind, "ctx": {**ctx, "seed": rehearsal["seed"] + index + int(index != 0)},
+            "kind": kind, "ctx": {**ctx, "seed": seed},
             "player_id": player, "other_player_id": ctx["players"][other]["id"], "move": entry["move"],
-            "state": before["state"], "view_of_mover": before["state"], "view_of_other": before["state"],
-            "expected_state": after["state"], "expected_view_of_mover": after["state"],
-            "expected_view_of_other": after["state"], "expected_turn": after["turn"],
+            "state": before["state"], "view_of_mover": before_views[0], "view_of_other": before_views[1],
+            "expected_state": after["state"], "expected_view_of_mover": after_views[0],
+            "expected_view_of_other": after_views[1], "expected_turn": after["turn"],
             "images": [picture(before, ctx, i, "Before the move") for i in (seat, other)] +
                       [picture(after, after_ctx, i, "After the move") for i in (seat, other)],
             **({"expected_outcome": after["outcome"], "expected_payouts": after["payouts"]}

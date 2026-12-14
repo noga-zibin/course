@@ -300,20 +300,31 @@ def test_codex_authoring_stages_reuse_one_thread(monkeypatch):
     assert [turn["id"] for turn in turns] == [3, 4]
 
 
-def test_generated_materials_replay_original_rules():
+@pytest.mark.parametrize("public", [True, False])
+def test_generated_materials_replay_original_rules(public):
     source = game_builder.DOC_ROOT / "games" / "declarative" / "tictactoe.json"
     draft = json.loads(source.read_text())
+    draft["all_state_public"] = public
+    if not public:
+        draft["server_code"] = draft["server_code"].replace(
+            "value: function (state) { return state; }",
+            "value: function (state) { const { turns, ...view } = state; return view; }",
+        )
+        view_schema = draft["unit_tests"]["view_schema"]
+        view_schema["properties"].pop("turns")
+        view_schema["required"].remove("turns")
     rehearsal = game_builder_materials.rehearse(draft)
+    assert ("turns" in rehearsal["initial_view"]) is public
     material = game_builder_materials.complete(
         draft, rehearsal,
         ["Make a line of three.", "Take a square.", "Block a line.", "Make another threat.", "End the game."],
     )
     tests = material["unit_tests"]
-    results = verify_examples(draft["server_code"], tests, public_rules_state=True)
+    results = verify_examples(draft["server_code"], tests, public_rules_state=public)
     assert results and all(result["passed"] for result in results), results
     schemas = {key: tests[key + "_schema"] for key in ("state", "move", "view")}
     assert replay_walkthrough(draft["server_code"], schemas, material["walkthrough"], [2],
-                              all_state_public=True) == []
+                              all_state_public=public) == []
     assert len(material["images"]) == 4 and "<text" not in material["images"][0]["svg"]
 
 

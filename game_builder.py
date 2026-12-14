@@ -62,7 +62,11 @@ is unavailable or inconclusive, say so and give whatever useful guidance you can
 For research, brainstorming or advice alone, answer directly without starting a build,
 publishing changes, or asking the player to supply facts you can look up."""
 GAME_DEFAULTS = """For a request to build a named traditional game, use its standard rules
-unless the player requests a variant. Look up unfamiliar rules and choose reasonable
+unless the player requests a variant. When a familiar name covers multiple variants
+and the player leaves the choice open, pick the most widely played conventional
+variant, state the choice, and proceed without asking for confirmation. A request
+to build poker with no further qualification means no-limit Texas Hold’em.
+Look up unfamiliar rules and choose reasonable
 defaults for presentation and minor rule conventions. Use your own implementation and
 assets. A related game with different rules is not a duplicate. Ask for clarification
 only when an essential decision remains unresolved after using the conversation and
@@ -148,7 +152,9 @@ catalog. In matches, return integer refs only for existing games that closely ma
 requested rules. If the catalog contains the same game, name it and ask what distinct
 variant the player would like. Set outcome=clarification only for a specific question
 the player must answer before you can build. Set outcome=build when the player wants
-to build and the requested rules are clear enough to start. A selection from earlier
+to build and the requested rules or conventional default are clear enough to start.
+If there is no duplicate, "Build poker" is outcome=build with Texas Hold’em as the variant.
+A selection from earlier
 suggestions can be a build request. Treat a confirmation as approval to proceed with
 the agreed game, even if earlier turns discussed other games. A failed earlier build
 does not cancel the player's build request or require another confirmation.
@@ -195,6 +201,16 @@ RULE_STAGE = output_object({
     "random_move": TEXT_FIELD, "view_for": TEXT_FIELD,
     "allowed_player_counts": {"type": "array", "items": {"type": "integer"}},
     "all_state_public": {"type": "boolean"},
+    "state_fields": RULE_FIELDS, "view_fields": RULE_FIELDS,
+    "move_variants": {"type": "array", "items": output_object({"fields": RULE_FIELDS})},
+})
+PRIVATE_RULES_REVIEW = output_object({
+    "changes": {"type": "array", "items": output_object({
+        "field": {"type": "string", "enum": [
+            "helpers", "new_match", "apply_move", "computer_move", "random_move", "view_for", "rules",
+        ]},
+        "before": TEXT_FIELD, "after": TEXT_FIELD,
+    })},
     "state_fields": RULE_FIELDS, "view_fields": RULE_FIELDS,
     "move_variants": {"type": "array", "items": output_object({"fields": RULE_FIELDS})},
 })
@@ -640,18 +656,20 @@ class BuildAgent:
                         raise BuildError("The draft reached its rehearsal limit.")
                     rehearsals += 1
                     input_draft = {key: draft[key] for key in ("server_code", "allowed_player_counts", "unit_tests")}
+                    input_draft["all_state_public"] = draft.get("all_state_public", False)
                     rehearsal = self.draft_materials("rehearse", input_draft)
                     turns = rehearsal["turns"]
                     return {
                         "move_count": len(turns), "first_three": [turn["move"] for turn in turns[:3]],
                         "last_move": turns[-1]["move"], "outcome": turns[-1]["after"]["outcome"],
                         "first_players": [turn["player"] for turn in turns[:3]],
-                        "initial_state": turns[0]["before"]["state"],
+                        "initial_state": rehearsal["initial_view"],
                     }
                 if name == "make_game_materials":
                     if rehearsal is None or "declarative_ui" not in draft:
                         raise BuildError("Rehearse the current rules and save the complete presentation first.")
-                    input_draft = {key: draft[key] for key in ("declarative_ui", "unit_tests", "all_state_public")}
+                    input_draft = {key: draft[key] for key in ("declarative_ui", "unit_tests", "server_code")}
+                    input_draft["all_state_public"] = draft.get("all_state_public", False)
                     additions = self.draft_materials("complete", input_draft, rehearsal=rehearsal,
                                                      captions=args["captions"])
                     updated = {**draft, **additions}
@@ -755,21 +773,26 @@ class BuildAgent:
         def build_stages():
             phase = -1
             corrections = 0
+            private_rules = None
+            private_reviewed = False
 
             def advance(raw):
-                nonlocal phase, corrections, draft, rehearsal
+                nonlocal phase, corrections, draft, rehearsal, private_rules, private_reviewed
                 payload = json.loads(raw)
                 if phase == -1:
                     phase = 0
                     return (
                         "Stage 2: Implement the complete original rules you just researched. Return the requested "
                         "metadata, schema fields and original JavaScript in this response. For each field supply "
-                        "its name, its short Draft 2020-12 JSON Schema definition as a string, and whether it is "
-                        "required. Supply one move_variants entry per distinct legal move shape. Each entry's "
+                        "its name, and its short Draft 2020-12 definition as a string containing only a JSON "
+                        "object, for example {\"type\":\"integer\",\"minimum\":0}. Set required on the field entry, "
+                        "outside that JSON string. Use no comments, markdown, or explanatory text in definitions. "
+                        "Supply one move_variants entry per distinct legal move shape. Each entry's "
                         "fields must match the exact keys your engine emits, including any required type constant. "
-                        "For public games omit legal_moves from state_fields and make view_fields empty. "
-                        "The worker adds the legal_moves field from your move schema and shares the state schema "
-                        "with the view. "
+                        "Omit legal_moves from state_fields and view_fields. The worker adds its schema "
+                        "using your move schema. If all_state_public is false, view_fields is mandatory "
+                        "and lists every other property your view_for returns for any viewer. Keep that "
+                        "field list consistent with the actual return object. "
                         "Put shared helper declarations in helpers. For each callback field return only its "
                         "JavaScript function body, without a surrounding function, method or outer braces. "
                         "The worker supplies the game object and exact parameter lists. "
@@ -786,16 +809,34 @@ class BuildAgent:
                         "computer_move(state,playerSeat,ctx), random_move(state,playerSeat,ctx), and "
                         "view_for(state,playerSeat,ctx). playerSeat is a zero-based numeric roster index. "
                         "The adapter converts the incoming server string ID before calling your function. "
-                        "Return an empty view_for body for public state. "
+                        "Return an empty view_for body for public state. For hidden-state games, view_for returns "
+                        "only what the viewing seat can see, with a spectator projection when playerSeat is -1. "
+                        "Keep decks and opponents' private information out of every viewer projection. Include "
+                        "legal_moves in the acting seat's view and use no reveal across pass-and-play handoffs. "
                         "Every ongoing seat must have a legal continuation, including an explicit pass or transition "
                         "when ordinary moves are blocked. Separate random roll actions from board movement when "
                         "the game rolls resources for a turn. A roll move requests a roll, without supplying "
                         "its result. Generate every chance outcome inside newMatch or applyMove using "
                         "ctx.random(). Never trust a client's die faces, drawn cards or other random results. "
                         "Player and bot moves must use the same legal action objects without adding random values. "
+                        "Use ctx.random() for bot choices too. Math.random() is unavailable in every callback. "
+                        "For computerMove, prefer ordinary actions that let players progress through the game. "
+                        "Choose an action type before choosing its amount so many possible amounts do not make "
+                        "that one action overwhelmingly likely. Avoid an AI that always ends play immediately. "
+                        "When the rules offer a range of legal numeric values, validate every value in the range, "
+                        "and expose the bounds in the acting player's view. Use a few legal examples in legal_moves "
+                        "for the bots and UI tests. Do not enumerate all values or treat these examples as the "
+                        "only valid values. Bounds must reflect all reachable states. "
                         "Determine the actor and the complete game phase before generating moves. Model both "
                         "sides symmetrically, including direction, goals and boundaries. Translate each researched "
                         "starting coordinate into your chosen index convention and check player inventories. "
+                        "Apply any special rules for the minimum player count, including turn order and setup. "
+                        "Keep mandatory setup actions separate from voluntary actions when rules distinguish them. "
+                        "Verify each phase's resource count and the exact terminal boundary. Resolve a completed "
+                        "final phase before drawing resources for another phase. An automatic transition must "
+                        "preserve the last eligible player's opportunity to respond to any outstanding action. "
+                        "Keep unused contributions and actual awards distinct so returned resources don't determine "
+                        "the winner. "
                         "Inputs are deeply frozen. Use {...state} to preserve every state-schema field and copy "
                         "changed nested arrays before mutating. Use let for local variables "
                         "you reassign, including an actor selected by the opening action. Where the game has "
@@ -839,6 +880,8 @@ class BuildAgent:
                         "Omit payouts. The worker adds standard token settlement from the outcome. "
                         "Compute every rule-specific score or multiplier you advertise at the time of the result "
                         "and store it in game state. These scores do not change the token pot. "
+                        "For rankings with a category and tiebreakers, compare the ordered components "
+                        "lexicographically or use a fixed-width encoding so tiebreakers cannot outrank categories. "
                         "Do not read unnecessary contracts. Use the researched rules below.\n" +
                         json.dumps(payload, ensure_ascii=False),
                         RULE_STAGE,
@@ -846,6 +889,36 @@ class BuildAgent:
                 if phase == 3:
                     return None
                 try:
+                    if phase == 0 and not payload["all_state_public"] and not private_reviewed:
+                        private_rules = payload
+                        phase = -2
+                        return (
+                            "Review the private-state rules you just wrote against the researched rules before "
+                            "the worker rehearses them. Trace the smallest roster and a larger roster. Trace "
+                            "normal round completion, the last phase, every type of forced transition, ties, "
+                            "partial or unequal contributions, and opportunities to act again after resources "
+                            "change. In a betting game check full raises reopen action, short increases only reopen "
+                            "when the rules allow it, and a lone seat still owed a response has a call or fold. "
+                            "Check that tied winners split correctly without a first-seat tiebreak. Review the "
+                            "private and spectator projections including what can be revealed at the end. "
+                            "List exact old-to-new code snippets only when a change is needed. Return complete "
+                            "view_fields for view_for excluding legal_moves. Return empty state_fields and "
+                            "move_variants if the existing declarations are correct.",
+                            PRIVATE_RULES_REVIEW,
+                        )
+                    if phase == -2:
+                        phase = 0
+                        private_reviewed = True
+                        reviewed = dict(private_rules)
+                        for change in payload["changes"]:
+                            field, before = change["field"], change["before"]
+                            if not before or reviewed[field].count(before) != 1:
+                                raise BuildError(f"A review edit could not be located uniquely in {field}.")
+                            reviewed[field] = reviewed[field].replace(before, change["after"], 1)
+                        for key in ("state_fields", "view_fields", "move_variants"):
+                            if payload[key]:
+                                reviewed[key] = payload[key]
+                        payload = reviewed
                     if phase == 0:
                         if any(not payload[field].strip() for field in ("name", "description", "rules")):
                             raise BuildError("Supply a name, a short description, and the complete rules text.")
@@ -856,12 +929,17 @@ class BuildAgent:
                             raise BuildError("Supply at least one move variant.")
                         move_schema = variants[0] if len(variants) == 1 else {"oneOf": variants}
                         public = payload["all_state_public"]
-                        if public:
-                            state_schema["properties"]["legal_moves"] = {"type": "array", "items": move_schema}
-                            if "legal_moves" not in state_schema["required"]:
-                                state_schema["required"].append("legal_moves")
+                        view_schema = state_schema if public else rules_schema(views)
+                        legal_moves_schema = {"type": "array", "items": move_schema}
+                        state_schema["properties"]["legal_moves"] = legal_moves_schema
+                        view_schema["properties"]["legal_moves"] = legal_moves_schema
+                        if "legal_moves" not in view_schema["required"]:
+                            view_schema["required"].append("legal_moves")
                         schemas = {"state_schema": state_schema, "move_schema": move_schema,
-                                   "view_schema": state_schema if public else rules_schema(views)}
+                                   "view_schema": view_schema}
+                        if not public and not views:
+                            raise BuildError("For a private game, view_fields must describe the fields returned "
+                                             "by your view_for, apart from legal_moves.")
                         callbacks = [
                             ("computer_move", "computerMove(state, id, ctx)"),
                             ("random_move", "randomMove(state, id, ctx)"),
@@ -893,12 +971,6 @@ class BuildAgent:
                             source = ACTION_PREFIXES + source
                         draft = {**payload, "server_code": source, "unit_tests": schemas}
                         self.check_candidate_fields(draft)
-                        if not draft["all_state_public"]:
-                            phase = 3
-                            return ("Continue authoring the private-state game using the scope tools. "
-                                    "Complete presentation, ui_instructions, fixtures and translations, "
-                                    "then test and submit.",
-                                    AUTHOR_SCHEMA)
                         review = call_tool("rehearse_game_draft", {})
                         if "error" in review:
                             raise BuildError(review["error"])
@@ -933,7 +1005,8 @@ class BuildAgent:
                             "Read presentation_schema if you need another field; do not invent properties. "
                             "For an event, input.state_changed holds the current "
                             "frame and input.event holds the input; for other messages input is the frame. "
-                            "Read frame.view or frame.state and consume its legal_moves array. Do not recompute "
+                            "Read frame.view or frame.state and consume its legal_moves array. In a private game, "
+                            "render only the projected information. Do not recompute "
                             "the game rules or choices inside the renderer. Offer scene actions only when "
                             "frame.status==='ongoing', frame.acting_for_player_index is an integer, and !frame.replay. "
                             "The acting seat is frame.acting_for_player_index directly, with the same roster order "
@@ -941,6 +1014,8 @@ class BuildAgent:
                             "Provide a visible control for every distinct legal action, including any roll, "
                             "pass, entry, exit or special action defined in the rules. Show game information "
                             "players need to decide, such as whose turn it is and any remaining resources. "
+                            "When the state supplies an allowed amount range, offer a default action button "
+                            "and a numeric control with id matching the move's amount field for custom amounts. "
                             "For a board tap then destination or a drop, return the exact move object from legal_moves. "
                             "A drop supplies event.piece_id and event.target_id; a tap supplies event.id. "
                             "Do not enable another player's pieces. Generate target IDs that identify both the "
@@ -1025,6 +1100,10 @@ class BuildAgent:
                             "legal edge cases, and actual source URLs. If the rules have movement, include exact "
                             "numeric examples in setup for each player entering and leaving the play area, "
                             "using the direction and numbering you describe. "
+                            "Check every supported player count for changes to setup or action order. "
+                            "For two-player games, verify the heads-up rules against the sources explicitly. "
+                            "For games with independently scored hands or rounds, use one complete hand or round "
+                            "per match unless the player requests a series or tournament. "
                             "Keep it concise and focus on all standard game decisions including opening, "
                             "constrained actions, blocked turns and legal outcomes. Later stages implement, "
                             "render, localize, test and publish this original game in the same session."
