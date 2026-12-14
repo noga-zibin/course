@@ -35,9 +35,10 @@ logger = logging.getLogger(__name__)
 MESSAGE_PAGE = 30
 LEASE_SECONDS = 480
 AUTHOR_SESSIONS = 3
+AUTHOR_PLAY_SESSIONS = 6
 CANDIDATE_TESTS = 4
 MAX_PLANNED_PLAY_EVENTS = 512
-GUIDED_PLAY_BATCHES = 8
+GUIDED_PLAY_BATCHES = 2
 RETRY_DELAYS = (0.5, 1)
 TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
 ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -138,7 +139,9 @@ unstructured authoring turn or when the worker requests them.
    winning seat. Use the current revision and copy actions from offered_events.
    For a long game, call play_suggested to submit the server's preview of
    bot-selected UI events. Each event goes through the same play API and checks.
-   Continue reading the goal and restart a failed scenario as needed.
+   A playing response with an increased move_count is progress even if the
+   scenario index has not changed. Keep calling the tool while it advances.
+   Restart a scenario only when the API returns restart_required.
 
 In unstructured authoring, define const game and const gameUI in their respective
 source files and save complete artifacts with save_game_draft. For a
@@ -729,6 +732,8 @@ class BuildAgent:
         author_tools = [entry for entry in TOOLS if game_id or entry["name"] != "read_current_game"]
         attempts = 0
         tested = None
+        play_progress = {}
+        accepted_play_events = 0
         draft = {}
         last_error = ""
         rehearsal = None
@@ -740,7 +745,7 @@ class BuildAgent:
         scratch_tools = {"read_scratch_file", "write_scratch_file"}
 
         def call_tool(name, args):
-            nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals
+            nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
             stage("refining" if attempts else "designing")
             try:
                 if name == "read_contract":
@@ -859,6 +864,7 @@ class BuildAgent:
                             published(game["id"], game["name"])
                             raise Published()
                         tested = self.stage_tests(body, secret, stage)
+                        play_progress = {}
                     args = {}
                     name = "play_game"
                 if name not in {"play_game", "play_suggested"}:
@@ -868,6 +874,10 @@ class BuildAgent:
                 stage("play_tests")
                 report = (self.play_suggested(tested, secret) if name == "play_suggested"
                           else self.play_events(tested, secret, args))
+                play_progress = {key: report[key] for key in
+                                 ("status", "scenario", "scenario_count", "move_count", "revision")
+                                 if key in report}
+                accepted_play_events += report.get("events_applied", 0)
                 if report["status"] == "published":
                     published(report["game_id"], report["name"])
                     raise Published()
@@ -1279,12 +1289,19 @@ class BuildAgent:
             return advance
 
         try:
-            for session_index in range(AUTHOR_SESSIONS):
+            session_start_events = 0
+            for session_index in range(AUTHOR_PLAY_SESSIONS):
+                # Let a long play test keep going when the server has accepted
+                # progress. Keep the original retry bound on a stalled build.
+                if session_index >= AUTHOR_SESSIONS and (tested is None or accepted_play_events == session_start_events):
+                    break
+                session_start_events = accepted_play_events
                 stage("refining" if attempts else "designing")
                 if session_index:
                     context["build_progress"] = {
                         "saved_fields": sorted(draft),
                         "play_test_started": tested is not None,
+                        "play_progress": play_progress,
                         "remaining_tests": CANDIDATE_TESTS - attempts,
                         "diagnostic": last_error or reply["message"][:2000],
                     }
