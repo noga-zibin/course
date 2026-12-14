@@ -6722,6 +6722,42 @@
     "hi": "अभी कोई खिलाड़ी नहीं है। जगह पाने के लिए एक मल्टीप्लेयर मैच पूरा करें।",
     "ar": "لا يوجد لاعبون بعد. أكمل مباراة متعددة اللاعبين للتأهل."
   },
+  "Camera": {
+    "es": "Cámara",
+    "fr": "Appareil photo",
+    "de": "Kamera",
+    "pt": "Câmera",
+    "zh": "相机",
+    "hi": "कैमरा",
+    "ar": "الكاميرا"
+  },
+  "Switch camera": {
+    "es": "Cambiar de cámara",
+    "fr": "Changer de caméra",
+    "de": "Kamera wechseln",
+    "pt": "Alternar câmera",
+    "zh": "切换摄像头",
+    "hi": "कैमरा बदलें",
+    "ar": "تبديل الكاميرا"
+  },
+  "Take photo": {
+    "es": "Tomar foto",
+    "fr": "Prendre une photo",
+    "de": "Foto aufnehmen",
+    "pt": "Tirar foto",
+    "zh": "拍照",
+    "hi": "फ़ोटो लें",
+    "ar": "التقاط صورة"
+  },
+  "Could not switch cameras.": {
+    "es": "No se pudo cambiar de cámara.",
+    "fr": "Impossible de changer de caméra.",
+    "de": "Die Kamera konnte nicht gewechselt werden.",
+    "pt": "Não foi possível alternar a câmera.",
+    "zh": "无法切换摄像头。",
+    "hi": "कैमरा नहीं बदला जा सका।",
+    "ar": "تعذّر تبديل الكاميرا."
+  },
   "Try again": {
     "es": "Volver a intentar",
     "fr": "Réessayer",
