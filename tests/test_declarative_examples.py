@@ -13,7 +13,7 @@ from game_platform.game_contract import verify_examples
 from game_platform.game_logic import GameLogic, InvalidMoveError
 from game_platform.public_game_state import uses_public_rules_state
 from game_platform.tests.game_cases import game_cases
-from game_platform.tools.declarative_demo import KINDS
+from game_platform.tools.declarative_demo import DEMO_KINDS
 from game_platform.tools.publish_declarative_games import scene_event
 
 EXAMPLES = Path(__file__).resolve().parents[1] / 'games' / 'declarative'
@@ -96,7 +96,7 @@ def message(logic, result, ctx, viewer):
         'status':'over' if result['turn'] is None else 'ongoing','move_count':ctx['move_count'],'strings':{},'locale':'en','direction':'ltr'}
 
 
-@pytest.mark.parametrize('kind', game_cases(KINDS))
+@pytest.mark.parametrize('kind', game_cases(DEMO_KINDS))
 def test_games_play_to_completion_via_quickjs_ui_events(kind):
     body=load(kind)
     logic=GameLogic(body.server_code,game_schemas=body.game_schemas())
@@ -133,7 +133,7 @@ def test_games_play_to_completion_via_quickjs_ui_events(kind):
         pytest.fail(f'{kind} did not finish')
 
 
-@pytest.mark.parametrize('kind', game_cases(KINDS))
+@pytest.mark.parametrize('kind', game_cases(DEMO_KINDS))
 def test_documented_examples_match_real_rules_and_reject_malformed_moves(kind):
     body=load(kind)
     results=verify_examples(body.server_code,body.unit_tests)

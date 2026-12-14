@@ -7,7 +7,7 @@ import pytest
 from game_platform.agent_import import GameImport
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.tests.game_cases import game_cases
-from game_platform.tools.declarative_demo import KINDS
+from game_platform.tools.declarative_demo import DEMO_KINDS
 
 EXAMPLES=Path(__file__).resolve().parents[1]/'games'/'declarative'
 
@@ -29,7 +29,7 @@ def inputs(kind):
     return DeclarativeLogic(body.declarative_ui),message
 
 
-@pytest.mark.parametrize('kind', game_cases(KINDS))
+@pytest.mark.parametrize('kind', game_cases(DEMO_KINDS))
 def test_examples_declare_only_real_piece_actions(kind):
     logic,message=inputs(kind)
     scene=logic.reduce(message)['scene']
@@ -69,7 +69,7 @@ def test_examples_declare_only_real_piece_actions(kind):
             f"select_{move['from']}" for move in message['view']['legal']}
 
 
-@pytest.mark.parametrize('kind', game_cases(KINDS))
+@pytest.mark.parametrize('kind', game_cases(DEMO_KINDS))
 @pytest.mark.parametrize('mode', ['spectator','replay','over'])
 def test_examples_remove_action_hints_outside_live_turn(kind,mode):
     logic,message=inputs(kind)
