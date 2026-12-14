@@ -318,6 +318,7 @@ def run_server_checks(body):
         contract=body.unit_tests,
         public_rules_state=body.all_state_public,
         budget_seconds=24,
+        first_walk_budget_seconds=game_checks.FIRST_WALK_BUDGET_SECONDS,
         max_walks=1000,
     )
     checks["random_walks"] = {
