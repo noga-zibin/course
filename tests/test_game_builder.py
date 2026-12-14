@@ -527,6 +527,30 @@ def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
     assert len(attempts) == 2
 
 
+def test_long_play_plan_is_split_and_stops_at_a_new_scenario(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    sent = []
+
+    def api(path, *, body, secret):
+        assert path == "/game-test/play" and secret == "private"
+        assert body["submission_id"] == "example"
+        events = body.get("events", [])
+        if not events:
+            return {"status": "playing", "revision": 3, "scenario": 0}
+        assert body["revision"] == 3 + len(sent)
+        sent.append(events)
+        if len(sent) == 1:
+            return {"status": "playing", "revision": 4, "scenario": 0, "events_applied": 16}
+        return {"status": "playing", "revision": 5, "scenario": 1, "events_applied": 2}
+
+    monkeypatch.setattr(agent, "game_api", api)
+    events = [{"type": "tap", "id": f"move-{index}"} for index in range(40)]
+    result = agent.play_events({"submission_id": "example"}, "private",
+                               {"revision": 3, "events": events})
+    assert sent == [events[:16], events[16:32]]
+    assert result == {"status": "playing", "revision": 5, "scenario": 1, "events_applied": 18}
+
+
 @pytest.mark.parametrize(("method", "body", "request_count"), [
     (None, None, 3),
     ("PATCH", {"name": "Three Squares"}, 1),

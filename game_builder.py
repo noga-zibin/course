@@ -35,6 +35,8 @@ MESSAGE_PAGE = 30
 LEASE_SECONDS = 480
 AUTHOR_SESSIONS = 3
 CANDIDATE_TESTS = 4
+PLAY_EVENTS_PER_CALL = 16
+MAX_PLANNED_PLAY_EVENTS = 512
 RETRY_DELAYS = (0.5, 1)
 TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
 ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -141,8 +143,9 @@ credentials.
 Use test_game_draft to validate the exact saved candidate and start its play tests.
 Read the scene and player view. Choose tap, drop, rotate, flip, or change events.
 A drop has type:'drop', id equal to piece_id, and a target_id from the piece's
-move_targets. Send a short sequence only when
-its actions are known. Actions left after a scenario ends will not be applied.
+move_targets. Send a sequence only when its actions are known. For a longer
+sequence, the tool sends successive API batches and stops at the first scenario
+change or rejected event.
 When restart_required is returned, restart that scenario and pursue its goal.
 For a validation error, fix the draft and test the new candidate. On a temporary
 failure, call play_game with no events to recover the current revision.
@@ -441,10 +444,12 @@ TOOLS = [
          {"package": {"type": "object", "additionalProperties": True}}),
     tool("play_game", "Read or advance the current UI test. Follow its goal and send the revision and scene events. "
          "Copy a complete event from offered_events, or use change for a numeric or text control. "
+         "Known event sequences are sent in batches, stopping when the scenario changes. "
          "Use empty events to read the scene, or restart=true to replay the current scenario. "
          "The last passing scenario publishes automatically.",
          {"revision": {"type": "integer", "minimum": 0},
-          "events": {"type": "array", "items": {"type": "object", "additionalProperties": True}, "maxItems": 16},
+          "events": {"type": "array", "items": {"type": "object", "additionalProperties": True},
+                     "maxItems": MAX_PLANNED_PLAY_EVENTS},
           "restart": {"type": "boolean"}}),
     tool("save_game_draft", "Save or replace top-level fields of the current draft. Partial drafts are allowed.",
          {"fields": {"type": "object", "additionalProperties": True}}),
@@ -596,6 +601,42 @@ class BuildAgent:
         if not report.get("passed"):
             raise BuildError(json.dumps(report, ensure_ascii=False)[:16000].replace(secret, "[private credential]"))
         return common
+
+    def play_events(self, tested, secret, args):
+        events = args.get("events", [])
+        if not isinstance(events, list) or len(events) > MAX_PLANNED_PLAY_EVENTS:
+            raise BuildError(f"Send up to {MAX_PLANNED_PLAY_EVENTS} planned scene events.")
+
+        def play(body):
+            return self.game_api("/game-test/play", body={**tested, **body}, secret=secret)
+
+        if len(events) <= PLAY_EVENTS_PER_CALL:
+            return play(args)
+        if args.get("restart"):
+            raise BuildError("Send restart without events.")
+
+        report = play({})
+        if report["status"] != "playing":
+            return report
+        if args.get("revision") != report["revision"]:
+            return {**report, "stale_revision": True, "events_applied": 0}
+        scenario = report["scenario"]
+        applied = 0
+        for offset in range(0, len(events), PLAY_EVENTS_PER_CALL):
+            chunk = events[offset:offset + PLAY_EVENTS_PER_CALL]
+            try:
+                report = play({"revision": report["revision"], "events": chunk})
+            except BuildError as exc:
+                # A response can be lost after events commit. Read the current
+                # scene instead of automatically replaying the submitted batch.
+                report = play({})
+                if report["status"] == "published":
+                    return report
+                return {**report, "events_applied": applied, "event_error": str(exc)[:2000]}
+            applied += report.get("events_applied", 0)
+            if report["status"] != "playing" or report["scenario"] != scenario or report.get("stale_revision"):
+                break
+        return {**report, "events_applied": applied}
 
     @staticmethod
     def check_candidate_fields(supplied):
@@ -798,7 +839,7 @@ class BuildAgent:
                 if tested is None:
                     raise BuildError("Run test_game with the candidate first.")
                 stage("play_tests")
-                report = self.game_api("/game-test/play", body={**tested, **args}, secret=secret)
+                report = self.play_events(tested, secret, args)
                 if report["status"] == "published":
                     published(report["game_id"], report["name"])
                     raise Published()
