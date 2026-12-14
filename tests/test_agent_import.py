@@ -50,12 +50,13 @@ def assert_no_games(api):
 
 
 @pytest.mark.parametrize('route', ['/games', '/games/declarative'])
-def test_new_game_requires_alternative_names(api, route):
+@pytest.mark.parametrize('field', ['alternative_names', 'category', 'popularity_score'])
+def test_new_game_requires_catalog_metadata_and_aliases(api, route, field):
     body = payload()
-    del body['alternative_names']
+    del body[field]
     response = api.client.post(route, json=body)
     assert response.status_code == 422
-    assert ['body', 'alternative_names'] in [error['loc'] for error in response.json()['detail']]
+    assert ['body', field] in [error['loc'] for error in response.json()['detail']]
 
 
 def test_authenticated_complete_import_is_published_and_translated(api):
@@ -102,15 +103,19 @@ def test_category_assignment_and_metadata_only_move_between_carousels(api):
     # New and Popular are computed rows: a game cannot be assigned to them.
     allowed = {row['id'] for row in api.ok('GET', root)} - {'new', 'popular'}
     category_schema = api.ok('GET', '/games/schema')['properties']['category']
-    assert set(category_schema['anyOf'][0]['enum']) == allowed
+    assert set(category_schema['enum']) == allowed
 
     for invalid in ('new', 'popular', 'unknown'):
         assert api.client.post('/games/declarative', json={**body, 'category': invalid}).status_code == 422
+
+    for invalid in (-1, 100.1, '90', True, None):
+        assert api.client.post('/games/declarative', json={**body, 'popularity_score': invalid}).status_code == 422
 
     api.platform._clock = lambda: dt.datetime(2026, 12, 2, tzinfo=dt.UTC)
     game = api.ok('POST', '/games/declarative', json={**body, 'category': 'race'})
     game_id = game['id']
     assert game['category'] == 'race'
+    assert game['popularity_score'] == 50
 
     def category_ids(category):
         return [item['id'] for item in api.ok('GET', f'{root}/{category}')['items']]
@@ -122,8 +127,9 @@ def test_category_assignment_and_metadata_only_move_between_carousels(api):
     path = f'/games/{game_id}'
     secret = {'game_addition_request_id_and_secret': body['game_addition_request_id_and_secret']}
     assert api.client.patch(path, json={**secret, 'category': None}).status_code == 422
-    updated = api.ok('PATCH', path, json={**secret, 'category': 'word-puzzles'})
+    updated = api.ok('PATCH', path, json={**secret, 'category': 'word-puzzles', 'popularity_score': 92.5})
     assert updated['version'] == game['version']
+    assert updated['popularity_score'] == 92.5
     assert api.ok('GET', path)['category'] == 'word-puzzles'
     assert game_id not in category_ids('race')
     assert game_id in category_ids('word-puzzles')

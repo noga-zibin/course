@@ -12,6 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from http.client import HTTPException as HTTPClientError
 from pathlib import Path
+from typing import get_args
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -20,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, ValidationError
 
-from game_platform.agent_import import GameImport, GameUpdate, PRESENTATION_FIELDS, merge_update
+from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_browser import preview_game
 from game_platform.game_builder_codex import CodexError, CodexInterrupted, run_codex
 from game_platform.game_traces import traces_supported
@@ -120,7 +121,9 @@ unstructured authoring turn or when the worker requests them.
 In unstructured authoring, define const game and const gameUI in their respective
 source files and save complete artifacts with save_game_draft. For a
 revision, read the current game and save only changed content, including affected
-translations. Write JavaScript inside the draft. Omit game_id, client_code and any
+translations. For a new game, choose its best matching category from the import schema
+and supply a popularity_score between 0 and 100 based on the game's expected relative
+appeal in that category. Write JavaScript inside the draft. Omit game_id, client_code and any
 credentials.
 
 Use test_game_draft to run the required checks and the desktop and phone preview on
@@ -565,7 +568,7 @@ class BuildAgent:
                 if not changed:
                     raise BuildError("The revision contains no changes.")
             else:
-                body = GameImport.model_validate(payload)
+                body = GameSubmission.model_validate(payload)
                 changed = PRESENTATION_FIELDS
         except ValidationError as exc:
             raise BuildError(json.dumps(exc.errors(include_input=False, include_context=False))[:16000]) from None
@@ -783,7 +786,8 @@ class BuildAgent:
                     phase = 0
                     return (
                         "Stage 2: Implement the complete original rules you just researched. Return the requested "
-                        "metadata, schema fields and original JavaScript in this response. For each field supply "
+                        "metadata, schema fields and original JavaScript in this response. Choose a category and "
+                        "score its expected relative popularity from 0 through 100. For each rules field supply "
                         "its name, and its short Draft 2020-12 definition as a string containing only a JSON "
                         "object, for example {\"type\":\"integer\",\"minimum\":0}. Set required on the field entry, "
                         "outside that JSON string. Use no comments, markdown, or explanatory text in definitions. "

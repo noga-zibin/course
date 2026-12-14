@@ -19,7 +19,7 @@ HIDDEN_FIXTURES = {"battleship", "catan", "crazy_eights", "go_fish", "quartets",
                    "whist", "scopa", "cartographers",
                    "lanterntrails", "crownfields", "walledmeadows", "carioca", "threethirteen", "castlerows", "codenames", "love_letter",
                    "mastermind", "scattergories", "ticket_to_ride_europe",
-                   "aurora_stations", "lantern_quay", "beacon_blackout", "tidepool_atlas"}
+                   "lantern_quay", "beacon_blackout", "tidepool_atlas"}
 
 # These migrations retain per-viewer projections for hidden hands, codes,
 # server random seeds, fog-of-war boards, and the archived panel engine.

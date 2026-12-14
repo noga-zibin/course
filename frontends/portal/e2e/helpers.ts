@@ -46,10 +46,11 @@ export async function createGame(request:APIRequestContext,name:string,fixture='
 }
 
 export async function submitGameFixture(request:APIRequestContext,payload:object):Promise<string>{
-  let response=await request.post('/games/declarative',{data:payload});
+  const data={category:'miscellaneous',popularity_score:50,...payload};
+  let response=await request.post('/games/declarative',{data});
   for(let attempt=0;response.status()===429&&attempt<10;attempt++){
     await new Promise(resolve=>setTimeout(resolve,1000));
-    response=await request.post('/games/declarative',{data:payload});
+    response=await request.post('/games/declarative',{data});
   }
   expect(response.status(),await response.text()).toBe(201);
   return (await response.json()).id;

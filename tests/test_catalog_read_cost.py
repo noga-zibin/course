@@ -374,21 +374,20 @@ def test_translation_bundle_reuses_cached_tables_with_game_scoped_translations()
 
 
 def test_carousel_pages_share_catalog_reads_and_patch_visibility_changes():
-    from game_platform.game_catalog import game_categories
-
     store = query_store()
     api = Api(store=store)
     try:
         owner = api.new_user('carousel owner')
         template = store.get_game(api.new_game(owner=owner))
         api.platform._clock = lambda: template.created_at + dt.timedelta(days=7)
-        categories = game_categories()
-        board_category = next(row for row in categories if row.id == 'board')
-        featured = board_category.game_ids[:3]
+        featured = ('board-high', 'board-medium', 'board-low')
         # The fixture has more than one page of playable titles, with an HTML
         # game and a retired game between them in storage order.
         extra = tuple(f'carousel-{i:02}' for i in range(22))
-        for game_id in (*featured, *extra, 'retired'):
+        for game_id, score in reversed(tuple(zip(featured, (100, 42.5, 0)))):
+            store.add_game_version(replace(template, id=game_id, name=game_id,
+                                           category='board', popularity_score=score))
+        for game_id in (*extra, 'retired'):
             store.add_game_version(replace(template, id=game_id, name=game_id))
         store.add_game_version(replace(template, id='html', name='HTML', import_package=None))
         store.set_game_published('retired', False)
@@ -435,15 +434,13 @@ def test_carousel_pages_share_catalog_reads_and_patch_visibility_changes():
 
 
 def test_new_games_pages_by_creation_date_and_returns_games_to_regular_categories():
-    from game_platform.game_catalog import game_categories
-
     store = query_store()
     api = Api(store=store)
     try:
         owner = api.new_user('new games owner')
         template = store.get_game(api.new_game(owner=owner))
         now = template.created_at + dt.timedelta(days=7)
-        featured = next(row for row in game_categories() if row.id == 'board').game_ids[0]
+        featured = 'recent-unassigned'
         next_newest = [f'recent-{i}' for i in range(4)]
         for game_id, age in (
             (featured, dt.timedelta(hours=1)),
@@ -458,6 +455,8 @@ def test_new_games_pages_by_creation_date_and_returns_games_to_regular_categorie
             store.add_game_version(replace(
                 template, id=game_id, name=game_id, created_at=now - age, updated_at=now,
                 import_package=None if game_id == 'html' else template.import_package,
+                category='board' if game_id == featured else None,
+                home_category_while_new=False if game_id == featured else None,
             ))
         store.set_game_published('unpublished', False)
         store.delete_game('deleted')
@@ -477,8 +476,7 @@ def test_new_games_pages_by_creation_date_and_returns_games_to_regular_categorie
 
             now += dt.timedelta(days=7, seconds=2)
             assert api.ok('GET', path) == {'items': [], 'next_cursor': None}
-            board = api.ok('GET', f'{root}/board')['items']
-            assert [game['id'] for game in board] == [featured]
+            assert [game['id'] for game in api.ok('GET', f'{root}/board')['items']] == [featured]
             miscellaneous = {game['id'] for game in api.ok('GET', f'{root}/miscellaneous')['items']}
             assert set(next_newest) <= miscellaneous
             assert sum(call.args[0] == 'games' for call in query.call_args_list) == 1

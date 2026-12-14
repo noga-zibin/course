@@ -1083,6 +1083,10 @@ class QueryStore:
             return None
         if kind in ("games", "game_versions"):
             record = _copy_game_metadata(self._cached_game_metadata(kind, data))[1]
+            if kind == "games" and (placement := data.get("carousel_placement")):
+                record = replace(record, category=placement["category"],
+                                 popularity_score=placement["popularity_score"],
+                                 home_category_while_new=placement["home_category_while_new"])
         else:
             record = ADAPTERS[kind].validate_json(data["json"])
         if kind in ("games", "game_versions") and detail:
@@ -1829,7 +1833,10 @@ class QueryStore:
         if not game or header is None or header.get("tombstone"):
             return game
         _, current = self._cached_game_metadata("games", header)
-        return replace(game, deleted=current.deleted, published=current.published)
+        placement = header.get("carousel_placement") or {}
+        return replace(game, deleted=current.deleted, published=current.published,
+                       category=placement.get("category", current.category),
+                       popularity_score=placement.get("popularity_score", current.popularity_score))
 
     def get_game_cover_metadata(self, game_id, version):
         """Version visibility and just the first image, without copying the UI."""

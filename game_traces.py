@@ -1040,7 +1040,7 @@ def make_router(platform_dependency):
     from fastapi import APIRouter, Depends, Header, HTTPException, Request
     from pydantic import BaseModel, Field
 
-    from game_platform.agent_import import GameImport
+    from game_platform.agent_import import GameImport, GameSubmission
 
     router = APIRouter()
 
@@ -1158,7 +1158,8 @@ def make_router(platform_dependency):
         store = store_of(platform)
         check_secret(payload.secret, request)
         try:
-            body = GameImport.model_validate(payload.body)
+            model = GameImport if payload.body.get("game_id") else GameSubmission
+            body = model.model_validate(payload.body)
         except Exception:
             raise HTTPException(422, "the submission payload is invalid; check the game artifact contract") from None
         if body.game_addition_request_id_and_secret != payload.secret:

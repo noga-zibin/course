@@ -21,14 +21,13 @@ COMPUTED_CATEGORIES = (NEW_GAMES_CATEGORY, POPULAR_CATEGORY)
 class GameCategory:
     id: str
     title: str
-    game_ids: tuple[str, ...]
 
 
 @lru_cache(maxsize=1)
 def game_categories() -> tuple[GameCategory, ...]:
     manifest = Path(__file__).with_name("game_carousels.json")
     return tuple(
-        GameCategory(row["id"], row["title"], tuple(row["games"]))
+        GameCategory(row["id"], row["title"])
         for row in json.loads(manifest.read_text(encoding="utf-8"))
     )
 
@@ -81,7 +80,13 @@ class GameCatalog:
             return tuple(newest)
         new_ids = set(newest)
         return tuple(game_id for game_id in self.rows[category]
-                     if game_id not in new_ids or self.games[game_id].category == category)
+                     if game_id not in new_ids or self._show_in_home_category(game_id))
+
+    def _show_in_home_category(self, game_id: str) -> bool:
+        game = self.games[game_id]
+        if game.home_category_while_new is None:
+            return game.category is not None
+        return game.home_category_while_new
 
     @classmethod
     def build(cls, games):
@@ -96,21 +101,12 @@ class GameCatalog:
             for game in games
             if game.is_declarative and game.published and not game.deleted
         }
-        categories = game_categories()
-        assigned = {row.id: [] for row in categories if row.id not in COMPUTED_CATEGORIES}
-        remaining = set(playable)
-        for game in sorted(playable.values(), key=lambda game: (game.created_at, game.id), reverse=True):
-            if game.category in assigned:
-                assigned[game.category].append(game.id)
-                remaining.remove(game.id)
-        rows = {}
-        for row in categories:
-            ids = tuple(game_id for game_id in row.game_ids if game_id in remaining)
-            rows[row.id] = (*assigned.get(row.id, ()), *ids)
-            remaining.difference_update(ids)
-        unassigned = sorted(
-            (playable[game_id] for game_id in remaining),
-            key=lambda game: (game.name.casefold(), game.id),
-        )
-        rows["miscellaneous"] += tuple(game.id for game in unassigned)
-        return cls(playable, rows)
+        rows = {row.id: [] for row in game_categories()}
+        for game in sorted(playable.values(), key=lambda game: game.id):
+            category = game.category or "miscellaneous"
+            rows.get(category, rows["miscellaneous"]).append(game)
+        return cls(playable, {
+            category: tuple(game.id for game in sorted(
+                games, key=lambda game: (-(game.popularity_score or 0), game.name.casefold())))
+            for category, games in rows.items()
+        })

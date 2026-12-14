@@ -103,6 +103,10 @@ class Walkthrough(BaseModel):
 GameCategoryId = Literal[tuple(row.id for row in game_categories() if row.id not in COMPUTED_CATEGORIES)]
 
 
+PopularityScore = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False,
+                                         description="Editorial popularity from 0 to 100. Higher scores appear first.")]
+
+
 class GameImport(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     name: Name
@@ -114,6 +118,7 @@ class GameImport(BaseModel):
     category: GameCategoryId | None = Field(
         default=None, exclude_if=lambda value: value is None,
         description="Portal category ID from GET /v2/games/carousels. New Games is automatic.")
+    popularity_score: PopularityScore | None = Field(default=None, exclude_if=lambda value: value is None)
     description: str = Field(min_length=1, max_length=2000)
     allowed_player_counts: PlayerCounts
     allows_leave_mid_match: bool = False
@@ -206,6 +211,12 @@ class GameImport(BaseModel):
                          allows_join_mid_match=self.allows_join_mid_match)
 
 
+class GameSubmission(GameImport):
+    category: GameCategoryId = Field(
+        description="Portal category ID from GET /v2/games/carousels. New Games and Popular Games are automatic.")
+    popularity_score: PopularityScore
+
+
 class _PartialGame(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, json_schema_extra={
         'examples': [{'game_addition_request_id_and_secret': 'game-secret-or-master-password',
@@ -238,7 +249,8 @@ LOGIC_FIELDS = frozenset({'server_code', 'unit_tests', 'allowed_player_counts',
                           'allows_leave_mid_match', 'allows_join_mid_match'})
 PRESENTATION_FIELDS = frozenset({'declarative_ui', 'client_code'})
 BROWSER_AUDIT_FIELDS = LOGIC_FIELDS | PRESENTATION_FIELDS
-METADATA_FIELDS = frozenset({'alternative_names', 'hidden_alternative_names', 'category', 'pass_and_play_handoff'})
+METADATA_FIELDS = frozenset({'alternative_names', 'hidden_alternative_names', 'category',
+                             'popularity_score', 'pass_and_play_handoff'})
 
 
 def merge_update(game, patch):
@@ -260,6 +272,7 @@ def merge_update(game, patch):
         alternative_names=list(game.alternative_names),
         hidden_alternative_names=list(game.hidden_alternative_names),
         category=game.category,
+        popularity_score=game.popularity_score,
         allowed_player_counts=list(game.rules.allowed_player_counts),
         allows_leave_mid_match=game.rules.allows_leave_mid_match,
         allows_join_mid_match=game.rules.allows_join_mid_match,
@@ -632,14 +645,14 @@ def make_router(platform_dependency):
     @router.post('/games/declarative', status_code=201, response_model=GameOut,
                  summary='Create a portable declarative game',
                  openapi_extra={'requestBody': {'required': True, 'content': {
-                     'application/json': {'schema': _request_schema(GameImport)}}}})
+                     'application/json': {'schema': _request_schema(GameSubmission)}}}})
     @router.post('/games', status_code=201, response_model=GameOut,
                  summary='Create a complete published game; use PATCH to update',
                  openapi_extra={'requestBody': {'required': True, 'content': {
-                     'application/json': {'schema': _request_schema(GameImport)}}}})
+                     'application/json': {'schema': _request_schema(GameSubmission)}}}})
     async def import_game(request: Request, platform=Depends(platform_dependency),
                           slot=Depends(validation_slot)):
-        body = await read_upload(request, GameImport)
+        body = await read_upload(request, GameSubmission)
         if body.game_id is not None or is_master(request, body.game_addition_request_id_and_secret):
             raise HTTPException(422, 'To update an existing game, use PATCH /games/{game_id} '
                                 'with the game secret or master password')
@@ -660,6 +673,7 @@ def make_router(platform_dependency):
             alternative_names=tuple(body.alternative_names),
             hidden_alternative_names=tuple(body.hidden_alternative_names),
             category=body.category,
+            popularity_score=body.popularity_score,
             all_state_public=body.all_state_public,
             pass_and_play_handoff=body.pass_and_play_handoff,
             code=body.client_code, server_code=body.server_code,
@@ -761,6 +775,7 @@ def make_router(platform_dependency):
             alternative_names=tuple(body.alternative_names),
             hidden_alternative_names=tuple(body.hidden_alternative_names),
             category=body.category,
+            popularity_score=body.popularity_score,
             all_state_public=body.all_state_public,
             pass_and_play_handoff=body.pass_and_play_handoff,
             rules=body.game_rules(), code=body.client_code, server_code=body.server_code,
@@ -768,7 +783,7 @@ def make_router(platform_dependency):
             preserve_secret=True, _expected_game=target)
         return GameOut.of(game)
 
-    public_schema = _request_schema(GameImport)
+    public_schema = _request_schema(GameSubmission)
 
     @router.get('/games/schema')
     def schema():

@@ -19,6 +19,11 @@ server-rule and recorded-test checks. The schema is at
 `GET /games/declarative/schema`; `POST /games/declarative/validate` is a
 non-persisting QuickJS presentation probe, not a publication/test-flow bypass.
 
+New submissions include a `category` from `GET /v2/games/carousels` and a numeric
+`popularity_score` from 0 through 100. Choose a standing category and score the
+game relative to others in that category. New Games and Popular Games are
+automatic rows. Either field can be edited later through the games PATCH API.
+
 ## Platform games and authorization
 
 All games belong to the platform. Creating a game requires no user ID or account

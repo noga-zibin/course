@@ -4649,7 +4649,6 @@ and its solo game against a built-in opponent.
 | Blackjack | 3 | `a51c6c5b-30f4-46b4-b061-0621ff598588` |
 | Kings in the Corner | 2, 4 | `dc5b8251-0b49-466f-b503-babaea9cfa78` |
 | Splendor | 2 | `56db43a3-4ec6-4707-aa76-cdc53c46cf5f` |
-| Aurora Stations | 3 | `ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f` |
 | Zendo | 3, 5 | `a389a6e9-c04e-4ec3-a41a-4a7876108bb7` |
 | Generala | 5, 8 | `00d3e5dd-95b6-4972-abf3-f9da0f7d6982` |
 | Uckers | 5, 7 | `356fb234-ea98-4051-a8b4-cac28b91f8af` |
@@ -4677,7 +4676,6 @@ and its solo game against a built-in opponent.
 | Alhambra | 11 | `7f8dde79-ad30-4047-a9fa-9616b410c5df` |
 | Alhambra | 12 | `7f8dde79-ad30-4047-a9fa-9616b410c5df` |
 | Alhambra | 13 | `7f8dde79-ad30-4047-a9fa-9616b410c5df` |
-| Aurora Stations | 4 | `ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f` |
 | Take-away Nim | 4 | `ff4a4668-8ec4-4274-b2d3-508cc64b282c` |
 | Nim | 8 | `56bc0171-f7f5-4a54-bf43-97b798a32d8f` |
 | Domineering | 4 | `a5275b2a-5fab-4d10-ad98-722537e06f94` |
@@ -4694,8 +4692,6 @@ and its solo game against a built-in opponent.
 | Yacht | 6 | `6823fc51-6d53-4cd9-aa72-61c370b42d26` |
 | Cee-lo | 6, 9 | `d5abb712-1eff-464a-9d1c-2dc4e9d1c15a` |
 | Drop Dead | 6 | `e637920c-25cf-496a-8385-ea5412d937bd` |
-| Aurora Stations | 5 | `ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f` |
-| Aurora Stations | 6 | `ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f` |
 | Chaturaji | 6, 8 | `afd0bcc9-a810-4347-a7b3-6e6bb73e38e4` |
 | Junqi | 5, 7 | `f39c5a1c-99cd-4e45-abf0-2c396dd18972` |
 | Senet | 6 | `5292ce7b-b39c-4a1c-a652-473a1e5a5881` |
@@ -7694,34 +7690,6 @@ talon half in exchange contracts, and separate Pagat scoring.
 [tapp-tarock-v1]: https://buildplay.fun/games/e419284e-5b78-4f2c-87f6-51c755fca209/versions/1
 [tapp-tarock-parlett]: https://rexresearch1.com/CardGamesLibrary/PenguinBookCardGames.pdf#page=512
 [tapp-tarock-piatnik]: https://www.piatnik.com/ueber-uns/magazin/die-abwechslungsreichen-spielvarianten-des-tarock
-
-### Aurora Stations signal die
-
-Aurora Stations v10 keeps the signal die visible and makes it the legal roll
-control. Apply [aurora-stations-v9-die.patch](aurora-stations-v9-die.patch) to
-the published v9 `ui.js` export.
-
-### Aurora Stations v12 exchange
-
-Export the reducer from [pinned v11](https://buildplay.fun/games/ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f/versions/11)
-as `ui.js` and apply [the exchange repair](aurora-stations-v11-exchange.patch)
-with `patch -p1 --fuzz=0`. The exchange shows one option for each distinct
-resource, uses the board's resource colors and leaves slot numbers out of the
-picker and the market row.
-
-### Aurora Stations v13 exchange offer
-
-Export the reducer from [pinned v12](https://buildplay.fun/games/ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f/versions/12)
-as `ui.js` and apply [the offer repair](aurora-stations-v12-offer.patch) with
-`patch -p1 --fuzz=0`. Eligible inventory resources on the active player's row
-become the offer controls during an exchange.
-
-### Aurora Stations v14 exchange receive
-
-Export the reducer from [pinned v13](https://buildplay.fun/games/ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f/versions/13)
-as `ui.js` and apply [the receive repair](aurora-stations-v13-receive.patch) with
-`patch -p1 --fuzz=0`. The bottom Exchange row highlights the available resources
-and becomes the receive control while making an exchange.
 
 ### Escoba v2
 
@@ -13990,20 +13958,6 @@ with `patch -p1 --fuzz=0`. The match random stream generates each game's roll se
 Export `server_code` from [pinned v2](https://buildplay.fun/games/ddf64729-967d-43a0-999c-a21a8dec0e2a/versions/2)
 as `server.js` and apply [the dice repair](catan-traders-barbarians-v2-dice.patch)
 with `patch -p1 --fuzz=0`. The match random stream generates each game's roll sequence.
-
-### Aurora Stations v16 tile stack
-
-Export [pinned v15](https://buildplay.fun/games/ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f/versions/15)
-as `server.js` and apply [the tile shuffle repair](aurora-stations-v15-stack.patch)
-with `patch -p1 --fuzz=0`. Setup shuffles the same 20 tiles using the match
-random stream, preserving deterministic replay with the same seed.
-
-### Aurora Stations v15 Depot receive
-
-Export the reducer from [pinned v14](https://buildplay.fun/games/ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f/versions/14)
-as `ui.js` and apply [the Depot repair](aurora-stations-v14-depot.patch)
-with `patch -p1 --fuzz=0`. After choosing what to offer, tap a highlighted
-resource in the active player's inventory to receive it from the Depot.
 
 ### Rummy 500 v13 round transition
 

@@ -7,7 +7,6 @@
   {"name": "American Mahjong", "id": "8c2b39bd-b75c-4178-93fd-52a5f09af0f2", "version": 5, "sha256": "1acc6d43f6e5756fe1372e9bbb4724a637cb8fc002820b028949f0c59d0e35cc", "recipe": "winner"},
   {"name": "Arimaa", "id": "3b2be137-e8dc-4226-aa2b-205e7a83ed9e", "version": 3, "sha256": "265080de8715aabaa85a78d477567c201313106784e6edab7fd9eab870a0e87b", "recipe": "winner"},
   {"name": "Ataxx (Declarative)", "id": "0bd0b8dc-9aeb-4081-9e3c-5da7ae9554e4", "version": 5, "sha256": "105a1fcba95b825de81f3c36e9be1dc76df9e5eb0c4e882da87d5c30c9fc10bb", "recipe": "winner"},
-  {"name": "Aurora Stations", "id": "ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f", "version": 6, "sha256": "1180e830ee195615974b5211c155a4a22a457884b0b4a3994a5de6ac9f8b331e", "recipe": "winner"},
   {"name": "Ayoayo", "id": "2141bbb5-4729-4b2e-9fde-30f830469784", "version": 6, "sha256": "ff02637535a16b697018a6f59ad49e1cc0f09ec16528ca9d973eb5441e119f66", "recipe": "winner"},
   {"name": "Azul", "id": "881012c7-c713-4dba-a617-0f7d9b82a48f", "version": 2, "sha256": "96fd790376768f841ee48046750fbbdc8b926f7685745d16f19f22b490a77969", "recipe": "tied-leaders"},
   {"name": "Backgammon", "id": "5f5293c3-2a3a-4eec-b631-9debf59be0ca", "version": 13, "sha256": "c53a0bc9a0c2f1c9c5475d9898f5b61095d5becc27959fc93c44c0d42559427e", "recipe": "winner"},

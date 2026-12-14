@@ -131,8 +131,9 @@ def remove_game(store, game_id, action):
 def test_visibility_removals_patch_lists_without_reloading_or_delaying_refresh(action, recent):
     store, api, _, kept, clock, jobs = setup_catalog()
     try:
-        category = next(row for row in game_categories() if row.game_ids)
-        hidden = replace(kept, id=category.game_ids[0], name='Remove this game',
+        category = next(row for row in game_categories() if row.id == "board")
+        hidden = replace(kept, id='remove-this-game', name='Remove this game',
+                         category=category.id if not recent else None,
                          created_at=api.platform._clock() - dt.timedelta(hours=1)
                          if recent else kept.created_at)
         store.put_game_version(hidden)

@@ -1,4 +1,6 @@
 {
+  "category": "board",
+  "popularity_score": 50,
   "all_state_public": true,
   "name": "Tic-tac-toe (Declarative)",
   "alternative_names": [

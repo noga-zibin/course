@@ -7,7 +7,6 @@
     "1000_blank_white_cards",
     "alibi_archive",
     "anagrams",
-    "aurora_stations",
     "baccarat",
     "back_to_the_future_back_in_time",
     "bagels",
@@ -157,20 +156,6 @@
       "positions_compared": 70,
       "pass_and_play_handoff": false,
       "reason": "The shared board and revealed actions are visible to every player."
-    },
-    {
-      "id": "ad4c812e-5583-4c29-b2ba-0ca75bc7fb5f",
-      "name": "Aurora Stations",
-      "version": 10,
-      "server_code_sha256": "50fc14671296b2b3604c03e007646451710b7e8e84e6ae42ba3de46bd581e757",
-      "different_fields": [
-        "legal",
-        "options",
-        "recommended"
-      ],
-      "positions_compared": 164,
-      "pass_and_play_handoff": false,
-      "reason": "The game conceals future draws or unrevealed pieces from every player."
     },
     {
       "id": "881012c7-c713-4dba-a617-0f7d9b82a48f",

@@ -4,13 +4,11 @@ import argparse
 import json
 import subprocess
 from datetime import datetime, timezone
-from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
 REPOSITORY = "yoav-zibin/course"
 ISSUE_TITLE = "Weekly BuildPlay carousel review"
-MANIFEST_URL = f"https://raw.githubusercontent.com/{REPOSITORY}/main/game_carousels.json"
 
 
 def catalog():
@@ -29,11 +27,10 @@ def catalog():
         seen.add(cursor)
 
 
-def review(rows):
-    assigned = {game_id for row in rows for game_id in row["games"]}
+def review():
     games = list(catalog())
     pending = sorted(
-        (game for game in games if game["id"] not in assigned),
+        (game for game in games if not game.get("category") or game.get("popularity_score") is None),
         key=lambda game: (game["name"].casefold(), game["id"]),
     )
     today = datetime.now(timezone.utc).date()
@@ -42,13 +39,11 @@ def review(rows):
         f"Weekly catalog review for {today} UTC",
         "",
         "Check the games below against the existing carousels. Research public online "
-        "play counts or comparable popularity signals, add each game ID to the best-fit "
-        "row in popularity order, and cite the strongest sources in the change. Consider a "
-        "new category if several titles share a clear theme. Keep Miscellaneous last and "
-        "leave Chess, Backgammon, and Connect Four at the start of Classical Board Games.",
+        "play counts or comparable popularity signals and set each game’s best-fit "
+        "category and a popularity score from 0 to 100. Consider a "
+        "new category if several titles share a clear theme.",
         "",
-        f"Update [the carousel manifest]({repo_main}/game_carousels.json) and follow "
-        f"[the ranking guide]({repo_main}/docs/game-carousels.md).",
+        f"Update game metadata using [the ranking guide]({repo_main}/docs/game-carousels.md).",
         "",
         f"### Published games awaiting review ({len(pending)} of {len(games)})",
         "",
@@ -80,13 +75,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--publish", action="store_true", help="Post the prompt using GitHub CLI")
     args = parser.parse_args()
+    body = review()
     if args.publish:
-        with urlopen(MANIFEST_URL, timeout=30) as response:
-            rows = json.load(response)
-        publish(review(rows))
+        publish(body)
     else:
-        manifest = Path(__file__).resolve().parents[1] / "game_carousels.json"
-        print(review(json.loads(manifest.read_text(encoding="utf-8"))), end="")
+        print(body, end="")
 
 
 if __name__ == "__main__":

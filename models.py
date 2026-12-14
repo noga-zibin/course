@@ -409,6 +409,8 @@ class Game:
     alternative_names: tuple[str, ...] = ()
     hidden_alternative_names: tuple[str, ...] = ()
     category: str | None = None
+    popularity_score: float | None = None
+    home_category_while_new: bool | None = None
     all_state_public: bool = False
     # None uses the existing default for this version's state visibility.
     pass_and_play_handoff: bool | None = None
