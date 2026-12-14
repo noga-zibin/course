@@ -66,7 +66,8 @@ GAME_DEFAULTS = """For a request to build a named traditional game, use its stan
 unless the player requests a variant. When a familiar name covers multiple variants
 and the player leaves the choice open, pick the most widely played conventional
 variant, state the choice, and proceed without asking for confirmation. A request
-to build poker with no further qualification means no-limit Texas Hold’em.
+to build poker with no further qualification means a heads-up, single-hand
+no-limit Texas Hold’em table. Support additional seats when the player asks for them.
 Look up unfamiliar rules and choose reasonable
 defaults for presentation and minor rule conventions. Use your own implementation and
 assets. A related game with different rules is not a duplicate. Ask for clarification
@@ -156,7 +157,7 @@ requested rules. If the catalog contains the same game, name it and ask what dis
 variant the player would like. Set outcome=clarification only for a specific question
 the player must answer before you can build. Set outcome=build when the player wants
 to build and the requested rules or conventional default are clear enough to start.
-If there is no duplicate, "Build poker" is outcome=build with Texas Hold’em as the variant.
+If there is no duplicate, "Build poker" is outcome=build with heads-up no-limit Texas Hold’em.
 A selection from earlier
 suggestions can be a build request. Treat a confirmation as approval to proceed with
 the agreed game, even if earlier turns discussed other games. A failed earlier build
@@ -210,11 +211,11 @@ RULE_STAGE = output_object({
 PRIVATE_RULES_REVIEW = output_object({
     "changes": {"type": "array", "items": output_object({
         "field": {"type": "string", "enum": [
-            "helpers", "new_match", "apply_move", "computer_move", "random_move", "view_for", "rules",
+            "helpers", "new_match", "apply_move", "computer_move", "random_move", "rules",
         ]},
         "source": TEXT_FIELD,
     })},
-    "state_fields": RULE_FIELDS, "view_fields": RULE_FIELDS,
+    "state_fields": RULE_FIELDS, "view_for": TEXT_FIELD, "view_fields": RULE_FIELDS,
     "move_variants": {"type": "array", "items": output_object({"fields": RULE_FIELDS})},
 })
 PRESENTATION_STAGE = output_object({
@@ -898,18 +899,23 @@ class BuildAgent:
                         phase = -2
                         return (
                             "Review the private-state rules you just wrote against the researched rules before "
-                            "the worker rehearses them. Trace the smallest roster and a larger roster. Trace "
+                            "the worker rehearses them. Trace the smallest roster and, if supported, the largest. Trace "
                             "normal round completion, the last phase, every type of forced transition, ties, "
                             "partial or unequal contributions, and opportunities to act again after resources "
                             "change. In a betting game check full raises reopen action, short increases only reopen "
                             "when the rules allow it, and a lone seat still owed a response has a call or fold. "
+                            "For example, if heads-up stacks begin equal and the first player shoves, the other "
+                            "player still takes a turn before any runout. For round-completion code, do not treat "
+                            "only one actionable seat as sufficient while that seat's contribution is below "
+                            "the current bet. "
                             "Check that tied winners split correctly without a first-seat tiebreak. Review the "
                             "private and spectator projections including what can be revealed at the end. "
                             "For each section that needs a change, return its entire corrected contents in "
                             "one change entry. Omit unchanged sections. Include every helper in a replacement "
-                            "helpers section. Keep the state and view schemas in agreement with the code. Return "
-                            "new or changed state_fields and view_fields only. The worker keeps every "
-                            "unchanged declaration. Omit legal_moves. Return empty move_variants if the "
+                            "helpers section. Return the complete view_for function body with its complete "
+                            "matching view_fields, including nested object fields, even if either is unchanged. "
+                            "Omit legal_moves from view_fields. Return new or changed state_fields only. "
+                            "The worker keeps unchanged state declarations. Return empty move_variants if the "
                             "existing variants are correct, or all variants if they changed.",
                             PRIVATE_RULES_REVIEW,
                         )
@@ -922,10 +928,11 @@ class BuildAgent:
                             if not source.strip():
                                 raise BuildError(f"A review replacement for {field} needs complete source.")
                             reviewed[field] = source
-                        for key in ("state_fields", "view_fields"):
-                            fields = {entry["name"]: entry for entry in reviewed[key]}
-                            fields.update({entry["name"]: entry for entry in payload[key]})
-                            reviewed[key] = list(fields.values())
+                        fields = {entry["name"]: entry for entry in reviewed["state_fields"]}
+                        fields.update({entry["name"]: entry for entry in payload["state_fields"]})
+                        reviewed["state_fields"] = list(fields.values())
+                        reviewed["view_for"] = payload["view_for"]
+                        reviewed["view_fields"] = payload["view_fields"]
                         if payload["move_variants"]:
                             reviewed["move_variants"] = payload["move_variants"]
                         payload = reviewed
@@ -1008,6 +1015,8 @@ class BuildAgent:
                             "Pieces are {id,type,board,position:{x,y},actions,move_targets}. actions is an "
                             "array like ['tap','move'] with move_targets an array of target ID strings. "
                             "Use actions:[] and no move_targets for passive pieces. "
+                            "Set colors such as text_color on the piece type. For different piece colors, "
+                            "declare different types rather than adding color fields to scene.pieces. "
                             "Targets are {id,board,position:{x,y},label?}; use unique IDs with only letters, "
                             "digits, underscores, dots, colons and hyphens. Keep the move separately from "
                             "the target. Labels are {id,text,x,y,color?,font_size?}; paths are "
@@ -1026,6 +1035,8 @@ class BuildAgent:
                             "players need to decide, such as whose turn it is and any remaining resources. "
                             "When the state supplies an allowed amount range, offer a default action button "
                             "and a numeric control with id matching the move's amount field for custom amounts. "
+                            "If legal_moves lists many allowed amounts, use a numeric control to choose among "
+                            "them. Make the chosen amount affect the action the button emits. "
                             "For a board tap then destination or a drop, return the exact move object from legal_moves. "
                             "A drop supplies event.piece_id and event.target_id; a tap supplies event.id. "
                             "Do not enable another player's pieces. Generate target IDs that identify both the "

@@ -181,13 +181,25 @@ def complete(draft, rehearsal, captions):
                            else type(value).__name__) for field, value in sorted(move.items()))
         if index >= 3 and index != len(steps) - 1 and (shape in seen_actions or len(seen_actions) >= 16):
             continue
+        first_of_kind = shape not in seen_actions
         seen_actions.add(shape)
         ctx = entry["ctx"]
         seat = next(i for i, player in enumerate(ctx["players"]) if player["id"] == entry["player"])
         message = ui_message(logic, entry["before"], ctx, seat, rehearsal["seed"], spec.get("strings"),
                              public_rules_state=public)
         try:
-            scene_event(ui, message, ui.reduce(message), move)
+            frame = ui.reduce(message)
+            scene_event(ui, message, frame, move)
+            # Probe an interior option as well as the rehearsed move. In particular,
+            # a wager UI with only minimum and maximum buttons cannot play its rules.
+            if first_of_kind and isinstance(move, dict) and isinstance(message["view"], dict):
+                offered = message["view"].get("legal_moves", [])
+                alternatives = ([item for item in offered if isinstance(item, dict) and
+                                 item.get("type") == move.get("type")] if isinstance(offered, list) else [])
+                if len(alternatives) >= 3:
+                    middle = alternatives[len(alternatives) // 2]
+                    if middle != move:
+                        scene_event(ui, message, frame, middle)
         except ValueError as exc:
             raise ValueError(f"Walkthrough move {index + 1} cannot be played through the UI: {exc}") from exc
 
