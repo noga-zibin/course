@@ -3,6 +3,7 @@ import {NavigationGlyph} from './NavigationGlyph';
 import {CosmeticName} from './CosmeticName';
 import {CosmeticFrame} from './CosmeticFrame';
 import {matchPlayerLabel} from '../core/player-label';
+import type {LocalMatch} from '../core/types';
 import {copyText,moveCountLabel,playerCountLabel} from '../platform/i18n';
 import React,{useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {ActivityIndicator,Image,Platform,StyleSheet,View,useWindowDimensions} from 'react-native';
@@ -129,6 +130,7 @@ export function MatchStage({openChat,chat,closeChat,invitePrompt=false,menuOpen=
     void storage.setItem(GAME_SOUND_PREFERENCE_KEY,enabled?'on':'off').catch(()=>{});
   };
   const submit=async(move:any)=>{if(local)await p.actions.practiceMove(move,{waitForSave:false});else await p.actions.submitMove(move);};
+  const {dailySeed, practiceSeed} = match as LocalMatch;
   const playAgain=()=>run(async()=>{
     if(rematchInFlight.current)return;
     rematchInFlight.current=true;
@@ -140,13 +142,15 @@ export function MatchStage({openChat,chat,closeChat,invitePrompt=false,menuOpen=
         await openMatch(next.id,next);return;
       }
       const computers=match.players.filter(player=>player.kind==='computer').length;
-      const humanSeat=computers?Math.floor(Math.random()*(computers+1)):0;
+      const previousHuman=match.players.find(player=>player.kind==='human');
+      const humanSeat = dailySeed ? (previousHuman?.player_index ?? 0)
+        : computers ? Math.floor(Math.random() * (computers + 1)) : 0;
       const next=await p.actions.startPractice(match.game_id,{humans:match.players.length-computers,computers,humanSeat,
         gameVersion:match.game_version,sourceMatchId:local?undefined:match.id,presentOpening:true,
+        ...(dailySeed ? {practiceSeed, dailySeed: {date: dailySeed.date, ranked: false}} : {}),
         ...(computers?{}:{names:match.players.map(player=>player.name||copyText('Player'))})});
       onCloseMenu();
       showSelectedMatch(next.id,next.invite_code);
-      const previousHuman=match.players.find(player=>player.kind==='human');
       const opener=next.players.find(player=>player.player_index===next.initialTurn?.[0]);
       if(computers&&previousHuman?.player_index!==humanSeat&&opener?.name)
         notify(copyText('{name} opens the rematch.',{name:opener.name}));
@@ -155,7 +159,7 @@ export function MatchStage({openChat,chat,closeChat,invitePrompt=false,menuOpen=
       setRematching(false);
     }
   });
-  const playAgainLabel=singlePlayer?copyText('Play again')
+  const playAgainLabel=singlePlayer?copyText(dailySeed ? 'Play again (practice)' : 'Play again')
     :match.rematch_match_id?copyText('Open rematch')
     :match.bet_per_player?copyText('Rematch · {v0} tokens',{v0:match.bet_per_player}):copyText('Play again');
   const playAgainButton=canPlayAgain?<Button icon={<NavigationGlyph kind="earlier" color={colors.ink}/>} compact disabled={sendingMove||rematching||p.loading||(!singlePlayer&&(Boolean(match.cloud_pending)||!p.network))} onPress={playAgain}>
