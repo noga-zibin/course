@@ -30,6 +30,7 @@ def test_create_and_get_a_game(api: Api) -> None:
         "code": "<div id='table'></div>",
         "client_code": "<div id='table'></div>",
         "server_code": ECHO_SERVER_CODE,
+        "match_display": None,
         "game_schemas": TEST_GAME_SCHEMAS,
         "game_logic_rules": "",
         "game_ui_rules": "",
@@ -251,6 +252,6 @@ def test_the_game_list_never_includes_the_code(api: Api) -> None:
     assert summary == {
         key: value
         for key, value in full.items()
-        if key not in ("code", "client_code", "server_code", "game_logic_rules", "game_ui_rules", "tutorial_html", "tutorial_text", "declarative_ui", "translations")
+        if key not in ("code", "client_code", "server_code", "game_logic_rules", "game_ui_rules", "tutorial_html", "tutorial_text", "declarative_ui", "translations", "match_display")
     }
     assert summary["id"] == game_id

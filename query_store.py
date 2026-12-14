@@ -158,7 +158,8 @@ def _copy_game_metadata(value):
     # containers. The native serializer clones those containers without Python
     # deepcopy traversal or another validation pass over the large source JSON.
     return raw, replace(game, import_package=to_jsonable_python(game.import_package),
-                        game_schemas=to_jsonable_python(game.game_schemas))
+                        game_schemas=to_jsonable_python(game.game_schemas),
+                        match_display=to_jsonable_python(game.match_display))
 
 
 def key(value: str) -> str:
@@ -1803,7 +1804,7 @@ class QueryStore:
         _, current = self._cached_game_metadata("games", header)
         placement = header.get("carousel_placement") or {}
         return replace(game, deleted=current.deleted, published=current.published,
-                       match_display=current.match_display,
+                       match_display=to_jsonable_python(current.match_display),
                        category=placement.get("category", current.category),
                        popularity_score=placement.get("popularity_score", current.popularity_score))
 
