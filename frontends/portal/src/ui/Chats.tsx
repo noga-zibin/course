@@ -322,6 +322,23 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     }
     await removeItem(item);await feed.refresh();
   };
+  const pickMedia=()=>mediaAction.perform(()=>run(async()=>{
+    const result=await launchImageLibraryAsync({mediaTypes:['images','videos'],allowsMultipleSelection:true,quality:1});
+    if(result.canceled)return;
+    scroll.current.nearBottom=true;
+    for(const asset of result.assets){
+      const item:DraftItem={id:randomUUID(),uri:asset.uri,
+        name:asset.fileName||(asset.type==='video'?'Video':'Photo'),mime:asset.mimeType||asset.file?.type,
+        file:asset.file,size:asset.fileSize};
+      await run(async()=>{
+        try{await sendItem(item);}
+        catch(error){
+          setPicked(rows=>[...rows,item]);
+          throw error;
+        }
+      });
+    }
+  }));
   const [outgoing,setOutgoing]=useState<Item[]>([]);
   const bubbles=useRef(new Map<string,React.ComponentRef<typeof View>>());
   const seen=useRef(new Set<string>());
@@ -506,12 +523,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     {queued.map(item=><View key={item.id} style={s.section}>{item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}<Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
       <Button compact disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
       <Button compact secondary disabled={mediaAction.pending} onPress={()=>run(()=>removeItem(item))}>Remove</Button></Row></View>)}
-    <Row><Button secondary compact onPress={()=>run(async()=>{
-      const result=await launchImageLibraryAsync({mediaTypes:['images','videos'],allowsMultipleSelection:true,quality:1});
-      if(!result.canceled)setPicked(rows=>[...rows,...result.assets.map(asset=>({id:randomUUID(),uri:asset.uri,
-        name:asset.fileName||(asset.type==='video'?'Video':'Photo'),mime:asset.mimeType||asset.file?.type,
-        file:asset.file,size:asset.fileSize}))]);
-    })}>Photo or video</Button><Button secondary compact onPress={()=>run(async()=>{
+    <Row><Button secondary compact disabled={mediaAction.pending} onPress={pickMedia}>Photo or video</Button><Button secondary compact onPress={()=>run(async()=>{
       const result=await getDocumentAsync({type:'*/*',multiple:true,copyToCacheDirectory:true,base64:false});
       if(!result.canceled)setPicked(rows=>[...rows,...result.assets.map(asset=>({id:randomUUID(),name:asset.name,uri:asset.uri,mime:asset.mimeType,file:asset.file,size:asset.size}))]);
     })}>Attach file</Button></Row>

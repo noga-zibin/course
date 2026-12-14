@@ -253,6 +253,43 @@ test('a single friend code previews the player before opening a direct chat',asy
   expect(await people()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
 
+test('the photo and video picker sends selected media without confirmation',async({page,request})=>{
+  const me=await createUser(request,uniqueName('Media sender'));
+  await loginAs(page,me);
+  const room={id:'b'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
+  const thread='/messenger/rooms/'+room.id;
+  await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:[],older:null}}));
+  await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({json:{items:[],older:null,room}}));
+  const uploaded:Array<[string|null,string]>=[];
+  await page.route('**'+thread+'/attachments/**',async route=>{
+    const request=route.request();
+    expect(request.method()).toBe('PUT');
+    expect(request.postDataBuffer()?.length).toBeGreaterThan(0);
+    uploaded.push([new URL(request.url()).searchParams.get('filename'),request.headers()['content-type']]);
+    await route.fulfill({json:{sent:true}});
+  });
+  await page.goto('/portal#chat='+room.id);
+  const message=page.getByRole('textbox',{name:'Message',exact:true});
+  await message.fill('Keep this draft');
+  const picker=page.getByRole('button',{name:'Photo or video',exact:true});
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),picker.click()]);
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ncZkAAAAASUVORK5CYII=','base64');
+  await chooser.setFiles([
+    {name:'photo.png',mimeType:'image/png',buffer:png},
+    {name:'empty.png',mimeType:'image/png',buffer:Buffer.alloc(0)},
+    {name:'clip.mp4',mimeType:'video/mp4',buffer:Buffer.from('sample video bytes')},
+  ]);
+  await expect.poll(()=>uploaded).toEqual([['photo.png','image/png'],['clip.mp4','video/mp4']]);
+  await expect(picker).toBeEnabled();
+  await expect(page.getByText('This file is empty or could not be read. Attach it again.',{exact:true})).toBeVisible();
+  await expect(page.getByText('empty.png',{exact:true})).toBeVisible();
+  await expect(page.getByText('photo.png',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('clip.mp4',{exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Send to Ada',exact:true})).toHaveCount(1);
+  await expect(message).toHaveValue('Keep this draft');
+});
+
 test('pasting a photo keeps the message text and queues the image for explicit sending',async({page,request})=>{
   const me=await createUser(request,uniqueName('Photo sender'));
   await loginAs(page,me);
