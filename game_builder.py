@@ -901,6 +901,9 @@ class BuildAgent:
                             "helpers section. Return the complete view_for function body with its complete "
                             "matching view_fields, including nested object fields, even if either is unchanged. "
                             "Omit legal_moves from view_fields. Return new or changed state_fields only. "
+                            "Every definition in state_fields, view_fields, and move_variants is a string "
+                            "containing only a valid JSON Schema object. Put explanations in the rules, never "
+                            "in a definition. "
                             "The worker keeps unchanged state declarations. Return empty move_variants if the "
                             "existing variants are correct, or all variants if they changed.",
                             PRIVATE_RULES_REVIEW,
