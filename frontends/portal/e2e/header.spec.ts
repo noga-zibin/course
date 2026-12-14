@@ -243,7 +243,7 @@ test('game details and browsing share the left drawer and compact full-screen co
   await loginAs(page,await createUser(request,uniqueName('Navigation player')));
   for(const width of [320,390,1440]){
     await page.setViewportSize({width,height:844});await page.goto(`/portal#game=${id}`);
-    await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+    await expect(page.getByTestId('game-detail-scroll').getByRole('heading',{name,exact:true})).toBeVisible();
     const menu=page.getByTestId('match-menu-button'),focus=page.getByTestId('match-focus-button');
     await expect(page.getByTestId('header-games')).toHaveCount(0);
     await focus.click();
