@@ -1,5 +1,6 @@
+import {ThreadLayout} from './ThreadLayout';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {AppState,Image,Keyboard,Platform,Pressable,ScrollView,View} from 'react-native';
+import {AppState,Image,Pressable,View} from 'react-native';
 import {ApiError,PortalApi} from '../core/api';
 import {portalBugReports} from '../core/bug-report-outbox';
 import {requestId} from '../core/random-id';
@@ -148,35 +149,6 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
   const [state,setState]=useState('');
   const [confirmDelete,setConfirmDelete]=useState(false);
   const removed=useRef(onRemoved);removed.current=onRemoved;
-  const viewport=useRef<React.ComponentRef<typeof View>>(null);
-  const [keyboardHeight,setKeyboardHeight]=useState<number|null>(null);
-  const webHeightBeforeFocus=useRef(0);
-  useEffect(()=>{
-    let version=0;
-    const resize=(bottom:number|null)=>{
-      const revision=++version;
-      if(bottom===null){setKeyboardHeight(null);return;}
-      viewport.current?.measureInWindow((_x,y,_width,height)=>{
-        if(version===revision)setKeyboardHeight(Math.max(0,Math.min(height,bottom-y)));
-      });
-    };
-    if(Platform.OS==='web'){
-      const visual=window.visualViewport;
-      const change=()=>{
-        const height=visual?.height??window.innerHeight;
-        const reduced=webHeightBeforeFocus.current>height+60;
-        resize(reduced?height+(visual?.offsetTop??0):null);
-      };
-      visual?.addEventListener('resize',change);
-      visual?.addEventListener('scroll',change);
-      window.addEventListener('resize',change);
-      return ()=>{version++;visual?.removeEventListener('resize',change);visual?.removeEventListener('scroll',change);window.removeEventListener('resize',change);};
-    }
-    const show=Keyboard.addListener(Platform.OS==='ios'?'keyboardWillShow':'keyboardDidShow',e=>resize(e.endCoordinates.screenY));
-    const frame=Platform.OS==='ios'?Keyboard.addListener('keyboardWillChangeFrame',e=>resize(e.endCoordinates.screenY)):null;
-    const hide=Keyboard.addListener('keyboardDidHide',()=>resize(null));
-    return ()=>{version++;show.remove();frame?.remove();hide.remove();};
-  },[]);
   const threadNotification=useCallback((item:InAppNotification)=>{
     const target=notificationTarget(item.url,p.baseUrl);
     return item.event==='feedback'&&target?.kind==='feedback'&&target.id===id;
@@ -231,9 +203,15 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
     }catch(e){setError(problem(e));setConfirmDelete(false);}
     finally{sending.current=false;setBusy(false);}
   };
-  return <View ref={viewport} collapsable={false} style={{flex:1,minHeight:0,width:'100%',maxWidth:800,alignSelf:'center'}}>
-    <View style={{flex:1,minHeight:0,maxHeight:keyboardHeight??undefined,flexDirection:keyboardHeight===null?'column':'column-reverse',gap:10}}>
-    <ScrollView style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:4}}>
+  return <ThreadLayout renderComposer={detail?({inputHeight,onFocus})=><>
+    <Field label={copyText('Reply to this report')} multiline value={draft} maxLength={4000} editable={!busy} onChangeText={setDraft}
+      style={{height:inputHeight,minHeight:44}} onFocus={onFocus}/>
+    <Row><Button disabled={busy||!draft.trim()} busy={busy} onPress={reply}>{copyText('Send reply')}</Button></Row>
+  </>:undefined} overlay={confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
+    <Copy>{copyText('This removes the conversation from Feedback and asks BuildPlay to stop any work in progress.')}</Copy>
+    <Row><Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
+      <Button disabled={busy} busy={busy} onPress={deleteThread}>{copyText('Delete conversation')}</Button></Row>
+  </Dialog>}>
     <Row><Button secondary compact onPress={back}>{copyText('All feedback')}</Button>
       {detail&&<Button secondary compact disabled={busy} onPress={()=>setConfirmDelete(true)}>{copyText('Delete conversation')}</Button>}</Row>
     {!!error&&<Notice error>{error}</Notice>}
@@ -247,18 +225,5 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
         {!!item.analysis&&<Copy selectable>{item.analysis}</Copy>}
         {!!item.text&&<Copy selectable>{item.text}</Copy>}</Card>)}
       </>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}
-    </ScrollView>
-    {detail&&<View style={{gap:8,flexShrink:0}}>
-      <Field label={copyText('Reply to this report')} multiline value={draft} maxLength={4000} editable={!busy} onChangeText={setDraft}
-        style={{height:keyboardHeight===null?96:Math.max(44,Math.min(120,keyboardHeight-96)),minHeight:44}}
-        onFocus={()=>{if(Platform.OS==='web')webHeightBeforeFocus.current=Math.max(window.innerHeight,window.visualViewport?.height??0);}}/>
-      <Row><Button disabled={busy||!draft.trim()} busy={busy} onPress={reply}>{copyText('Send reply')}</Button></Row>
-    </View>}
-    </View>
-    {confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
-      <Copy>{copyText('This removes the conversation from Feedback and asks BuildPlay to stop any work in progress.')}</Copy>
-      <Row><Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
-        <Button disabled={busy} busy={busy} onPress={deleteThread}>{copyText('Delete conversation')}</Button></Row>
-    </Dialog>}
-  </View>;
+  </ThreadLayout>;
 }

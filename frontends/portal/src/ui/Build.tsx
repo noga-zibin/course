@@ -5,6 +5,7 @@ import {requestId} from '../core/random-id';
 import {copyText} from '../platform/i18n';
 import {Button, Card, colors, Copy, Dialog, Field, Notice, Row, Title} from './components';
 import {useApp} from './context';
+import {ThreadLayout} from './ThreadLayout';
 
 const path = '/me/game-builds';
 const stages: Record<string, string> = {
@@ -202,62 +203,64 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   };
 
   const turns = [...(older?.messages || []), ...(thread?.messages || [])];
+  if (selected) return <ThreadLayout renderComposer={thread ? ({inputHeight,onFocus}) => <>
+    <Field label={copyText(thread.game_id ? 'What would you like to change?' : 'Reply to the builder')}
+      multiline maxLength={6000} value={draft} onChangeText={setDraft} editable={!busy && !thread.active}
+      style={{height:inputHeight,minHeight:44}} onFocus={onFocus} />
+    <Row><Button onPress={send} busy={busy} disabled={busy || thread.active || !draft.trim()}>{copyText('Send')}</Button></Row>
+  </> : undefined}>
+    <Row><Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button></Row>
+    <Title>{thread?.title || copyText('Build')}</Title>
+    {!!error && <Notice error>{error}</Notice>}
+    {thread ? <>
+      <Copy muted accessibilityLiveRegion="polite" testID="build-stage">{stageLabel(thread.stage)}</Copy>
+      {!!(older ? older.before : thread.before) && <Row>
+        <Button compact secondary onPress={loadOlder} disabled={busy}>{copyText('Show earlier messages')}</Button>
+      </Row>}
+      {turns.map(turn => <Card key={turn.sequence} style={{
+        borderLeftWidth: 3, borderLeftColor: turn.role === 'user' ? colors.border : colors.accent,
+      }}>
+        <Copy muted small>{copyText(turn.role === 'user' ? 'You' : 'BuildPlay')}</Copy>
+        <Copy selectable>{turn.text}</Copy>
+        {turn.links?.map(game => <PlayLink game={game} onGame={onGame} key={game.id} />)}
+      </Card>)}
+      {!!thread.game_id && <Card>
+        <PlayLink game={{id: thread.game_id, name: copyText('Play {v0}', {v0: thread.title})}} onGame={onGame} />
+        <Copy muted>{copyText('Keep chatting here to revise your game.')}</Copy>
+      </Card>}
+    </> : !error && <Copy muted>{copyText('Loading…')}</Copy>}
+  </ThreadLayout>;
+
   return <View style={{gap: 16, width: '100%', maxWidth: 800, alignSelf: 'center'}}>
-    {selected ? <>
-      <Row><Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button></Row>
-      <Title>{thread?.title || copyText('Build')}</Title>
-      {!!error && <Notice error>{error}</Notice>}
-      {thread ? <>
-        <Copy muted accessibilityLiveRegion="polite" testID="build-stage">{stageLabel(thread.stage)}</Copy>
-        {!!(older ? older.before : thread.before) && <Row>
-          <Button compact secondary onPress={loadOlder} disabled={busy}>{copyText('Show earlier messages')}</Button>
-        </Row>}
-        {turns.map(turn => <Card key={turn.sequence} style={{
-          borderLeftWidth: 3, borderLeftColor: turn.role === 'user' ? colors.border : colors.accent,
-        }}>
-          <Copy muted small>{copyText(turn.role === 'user' ? 'You' : 'BuildPlay')}</Copy>
-          <Copy selectable>{turn.text}</Copy>
-          {turn.links?.map(game => <PlayLink game={game} onGame={onGame} key={game.id} />)}
-        </Card>)}
-        {!!thread.game_id && <Card>
-          <PlayLink game={{id: thread.game_id, name: copyText('Play {v0}', {v0: thread.title})}} onGame={onGame} />
-          <Copy muted>{copyText('Keep chatting here to revise your game.')}</Copy>
-        </Card>}
-        <Field label={copyText(thread.game_id ? 'What would you like to change?' : 'Reply to the builder')}
-          multiline maxLength={6000} value={draft} onChangeText={setDraft} editable={!busy && !thread.active} />
-        <Row><Button onPress={send} busy={busy} disabled={busy || thread.active || !draft.trim()}>{copyText('Send')}</Button></Row>
-      </> : !error && <Copy muted>{copyText('Loading…')}</Copy>}
-    </> : <>
-      <Title>{copyText('What game do you want to build?')}</Title>
-      {index?.available === false ? <Notice>{copyText('Game building is currently unavailable.')}</Notice> : <>
-        <Field label={copyText('Describe your game and give it a name')} multiline
-          style={{minHeight: 150}} maxLength={6000} value={draft} onChangeText={setDraft} editable={!busy} />
-        <Row><Button onPress={send} busy={busy} disabled={busy || !index || !draft.trim()}>{copyText('Start building')}</Button></Row>
-      </>}
-      {!!error && !deleting && <Notice error>{error}</Notice>}
-      <Title small>{copyText('Your games')}</Title>
-      {!index && !error && <Copy muted>{copyText('Loading…')}</Copy>}
-      {index?.available && index.items.length === 0 && !index.next_cursor && <Copy muted>{copyText('Your games and build conversations will appear here.')}</Copy>}
-      {index?.items.slice().sort((a, b) => b.updated_at - a.updated_at).map(item =>
-        <Card key={item.id}>
-          <Pressable accessibilityRole="button" onPress={() => onSelect(item.id)} style={{gap: 8}}>
-            <Copy style={{fontWeight: '700'}}>{item.title}</Copy>
-            <Copy small muted>{stageLabel(item.stage)}</Copy>
-          </Pressable>
-          <Row><Button compact secondary disabled={busy}
-            label={copyText('Delete conversation: {v0}', {v0: item.title})}
-            onPress={() => {setError(''); setDeleting(item);}}>{copyText('Delete conversation')}</Button></Row>
-        </Card>)}
-      {index?.next_cursor && <Row><Button compact secondary onPress={loadMore} disabled={busy}>{copyText('Show more')}</Button></Row>}
-      {deleting && <Dialog visible title={copyText('Delete conversation?')} onClose={closeDeleteDialog}>
-        <Copy>{deleting.title}</Copy>
-        <Copy>{copyText('Any game already published from this conversation will stay available.')}</Copy>
-        {!!error && <Notice error>{error}</Notice>}
-        <Row>
-          <Button secondary disabled={busy} onPress={closeDeleteDialog}>{copyText('Cancel')}</Button>
-          <Button danger busy={busy} onPress={deleteConversation}>{copyText('Delete conversation')}</Button>
-        </Row>
-      </Dialog>}
+    <Title>{copyText('What game do you want to build?')}</Title>
+    {index?.available === false ? <Notice>{copyText('Game building is currently unavailable.')}</Notice> : <>
+      <Field label={copyText('Describe your game and give it a name')} multiline
+        style={{minHeight: 150}} maxLength={6000} value={draft} onChangeText={setDraft} editable={!busy} />
+      <Row><Button onPress={send} busy={busy} disabled={busy || !index || !draft.trim()}>{copyText('Start building')}</Button></Row>
     </>}
+    {!!error && !deleting && <Notice error>{error}</Notice>}
+    <Title small>{copyText('Your games')}</Title>
+    {!index && !error && <Copy muted>{copyText('Loading…')}</Copy>}
+    {index?.available && index.items.length === 0 && !index.next_cursor && <Copy muted>{copyText('Your games and build conversations will appear here.')}</Copy>}
+    {index?.items.slice().sort((a, b) => b.updated_at - a.updated_at).map(item =>
+      <Card key={item.id}>
+        <Pressable accessibilityRole="button" onPress={() => onSelect(item.id)} style={{gap: 8}}>
+          <Copy style={{fontWeight: '700'}}>{item.title}</Copy>
+          <Copy small muted>{stageLabel(item.stage)}</Copy>
+        </Pressable>
+        <Row><Button compact secondary disabled={busy}
+          label={copyText('Delete conversation: {v0}', {v0: item.title})}
+          onPress={() => {setError(''); setDeleting(item);}}>{copyText('Delete conversation')}</Button></Row>
+      </Card>)}
+    {index?.next_cursor && <Row><Button compact secondary onPress={loadMore} disabled={busy}>{copyText('Show more')}</Button></Row>}
+    {deleting && <Dialog visible title={copyText('Delete conversation?')} onClose={closeDeleteDialog}>
+      <Copy>{deleting.title}</Copy>
+      <Copy>{copyText('Any game already published from this conversation will stay available.')}</Copy>
+      {!!error && <Notice error>{error}</Notice>}
+      <Row>
+        <Button secondary disabled={busy} onPress={closeDeleteDialog}>{copyText('Cancel')}</Button>
+        <Button danger busy={busy} onPress={deleteConversation}>{copyText('Delete conversation')}</Button>
+      </Row>
+    </Dialog>}
   </View>;
 }

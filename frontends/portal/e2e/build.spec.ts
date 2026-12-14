@@ -70,3 +70,43 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   await expect(keep).toBeVisible();
   await expect(remove).toHaveCount(0);
 });
+
+test('the Build reply field and Send stay above the keyboard in a long conversation', async ({page, request}) => {
+  const user = await createUser(request, uniqueName('Build reply'));
+  await loginAs(page, user);
+  const id = 'builder-keyboard-01';
+  const path = '/me/game-builds/' + id;
+  const thread = {
+    id, title: 'Chess variant discussion', game_id: null, updated_at: 1,
+    stage: 'awaiting_reply', active: false, before: null,
+    messages: Array.from({length: 12}, (_, sequence) => ({
+      sequence, role: 'assistant', text: `Draft update ${sequence}. ` + 'Here is another rule to review. '.repeat(12),
+    })),
+  };
+  await page.route('**' + path, route => route.fulfill({json: thread}));
+  await page.route('**' + path + '/messages', route => route.fulfill({json: thread}));
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto('/portal#build=' + id);
+
+  const input = page.getByRole('textbox', {name: 'Reply to the builder'});
+  const send = page.getByRole('button', {name: 'Send', exact: true});
+  await input.fill('Keep the opening rules.');
+  // Simulate the iPhone browser keeping its layout viewport full-height
+  // while reducing only the part visible above the software keyboard.
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, 'height', {value: 405, configurable: true});
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  await expect(input).toBeFocused();
+  await expect.poll(async () => {
+    const field = await input.boundingBox();
+    const button = await send.boundingBox();
+    return !!field && !!button && field.y >= 0 && field.y + field.height <= 405 &&
+      button.y >= 0 && button.y + button.height <= 405;
+  }).toBe(true);
+
+  const sent = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === path + '/messages');
+  await send.click();
+  expect((await sent).postDataJSON().text).toBe('Keep the opening rules.');
+});
