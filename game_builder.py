@@ -807,6 +807,8 @@ class BuildAgent:
                         "its result. Generate every chance outcome inside newMatch or applyMove using "
                         "ctx.random(). Never trust a client's die faces, drawn cards or other random results. "
                         "Player and bot moves must use the same legal action objects without adding random values. "
+                        "computer_move and random_move must return the chosen move object itself. Only the "
+                        "engine calls applyMove to execute it. Do not return a new state from either selector. "
                         "Use ctx.random() for bot choices too. Math.random() is unavailable in every callback. "
                         "For computerMove, prefer ordinary actions that let players progress through the game. "
                         "Choose an action type before choosing its amount so many possible amounts do not make "
