@@ -305,6 +305,58 @@ function maximalResourceActions(position, resources, choices, priority = () => 0
 }
 """
 
+GOAL_ASSIGNMENT = """
+function minCostGoalAssignment(costs) {
+    // Hungarian algorithm: grow a minimum-cost matching by augmenting one row at a time.
+    const size = costs.length;
+    const rowPotential = Array(size + 1).fill(0);
+    const columnPotential = Array(size + 1).fill(0);
+    const matchedRow = Array(size + 1).fill(0);
+    for (let row = 1; row <= size; row++) {
+        matchedRow[0] = row;
+        const previousColumn = Array(size + 1).fill(0);
+        const slack = Array(size + 1).fill(Infinity);
+        const visited = Array(size + 1).fill(false);
+        let column = 0;
+        do {
+            visited[column] = true;
+            const currentRow = matchedRow[column];
+            let adjustment = Infinity;
+            let nextColumn = 0;
+            for (let option = 1; option <= size; option++) {
+                if (visited[option]) continue;
+                const reducedCost = costs[currentRow - 1][option - 1] -
+                    rowPotential[currentRow] - columnPotential[option];
+                if (reducedCost < slack[option]) {
+                    slack[option] = reducedCost;
+                    previousColumn[option] = column;
+                }
+                if (slack[option] < adjustment) {
+                    adjustment = slack[option];
+                    nextColumn = option;
+                }
+            }
+            if (!Number.isFinite(adjustment)) throw new Error("Goal costs must be finite");
+            for (let option = 0; option <= size; option++) {
+                if (visited[option]) {
+                    rowPotential[matchedRow[option]] += adjustment;
+                    columnPotential[option] -= adjustment;
+                } else {
+                    slack[option] -= adjustment;
+                }
+            }
+            column = nextColumn;
+        } while (matchedRow[column] !== 0);
+        do {
+            const previous = previousColumn[column];
+            matchedRow[column] = matchedRow[previous];
+            column = previous;
+        } while (column !== 0);
+    }
+    return -columnPotential[0];
+}
+"""
+
 
 MATCH_INSTRUCTIONS = """Find existing BuildPlay games that the user might be requesting again.
 Compare names, regional names and aliases, and equivalent gameplay even when the names
@@ -854,6 +906,10 @@ class BuildAgent:
                         "q=R+k with r from -R through -k inclusive for k=1..R. Rotate it by (q,r)->(-r,q+r) "
                         "for the other sides. Check that all base holes join the hexagon along its edge. "
                         "For a multi-piece race, score progress for the entire side toward distinct goal slots. "
+                        "Use the supplied minCostGoalAssignment(costs) for equal numbers of pieces and goal "
+                        "slots. Pass a square matrix: one row per piece and one column per goal, with an "
+                        "uncapped finite board distance for every pair. It returns the minimum total "
+                        "one-to-one assignment cost in polynomial time. Do not write a second solver. "
                         "Fill the deepest goal slots first, clear pieces from home so opponents can finish, "
                         "and favor progress by the most delayed pieces. Nearest-goal distance alone can strand "
                         "pieces at a filled entrance. Avoid an undo loop by changing the score or tie-break when "
@@ -1014,6 +1070,8 @@ class BuildAgent:
                         ])
                         if re.search(r"\bmaximalResourceActions\s*\(", source):
                             source = ACTION_PREFIXES + source
+                        if re.search(r"\bminCostGoalAssignment\s*\(", source):
+                            source = GOAL_ASSIGNMENT + source
                         draft = {**payload, "server_code": source, "unit_tests": schemas}
                         self.check_candidate_fields(draft)
                         review = call_tool("rehearse_game_draft", {})

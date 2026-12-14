@@ -375,6 +375,14 @@ def test_action_prefixes_preserve_maximum_continuation_and_priority():
     assert vm.eval("prefixes({start:{2:['a','b']},a:{2:['end']}}, [2,2])") == '[["a",[2]]]'
 
 
+def test_goal_assignment_allocates_a_distinct_destination_to_each_piece():
+    vm = quickjs.Context()
+    vm.eval(game_builder.GOAL_ASSIGNMENT)
+    assert vm.eval("minCostGoalAssignment([[1, 2], [1, 100]])") == 3
+    assert vm.eval("minCostGoalAssignment([[2, 4, 7], [3, 1, 8], [2, 4, 3]])") == 6
+    assert vm.eval("minCostGoalAssignment([[0, 1], [1, 0]])") == 0
+
+
 def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     calls = []
