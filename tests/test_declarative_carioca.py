@@ -1,6 +1,7 @@
-"""Carioca (declarative edition of Marcelle's sample game): rules, computer, presentation."""
+"""Carioca (declarative edition of the reference game): rules, computer, presentation."""
 import copy
 import json
+import os
 import math
 import re
 import time
@@ -51,8 +52,9 @@ def test_package_passes_the_full_import_validation():
 
 
 def test_rules_are_the_sample_servers():
-    # The sample is Marcelle's local reference copy and isn't in the repository.
-    path = ROOT / 'frontends/ios-game-builder-marcelle/sample-games/carioca/server.js'
+    # The sample is a local reference copy and isn't in the repository.
+    sample = os.environ.get('CARIOCA_SAMPLE_DIR')
+    path = Path(sample) / 'server.js' if sample else ROOT / 'frontends/local-game-samples/sample-games/carioca/server.js'
     if not path.exists():
         pytest.skip('the sample Carioca is not in this checkout')
     sample = path.read_text()

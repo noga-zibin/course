@@ -90,8 +90,8 @@ function campaignTable(title, experiment) {
 }
 
 function campaignForm() {
-  const name = el("input", {required:true, maxlength:100, placeholder:"Student campaign A"});
-  const key = el("input", {required:true, maxlength:50, pattern:"[a-z0-9][a-z0-9-]*", placeholder:"student-campaign-a"});
+  const name = el("input", {required:true, maxlength:100, placeholder:"Pilot campaign A"});
+  const key = el("input", {required:true, maxlength:50, pattern:"[a-z0-9][a-z0-9-]*", placeholder:"pilot-campaign-a"});
   const budget = el("input", {type:"number", min:0, max:100, step:0.01, value:100, required:true});
   const result = el("div", {class:"muted", role:"status"});
   name.addEventListener("input", () => {

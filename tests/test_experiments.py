@@ -32,7 +32,7 @@ def test_accounts_do_not_create_ui_experiments_or_assignments() -> None:
 def test_signup_experiment_events_do_not_consume_generated_ids() -> None:
     ids = iter(("user-1", "game-1"))
     platform = GamePlatform(new_id=lambda: next(ids))
-    user = platform.create_user(display_name="alice", campaign_code="students-a")
+    user = platform.create_user(display_name="alice", campaign_code="pilot-a")
     assert len(platform._store.list_experiment_events()) == 1
 
     game = platform.create_game(
@@ -65,7 +65,7 @@ def test_match_start_tracking_uses_match_timestamp_without_advancing_clock() -> 
 
     ids = iter(("user-1", "game-1", "match-1"))
     platform = GamePlatform(clock=clock, new_id=lambda: next(ids))
-    user = platform.create_user(display_name="alice", campaign_code="students-a")
+    user = platform.create_user(display_name="alice", campaign_code="pilot-a")
     game = platform.create_game(
 
         name="game",
@@ -142,13 +142,13 @@ def test_retired_experiment_data_loads_safely_and_stays_inert(tmp_path) -> None:
 
 def test_campaign_funnel_and_seven_day_returning_users() -> None:
     api = Api()
-    click = api.client.get("/c/students-a", follow_redirects=False)
+    click = api.client.get("/c/pilot-a", follow_redirects=False)
     assert click.status_code == 302
-    assert click.headers["location"] == "/portal?campaign=students-a"
+    assert click.headers["location"] == "/portal?campaign=pilot-a"
 
     signup = api.client.post(
         "/users",
-        headers={"X-Campaign-Code": "students-a"},
+        headers={"X-Campaign-Code": "pilot-a"},
         json={"display_name": "campaign user"},
     )
     assert signup.status_code == 201
@@ -178,7 +178,7 @@ def test_campaign_funnel_and_seven_day_returning_users() -> None:
     campaign = next(
         item
         for item in stats["campaign_experiment"]["variants"]
-        if item["key"] == "students-a"
+        if item["key"] == "pilot-a"
     )
     assert campaign["clicks"] == 1
     assert campaign["signups"] == 1
@@ -194,9 +194,9 @@ def test_admin_can_create_campaign_variants() -> None:
     campaign = api.ok(
         "POST",
         "/admin/experiments/campaign-links",
-        json={"name": "Student D", "key": "students-d"},
+        json={"name": "Pilot D", "key": "pilot-d"},
     )
-    assert campaign["url"].endswith("/c/students-d")
+    assert campaign["url"].endswith("/c/pilot-d")
     assert campaign["budget_usd"] == 100
     spent = api.ok(
         "PATCH",
@@ -245,10 +245,10 @@ def test_experiment_records_survive_json_store_restart(tmp_path) -> None:
     path = tmp_path / "data.json"
     store = JsonFileStore(path)
     api = Api(store=store)
-    api.client.get("/c/students-b")
+    api.client.get("/c/pilot-b")
     signup = api.client.post(
         "/users",
-        headers={"X-Campaign-Code": "students-b"},
+        headers={"X-Campaign-Code": "pilot-b"},
         json={"display_name": "persisted user"},
     )
     assert signup.status_code == 201
@@ -260,7 +260,7 @@ def test_experiment_records_survive_json_store_restart(tmp_path) -> None:
     campaign = next(
         item
         for item in stats["campaign_experiment"]["variants"]
-        if item["key"] == "students-b"
+        if item["key"] == "pilot-b"
     )
     assert campaign["clicks"] == 1
     assert campaign["signups"] == 1
@@ -270,7 +270,7 @@ def test_deleting_a_user_removes_user_level_experiment_data() -> None:
     api = Api()
     signup = api.client.post(
         "/users",
-        headers={"X-Campaign-Code": "students-c"},
+        headers={"X-Campaign-Code": "pilot-c"},
         json={"display_name": "deleted user"},
     )
     user_id = signup.json()["id"]
@@ -278,7 +278,7 @@ def test_deleting_a_user_removes_user_level_experiment_data() -> None:
     assert next(
         item
         for item in before["campaign_experiment"]["variants"]
-        if item["key"] == "students-c"
+        if item["key"] == "pilot-c"
     )["signups"] == 1
 
     api.ok("DELETE", f"/admin/users/{user_id}")
@@ -286,7 +286,7 @@ def test_deleting_a_user_removes_user_level_experiment_data() -> None:
     assert next(
         item
         for item in after["campaign_experiment"]["variants"]
-        if item["key"] == "students-c"
+        if item["key"] == "pilot-c"
     )["signups"] == 0
 
 

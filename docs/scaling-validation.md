@@ -70,14 +70,14 @@ independent API processes bound to loopback ports 8100 and 8101:
 The shared VM already hosted another demo service on port 8000, so the rehearsal
 used separate ports. Its existing service was not stopped or replaced.
 
-## Ian's HTTP benchmark
+## HTTP benchmark
 
-Ian's `scale_benchmark.py` on `origin/feature/scaling` measures staged HTTP
+`scale_benchmark.py` on `origin/feature/scaling` measures staged HTTP
 throughput, latency and errors. `benchmark.query-requests.example.json` supplies
 a read-only paginated request mix for query mode. Its match endpoint requires an
 authenticated synthetic user, with credentials kept in a private headers file.
 Confirm `/storage/capabilities` reports pagination enabled before using this mix;
-Ian's current demo configuration uses snapshot mode. Run the benchmark from a
+The original demo configuration uses snapshot mode. Run the benchmark from a
 separate machine against an explicitly isolated deployment. Keep the same dataset,
 mix and stages when comparing instances, and record the results and write budget.
 The example exercises first-page reads only; it does not measure writes, full
@@ -163,7 +163,7 @@ created four guests through referral links, producing a three-level chain.
 See `portal-activity.md`, `portal-activity-cloud.json` and
 `portal-friends-cloud.json` for reproducible steps and sanitized evidence.
 
-Ian's actual `scale_benchmark.py` exercised health, paged catalog and authenticated
+The benchmark script exercised health, paged catalog and authenticated
 match reads against the same test deployment through a private SSH tunnel.
 At 1/2/4 concurrent clients, throughput was 6.7/13.4/19.4 requests per second,
 p95 latency was 187.70/205.23/263.81 ms, and there were zero request errors.
@@ -196,16 +196,16 @@ Final backend regression: 548 passed with the emulator enabled. Web unit tests:
 152 passed. Full desktop/mobile browser regression: 76 passed, 1 skipped with
 two workers. A preceding run with default local parallelism timed out once in
 the pagination scenario; ten repeated desktop/mobile runs then passed, followed
-by the complete bounded-concurrency suite. Marcelle's newly merged generator
+by the complete bounded-concurrency suite. The live workload generator
 unit/control tests passed 24 tests; its real-browser compatibility rehearsal
 is separate from the cloud month fixture.
 
-The completed two-minute real-browser compatibility run of Marcelle's generator
+The completed two-minute real-browser compatibility run of the live workload generator
 against the isolated emulator harness recorded four guest accounts, one referral
 signup, six created matches, 23 moves, three departures and two speed matches,
 with zero errors. Its generic click adapter gave up on three turns and left;
 this is recorded as `couldnt_move`, not hidden as a completed game. Counters
-come from her generator and are not identical to the deterministic runner's
+come from the generator and are not identical to the deterministic runner's
 server-verified completed-match counts. The sanitized health snapshot is
 `portal-live-generator-emulator.json`. An initial rehearsal found the harness's
 missing referral redirect; the final result follows that repair.

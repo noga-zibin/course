@@ -120,7 +120,7 @@ The server also suppresses matching automatic reports for five minutes using a
 fingerprint scoped to the authenticated reporter, or the client IP when signed
 out. Fingerprints omit transient logs and timestamps; duplicates consume no slot.
 The optional private server setting `bug_reports.unlimited_user_ids` exempts
-operator-verified canonical owner/student account IDs from both quota counters.
+operator-verified canonical account IDs from both quota counters.
 These authenticated submissions neither read nor consume account/shared-client
 slots, even if existing counters are exhausted. This exemption applies only to
 manual reports; automatic reports always retain their separate bounded limits.
@@ -179,16 +179,13 @@ Admin HTML documents require Google sign-in only at
 `/admin/login`, including direct static admin pages and API documentation pages.
 The verified Google subject identifies the platform account, and its verified
 email must exactly match the fixed `admin_google_emails` list in the VM's
-server configuration. This list was extracted from the instructor, institutional
-and personal emails in the course roster. Authorization never fetches or
-refreshes the spreadsheet. Names never authorize access; an empty list denies
-all browser admin access.
+server configuration. An empty list denies all browser admin access.
 The email is saved with that identity. A remembered Portal account or matching
 display name does not satisfy this browser gate. The opaque admin session uses
 a Secure, HttpOnly, SameSite=Strict cookie, expires after eight hours and is
 invalidated by server restart. Signing out calls `DELETE /auth/admin-session`.
 The admin interface has no master-password prompt. Browser API requests require
-the course Google session as well; cached Basic credentials do not substitute
+the Google admin session as well; cached Basic credentials do not substitute
 for it. API automation uses `master_password` from the server configuration.
 
 Status updates accept `status`, `resolution`, optional `commit`, optional
@@ -232,4 +229,4 @@ Each report has a dedicated Sol conversation with medium reasoning on the review
 
 Trusted reporters receive priority as reports and replies arrive. The daily review for other reporters begins at 3 p.m. New York time. Substantial changes still need owner approval. At 6 p.m. New York time a single email lists outstanding decisions and links to the owner's Feedback page. The owner can approve or decline each current proposal there. The hourly evaluator audits the report timeline.
 
-Manage explicit account trust with `python3 ops/bug-reports/reporter_trust.py USER_UUID on` or `off`. The private backend settings `bug_reports.feedback_owner_id`, `feedback_student_ids` and `feedback_approval_thread` mirror the existing review service's verified pins and authorization scope. Only a Google-linked canonical owner account can decide proposals. Open the portal at `/portal#feedback` or one report at `/portal#feedback=REPORT_ID`.
+Manage explicit account trust with `python3 ops/bug-reports/reporter_trust.py USER_UUID on` or `off`. The private backend settings `bug_reports.feedback_owner_id` and `feedback_approval_thread` mirror the existing review service's verified pins and authorization scope. Only a Google-linked canonical owner account can decide proposals. Open the portal at `/portal#feedback` or one report at `/portal#feedback=REPORT_ID`.

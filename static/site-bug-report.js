@@ -174,7 +174,7 @@
     // The review page offers reauthentication for these two reads.
     if (adminPage && status === 401 && method === "GET" &&
         /^\/(?:bug-reports|static\/bug-reports\.html)\/?$/.test(location.pathname) &&
-        (safePath === "/admin/bug-reports" || safePath === "/admin/students/data")) return;
+        safePath === "/admin/bug-reports") return;
     if (claimed) portalHttpError?.(method, safePath, status);
     else reportIssue("http_error", {message: `HTTP ${status} ${method} ${safePath}`, url: safePath});
   }

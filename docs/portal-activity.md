@@ -77,7 +77,7 @@ Stop the private harness after use and preserve the shared demo service.
 
 ## HTTP load measurement
 
-Reuse Ian's `scale_benchmark.py` from `origin/feature/scaling` with
+Reuse `scale_benchmark.py` from `origin/feature/scaling` with
 `benchmark.query-requests.example.json`; no duplicate HTTP load generator is
 needed. Optionally set `benchmarkHeadersFile` in the private runner config to
 save the first UI-created guest's credentials to a private file. It must never
@@ -98,14 +98,14 @@ harness cgroup reported 84,680,704 bytes current memory and 85,880,832 bytes pea
 This is neither a sustained peak-capacity result nor a two-VM comparison. Dataset
 size and request mix must be held constant for subsequent comparisons.
 
-## Other course tools
+## Live workload generator
 
-Marcelle's merged `tools/fake_users` is the live workload generator, including
+`tools/fake_users` is the live workload generator, including
 its control/health pages, random arrivals, friend invites, quick matches and
 speed matches. Keep using that tool for ongoing autoscaling/monitoring demos.
 The deterministic runner here is a backend test fixture: it advances a private
 synthetic calendar, chooses known game inputs and records exact counts. It does
-not replace her tool or its interactive controls. The generator now uses shared
+not replace the live generator or its interactive controls. The generator now uses shared
 multiplayer match links for invitation arrivals. Personal referral redirects from
 the original workload are retired.
 

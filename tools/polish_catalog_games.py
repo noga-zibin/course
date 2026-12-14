@@ -1,4 +1,4 @@
-"""Apply portable artwork/layout to Jiayi's nine packages without changing rules."""
+"""Apply portable artwork/layout to nine catalog packages without changing rules."""
 import json
 import base64
 from pathlib import Path
@@ -20,7 +20,7 @@ def mille_card(n):
  return svg(body,100,144)
 
 WRAPPER=r'''
-// JIAYI_POLISH_BEGIN
+// CATALOG_POLISH_BEGIN
 const gameUI = {
  reduce(message, previous) {
   const result=baseGameUI.reduce(message,previous), m=message.type==='ui_event'?message.state_changed:message;
@@ -162,7 +162,7 @@ def build(kinds=KINDS):
  for kind in kinds:
   path=ROOT/'games/declarative'/f'{kind}.json';a=json.loads(path.read_text());spec=a['declarative_ui'];code=spec['ui_code']
   if kind=='nim_single_heap' and 'piles' in a['unit_tests']['state_schema']['properties']:continue
-  if '// JIAYI_POLISH_BEGIN' in code:code=code.split('// JIAYI_POLISH_BEGIN')[0].rstrip()
+  if '// CATALOG_POLISH_BEGIN' in code:code=code.split('// CATALOG_POLISH_BEGIN')[0].rstrip()
   code=code.replace('const gameUI =','const baseGameUI =').replace('const gameUI=','const baseGameUI=')
   # Remove earlier decoration constants when regenerating.
   if '\nconst POLISH_KIND=' in code:code=code.split('\nconst POLISH_KIND=')[0]

@@ -21,7 +21,7 @@ for host in buildplay.fun www.buildplay.fun; do
       exit 1
     fi
   done
-  for route in /auth/app-login /admin/referrals /matches/example; do
+  for route in /auth/app-login /admin/bug-reports /matches/example; do
     url="https://$host$route"
     result=$(query_link "$url")
     if [[ "$result" == *"$package_name/"* ]]; then

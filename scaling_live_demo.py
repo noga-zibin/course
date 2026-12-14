@@ -1,6 +1,6 @@
 """Password-protected, bounded-cost deployment on the existing scaling VM.
 
-This wrapper is for the small course demonstration, not production. Config,
+This wrapper is for the small scaling demonstration, not production. Config,
 credentials, a persistent allowance ledger and fixture IDs live outside Git.
 """
 
@@ -164,7 +164,7 @@ def app_for(config, platform, budget):
             return JSONResponse(
                 {"detail": "Demo sign-in required"},
                 status_code=401,
-                headers={"WWW-Authenticate": 'Basic realm="SC5386 scaling demo"'},
+                headers={"WWW-Authenticate": 'Basic realm="BuildPlay scaling demo"'},
             )
         if request.method not in ("GET", "HEAD") and any(
             x in request.url.path for x in ("/agent", "/refactor", "/auth/")

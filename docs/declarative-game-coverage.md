@@ -8,9 +8,8 @@ or card-table-only format.
 
 ## Evidence and scope
 
-Reviewed the names and short descriptions in the live
-[2026 games spreadsheet](https://docs.google.com/spreadsheets/d/1-_GPw7Sd_ZOmv21VgsVshiH-Q2GpeVeZiBP6UB2ovH4/edit#gid=740849951)
-on November 13, 2026. Its public CSV export contained 1,332 sheet rows. The
+Reviewed the names and short descriptions in a game catalog spreadsheet
+on November 13, 2026. The CSV export contained 1,332 sheet rows. The
 catalog starts after its header at row 21 and has **1,311 nonempty game rows,
 1,310 distinct case-insensitive names**. Monopoly Junior appears twice, at
 rows 449 and 1327; both descriptions are retained. The separate top-five

@@ -3,11 +3,6 @@ import es from '../../../locales/es.json';
 import fr from '../../../locales/fr.json';
 import {loginAdmin} from './helpers';
 
-test.beforeEach(async({page})=>{
-  // Review tests never need the real course roster or its network dependency.
-  await page.route('**/admin/students/data',route=>route.fulfill({json:{students:[]}}));
-});
-
 test('report review links back through sign-in after its session expires',async({page,context,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Requires a disposable loopback server.');
   await context.setHTTPCredentials({username:'expired-review',password:'e2e-test-master'});
@@ -20,12 +15,11 @@ test('report review links back through sign-in after its session expires',async(
   });
   const unauthorized=(route:Route)=>route.fulfill({status:401,json:{detail:'Sign in required'}});
   await page.route(/\/admin\/bug-reports\?/,unauthorized);
-  await page.route('**/admin/students/data',unauthorized);
   await page.goto('/bug-reports?status=open');
   await expect(page.getByRole('link',{name:'Sign in with Google to continue.'})).toHaveAttribute(
     'href','/admin/login?next=%2Fbug-reports%3Fstatus%3Dopen');
   await expect.poll(()=>page.evaluate(()=>(window as any).SiteBugReporter.snapshot().apiCalls.filter(
-    (call:{status:number})=>call.status===401).length)).toBe(2);
+    (call:{status:number})=>call.status===401).length)).toBe(1);
   expect(unexpectedReports).toEqual([]);
 });
 
@@ -61,19 +55,16 @@ test('private bug report review displays evidence safely and records an escalati
   await expect(escalated.getByRole('textbox',{name:'Resolution or escalation reason',exact:true})).toHaveValue('Needs owner decision before changing game behavior.');
 });
 
-test('report filters include later pages, attribute merged accounts and distinguish zero from unassessed',async({page,context,baseURL})=>{
+test('report filters include later pages, distinguish zero from unassessed',async({page,context,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Requires a disposable loopback server.');
   await context.setHTTPCredentials({username:'report-filters',password:'e2e-test-master'});
   await loginAdmin(page);
   const errors:string[]=[];
   const requests:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
-  const student={id:'student-one',name:'Example Learner',emails:['example@university.invalid','personal@example.invalid'],
-    accounts:[{id:'old-account',canonical_user_id:'current-account'},{id:'current-account',canonical_user_id:'current-account'}]};
-  await page.route('**/admin/students/data',route=>route.fulfill({json:{students:[student]}}));
   const row=(id:string,score:number|null,userId:string|null,extra:Record<string,unknown>={})=>({
     id,score,text:`Description ${id} <img src=x onerror=alert(1)>`,reporter_user_id:userId,
-    user:userId?{id:userId,display_name:'Different display name'}:null,status:'open',
+    user:userId?{id:userId,display_name:'Fixture reporter',email:'reporter@example.invalid'}:null,status:'open',
     created_at:'2026-11-20T12:00:00Z',updated_at:'2026-11-20T12:00:00Z',
     score_rationale:'Independent assessment',changes_summary:'',resolution:'',...extra,
   });
@@ -87,11 +78,10 @@ test('report filters include later pages, attribute merged accounts and distingu
     return route.fulfill({json:query.has('cursor')?{items:[low,high],next_cursor:null}:{items:[first],next_cursor:'later-page'}});
   });
   await page.route('**/admin/bug-reports/later-zero',route=>route.fulfill({json:{...low,screenshot:null,diagnostics:{}}}));
-  await page.goto('/bug-reports?student=student-one&report=later-zero');
+  await page.goto('/bug-reports?search=reporter%40example.invalid&report=later-zero');
   await expect(page.locator('#summary')).toContainText('2 of 3 reports match');
   await expect(page.locator('#summary')).toContainText('Average score 5.00/10 across 2 assessed reports');
   const zero=page.locator('#report-later-zero');
-  await expect(zero).toContainText('Example Learner');
   await expect(zero.locator('.report-score')).toHaveText('Score: 0/10');
   await expect(zero.locator('details').first()).toHaveAttribute('open','');
   await expect(zero).toContainText('Fixed the board layout');
@@ -104,7 +94,7 @@ test('report filters include later pages, attribute merged accounts and distingu
   await page.getByRole('button',{name:'Clear filters',exact:true}).click();
   await expect(page.locator('#reports article')).toHaveCount(3);
   await expect(page.locator('#report-first-page .report-score')).toHaveText('Score: Not assessed');
-  await page.getByRole('searchbox').fill('personal@example.invalid');
+  await page.getByRole('searchbox').fill('reporter@example.invalid');
   await expect(page.locator('#reports article')).toHaveCount(2);
   await page.getByRole('combobox',{name:'Source',exact:true}).selectOption('automatic');
   await expect(page.locator('#reports article')).toHaveCount(1);
@@ -121,23 +111,6 @@ test('report filters include later pages, attribute merged accounts and distingu
   expect(requests).toEqual(['first','later-page']);
   expect(errors).toEqual([]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-});
-
-test('student attribution failure leaves all reports available and does not broaden student filters',async({page,context,baseURL})=>{
-  if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Requires a disposable loopback server.');
-  await context.setHTTPCredentials({username:'report-filters',password:'e2e-test-master'});
-  await loginAdmin(page);
-  await page.route('**/admin/students/data',route=>route.fulfill({status:503,json:{detail:'Roster unavailable'}}));
-  await page.route(/\/admin\/bug-reports\?/,route=>route.fulfill({json:{items:[{
-    id:'anonymous-report',text:'Visitor found a board problem',reporter_user_id:null,user:null,score:null,status:'open',created_at:'2026-11-20T12:00:00Z',
-  }],next_cursor:null}}));
-  await page.goto('/bug-reports?student=student-one');
-  await expect(page.locator('#student-warning')).toContainText('Course account attribution could not be loaded.');
-  await expect(page.locator('#reports article')).toHaveCount(0);
-  await expect(page.locator('#reports')).toContainText('Student filtering requires the course account list.');
-  await page.getByRole('button',{name:'Clear filters',exact:true}).click();
-  await expect(page.locator('#reports article')).toHaveCount(1);
-  await expect(page.locator('#reports')).toContainText('Anonymous reporter');
 });
 
 test('admin report copy and revised privacy text translate while resolution drafts survive language changes',async({page,context,request,baseURL})=>{

@@ -68,14 +68,14 @@ def test_preview_forwards_every_api_area_the_pages_call():
 def test_preview_preserves_product_request_headers_and_retry_advice():
     def backend(request):
         for name, value in {'idempotency-key': 'move-123', 'accept-language': 'es',
-                            'x-campaign-code': 'students-a'}.items():
+                            'x-campaign-code': 'pilot-a'}.items():
             assert request.headers[name] == value
         assert 'x-api-key' not in request.headers
         return httpx.Response(429, json={'detail': 'busy'}, headers={'Retry-After': '15'})
     with TestClient(preview.create_preview('https://buildplay.fun', transport=httpx.MockTransport(backend))) as client:
         response = client.post('/matches/test/moves', json={'move': {}}, headers={
             'Idempotency-Key': 'move-123', 'Accept-Language': 'es',
-            'X-Campaign-Code': 'students-a', 'X-Api-Key': 'not-forwarded',
+            'X-Campaign-Code': 'pilot-a', 'X-Api-Key': 'not-forwarded',
         })
         assert response.status_code == 429
         assert response.headers['retry-after'] == '15'

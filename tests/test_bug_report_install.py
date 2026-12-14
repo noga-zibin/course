@@ -112,10 +112,9 @@ def test_help_exposes_the_optional_owner_argument_without_installing():
     )
     assert result.returncode == 0
     assert "--owner-google-user-id" in result.stdout
-    assert "--student-user-ids-file" in result.stdout
 
 
-def test_reinstall_replaces_batch_with_worker_and_hourly_audit_and_preserves_pins(tmp_path, monkeypatch):
+def test_reinstall_replaces_batch_with_worker_and_hourly_audit_and_preserves_owner(tmp_path, monkeypatch):
     state = tmp_path / "private-state"
     state.mkdir(mode=0o700)
     credential = tmp_path / "admin-api-credential"
@@ -125,7 +124,7 @@ def test_reinstall_replaces_batch_with_worker_and_hourly_audit_and_preserves_pin
     review.save_json(state / "config.json", {
         **CONFIG, "branch": "main", "thread_id": thread,
         "repository_path": str(install.REPOSITORY), "password_file": str(credential),
-        "owner_google_user_id": OWNER, "student_user_ids": [REPLACEMENT],
+        "owner_google_user_id": OWNER,
     })
     commands = []
     monkeypatch.setattr(install.Path, "home", lambda: tmp_path)
@@ -146,42 +145,5 @@ def test_reinstall_replaces_batch_with_worker_and_hourly_audit_and_preserves_pin
     assert ["systemctl", "--user", "restart", "buildplay-feedback.service", "buildplay-feedback-evaluation.timer"] in commands
     config = review.configuration(state)
     assert config["owner_google_user_id"] == OWNER
-    assert config["student_user_ids"] == [REPLACEMENT]
     assert config["thread_id"] == thread and config["password_file"] == str(credential)
     assert not (state / "authorizations.json").exists()
-
-
-def configured_students(previous=None, explicit=None, **changes):
-    return install.with_student_user_ids(
-        {**CONFIG, **changes}, previous, student_user_ids=explicit,
-        validate_student_ids=review.validate_student_user_ids,
-    )
-
-
-def test_student_pins_are_optional_preserved_and_explicitly_replaceable():
-    assert configured_students() == CONFIG
-    previous = {**CONFIG, "student_user_ids": [OWNER]}
-    assert configured_students(previous)["student_user_ids"] == [OWNER]
-    assert configured_students(previous, [REPLACEMENT])["student_user_ids"] == [REPLACEMENT]
-    assert "student_user_ids" not in configured_students(previous, [])
-    assert previous["student_user_ids"] == [OWNER]
-
-
-@pytest.mark.parametrize("origin", ["https://buildplay.fun/", "https://BUILDPLAY.fun:443/"])
-def test_equivalent_origin_keeps_student_pins(origin):
-    assert configured_students({**CONFIG, "api_base": origin, "student_user_ids": [OWNER]})["student_user_ids"] == [OWNER]
-
-
-@pytest.mark.parametrize("changes", [
-    {"api_base": "https://another.test"}, {"api_base": "https://buildplay.fun:8443"},
-    {"repository": "another/repository"},
-])
-def test_scope_changes_drop_student_pins_without_validating_unrelated_data(changes):
-    previous = {**CONFIG, "student_user_ids": "malformed old roster"}
-    assert "student_user_ids" not in configured_students(previous, **changes)
-
-
-@pytest.mark.parametrize("value", ["not a list", [OWNER, OWNER], [OWNER.upper()], [True], list(range(13))])
-def test_invalid_student_rosters_fail_without_echoing_identifiers(value):
-    with pytest.raises(ValueError, match="Invalid student user IDs"):
-        configured_students(explicit=value)

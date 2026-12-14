@@ -274,8 +274,7 @@ a user preserves their historical recruitment node and the original inviter
 relationships of the people they invited.
 
 A user's *total* invites count everyone they brought in transitively: the people they
-invited, the people those people invited, and so on. See `/admin/referrals` under
-[Pages](#pages).
+invited, the people those people invited, and so on. The protected `GET /admin/invites` endpoint returns these counts.
 
 ### Notifications
 
@@ -551,9 +550,7 @@ legacy rosters.
   attributes its owner to an authenticated account with no recorded inviter.
   Signup and login carry the shared match context so this also works for new
   visitors. Existing inviter relationships are never overwritten; self-links and
-  cycles are excluded. This persisted relation feeds `/admin/referrals`,
-  `GET /admin/invites` and the student leaderboard's direct and transitive
-  recruitment counts. Match invitation `views` count opens, while `acceptances`
+  cycles are excluded. This persisted relation feeds the protected `GET /admin/invites` report. Match invitation `views` count opens, while `acceptances`
   record users who actually took seats (with `signed_up` when applicable); these
   engagement counters are separate from recruitment attribution.
   `GET /users/me/referrals` summarizes a user's own invitations and referred
@@ -916,12 +913,6 @@ Once the server is running, open these pages in a browser:
   deleted, versions, matches per game), matches (by status, moves,
   computer seats, ended by leaving) and 14-day charts of new users, games and matches.
   The numbers come from `GET /admin/stats`.
-- `/admin/referrals`: referral dashboard (needs [Google admin sign-in](#admin-access)): who
-  brought the most users (a leaderboard by total invites, direct and transitive), a
-  search by name or user ID that shows a user's invite chain ("Yoav → Marcelle → Ana") and
-  everyone they brought in, and the whole invite tree. The numbers come from
-  `GET /admin/invites`; see [Invite links](#invite-links-referrals). It's also a tab
-  in `/admin`.
 - `/docs`: FastAPI's generated OpenAPI docs.
 
 The `/console` and `/browse` pages read the paged admin collections
@@ -940,7 +931,7 @@ Administrators do not need a player's credentials:
 | Endpoint | Description |
 |----------|-------------|
 | `GET /admin/stats` | The statistics behind `/stats` |
-| `GET /admin/invites` | The invite tree behind `/admin/referrals`: a summary, and per user their inviter, direct and total (transitive) invites and depth, sorted by total |
+| `GET /admin/invites` | The invite tree: a summary, and per user their inviter, direct and total (transitive) invites and depth, sorted by total |
 | `GET /admin/feedback?kind=&target_type=&target_id=&status=` | Users' [feedback](#feedback), newest first (up to 200), and the 20 targets with the most "problem" reports |
 | `GET /admin/bug-reports?status=open&limit=50&cursor=` | Private report headers and next cursor; `status=all` includes handled and escalated reports |
 | `GET /admin/bug-reports/{id}` | Complete report with screenshot and diagnostic evidence |

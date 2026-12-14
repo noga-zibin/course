@@ -362,21 +362,21 @@ CAMPAIGN_EXPERIMENT_ID: Final = "ad-campaigns"
 RETURNING_WINDOW: Final = dt.timedelta(days=7)
 PILOT_CAMPAIGNS: Final = (
     ExperimentVariant(
-        id="campaign-students-a",
-        name="Student campaign A",
-        key="students-a",
+        id="campaign-pilot-a",
+        name="Pilot campaign A",
+        key="pilot-a",
         budget_usd=100,
     ),
     ExperimentVariant(
-        id="campaign-students-b",
-        name="Student campaign B",
-        key="students-b",
+        id="campaign-pilot-b",
+        name="Pilot campaign B",
+        key="pilot-b",
         budget_usd=100,
     ),
     ExperimentVariant(
-        id="campaign-students-c",
-        name="Student campaign C",
-        key="students-c",
+        id="campaign-pilot-c",
+        name="Pilot campaign C",
+        key="pilot-c",
         budget_usd=100,
     ),
 )
@@ -660,7 +660,7 @@ class GamePlatform:
                 self._store.put_experiment(
                     Experiment(
                         id=CAMPAIGN_EXPERIMENT_ID,
-                        name="Advertisement campaign pilot",
+                        name="Advertisement campaigns",
                         kind="campaign",
                         active=True,
                         variants=PILOT_CAMPAIGNS,
@@ -1087,7 +1087,7 @@ class GamePlatform:
                 "id": CAMPAIGN_EXPERIMENT_ID,
                 "name": next(
                     (item.name for item in experiments if item.id == CAMPAIGN_EXPERIMENT_ID),
-                    "Advertisement campaign pilot",
+                    "Advertisement campaigns",
                 ),
                 "active": next(
                     (item.active for item in experiments if item.id == CAMPAIGN_EXPERIMENT_ID),
@@ -1379,8 +1379,7 @@ class GamePlatform:
             ):
                 raise UnauthorizedError("missing or invalid X-User-Id / X-User-Password headers")
             try:
-                survivor = self.ensure_user_code(self._resolve_replaced(user))
-                return self._record_verified_activity(survivor)
+                return self.ensure_user_code(self._resolve_replaced(user))
             except NotFoundError:
                 raise UnauthorizedError("missing or invalid X-User-Id / X-User-Password headers") from None
 
@@ -1783,16 +1782,6 @@ class GamePlatform:
             merged = self._attribute_recruitment(merged, invite_token=invite_token, invite_match_id=invite_match_id, visitor_id=visitor_id)
             return finish_login(merged), merged_from
 
-    def _record_verified_activity(self, user: User) -> User:
-        if not user.linked_accounts:
-            return user
-        day = self._clock().astimezone(recruitment_history.COURSE_TIMEZONE).date().isoformat()
-        if day != user.last_verified_activity_day:
-            recruitment_history.record_verified_day(self._store, user.id, day)
-            user = replace(user, last_verified_activity_day=day)
-            self._store.put_user(user)
-        return user
-
     def _grant_verified_login_bonus(self, user: User) -> User:
         """Award one verified-login reward per UTC day, with the lock held.
 
@@ -1810,7 +1799,6 @@ class GamePlatform:
                 user = replace(user, token_balance=user.token_balance + amount,
                                unminted_reward_tokens=0, updated_at=self._clock())
                 self._store.put_user(user)
-        user = self._record_verified_activity(user)
         issued = self._free_tokens_issued(user)
         first = not user.verified_login_bonus_granted
         today = self._clock().astimezone(dt.timezone.utc).date().isoformat()

@@ -1,9 +1,9 @@
-"""Build the declarative Carioca package (Marcelle's sample game, converted).
+"""Build the declarative Carioca package (the reference game, converted).
 
 Run from the package parent:
-  python -m game_platform.tools.build_declarative_carioca
+  CARIOCA_SAMPLE_DIR=/path/to/carioca python -m game_platform.tools.build_declarative_carioca
 The rules and the computer player come unchanged from the sample server
-(frontends/ios-game-builder-marcelle/sample-games/carioca/server.js), and
+(`server.js` in the sample directory), and
 so do its texts in eight languages (texts.py next to it); the strings for the
 new board screen are added here. The checked-in submission secret is only an
 example; replace it when publishing.
@@ -15,6 +15,7 @@ import copy
 import html
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 from game_platform.game_logic import GameLogic
@@ -23,7 +24,7 @@ from game_platform.tools.reviewed_walkthrough import include_reviewed_walkthroug
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / 'games' / 'declarative'
-SAMPLE = ROOT / 'frontends' / 'ios-game-builder-marcelle' / 'sample-games' / 'carioca'
+SAMPLE = Path(os.environ.get('CARIOCA_SAMPLE_DIR', ROOT / 'frontends' / 'local-game-samples' / 'sample-games' / 'carioca'))
 KIND = 'carioca'
 LOCALES = ['en', 'es', 'fr', 'de', 'pt', 'zh', 'hi', 'ar']
 

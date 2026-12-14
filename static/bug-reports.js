@@ -3,21 +3,14 @@
 const $ = id => document.getElementById(id);
 let generation = 0;
 let reports = [];
-let students = [];
-let studentsByAccount = new Map();
-let rosterReady = false;
 let reportsReady = false;
 let visibleCount = 50;
 let linkedReportOpened = false;
 const initialParams = new URLSearchParams(location.search);
-const filterIds = ["search", "student", "status", "source", "score", "changes", "from", "through", "sort"];
+const filterIds = ["search", "status", "source", "score", "changes", "from", "through", "sort"];
 
 function assessed(report) {
   return Number.isInteger(report.score) && report.score >= 0 && report.score <= 10;
-}
-
-function attributedStudents(report) {
-  return studentsByAccount.get(report.reporter_user_id || report.user?.id) || [];
 }
 
 // Refresh generated labels in place when the language changes. Keeping the
@@ -100,25 +93,6 @@ async function request(path, body) {
   return response.json();
 }
 
-function studentAttribution(row) {
-  const studentLine = el("p", {class: "report-student"});
-  const attributed = attributedStudents(row);
-  if (attributed.length) {
-    studentLine.append(translated("span", {}, () => I18n.t("ui.reports.student_label", {}, "Student: ")));
-    attributed.forEach((student, index) => {
-      if (index) studentLine.append(" · ");
-      studentLine.append(el("a", {href: `/admin/students?student=${encodeURIComponent(student.id)}`, textContent: student.name}));
-    });
-  } else {
-    localize(studentLine, "textContent", () => !row.reporter_user_id && !row.user?.id
-      ? I18n.t("ui.reports.anonymous", {}, "Student: Anonymous reporter")
-      : !rosterReady
-        ? I18n.t("ui.reports.attribution_unavailable", {}, "Student attribution is loading or unavailable")
-        : I18n.t("ui.reports.not_course", {}, "Student: No linked course account"));
-  }
-  return studentLine;
-}
-
 function reportCard(row) {
   let current = row;
   const score = translated("p", {class: "muted report-score"}, () => scoreLabel(current));
@@ -129,7 +103,7 @@ function reportCard(row) {
       translated("span", {class: "report-source"}, () => sourceLabel(row)),
       translated("p", {class: "muted"}, () => `${workflowLabel(row)} · ${formatTime(row.created_at)}`)),
     el("p", {class: "report-text", textContent: row.text}),
-    score, studentAttribution(row),
+    score,
     translated("p", {class: "muted"}, () => I18n.t("ui.bug_reports.from", {
       name: row.user?.display_name || row.user?.name || I18n.t("ui.bug_reports.visitor", {}, "visitor"),
       identity: row.reporter_user_id ? ` (${row.reporter_user_id})` : "",
@@ -222,14 +196,11 @@ function reportCard(row) {
 
 function reportLink(report) {
   const params = new URLSearchParams({report: report.id, status: "all"});
-  if ($("student").value !== "all") params.set("student", $("student").value);
   return `/bug-reports?${params}`;
 }
 
 function filteredReports() {
   const query = $("search").value.trim().toLocaleLowerCase();
-  const studentFilter = $("student").value;
-  if (studentFilter !== "all" && !rosterReady) return [];
   const status = $("status").value;
   const source = $("source").value;
   const score = $("score").value;
@@ -237,10 +208,6 @@ function filteredReports() {
   const from = $("from").value;
   const through = $("through").value;
   const filtered = reports.filter(report => {
-    const attribution = attributedStudents(report);
-    if (studentFilter === "course" && !attribution.length) return false;
-    if (studentFilter === "other" && attribution.length) return false;
-    if (!["all", "course", "other"].includes(studentFilter) && !attribution.some(student => student.id === studentFilter)) return false;
     if (status !== "all" && report.status !== status) return false;
     if (source === "automatic" && report.automatic !== true || source === "manual" && report.automatic === true) return false;
     const hasScore = assessed(report);
@@ -256,8 +223,7 @@ function filteredReports() {
     if (query) {
       const haystack = [report.id, report.text, report.reporter_user_id, report.user?.display_name, report.user?.name,
         report.user?.email, report.score_rationale, report.resolution, report.changes_summary, report.commit,
-        sourceLabel(report), ...attribution.flatMap(student => [student.name, ...(student.emails || []), student.columbia_email, student.personal_email,
-          ...(student.accounts || []).flatMap(account => [account.id, account.display_name, ...(account.emails || [])])])];
+        sourceLabel(report)];
       if (!haystack.filter(Boolean).join(" ").toLocaleLowerCase().includes(query)) return false;
     }
     return true;
@@ -295,9 +261,7 @@ function renderReports() {
   }
   $("reports").replaceChildren(...filtered.slice(0, visibleCount).map(reportCard));
   if (!filtered.length) $("reports").append(translated("p", {}, () =>
-    $("student").value !== "all" && !rosterReady
-      ? I18n.t("ui.reports.attribution_pending", {}, "Student filtering requires the course account list. Refresh to retry if attribution is unavailable.")
-      : I18n.t("ui.reports.no_results", {}, "No reports match these filters.")));
+    I18n.t("ui.reports.no_results", {}, "No reports match these filters.")));
   $("more").hidden = visibleCount >= filtered.length;
   $("more").disabled = false;
   updateSummary();
@@ -329,66 +293,17 @@ function showReviewSignIn() {
   panel.hidden = false;
 }
 
-async function loadStudents(current) {
-  try {
-    const data = await request("/admin/students/data");
-    if (current !== generation) return;
-    students = data.students || [];
-    studentsByAccount = new Map();
-    for (const student of students) {
-      for (const account of student.accounts || []) {
-        for (const id of new Set([account.id, account.canonical_user_id].filter(Boolean))) {
-          if (!studentsByAccount.has(id)) studentsByAccount.set(id, []);
-          const attributed = studentsByAccount.get(id);
-          if (!attributed.some(person => person.id === student.id)) attributed.push(student);
-        }
-      }
-    }
-    const selected = $("student").value;
-    $("student").querySelectorAll("option[data-course-student]").forEach(option => option.remove());
-    for (const student of students) $("student").append(el("option", {value: student.id, textContent: student.name, "data-course-student": ""}));
-    if (selected !== "all" && ![...$("student").options].some(option => option.value === selected)) {
-      $("student").append(translated("option", {value: selected, "data-course-student": ""}, () => I18n.t("ui.reports.unknown_student", {}, "Unknown course member")));
-    }
-    $("student").value = selected;
-    rosterReady = true;
-    $("student-warning").hidden = true;
-  } catch (error) {
-    if (current !== generation) return;
-    if (error.status === 401) {
-      showReviewSignIn();
-    } else {
-      $("student-warning").hidden = false;
-      localize($("student-warning"), "textContent", () => I18n.t("ui.reports.attribution_failed", {}, "Course account attribution could not be loaded. All reports remain available; refresh to retry student attribution."));
-    }
-  }
-  if (current === generation && reportsReady) {
-    if ($("student").value !== "all" || $("search").value) renderReports();
-    else {
-      // Attribution often arrives after report headers. Update labels in place
-      // so an already-open evidence panel keeps its unsaved resolution draft.
-      for (const report of reports) {
-        document.getElementById(`report-${report.id}`)?.querySelector(".report-student")?.replaceWith(studentAttribution(report));
-      }
-    }
-  }
-}
-
 async function refresh() {
   const current = ++generation;
   reportsReady = false;
-  rosterReady = false;
   reports = [];
-  studentsByAccount = new Map();
   visibleCount = 50;
   $("reports").replaceChildren();
   $("more").disabled = true;
   $("more").hidden = true;
   $("refresh").disabled = true;
   $("review-sign-in").hidden = true;
-  $("student-warning").hidden = true;
   $("summary").textContent = I18n.t("ui.reports.loading_all", {}, "Loading all reports…");
-  const studentsLoaded = loadStudents(current);
   try {
     let cursor = null;
     const seenCursors = new Set();
@@ -420,7 +335,6 @@ async function refresh() {
   } finally {
     if (current === generation) $("refresh").disabled = false;
   }
-  await studentsLoaded;
 }
 
 $("refresh").addEventListener("click", () => refresh());
@@ -428,10 +342,6 @@ for (const id of filterIds) {
   const node = $(id);
   const value = initialParams.get(id);
   if (value && (node.tagName !== "SELECT" || [...node.options].some(option => option.value === value))) node.value = value;
-  if (id === "student" && value && ![...node.options].some(option => option.value === value)) {
-    node.append(translated("option", {value, "data-course-student": ""}, () => I18n.t("ui.reports.loading_student", {}, "Loading course member…")));
-    node.value = value;
-  }
   node.addEventListener(id === "search" ? "input" : "change", () => {
     visibleCount = 50;
     linkedReportOpened = true;

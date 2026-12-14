@@ -1,3 +1,0 @@
-[submodule "frontends/react-native-game-portal"]
-	path = frontends/react-native-game-portal
-	url = https://github.com/zkamenov/react-native-portal.git

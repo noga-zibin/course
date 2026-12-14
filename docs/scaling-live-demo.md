@@ -17,7 +17,7 @@ including its fixture-account buttons and backoffice pages. Credentials/config,
 fixture IDs, allowance ledger and certificates stay outside Git.
 
 The current free address is
-https://buildplay-demo.34.26.223.67.sslip.io/ . The previous sc5386 hostname
+https://buildplay-demo.34.26.223.67.sslip.io/ . The previous demo hostname
 redirects there, with TLS valid for both. No domain was purchased. The operator
 requested simplified demonstration credentials, configured outside Git.
 
@@ -75,7 +75,7 @@ The site is a small opt-in demonstration, not a production/billion-match claim.
 Use an independent hostname/virtual host, bind the API to loopback, require TLS
 and HTTP Basic auth, rate-limit requests and cap service CPU/memory. Validate nginx
 before reloading it. Reuse the existing free ACME client with an independent
-certificate/renewal timer. Do not edit Ian's virtual host or production DNS.
+certificate/renewal timer. Do not edit the existing virtual host or production DNS.
 
 Prepare the fixture with its writers stopped through the **same budgeted client**.
 Use stable checkpoints, shipped game copies and real QuickJS rules. Preserve the
@@ -83,7 +83,7 @@ older capacity fixtures for backoffice/history inspection; unpublish their
 non-playable catalog entries. Rebuild September daily, experiment and referral
 reports before publishing. Keep an earlier report visible until publication.
 
-Rollback stops only `sc5386-live-demo.service` and disables only its nginx virtual
+Rollback stops only the demo service and disables only its nginx virtual
 host. The pre-existing scaling service and host remain untouched. Do not delete the demo
 namespace or remove existing data as part of a routing rollback. Keep the budget
 ledger to prevent accidental allowance resets during recovery.

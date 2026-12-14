@@ -10,12 +10,11 @@ async function googleWidget(page:Page,credential=googleFixture){
       disableAutoSelect(){}
     }}};
   `}));
-  await page.route('**/admin/students/data',route=>route.fulfill({json:{students:[],notes:[],generated_at:'2026-11-21T10:00:00Z'}}));
 }
 
 test.beforeEach(async({context,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Admin Google checks require a disposable loopback server.');
-  // Human access uses only verified Google identity and the course roster.
+  // Human access uses only verified Google identity and the configured admin email list.
   await context.setHTTPCredentials(null);
 });
 
@@ -23,19 +22,19 @@ test('Google sign-in preserves the requested admin tab and saves the verified em
   await googleWidget(page);
   const adminResponses:number[]=[];
   page.on('response',response=>{if(new URL(response.url()).pathname==='/admin')adminResponses.push(response.status());});
-  await page.goto('/admin#students');
+  await page.goto('/admin#stats');
   await expect(page.getByRole('heading',{name:'Sign in to admin',exact:true})).toBeVisible();
   const login=new URL(page.url());
   expect(login.pathname).toBe('/admin/login');
   expect(login.searchParams.get('next')).toBe('/admin');
-  expect(login.hash).toBe('#students');
+  expect(login.hash).toBe('#stats');
   await expect(page.getByText(/Google shares your name and email with BuildPlay/)).toBeVisible();
-  await expect(page.locator('#continue')).toHaveAttribute('href','/admin#students');
+  await expect(page.locator('#continue')).toHaveAttribute('href','/admin#stats');
   const submitted=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/auth/admin-session');
   await page.getByRole('button',{name:'Synthetic Google sign-in',exact:true}).click();
   expect((await submitted).headers()['authorization']).toBeUndefined();
-  await expect(page).toHaveURL(/\/admin#students$/);
-  await expect(page.getByRole('tab',{name:'Students leaderboard',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(page).toHaveURL(/\/admin#stats$/);
+  await expect(page.getByRole('tab',{name:'Statistics',exact:true})).toHaveAttribute('aria-selected','true');
   expect(adminResponses).toContain(303);
   expect(adminResponses).toContain(200);
   expect(adminResponses).not.toContain(401);
@@ -59,7 +58,7 @@ test('Google sign-in preserves the requested admin tab and saves the verified em
 test('an invalid Google token stays on sign-in with a safe error and no session',async({page,context})=>{
   const invalid='invalid-loopback-google-credential';
   await googleWidget(page,invalid);
-  await page.goto('/admin/login?next=%2Fadmin%23students');
+  await page.goto('/admin/login?next=%2Fadmin%23stats');
   await page.getByRole('button',{name:'Synthetic Google sign-in',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText(/Google sign-in.*not be verified/i);
   expect(new URL(page.url()).pathname).toBe('/admin/login');
@@ -77,16 +76,16 @@ test('admin sign-in remains usable when the translation script fails',async({pag
   await expect(page.getByRole('alert')).toHaveText('Google sign-in could not be verified. Sign in again.');
 });
 
-test('a verified Google account outside the course roster cannot enter admin',async({page,context})=>{
+test('a verified Google account outside the configured admin email list cannot enter admin',async({page,context})=>{
   await googleWidget(page,'loopback-outsider-google-fixture');
-  await page.goto('/admin#students');
+  await page.goto('/admin#stats');
   await expect(page.getByRole('heading',{name:'Sign in to admin',exact:true})).toBeVisible();
   const denied=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/admin-session');
   await page.getByRole('button',{name:'Synthetic Google sign-in',exact:true}).click();
   expect((await denied).status()).toBe(403);
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText(/course|authoriz|access|allow/i);
-  await expect(page.getByRole('tab',{name:'Students leaderboard',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText(/authoriz|access|allow/i);
+  await expect(page.getByRole('tab',{name:'Statistics',exact:true})).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe('/admin/login');
   expect((await context.cookies()).some(item=>item.name==='__Host-buildplay-admin')).toBe(false);
   expect((await (await page.request.get('/auth/admin-session')).json()).signed_in).toBe(false);
@@ -94,7 +93,7 @@ test('a verified Google account outside the course roster cannot enter admin',as
 
 test('external next URLs are discarded before completing Google sign-in',async({page})=>{
   await googleWidget(page);
-  await page.goto('/admin/login?next='+encodeURIComponent('https://outside.example/admin#students'));
+  await page.goto('/admin/login?next='+encodeURIComponent('https://outside.example/admin#stats'));
   await expect(page.locator('#continue')).toHaveAttribute('href','/admin');
   await page.getByRole('button',{name:'Synthetic Google sign-in',exact:true}).click();
   await expect(page).toHaveURL(/\/admin#console$/);

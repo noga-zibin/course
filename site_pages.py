@@ -18,15 +18,15 @@ from starlette.responses import HTMLResponse
 
 
 ADMIN_PAGES = frozenset({
-    "/admin", "/admin/referrals", "/admin/students", "/browse", "/stats",
+    "/admin", "/browse", "/stats",
     "/feedback", "/bug-reports", "/console", "/docs", "/redoc",
 })
 ADMIN_FILES = frozenset({
-    "admin.html", "invites.html", "students.html", "browse.html", "stats.html",
+    "admin.html", "browse.html", "stats.html",
     "feedback.html", "bug-reports.html", "console.html",
 })
 PUBLIC_PAGES = frozenset({"/", "/portal", "/admin/login"})
-REPORTING_VERSION = "11"
+REPORTING_VERSION = "12"
 OUTBOX_SCRIPT = b'<script src="/static/shared/bug-report-outbox.js?v=3"></script>'
 STORAGE_SCRIPT = b'<script src="/static/shared/device-storage.js?v=1"></script>'
 _HEAD = re.compile(br"<head(?:\s[^>]*)?>", re.I)

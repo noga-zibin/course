@@ -77,7 +77,6 @@
   "bug_reports": {
     "unlimited_user_ids": [],
     "feedback_owner_id": null,
-    "feedback_student_ids": [],
     "feedback_approval_thread": null
   },
   "push": {

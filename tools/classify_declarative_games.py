@@ -14,8 +14,6 @@ import pathlib
 import re
 
 
-SHEET = "https://docs.google.com/spreadsheets/d/1-_GPw7Sd_ZOmv21VgsVshiH-Q2GpeVeZiBP6UB2ovH4/edit#gid=740849951"
-
 # Exact-name exceptions are intentionally readable and conservative. Descriptions
 # are short and often omit important requirements; unclassified rows stay open.
 PHYSICAL = {
@@ -142,7 +140,7 @@ def main():
         writer.writeheader()
         writer.writerows(entries)
     catalog = [entry for entry in entries if entry["section"] == "catalog"]
-    print(json.dumps({"source": SHEET, "source_sha256": hashlib.sha256(raw).hexdigest(), "catalog_rows": len(catalog), "unique_catalog_names": len({entry["name"].casefold().strip() for entry in catalog}), "top_five_mentions": len(entries) - len(catalog), "catalog_coverage": dict(collections.Counter(entry["coverage"] for entry in catalog)), "requirement_counts": dict(collections.Counter(tag for entry in catalog for tag in entry["requirements"].split(";") if tag))}, indent=2))
+    print(json.dumps({"source_sha256": hashlib.sha256(raw).hexdigest(), "catalog_rows": len(catalog), "unique_catalog_names": len({entry["name"].casefold().strip() for entry in catalog}), "top_five_mentions": len(entries) - len(catalog), "catalog_coverage": dict(collections.Counter(entry["coverage"] for entry in catalog)), "requirement_counts": dict(collections.Counter(tag for entry in catalog for tag in entry["requirements"].split(";") if tag))}, indent=2))
 
 
 if __name__ == "__main__":

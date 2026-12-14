@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 import uuid
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
@@ -122,10 +122,18 @@ class BugReportConfig(_Section):
     unlimited_user_ids: tuple[str, ...] = ()
 
     feedback_owner_id: uuid.UUID | None = None
-    feedback_student_ids: tuple[str, ...] = ()
     feedback_approval_thread: uuid.UUID | None = None
 
-    @field_validator("unlimited_user_ids", "feedback_student_ids")
+    @model_validator(mode="before")
+    @classmethod
+    def _ignore_retired_feedback_setting(cls, value):
+        # Existing deployments may still have this setting in their private JSON.
+        if isinstance(value, dict) and "feedback_student_ids" in value:
+            value = dict(value)
+            value.pop("feedback_student_ids")
+        return value
+
+    @field_validator("unlimited_user_ids")
     @classmethod
     def _canonical_user_ids(cls, values: tuple[str, ...]) -> tuple[str, ...]:
         for value in values:

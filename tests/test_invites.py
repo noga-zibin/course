@@ -1,4 +1,4 @@
-"""Referral tracking and the private tree behind /admin/referrals."""
+"""Referral tracking and the private invite tree."""
 
 from dataclasses import replace
 
@@ -10,7 +10,7 @@ from game_platform.api import create_app
 from game_platform.config import AuthConfig, EmailAuthConfig, GoogleAuthConfig
 from game_platform.service import GamePlatform
 from game_platform.store import InMemoryStore
-from game_platform.tests.helpers import Api, FakeClock, login_google_admin
+from game_platform.tests.helpers import Api, FakeClock
 
 
 class RecordingSender:
@@ -231,13 +231,10 @@ def test_deleting_a_user_preserves_their_original_historical_inviter_chain(api: 
 
 
 
-def test_the_referrals_page_and_data_need_the_master_password() -> None:
+def test_referral_data_needs_the_master_password() -> None:
     client = TestClient(create_app(master_password="s3cret"))
     name = "Private referral test user"
     assert client.post("/users", json={"display_name": name}).status_code == 201
-    html = client.get("/admin/referrals", follow_redirects=False)
-    assert html.status_code == 303
-    assert "www-authenticate" not in html.headers
     for path in ("/admin/invites",):
         for credentials in (None, ("admin", "wrong-password")):
             response = client.get(path, auth=credentials)
@@ -247,18 +244,9 @@ def test_the_referrals_page_and_data_need_the_master_password() -> None:
             )
             assert name not in response.text
 
-    page = client.get("/admin/referrals", follow_redirects=False)
-    assert page.status_code == 303
-    assert page.headers["location"] == "/admin/login?next=%2Fadmin%2Freferrals"
     data = client.get("/admin/invites", auth=("", "s3cret"))
     assert data.status_code == 200
     assert [user["display_name"] for user in data.json()["users"]] == [name]
-    login_google_admin(client)
-    page = client.get("/admin/referrals", follow_redirects=False)
-    assert page.status_code == 200
-    assert page.headers["content-type"].startswith("text/html")
-    # The old dashboard path is retired; match invite capabilities use
-    # /invites/{token}, rather than exposing referral data at /invites.
     assert client.get("/invites").status_code == 404
     assert client.get("/invites", auth=("", "s3cret")).status_code == 404
 

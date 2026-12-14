@@ -1,7 +1,6 @@
 # Carioca (declarative edition)
 
-The declarative version of Marcelle's Carioca
-(`frontends/ios-game-builder-marcelle/sample-games/carioca/`), the Chilean and
+The declarative version of the reference Carioca implementation, the Chilean and
 Argentine contract rummy for 2 to 5 players (rules from
 www.pagat.com/rummy/carioca.html). Built by `tools/build_declarative_carioca.py`
 from `carioca.server.js` (rules) and `carioca.ui.js` (presentation). Carioca

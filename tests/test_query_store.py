@@ -576,7 +576,7 @@ def test_verification_attempts_persist_and_second_instance_can_finish_login(stor
     second = ScalablePlatform(store=QueryStore(store.client, namespace=store.namespace))
     api = api_for(second._store)
     response = api.client.post("/auth/email/verify", json={"verification_id": identity, "code": code},
-                               headers={"X-Campaign-Code": "students-a"})
+                               headers={"X-Campaign-Code": "pilot-a"})
     assert response.status_code == 200, response.text
     user = second._store.get_user(response.json()["user_id"])
     assert user.linked_accounts[0].identifier == "test@example.com"

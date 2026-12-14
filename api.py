@@ -2226,8 +2226,7 @@ def create_invite(
 def list_invites(
     platform: Platform, request: Request, caller_id: CallerId, match_id: str | None = None
 ) -> list[InviteOut]:
-    """The match invites the caller created, optionally for one match. (/admin/referrals is
-    the backoffice's referral dashboard page.)"""
+    """The match invites the caller created, optionally for one match."""
     base_url = _public_base_url(request)
     return [
         InviteOut.of_invite(invite, base_url=base_url)
@@ -2811,11 +2810,6 @@ def stats_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "stats.html")
 
 
-@debug_router.get("/admin/referrals", dependencies=[MasterPassword])
-def invites_page() -> FileResponse:
-    return FileResponse(_STATIC_DIR / "invites.html")
-
-
 @debug_router.get("/feedback", dependencies=[MasterPassword])
 def feedback_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "feedback.html")
@@ -3042,7 +3036,7 @@ def historical_conversion_events(platform: Platform, owner_user_id: str | None =
 @debug_router.get("/admin/invites", dependencies=[MasterPassword])
 def admin_invites(platform: Platform) -> dict[str, JsonValue]:
     """The invite tree: who brought whom, with direct and total (transitive)
-    invites per user (the backoffice's invites page)."""
+    invites per user."""
     return platform.invite_stats()
 
 
@@ -3580,8 +3574,6 @@ def create_app(
         from game_platform.admin_auth import install as install_admin_auth
         install_admin_auth(app, platform_dependency=_get_platform,
                            write_origin_check=_check_master_write_origin)
-        from game_platform.student_dashboard import make_router as make_student_dashboard_router
-        app.include_router(make_student_dashboard_router(_get_platform, _check_master_password))
         app.include_router(debug_router)
         # Build environments may symlink the packaged files.
         static_files = StaticFiles(directory=_STATIC_DIR, follow_symlink=True)

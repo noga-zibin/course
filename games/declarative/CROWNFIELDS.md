@@ -59,7 +59,7 @@ them, a big realm board with the 5×5 limit visible, and live scores.
   reads on a phone; a toolbar with your tile and big ↺ ✓ ↻ buttons (72 units).
   On an iPhone in portrait and on desktop, everything fits on screen at once.
 - Your seat says "(you)" everywhere a player is named (status, kingdom title,
-  king markers, end screen), e.g. "Jade · Marcelle (you)".
+  king markers, end screen), e.g. "Jade · Player 1 (you)".
 - Pick: tap a tile in the Next row (a ghost king marks it), then tap again or
   press Take tile, so a stray tap never commits.
 - Lay: every square where the tile's first half can go glows. Tap one: the tile

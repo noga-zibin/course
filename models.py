@@ -338,7 +338,6 @@ class User:
     # The cosmetics the user is wearing: at most one per kind. Defaults to empty so
     # older data files load.
     equipped_cosmetic_ids: tuple[str, ...] = ()
-    last_verified_activity_day: str | None = None
     created_at: dt.datetime
     updated_at: dt.datetime
 

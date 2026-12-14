@@ -51,14 +51,6 @@ authentication restoration reads use `X-Link-Open: 0` and still apply recruitmen
 without adding another funnel navigation. Raw invitation `views` remain request
 counts and can increase during such a read.
 
-The student leaderboard uses historical recruitment nodes, falling back to live
-inviter fields for accounts that have not been backfilled. A retained node always
-wins over later cleanup changes to the live inviter field. Deleted recruits and
-intermediate inviters remain in direct/transitive recruitment counts. Merged
-accounts count once, and the student's own matched accounts are excluded.
-Recruited-match activity still counts only retained started matches; permanent
-funnel history is available through the separate conversion report.
-
 Run the [personal-referral cleanup](personal-referral-cleanup.md) before backfill
 so obsolete personal attribution is never restored. Live account deletion does
 not reassign the retained original inviter relationship. The migration backfills

@@ -1,4 +1,4 @@
-"""Complete rule/UI traces and inactive controls for Jiayi's replacement games."""
+"""Complete rule/UI traces and inactive controls for the replacement games."""
 import json
 from pathlib import Path
 import pytest

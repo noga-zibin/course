@@ -65,7 +65,7 @@ See [the partial-update contract](docs/agent-game-import.md#updating-a-game).
 # Scaling coordination
 
 Before changing storage, Portal or admin pages, read
-[the backend handoff](docs/handoff-sc5386-backend.md).
+[the backend handoff](docs/backend-scaling-handoff.md).
 
 The query backend, paginated interfaces and production conversion are already
 merged into main through PRs #32, #38 and #39. Production

@@ -163,12 +163,12 @@ def checked_result(result, contactable, *, handled_reply=False, current_state=No
 
 
 def verify_authority(result, policy):
-    if result["scope"] not in ("routine", "substantial", "student_concern", "no_change"):
+    if result["scope"] not in ("routine", "substantial", "player_experience_concern", "no_change"):
         raise ValueError("Unknown change scope")
     if result["scope"] == "no_change" and result["commit"] and result["state"] != "verified":
         raise ValueError("Unexpected implementation commit")
     approval_needed = (policy["authorization_declined"] or policy["authorization_pending"]
-                       or (result["scope"] == "student_concern" and not policy["explicitly_authorized"])
+                       or (result["scope"] == "player_experience_concern" and not policy["explicitly_authorized"])
                        or (result["scope"] == "substantial" and policy["authorization_required"]))
     if approval_needed and result["scope"] != "no_change" and (
             result["changes_summary"].strip() or result["commit"] or result["state"] in ("closed", "verified")):

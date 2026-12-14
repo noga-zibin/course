@@ -2,10 +2,7 @@
 
 High-level requirements for the game platform at
 [buildplay.fun](https://buildplay.fun): what kinds of games it hosts, how
-people play them, and the platform features every release must keep. The
-feature list in §2 is the course's required-features list (from the
-"Columbia gaming course 2026" spreadsheet, "2026 main" tab); the rest of
-this document describes how the platform meets it today.
+people play them, and the platform features every release must keep.
 
 For the game-author contract (how a single game is built and submitted),
 see [GAME_DEVELOPMENT_GUIDE.md](GAME_DEVELOPMENT_GUIDE.md).

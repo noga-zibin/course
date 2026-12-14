@@ -27,7 +27,6 @@ MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 PAGE_LIMIT = 15
 STATUSES = ("open", "handling", "escalated", "handled")
 MAX_REVIEW_SUMMARY_CHARS = 2_000
-MAX_STUDENT_ACCOUNTS = 24  # Twelve people can each have multiple verified accounts.
 
 
 def save_json(path, value):
@@ -51,7 +50,6 @@ def configuration(state_dir):
     if not Path(config["repository_path"]).is_dir():
         raise ValueError("The configured repository must exist")
     validate_owner_google_user_id(config.get("owner_google_user_id"))
-    validate_student_user_ids(config.get("student_user_ids"))
     return config
 
 
@@ -78,21 +76,6 @@ def owner_suggestion_authorized(config, report):
             and "google" in providers)
 
 
-def validate_student_user_ids(value):
-    if value is None:
-        return []
-    try:
-        if not isinstance(value, list) or len(value) > MAX_STUDENT_ACCOUNTS:
-            raise ValueError
-        if any(validate_owner_google_user_id(identifier) is None for identifier in value):
-            raise ValueError
-        if len(set(value)) != len(value):
-            raise ValueError
-    except (ValueError, TypeError):
-        raise ValueError("Invalid student user IDs") from None
-    return list(value)
-
-
 def reporter_identity(report):
     """Return consistent server context, distinguishing anonymous from malformed."""
     identifier, user = report.get("reporter_user_id"), report.get("user")
@@ -100,13 +83,6 @@ def reporter_identity(report):
         return True, None
     return (isinstance(identifier, str) and isinstance(user, dict)
             and user.get("id") == identifier), identifier
-
-
-def student_suggestion_authorized(config, report):
-    consistent, identifier = reporter_identity(report)
-    return (consistent and identifier is not None
-            and identifier != config.get("owner_google_user_id")
-            and identifier in validate_student_user_ids(config.get("student_user_ids")))
 
 
 def authorization_scope(config):
@@ -118,7 +94,7 @@ def authorization_scope(config):
 
 def authorizations(state_dir, config):
     empty = {"scope": authorization_scope(config), "approved": {}, "declined": {}, "pending": None,
-             "student_experience_concerns": {}}
+             "player_experience_concerns": {}}
     path = state_dir / "authorizations.json"
     if not path.exists():
         return empty
@@ -139,16 +115,20 @@ def authorizations(state_dir, config):
                 raise ValueError("Invalid private authorization state")
     if value["pending"] is not None:
         report_id(value["pending"].get("report_id"))
-    concerns = value.setdefault("student_experience_concerns", {})
+    # Preserve existing unresolved decisions when upgrading private state.
+    legacy_concerns = value.pop("student_experience_concerns", {})
+    concerns = value.setdefault("player_experience_concerns", legacy_concerns)
+    if value["pending"] and value["pending"].pop("student_experience_concern", False):
+        value["pending"]["player_experience_concern"] = True
     if not isinstance(concerns, dict):
-        raise ValueError("Invalid private student experience concerns")
+        raise ValueError("Invalid private player experience concerns")
     for identifier, concern in concerns.items():
         report_id(identifier)
         if (not isinstance(concern, dict) or concern.get("report_id") != identifier
                 or validate_owner_google_user_id(concern.get("reporter_user_id")) is None
                 or not isinstance(concern.get("summary"), str)
                 or not isinstance(concern.get("reporter_name"), str)):
-            raise ValueError("Invalid private student experience concerns")
+            raise ValueError("Invalid private player experience concerns")
     return value
 
 
@@ -214,10 +194,8 @@ def with_review_policy(config, report, authorization=None):
     # Always overwrite incoming flags. Submitted evidence cannot grant approval.
     authorization = authorization or {"approved": {}, "declined": {}, "pending": None}
     owner = owner_suggestion_authorized(config, report)
-    student = student_suggestion_authorized(config, report)
     consistent, identifier = reporter_identity(report)
-    trusted = consistent and identifier is not None and identifier != config.get("owner_google_user_id") and (
-        report.get("trusted_reporter") is True or (report.get("trusted_reporter") is None and student))
+    trusted = consistent and identifier is not None and identifier != config.get("owner_google_user_id") and report.get("trusted_reporter") is True
     approval = authorization["approved"].get(report["id"], {})
     stored = stored_decision(config, report)
     explicit = stored == "approved" or (stored is None and consistent and bool(approval)
@@ -231,20 +209,19 @@ def with_review_policy(config, report, authorization=None):
     if decision_covers_question(config, report, pending):
         pending = None
     pending_concern = bool(pending and pending["report_id"] == report["id"]
-                           and pending.get("student_experience_concern") is True)
-    deferred = authorization.get("student_experience_concerns", {}).get(report["id"])
-    student_concern = pending_concern or bool(deferred and not decision_covers_question(config, report, deferred))
+                           and pending.get("player_experience_concern") is True)
+    deferred = authorization.get("player_experience_concerns", {}).get(report["id"])
+    player_experience_concern = pending_concern or bool(deferred and not decision_covers_question(config, report, deferred))
     return {**report, "_review_policy": {
         "owner_suggestion_authorized": owner,
-        "student_suggestion_authorized": student,
         "trusted_reporter": trusted,
         "preauthorized": owner or trusted,
         "explicitly_authorized": explicit,
         "database_authorization": stored,
-        "authorization_required": declined or student_concern
+        "authorization_required": declined or player_experience_concern
         or bool(pending and pending["report_id"] == report["id"])
         or not (owner or trusted or explicit),
-        "student_experience_concern": student_concern,
+        "player_experience_concern": player_experience_concern,
         "authorization_declined": declined,
         "authorization_pending": bool(pending and pending["report_id"] == report["id"]),
         "pending_authorization_report_id": pending["report_id"] if pending else None,
@@ -258,7 +235,7 @@ def review_ids(api, authorization):
                        and row["authorization"].get("scope") == authorization["scope"])
     identifiers.update(identifier for identifier, decision in authorization["approved"].items()
                        if decision.get("active") is True)
-    identifiers.update(authorization.get("student_experience_concerns", {}))
+    identifiers.update(authorization.get("player_experience_concerns", {}))
     identifiers.update(authorization.get("email_questions", {}))
     if authorization["pending"]:
         identifiers.add(authorization["pending"]["report_id"])
@@ -270,10 +247,10 @@ def authorization_status(state_dir):
     return {"private_authorizations": str(state_dir / "authorizations.json"),
             "pending_report_id": state["pending"]["report_id"] if state["pending"] else None,
             "approved_reports": len(state["approved"]),
-            "student_experience_concern_report_ids": sorted(state["student_experience_concerns"])}
+            "player_experience_concern_report_ids": sorted(state["player_experience_concerns"])}
 
 
-def request_authorization(state_dir, identifier, *, summary_file, student_experience_concern=False,
+def request_authorization(state_dir, identifier, *, summary_file, player_experience_concern=False,
                           substantial_change=False, for_email=False):
     """Reserve a scoped question; no report status or approval changes here."""
     report_id(identifier)
@@ -291,26 +268,26 @@ def request_authorization(state_dir, identifier, *, summary_file, student_experi
             if question["report_id"] == identifier:
                 report = pending_report
             if decision_covers_question(config, pending_report, question):
-                state["student_experience_concerns"].pop(question["report_id"], None)
+                state["player_experience_concerns"].pop(question["report_id"], None)
                 state["pending"] = None
                 save_json(state_dir / "authorizations.json", state)
         if for_email and identifier in state.get("email_questions", {}):
             return authorization_status(state_dir)
         if state["pending"]:
-            if state["pending"]["report_id"] == identifier and not student_experience_concern:
+            if state["pending"]["report_id"] == identifier and not player_experience_concern:
                 return authorization_status(state_dir)
-            if not student_experience_concern and not for_email:
+            if not player_experience_concern and not for_email:
                 raise RuntimeError("Another report is awaiting Yoav's decision; do not ask a second question")
         if report is None:
             report = api.get(identifier)
         if report["status"] == "handled":
             raise ValueError("A handled report does not need authorization")
         policy = with_review_policy(config, report, state)["_review_policy"]
-        if student_experience_concern:
-            if (not policy["student_suggestion_authorized"] or type(report.get("score")) is not int
+        if player_experience_concern:
+            if (not policy["trusted_reporter"] or type(report.get("score")) is not int
                     or report["score"] != 0 or not isinstance(report.get("score_rationale"), str)
                     or not report["score_rationale"].strip()):
-                raise ValueError("Student experience concerns require a fresh pinned student report with score 0 and rationale")
+                raise ValueError("Player experience concerns require a fresh trusted reporter assessment with score 0 and rationale")
         elif for_email and policy["preauthorized"]:
             raise ValueError("This report already has standing approval")
         elif not policy["authorization_required"] and (not substantial_change or policy["explicitly_authorized"]
@@ -326,9 +303,9 @@ def request_authorization(state_dir, identifier, *, summary_file, student_experi
         name = " ".join(name.split())[:160] if isinstance(name, str) and name.strip() else "Signed-out reporter" if user_id is None else "Unnamed signed-in reporter"
         question = {"report_id": identifier, "reporter_user_id": user_id,
                     "reporter_name": name, "summary": summary, "requested_at": time.time()}
-        if student_experience_concern:
-            question["student_experience_concern"] = True
-            state["student_experience_concerns"][identifier] = question
+        if player_experience_concern:
+            question["player_experience_concern"] = True
+            state["player_experience_concerns"][identifier] = question
         if for_email and not (state["pending"] and state["pending"]["report_id"] == identifier):
             state.setdefault("email_questions", {})[identifier] = question
         elif state["pending"] is None or state["pending"]["report_id"] == identifier:
@@ -354,7 +331,7 @@ def decide_authorization(state_dir, identifier, *, decision, user_response_file,
         pending = state["pending"]
         pending_matches = bool(pending and pending["report_id"] == identifier)
         subject = pending if pending_matches else (state.get("email_questions", {}).get(identifier)
-                                                   or state["student_experience_concerns"].get(identifier)
+                                                   or state["player_experience_concerns"].get(identifier)
                                                    or state["declined"].get(identifier) or state["approved"].get(identifier))
         api = BugAPI(config)
         report = api.get(identifier)
@@ -383,7 +360,7 @@ def decide_authorization(state_dir, identifier, *, decision, user_response_file,
         state["declined" if decision == "approved" else "approved"].pop(identifier, None)
         if pending_matches:
             state["pending"] = None
-        state["student_experience_concerns"].pop(identifier, None)
+        state["player_experience_concerns"].pop(identifier, None)
         save_json(state_dir / "authorizations.json", state)
     return {**authorization_status(state_dir), "id": identifier, "decision": decision}
 
@@ -449,8 +426,8 @@ def complete_authorization(state_dir, config, identifier):
             changed = True
         if state.get("email_questions", {}).pop(identifier, None):
             changed = True
-        if identifier in state["student_experience_concerns"]:
-            state["student_experience_concerns"].pop(identifier)
+        if identifier in state["player_experience_concerns"]:
+            state["player_experience_concerns"].pop(identifier)
             changed = True
         if changed:
             save_json(state_dir / "authorizations.json", state)
@@ -726,7 +703,7 @@ def close_array_at_duplicates(state_dir, config, api, identifiers):
                 policy = with_review_policy(config, current, authorizations(state_dir, config))["_review_policy"]
                 if (not array_at_candidate(current, rule) or "workflow_stage" not in current
                         or not current.get("updated_at") or policy["authorization_pending"]
-                        or policy["authorization_declined"] or policy["student_experience_concern"]):
+                        or policy["authorization_declined"] or policy["player_experience_concern"]):
                     continue
                 path = "/admin/bug-reports/" + urllib.parse.quote(report_id(identifier), safe="")
                 guard = {"expected_status": current["status"], "expected_updated_at": current["updated_at"]}
@@ -830,7 +807,7 @@ def snapshot(state_dir, *, actionable=False):
                 if body["status"] == "escalated" and not (
                         body["_review_policy"]["explicitly_authorized"] or
                         body["_review_policy"]["authorization_pending"] or
-                        body["_review_policy"]["student_experience_concern"]):
+                        body["_review_policy"]["player_experience_concern"]):
                     continue
                 handle.write(json.dumps(body, ensure_ascii=False) + "\n")
                 count += 1
@@ -920,7 +897,7 @@ def set_status(state_dir, identifier, *, status, notes_file, commit=None, change
         can_apply_routine_fix = (
             routine_fix and current["status"] in ("open", "handling")
             and not any(policy[key] for key in (
-                "authorization_pending", "authorization_declined", "student_experience_concern",
+                "authorization_pending", "authorization_declined", "player_experience_concern",
             ))
             and reporter_identity(current)[0]
             and type(current.get("score")) is int and 0 <= current["score"] <= 10
@@ -983,8 +960,8 @@ def main():
     permission.add_argument("id")
     permission.add_argument("--for-email", action="store_true", help="Include this proposal in the owner approval digest")
     permission.add_argument("--summary-file", type=Path, required=True)
-    permission.add_argument("--student-experience-concern", action="store_true",
-                            help="Reserve review of a pinned student's analyzed score-0 change that would worsen the portal")
+    permission.add_argument("--player-experience-concern", action="store_true",
+                            help="Reserve review of a trusted reporter's analyzed score-0 change that would worsen the portal")
     permission.add_argument("--substantial-change", action="store_true",
                             help="Reserve a product decision even for a reporter with standing approval")
     decision = commands.add_parser("decide-authorization", description="Record only Yoav's direct reply in this conversation")
@@ -1042,7 +1019,7 @@ def main():
         result = sync_authorizations(args.state_dir, configuration(args.state_dir))
     elif args.command == "request-authorization":
         result = request_authorization(args.state_dir, args.id, summary_file=args.summary_file,
-                                       student_experience_concern=args.student_experience_concern,
+                                       player_experience_concern=args.player_experience_concern,
                                        substantial_change=args.substantial_change, for_email=args.for_email)
     elif args.command == "decide-authorization":
         result = decide_authorization(args.state_dir, args.id, decision=args.decision,

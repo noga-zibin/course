@@ -6,7 +6,7 @@
 
 const $ = (id) => document.getElementById(id);
 
-const TABS = ["console", "browse", "stats", "students", "invites", "bug-reports", "feedback", "ratings", "docs"];
+const TABS = ["console", "browse", "stats", "bug-reports", "feedback", "ratings", "docs"];
 const loaded = new Set();
 let administrator = null, sessionLoading = true, signingOut = false, sessionError = "";
 

@@ -6,12 +6,10 @@ identities, credentials and request/device information are never copied.
 
 from contextlib import nullcontext
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 from game_platform.conversion_funnel import record_event
 
 
-COURSE_TIMEZONE = ZoneInfo("America/New_York")
 MATCH_INVITE = 1
 CHAT_INVITE = 2
 NODE_KIND = "recruitment_nodes"
@@ -26,8 +24,6 @@ def _node_fields(row):
     node = {field: row.get(field) for field in NODE_FIELDS}
     if node["invite_source"] is None and node["via_match_id"]:
         node["invite_source"] = MATCH_INVITE
-    if "verified_activity_days" in row:
-        node["verified_activity_days"] = row["verified_activity_days"]
     return node
 
 
@@ -73,14 +69,6 @@ def record_node(store, user_id, created_at=None):
     node.update(user_id=user_id, created_at=_time(created_at))
     store.put_analytics(NODE_KIND, user_id, node)
     return node
-
-
-def record_verified_day(store, user_id, day):
-    node = _read(store, user_id)
-    days = node.get("verified_activity_days") or []
-    if day not in days:
-        node["verified_activity_days"] = [*days, day]
-        store.put_analytics(NODE_KIND, user_id, node)
 
 
 def canonical_user_id(store, user_id):

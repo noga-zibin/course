@@ -2,7 +2,7 @@
 
 Campaigns use the persisted experiment framework in `models.py`, `store.py`, and
 `service.py`. Experiment data is included in JSON and Firestore snapshots. The
-advertisement campaign pilot contains Student campaigns A, B, and C, each with a
+advertisement campaign pilot contains Pilot campaigns A, B, and C, each with a
 $100 budget.
 
 ## Admin workflow

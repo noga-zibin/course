@@ -7,7 +7,7 @@ test.beforeEach(async({baseURL,page})=>{
   await loginAdmin(page);
 });
 
-for(const name of ['admin','browse','invites','stats']){
+for(const name of ['admin','browse','stats']){
   test(`${name}.html loads without JavaScript errors`,async({page})=>{
     const errors:string[]=[];
     page.on('pageerror',error=>errors.push(error.message));
@@ -17,27 +17,6 @@ for(const name of ['admin','browse','invites','stats']){
     expect(errors).toEqual([]);
   });
 }
-
-test('referrals show the course roster including zero invites and unmatched students', async ({page}) => {
-  const rows = [
-    {name: 'Instructor', total: 4, direct: 1},
-    ...Array.from({length: 11}, (_, i) => ({name: `Student ${i + 1}`, total: 0, direct: 0})),
-    {name: 'Unmatched student', total: null, direct: null},
-  ];
-  const globalRequests: string[] = [];
-  page.on('request', request => {
-    if (/\/(admin\/invites|v2\/admin\/referrals)\b/.test(request.url())) globalRequests.push(request.url());
-  });
-  await page.route('**/admin/referrals/course', route =>
-    route.fulfill({json: {rows, generated_at: '2026-09-30T12:00:00Z'}}));
-  await page.goto('/admin/referrals');
-  const entries = page.locator('#leaderboard tr');
-  await expect(entries).toHaveCount(13);
-  await expect(entries.first().locator('td')).toHaveText(['4', '1']);
-  await expect(entries.nth(1).locator('td')).toHaveText(['0', '0']);
-  await expect(entries.last()).toContainText('No platform account matches');
-  expect(globalRequests).toEqual([]);
-});
 
 test('campaign dashboard explains creation and supports deleting campaign variants',async({page,request})=>{
   const name=uniqueName('Temporary campaign');

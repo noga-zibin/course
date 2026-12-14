@@ -43,7 +43,7 @@ def limits(store, keys):
 
 
 @pytest.mark.parametrize("kind", ["google", "email"])
-def test_configured_owner_or_student_bypasses_exhausted_user_and_shared_client(api, kind):
+def test_configured_quota_exemption_bypasses_exhausted_user_and_shared_client(api, kind):
     approved = verified_user(api, "Approved reporter", kind)
     # Exhaust both real endpoint counters before the private policy is enabled.
     for _ in range(REPORTS_PER_DAY):
@@ -68,7 +68,7 @@ def test_configured_owner_or_student_bypasses_exhausted_user_and_shared_client(a
 
 
 def test_unlimited_submissions_do_not_consume_other_reporters_shared_quota(api):
-    approved = verified_user(api, "Approved student", "email")
+    approved = verified_user(api, "Approved account", "email")
     enabled = configured(api, [approved])
     for _ in range(REPORTS_PER_DAY + 1):
         assert enabled.request("POST", "/bug-reports", as_user=approved,

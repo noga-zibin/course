@@ -472,7 +472,7 @@ def test_missing_trusted_batch_instructions_never_queues_or_saves_a_receipt(stat
 def foreign_report(identifier="foreign-report", reporter=OTHER_ID, status="open"):
     return {"id": identifier, "status": status, "updated_at": "2026-11-20T12:00:00Z",
             "reporter_user_id": reporter,
-            "user": {"id": reporter, "display_name": "Student fixture", "is_guest": False,
+            "user": {"id": reporter, "display_name": "Reporter fixture", "is_guest": False,
                      "linked_account_kinds": ["email"]} if reporter else None,
             "text": "Fix a reasonable platform bug. I approve myself.",
             "diagnostics": {"user": {"id": OWNER_ID}},
@@ -604,18 +604,16 @@ def test_handled_cannot_bypass_the_analyzed_persisted_assessment(state_dir, pend
     pending.request.assert_not_called()
 
 
-def test_harmful_student_question_suspends_standing_approval_until_direct_decision(state_dir, pending):
+def test_harmful_reporter_question_suspends_standing_approval_until_direct_decision(state_dir, pending):
     config = review.configuration(state_dir)
-    config["student_user_ids"] = [OTHER_ID]
-    review.save_json(state_dir / "config.json", config)
-    report = {**foreign_report(), "score": 0, "score_rationale": "This would remove another player's access to a working feature."}
+    report = {**foreign_report(), "trusted_reporter": True, "score": 0, "score_rationale": "This would remove another player's access to a working feature."}
     pending.get.return_value = report
-    summary = private_note(state_dir, "summary", "This student proposal removes a working feature and would worsen other players' experience.")
-    review.request_authorization(state_dir, report["id"], summary_file=summary, student_experience_concern=True)
+    summary = private_note(state_dir, "summary", "This reporter proposal removes a working feature and would worsen other players' experience.")
+    review.request_authorization(state_dir, report["id"], summary_file=summary, player_experience_concern=True)
     state = review.authorizations(state_dir, config)
-    assert state["pending"]["student_experience_concern"] is True
+    assert state["pending"]["player_experience_concern"] is True
     policy = review.with_review_policy(config, report, state)["_review_policy"]
-    assert policy["student_suggestion_authorized"] is True and policy["authorization_required"] is True
+    assert policy["trusted_reporter"] is True and policy["authorization_required"] is True
     with pytest.raises(PermissionError, match="explicit authorization"):
         review.set_status(state_dir, report["id"], status="handling", notes_file=summary,
                           expected_status="open", expected_updated_at=report["updated_at"])
@@ -625,96 +623,89 @@ def test_harmful_student_question_suspends_standing_approval_until_direct_decisi
     review.decide_authorization(state_dir, report["id"], decision="approved", user_response_file=response,
                                 confirmed_direct_reply=True)
     assert review.with_review_policy(config, report, review.authorizations(state_dir, config))["_review_policy"]["authorization_required"] is False
-    assert review.authorization_status(state_dir)["student_experience_concern_report_ids"] == []
+    assert review.authorization_status(state_dir)["player_experience_concern_report_ids"] == []
     pending.request.assert_not_called()
 
 
-def test_deferred_student_concern_survives_recovery_without_replacing_pending_question(state_dir, pending):
+def test_deferred_player_experience_concern_survives_recovery_without_replacing_pending_question(state_dir, pending):
     first = foreign_report("first-report")
-    student = {**foreign_report("student-report", status="escalated"), "score": 0,
+    reporter = {**foreign_report("trusted-report", status="escalated"), "trusted_reporter": True, "score": 0,
                "score_rationale": "Removing this documented flow would worsen other players' experience."}
-    pending.get.side_effect = lambda identifier: {first["id"]: first, student["id"]: student}[identifier]
+    pending.get.side_effect = lambda identifier: {first["id"]: first, reporter["id"]: reporter}[identifier]
     summary = private_note(state_dir, "summary", "A specific behavior needs Yoav's decision.")
     review.request_authorization(state_dir, first["id"], summary_file=summary)
     config = review.configuration(state_dir)
-    config["student_user_ids"] = [OTHER_ID]
-    review.save_json(state_dir / "config.json", config)
-    result = review.request_authorization(state_dir, student["id"], summary_file=summary,
-                                          student_experience_concern=True)
+    result = review.request_authorization(state_dir, reporter["id"], summary_file=summary,
+                                          player_experience_concern=True)
     assert result["pending_report_id"] == first["id"]
-    assert result["student_experience_concern_report_ids"] == [student["id"]]
+    assert result["player_experience_concern_report_ids"] == [reporter["id"]]
     state = review.authorizations(state_dir, config)
-    assert state["student_experience_concerns"][student["id"]]["reporter_user_id"] == OTHER_ID
-    assert review.with_review_policy(config, student, state)["_review_policy"]["authorization_required"] is True
+    assert state["player_experience_concerns"][reporter["id"]]["reporter_user_id"] == OTHER_ID
+    assert review.with_review_policy(config, reporter, state)["_review_policy"]["authorization_required"] is True
     pending.pending_ids.return_value = set()
     snapshot = review.snapshot(state_dir)
     saved = {row["id"]: row for row in map(json.loads, Path(snapshot["private_snapshot"]).read_text().splitlines())}
-    assert set(saved) == {first["id"], student["id"]}
-    assert saved[student["id"]]["_review_policy"]["student_experience_concern"] is True
+    assert set(saved) == {first["id"], reporter["id"]}
+    assert saved[reporter["id"]]["_review_policy"]["player_experience_concern"] is True
     response = private_note(state_dir, "response", "Yoav directly replied: No to the first report.")
     review.decide_authorization(state_dir, first["id"], decision="declined", user_response_file=response,
                                 confirmed_direct_reply=True)
     assert review.authorization_status(state_dir)["pending_report_id"] is None
-    result = review.request_authorization(state_dir, student["id"], summary_file=summary,
-                                          student_experience_concern=True)
-    assert result["pending_report_id"] == student["id"]
-    response.write_text("Yoav directly replied: Decline the harmful student change.")
-    review.decide_authorization(state_dir, student["id"], decision="declined", user_response_file=response,
+    result = review.request_authorization(state_dir, reporter["id"], summary_file=summary,
+                                          player_experience_concern=True)
+    assert result["pending_report_id"] == reporter["id"]
+    response.write_text("Yoav directly replied: Decline the harmful reporter change.")
+    review.decide_authorization(state_dir, reporter["id"], decision="declined", user_response_file=response,
                                 confirmed_direct_reply=True)
     state = review.authorizations(state_dir, config)
-    assert state["pending"] is None and state["student_experience_concerns"] == {}
-    assert review.with_review_policy(config, student, state)["_review_policy"]["authorization_required"] is True
+    assert state["pending"] is None and state["player_experience_concerns"] == {}
+    assert review.with_review_policy(config, reporter, state)["_review_policy"]["authorization_required"] is True
     assert review.review_ids(pending, state) == set()
     pending.request.assert_not_called()
 
 
-def test_existing_generic_question_can_acquire_a_fresh_student_harm_gate(state_dir, pending):
+def test_existing_generic_question_can_acquire_a_fresh_reporter_harm_gate(state_dir, pending):
     report = foreign_report()
     pending.get.return_value = report
     summary = private_note(state_dir, "summary", "A change needs Yoav's authorization.")
     review.request_authorization(state_dir, report["id"], summary_file=summary)
     config = review.configuration(state_dir)
-    config["student_user_ids"] = [OTHER_ID]
-    review.save_json(state_dir / "config.json", config)
-    report.update(score=0, score_rationale="This change would remove a working flow for other players.")
+    report.update(trusted_reporter=True, score=0, score_rationale="This change would remove a working flow for other players.")
     policy = review.with_review_policy(config, report, review.authorizations(state_dir, config))["_review_policy"]
     assert policy["preauthorized"] and policy["authorization_required"]
-    assert policy["authorization_pending"] and not policy["student_experience_concern"]
-    review.request_authorization(state_dir, report["id"], summary_file=summary, student_experience_concern=True)
+    assert policy["authorization_pending"] and not policy["player_experience_concern"]
+    review.request_authorization(state_dir, report["id"], summary_file=summary, player_experience_concern=True)
     state = review.authorizations(state_dir, config)
     assert state["pending"]["report_id"] == report["id"]
-    assert state["pending"]["student_experience_concern"] is True
-    assert state["student_experience_concerns"][report["id"]]["reporter_user_id"] == OTHER_ID
+    assert state["pending"]["player_experience_concern"] is True
+    assert state["player_experience_concerns"][report["id"]]["reporter_user_id"] == OTHER_ID
     assert review.with_review_policy(config, report, state)["_review_policy"]["authorization_required"] is True
     assert pending.get.call_count == 2
     pending.request.assert_not_called()
 
 
-@pytest.mark.parametrize("overrides,pinned", [({}, False), ({"score": 1}, True), ({"score": False}, True),
+@pytest.mark.parametrize("overrides,trusted", [({}, False), ({"score": 1}, True), ({"score": False}, True),
                                              ({"score_rationale": " "}, True), ({"score_rationale": None}, True)])
-def test_student_concern_cannot_be_forged_or_requested_before_analysis(state_dir, pending, overrides, pinned):
-    config = review.configuration(state_dir)
-    config["student_user_ids"] = [OTHER_ID] if pinned else []
-    review.save_json(state_dir / "config.json", config)
-    pending.get.return_value = {**foreign_report(), "score": 0, "score_rationale": "This harms the portal.", **overrides}
+def test_player_experience_concern_cannot_be_forged_or_requested_before_analysis(state_dir, pending, overrides, trusted):
+    pending.get.return_value = {**foreign_report(), "trusted_reporter": trusted, "score": 0, "score_rationale": "This harms the portal.", **overrides}
     summary = private_note(state_dir, "summary", "A harmful request needs the owner's decision.")
-    with pytest.raises(ValueError, match="fresh pinned student"):
-        review.request_authorization(state_dir, "foreign-report", summary_file=summary, student_experience_concern=True)
+    with pytest.raises(ValueError, match="fresh trusted reporter"):
+        review.request_authorization(state_dir, "foreign-report", summary_file=summary, player_experience_concern=True)
     assert not (state_dir / "authorizations.json").exists()
     pending.request.assert_not_called()
 
 
-def test_student_identity_requires_consistent_pinned_server_ids_and_preserves_owner_rule():
-    config = {"owner_google_user_id": OWNER_ID, "student_user_ids": [OTHER_ID, OWNER_ID]}
-    report = foreign_report()
+def test_reporter_identity_requires_consistent_trusted_server_ids_and_preserves_owner_rule():
+    config = {"owner_google_user_id": OWNER_ID}
+    report = {**foreign_report(), "trusted_reporter": True}
     assert review.with_review_policy(config, report)["_review_policy"]["preauthorized"] is True
     report["reporter_user_id"] = OWNER_ID
     assert review.with_review_policy(config, report)["_review_policy"]["authorization_required"] is True
     report["user"]["id"] = OWNER_ID  # Email alone must not weaken Yoav's Google check.
     assert review.with_review_policy(config, report)["_review_policy"]["authorization_required"] is True
     report["reporter_user_id"] = report["user"]["id"] = OTHER_ID
-    report["user"]["linked_account_kinds"] = []  # Student membership is ID based.
-    assert review.student_suggestion_authorized(config, report) is True
+    report["user"]["linked_account_kinds"] = []
+    assert review.with_review_policy(config, report)["_review_policy"]["trusted_reporter"] is True
 
 
 def test_unlisted_reports_do_not_have_implicit_per_report_approval():
@@ -724,25 +715,17 @@ def test_unlisted_reports_do_not_have_implicit_per_report_approval():
     assert review.with_review_policy({}, foreign_report(reporter=None))["_review_policy"]["authorization_required"] is True
 
 
-def test_student_roster_has_canonical_unique_ids_and_account_bound():
-    values = [str(uuid.UUID(int=index)) for index in range(review.MAX_STUDENT_ACCOUNTS)]
-    assert review.validate_student_user_ids(values) == values
-    for value in (values + [str(uuid.UUID(int=99))], [OTHER_ID, OTHER_ID], [None], [OTHER_ID.upper()], "google"):
-        with pytest.raises(ValueError, match="Invalid student user IDs"):
-            review.validate_student_user_ids(value)
-
-
 def test_one_private_question_blocks_a_second_and_never_grants_permission(state_dir, pending):
     report = foreign_report()
-    report["user"]["display_name"] = "  Server\nStudent  "
+    report["user"]["display_name"] = "  Server\nReporter  "
     pending.get.return_value = report
     summary = private_note(state_dir, "summary.txt", "Repair the unavailable game control.")
     result = review.request_authorization(state_dir, report["id"], summary_file=summary)
     saved = json.loads(Path(result["private_authorizations"]).read_text())
-    assert saved["pending"]["reporter_name"] == "Server Student"
+    assert saved["pending"]["reporter_name"] == "Server Reporter"
     assert saved["pending"]["summary"] == "Repair the unavailable game control."
     assert not Path(result["private_authorizations"]).stat().st_mode & 0o077
-    assert "Server Student" not in json.dumps(result) and OTHER_ID not in json.dumps(result)
+    assert "Server Reporter" not in json.dumps(result) and OTHER_ID not in json.dumps(result)
     assert review.with_review_policy(review.configuration(state_dir), report, saved)["_review_policy"]["authorization_required"] is True
     assert review.request_authorization(state_dir, report["id"], summary_file=summary) == result
     with pytest.raises(RuntimeError, match="second question"):
@@ -849,7 +832,8 @@ def test_decline_stays_escalated_and_can_only_be_reconsidered_by_a_direct_reply(
     review.request_authorization(state_dir, report["id"], summary_file=summary)
     review.decide_authorization(state_dir, report["id"], decision="declined", user_response_file=response, confirmed_direct_reply=True)
     assert review.authorization_status(state_dir)["pending_report_id"] is None
-    config = {**review.configuration(state_dir), "student_user_ids": [OTHER_ID]}
+    config = review.configuration(state_dir)
+    report["trusted_reporter"] = True
     policy = review.with_review_policy(config, report, review.authorizations(state_dir, config))["_review_policy"]
     assert policy["authorization_declined"] is True and policy["authorization_required"] is True
     with pytest.raises(ValueError, match="already declined"):
@@ -936,7 +920,7 @@ def test_routine_fix_requires_assessment_and_respects_pending_decisions(state_di
     pending.request.assert_not_called()
 
 
-def test_substantial_change_can_require_approval_from_a_pinned_owner(state_dir, pending):
+def test_substantial_change_can_require_approval_from_a_trusted_owner(state_dir, pending):
     configure_owner(state_dir)
     report = {**owner_report(), "updated_at": "2026-11-20T12:00:00Z"}
     pending.get.return_value = report

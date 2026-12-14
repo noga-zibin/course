@@ -61,9 +61,6 @@
   "feedback.js": [
    "GET /admin/feedback: {}"
   ],
-  "invites.js": [
-   "GET /admin/invites: {}"
-  ],
   "console.html": [
    "X-User-Password"
   ],

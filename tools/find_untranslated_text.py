@@ -40,7 +40,6 @@ ALLOWLIST = Path(__file__).with_name("i18n_untranslated_allowlist.json")
 # UI now lives in React Native TSX, outside this HTML/DOM-specific scanner.
 PRIORITY = [
     "auth.js", "common.js", "storage-pages.js", "declarative-ui.js",
-    "invites.html", "invites.js", "referral-pages.js",
 ]
 
 # Not page text: the language library itself, the service worker, game-side helpers.

@@ -594,8 +594,7 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
         user = identity(platform, caller)
         settings = request.app.state.bug_report_config
         owner = is_owner(user, settings)
-        trusted = owner or user.trusted_reporter is True or (
-            user.trusted_reporter is None and user.id in settings.feedback_student_ids)
+        trusted = owner or user.trusted_reporter is True
         return {"trusted": trusted, "owner": owner, "items": platform._store.user_feedback(user.id)}
 
     @router.get("/me/feedback/{identifier}")

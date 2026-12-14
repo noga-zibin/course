@@ -12,8 +12,7 @@ test('admin header shows Google identity and signs out its session without clear
     localStorage.setItem('admin-header-retained-local-save','keep this local save');
   },player);
   await loginAdmin(page);
-  await page.route('**/admin/students/data',route=>route.fulfill({json:{students:[],notes:[],generated_at:'2026-11-21T10:00:00Z'}}));
-  await page.goto('/admin#students');
+  await page.goto('/admin#stats');
   await expect(page.locator('#admin-identity')).toHaveText('Signed in as E2E administrator (admin@loopback.example.test).');
   await expect(page.locator('#account-menu')).not.toContainText(player.display_name);
   await expect(page.locator('.auth-menu-button')).toHaveCount(0);
@@ -27,7 +26,7 @@ test('admin header shows Google identity and signs out its session without clear
   await expect(page.getByRole('heading',{name:'Sign in to admin',exact:true})).toBeVisible();
   const destination=new URL(page.url());
   expect(destination.pathname).toBe('/admin/login');
-  expect(destination.searchParams.get('next')).toBe('/admin#students');
+  expect(destination.searchParams.get('next')).toBe('/admin#stats');
   expect((await(await page.request.get('/auth/admin-session')).json()).signed_in).toBe(false);
   const retained=await page.evaluate(()=>({
     current:localStorage.getItem('game-platform.current-account.v1'),

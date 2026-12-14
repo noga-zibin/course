@@ -26,11 +26,11 @@ ADMIN_COOKIE = "__Host-buildplay-admin"
 SESSION_SECONDS = 8 * 60 * 60
 STATIC_HTML = frozenset({
     "admin.html", "browse.html", "stats.html", "feedback.html", "bug-reports.html",
-    "students.html", "invites.html", "console.html", "game-test.html", "game-server-bugs.html",
+    "console.html", "game-test.html", "game-server-bugs.html",
 })
 ADMIN_PATHS = frozenset({
     "/admin", "/browse", "/stats", "/feedback", "/bug-reports", "/console", "/docs", "/redoc",
-    "/invites", "/game-test", "/game-server-bugs",
+    "/game-test", "/game-server-bugs",
 })
 
 
@@ -92,7 +92,7 @@ class AdminSessions:
                 self.sessions.pop(self._key(token), None)
 
 
-def course_admin_email_allowed(request: Request, email: str) -> bool:
+def admin_email_allowed(request: Request, email: str) -> bool:
     return email.strip().casefold() in getattr(request.app.state, "admin_google_emails", frozenset())
 
 
@@ -104,7 +104,7 @@ def _valid_session(request: Request):
     session = sessions.get(token)
     if session is None:
         return None
-    if not course_admin_email_allowed(request, session.email):
+    if not admin_email_allowed(request, session.email):
         sessions.revoke(token)
         return None
     from game_platform.service import NotFoundError, AccountDeletionInProgressError
@@ -188,8 +188,8 @@ def install(app, *, platform_dependency, write_origin_check):
             subject, name, email, picture = verify_google_admin_token(body.id_token, client_id)
         except ProviderError:
             raise HTTPException(401, "A fresh Google sign-in with a verified email is required.") from None
-        if not course_admin_email_allowed(request, email):
-            raise HTTPException(403, "This Google account is not listed for course admin access.",
+        if not admin_email_allowed(request, email):
+            raise HTTPException(403, "This Google account is not authorized for admin access.",
                                 headers={"Cache-Control": "no-store"})
         # Select the operator using only the verified Google subject. Never
         # link/merge with an X-User-Id/password supplied by this request.

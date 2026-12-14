@@ -1,4 +1,4 @@
-"""Presentation checks for Jiayi's ten polished catalog games."""
+"""Presentation checks for ten polished catalog games."""
 import json
 from pathlib import Path
 import pytest

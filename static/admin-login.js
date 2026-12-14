@@ -5,7 +5,7 @@
   const copy = {
     page_title: (params = {}) => I18n.t("ui.admin_signin.page_title", params, "BuildPlay · Admin sign-in"),
     heading: (params = {}) => I18n.t("ui.admin_signin.heading", params, "Sign in to admin"),
-    intro: (params = {}) => I18n.t("ui.admin_signin.intro", params, "Sign in with the Google account for your email listed in the course roster. Admin access is available to the instructor and the 12 students."),
+    intro: (params = {}) => I18n.t("ui.admin_signin.intro", params, "Sign in with a Google account authorized for admin access."),
     email_note: (params = {}) => I18n.t("ui.admin_signin.email_note", params, "Google shares your name and email with BuildPlay. We save your Google email on your platform account so your activity and bug reports can be attributed to you."),
     loading: (params = {}) => I18n.t("ui.admin_signin.loading", params, "Loading sign-in…"),
     needed: (params = {}) => I18n.t("ui.admin_signin.needed", params, "Sign in with Google to continue."),
@@ -16,7 +16,7 @@
     change_google: (params = {}) => I18n.t("ui.admin_signin.change_google", params, "Use another Google account"),
     back: (params = {}) => I18n.t("ui.admin_signin.back", params, "Return to games"),
     verify_failed: (params = {}) => I18n.t("ui.admin_signin.verify_failed", params, "Google sign-in could not be verified. Sign in again."),
-    not_allowed: (params = {}) => I18n.t("ui.admin_signin.not_allowed", params, "This Google account is not listed for course admin access. Use your Columbia or personal Google account listed in the roster."),
+    not_allowed: (params = {}) => I18n.t("ui.admin_signin.not_allowed", params, "This Google account is not authorized for admin access."),
     complete_failed: (params = {}) => I18n.t("ui.admin_signin.complete_failed", params, "Admin sign-in could not be completed. Try again shortly."),
     google_failed: (params = {}) => I18n.t("ui.admin_signin.google_failed", params, "Google sign-in could not be verified."),
     load_google_failed: (params = {}) => I18n.t("ui.admin_signin.load_google_failed", params, "Google sign-in could not be loaded. Check your connection and reload this page."),
@@ -26,8 +26,8 @@
   };
   let statusCopy = copy.loading, errorKey = "", signedIdentity = null;
   function setStatus(value) { statusCopy = value; $("status").textContent = value ? value() : ""; }
-  const paths = new Set(["/admin", "/browse", "/stats", "/feedback", "/bug-reports", "/console", "/docs", "/redoc", "/invites", "/game-test", "/game-server-bugs"]);
-  const staticPages = new Set(["admin.html", "browse.html", "stats.html", "feedback.html", "bug-reports.html", "students.html", "invites.html", "console.html", "game-test.html", "game-server-bugs.html"]);
+  const paths = new Set(["/admin", "/browse", "/stats", "/feedback", "/bug-reports", "/console", "/docs", "/redoc", "/game-test", "/game-server-bugs"]);
+  const staticPages = new Set(["admin.html", "browse.html", "stats.html", "feedback.html", "bug-reports.html", "console.html", "game-test.html", "game-server-bugs.html"]);
   function safeNext(value) {
     if (!value || !value.startsWith("/") || value.startsWith("//") || Array.from(value).some(char => char.codePointAt(0) === 92 || char.codePointAt(0) < 32)) return "/admin";
     try {
@@ -40,7 +40,7 @@
   }
   let destination = safeNext(new URLSearchParams(location.search).get("next"));
   // A browser retains the original fragment across the server's sign-in
-  // redirect. Preserve it so /admin#students returns to the leaderboard tab.
+  // redirect. Preserve it so the requested admin tab opens after sign-in.
   if (!destination.includes("#") && location.hash) destination += location.hash;
   $("continue").href = destination;
   let submitting = false;

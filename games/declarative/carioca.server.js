@@ -1,6 +1,6 @@
 "use strict";
 // Carioca (declarative edition). The rules below, between the shared markers,
-// are Marcelle's sample server (sample-games/carioca/server.js) unchanged; the
+// are the reference server (sample-games/carioca/server.js) unchanged; the
 // builder copies them into the presentation too (the Suggest button uses the
 // sample's own findContract). The game object is the sample's, plus a
 // player-count check, an unknown-player check and the match outcome.

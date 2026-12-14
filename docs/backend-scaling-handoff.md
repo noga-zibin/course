@@ -12,9 +12,7 @@
 > the historical separation between device-only practice and cloud matches.
 > All three match kinds are cloud-backed; only multiplayer can be shared.
 
-From Chad (sc5386) to Ian (zkamenov) and his agent. Updated October 30, 2026.
-This note is the handoff. A coordination comment is also on your code commit
-`e45a25a`; Chad has not sent a separate email.
+Updated October 30, 2026.
 
 ## Current integration point
 
@@ -109,12 +107,12 @@ never imports the isolated wrapper or runs synthetic seeding.
 This commit changes only documentation on your branch. Pull/merge current main
 to obtain the implementation; this note does not update your branch's code.
 
-## Action list for Ian and mandate status
+## Integration tasks and scaling status
 
 The user wants the ordinary website with synthetic data visible through the
 existing admin pages. Do not make the fixture presentation the homepage or add
 a separate mandatory demo flow. The root and `/demo` now open the usual Portal;
-use `/admin`, `/stats`, `/invites` and `/browse` to inspect the fake month.
+use `/admin`, `/stats` and `/browse` to inspect the fake month.
 
 For your Portal/Builder scope:
 
@@ -141,8 +139,7 @@ The original **10M users / 1B matches / 100K games** scaling mandate is **not
 fully demonstrated**. The user explicitly accepted a smaller dataset for this
 live demonstration; that does not establish target capacity.
 
-Remaining backend/release work belongs with Chad/shared integration, not all
-with Ian: UI for large account maintenance jobs (ordinary online flows work),
+Remaining shared backend and release work includes UI for large account maintenance jobs (ordinary online flows work),
 remaining bounded legacy representations, per-game analytics/reconciliation,
 and stronger target-scale recovery/rollback validation. The small production
 conversion, full reconciliation and rollback rehearsal are completed. Larger
@@ -159,11 +156,11 @@ its November 2 00:32 UTC expiry; do not extend it automatically.
 
 ## Separate live demo deployed after this handoff
 
-Chad deployed a **separate protected hostname** on the existing scaling VM:
+The team deployed a **separate protected hostname** on the existing scaling VM:
 https://buildplay-demo.34.26.223.67.sslip.io/ . Both `/` and the old `/demo` path
 open the usual Portal. Builder and the existing admin pages stay normal. The
 optional fixture presentation is now only at `/admin/demo-fixtures`. It runs
-`sc5386-live-demo.service` on loopback **8132**, from the private csccs checkout.
+`the scaling demo service` on loopback **8132**, from a separate checkout.
 The pre-existing `game-platform-scaling` service on 8000 and IP virtual host are
 unchanged and active. The primary VM received the merged code through normal CI;
 its routing and non-storage configuration were preserved, and its storage mode
@@ -193,7 +190,7 @@ than constantly polling an idle database. Scoped GET caching reduces repeated
 unchanged reads; mutations and worker passes invalidate it, and live match
 detail stays uncached for fresh clocks. This is a single demo process, not a
 general distributed cache. Credentials/config/fixture accounts/ledger stay out
-of Git; get access details from Chad rather than publishing them in this note.
+of Git; get access details from the operators rather than publishing them in this note.
 
 Validation for the wrapper: full local backend **553 passed**; five dedicated
 budget/real-SDK/emulator/worker/cache tests passed. Public HTTPS checks passed
@@ -202,11 +199,11 @@ history, with zero page JavaScript errors. Actual UI human moves, server compute
 replies and leaving the match also passed. Final CI for 0b5b199 is green: backend, unit, emulator and UI checks all passed; production deployment correctly skipped.
 See PR docs/scaling-live-demo.md and docs/scaling-live-verification.json.
 
-Rollback stops only sc5386-live-demo and disables only its nginx virtual host;
+Rollback stops only the scaling demo service and disables only its nginx virtual host;
 it does not touch your original service or delete data. Preserve the allowance
 ledger across restarts. The site returns 503 when its allowance or period ends.
 
-## What Chad completed
+## Completed backend work
 
 - Query storage reads records on demand, rather than loading the database into
   each process. Moves, token ledgers, counters, idempotency records and durable
@@ -254,11 +251,11 @@ See these files on the backend branch:
 - `docs/portal-cloud-dashboards.json`: aggregate cloud report snapshots.
 - `docs/portal-cloud-history-validation.json`: full history reconciliation.
 - `docs/portal-http-benchmark.json`: your actual benchmark's output.
-- `docs/portal-live-generator-emulator.json`: Marcelle tool compatibility run.
+- `docs/portal-live-generator-emulator.json`: workload generator compatibility run.
 
 The month fixture currently plays tic-tac-toe; poker was copied but not played.
-It is a deterministic backend fixture, not a replacement for Marcelle's
-`tools/fake_users` control/health tool. Her merged generator passed 24 tests;
+It is a deterministic backend fixture, not a replacement for the
+`tools/fake_users` control/health tool. The workload generator passed 24 tests;
 a two-minute browser rehearsal recorded 4 accounts, 6 created matches, 23 moves,
 3 departures, 2 speed matches and 1 referral signup with zero errors. Its generic
 click adapter gave up on 3 turns and left; that limitation is recorded.
@@ -267,9 +264,8 @@ click adapter gave up on 3 turns and left; that limitation is recorded.
 
 The earlier **c317412** change added a simpler demo
 sign-in and a nicer landing page. The free BuildPlay Demo hostname above is live;
-the old sc5386 hostname redirects there, and the TLS certificate covers both.
-No domain was purchased, no VM was created, and production/Ian's service were
-not changed. Credentials remain outside Git.
+the earlier demo hostname redirects there.
+This reused the existing VM and its domain. Credentials remain outside Git.
 
 The source is `demo-site/index.html`, now optional at `/admin/demo-fixtures`:
 responsive BuildPlay branding, actual
@@ -298,7 +294,7 @@ All **13 composite indexes and 60 field overrides are ready** in the named test
 database. Its service account was verified denied access to `(default)`.
 
 Your existing shared `game-platform-scaling` demo on port 8000 remained active.
-Chad's private temporary harness/API processes were stopped after testing.
+the backend private temporary harness/API processes were stopped after testing.
 Your demo still uses its existing configuration/schema until you integrate and
 explicitly select query mode. Production `buildplay.fun` and `(default)` were
 not changed. Do not stop the shared VM merely to stop a private test process.
@@ -360,13 +356,9 @@ usage, not a paid target-scale generation run.
 Do not represent this small functional workload as target-scale proof or merge
 production configuration changes on that assumption.
 
-## Course direction and ownership
-
-The class sheet assigns Chad/sc5386 "Scale data and fix the rest" and
-Ian/zkamenov "Scale data and fix portal and builder". Marcelle owns the live
-portal activity generator; use that tool for autoscaling/monitoring demos.
+## Workload constraints
 
 Yoav's October 29 direction was to duplicate existing games, avoid AI-agent
 calls for fake games, and focus scaling activity on portal users. The same API
-key is acceptable; no new key is needed for the demonstration. None of Chad's
+key is acceptable; no new key is needed for the demonstration. None of the backend
 activity runs called a model API.

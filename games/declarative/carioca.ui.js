@@ -1,5 +1,5 @@
 // Carioca presentation. Pure JSON in, JSON scene out. The shared rules (from
-// Marcelle's sample server) are prepended by the builder.
+// the reference server) are prepended by the builder.
 //
 // Layout (600 x 1060): status, hint, the round's contract and everyone's
 // totals; the table (the other players, stock, discard, and every trio and

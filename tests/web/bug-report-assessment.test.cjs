@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 // A small DOM stand-in exercises the actual page, including lazy evidence,
 // localization redraws and status requests, without an additional dependency.
-function setup(report, detail = report, {pages = [[report]], students = [], search = ""} = {}) {
+function setup(report, detail = report, {pages = [[report]], search = ""} = {}) {
   const nodes = [], listeners = {}, calls = [];
   class Element {
     constructor(tag, attrs = {}, children = []) {
@@ -41,9 +41,7 @@ function setup(report, detail = report, {pages = [[report]], students = [], sear
     querySelectorAll(selector) {
       const match = node => selector === "*" ? true : selector.startsWith(".")
         ? node.className?.split(" ").includes(selector.slice(1))
-        : selector === "option[data-course-student]"
-          ? node.tagName === "OPTION" && "data-course-student" in node.attributes
-          : node.tagName === selector.toUpperCase();
+        : node.tagName === selector.toUpperCase();
       return this.children.filter(node => typeof node !== "string")
         .flatMap(node => [...(match(node) ? [node] : []), ...node.querySelectorAll(selector)]);
     }
@@ -63,10 +61,9 @@ function setup(report, detail = report, {pages = [[report]], students = [], sear
     focus() { this.focused = true; }
     scrollIntoView() { this.scrolledIntoView = true; }
   }
-  const roots = Object.fromEntries(["reports", "more", "freshness", "error", "refresh", "summary", "student-warning", "review-sign-in", "clear-filters"].map(id => [id, new Element("div")]));
+  const roots = Object.fromEntries(["reports", "more", "freshness", "error", "refresh", "summary", "review-sign-in", "clear-filters"].map(id => [id, new Element("div")]));
   const selects = {
     status: ["all", "open", "handling", "escalated", "handled"],
-    student: ["all", "course", "other"],
     source: ["all", "manual", "automatic"],
     score: ["all", "assessed", "unassessed", "high", "middle", "low"],
     changes: ["all", "yes", "no"],
@@ -95,7 +92,6 @@ function setup(report, detail = report, {pages = [[report]], students = [], sear
     },
     fetch: async (url, options = {}) => {
       calls.push({url, body: options.body && JSON.parse(options.body)});
-      if (url === "/admin/students/data") return {ok: true, json: async () => ({students})};
       if (url.startsWith("/admin/bug-reports?")) {
         const index = Number(new URL(url, "https://example.invalid").searchParams.get("cursor") || 0);
         return {ok: true, json: async () => ({items: pages[index], next_cursor: index + 1 < pages.length ? String(index + 1) : null})};
@@ -197,21 +193,20 @@ test("status actions keep review metadata untouched and retain concurrency guard
     assert.equal(Object.hasOwn(body, field), false, "status actions must not replace assessment metadata");
 });
 
-test("student and score filters search every report page, including merged accounts", async () => {
+test("reporter search and score filters apply across pages", async () => {
   const other = {...report, id: "anonymous", reporter_user_id: null, score: null};
-  const zero = {...report, id: "later-zero", reporter_user_id: "old-account", score: 0};
-  const high = {...report, id: "later-high", reporter_user_id: "current-account", score: 10, automatic: true};
+  const user = {display_name: "Example Reporter", email: "reporter@example.invalid"};
+  const zero = {...report, user, id: "later-zero", reporter_user_id: "old-account", score: 0};
+  const high = {...report, user, id: "later-high", reporter_user_id: "current-account", score: 10, automatic: true};
   const page = setup(other, other, {
     pages: [[other], [zero, high]],
-    students: [{id: "student-one", name: "Example Learner", emails: ["learner@example.invalid"],
-      accounts: [{id: "old-account", canonical_user_id: "current-account"}]}],
-    search: "?student=student-one",
+    search: "?search=reporter%40example.invalid",
   });
   await page.ready();
   assert.deepEqual(page.roots.reports.children.map(card => card.id), ["report-later-high", "report-later-zero"]);
   assert.match(page.roots.summary.textContent, /2 of 3 reports match/);
   assert.match(page.roots.summary.textContent, /Average score 5.00\/10 across 2 assessed reports/);
-  assert.match(page.roots.reports.textContent, /Example Learner/);
+  assert.match(page.roots.reports.textContent, /Example Reporter/);
   const listCalls = page.calls.filter(call => call.url.startsWith("/admin/bug-reports?"));
   assert.equal(listCalls.length, 2);
   assert.ok(listCalls.every(call => new URL(call.url, "https://example.invalid").searchParams.get("status") === "all"));
@@ -222,9 +217,9 @@ test("student and score filters search every report page, including merged accou
   assert.match(page.roots.summary.textContent, /Average score 0.00\/10/);
   page.roots["clear-filters"].listeners.click();
   assert.equal(page.roots.reports.children.length, 3);
-  page.roots.search.value = "learner@example.invalid";
+  page.roots.search.value = "reporter@example.invalid";
   page.roots.search.listeners.input();
-  assert.equal(page.roots.reports.children.length, 2, "email search includes both linked account IDs");
+  assert.equal(page.roots.reports.children.length, 2, "email search includes both matching reports");
   page.roots.source.value = "automatic";
   page.roots.source.listeners.change();
   assert.deepEqual(page.roots.reports.children.map(card => card.id), ["report-later-high"]);

@@ -71,14 +71,14 @@ def test_query_email_http_verification_accepts_the_campaign_parameter():
     api, _ = signup_api(query_store())
     identity, code, _ = api.platform.start_verification(kind="email", identifier="campaign@example.test")
     response = api.client.post("/auth/email/verify", json={"verification_id": identity, "code": code},
-                               headers={"X-Campaign-Code": "students-a"})
+                               headers={"X-Campaign-Code": "pilot-a"})
     assert response.status_code == 200, response.text
     assert api.platform._store.raw_get(api.platform._store.ref("verifications", identity)) is None
     from game_platform.service import CAMPAIGN_EXPERIMENT_ID
 
     campaign = next(item for item in api.platform._store.list_experiments()
                     if item.id == CAMPAIGN_EXPERIMENT_ID)
-    variant = next(item for item in campaign.variants if item.key == "students-a")
+    variant = next(item for item in campaign.variants if item.key == "pilot-a")
     assert any(event.kind == "signup" and event.variant_id == variant.id
                and event.user_id == response.json()["user_id"]
                for event in api.platform._store.list_experiment_events())

@@ -292,11 +292,11 @@ def test_an_admin_marks_feedback_reviewed_dismissed_or_open_again() -> None:
     sent, _ = feedback(platform, ann, "game", game, text="it flickers", kind="bug")
     client = admin(platform)
     clock.advance(hours=1)
-    reviewed = client.post(f"/admin/feedback/{sent.id}/status", json={"status": "reviewed"}, auth=("Marcelle", "s3cret"))
+    reviewed = client.post(f"/admin/feedback/{sent.id}/status", json={"status": "reviewed"}, auth=("Reviewer", "s3cret"))
     assert reviewed.status_code == 200, reviewed.text
     row = reviewed.json()
     assert row["id"] == sent.id and row["status"] == "reviewed"
-    assert row["status_changed_by"] == "Marcelle" and row["status_changed_at"] == (START + dt.timedelta(hours=1)).isoformat()
+    assert row["status_changed_by"] == "Reviewer" and row["status_changed_at"] == (START + dt.timedelta(hours=1)).isoformat()
     # The listing order comes from when it was sent, not from the review.
     assert row["updated_at"] == sent.updated_at.isoformat()
     dismissed = client.post(f"/admin/feedback/{sent.id}/status", json={"status": "dismissed"}, auth=("", "s3cret")).json()
@@ -312,7 +312,7 @@ def test_changing_a_status_needs_the_master_password() -> None:
     client = admin(platform)
     path = f"/admin/feedback/{sent.id}/status"
     assert client.post(path, json={"status": "reviewed"}).status_code == 401
-    assert client.post(path, json={"status": "reviewed"}, auth=("Marcelle", "wrong")).status_code == 401
+    assert client.post(path, json={"status": "reviewed"}, auth=("Reviewer", "wrong")).status_code == 401
     # A user's own login doesn't do either.
     headers = {"X-User-Id": ann, "X-User-Password": platform._store.get_user(ann).password}
     assert client.post(path, json={"status": "reviewed"}, headers=headers).status_code == 401
@@ -338,7 +338,7 @@ def test_the_status_filter_shows_the_right_feedback() -> None:
     two, _ = feedback(platform, ann, "game", game, text="it flickers", kind="bug")
     three, _ = feedback(platform, ann, "platform", text="the menu is slow", kind="bug")
     client = admin(platform)
-    auth = ("Marcelle", "s3cret")
+    auth = ("Reviewer", "s3cret")
     client.post(f"/admin/feedback/{one.id}/status", json={"status": "reviewed"}, auth=auth)
     client.post(f"/admin/feedback/{two.id}/status", json={"status": "dismissed"}, auth=auth)
 
@@ -356,7 +356,7 @@ def test_a_repeat_reopens_reviewed_feedback() -> None:
     clock = ManualClock()
     platform, ann, bob, game = world(clock)
     sent, _ = feedback(platform, ann, "user", bob, text="bad name")
-    platform.admin_set_feedback_status(feedback_id=sent.id, status="reviewed", changed_by="Marcelle")
+    platform.admin_set_feedback_status(feedback_id=sent.id, status="reviewed", changed_by="Reviewer")
     clock.advance(hours=1)
     again, new = feedback(platform, ann, "user", bob, text="still a bad name")
     assert not new and again.id == sent.id and again.status == "open"
@@ -367,10 +367,10 @@ def test_status_changes_survive_saving_and_reloading(tmp_path) -> None:
     store = JsonFileStore(path)
     platform, ann, bob, game = world(store=store)
     sent, _ = feedback(platform, ann, "user", bob)
-    platform.admin_set_feedback_status(feedback_id=sent.id, status="dismissed", changed_by="Marcelle")
+    platform.admin_set_feedback_status(feedback_id=sent.id, status="dismissed", changed_by="Reviewer")
     store.flush()
     reloaded = JsonFileStore(path).get_feedback(sent.id)
-    assert reloaded.status == "dismissed" and reloaded.status_changed_by == "Marcelle"
+    assert reloaded.status == "dismissed" and reloaded.status_changed_by == "Reviewer"
     assert reloaded.status_changed_at == START
 
 
@@ -401,7 +401,7 @@ def test_query_mode_changes_a_status_with_bounded_reads_and_under_a_second() -> 
     import time
 
     http, client, store, sent = query_mode()
-    auth = ("Marcelle", "s3cret")
+    auth = ("Reviewer", "s3cret")
     for status in ("reviewed", "dismissed", "open"):
         client.queries = client.reads = 0
         client.read_paths.clear()
@@ -409,7 +409,7 @@ def test_query_mode_changes_a_status_with_bounded_reads_and_under_a_second() -> 
         response = http.post(f"/admin/feedback/{sent[1].id}/status", json={"status": status}, auth=auth)
         took = time.perf_counter() - started
         assert response.status_code == 200, response.text
-        assert response.json()["status"] == status and response.json()["status_changed_by"] == "Marcelle"
+        assert response.json()["status"] == status and response.json()["status_changed_by"] == "Reviewer"
         # One indexed feedback lookup plus fresh reporter fence/account reads
         # prevent a late status write from resurrecting purged feedback.
         assert client.queries == 1
@@ -427,7 +427,7 @@ def test_query_mode_changes_a_status_with_bounded_reads_and_under_a_second() -> 
 
 def test_query_mode_status_filter_and_listing_order() -> None:
     http, client, store, sent = query_mode()
-    auth = ("Marcelle", "s3cret")
+    auth = ("Reviewer", "s3cret")
     # The fake can't sort descending, which the "most reported" query needs: stand in
     # for that one query (and count it). The emulator test covers the real one.
     most_reported_calls = []

@@ -14,24 +14,14 @@ from game_platform import admin_auth, oauth
 from game_platform.api import _check_master_write_origin, _get_platform, create_app
 from game_platform.config import AuthConfig, GoogleAuthConfig, Config
 from game_platform.service import GamePlatform
-from game_platform.student_dashboard import CoursePerson
 
 
 MASTER = ("admin", "fixture-master")
-ROSTER = [
-    CoursePerson("teacher", "Teacher Example", "instructor", None, "teacher@example.test", ("teacher@example.test",)),
-    CoursePerson("alice", "Alice Example", "student", "alice@university.example.test", "alice@example.test",
-                 ("alice@university.example.test", "alice@example.test")),
-    *(CoursePerson(f"student-{index}", f"Student {index}", "student", f"student-{index}@university.example.test",
-                   None, (f"student-{index}@university.example.test",)) for index in range(11)),
-]
-
-
 def client_for(platform=None):
     app = FastAPI()
     app.state.platform = platform or GamePlatform()
     app.state.master_password = MASTER[1]
-    app.state.admin_google_emails = frozenset(email for person in ROSTER for email in person.emails)
+    app.state.admin_google_emails = frozenset({"alice@university.example.test", "alice@example.test", "operator@example.test"})
     app.state.public_base_url = "https://testserver"
     app.state.auth_config = AuthConfig(google=GoogleAuthConfig(client_id="fixture-google-client"))
     admin_auth.install(app, platform_dependency=_get_platform,
@@ -77,7 +67,7 @@ def test_admin_requires_fresh_google_proof_and_saves_google_email_without_creden
     assert user.email == "alice@example.test"
     assert [(account.kind, account.identifier) for account in user.linked_accounts] == [("google", "fixture-google-subject")]
     assert client.get("/admin/private", auth=MASTER).text == "private fixture"
-    # Course Google proof alone authorizes the browser; no password is sent.
+    # Google proof alone authorizes the browser; no password is sent.
     assert client.get("/admin/private").text == "private fixture"
     assert client.get("/who-am-i").json() == {"id": user_id}
     status = client.get("/auth/admin-session")
@@ -100,8 +90,8 @@ def test_known_account_password_or_master_password_cannot_forge_google_cookie():
     assert client.get("/who-am-i").json() == {"id": None}
 
 
-@pytest.mark.parametrize("email", ["alice@university.example.test", "alice@example.test", "ALICE@EXAMPLE.TEST", "TEACHER@EXAMPLE.TEST"])
-def test_course_primary_personal_and_instructor_emails_are_exactly_allowed(email):
+@pytest.mark.parametrize("email", ["alice@university.example.test", "alice@example.test", "ALICE@EXAMPLE.TEST", "OPERATOR@EXAMPLE.TEST"])
+def test_configured_admin_emails_are_exactly_allowed(email):
     client = client_for()
     with patch.object(admin_auth, "verify_google_admin_token", return_value=("subject", "Person", email, "")):
         response = client.post("/auth/admin-session", json={"id_token": "fresh-proof"})
@@ -121,12 +111,7 @@ def test_name_matches_and_email_variations_cannot_authorize_or_create_an_account
     assert not client.app.state.admin_google_sessions.sessions
 
 
-def test_empty_config_denies_access_and_authorization_never_fetches_the_dashboard_roster():
-    client = client_for()
-    with patch("game_platform.student_dashboard.fetch_roster", side_effect=AssertionError("authorization fetched a sheet")):
-        google_login(client)
-        assert client.get("/auth/admin-session").json()["signed_in"]
-    assert not hasattr(admin_auth, "fetch_roster")
+def test_empty_config_denies_access():
     empty = client_for()
     empty.app.state.admin_google_emails = frozenset()
     with patch.object(admin_auth, "verify_google_admin_token", return_value=("subject", "Alice", "alice@example.test", "")):
@@ -235,10 +220,10 @@ def test_admin_return_url_is_same_origin_and_protected(value):
     assert admin_auth.safe_admin_next(value) == "/admin"
 
 
-def test_admin_return_url_preserves_tab_and_student_filters():
-    assert admin_auth.safe_admin_next("/admin#students") == "/admin#students"
-    assert admin_auth.safe_admin_next("/admin/students?student=fixture") == "/admin/students?student=fixture"
-    assert admin_auth.safe_admin_next("/static/students.html") == "/static/students.html"
+def test_admin_return_url_preserves_tab_and_report_links():
+    assert admin_auth.safe_admin_next("/admin#stats") == "/admin#stats"
+    assert admin_auth.safe_admin_next("/bug-reports?report=fixture") == "/bug-reports?report=fixture"
+    assert admin_auth.safe_admin_next("/static/stats.html") == "/static/stats.html"
 
 
 def claims(**updates):
