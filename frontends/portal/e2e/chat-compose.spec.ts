@@ -334,11 +334,14 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   const photo=thumbnail.getByAltText('sample.png');
   await expect(photo).toBeVisible();
   await expect.poll(()=>photo.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBe(64);
-  await expect(photo).toBeInViewport();
+  // The transcript can clip a thumbnail while its image is already loaded.
+  // Bring the photo into view, then check that the sampled point is paintable.
+  await photo.scrollIntoViewIfNeeded();
   const sample=await photo.evaluate(node=>{
     const bounds=node.getBoundingClientRect();
     return {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
   });
+  await expect.poll(()=>photo.evaluate((node,{x,y})=>document.elementFromPoint(x,y)===node,sample)).toBe(true);
   await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
   const screenshot=page.getByRole('img',{name:'Screenshot captured before opening this report'});
   await expect(screenshot).toBeVisible();
