@@ -32,6 +32,9 @@ filenames. The scratch directory is deleted when the request ends.
    `finished` for a game that ends without a competitive result.
    On irregular boards, derive setup and legal movement from one coordinate system.
    Check point and region sizes and starting inventories for each supported roster.
+   Check where neighboring regions connect. A straight jump uses the same direction
+   from source to midpoint and midpoint to landing. A chain may change direction
+   only after completing a jump.
    For races with several pieces, the computer should advance the whole side toward
    distinct goal slots and clear starting areas so other seats can finish. Rehearse a
    complete game to catch bots that undo moves or get stuck at a goal entrance.
