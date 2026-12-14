@@ -36,7 +36,9 @@ def preview_game(body, *, example=0, clicks=()):
         "--property=InaccessiblePaths=-/etc/game-platform -/run/credentials -/run/user "
         "-/run/systemd/private -/run/dbus/system_bus_socket -/run/docker.sock",
         "--property=KillMode=control-group", "--property=TimeoutStopSec=3", "--property=RuntimeMaxSec=65",
-        "--property=MemoryMax=750M", "--property=MemorySwapMax=0", "--property=TasksMax=80",
+        # The Expo renderer and the sandboxed preview iframe can use separate
+        # renderer processes. Chromium counts each of their threads as a task.
+        "--property=MemoryMax=750M", "--property=MemorySwapMax=0", "--property=TasksMax=160",
         "--property=CPUQuota=50%", "--property=Nice=15", "--property=IOSchedulingClass=idle",
         f"--setenv=PLAYWRIGHT_BROWSERS_PATH={DEPOT / 'browsers'}", "--setenv=HOME=/tmp",
         "--setenv=XDG_CACHE_HOME=/tmp/cache", "--setenv=XDG_CONFIG_HOME=/tmp/config", "--setenv=NODE_OPTIONS=",
