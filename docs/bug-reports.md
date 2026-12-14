@@ -163,7 +163,7 @@ headers and do not download screenshots. In-memory storage uses the same
 contract for tests and local development. Existing feedback records and legacy
 feedback endpoints remain available for historical compatibility.
 
-Admin endpoints accept an authorized course Google session. Unattended API
+Admin endpoints accept an authorized Google admin session. Unattended API
 automation uses the configured master password through HTTP Basic. The
 following endpoints are available to admins.
 

@@ -343,7 +343,7 @@ def test_report_lifecycle_persists_approval_release_and_verified_rollout(api, mo
     }
     assert api.client.post(path + "/authorization", json=decision).status_code == 401
     with monkeypatch.context() as browser:
-        browser.setattr("game_platform.admin_auth.admin_session_user_id", lambda _: "course-admin")
+        browser.setattr("game_platform.admin_auth.admin_session_user_id", lambda _: "fixture-admin")
         headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json", "Sec-Fetch-Site": "same-origin"}
         assert api.client.get(path, headers=headers).status_code == 200
         assert api.client.post(path + "/authorization", headers=headers, json=decision).status_code == 401

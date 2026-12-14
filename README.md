@@ -924,7 +924,7 @@ longer uses them: it logs in as real accounts.)
 ### Administration
 
 Backoffice endpoints are hidden from `/openapi.json`. Browsers use an authorized
-course Google session; unattended API clients use a separate private admin API
+Google admin session; unattended API clients use a separate private admin API
 key through HTTP Basic (any username). See [Admin access](#admin-access).
 Administrators do not need a player's credentials:
 
@@ -1190,9 +1190,9 @@ package directory. Each script can also run directly with
 Install `requirements-dev.txt`, then run `python preview.py` from this directory
 and open http://127.0.0.1:8001/portal. This serves your local HTML/CSS/JavaScript
 while forwarding product API calls to https://buildplay.fun.
-**This uses live course accounts and saves games/matches on buildplay.fun.**
+**This uses live BuildPlay accounts and saves games/matches on buildplay.fun.**
 The separate port keeps preview accounts separate from an offline local server.
-Google sign-in requires the course OAuth app to allow the local origin; guest
+Google sign-in requires the BuildPlay OAuth app to allow the local origin; guest
 login remains available. Use the deployed site for final
 Google-login verification. The preview binds only to loopback and does not proxy
 admin/debug endpoints. Run `python -m pytest tests/test_preview.py` for its routing check.

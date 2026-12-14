@@ -2600,10 +2600,10 @@ def _check_master_password(
     request: Request,
     credentials: Annotated[HTTPBasicCredentials | None, Depends(_admin_api_basic)],
 ) -> None:
-    """Authorize course Google sessions, or existing non-browser API automation.
+    """Authorize Google admin sessions, or existing non-browser API automation.
 
     Browser requests never use a remembered Basic credential as a substitute
-    for the Google course allowlist, nor receive a native password prompt.
+    for the configured Google admin allowlist, nor receive a native password prompt.
     """
     if _has_admin_master_password(request, credentials):
         _check_master_write_origin(request)
@@ -2614,7 +2614,7 @@ def _check_master_password(
         _check_master_write_origin(request)
         return
     if _admin_browser_request(request):
-        raise HTTPException(HTTPStatus.UNAUTHORIZED, "Google sign-in with a course admin account is required.")
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, "Google sign-in with an authorized admin account is required.")
     if not request.app.state.master_password:
         raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, "Admin API automation is not configured.")
     raise HTTPException(

@@ -2,7 +2,7 @@
 
 HTML is modified as a bounded prefix stream. JSON, images, downloads and game
 data retain their ordinary transport. Admin documents require a verified Google
-session whose email appears in the course allowlist.
+session whose email appears in the configured admin allowlist.
 """
 
 import hashlib
