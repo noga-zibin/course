@@ -610,6 +610,7 @@ class BuildAgent:
             context["categories"] = self.read_contract("categories")
         scratch = TemporaryDirectory(prefix="buildplay-author-")
         scratch_root = Path(scratch.name)
+        scratch_tools = {"read_scratch_file", "write_scratch_file"}
 
         def call_tool(name, args):
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals
@@ -617,7 +618,7 @@ class BuildAgent:
             try:
                 if name == "read_contract":
                     return self.read_contract(args["document"])
-                if name in {"read_scratch_file", "write_scratch_file"}:
+                if name in scratch_tools:
                     filename = args["filename"]
                     if not isinstance(filename, str) or not SCRATCH_FILENAME.fullmatch(filename):
                         raise BuildError("Use a plain filename beginning with a letter or digit.")
@@ -748,7 +749,8 @@ class BuildAgent:
                 raise
             except (BuildError, ValueError, KeyError, TypeError, OSError) as exc:
                 error = str(exc)[:16000].replace(secret, "[private credential]")
-                last_error = error[:2000]
+                if name not in scratch_tools:
+                    last_error = error[:2000]
                 return {"error": error}
 
         def build_stages():
