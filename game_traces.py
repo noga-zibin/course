@@ -1241,8 +1241,9 @@ def make_router(platform_dependency):
         elif is_master(request, payload.secret):
             raise HTTPException(422, "Use a new game secret to publish a game")
         try:
+            target_revision = [target.version, _iso(target.updated_at)] if target else None
             progress, response = ui_authoring.play(
-                store, submission, body, payload, target_version=target.version if target else None,
+                store, submission, body, payload, target_revision=target_revision,
             )
             if response["status"] != "complete":
                 return response
@@ -1252,7 +1253,7 @@ def make_router(platform_dependency):
             candidate = GameUpdate.model_validate(body.model_dump(exclude_none=True))
             if target is not None:
                 merged, changed = merge_update(target, candidate)
-                if changed and target.version != progress["target_version"]:
+                if changed and target_revision != progress.get("target_revision"):
                     raise ConflictError("The game changed during testing; submit the new candidate")
                 if changed:
                     verified = verify_submission(merged, changed_fields=changed)

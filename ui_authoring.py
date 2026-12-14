@@ -132,6 +132,7 @@ class Play:
         result = self.logic.call("newMatch", ctx=ctx, seed=seed)
         if result["turn"] is None:
             raise ValueError("The test match ended before any player could act")
+        self.check_turn(result, -1)
         self.progress.update(ctx=ctx, seed=seed, result=result, locals=[None] * len(players),
                              failure=None, action_count=0)
         self.prepare_turn()
@@ -140,13 +141,23 @@ class Play:
         active = self.progress["result"]["turn"][0]
         return next(i for i, p in enumerate(self.progress["ctx"]["players"]) if p["id"] == active)
 
+    def check_turn(self, result, index):
+        failure = traces.check_step_result(
+            result, index=index,
+            strict_single_turn=self.current["mode"] != traces.MODE_MULTIPLAYER,
+        )
+        if failure:
+            raise ValueError(failure["error"])
+
     def apply_move(self, seat, move):
         p = self.progress
         ctx = p["ctx"]
-        p["result"] = self.logic.call(
+        result = self.logic.call(
             "applyMove", p["result"]["state"], ctx["players"][seat]["id"], move,
             ctx=ctx, seed=(p["seed"] + ctx["move_count"]) % 2**32,
         )
+        self.check_turn(result, ctx["move_count"])
+        p["result"] = result
         ctx["move_count"] += 1
 
     def prepare_turn(self):
@@ -244,7 +255,7 @@ def progress_ref(store, submission_id):
     return store.ref(traces.TRACE_KIND, "ui:" + submission_id)
 
 
-def play(store, submission, body, payload, *, target_version=None):
+def play(store, submission, body, payload, *, target_revision=None):
     ref = progress_ref(store, submission["id"])
     events = [event.model_dump(exclude_none=True) for event in payload.events]
     with store.atomic():
@@ -257,7 +268,7 @@ def play(store, submission, body, payload, *, target_version=None):
             )):
                 raise ValueError("Run the server check and wait for it to pass first")
             progress = {"index": 0, "attempt": 0, "revision": 0, "completed": [],
-                        "target_version": target_version}
+                        "target_revision": target_revision}
             runner = Play(body, progress)
             runner.start()
         else:

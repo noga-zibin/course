@@ -565,12 +565,6 @@ class BuildAgent:
             raise BuildError(result["error"])
         return result["result"]
 
-    def publish_candidate(self, body, payload, saved_game, secret, stage):
-        stage("updating" if saved_game else "publishing")
-        if saved_game:
-            return self.game_api("/games/" + saved_game, body=payload, method="PATCH", secret=secret)
-        return self.game_api("/games/declarative", body=body.model_dump(exclude_none=True), secret=secret)
-
     def author(self, row, messages, platform, stage, published, *, catalog_review=None):
         instructions = (INSTRUCTIONS + "\n\n" + GAME_DEFAULTS + "\n\n" + RESEARCH +
                         "\n\nThe Portal user authorizes publishing "
@@ -691,7 +685,13 @@ class BuildAgent:
                         attempts += 1
                         body, payload, changed = self.prepare_candidate(args, game_id, secret, platform)
                         if game_id and not changed & PRESENTATION_FIELDS:
-                            game = self.publish_candidate(body, payload, game_id, secret, stage)
+                            stage("updating")
+                            try:
+                                game = self.game_api("/games/" + game_id, body=payload, method="PATCH", secret=secret)
+                            except TransientBuildError:
+                                raise PublicationUnconfirmed(
+                                    "The API did not confirm the update. Check the published game before retrying."
+                                ) from None
                             published(game["id"], game["name"])
                             raise Published()
                         tested = self.stage_tests(body, secret, stage)
