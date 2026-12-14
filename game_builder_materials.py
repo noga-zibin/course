@@ -15,6 +15,9 @@ from game_platform.game_walkthrough import _players
 from game_platform.game_ui_actions import replay_actions, scene_event, ui_message
 
 
+MAX_REHEARSAL_VISITS = 24
+
+
 def rehearse(draft):
     schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
     logic = GameLogic(draft["server_code"], game_schemas=schemas)
@@ -27,6 +30,7 @@ def rehearse(draft):
         initial = logic.call("newMatch", ctx=ctx, seed=seed)
         result = initial
         turns = []
+        visits = Counter()
         checked_move_order = False
         for ply in range(len(best["turns"]) - 1 if best else MAX_MOVES_PER_MATCH):
             if result["turn"] is None:
@@ -34,6 +38,10 @@ def rehearse(draft):
             ctx = {**ctx, "move_count": ply}
             player = result["turn"][0]
             state = result["state"]
+            fingerprint = (player, json.dumps(state, sort_keys=True))
+            visits[fingerprint] += 1
+            if visits[fingerprint] >= MAX_REHEARSAL_VISITS:
+                break
             offered = state.get("legal_moves") if isinstance(state, dict) else None
             if offered == []:
                 raise ValueError("An ongoing state has an empty legal_moves array. Offer a transition or finish.")
@@ -73,13 +81,9 @@ def rehearse(draft):
             if len(turns) <= 24:
                 break
     if best is None:
-        visits = Counter(
-            (entry["player"], json.dumps(entry["before"]["state"], sort_keys=True))
-            for entry in turns
-        )
         repeated = max(visits.values(), default=0)
         progress = (
-            f" Seed {seed}: {len(turns)} moves, {len(visits)} distinct states including the actor. "
+            f"Seed {seed}: {len(turns)} moves, {len(visits)} distinct states including the actor. "
             + (f"The same state and actor recurred {repeated} times. Check the bot's progress score, "
                "blocked goal slots, and reversible move tie-breaks. " if repeated > 1 else "")
         )
