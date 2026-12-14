@@ -478,6 +478,44 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
     assert stages.count("refining") == 2
 
 
+def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    catalog_review = {"game": "Example"}
+    draft = {"name": "Example", "declarative_ui": {}, "walkthrough": {}, "translations": {}}
+    attempts = []
+
+    def stage_tests(*_):
+        attempts.append("server check")
+        if len(attempts) == 1:
+            raise game_builder.BuildError("Server checks failed.")
+        return {"submission_id": "staged", "secret": "private"}
+
+    def respond(_instructions, prompt, *, call_tool, advance=None, schema, **_):
+        if not attempts:
+            assert callable(advance) and schema is game_builder.PLAN_STAGE
+            call_tool("save_game_draft", {"fields": draft})
+            assert call_tool("test_game_draft", {}) == {"error": "Server checks failed."}
+            return json.dumps({"outcome": "incomplete", "message": "Continue with the draft."})
+        assert advance is None and schema is game_builder.AUTHOR_SCHEMA
+        assert json.loads(prompt)["build_progress"]["saved_fields"] == sorted(draft)
+        assert call_tool("read_game_draft", {"fields": list(draft)}) == draft
+        call_tool("test_game_draft", {})
+        pytest.fail("Publication should complete the original request")
+
+    monkeypatch.setattr(agent, "read_contract", lambda _document: [])
+    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (object(), draft, set()))
+    monkeypatch.setattr(agent, "stage_tests", stage_tests)
+    monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(agent, "game_api", lambda *_args, **_kwargs: {
+        "status": "published", "game_id": "example", "name": "Example",
+    })
+    published = []
+    agent.author({"secret": "private"}, [{"role": "user", "text": "Build Example."}], None,
+                 lambda _stage: None, lambda *game: published.append(game), catalog_review=catalog_review)
+    assert published == [("example", "Example")]
+    assert len(attempts) == 2
+
+
 @pytest.mark.parametrize(("method", "body", "request_count"), [
     (None, None, 3),
     ("PATCH", {"name": "Three Squares"}, 1),
