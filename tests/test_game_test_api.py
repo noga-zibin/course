@@ -475,6 +475,12 @@ def test_full_flow_publishes_only_after_declarative_play(api):
     assert report["terminal_states"] >= 1
     assert api.client.post("/games", json=BODY).status_code == 422
 
+    common = {"secret": SECRET, "submission_id": submission_id}
+    before = api.ok("POST", "/game-test/play", json=common)
+    preview = api.ok("POST", "/game-test/play", json={**common, "suggest": True})
+    assert preview["suggested_events"] == [{"type": "tap", "id": "add"}] * 3
+    assert api.ok("POST", "/game-test/play", json=common) == before
+
     _, published = play_counter_candidate(api, submission_id=submission_id)
     game = api.ok("GET", "/games/" + published["game_id"])
     assert game["name"] == BODY["name"]

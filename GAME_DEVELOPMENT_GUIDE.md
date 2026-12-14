@@ -89,6 +89,9 @@ filenames. The scratch directory is deleted when the request ends.
    Save the returned game ID and verify the game in its Portal category.
    In the Portal builder, `test_game_draft` starts the checks and `play_game`
    continues the same submission.
+   For a long scenario, `play_suggested` previews bot-selected UI events and submits
+   them in bounded batches through the same play API. The server still checks each
+   submitted event and the scenario outcome.
 
 Update an existing game only through `PATCH /games/{game_id}`, including its
 submission secret or the configured master password in

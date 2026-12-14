@@ -29,14 +29,15 @@ from game_platform.game_ui_actions import offered_events
 from game_platform.i18n import LOCALE_CODES
 from game_platform.match_display import MatchDisplay
 from game_platform.service import InvalidRequestError
+from game_platform.ui_authoring import MAX_PLAY_EVENTS
 
 logger = logging.getLogger(__name__)
 MESSAGE_PAGE = 30
 LEASE_SECONDS = 480
 AUTHOR_SESSIONS = 3
 CANDIDATE_TESTS = 4
-PLAY_EVENTS_PER_CALL = 16
 MAX_PLANNED_PLAY_EVENTS = 512
+GUIDED_PLAY_BATCHES = 8
 RETRY_DELAYS = (0.5, 1)
 TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
 ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -131,6 +132,9 @@ unstructured authoring turn or when the worker requests them.
    and runs /game-test/server-check. Use play_game to call /game-test/play for the returned scenes
    until the API publishes. Pursue each response's goal, including the requested
    winning seat. Use the current revision and copy actions from offered_events.
+   For a long game, call play_suggested to submit the server's preview of
+   bot-selected UI events. Each event goes through the same play API and checks.
+   Continue reading the goal and restart a failed scenario as needed.
 
 In unstructured authoring, define const game and const gameUI in their respective
 source files and save complete artifacts with save_game_draft. For a
@@ -451,6 +455,8 @@ TOOLS = [
           "events": {"type": "array", "items": {"type": "object", "additionalProperties": True},
                      "maxItems": MAX_PLANNED_PLAY_EVENTS},
           "restart": {"type": "boolean"}}),
+    tool("play_suggested", "For the current scenario, submit a bounded sequence of proposed UI events "
+         "through the normal play API. If the server cannot propose actions, read the scene and play directly."),
     tool("save_game_draft", "Save or replace top-level fields of the current draft. Partial drafts are allowed.",
          {"fields": {"type": "object", "additionalProperties": True}}),
     tool("read_game_draft", "Read selected top-level fields saved for this request.",
@@ -610,7 +616,7 @@ class BuildAgent:
         def play(body):
             return self.game_api("/game-test/play", body={**tested, **body}, secret=secret)
 
-        if len(events) <= PLAY_EVENTS_PER_CALL:
+        if len(events) <= MAX_PLAY_EVENTS:
             return play(args)
         if args.get("restart"):
             raise BuildError("Send restart without events.")
@@ -622,8 +628,8 @@ class BuildAgent:
             return {**report, "stale_revision": True, "events_applied": 0}
         scenario = report["scenario"]
         applied = 0
-        for offset in range(0, len(events), PLAY_EVENTS_PER_CALL):
-            chunk = events[offset:offset + PLAY_EVENTS_PER_CALL]
+        for offset in range(0, len(events), MAX_PLAY_EVENTS):
+            chunk = events[offset:offset + MAX_PLAY_EVENTS]
             try:
                 report = play({"revision": report["revision"], "events": chunk})
             except BuildError as exc:
@@ -635,6 +641,23 @@ class BuildAgent:
                 return {**report, "events_applied": applied, "event_error": str(exc)[:2000]}
             applied += report.get("events_applied", 0)
             if report["status"] != "playing" or report["scenario"] != scenario or report.get("stale_revision"):
+                break
+        return {**report, "events_applied": applied}
+
+    def play_suggested(self, tested, secret):
+        def play(**args):
+            return self.game_api("/game-test/play", body={**tested, "suggest": True, **args}, secret=secret)
+
+        report = play()
+        scenario = report.get("scenario")
+        applied = 0
+        for _ in range(GUIDED_PLAY_BATCHES):
+            events = report.get("suggested_events")
+            if report["status"] != "playing" or report["scenario"] != scenario or not events:
+                break
+            report = play(revision=report["revision"], events=events)
+            applied += report.get("events_applied", 0)
+            if report.get("stale_revision"):
                 break
         return {**report, "events_applied": applied}
 
@@ -834,12 +857,13 @@ class BuildAgent:
                         tested = self.stage_tests(body, secret, stage)
                     args = {}
                     name = "play_game"
-                if name != "play_game":
+                if name not in {"play_game", "play_suggested"}:
                     raise BuildError("Unknown BuildPlay authoring tool.")
                 if tested is None:
                     raise BuildError("Run test_game with the candidate first.")
                 stage("play_tests")
-                report = self.play_events(tested, secret, args)
+                report = (self.play_suggested(tested, secret) if name == "play_suggested"
+                          else self.play_events(tested, secret, args))
                 if report["status"] == "published":
                     published(report["game_id"], report["name"])
                     raise Published()
@@ -1232,8 +1256,9 @@ class BuildAgent:
                         if saved.get("error") or saved.get("remaining_locales"):
                             raise BuildError(saved.get("error") or "Some required translations are missing.")
                         following = (
-                            "The game draft is complete. Call test_game_draft to start, then use play_game "
-                            "to meet every displayed scenario goal. The last passing scenario publishes the game.",
+                            "The game draft is complete. Call test_game_draft to start. For long scenarios, "
+                            "call play_suggested until the goal is met, using play_game to restart or drive "
+                            "specific UI actions. The last passing scenario publishes the game.",
                             AUTHOR_SCHEMA,
                         )
                 except (BuildError, ValueError, KeyError, TypeError) as exc:

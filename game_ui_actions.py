@@ -92,7 +92,7 @@ def _move_tokens(value):
     return {str(value).lower()}
 
 
-def scene_event(ui, message, frame, move, *, budget=4000, depth=8):
+def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=False):
     """Find offered UI actions whose reducer emits the authoritative move."""
     likely_ids = set()
     if isinstance(move, dict):
@@ -107,16 +107,16 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8):
 
     def relevance(event):
         ident = event.get("target_id", event["id"])
-        parts = set(re.split(r"[-_:.]", ident.lower()))
+        parts = set(re.split(r"[-_:.]|(?<=[a-z])(?=[0-9])", ident.lower()))
         return (ident not in likely_ids, -len(parts & tokens), event["type"] in ("rotate", "flip"))
 
     target = canonical_json(move)
     seen = {canonical_json(frame.get("local_state"))}
     order = count()
-    frontier = [(0, next(order), 0, frame)]
+    frontier = [(0, next(order), (), frame)]
     calls = 0
     while frontier and calls < budget:
-        _, _, level, current = heappop(frontier)
+        _, _, path, current = heappop(frontier)
         events = sorted(offered_events(current["scene"], move), key=relevance)
         for event in events:
             if calls >= budget:
@@ -126,14 +126,14 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8):
                                 "state_changed": message}, current.get("local_state"))
             emitted = answer.get("make_move")
             if canonical_json(emitted) == target:
-                return answer
+                return [*path, event] if return_path else answer
             key = canonical_json(answer.get("local_state"))
-            if emitted is None and level + 1 < depth and key not in seen:
+            if emitted is None and len(path) + 1 < depth and key not in seen:
                 seen.add(key)
                 # Shallow paths and events naming more of the move's values first.
                 not_likely, minus_matches, _ = relevance(event)
-                priority = (level + 1) * 0.5 + not_likely + minus_matches
-                heappush(frontier, (priority, next(order), level + 1, answer))
+                priority = (len(path) + 1) * 0.5 + not_likely + minus_matches
+                heappush(frontier, (priority, next(order), (*path, event), answer))
     raise ValueError(f"no offered UI action emits {move!r}")
 
 

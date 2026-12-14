@@ -402,6 +402,11 @@ distributed user quotas.
    }
    ```
 
+Set `suggest: true` to get a preview of the next batch in `suggested_events`.
+Suggestions use the candidate's move selectors and actual reducer. The preview
+does not count as play. Submit the returned events with the current revision to
+advance the scenario.
+
 The server owns the match seed, rules state and each seat's local interaction
 state. It runs the game's reducer and applies any emitted move through the
 authoritative rules. Use target IDs in the scene for drags. Use the supported

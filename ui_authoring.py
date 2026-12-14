@@ -1,13 +1,17 @@
 """Server-owned declarative play tests for a recorded game submission."""
 
 import json
+from copy import deepcopy
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from game_platform import game_traces as traces
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_contract import ContractLogic
-from game_platform.game_ui_actions import Action, check_event, ui_message
+from game_platform.game_logic import GameLogicError, InvalidMoveError
+from game_platform.game_ui_actions import Action, check_event, scene_event, ui_message
+
+MAX_PLAY_EVENTS = 16
 
 
 class PlayIn(BaseModel):
@@ -15,8 +19,9 @@ class PlayIn(BaseModel):
     secret: str = Field(max_length=200)
     submission_id: str = Field(max_length=32)
     revision: int | None = Field(default=None, ge=0)
-    events: list[Action] = Field(default_factory=list, max_length=16)
+    events: list[Action] = Field(default_factory=list, max_length=MAX_PLAY_EVENTS)
     restart: bool = False
+    suggest: bool = False
 
 
 def scenarios(body):
@@ -201,6 +206,38 @@ class Play:
 
 def progress_ref(store, submission_id):
     return store.ref(traces.TRACE_KIND, "ui:" + submission_id)
+
+
+def suggest_events(body, progress):
+    """Preview a bot's moves as UI events without advancing recorded play."""
+    runner = Play(body, deepcopy(progress))
+    scenario = runner.progress["index"]
+    desired_winner = runner.current.get("winner")
+    events = []
+    while len(events) < MAX_PLAY_EVENTS:
+        trial = runner.progress
+        seat = runner.seat()
+        ctx = trial["ctx"]
+        move_number = ctx["move_count"]
+        # For a prescribed winner, let that seat use the stronger policy.
+        callback = "computerMove" if desired_winner in (None, seat) else "randomMove"
+        if not runner.logic.has(callback):
+            callback = "randomMove" if callback == "computerMove" else "computerMove"
+        try:
+            move = runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
+                                     ctx=ctx, seed=(trial["seed"] + move_number) % 2**32)
+            frame = {"scene": trial["scene"], "local_state": trial["locals"][seat]}
+            path = scene_event(runner.ui, trial["message"], frame, move,
+                               budget=180, depth=3, return_path=True)
+            if len(events) + len(path) > MAX_PLAY_EVENTS:
+                break
+            runner.events(path)
+        except (ValueError, GameLogicError, InvalidMoveError):
+            break
+        events.extend(path)
+        if trial["index"] != scenario or trial["failure"]:
+            break
+    return events
 
 
 def play(store, submission, body, payload, *, target_revision=None):

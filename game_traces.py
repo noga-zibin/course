@@ -1251,6 +1251,8 @@ def make_router(platform_dependency):
                 store, submission, body, payload, target_revision=target_revision,
             )
             if response["status"] != "complete":
+                if payload.suggest and response["status"] == "playing":
+                    response["suggested_events"] = ui_authoring.suggest_events(body, progress)
                 return response
 
             # Import after the trace transaction commits. A retry after a lost
