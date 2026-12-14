@@ -16,7 +16,7 @@ export function ChatPhotoViewer({source,name}:{source:ImageSourcePropType;name:s
     <View style={{flex:1}} onLayout={({nativeEvent:{layout:{width,height}}})=>setSize({width,height})}>
       {size.width>0&&size.height>0&&<ScrollView key={level===0?'fit':'zoom'} nestedScrollEnabled style={{flex:1}}>
         <ScrollView horizontal nestedScrollEnabled contentContainerStyle={{minWidth:size.width,justifyContent:'center',alignItems:'center',minHeight:size.height}}>
-          {Platform.OS==='web'&&typeof source==='object'&&!Array.isArray(source)
+          {Platform.OS==='web'&&typeof source==='object'&&'uri' in source
             ? <img src={source.uri} alt={name} data-bug-chat-media=""
                 onLoad={({currentTarget:{naturalWidth,naturalHeight}})=>setOriginal({width:naturalWidth,height:naturalHeight})}
                 style={{width,height,objectFit:'contain',flexShrink:0,display:'block'}}/>
