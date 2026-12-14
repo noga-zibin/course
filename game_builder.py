@@ -209,6 +209,8 @@ PLAN_STAGE = output_object({
 })
 RULE_STAGE = output_object({
     "name": TEXT_FIELD, "alternative_names": TEXT_LIST, "description": TEXT_FIELD,
+    "category": {"type": "string", "enum": list(get_args(GameCategoryId))},
+    "popularity_score": {"type": "integer", "minimum": 0, "maximum": 100},
     "rules": TEXT_FIELD, "helpers": TEXT_FIELD,
     "new_match": TEXT_FIELD, "apply_move": TEXT_FIELD, "computer_move": TEXT_FIELD,
     "random_move": TEXT_FIELD, "view_for": TEXT_FIELD,
