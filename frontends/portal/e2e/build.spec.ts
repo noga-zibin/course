@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test';
-import {createUser, loginAs, selectDrawerItem, uniqueName} from './helpers';
+import {createUser, expectReplyAboveKeyboard, loginAs, selectDrawerItem, uniqueName} from './helpers';
 
 test('Build opens a conversation, follows progress and reopens a game for revisions', async ({page, request}) => {
   const user = await createUser(request, uniqueName('Builder'));
@@ -96,20 +96,7 @@ test('the Build reply field and Send stay above the keyboard in a long conversat
     node.scrollTop > 0 && node.scrollHeight - node.clientHeight - node.scrollTop <= 2,
   )).toBe(true);
   await input.fill('Keep the opening rules.');
-  // Simulate the iPhone browser keeping its layout viewport full-height
-  // while reducing only the part visible above the software keyboard.
-  await page.evaluate(() => {
-    const viewport = window.visualViewport!;
-    Object.defineProperty(viewport, 'height', {value: 405, configurable: true});
-    viewport.dispatchEvent(new Event('resize'));
-  });
-  await expect(input).toBeFocused();
-  await expect.poll(async () => {
-    const field = await input.boundingBox();
-    const button = await send.boundingBox();
-    return !!field && !!button && field.y >= 0 && field.y + field.height <= 405 &&
-      button.y >= 0 && button.y + button.height <= 405;
-  }).toBe(true);
+  await expectReplyAboveKeyboard(page, input, send);
 
   const sent = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === path + '/messages');
   await send.click();

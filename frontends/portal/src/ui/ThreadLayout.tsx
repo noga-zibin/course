@@ -1,13 +1,23 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Keyboard, Platform, ScrollView, View} from 'react-native';
+import {Button, Field, Row} from './components';
 import {useScrollAtEnd} from './useScrollAtEnd';
 
-type ComposerLayout = {inputHeight: number; onFocus: () => void};
+type ThreadReply = {
+  label: string;
+  sendLabel: string;
+  value: string;
+  maxLength: number;
+  onChangeText: (value: string) => void;
+  onSend: () => Promise<void>;
+  busy: boolean;
+  disabled?: boolean;
+};
 
 /** Let the history scroll independently while keeping the composer in view. */
-export function ThreadLayout({children, renderComposer, overlay}: {
+export function ThreadLayout({children, reply, overlay}: {
   children: React.ReactNode;
-  renderComposer?: (layout: ComposerLayout) => React.ReactNode;
+  reply?: ThreadReply;
   overlay?: React.ReactNode;
 }) {
   const viewport = useRef<React.ComponentRef<typeof View>>(null);
@@ -58,13 +68,20 @@ export function ThreadLayout({children, renderComposer, overlay}: {
     }
   };
   const inputHeight = keyboardHeight === null ? 96 : Math.max(44, Math.min(120, keyboardHeight - 96));
+  const replyDisabled = reply?.busy || reply?.disabled;
 
   return <View ref={viewport} collapsable={false} style={{flex:1,minHeight:0,width:'100%',maxWidth:800,alignSelf:'center'}}>
-    <View style={{flex:1,minHeight:0,maxHeight:keyboardHeight??undefined,flexDirection:keyboardHeight===null?'column':'column-reverse',gap:10}}>
+    {/* The browser can pan as well as shrink the visible viewport. Keep the reply at its lower edge. */}
+    <View style={{flex:1,minHeight:0,maxHeight:keyboardHeight??undefined,gap:10}}>
       <ScrollView {...historyScroll} testID="conversation-history" style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:4}}>
         {children}
       </ScrollView>
-      {renderComposer&&<View style={{gap:8,flexShrink:0}}>{renderComposer({inputHeight,onFocus})}</View>}
+      {reply&&<View style={{gap:8,flexShrink:0}}>
+        <Field label={reply.label} multiline value={reply.value} maxLength={reply.maxLength}
+          editable={!replyDisabled} onChangeText={reply.onChangeText} onFocus={onFocus}
+          style={{height:inputHeight,minHeight:44}}/>
+        <Row><Button busy={reply.busy} disabled={replyDisabled||!reply.value.trim()} onPress={reply.onSend}>{reply.sendLabel}</Button></Row>
+      </View>}
     </View>
     {overlay}
   </View>;

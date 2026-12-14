@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test';
-import {createUser,E2E_ADMIN_HEADERS,loginAs,selectDrawerItem,uniqueName} from './helpers';
+import {createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
 test('feedback conversation can be reopened from its notification',async({baseURL,page,request})=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
@@ -86,11 +86,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   expect(await history.evaluate(node=>node.scrollTop)).toBe(0);
   const input=page.getByRole('textbox',{name:'Reply to this report'}),send=page.getByRole('button',{name:'Send reply',exact:true});
   await input.fill('It worked.');
-  // A mobile browser reduces the visible viewport when the software keyboard opens.
-  await page.setViewportSize({width:390,height:405});
-  await expect.poll(async()=>(await input.boundingBox())!.y).toBeLessThan(175);
-  const rect=(await send.boundingBox())!;
-  expect(rect.y+rect.height).toBeLessThanOrEqual(405);
+  await expectReplyAboveKeyboard(page,input,send);
   const saved=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path+'/messages');
   await send.click();
   expect((await saved).postDataJSON().text).toBe('It worked.');

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {expect,type APIRequestContext,type Page} from '@playwright/test';
+import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 // Public credentials for the disposable loopback server in e2e/start-server.py.
 // Only administrator requests receive them; player contexts stay unprivileged.
 export const E2E_ADMIN_CREDENTIALS={username:'e2e-admin',password:'e2e-test-master'};
@@ -15,6 +15,29 @@ export async function loginAdmin(page:Page){
   expect(cookie,'The browser must receive the Secure Google admin session cookie.').toBeTruthy();
 }
 export const uniqueName=(prefix:string)=>`${prefix} ${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+export async function expectReplyAboveKeyboard(page:Page,input:Locator,send:Locator) {
+  const visibleHeight=320;
+  const setViewport=async (top:number,event:'resize'|'scroll')=>{
+    // The keyboard changes the visual viewport while the layout viewport stays full-height.
+    await page.evaluate(({height,top,event})=>{
+      const viewport=window.visualViewport!;
+      Object.defineProperties(viewport,{
+        height:{value:height,configurable:true},
+        offsetTop:{value:top,configurable:true},
+      });
+      viewport.dispatchEvent(new Event(event));
+    },{height:visibleHeight,top,event});
+    await expect(input).toBeFocused();
+    await expect.poll(async()=>{
+      const [field,button]=await Promise.all([input.boundingBox(),send.boundingBox()]);
+      return [field,button].every(rect=>rect&&rect.y>=top&&rect.y+rect.height<=top+visibleHeight);
+    }).toBe(true);
+  };
+  await setViewport(0,'resize');
+  await setViewport(200,'scroll');
+}
+
 export async function createUser(request:APIRequestContext,name:string){const response=await request.post('/users',{data:{display_name:name}});expect(response.ok()).toBeTruthy();return response.json();}
 export async function createGame(request:APIRequestContext,name:string,fixture='tictactoe'){
   const payload=JSON.parse(fs.readFileSync(path.resolve(__dirname,`../../../games/declarative/${fixture}.json`),'utf8'));

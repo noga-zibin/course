@@ -203,11 +203,10 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
     }catch(e){setError(problem(e));setConfirmDelete(false);}
     finally{sending.current=false;setBusy(false);}
   };
-  return <ThreadLayout renderComposer={detail?({inputHeight,onFocus})=><>
-    <Field label={copyText('Reply to this report')} multiline value={draft} maxLength={4000} editable={!busy} onChangeText={setDraft}
-      style={{height:inputHeight,minHeight:44}} onFocus={onFocus}/>
-    <Row><Button disabled={busy||!draft.trim()} busy={busy} onPress={reply}>{copyText('Send reply')}</Button></Row>
-  </>:undefined} overlay={confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
+  return <ThreadLayout reply={detail?{
+    label: copyText('Reply to this report'), sendLabel: copyText('Send reply'), value: draft, maxLength: 4000,
+    onChangeText: setDraft, onSend: reply, busy,
+  }:undefined} overlay={confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
     <Copy>{copyText('This removes the conversation from Feedback and asks BuildPlay to stop any work in progress.')}</Copy>
     <Row><Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
       <Button disabled={busy} busy={busy} onPress={deleteThread}>{copyText('Delete conversation')}</Button></Row>

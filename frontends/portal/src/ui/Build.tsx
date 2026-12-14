@@ -204,12 +204,11 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   };
 
   const turns = [...(older?.messages || []), ...(thread?.messages || [])];
-  if (selected) return <ThreadLayout renderComposer={thread ? ({inputHeight,onFocus}) => <>
-    <Field label={copyText(thread.game_id ? 'What would you like to change?' : 'Reply to the builder')}
-      multiline maxLength={6000} value={draft} onChangeText={setDraft} editable={!busy && !thread.active}
-      style={{height:inputHeight,minHeight:44}} onFocus={onFocus} />
-    <Row><Button onPress={send} busy={busy} disabled={busy || thread.active || !draft.trim()}>{copyText('Send')}</Button></Row>
-  </> : undefined}>
+  if (selected) return <ThreadLayout reply={thread ? {
+    label: copyText(thread.game_id ? 'What would you like to change?' : 'Reply to the builder'),
+    sendLabel: copyText('Send'), value: draft, maxLength: 6000, onChangeText: setDraft, onSend: send,
+    busy, disabled: thread.active,
+  } : undefined}>
     <Row><Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button></Row>
     <Title>{thread?.title || copyText('Build')}</Title>
     {!!error && <Notice error>{error}</Notice>}
