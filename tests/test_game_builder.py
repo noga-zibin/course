@@ -399,7 +399,8 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         calls.append(body)
         if "events" in body:
             return {"status": "published", "game_id": "example", "name": "Example"}
-        return {"status": "playing", "revision": 0, "goal": {"type": "finish"}}
+        return {"status": "playing", "revision": 0, "goal": {"type": "finish"},
+                "scene": {"controls": [{"id": "start", "kind": "button"}]}}
 
     def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort, advance=None):
         context = json.loads(prompt)
@@ -411,7 +412,9 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         assert not any("playwright" in name for name in names)
         action = {"revision": 0, "events": [{"type": "tap", "id": "start"}], "restart": False}
         assert "error" in call_tool("play_game", action)
-        assert call_tool("test_game", {"package": package})["goal"] == {"type": "finish"}
+        report = call_tool("test_game", {"package": package})
+        assert report["goal"] == {"type": "finish"}
+        assert report["offered_events"] == action["events"]
         call_tool("play_game", action)
         pytest.fail("Publication should complete the turn")
 

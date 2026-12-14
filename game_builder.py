@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, ValidationError
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_codex import CodexError, CodexInterrupted, run_codex
 from game_platform.game_traces import traces_supported
+from game_platform.game_ui_actions import offered_events
 from game_platform.i18n import LOCALE_CODES
 from game_platform.match_display import MatchDisplay
 from game_platform.service import InvalidRequestError
@@ -127,7 +128,7 @@ unstructured authoring turn or when the worker requests them.
 5. Start with test_game_draft, which posts the candidate to /game-test/submissions
    and runs /game-test/server-check. Use play_game to call /game-test/play for the returned scenes
    until the API publishes. Pursue each response's goal, including the requested
-   winning seat. Use the current scene IDs and revision for every action.
+   winning seat. Use the current revision and copy actions from offered_events.
 
 In unstructured authoring, define const game and const gameUI in their respective
 source files and save complete artifacts with save_game_draft. For a
@@ -139,7 +140,8 @@ credentials.
 
 Use test_game_draft to validate the exact saved candidate and start its play tests.
 Read the scene and player view. Choose tap, drop, rotate, flip, or change events.
-A drop names the piece and its declared target. Send a short sequence only when
+A drop has type:'drop', id equal to piece_id, and a target_id from the piece's
+move_targets. Send a short sequence only when
 its actions are known. Actions left after a scenario ends will not be applied.
 When restart_required is returned, restart that scenario and pursue its goal.
 For a validation error, fix the draft and test the new candidate. On a temporary
@@ -438,6 +440,7 @@ TOOLS = [
     tool("test_game", "Validate the candidate, run server checks and return its first declarative play-test scene.",
          {"package": {"type": "object", "additionalProperties": True}}),
     tool("play_game", "Read or advance the current UI test. Follow its goal and send the revision and scene events. "
+         "Copy a complete event from offered_events, or use change for a numeric or text control. "
          "Use empty events to read the scene, or restart=true to replay the current scenario. "
          "The last passing scenario publishes automatically.",
          {"revision": {"type": "integer", "minimum": 0},
@@ -800,6 +803,8 @@ class BuildAgent:
                     published(report["game_id"], report["name"])
                     raise Published()
                 last_error = ""
+                if report.get("scene") is not None:
+                    report["offered_events"] = offered_events(report["scene"])
                 return report
             except PublicationUnconfirmed:
                 raise
