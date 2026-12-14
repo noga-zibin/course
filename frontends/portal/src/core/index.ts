@@ -1916,6 +1916,17 @@ export class PortalStore {
       if (existing || start.has_cloud_save) {
         await this.selectMatch(start.match_id, undefined, existing, false);
         guard();
+        const saved = this.data.local[start.match_id];
+        if (saved && !saved.dailySeed) {
+          // Saves made by older clients omitted the challenge metadata.
+          const data = await this.repository.mutate(this.identity(), data => {
+            const local = data.local[start.match_id];
+            if (local) local.dailySeed = {date: start.date, ranked: true};
+            return data;
+          });
+          guard();
+          this.publishData(data);
+        }
         return this.state.selectedMatch?.id === start.match_id ? this.state.selectedMatch : null;
       }
     }

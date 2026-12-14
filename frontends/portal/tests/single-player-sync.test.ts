@@ -29,6 +29,16 @@ async function fixture(match=local()) {
   return {storage,repository};
 }
 function cloud(snapshot:LocalMatch,revision:number):Match{return {...snapshot,cloud_revision:revision,single_player_state:snapshot};}
+
+test('a Daily Seed save keeps its challenge and seed on another device', () => {
+  const original = local();
+  original.dailySeed = {date: '2026-12-14', ranked: true};
+  const remote = cloud(singlePlayerSnapshot(original, 'alice'), 1);
+  const resumed = hydrateSinglePlayer(emptyAccountData(), remote);
+  assert.deepEqual(resumed?.dailySeed, original.dailySeed);
+  assert.equal(resumed?.practiceSeed, original.practiceSeed);
+});
+
 function mockApi(run:(body:any)=>Promise<Match>|Match):PortalApi {
   return {request:async(method:string,path:string,body:any)=>{assert.equal(method,'POST');assert.equal(path,'/matches/single-player-sync');assert.doesNotMatch(JSON.stringify(body),/never-upload-this-credential|cloud_inflight|synced_local_revision/);return run(body);}} as PortalApi;
 }

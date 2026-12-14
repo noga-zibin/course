@@ -52,6 +52,7 @@ export function singlePlayerSnapshot(match: LocalMatch, owner: string): LocalMat
     initialState: match.initialState, initialTurn: match.initialTurn,
     turn_of_player_indices: match.turn_of_player_indices, move_count: match.move_count,
     created_at: match.created_at,
+    ...(match.dailySeed ? {dailySeed: {date: match.dailySeed.date, ranked: match.dailySeed.ranked}} : {}),
     ...(match.end_reason ? {end_reason: match.end_reason} : {}),
     ...(match.outcome ? {outcome: match.outcome} : {}),
     ...(match.last_move_player_index !== undefined ? {last_move_player_index: match.last_move_player_index} : {}),
