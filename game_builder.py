@@ -209,7 +209,7 @@ PRIVATE_RULES_REVIEW = output_object({
         "field": {"type": "string", "enum": [
             "helpers", "new_match", "apply_move", "computer_move", "random_move", "view_for", "rules",
         ]},
-        "before": TEXT_FIELD, "after": TEXT_FIELD,
+        "source": TEXT_FIELD,
     })},
     "state_fields": RULE_FIELDS, "view_fields": RULE_FIELDS,
     "move_variants": {"type": "array", "items": output_object({"fields": RULE_FIELDS})},
@@ -901,9 +901,12 @@ class BuildAgent:
                             "when the rules allow it, and a lone seat still owed a response has a call or fold. "
                             "Check that tied winners split correctly without a first-seat tiebreak. Review the "
                             "private and spectator projections including what can be revealed at the end. "
-                            "List exact old-to-new code snippets only when a change is needed. Return complete "
-                            "view_fields for view_for excluding legal_moves. Return empty state_fields and "
-                            "move_variants if the existing declarations are correct.",
+                            "For each section that needs a change, return its entire corrected contents in "
+                            "one change entry. Omit unchanged sections. Include every helper in a replacement "
+                            "helpers section. Keep the state and view schemas in agreement with the code. Return "
+                            "new or changed state_fields and view_fields only. The worker keeps every "
+                            "unchanged declaration. Omit legal_moves. Return empty move_variants if the "
+                            "existing variants are correct, or all variants if they changed.",
                             PRIVATE_RULES_REVIEW,
                         )
                     if phase == -2:
@@ -911,13 +914,16 @@ class BuildAgent:
                         private_reviewed = True
                         reviewed = dict(private_rules)
                         for change in payload["changes"]:
-                            field, before = change["field"], change["before"]
-                            if not before or reviewed[field].count(before) != 1:
-                                raise BuildError(f"A review edit could not be located uniquely in {field}.")
-                            reviewed[field] = reviewed[field].replace(before, change["after"], 1)
-                        for key in ("state_fields", "view_fields", "move_variants"):
-                            if payload[key]:
-                                reviewed[key] = payload[key]
+                            field, source = change["field"], change["source"]
+                            if not source.strip():
+                                raise BuildError(f"A review replacement for {field} needs complete source.")
+                            reviewed[field] = source
+                        for key in ("state_fields", "view_fields"):
+                            fields = {entry["name"]: entry for entry in reviewed[key]}
+                            fields.update({entry["name"]: entry for entry in payload[key]})
+                            reviewed[key] = list(fields.values())
+                        if payload["move_variants"]:
+                            reviewed["move_variants"] = payload["move_variants"]
                         payload = reviewed
                     if phase == 0:
                         if any(not payload[field].strip() for field in ("name", "description", "rules")):
