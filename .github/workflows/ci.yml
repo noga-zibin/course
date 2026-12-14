@@ -307,34 +307,6 @@ jobs:
             sudo find /opt/game-platform -maxdepth 1 -type f -user root -name "config.json*" -exec chmod 0600 {} +
           '
 
-      - name: Report audited-game publication results
-        if: steps.revision.outputs.current == 'true'
-        env:
-          VM_HOST: ${{ secrets.GCP_VM_HOST }}
-          VM_USER: ${{ secrets.GCP_VM_USER }}
-        run: |
-          ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'sudo journalctl -u game-platform.service --since "5 minutes ago" --no-pager | grep -E "audit-batch6:|legacy-schema-recovery:|catalog-deduplication:" | tail -n 105; if sudo test -f /var/log/game-platform/server.log; then sudo grep -E "audit-batch6:|legacy-schema-recovery:|catalog-deduplication:" /var/log/game-platform/server.log | tail -n 105; fi'
-
-      - name: Apply the reviewed game catalog update
-        if: steps.revision.outputs.current == 'true'
-        env:
-          VM_HOST: ${{ secrets.GCP_VM_HOST }}
-          VM_USER: ${{ secrets.GCP_VM_USER }}
-        run: |
-          ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'cd /opt/game-platform &&
-            sudo bash -c "test -f release-state/game-alternative-names-v1 ||
-              (.venv/bin/python -m game_platform.tools.game_alternative_names --config config.json &&
-               touch release-state/game-alternative-names-v1)"'
-
-      - name: Publish the reviewed four-player chess piece update
-        if: steps.revision.outputs.current == 'true'
-        env:
-          VM_HOST: ${{ secrets.GCP_VM_HOST }}
-          VM_USER: ${{ secrets.GCP_VM_USER }}
-        run: |
-          ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
-            'cd /opt/game-platform && sudo .venv/bin/python -m game_platform.tools.publish_four_player_chess_piece_update --config /opt/game-platform/config.json'
-
       - name: Verify the master password and delete the retired admin key
         if: steps.revision.outputs.current == 'true'
         env:

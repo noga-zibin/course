@@ -270,27 +270,5 @@ jobs:
           if [ -f deploy/migrate-match-codes.sh ]; then
             bash deploy/migrate-match-codes.sh
           fi
-          if [ -f tools/game_alternative_names.py ] && [ ! -f ../release-state/game-alternative-names-v1 ]; then
-            (cd .. && .venv/bin/python -m game_platform.tools.game_alternative_names --config config.json &&
-              touch release-state/game-alternative-names-v1)
-          fi
-          if [ -f tools/publish_four_player_chess_piece_update.py ]; then
-            (
-              cd ..
-              .venv/bin/python - <<'PUBLISH'
-          import subprocess
-          import sys
-          from pathlib import Path
-
-          script = Path('/opt/game-platform/game_platform/tools/publish_four_player_chess_piece_update.py')
-          source = subprocess.check_output(
-              ['git', '-C', '/opt/game-platform/game_platform', 'show',
-               'origin/main:tools/publish_four_player_chess_piece_update.py'], text=True
-          )
-          sys.argv = [str(script), '--config', '/opt/game-platform/config.json']
-          exec(compile(source, str(script), 'exec'), {'__name__': '__main__', '__file__': str(script)})
-          PUBLISH
-            )
-          fi
           rm -rf "$staging"
           REMOTE
