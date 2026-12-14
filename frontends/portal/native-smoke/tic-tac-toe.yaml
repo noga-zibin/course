@@ -1,0 +1,28 @@
+appId: ${APP_ID}
+name: Play one offline Tic-tac-toe turn
+---
+# CI opens the single-player screen in local-only mode before starting the flow.
+- extendedWaitUntil:
+    visible: '^Single-player matches$'
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: '^(.*:id/)?start-bundled-pass-and-play$'
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: '^(.*:id/)?start-bundled-pass-and-play$'
+- extendedWaitUntil:
+    visible: '^Cell 5$'
+    timeout: 30000
+- tapOn: '^Cell 5$'
+- extendedWaitUntil:
+    notVisible: '^Cell 5$'
+    timeout: 15000
+- assertVisible: '^Cell 6$'
+- tapOn: '^Match menu$'
+- scrollUntilVisible:
+    element: '.*(?<![0-9])1 move\b.*'
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: tic-tac-toe-turn
