@@ -100,6 +100,7 @@ unstructured authoring turn or when the worker requests them.
    button in scene.controls has id, kind:'button', label. It can implement a single
    action such as rolling, or supplement moving pieces directly. Pieces use id,
    type, board, position, actions and move_targets naming explicit scene.targets.
+   actions and move_targets are arrays of strings.
    Include string keys for all labels. English server_ strings must match the exact
    error or status text in the rules source, with placeholders for variable parts.
 3. Write five original captions explaining the goal, first three moves, and why
@@ -188,7 +189,7 @@ PLAN_STAGE = output_object({
 })
 RULE_STAGE = output_object({
     "name": TEXT_FIELD, "alternative_names": TEXT_LIST, "description": TEXT_FIELD,
-    "rules": TEXT_FIELD, "ui_instructions": TEXT_FIELD, "helpers": TEXT_FIELD,
+    "rules": TEXT_FIELD, "helpers": TEXT_FIELD,
     "new_match": TEXT_FIELD, "apply_move": TEXT_FIELD, "computer_move": TEXT_FIELD,
     "random_move": TEXT_FIELD, "view_for": TEXT_FIELD,
     "allowed_player_counts": {"type": "array", "items": {"type": "integer"}},
@@ -198,7 +199,8 @@ RULE_STAGE = output_object({
 })
 PRESENTATION_STAGE = output_object({
     "viewport_json": TEXT_FIELD, "boards_json": TEXT_FIELD, "piece_types_json": TEXT_FIELD,
-    "strings_json": TEXT_FIELD, "helpers": TEXT_FIELD, "reduce": TEXT_FIELD, "captions": TEXT_LIST,
+    "strings_json": TEXT_FIELD, "helpers": TEXT_FIELD, "reduce": TEXT_FIELD,
+    "ui_instructions": TEXT_FIELD, "captions": TEXT_LIST,
 })
 LOCALIZATION_STAGE = output_object({
     locale: output_object({"metadata": TEXT_LIST, "captions": TEXT_LIST, "client": TEXT_LIST})
@@ -666,6 +668,9 @@ class BuildAgent:
                     for locale, values in args["locales"].items():
                         if locale not in locales:
                             raise BuildError("Use a supported translation language other than the source.")
+                        if any(not isinstance(value, str) or not value.strip()
+                               for key in ("metadata", "captions", "client") for value in values[key]):
+                            raise BuildError(f"Every translated field for {locale} needs text.")
                         translations[locale] = {
                             **dict(zip(("display_name", "short_description", "game_logic_rules", "game_ui_rules"),
                                        values["metadata"], strict=True)),
@@ -837,6 +842,8 @@ class BuildAgent:
                     return None
                 try:
                     if phase == 0:
+                        if any(not payload[field].strip() for field in ("name", "description", "rules")):
+                            raise BuildError("Supply a name, a short description, and the complete rules text.")
                         state_schema = rules_schema(payload.pop("state_fields"))
                         views = payload.pop("view_fields")
                         variants = [rules_schema(item["fields"]) for item in payload.pop("move_variants")]
@@ -880,7 +887,8 @@ class BuildAgent:
                         if not draft["all_state_public"]:
                             phase = 3
                             return ("Continue authoring the private-state game using the scope tools. "
-                                    "Complete presentation, fixtures and translations, then test and submit.",
+                                    "Complete presentation, ui_instructions, fixtures and translations, "
+                                    "then test and submit.",
                                     AUTHOR_SCHEMA)
                         review = call_tool("rehearse_game_draft", {})
                         if "error" in review:
@@ -889,7 +897,8 @@ class BuildAgent:
                             "Stage 3 of this same build: create the complete original native presentation. "
                             "Return viewport_json, boards_json, piece_types_json and strings_json as individually "
                             "encoded JSON, JavaScript helper declarations, the JavaScript body of "
-                            "reduce(input, localState), and five genuine captions. Return the reducer body "
+                            "reduce(input, localState), nonempty ui_instructions describing the actual player "
+                            "controls, and five genuine captions. Return the reducer body "
                             "without surrounding braces or a function declaration. The worker supplies the "
                             "gameUI wrapper, format and version. The exact presentation shape is strict. "
                             "viewport_json is {width,height,camera_enabled?}. boards_json is a bare array "
@@ -905,6 +914,9 @@ class BuildAgent:
                             "A scene accepts only pieces, targets, labels, paths and controls arrays. "
                             "Every object ID is unique within its scene array. Add interaction fields to the "
                             "piece already being rendered instead of drawing a duplicate interactive piece. "
+                            "Pieces are {id,type,board,position:{x,y},actions,move_targets}. actions is an "
+                            "array like ['tap','move'] with move_targets an array of target ID strings. "
+                            "Use actions:[] and no move_targets for passive pieces. "
                             "Targets are {id,board,position:{x,y},label?}; use unique IDs with only letters, "
                             "digits, underscores, dots, colons and hyphens. Keep the move separately from "
                             "the target. Labels are {id,text,x,y,color?,font_size?}; paths are "
@@ -932,6 +944,8 @@ class BuildAgent:
                             PRESENTATION_STAGE,
                         )
                     elif phase == 1:
+                        if not payload["ui_instructions"].strip():
+                            raise BuildError("Explain how to play using the controls your reducer offers.")
                         ui_source = (payload["helpers"] + "\nconst gameUI = {reduce(input, localState) {\n" +
                                      payload["reduce"] + "\n}};")
                         presentation = {"format": "buildplay-ui", "version": 1, "ui_code": ui_source,
@@ -943,6 +957,7 @@ class BuildAgent:
                         if language_errors:
                             raise BuildError("\n".join(language_errors))
                         draft["declarative_ui"] = presentation
+                        draft["ui_instructions"] = payload["ui_instructions"]
                         prepared = call_tool("make_game_materials", {"captions": payload["captions"]})
                         if "error" in prepared:
                             raise BuildError(prepared["error"])

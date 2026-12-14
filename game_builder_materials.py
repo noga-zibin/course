@@ -9,6 +9,7 @@ from html import escape
 
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_logic import GameLogic, InvalidMoveError
+from game_platform.game_traces import MAX_MOVES_PER_MATCH
 from game_platform.game_walkthrough import _players
 from game_platform.tools.publish_declarative_games import scene_event, ui_message
 
@@ -26,7 +27,7 @@ def rehearse(draft):
         result = initial
         turns = []
         checked_move_order = False
-        for ply in range(len(best["turns"]) - 1 if best else 300):
+        for ply in range(len(best["turns"]) - 1 if best else MAX_MOVES_PER_MATCH):
             if result["turn"] is None:
                 break
             ctx = {**ctx, "move_count": ply}
