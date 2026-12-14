@@ -91,6 +91,30 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
 async function closeTopDialog(page:Page,label='Close dialog'){await page.getByRole('dialog').last().getByRole('button',{name:label,exact:true}).click();}
 async function openMatchMenu(page:Page){const menu=page.getByTestId('match-menu-button');if(await menu.getAttribute('aria-expanded')!=='true')await menu.click();await expect(page.getByTestId('drawer-items')).toBeVisible();}
 
+test('the drawer shows account attention counts and hides cleared badges',async({page,request})=>{
+  await loginAs(page,await createUser(request,'Menu badge fixture'));
+  await page.setViewportSize({width:390,height:844});
+  let attention={matches:2,build:3,feedback:4};
+  await page.route('**/users/me/attention',route=>route.fulfill({json:attention}));
+  await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(5)}));
+  await page.goto('/portal');
+  await expect(page.getByTestId('toolbar-notifications').getByText('5',{exact:true})).toBeVisible();
+  await openMatchMenu(page);
+  const matches=page.getByTestId('header-matches'),build=page.getByTestId('header-build'),feedback=page.getByTestId('header-feedback');
+  await expect(matches.getByText('2',{exact:true})).toBeVisible();
+  await expect(build.getByText('3',{exact:true})).toBeVisible();
+  await expect(feedback.getByText('4',{exact:true})).toBeVisible();
+  await expect(matches).toHaveAccessibleDescription('2 · Your turn');
+  await expect(page.getByTestId('header-notifications').getByText('5',{exact:true})).toBeVisible();
+  await closeTopDialog(page);
+  attention={matches:0,build:0,feedback:0};
+  await openMatchMenu(page);
+  for(const [row,previous] of [[matches,'2'],[build,'3'],[feedback,'4']] as const){
+    await expect(row.getByText(previous,{exact:true})).toHaveCount(0);
+    await expect(row.getByText('0',{exact:true})).toHaveCount(0);
+  }
+});
+
 async function menuControlsFit(page:Page){
   await expect(page.getByRole('dialog')).toBeVisible();
   const controls=[page.getByTestId('header-games'),page.getByTestId('header-matches'),page.getByTestId('header-calls'),page.getByTestId('header-notifications'),page.getByTestId('header-store'),page.getByTestId('header-account')];

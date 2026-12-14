@@ -526,7 +526,9 @@ def test_incomplete_report_upload_times_out_without_storing_private_evidence(mon
 def test_report_arrivals_and_guarded_feedback_outcome():
     api = Api(master_password=AUTH[1])
     cursor = api.client.get("/admin/report-arrivals", auth=AUTH).json()["cursor"]
-    report = api.client.post("/bug-reports", json=payload()).json()
+    reporter = api.new_user("Reporter")
+    other = api.new_user("Another player")
+    report = api.ok("POST", "/bug-reports", as_user=reporter, json=payload())
     arrivals = api.client.get("/admin/report-arrivals", params={"cursor": cursor}, auth=AUTH).json()
     assert arrivals["ids"] == [report["id"]] and not arrivals["reconcile"]
     assert api.client.get("/admin/report-arrivals").status_code in (401, 403)
@@ -539,3 +541,10 @@ def test_report_arrivals_and_guarded_feedback_outcome():
     assert result.json()["feedback_state"] == "pending_user"
     assert result.json()["feedback_run"] == change["feedback"]["run"]
     assert api.client.post(path + "/status", auth=AUTH, json=change).status_code == 409
+
+    attention = "/users/me/attention"
+    assert api.ok("GET", attention, as_user=reporter)["feedback"] == 1
+    assert api.ok("GET", attention, as_user=other)["feedback"] == 0
+    api.ok("POST", f"/me/feedback/{report['id']}/messages", as_user=reporter,
+           json={"id": str(uuid.uuid4()), "text": "The first move froze."})
+    assert api.ok("GET", attention, as_user=reporter)["feedback"] == 0

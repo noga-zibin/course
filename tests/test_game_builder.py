@@ -114,10 +114,14 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     assert waiting["stage"] == "awaiting_reply" and not waiting["active"]
     assert waiting["messages"][-1]["links"] == [{"id": "existing", "name": "Square Game"}]
     assert not applied
+    attention = "/users/me/attention"
+    assert client.get(attention, headers=owner).json()["build"] == 1
+    assert client.get(attention, headers=other).json()["build"] == 0
 
     for i, text in enumerate(["Add a rotating board.", "Make the board smaller."], 2):
         command = {"id": f"builder-request-0{i}", "text": text}
         assert client.post(url + "/messages", headers=owner, json=command).status_code == 202
+        assert client.get(attention, headers=owner).json()["build"] == 0
         result = act()
         assert result["game_id"] == "three-squares" and result["stage"] == "ready"
         assert client.post(url + "/messages", headers=owner, json=command).json() == result

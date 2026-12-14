@@ -3887,6 +3887,35 @@ class GamePlatform:
                 raise NotFoundError("game version not found")
             return game
 
+    def count_matches_on_turn(self, caller_id: str) -> int:
+        store = self._store
+        now = self.now()
+
+        def actionable(match: Match) -> bool:
+            if (match.status != "ongoing" or match.effective_match_kind != "multiplayer"
+                    or caller_id in match.hidden_for_user_ids):
+                return False
+            seat = match.seat_of(caller_id)
+            deadline = match.turn_deadline
+            return (seat is not None and seat.active and seat.kind == "human"
+                    and seat.player_index in (match.turn_of_player_indices or ())
+                    and (deadline is None or deadline > now)
+                    and self._match_is_declarative(match))
+
+        if not getattr(store, "scalable", False):
+            with self._lock:
+                return sum(1 for match in store.list_matches_involving(caller_id) if actionable(match))
+
+        filters = [("visible_to", "array_contains", caller_id), ("status", "==", "ongoing")]
+        total = 0
+        cursor = None
+        while True:
+            page = store.page("matches", filters=filters, limit=100, cursor=cursor, scope=caller_id)
+            total += sum(1 for match in page.items if actionable(match))
+            cursor = page.next_cursor
+            if cursor is None:
+                return total
+
     def list_matches(
         self, *, caller_id: str, status: MatchStatus | None, game_id: str | None
     ) -> list[Match]:

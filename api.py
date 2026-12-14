@@ -628,6 +628,20 @@ def cancel_account_deletion(platform: Platform, caller_id: CallerId) -> UserOut:
     return UserOut.of(platform.cancel_account_deletion(caller_id=caller_id), own=True)
 
 
+@router.get("/users/me/attention")
+def attention_counts(platform: Platform, caller_id: CallerId, response: Response) -> dict[str, int]:
+    from game_platform.game_builder import Conversations
+
+    store = platform._store
+    builds = Conversations.for_store(store)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {
+        "matches": platform.count_matches_on_turn(caller_id),
+        "build": builds.replies_pending(caller_id) if builds is not None else 0,
+        "feedback": sum(1 for report in store.user_feedback(caller_id) if report["state"] == "pending_user"),
+    }
+
+
 @router.get("/users/me/notifications")
 def list_notifications(
     platform: Platform, caller: Annotated[User, Depends(_get_authenticated_user)],

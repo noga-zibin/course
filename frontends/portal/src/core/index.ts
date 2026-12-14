@@ -38,7 +38,7 @@ import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCa
 export * from './types';
 export { t } from '../platform/i18n';
 
-const initial = (): PortalState => ({ chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 const legacyCarouselPaths = {
   popularGames: '/games/popular',
@@ -145,6 +145,7 @@ export class PortalStore {
   private offlineDownloadScope = '';
   private offlineDownloadAfter = 0;
   private syncPromise: Promise<void> | null = null;
+  private attentionRequest = 0;
   private notificationPromise: Promise<void> | null = null;
   private deliveredChatNotifications=new Set<string>();
   private dismissedNotificationIds = new Set<string>();
@@ -891,6 +892,15 @@ export class PortalStore {
     await this.loadAddressBook();
     guard();
     await this.refreshNotifications();
+  }
+
+  private async refreshAttentionCounts() {
+    if (!this.state.account || this.localOnly || !isOnline()) return;
+    const guard = this.capture(), revision = ++this.attentionRequest;
+    const counts = await this.request('GET', '/users/me/attention');
+    guard();
+    if (revision === this.attentionRequest && counts && [counts.matches, counts.build, counts.feedback].every(value =>
+      Number.isSafeInteger(value) && value >= 0)) this.patch({attentionCounts: counts});
   }
 
   async refreshNotifications(more = false): Promise<void> {
@@ -2244,6 +2254,7 @@ export class PortalStore {
     flushDeviceTurns: () => this.flushDeviceTurns(),
     clearNotifications: () => this.clearNotifications(),
     dismissNotification: (id: string) => this.readNotification(id, true),
+    refreshAttentionCounts: () => this.refreshAttentionCounts(),
     refreshNotifications: (more = false) => this.refreshNotifications(more), readNotification: (id: string) => this.perform(() => this.readNotification(id), false), snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationPromptReady: false, creationReminder: false}),
     bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),

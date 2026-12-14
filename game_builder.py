@@ -447,6 +447,12 @@ class Conversations:
     def __init__(self, store):
         self.store = store
 
+    @classmethod
+    def for_store(cls, store):
+        if getattr(store, "scalable", False) and traces_supported(store):
+            return cls(store)
+        return None
+
     def ref(self, owner, id):
         return self.store.ref("game_builds", json.dumps([owner, id]))
 
@@ -478,9 +484,15 @@ class Conversations:
                            {**turn, "sequence": sequence})
         row["message_count"] += 1
 
+    def owned(self, owner):
+        return self.store.collection("game_builds").where(filter=FieldFilter("owner", "==", owner))
+
+    def replies_pending(self, owner):
+        return sum(1 for doc in self.owned(owner).stream()
+                   if not (row := doc.to_dict()).get("tombstone") and row.get("stage") == "awaiting_reply")
+
     def list(self, owner, after):
-        query = self.store.collection("game_builds").where(
-            filter=FieldFilter("owner", "==", owner)).order_by("__name__")
+        query = self.owned(owner).order_by("__name__")
         if after:
             query = query.start_after({"__name__": self.ref(owner, after)})
         docs = list(query.limit(31).stream())
@@ -630,9 +642,7 @@ def run_turn(agent, platform, store, row):
 def install(app, caller_dep, *, codex_user="", origin=""):
     router = APIRouter(prefix="/me/game-builds")
     platform = app.state.platform
-    backing_store = platform._store
-    supported = traces_supported(backing_store) and getattr(backing_store, "scalable", False)
-    store = Conversations(backing_store) if supported else None
+    store = Conversations.for_store(platform._store)
     available = bool(store is not None and codex_user and origin)
     wake = threading.Event()
     stopped = threading.Event()

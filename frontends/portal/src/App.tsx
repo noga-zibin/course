@@ -346,6 +346,20 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     void poll(); return () => {stopped = true; clearTimeout(timer);};
   }, [p.ready,p.baseUrl,p.account?.id,inbox]);
   useEffect(() => {
+    if (!matchMenuOpen || !p.ready || !p.account || !p.network || localOnly) return;
+    let stopped = false, timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        if (AppState.currentState !== 'background' && (Platform.OS !== 'web' || !document.hidden)) {
+          await p.actions.refreshAttentionCounts();
+        }
+      } catch { /* Keep the last counts available during a lost connection. */ }
+      finally { if (!stopped) timer = setTimeout(poll, 15000); }
+    };
+    void poll();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [matchMenuOpen,p.ready,p.network,p.baseUrl,p.account?.id,p.account?.password,localOnly,p.actions]);
+  useEffect(() => {
     const observed = observedNotifications.current;
     const fresh = p.notifications.filter(item => !item.read_at && !observed.ids.has(item.id));
     const isCall=(item:InAppNotification)=>item.event==='audio'||item.event==='video';
@@ -510,7 +524,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onFeedback:()=>navigate('feedback'),onChats:()=>{setFriendCode('');setFriend('');setChat('');navigate('chats');},
   };
   const drawerItems=<PortalDrawerItems baseUrl={p.baseUrl} account={p.account} unread={p.unreadNotifications} ready={p.ready}
-        {...navigationProps} selected={gameVisible||screen==='local'?'matches':screen}
+        {...navigationProps} attention={p.attentionCounts} selected={gameVisible||screen==='local'?'matches':screen}
         onAccount={()=>openHeaderDialog('account')} onNotifications={()=>openHeaderDialog('inbox')} onStore={()=>navigate('store')}/>;
   const chatBanner=notificationBanner&&chatReceipt(notificationBanner.url,p.baseUrl);
   useEffect(()=>{
