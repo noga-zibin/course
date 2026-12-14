@@ -428,6 +428,7 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
         assert session_count == 3
         assert context["build_progress"]["play_test_started"] is True
         assert context["build_progress"]["remaining_tests"] == 2
+        assert context["build_progress"]["diagnostic"] == "The game builder lost its Codex session."
         call_tool("play_game", {"revision": calls[0], "events": [{"type": "tap", "id": "play"}], "restart": False})
         pytest.fail("Publication should complete the original request")
 
