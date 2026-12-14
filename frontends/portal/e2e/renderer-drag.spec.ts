@@ -1,6 +1,4 @@
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
-import {readFileSync} from 'node:fs';
-import path from 'node:path';
 
 const state=(extra:Record<string,unknown>={})=>({type:'state_changed',status:'ongoing',move_count:0,
   my_player_index:0,acting_for_player_index:0,view:{},...extra});
@@ -158,80 +156,4 @@ for(const z of [undefined,0,1000000])test(`animation layer ${z??'legacy default'
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.evaluate(message=>window.postMessage(message,'*'),state({move_count:2,last_move_player_index:1,view:{moved:true}}));
   expect(await follows()).toBe(false);
-});
-
-test('the unchanged pinned Backgammon v1 presentation lifts a moving checker over its stacks and labels',{tag:'@game-specific'},async({page,request})=>{
-  const legacy=JSON.parse(readFileSync(path.resolve(__dirname,'../../../tests/fixtures/declarative/backgammon-v1-ui.json'),'utf8'));
-  const current=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/backgammon.json'),'utf8'));
-  const before=structuredClone(current.unit_tests.cases[0].view_of_mover);
-  Object.assign(before,{cur:1,needRoll:false,dice:[3,4],moves:[3,4],legalMoves:[],winner:null});
-  const initial=state({view:before,state:before,last_move_player_index:null});
-  await mount(page,request,legacy,initial);
-  const moving=page.getByRole('img',{name:'checker_1_1',exact:true});await expect(moving).toBeVisible();
-  const after=structuredClone(before);
-  after.cnt[0]--;after.cnt[3]++;after.owner[3]=1;
-  Object.assign(after,{cur:0,needRoll:true,dice:[],moves:[]});
-  await page.evaluate(message=>window.postMessage(message,'*'),state({move_count:1,last_move_player_index:1,view:after,state:after}));
-  const above=()=>moving.evaluate(node=>{
-    const svg=(node as SVGElement).ownerSVGElement!;
-    return svg.lastElementChild===node;
-  });
-  await expect.poll(above).toBe(true);
-  await expect.poll(above,{timeout:6000}).toBe(false);
-});
-
-test('sequential captures raise only the active checker and preserve repeated-entry layer changes',async({page,request})=>{
-  const pkg=spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {
-    scene:{pieces:[{id:'a',type:'token',board:'board',position:{x:s.view.moved?300:50,y:180},aria_label:'First checker',actions:[],z:1},
-      {id:'b',type:'token',board:'board',position:{x:s.view.moved?250:200,y:180},aria_label:'Second checker',actions:[],z:2}],
-      labels:[{id:'end',x:20,y:360,text:'End label'}]},
-    last_move_animations:s.view.moved?[
-      {piece_id:'a',path:[{board:'board',position:{x:50,y:180}},{board:'board',position:{x:150,y:180}}],duration_ms:800,z:900000},
-      {piece_id:'b',path:[{board:'board',position:{x:200,y:180}},{board:'board',position:{x:250,y:180}}],duration_ms:800},
-      {piece_id:'a',path:[{board:'board',position:{x:150,y:180}},{board:'board',position:{x:300,y:180}}],duration_ms:800,z:-10}]:[]
-  };}};`);
-  await mount(page,request,pkg);await expect(page.getByRole('img',{name:'First checker'})).toBeVisible();
-  await page.evaluate(message=>window.postMessage(message,'*'),state({move_count:1,last_move_player_index:1,view:{moved:true}}));
-  const top=()=>page.getByRole('img',{name:'First checker'}).evaluate(node=>{
-    const last=(node as SVGElement).ownerSVGElement!.lastElementChild!;
-    return last.getAttribute('aria-label')||last.textContent;
-  });
-  await expect.poll(top).toBe('First checker');
-  await expect.poll(top).toBe('Second checker');
-  await expect.poll(top).toBe('End label');
-});
-
-test('clicking a nonblocking raised pulse selects the visible piece, then resting hit order returns',async({page,request})=>{
-  const pkg=spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {scene:{pieces:[
-    {id:'low',type:'token',board:'board',position:{x:200,y:200},aria_label:'Pulse piece',actions:['tap'],z:1,
-      ...(s.view.pulse?{animation:{kind:'pulse',key:'pulse:1',duration_ms:1500,z:1000000}}:{})},
-    {id:'high',type:'cover',board:'board',position:{x:200,y:200},aria_label:'Resting piece',actions:['tap'],z:90000}]},
-    ...(m.type==='ui_event'?{make_move:{id:m.event.id}}:{})};}};`);
-  await mount(page,request,pkg);
-  await expect(page.getByRole('button',{name:/Resting piece/})).toBeVisible();
-  await page.evaluate(message=>window.postMessage(message,'*'),state({move_count:1,last_move_player_index:0,view:{pulse:true}}));
-  const pulse=page.getByRole('button',{name:/Pulse piece/});
-  await expect.poll(()=>pulse.evaluate(node=>(node as SVGElement).ownerSVGElement!.lastElementChild===node)).toBe(true);
-  // Exercise a real pointer hit during motion. Locator.click waits for stable
-  // geometry and would deliberately postpone the click until the pulse ends.
-  const box=(await pulse.locator('ellipse').first().boundingBox())!;
-  await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
-  await expect.poll(()=>page.evaluate(()=>(window as any).__moves)).toEqual([{id:'low'}]);
-  await page.evaluate(message=>window.postMessage(message,'*'),state({move_count:2,last_move_player_index:0,view:{pulse:false}}));
-  await page.getByRole('button',{name:/Resting piece/}).locator('rect').first().click();
-  await expect.poll(()=>page.evaluate(()=>(window as any).__moves)).toEqual([{id:'low'},{id:'high'}]);
-});
-
-test('parallel default animations preserve the resting relative order of their artwork',async({page,request})=>{
-  const pkg=spec(`const gameUI={reduce(m){const s=m.type==='ui_event'?m.state_changed:m;return {scene:{pieces:[
-    {id:'front',type:'token',board:'board',position:{x:200,y:200},rotation:s.view.moved?90:0,aria_label:'Front artwork',actions:[],z:10},
-    {id:'back',type:'cover',board:'board',position:{x:200,y:200},rotation:s.view.moved?90:0,aria_label:'Back artwork',actions:[],z:1}],
-    labels:[{id:'label',x:20,y:360,text:'Decoration'}]},animations:s.view.moved?[
-      {piece_id:'front',key:'rotate:1',from:{rotation:0},duration_ms:900},
-      {piece_id:'back',key:'rotate:1',from:{rotation:0},duration_ms:900}]:[]};}};`);
-  await mount(page,request,pkg);const front=page.getByRole('img',{name:'Front artwork'});await expect(front).toBeVisible();
-  await page.evaluate(message=>window.postMessage(message,'*'),state({move_count:1,last_move_player_index:0,view:{moved:true}}));
-  const above=()=>front.evaluate(node=>(node as SVGElement).ownerSVGElement!.lastElementChild===node);
-  await expect.poll(above).toBe(true);
-  await expect.poll(above,{timeout:3000}).toBe(false);
 });

@@ -11,7 +11,7 @@ import type {InviteShareChannel} from './invite-sharing';
 import {withoutPersonalReferral} from './account-data';
 import { useSyncExternalStore } from 'react';
 import { PortalApi, ApiError, ApiTimeoutError, InactiveSignInError, OfflineReadError } from './api';
-import {recordDiagnosticEvent,recordDiagnosticLog,setDiagnosticScope} from './diagnostics';
+import {recordDiagnosticEvent,setDiagnosticScope} from './diagnostics';
 import { AccountRepository, emptyAccountData, equal, requestId } from './repository';
 import {protectedResponsePaths, matchRetentionPriority} from './cache-policy';
 import {gameSearchPrefix,gameSuggestions} from './game-search';
@@ -1162,23 +1162,12 @@ export class PortalStore {
       if (!game?.declarative_ui) throw new Error('This game uses an earlier renderer. Open a current game to play.');
       if (!isValidDownloadedGame(game,id,version ?? game.version)) throw new Error('The downloaded game package is incomplete or has the wrong version.');
     }
-    // Native digest work and persistence are independent once the pin is verified.
-    const prepared=this.prepareGamePresentation(game);
     if (!cached) await this.cache(path,game);
     await this.rememberMatchGame(game);
     const exactPath=`/games/${game.id}/versions/${game.version}`;
     if (!cached && path !== exactPath) await this.cache(exactPath, game);
     // The player can switch languages while these storage writes are pending.
-    return localizeGame(await prepared);
-  }
-  private async prepareGamePresentation(game:Game):Promise<Game> {
-    let presentation = game.declarative_ui;
-    if (['5f5293c3-2a3a-4eec-b631-9debf59be0ca','e299b14e-480d-44f3-8132-74282a46cebc'].includes(game.id)) {
-      try { presentation = await (await import('../game/presentation')).presentationForGame(game); }
-      catch { recordDiagnosticLog('warn','reviewed_presentation_fallback',{gameId:game.id,gameVersion:game.version}); }
-    }
-    // Display repair never mutates the persisted package or its version/rules.
-    return { ...game, declarative_ui: presentation };
+    return localizeGame(game);
   }
   async selectGame(id: string) {
     this.requestedLink={kind:'game',id};
