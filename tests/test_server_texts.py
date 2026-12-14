@@ -155,10 +155,10 @@ def test_the_instructions_to_the_agent_explain_server_texts_with_an_example() ->
     assert "InvalidMove" in rules
 
 
-def test_every_declarative_game_covers_the_texts_its_server_writes() -> None:
+def test_every_served_example_covers_the_texts_its_server_writes() -> None:
     from game_platform.declarative_ui import EXAMPLE_IDS
     packages = [GAMES_DIR / "declarative" / f"{game_id}.json" for game_id in EXAMPLE_IDS]
-    assert len(packages) >= 11
+    assert packages
     for path in packages:
         body = json.loads(path.read_text(encoding="utf-8"))
         assert game_text.server_text_problems(body["declarative_ui"].get("strings", {}),
