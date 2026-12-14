@@ -368,6 +368,34 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
     assert stages.count("refining") == 2
 
 
+def test_standard_starter_is_scoped_to_a_new_build_with_no_catalog_duplicate(monkeypatch):
+    assert game_builder.starter_for("Tic-tac-toe", {}) == "Tic-tac-toe"
+    assert game_builder.starter_for("Tic-tac-toe", {
+        "already-published": {"name": "Three in a row", "aliases": ["Tic-tac-toe (Declarative)"]},
+    }) is None
+    assert game_builder.starter_for("Tic-tac-toe on a 4×4 board", {}) is None
+
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+
+    def respond(instructions, prompt, *, tools, call_tool, **options):
+        names = {entry["name"] for entry in tools}
+        assert "start_game_draft" in names and "read_current_game" not in names
+        assert call_tool("start_game_draft", {})["name"] == "Tic-tac-toe"
+        assert "error" in call_tool("start_game_draft", {})
+        saved = call_tool("read_game_draft", {"fields": ["name", "server_code", "declarative_ui",
+                                                       "game_id", "game_addition_request_id_and_secret"]})
+        assert set(saved) == {"name", "server_code", "declarative_ui"}
+        assert "error" in call_tool("submit_game", {"test_id": "untested"})
+        return json.dumps({"outcome": "incomplete", "message": "Stopped after inspecting the starter."})
+
+    monkeypatch.setattr(game_builder, "AUTHOR_SESSIONS", 1)
+    monkeypatch.setattr(agent, "respond", respond)
+    result = agent.author({"secret": "private"}, [{"role": "user", "text": "Build Tic-tac-toe."}], None,
+                          lambda _: None, lambda *_: pytest.fail("An untested starter must not publish"),
+                          catalog_review={"game": "Tic-tac-toe", "starter": "Tic-tac-toe"})
+    assert result["outcome"] == "incomplete"
+
+
 @pytest.mark.parametrize(("method", "body", "request_count"), [
     (None, None, 3),
     ("PATCH", {"name": "Three Squares"}, 1),
