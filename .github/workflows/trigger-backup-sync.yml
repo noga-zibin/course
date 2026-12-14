@@ -1,0 +1,53 @@
+name: Trigger backup sync
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Dispatch backup sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch private backup sync
+        shell: bash
+        env:
+          BACKUP_DISPATCH_TOKEN: ${{ secrets.BACKUP_DISPATCH_TOKEN }}
+          BACKUP_DISPATCH_REPOSITORY: ${{ secrets.BACKUP_DISPATCH_REPOSITORY }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$BACKUP_DISPATCH_TOKEN" || -z "$BACKUP_DISPATCH_REPOSITORY" ]]; then
+            echo '::error::Backup dispatch secrets are missing.'
+            exit 1
+          fi
+
+          if [[ "$BACKUP_DISPATCH_REPOSITORY" != 'noga-zibin/course-backup-sync' ]]; then
+            echo '::error::Backup dispatch repository is not the expected private control repository.'
+            exit 1
+          fi
+
+          source_json="$(
+            curl -fsS --max-time 30 \
+              -H 'Accept: application/vnd.github+json' \
+              -H 'X-GitHub-Api-Version: 2022-11-28' \
+              https://api.github.com/repos/yoav-zibin/course
+          )"
+          jq -e '
+            .id == 1403659887 and
+            .full_name == "yoav-zibin/course" and
+            .visibility == "public" and
+            .archived == false
+          ' <<<"$source_json" >/dev/null
+
+          GH_TOKEN="$BACKUP_DISPATCH_TOKEN" \
+            gh workflow run sync.yml \
+              --repo "$BACKUP_DISPATCH_REPOSITORY" \
+              --ref main
+
+          echo 'Dispatched the private backup sync workflow.' >> "$GITHUB_STEP_SUMMARY"
