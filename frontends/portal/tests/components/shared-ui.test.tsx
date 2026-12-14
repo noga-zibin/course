@@ -1,6 +1,6 @@
 import React from 'react';
 import {expect, jest, test} from '@jest/globals';
-import {fireEvent, render, screen, waitFor} from '@testing-library/react-native';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react-native';
 import {Button, Choices, Field} from '../../src/ui/components';
 import {LoadingSpinner} from '../../src/ui/LoadingSpinner';
 
@@ -19,12 +19,15 @@ test('Button blocks duplicate presses while an action is pending', async () => {
   const firstPress = fireEvent.press(button());
   await waitFor(() => expect(button()).toBeDisabled());
   expect(button()).toBeBusy();
+  expect(screen.getByTestId('loading-spinner', {includeHiddenElements: true})).toBeTruthy();
   expect(screen.queryByRole('progressbar')).toBeNull();
   await fireEvent.press(button());
   expect(onPress).toHaveBeenCalledTimes(1);
 
-  complete();
-  await firstPress;
+  await act(async () => {
+    complete();
+    await firstPress;
+  });
   await waitFor(() => expect(button()).toBeEnabled());
   expect(button()).not.toBeBusy();
   await fireEvent.press(button());
