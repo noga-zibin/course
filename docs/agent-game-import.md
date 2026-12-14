@@ -184,7 +184,8 @@ Set optional `match_display` fields on creation or PATCH. The live
 `GET /games/schema` documents the accepted keys. A PATCH replaces the entire
 settings object. Send `{}` to restore platform defaults. A downloaded match
 keeps using the saved settings while offline and refreshes them when it next
-loads its package online.
+loads its package online. Use `GET /games/{game_id}/match-display` to read
+the settings without downloading the game’s executable package.
 
 - Use `compact_landscape`, `fixed_frame`, and `landscape_max_aspect` for
   match framing. Use `controls_below_board` to place the controls underneath.
