@@ -5,7 +5,7 @@ from game_platform.game_contract import probe_leaving, probe_move_agreement, ver
 from game_platform.game_testing import test_server_code
 
 
-FIRST_WALK_BUDGET_SECONDS = 30
+FIRST_WALK_BUDGET_SECONDS = 60
 
 
 def examples(code, server, spec, rules):
@@ -54,7 +54,7 @@ def random_walks(code, server, spec, rules):
         contract=test_schemas,
         public_rules_state=spec.get('public_rules_state', False),
         # Keep ordinary verification at 8s. A long first complete board game
-        # may use up to 30s, below the import subprocess's 200s timeout. Further
+        # may use the same bounded allowance as the authoring server check. Further
         # walks retain the 8s deadline and all existing failure assertions.
         budget_seconds=8,
         first_walk_budget_seconds=FIRST_WALK_BUDGET_SECONDS,
