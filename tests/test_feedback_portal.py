@@ -70,6 +70,7 @@ def test_background_feedback_checks_are_silent_until_the_phase_changes(api):
     identifier = api.request("POST", "/bug-reports", as_user=reporter, json=payload()).json()["id"]
     admin = "/admin/bug-reports/" + identifier
     events = "/me/feedback/" + identifier + "/events"
+    attention = "/users/me/attention"
     commit = "a" * 40
 
     def investigate():
@@ -100,20 +101,24 @@ def test_background_feedback_checks_are_silent_until_the_phase_changes(api):
     review("pending_verification", "handling", "Fixed and awaiting verification.", revision=commit)
     investigate()
     review("pending_verification", "handling", "The app release is still pending.", revision=commit)
+    assert api.ok("GET", attention, as_user=reporter)["feedback"] == 0
     review("pending_user", "open", "Please confirm the fix on your device.", revision=commit)
     summary = api.request("GET", "/me/feedback", as_user=reporter).json()["items"][0]
     assert summary["state"] == "pending_user" and summary["verification_requested"] is True
     assert "commit" not in summary and "release_commit" not in summary
+    assert api.ok("GET", attention, as_user=reporter)["feedback"] == 0
     inbox = api.request("GET", "/users/me/notifications", as_user=reporter).json()["items"]
     assert inbox[0]["title"] == "Fix ready to verify"
     assert inbox[0]["url"] == "/portal#feedback=" + identifier
     review("pending_user", "open", "Which browser did you use?")
     summary = api.request("GET", "/me/feedback", as_user=reporter).json()["items"][0]
     assert summary["state"] == "pending_user" and summary["verification_requested"] is False
+    assert api.ok("GET", attention, as_user=reporter)["feedback"] == 1
     inbox = api.request("GET", "/users/me/notifications", as_user=reporter).json()["items"]
     assert inbox[0]["title"] == "Reply requested"
     assert inbox[0]["url"] == "/portal#feedback=" + identifier
     review("verified", "handled", "The fix is live in production.", revision=commit)
+    assert api.ok("GET", attention, as_user=reporter)["feedback"] == 0
 
     result = api.request("GET", events, as_user=reporter).json()
     assert result["state"] == "verified"

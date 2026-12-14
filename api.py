@@ -638,7 +638,10 @@ def attention_counts(platform: Platform, caller_id: CallerId, response: Response
     return {
         "matches": platform.count_matches_on_turn(caller_id),
         "build": builds.replies_pending(caller_id) if builds is not None else 0,
-        "feedback": sum(1 for report in store.user_feedback(caller_id) if report["state"] == "pending_user"),
+        "feedback": sum(
+            1 for report in store.user_feedback(caller_id)
+            if report["state"] == "pending_user" and not report["verification_requested"]
+        ),
     }
 
 
