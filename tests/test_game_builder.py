@@ -352,9 +352,12 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     calls = []
     published = []
     catalog_review = {"game": "Example", "findings": "No match.", "games_checked": 5, "related_games": []}
+    categories = [{"id": "abstract-strategy", "title": "Abstract Strategy"}]
     package = {"name": "Example"}
 
-    def api(path, *, body, secret):
+    def api(path, *, body=None, secret=None):
+        if path == "/v2/games/carousels":
+            return categories
         assert path == "/game-test/play" and secret == "private"
         assert body["submission_id"] == "staged"
         calls.append(body)
@@ -365,8 +368,11 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort, advance=None):
         context = json.loads(prompt)
         assert context["catalog_review"] == catalog_review
+        assert context["categories"] == categories
         assert schema is game_builder.PLAN_STAGE and callable(advance)
-        assert {item["name"] for item in tools} >= {"test_game", "play_game"}
+        names = {item["name"] for item in tools}
+        assert names >= {"test_game", "play_game", "read_scratch_file", "write_scratch_file"}
+        assert not any("playwright" in name for name in names)
         action = {"revision": 0, "events": [{"type": "tap", "id": "start"}], "restart": False}
         assert "error" in call_tool("play_game", action)
         assert call_tool("test_game", {"package": package})["goal"] == {"type": "finish"}
@@ -390,17 +396,30 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
     published = []
     calls = []
     session_count = 0
+    scratch_paths = []
+    original_temp_dir = game_builder.TemporaryDirectory
+
+    def temporary_directory(**options):
+        directory = original_temp_dir(**options)
+        scratch_paths.append(game_builder.Path(directory.name))
+        return directory
 
     def respond(instructions, prompt, *, call_tool, **options):
         nonlocal session_count
         session_count += 1
         context = json.loads(prompt)
         if session_count == 1:
+            assert "error" in call_tool("read_scratch_file", {"filename": "../outside"})
+            assert "error" in call_tool("write_scratch_file", {"filename": "/outside", "text": "test"})
+            assert call_tool("write_scratch_file", {"filename": "rules.js", "text": "draft α"}) == {
+                "filename": "rules.js",
+            }
             call_tool("save_game_draft", {"fields": {"name": "Three Squares"}})
             return json.dumps({"outcome": "incomplete", "message": "The rules need to be drafted."})
         if session_count == 2:
             assert context["build_progress"]["diagnostic"] == "The rules need to be drafted."
             assert context["build_progress"]["saved_fields"] == ["name"]
+            assert call_tool("read_scratch_file", {"filename": "rules.js"}) == {"text": "draft α"}
             assert call_tool("read_game_draft", {"fields": ["name"]}) == {"name": "Three Squares"}
             call_tool("save_game_draft", {"fields": {"server_code": "rules"}})
             calls.append(call_tool("test_game_draft", {})["revision"])
@@ -417,12 +436,15 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
 
     monkeypatch.setattr(agent, "prepare_candidate", prepare)
     monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(agent, "read_contract", lambda document: [])
+    monkeypatch.setattr(game_builder, "TemporaryDirectory", temporary_directory)
     monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged", "secret": "private"})
     monkeypatch.setattr(agent, "game_api", lambda path, *, body, secret:
                         {"status": "published", "game_id": "three-squares", "name": "Three Squares"}
                         if body.get("events") else {"status": "playing", "revision": 0})
     agent.author({"secret": "private"}, [{"role": "user", "text": "Build Three Squares."}], None,
                  stages.append, lambda id, name: published.append((id, name)))
+    assert len(scratch_paths) == 1 and not scratch_paths[0].exists()
     assert published == [("three-squares", "Three Squares")]
     assert stages.count("refining") == 2
 

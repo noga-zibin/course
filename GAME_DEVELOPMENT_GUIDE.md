@@ -17,9 +17,12 @@ game, follow the partial-update instructions below.
 
 For a named traditional game, check the BuildPlay catalog, verify the standard
 rules against public references, and write original rules and presentation from
-an empty draft. The Portal builder rehearses public-state rules to produce a
-walkthrough and replay examples. It then plays the candidate through the
-declarative scene API until the server confirms publication.
+an empty draft. The Portal builder fetches the category list, rehearses the
+rules to produce a walkthrough and replay examples, and plays the candidate
+through the declarative scene API until the server confirms publication.
+It has public web search, scoped BuildPlay API tools and optional temporary
+scratch files. Use `write_scratch_file` and `read_scratch_file` with plain
+filenames. The scratch directory is deleted when the request ends.
 
 1. Write deterministic rules implementing the [server game API](docs/server-side-game-api.md).
    When a move ends the match, return `turn: null` and report the
