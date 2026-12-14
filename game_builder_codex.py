@@ -57,7 +57,7 @@ def command(account, unit, *, web_search=False):
 
 
 class Session:
-    """Read only the JSON-RPC events needed for a single ephemeral turn."""
+    """Read only the JSON-RPC events needed for an ephemeral authoring thread."""
 
     def __init__(self, process):
         self.process = process
@@ -107,7 +107,7 @@ class Session:
         self.send({"id": event["id"], "error": {"code": -32601, "message": "Unavailable in the game builder."}})
 
     def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
-            web_search=False, effort="medium"):
+            web_search=False, effort="medium", advance=None):
         self.request(1, "initialize", {
             "clientInfo": {"name": "buildplay-builder", "version": "1.0"},
             "capabilities": {"experimentalApi": True},
@@ -124,20 +124,30 @@ class Session:
                 or thread["sandbox"]["type"] != "readOnly" or thread["runtimeWorkspaceRoots"]):
             raise CodexError("Codex returned an unexpected permission or model configuration.")
         thread_id = thread["thread"]["id"]
+        deadline = time.monotonic() + TURN_SECONDS
+        request_id = 3
+        while True:
+            text = self.run_turn(thread_id, request_id, prompt, schema, effort, call_tool, web_search, deadline)
+            following = advance(text) if advance else None
+            if following is None:
+                return text
+            prompt, schema = following
+            request_id += 1
+
+    def run_turn(self, thread_id, request_id, prompt, schema, effort, call_tool, web_search, turn_deadline):
         turn = {"threadId": thread_id, "effort": effort, "environments": [],
                 "input": [{"type": "text", "text": prompt}]}
         if schema:
             turn["outputSchema"] = schema
         # A turn can begin emitting events as soon as it starts. Handle both
         # its RPC response and its notifications in the same loop.
-        self.send({"id": 3, "method": "turn/start", "params": turn})
-        turn_deadline = time.monotonic() + TURN_SECONDS
+        self.send({"id": request_id, "method": "turn/start", "params": turn})
         deadline = min(turn_deadline, time.monotonic() + IDLE_SECONDS)
         text = ""
         while True:
             event = self.read(deadline)
             method, params = event.get("method"), event.get("params", {})
-            if method is None and event.get("id") == 3 and "error" in event:
+            if method is None and event.get("id") == request_id and "error" in event:
                 raise CodexError("Codex could not start the build turn. Try again in this chat.")
             if method == "item/tool/call" and call_tool and params.get("threadId") == thread_id:
                 content = call_tool(params["tool"], params["arguments"])

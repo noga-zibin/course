@@ -5,12 +5,15 @@ from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
 import pytest
+import quickjs
 from fastapi.testclient import TestClient
 
 from game_platform.api import create_app
-from game_platform import game_builder
+from game_platform import game_builder, game_builder_materials
 from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, BuildDeleted, Conversations, run_turn
 from game_platform.game_builder_codex import MODEL, CodexError, Session, command
+from game_platform.game_contract import verify_examples
+from game_platform.game_walkthrough import replay_walkthrough
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import Query, query_store
 
@@ -267,6 +270,72 @@ def test_codex_runner_allows_only_opted_in_web_search(monkeypatch, web_search, i
             session.run("Instructions", "Research prompt", web_search=web_search)
 
 
+def test_codex_authoring_stages_reuse_one_thread(monkeypatch):
+    session = Session.__new__(Session)
+    thread = {"thread": {"id": "same-thread"}, "model": MODEL, "approvalPolicy": "never",
+              "sandbox": {"type": "readOnly"}, "runtimeWorkspaceRoots": []}
+    requests = []
+    sent = []
+    events = iter([
+        {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "rules"}}},
+        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+        {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "presentation"}}},
+        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+    ])
+
+    def request(id, method, params):
+        requests.append(method)
+        return thread
+
+    monkeypatch.setattr(session, "request", request)
+    monkeypatch.setattr(session, "send", sent.append)
+    monkeypatch.setattr(session, "read", lambda deadline: next(events))
+    result = session.run("Instructions", "Write rules",
+                         advance=lambda reply: ("Write presentation", None) if reply == "rules" else None)
+    assert result == "presentation"
+    assert requests == ["initialize", "thread/start"]
+    turns = [message for message in sent if message["method"] == "turn/start"]
+    assert [turn["params"]["threadId"] for turn in turns] == ["same-thread", "same-thread"]
+    assert [turn["params"]["input"][0]["text"] for turn in turns] == ["Write rules", "Write presentation"]
+    assert [turn["id"] for turn in turns] == [3, 4]
+
+
+def test_generated_materials_replay_original_rules():
+    source = game_builder.DOC_ROOT / "games" / "declarative" / "tictactoe.json"
+    draft = json.loads(source.read_text())
+    rehearsal = game_builder_materials.rehearse(draft)
+    material = game_builder_materials.complete(
+        draft, rehearsal,
+        ["Make a line of three.", "Take a square.", "Block a line.", "Make another threat.", "End the game."],
+    )
+    tests = material["unit_tests"]
+    results = verify_examples(draft["server_code"], tests, public_rules_state=True)
+    assert results and all(result["passed"] for result in results), results
+    schemas = {key: tests[key + "_schema"] for key in ("state", "move", "view")}
+    assert replay_walkthrough(draft["server_code"], schemas, material["walkthrough"], [2],
+                              all_state_public=True) == []
+    assert len(material["images"]) == 4 and "<text" not in material["images"][0]["svg"]
+
+
+def test_action_prefixes_preserve_maximum_continuation_and_priority():
+    vm = quickjs.Context()
+    vm.eval(game_builder.ACTION_PREFIXES)
+    vm.eval("""
+        function prefixes(graph, resources) {
+            const actions = maximalResourceActions(
+                'start', resources,
+                (node, resource) => (graph[node]?.[resource] ?? []).map(move => ({move, position: move})),
+                resource => resource
+            );
+            return JSON.stringify(actions.map(({move, remaining}) => [move, remaining]));
+        }
+    """)
+    assert vm.eval("prefixes({start:{1:['a'],2:['b']},a:{2:['end']}}, [2,1])") == '[["a",[2]]]'
+    assert vm.eval("prefixes({start:{1:['a'],2:['b']}}, [1,2])") == '[["b",[1]]]'
+    assert vm.eval("prefixes({start:{1:['a']}}, [1,2])") == '[["a",[2]]]'
+    assert vm.eval("prefixes({start:{2:['a','b']},a:{2:['end']}}, [2,2])") == '[["a",[2]]]'
+
+
 def test_builder_can_preview_record_and_publish_only_the_tested_candidate(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     body, payload = object(), {"name": "Example"}
@@ -294,11 +363,12 @@ def test_builder_can_preview_record_and_publish_only_the_tested_candidate(monkey
 
     catalog_review = {"game": "Example", "findings": "No match.", "games_checked": 5, "related_games": []}
 
-    def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort):
+    def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort, advance=None):
         context = json.loads(prompt)
         assert context["catalog_review"] == catalog_review
         assert context["latest_player_message"] == "Continue the build."
-        assert effort == "high"
+        assert effort == "xhigh"
+        assert schema is game_builder.PLAN_STAGE and callable(advance)
         assert {item["name"] for item in tools} >= {"playwright_game_test", "test_game", "submit_game"}
         args = {"package": {"name": "Example"}}
         assert "error" in call_tool("submit_game", {"test_id": "untested"})
@@ -366,34 +436,6 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
                  stages.append, lambda id, name: published.append((id, name)))
     assert published == [("three-squares", "Three Squares")]
     assert stages.count("refining") == 2
-
-
-def test_standard_starter_is_scoped_to_a_new_build_with_no_catalog_duplicate(monkeypatch):
-    assert game_builder.starter_for("Tic-tac-toe", {}) == "Tic-tac-toe"
-    assert game_builder.starter_for("Tic-tac-toe", {
-        "already-published": {"name": "Three in a row", "aliases": ["Tic-tac-toe (Declarative)"]},
-    }) is None
-    assert game_builder.starter_for("Tic-tac-toe on a 4×4 board", {}) is None
-
-    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
-
-    def respond(instructions, prompt, *, tools, call_tool, **options):
-        names = {entry["name"] for entry in tools}
-        assert "start_game_draft" in names and "read_current_game" not in names
-        assert call_tool("start_game_draft", {})["name"] == "Tic-tac-toe"
-        assert "error" in call_tool("start_game_draft", {})
-        saved = call_tool("read_game_draft", {"fields": ["name", "server_code", "declarative_ui",
-                                                       "game_id", "game_addition_request_id_and_secret"]})
-        assert set(saved) == {"name", "server_code", "declarative_ui"}
-        assert "error" in call_tool("submit_game", {"test_id": "untested"})
-        return json.dumps({"outcome": "incomplete", "message": "Stopped after inspecting the starter."})
-
-    monkeypatch.setattr(game_builder, "AUTHOR_SESSIONS", 1)
-    monkeypatch.setattr(agent, "respond", respond)
-    result = agent.author({"secret": "private"}, [{"role": "user", "text": "Build Tic-tac-toe."}], None,
-                          lambda _: None, lambda *_: pytest.fail("An untested starter must not publish"),
-                          catalog_review={"game": "Tic-tac-toe", "starter": "Tic-tac-toe"})
-    assert result["outcome"] == "incomplete"
 
 
 @pytest.mark.parametrize(("method", "body", "request_count"), [

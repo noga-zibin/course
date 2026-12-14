@@ -15,6 +15,13 @@ in all supported kinds; pass-and-play does not create additional accounts.
 Use the numbered steps to create a new game. For an authorized edit to an existing
 game, follow the partial-update instructions below.
 
+For a named traditional game, check the BuildPlay catalog, verify the standard
+rules against public references, and write original rules and presentation from
+an empty draft. The Portal builder rehearses public-state rules to produce a
+walkthrough and replay examples. It previews the exact draft in Playwright,
+records the required match traces, and publishes the candidate after it passes
+those checks.
+
 1. Write deterministic rules implementing the [server game API](docs/server-side-game-api.md).
    When a move ends the match, return `turn: null` and report the
    [outcome](docs/server-side-game-api.md#match-outcomes) from your rules,

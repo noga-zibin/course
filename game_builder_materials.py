@@ -1,0 +1,245 @@
+"""Derive authoring artifacts from a new draft using the existing game VMs."""
+from __future__ import annotations
+
+import json
+import re
+import resource
+import sys
+from html import escape
+
+from game_platform.declarative_ui import DeclarativeLogic
+from game_platform.game_logic import GameLogic, InvalidMoveError
+from game_platform.game_walkthrough import _players
+from game_platform.tools.publish_declarative_games import scene_event, ui_message
+
+
+def rehearse(draft):
+    schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
+    logic = GameLogic(draft["server_code"], game_schemas=schemas)
+    players = _players(min(draft["allowed_player_counts"]))
+    best = None
+    # Only bounded, deterministic matches. This is authoring material, not
+    # evidence for the publication gate, which independently checks the draft.
+    for seed in (21, 66, 117):
+        ctx = {"players": players, "pot": 0, "move_count": 0}
+        initial = logic.call("newMatch", ctx=ctx, seed=seed)
+        result = initial
+        turns = []
+        checked_move_order = False
+        for ply in range(len(best["turns"]) - 1 if best else 300):
+            if result["turn"] is None:
+                break
+            ctx = {**ctx, "move_count": ply}
+            player = result["turn"][0]
+            state = result["state"]
+            offered = state.get("legal_moves") if isinstance(state, dict) else None
+            if offered == []:
+                raise ValueError("An ongoing state has an empty legal_moves array. Offer a transition or finish.")
+            move = logic.call("computerMove", state, player, ctx=ctx, seed=seed + ply + 1)
+            if isinstance(offered, list) and move not in offered:
+                raise ValueError("computerMove did not return one of the actual legal_moves. Use the same "
+                                 "offered moves for players and bots. Generate chance outcomes in applyMove.")
+            after = logic.call("applyMove", state, player, move, ctx=ctx, seed=seed + ply + 1)
+            if ply == 0:
+                wrong_player = next((p["id"] for p in players if p["id"] not in result["turn"]), None)
+                if wrong_player:
+                    try:
+                        logic.call("applyMove", state, wrong_player, move, ctx=ctx, seed=seed + ply + 1)
+                    except InvalidMoveError:
+                        pass
+                    else:
+                        raise ValueError("applyMove accepted a legal move from an out-of-turn player.")
+            if not checked_move_order and isinstance(move, dict) and len(move) > 1:
+                permuted = dict(reversed(list(move.items())))
+                try:
+                    replayed = logic.call("applyMove", state, player, permuted,
+                                          ctx=ctx, seed=seed + ply + 1)
+                except InvalidMoveError as exc:
+                    raise ValueError("A legal move was rejected when its JSON fields were reordered. "
+                                     "Compare field names and values without depending on ordering.") from exc
+                if replayed != after:
+                    raise ValueError("The result changed when a move's JSON fields were reordered.")
+                checked_move_order = True
+            turns.append({"before": result, "after": after, "move": move, "ctx": ctx, "player": player})
+            result = after
+        if len(turns) >= 4 and result["turn"] is None:
+            best = {"seed": seed, "turns": turns}
+            if len(turns) <= 24:
+                break
+    if best is None:
+        raise ValueError("No complete walkthrough was found in three bounded self-play games. "
+                         "Check for phases or move restrictions that prevent progress. "
+                         f"Initial state: {json.dumps(initial['state'])[:700]}. "
+                         f"Last six moves: {json.dumps([entry['move'] for entry in turns[-6:]])[:500]}. "
+                         f"Last state: {json.dumps(result['state'])[:900]}.")
+    last = best["turns"][-1]
+    # The walkthrough itself is free. Exercise the same terminal transition
+    # with stakes before spending time on presentation and localization.
+    for roster in (players, [{**player, "kind": "computer"} if index == 1 else player
+                             for index, player in enumerate(players)]):
+        stakes = [{**player, "max_loss": int(player["kind"] == "human")} for player in roster]
+        ctx = {**last["ctx"], "players": stakes, "pot": sum(player["max_loss"] for player in stakes)}
+        logic.call("applyMove", last["before"]["state"], last["player"], last["move"], ctx=ctx,
+                   seed=best["seed"] + last["ctx"]["move_count"] + 1)
+    return best
+
+
+def image_for(spec, scene, caption, *, cover=False):
+    width, height = spec["viewport"]["width"], spec["viewport"]["height"]
+    image_width, image_height = (640, 360) if cover else (width, height)
+    scale = min(image_width / width, image_height / height)
+    offset_x, offset_y = (image_width - width * scale) / 2, (image_height - height * scale) / 2
+    output = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {image_width} {image_height}">',
+              '<rect width="100%" height="100%" fill="#f6eee1"/>',
+              f'<g transform="translate({offset_x} {offset_y}) scale({scale})">']
+
+    def color(value, fallback):
+        return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{3,8}", value) else fallback
+
+    boards = {board["id"]: board for board in spec.get("boards", ())}
+    for board in boards.values():
+        x, y = board.get("x", 0), board.get("y", 0)
+        w, h = board.get("width", width), board.get("height", height)
+        fill = color(board.get("color"), "#c6a17e")
+        output.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="{fill}"/>')
+        if board.get("kind") == "grid":
+            rows, cols = board["rows"], board["columns"]
+            for r in range(rows):
+                for c in range(cols):
+                    if (r + c) % 2:
+                        alternate = color(board.get("alternate_color"), "#926d53")
+                        output.append(f'<rect x="{x+c*w/cols}" y="{y+r*h/rows}" width="{w/cols}" '
+                                      f'height="{h/rows}" fill="{alternate}"/>')
+    for path in scene.get("paths", ()):
+        if path.get("points"):
+            points = " ".join(f'{p["x"]},{p["y"]}' for p in path["points"])
+            line = color(path.get("color"), "#76533a")
+            output.append(f'<polyline points="{points}" fill="none" stroke="{line}" '
+                          f'stroke-width="{path.get("width", 2)}"/>')
+    for item in scene.get("pieces", ()):
+        if item.get("hidden") or item.get("parent") or item["board"] not in boards:
+            continue
+        board, point = boards[item["board"]], item["position"]
+        if "cell" in point:
+            cell = next((c for c in board.get("cells", ()) if c["id"] == point["cell"]), None)
+            if cell is not None:
+                x, y = cell["x"], cell["y"]
+            elif board.get("kind") == "grid":
+                r, c = divmod(int(point["cell"]), board["columns"])
+                x = (c + .5) * board["width"] / board["columns"]
+                y = (r + .5) * board["height"] / board["rows"]
+            else:
+                continue
+        else:
+            x, y = point["x"], point["y"]
+        x, y = x + board.get("x", 0), y + board.get("y", 0)
+        shape = spec["piece_types"][item["type"]]
+        size = min(shape.get("width", 36), shape.get("height", 36))
+        fill = color(shape.get("color"), "#e7d2ae")
+        line = color(shape.get("border_color"), "#634739")
+        if shape["shape"] in ("rect", "card", "dice"):
+            output.append(f'<rect x="{x-size/2}" y="{y-size/2}" width="{size}" height="{size}" '
+                          f'rx="4" fill="{fill}" stroke="{line}"/>')
+        else:
+            output.append(f'<circle cx="{x}" cy="{y}" r="{size/2}" fill="{fill}" stroke="{line}"/>')
+        if item.get("text") and not cover:
+            text = escape(str(item["text"]))
+            output.append(f'<text x="{x}" y="{y+size/6}" text-anchor="middle" fill="{line}" '
+                          f'font-size="{size/2}">{text}</text>')
+    return {"caption": caption, "svg": "".join([*output, "</g></svg>"])}
+
+
+def complete(draft, rehearsal, captions):
+    steps = rehearsal["turns"]
+    spec = draft["declarative_ui"]
+    ui = DeclarativeLogic(spec)
+    if not draft.get("all_state_public"):
+        raise ValueError("Automatic materials require a draft with public rules state.")
+    if len(captions) != 5 or any(not isinstance(c, str) or not c.strip() for c in captions):
+        raise ValueError("Supply five distinct captions: goal, first three moves, and finish.")
+    if len(set(captions)) != 5:
+        raise ValueError("The five captions must be distinct.")
+
+    seen_actions = set()
+    for index, entry in enumerate(steps):
+        move = entry["move"]
+        shape = type(move).__name__
+        if isinstance(move, dict):
+            shape = tuple((field, value if field in ("type", "kind", "action") and isinstance(value, str)
+                           else type(value).__name__) for field, value in sorted(move.items()))
+        if index >= 3 and index != len(steps) - 1 and (shape in seen_actions or len(seen_actions) >= 16):
+            continue
+        seen_actions.add(shape)
+        ctx = entry["ctx"]
+        seat = next(i for i, player in enumerate(ctx["players"]) if player["id"] == entry["player"])
+        message = ui_message(None, entry["before"], ctx, seat, rehearsal["seed"], spec.get("strings"),
+                             public_rules_state=True)
+        try:
+            scene_event(ui, message, ui.reduce(message), move)
+        except ValueError as exc:
+            raise ValueError(f"Walkthrough move {index + 1} cannot be played through the UI: {exc}") from exc
+
+    def picture(result, ctx, seat, caption, *, cover=False):
+        message = ui_message(None, result, ctx, seat, rehearsal["seed"], spec.get("strings"),
+                             public_rules_state=True)
+        if "acting_for_player_index" in message:
+            message["acting_for_player_index"] = None
+        scene = ui.reduce(message)["scene"]
+        return image_for(spec, scene, caption, cover=cover)
+
+    cases = []
+    indexes = [0, len(steps) // 2, len(steps) - 1]
+    for kind, index in zip(("initial", "intermediate", "terminal"), indexes, strict=True):
+        entry = steps[index]
+        before, after, ctx = entry["before"], entry["after"], entry["ctx"]
+        player = entry["player"]
+        seat = next(i for i, p in enumerate(ctx["players"]) if p["id"] == player)
+        other = (seat + 1) % len(ctx["players"])
+        after_ctx = {**ctx, "move_count": ctx["move_count"] + 1}
+        cases.append({
+            "name": kind.title() + " move", "description": "Replay a witnessed legal move.",
+            "kind": kind, "ctx": {**ctx, "seed": rehearsal["seed"] + index + int(index != 0)},
+            "player_id": player, "other_player_id": ctx["players"][other]["id"], "move": entry["move"],
+            "state": before["state"], "view_of_mover": before["state"], "view_of_other": before["state"],
+            "expected_state": after["state"], "expected_view_of_mover": after["state"],
+            "expected_view_of_other": after["state"], "expected_turn": after["turn"],
+            "images": [picture(before, ctx, i, "Before the move") for i in (seat, other)] +
+                      [picture(after, after_ctx, i, "After the move") for i in (seat, other)],
+            **({"expected_outcome": after["outcome"], "expected_payouts": after["payouts"]}
+               if kind == "terminal" else {}),
+        })
+    sample = steps[indexes[1]]
+    walk = [{"text": captions[0]}]
+    for index, entry in enumerate(steps):
+        caption = captions[index + 1] if index < 3 else captions[4] if index == len(steps) - 1 else None
+        walk.append({**({"text": caption} if caption else {}), "move": entry["move"]})
+
+    return {
+        "tutorial": {"text": captions[0], "html": '<meta name="viewport" content="width=device-width">'
+                     f'<p>{escape(captions[0])}</p>'},
+        "walkthrough": {"seed": rehearsal["seed"], "vary_seed": True, "steps": walk},
+        "unit_tests": {**draft["unit_tests"], "cases": cases},
+        "images": [
+            picture(steps[0]["before"], steps[0]["ctx"], 0, "Cover", cover=True),
+            picture(steps[0]["before"], steps[0]["ctx"], 0, "Opening position"),
+            picture(sample["before"], sample["ctx"], 0, "During the game"),
+            picture(steps[-1]["after"], steps[-1]["ctx"], 0, "Finished game"),
+        ],
+    }
+
+
+def main():
+    resource.setrlimit(resource.RLIMIT_AS, (768 * 1024 * 1024,) * 2)
+    data = json.load(sys.stdin)
+    try:
+        if data["operation"] == "rehearse":
+            result = rehearse(data["draft"])
+        else:
+            result = complete(data["draft"], data["rehearsal"], data["captions"])
+        print(json.dumps({"result": result}, ensure_ascii=False))
+    except Exception as error:
+        print(json.dumps({"error": str(error)[:3000]}))
+
+
+if __name__ == "__main__":
+    main()
