@@ -9,7 +9,7 @@ from collections import Counter
 from html import escape
 
 from game_platform.declarative_ui import DeclarativeLogic
-from game_platform.game_logic import GameLogic, InvalidMoveError
+from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.game_traces import MAX_MOVES_PER_MATCH
 from game_platform.game_walkthrough import _players
 from game_platform.game_ui_actions import replay_actions, scene_event, ui_message
@@ -21,7 +21,14 @@ MAX_REHEARSAL_VISITS = 24
 def rehearse(draft):
     schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
     logic = GameLogic(draft["server_code"], game_schemas=schemas)
-    players = _players(min(draft["allowed_player_counts"]))
+    counts = sorted(draft["allowed_player_counts"])
+    for count in counts[1:]:
+        ctx = {"players": _players(count), "pot": 0, "move_count": 0}
+        try:
+            logic.call("newMatch", ctx=ctx, seed=21)
+        except GameLogicError as exc:
+            raise ValueError(f"newMatch failed for {count} players: {exc}") from exc
+    players = _players(counts[0])
     best = None
     # Only bounded, deterministic matches. This is authoring material, not
     # evidence for the publication gate, which independently checks the draft.
