@@ -14,6 +14,8 @@ import secrets as secrets_module
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
+from typing import Literal
 
 TRACE_KIND = "game_test_traces"
 CHUNK_CHARS = 180_000
@@ -1030,12 +1032,15 @@ def _iso(value):
 def make_router(platform_dependency):
     from fastapi import APIRouter, Depends, Header, HTTPException, Request
     from pydantic import BaseModel, Field
+    from starlette.concurrency import run_in_threadpool
 
     from game_platform.agent_import import GameImport, GameSubmission
+    from game_platform import game_builder_javascript
 
     router = APIRouter()
 
-    def validation_slot(request: Request):
+    @contextmanager
+    def acquire_validation_slot(request: Request):
         # Share the import budget: test-page checks spawn the same expensive
         # validators and must not provide an unbounded bypass around POST /games.
         slots = request.app.state.import_slots
@@ -1046,6 +1051,15 @@ def make_router(platform_dependency):
             yield
         finally:
             slots.release()
+
+    def validation_slot(request: Request):
+        with acquire_validation_slot(request):
+            yield
+
+    class JavaScriptIn(BaseModel):
+        secret: str = Field(min_length=1, max_length=200)
+        source: str = Field(max_length=game_builder_javascript.MAX_SOURCE_BYTES)
+        profile: Literal["scratch", "server", "ui"] = "scratch"
 
     class ConfigIn(BaseModel):
         num_players: int = Field(ge=1, le=10)
@@ -1127,6 +1141,30 @@ def make_router(platform_dependency):
                 422,
                 f"the game does not allow {config.num_players} players",
             )
+
+    def evaluate_javascript(request, payload):
+        with acquire_validation_slot(request):
+            return game_builder_javascript.evaluate(payload.source, payload.profile)
+
+    @router.post("/game-test/javascript", openapi_extra={"requestBody": {
+        "required": True, "content": {"application/json": {"schema": JavaScriptIn.model_json_schema()}},
+    }})
+    async def test_javascript(request: Request):
+        # Bound the body before parsing it, including requests using chunked transfer.
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > game_builder_javascript.MAX_BODY_BYTES:
+                raise HTTPException(413, "JavaScript test request is too large")
+            raw.extend(chunk)
+        try:
+            payload = JavaScriptIn.model_validate_json(raw)
+            source_bytes = len(payload.source.encode("utf-8"))
+        except ValueError:
+            raise HTTPException(422, "invalid JavaScript test request") from None
+        if source_bytes > game_builder_javascript.MAX_SOURCE_BYTES:
+            raise HTTPException(413, "JavaScript source exceeds 64 KiB")
+        check_secret(payload.secret, request)
+        return await run_in_threadpool(evaluate_javascript, request, payload)
 
     def owned_submission(store, secret, submission_id):
         row = submission_by_id(store, secret_hash(secret), submission_id)

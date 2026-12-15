@@ -43,6 +43,29 @@ def api():
     return api
 
 
+def test_javascript_evaluates_isolated_snippets_before_submission(api):
+    path = "/game-test/javascript"
+    first = api.ok("POST", path, json={"secret": SECRET, "source": """
+        globalThis.scratch = 3;
+        ({count: scratch * 4, network: typeof fetch, files: typeof require})
+    """})
+    assert first == {"ok": True, "result": {"count": 12, "network": "undefined", "files": "undefined"}}
+    second = api.ok("POST", path, json={"secret": SECRET, "source": "typeof scratch"})
+    assert second == {"ok": True, "result": "undefined"}
+
+
+@pytest.mark.parametrize(("source", "profile", "error"), [
+    ("while (true) {}", "server", "time limit"),
+    ("new ArrayBuffer(32 * 1024 * 1024)", "ui", "out of memory"),
+    ("'x'.repeat(70000)", "scratch", "too large"),
+])
+def test_javascript_evaluation_enforces_sandbox_limits(api, source, profile, error):
+    result = api.ok("POST", "/game-test/javascript",
+                    json={"secret": SECRET, "source": source, "profile": profile})
+    assert result["ok"] is False
+    assert error in result["error"]
+
+
 def submit(api, secret=SECRET, body=BODY):
     response = api.client.post(
         "/game-test/submissions",

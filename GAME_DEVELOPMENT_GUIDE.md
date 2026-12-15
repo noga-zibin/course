@@ -24,6 +24,24 @@ It has public web search, scoped BuildPlay API tools and optional temporary
 scratch files. Use `write_scratch_file` and `read_scratch_file` with plain
 filenames. The scratch directory is deleted when the request ends.
 
+The builder also has a shared read-only `core/` directory containing the
+tracked GitHub repository. The worker refreshes `main` before authoring
+and pins that commit for the build. Use `list_core_directory` to find files
+and `read_core_file` to page through UTF-8 source when a contract needs
+clarification. Write new game code in the draft or scratch files.
+
+Use `test_javascript` to run a self-contained snippet before submitting the
+game. This calls `POST /game-test/javascript` with `source`, an optional
+`profile`, and the game credential supplied by the worker. Put a JSON-compatible
+value in the final expression. The API returns `{"ok":true,"result":...}` or
+`{"ok":false,"error":"..."}`. The default `scratch` profile allows one second
+and 64 MiB of QuickJS heap. Use `server` for the 100 ms and 64 MiB rules
+budget, or `ui` for the 50 ms and 16 MiB presentation budget. All profiles
+use a fresh, isolated QuickJS context with a 256 KiB stack and no filesystem,
+network, DOM, or game-specific globals. For example, evaluate board setup and
+starting inventories for every supported player count. Continue through the
+normal submission, server checks, and scene play tests afterward.
+
 1. Write deterministic rules implementing the [server game API](docs/server-side-game-api.md).
    When a move ends the match, return `turn: null` and report the
    [outcome](docs/server-side-game-api.md#match-outcomes) from your rules,

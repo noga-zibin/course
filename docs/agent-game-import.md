@@ -377,6 +377,15 @@ distributed user quotas.
 
 ## Declarative play tests
 
+Before submission, `POST /game-test/javascript` can evaluate a standalone
+QuickJS snippet. Send `secret`, `source`, and optionally `profile` (`scratch`,
+`server`, or `ui`). This uses the same game credential format as the other
+test calls and does not require a submission ID. The final expression must be
+JSON-compatible. A successful run returns `{"ok":true,"result":...}`. A
+JavaScript failure returns `{"ok":false,"error":"..."}`. Source and serialized
+result are bounded to 64 KiB each. See the
+[development guide](../GAME_DEVELOPMENT_GUIDE.md) for the sandbox limits.
+
 1. Read `GET /games/schema` and `GET /v2/games/carousels`. Prepare the game
    package and generate a private game secret. For a gameplay edit, stage the
    complete merged package with its existing `game_id`.
