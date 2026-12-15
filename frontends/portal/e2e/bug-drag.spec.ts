@@ -1,4 +1,4 @@
-import {selectDrawerItem,createUser,loginAs,uniqueName} from './helpers';
+import {createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page,type Locator} from '@playwright/test';
 
 test.beforeEach(async({baseURL})=>{
@@ -27,17 +27,19 @@ test('the bug control docks beside the bell and can be dragged over an account d
   expect(Math.abs(initial.y-bell.y)).toBeLessThan(1);
   expect(Math.abs(initial.x+initial.width-bell.x)).toBeLessThan(1);
   await expect(page.getByTestId('match-focus-button')).toHaveCount(0);
-  await selectDrawerItem(page,'account');
-  await expect(page.getByRole('button',{name:'Close dialog',exact:true})).toBeVisible();
-  await drag(page,control,240,270,isMobile);
+  await page.getByTestId('toolbar-account').click();
+  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  const floating=page.locator('[data-bug-overlay]').getByRole('button',{name:label,exact:true});
+  await drag(page,floating,240,270,isMobile);
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
-  await expect.poll(async()=>(await control.boundingBox())!.x).toBeGreaterThan(150);
-  const moved=(await control.boundingBox())!;
-  expect(moved.x).toBeGreaterThan(150);expect(moved.y).toBeGreaterThan(180);
+  await expect.poll(async()=>{
+    const box=await floating.boundingBox();
+    return Boolean(box&&box.x>150&&box.y>180);
+  }).toBe(true);
 
-  await drag(page,control,140,175,isMobile);
+  await drag(page,floating,140,175,isMobile);
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
-  if(isMobile)await control.tap();else await control.click();
+  if(isMobile)await floating.tap();else await floating.click();
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeVisible();
   await expect(page.getByText('Your screenshot, recent app logs, errors, API timings, pages, device details, and account identity will be included. Passwords and API request bodies are excluded from diagnostics.',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true})).toBeVisible();
@@ -45,13 +47,15 @@ test('the bug control docks beside the bell and can be dragged over an account d
 
 test('moved bug control clamps after viewport changes and retains keyboard activation',async({page,isMobile})=>{
   await page.setViewportSize({width:900,height:650});await page.goto('/portal');
-  await selectDrawerItem(page,'account');
-  const control=page.getByRole('button',{name:label,exact:true});await expect(control).toBeVisible();
+  await page.getByTestId('toolbar-account').click();
+  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  const control=page.locator('[data-bug-overlay]').getByRole('button',{name:label,exact:true});
   await drag(page,control,899,649,isMobile);
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
+  await expect.poll(async()=>(await control.boundingBox())!.x).toBeGreaterThan(800);
   await page.setViewportSize({width:320,height:480});
   await expect.poll(async()=>{const box=(await control.boundingBox())!;return box.x>=0&&box.y>=0&&box.x+box.width<=320&&box.y+box.height<=480;}).toBe(true);
-  await control.focus();await page.keyboard.press('Enter');
+  await control.press('Enter');
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeVisible();
 });
 
