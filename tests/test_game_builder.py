@@ -733,6 +733,49 @@ def test_game_api_retries_temporary_reads_without_replaying_writes(monkeypatch, 
     assert attempts == [method] * request_count
 
 
+@pytest.mark.parametrize("local_id", ["", "const id = ctx.players[playerSeat].id;"])
+def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
+    """Run the assembled callbacks through the same QuickJS rehearsal as the builder."""
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    rehearsals = []
+    view_fields = [{"name": "seat", "definition": '{"type":"integer"}', "required": True}]
+    view_for = "return {seat: playerSeat, legal_moves: state.legal_moves};"
+    apply_move = local_id + """
+        if (playerSeat !== ctx.move_count % 2) throw new InvalidMove("Illegal move");
+        if (id !== ctx.players[playerSeat].id) throw new Error("Mismatched actor");
+        if (ctx.move_count < 3) return {state, turn: [1 - playerSeat]};
+        return {state: {legal_moves: []}, turn: null, outcome: {kind: "win", winner_ids: [id]}};
+    """
+
+    def materials(operation, draft):
+        assert operation == "rehearse"
+        rehearsals.append(game_builder_materials.rehearse(draft))
+        return rehearsals[-1]
+
+    def respond(_instructions, _prompt, *, advance, **_):
+        prompt, schema = advance("{}")
+        assert schema is game_builder.RULE_STAGE and game_builder.RULE_BODY_BINDINGS in prompt
+        rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
+                     all_state_public=False, state_fields=[], view_fields=view_fields, move_variants=[{"fields": []}],
+                     helpers="", new_match="return {state: {legal_moves: [{}]}, turn: [0]};",
+                     apply_move=apply_move, computer_move="return {};", random_move="return {};", view_for=view_for)
+        prompt, schema = advance(json.dumps(rules))
+        assert schema is game_builder.PRIVATE_RULES_REVIEW and game_builder.RULE_BODY_BINDINGS in prompt
+        prompt, schema = advance(json.dumps(dict(changes=[], state_fields=[], move_variants=[],
+                                                 view_for=view_for, view_fields=view_fields)))
+        assert schema is game_builder.PRESENTATION_STAGE, prompt
+        raise game_builder.Published()
+
+    monkeypatch.setattr(agent, "read_contract", lambda _: [])
+    monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(agent, "draft_materials", materials)
+    agent.author({"secret": "private"}, [{"role": "user", "text": "Build."}], None,
+                 lambda *_: None, lambda *_: None, catalog_review={})
+    rehearsal, = rehearsals
+    last = rehearsal["turns"][-1]
+    assert last["after"]["outcome"]["winner_ids"] == [last["ctx"]["players"][1]["id"]]
+
+
 def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     preview = [{"type": "image", "url": "data:image/jpeg;base64,sample"}]

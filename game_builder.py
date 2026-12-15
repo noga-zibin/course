@@ -165,13 +165,14 @@ For example, evaluate a setup function for each supported player count and inspe
 its actual dimensions and inventories. Use mutation tools only in an
 unstructured authoring turn or when the worker requests them.
 
-1. The rules interface is newMatch(ctx), applyMove(state,id,move,ctx),
-   computerMove(state,id,ctx), and randomMove(state,id,ctx). The worker assembles
-   these bodies into const game during a structured rules turn and passes roster
-   seat numbers to the structured callbacks.
+1. The server calls newMatch(ctx), applyMove(state,id,move,ctx),
+   computerMove(state,id,ctx), and randomMove(state,id,ctx). For structured rules
+   the worker assembles const game and supplies both the string id and numeric
+   playerSeat in player callbacks. In standalone code derive the seat from ctx.players.
    Supply runnable JavaScript and Draft 2020-12 JSON
    Schemas. ctx.players supplies IDs and ctx.random() is seeded.
-   newMatch/applyMove return {state,turn:[id]} while playing. A terminal result is
+   While playing return {state,turn:[seatIndex]} in structured rules. The worker
+   converts seats to the server's turn:[id] format. A terminal result is
    {state,turn:null,outcome} with a win or draw. Structured rules get standard token
    payouts if omitted. Unstructured rules must supply terminal payouts that sum to
    ctx.pot and pay only active humans. Throw new InvalidMove('Illegal move') on invalid moves.
@@ -325,6 +326,13 @@ LOCALIZATION_STAGE = output_object({
     locale: output_object({"metadata": TEXT_LIST, "captions": TEXT_LIST, "client": TEXT_LIST})
     for locale in LOCALE_CODES if locale != "en"
 })
+RULE_BODY_BINDINGS = (
+    "In structured rules new_match has only ctx. The apply_move body has state, playerSeat, move, ctx "
+    "and id. The computer_move, random_move and view_for bodies have state, playerSeat, ctx and id. "
+    "For a player, id is the string ctx.players[playerSeat].id. Use playerSeat for zero-based roster "
+    "indexes and id for player identity, including winner_ids. For a spectator view, id is null and "
+    "playerSeat is -1. Pass any values needed by shared helpers as explicit arguments. "
+)
 RULE_ADAPTERS = """
 newMatch(ctx) {
     return normalizeRosterTurn(createOriginalMatch(ctx), ctx);
@@ -332,7 +340,7 @@ newMatch(ctx) {
 applyMove(state, id, move, ctx) {
     const playerSeat = ctx.players.findIndex(player => player.id === id);
     if (playerSeat < 0) throw new InvalidMove("Illegal move");
-    const result = normalizeRosterTurn(applyOriginalMove(state, playerSeat, move, ctx), ctx);
+    const result = normalizeRosterTurn(applyOriginalMove(state, playerSeat, move, ctx, id), ctx);
     if (result.turn !== null || result.payouts !== undefined) return result;
     const payouts = {};
     if (ctx.pot > 0) {
@@ -1109,10 +1117,7 @@ class BuildAgent:
                         "the generators return must be accepted by applyMove, with exactly the offered move fields. "
                         "Property order has no meaning in JSON. Compare the move's field names and values, not "
                         "JSON.stringify(move), and reject null, arrays and malformed moves as InvalidMove. "
-                        "Parameters for each body are new_match(ctx), apply_move(state,playerSeat,move,ctx), "
-                        "computer_move(state,playerSeat,ctx), random_move(state,playerSeat,ctx), and "
-                        "view_for(state,playerSeat,ctx). playerSeat is a zero-based numeric roster index. "
-                        "The adapter converts the incoming server string ID before calling your function. "
+                        + RULE_BODY_BINDINGS +
                         "Return an empty view_for body for public state. For hidden-state games, view_for returns "
                         "only what the viewing seat can see, with a spectator projection when playerSeat is -1. "
                         "Keep decks and opponents' private information out of every viewer projection. Include "
@@ -1251,7 +1256,8 @@ class BuildAgent:
                         phase = -2
                         return (
                             "Review the private-state rules you just wrote against the researched rules before "
-                            "the worker rehearses them. Trace the smallest roster and, if supported, the largest. Trace "
+                            "the worker rehearses them. " + RULE_BODY_BINDINGS +
+                            "Trace the smallest roster and, if supported, the largest. Trace "
                             "normal round completion, the last phase, every type of forced transition, ties, "
                             "partial or unequal contributions, and opportunities to act again after resources "
                             "change. In a betting game check full raises reopen action, short increases only reopen "
@@ -1342,7 +1348,9 @@ class BuildAgent:
                             helper_source,
                             ROSTER_TURN,
                             "function createOriginalMatch(ctx) {\n" + new_match_source + "\n}",
-                            "function applyOriginalMove(state, playerSeat, move, ctx) {\n" + apply_source + "\n}",
+                            # Keep the original four arguments in order. A nested lexical scope
+                            # also accepts bodies that already derive their own const id.
+                            "function applyOriginalMove(state, playerSeat, move, ctx, id) {\n{\n" + apply_source + "\n}\n}",
                             "const game = {",
                             ",\n".join([RULE_ADAPTERS, *methods]),
                             "};",
@@ -1526,7 +1534,7 @@ class BuildAgent:
                     corrections += 1
                     if corrections > (4 if phase == 1 else 2):
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
-                    guidance = ""
+                    guidance = " " + RULE_BODY_BINDINGS if phase == 0 else ""
                     if phase == 1 and corrections >= 2:
                         guidance = (" Keep the visible game objects and their tap interactions. Simplify their "
                                     "layout and omit optional paths. For each drag target, add the scene target "

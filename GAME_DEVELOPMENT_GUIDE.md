@@ -59,6 +59,16 @@ starting inventories for every supported player count. Continue through the
 normal submission, server checks, and scene play tests afterward.
 
 1. Write deterministic rules implementing the [server game API](docs/server-side-game-api.md).
+   In a structured Portal build, supply callback bodies only. The worker gives
+   `new_match` just `ctx`. The `apply_move`, `computer_move`, `random_move` and
+   `view_for` bodies receive `state`, `ctx`, a numeric `playerSeat` and a string
+   `id`. Only `apply_move` receives `move`. For a player,
+   `ctx.players[playerSeat].id === id`. A spectator has `playerSeat === -1`
+   and `id === null`. Pass these values explicitly to shared helpers.
+   Return seat indexes in structured `turn` arrays. The worker converts them
+   to player IDs. Always use string IDs in `winner_ids` and as payout keys.
+   Standalone server code uses the server API directly and derives seat
+   indexes from the roster when needed.
    When a move ends the match, return `turn: null` and report the
    [outcome](docs/server-side-game-api.md#match-outcomes) from your rules,
    including in free and offline matches. Use `win` with the winning
