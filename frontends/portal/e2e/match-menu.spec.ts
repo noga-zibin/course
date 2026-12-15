@@ -28,7 +28,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   const gameId=await createGame(request,uniqueName('Match menu game'));
   const response=await request.get(`/games/${gameId}`);expect(response.ok(),await response.text()).toBeTruthy();
   const game=await response.json();
-  await page.setViewportSize({width,height:900});await loginAs(page,owner);
+  await page.setViewportSize({width,height:width===390?667:900});await loginAs(page,owner);
   await page.goto(`/portal#game=${game.id}`);
   await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();
   const menu=page.getByTestId('match-menu-button'),group=page.getByTestId('match-floating-controls');
@@ -38,11 +38,22 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await expect(group).toHaveCount(1);await expect(group.getByRole('button')).toHaveCount(12);
   await expect(group.getByTestId('toolbar-match-chat')).toHaveAccessibleName('Chats');
   await expect(group.getByTestId('toolbar-store')).toHaveCount(0);
+  await rememberBoard(page);
+  const chatMatchUrl=page.url();
   await group.getByTestId('toolbar-match-chat').click();
   const chat=page.getByRole('dialog',{name:'Chats',exact:true});
   await expect(chat.getByTestId('reaction-picker').getByRole('button')).toHaveCount(6);
-  await chat.getByRole('button',{name:'Close dialog'}).click();
+  await expect(chat.getByRole('heading',{name:'Chats',exact:true})).toHaveCount(0);
+  await expect(page.getByTestId('match-menu-button')).toHaveCount(0);
+  const bar=chat.getByTestId('chat-bar');
+  await expect(bar).toBeVisible();
+  expect(await bar.boundingBox()).toMatchObject({x:0,y:0,width});
+  expect(await chat.evaluate(element=>[[1,1],[innerWidth-2,innerHeight-2],[innerWidth/2,innerHeight/2]]
+    .every(([x,y])=>element.contains(document.elementFromPoint(x,y))))).toBe(true);
+  await bar.getByRole('button',{name:'Close',exact:true}).click();
   await expect(chat).toHaveCount(0);
+  await assertBoardUnchanged(page);
+  expect(page.url()).toBe(chatMatchUrl);
   if (width === 1440) {
     for (const id of ['toolbar-brand','history-status']) {
       const box = await group.getByTestId(id).boundingBox();
@@ -296,7 +307,7 @@ async function leavingGame(request:APIRequestContext){
   expect(response.ok(),await response.text()).toBeTruthy();return(await response.json()).id;
 }
 
-test('a multiplayer lobby starts on the final join and exposes names, navigation and leaving in a closable menu',async({page,browser,request,baseURL})=>{
+test('a multiplayer lobby starts on the final join and exposes names, navigation and leaving in a closable menu',async({page,browser,request,baseURL},info)=>{
   const gameId=await leavingGame(request);
   const host=await createUser(request,uniqueName('Menu lobby host')),guest=await createUser(request,uniqueName('Menu lobby guest'));
   await loginAs(page,host);await page.goto(`/portal#game=${gameId}`);
@@ -317,6 +328,32 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
       await expect(playerPage.getByTestId('game-stage')).toBeVisible();await expect(playerPage.getByTestId('drawer-items')).toHaveCount(0);
       await expect(playerPage.getByTestId('match-menu-button')).toHaveAttribute('aria-expanded','false');
     }
+    const room={id:'a'.repeat(64),title:'',members:{[host.id]:host.display_name,[guest.id]:guest.display_name}};
+    await page.route('**/messenger/rooms',route=>route.fulfill({json:room}));
+    await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
+    const thread='/messenger/rooms/'+room.id;
+    const messages=Array.from({length:24},(_,i)=>({
+      room,id:'match-chat-'+i,stamp:Date.now()+i,sender:guest.id,kind:'text',text:'Match message '+i,
+    }));
+    await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({json:{
+      room,older:null,items:new URL(route.request().url()).searchParams.has('after')?[]:messages,
+    }}));
+    await page.setViewportSize({width:390,height:667});
+    const matchUrl=page.url();
+    await page.getByTestId('toolbar-match-chat').click();
+    const chat=page.getByRole('dialog',{name:'Chats',exact:true});
+    const bar=chat.getByTestId('chat-bar');
+    await expect(bar.getByRole('button',{name:guest.display_name,exact:true})).toBeVisible();
+    await expect(bar.getByRole('button',{name:'Menu',exact:true})).toHaveCount(0);
+    await expect(chat.getByRole('heading',{name:'Chats',exact:true})).toHaveCount(0);
+    await expect(chat.getByText('Match message 23',{exact:true})).toBeInViewport();
+    await expect(chat.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
+    await expect(chat.getByRole('button',{name:'Send',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('full-screen-match-chat.png')});
+    await bar.getByRole('button',{name:'Close',exact:true}).click();
+    await expect(chat).toHaveCount(0);
+    await expect(page.getByTestId('game-stage')).toBeVisible();
+    expect(page.url()).toBe(matchUrl);
     await page.getByTestId('match-menu-button').click();await expect(matchMenu(page)).toBeVisible();
     await expect(matchMenu(page).getByTestId('match-details').getByText(host.display_name,{exact:true})).toBeVisible();
     await expect(matchMenu(page).getByTestId('match-details').getByText(guest.display_name,{exact:true})).toBeVisible();

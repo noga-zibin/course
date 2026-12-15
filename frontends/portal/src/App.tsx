@@ -605,11 +605,12 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
   const matchMembers=ownsSeat&&boardMatch&&!isSinglePlayerMatch(boardMatch)
     ? [...new Set(activePlayers.map(player=>player.user_id!))].sort() : [];
-  const matchChat=matchChatOpen&&Chats&&<Chats key={JSON.stringify(matchMembers)} fill={Platform.OS!=='web'} readable={destinationVisible} initialRoom="" friend="" friendCode=""
+  const matchChat=matchChatOpen&&Chats ? (actions:React.ReactNode)=><Chats key={JSON.stringify(matchMembers)} fill
+    matchNavigation={{close:closeMatchChat,actions}} readable={destinationVisible} initialRoom="" friend="" friendCode=""
     matchReactionId={boardMatch?.status==='ongoing'?boardMatch.id:undefined}
     initialMembers={matchMembers.length>=2&&matchMembers.length<=8?JSON.stringify(matchMembers):undefined}
     openInvite={async code=>{closeMatchChat();await openInvite(code);}} onCall={enterCall}
-    endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
+    endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/> : undefined;
   const Calls=screen==='calls'?(require('./ui/Chats') as typeof import('./ui/Chats')).Calls:null;
   const Store=screen==='store'?(require('./ui/Store') as typeof import('./ui/Store')).Store:null;
   const Build=screen==='build'?(require('./ui/Build') as typeof import('./ui/Build')).Build:null;
@@ -725,6 +726,7 @@ export default function App() {
   const boardVisible=Boolean(p.ready&&match&&match.status!=='waiting_for_players'&&match.end_reason!=='rematch_declined');
   const matchKey=JSON.stringify([p.baseUrl,p.account?.id,match?.id]);
   const [chatMatch,setChatMatch]=useState<string|null>(null);
+  const matchChatOpen=boardVisible&&chatMatch===matchKey;
   useEffect(()=>setChatMatch(null),[matchKey]);
   const [paintedTurn,setPaintedTurn]=useState<{key:string; seats:number[]|null}|null>(null);
   const onScene=useCallback<MatchHistoryController['onScene']>((scene,applied)=>{
@@ -766,13 +768,13 @@ export default function App() {
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly}>
       <ErrorBoundary>
         {EmbeddedGameHost&&embedded?<EmbeddedGameHost spec={JSON.parse(embedded.textContent||'null')}/>:
-          <PortalApp openMatchChat={openMatchChat} matchChatOpen={boardVisible&&chatMatch===matchKey} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} onChatLayout={setChatLayout} history={{...history,onScene}}/>}
+          <PortalApp openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} onChatLayout={setChatLayout} history={{...history,onScene}}/>}
       </ErrorBoundary>
       <BugReporter onFeedback={id=>{
         if(headerNavigation.current)headerNavigation.current.feedback(id);
         else if(Platform.OS==='web')window.location.assign(id ? '/portal#feedback='+encodeURIComponent(id) : '/portal#feedback');
       }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
-      {!chatLayout&&<BugButton toolbarLinks={!embedded?reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
+      {!chatLayout&&!matchChatOpen&&<BugButton toolbarLinks={!embedded?reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
         onMatchChat={boardVisible?openMatchChat:undefined}

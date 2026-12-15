@@ -7,10 +7,10 @@ import {Copy, Dialog, colors} from './components';
 import {ReactionEmote} from './ReactionEmote';
 import {useApp} from './context';
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Pressable, StyleSheet, View} from 'react-native';
 import Animated, {FadeIn, FadeOut} from 'react-native-reanimated';
 
-export function MatchReactions({match, chat, openChat, closeChat}: {match: Match; openChat:()=>void; chat: React.ReactNode; closeChat:()=>void}) {
+export function MatchReactions({match, chat, openChat, closeChat}: {match: Match; openChat:()=>void; chat?:(actions:React.ReactNode)=>React.ReactNode; closeChat:()=>void}) {
   const {p, run} = useApp();
   const [lastSentAt, setLastSentAt] = useState<number | null>(null);
   const [shown, setShown] = useState<MatchReaction[]>([]);
@@ -97,8 +97,8 @@ export function MatchReactions({match, chat, openChat, closeChat}: {match: Match
       ))}
     </View>
     </View>
-    {chat&&<Dialog visible instant startAtEnd={Platform.OS==='web'} fillBody={Platform.OS!=='web'} title={copyText('Chats')} onClose={closeChat}>
-      {canReact && (local || !p.messengerAvailable || match.players.filter(player=>player.active!==false && player.kind==='human').length>8) && <View testID="reaction-picker" style={styles.emoteRow}>
+    {chat&&<Dialog visible instant fullScreen hideHeader title={copyText('Chats')} onClose={closeChat}>
+      {chat(canReact && (local || !p.messengerAvailable || match.players.filter(player=>player.active!==false && player.kind==='human').length>8) && <View testID="reaction-picker" style={styles.emoteRow}>
         {REACTION_EMOTES.map(emote => (
           <Pressable key={emote} testID={`reaction-pick-${emote}`} accessibilityRole="button"
             accessibilityLabel={copyText(REACTION_EMOTE_LABELS[emote])}
@@ -108,8 +108,7 @@ export function MatchReactions({match, chat, openChat, closeChat}: {match: Match
             <Copy small>{copyText(REACTION_EMOTE_LABELS[emote])}</Copy>
           </Pressable>
         ))}
-      </View>}
-      {chat}
+      </View>)}
     </Dialog>}
   </>;
 }

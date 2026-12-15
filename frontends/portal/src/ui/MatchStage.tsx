@@ -31,7 +31,7 @@ import {PreviousOpponents} from './PreviousOpponents';
 import {GameVoteCard} from './GameVote';
 import {JoinCodeShareCard, JoinWithCodePanel} from './JoinCode';
 
-export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,menuHeader,menuExtras,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat:ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
+export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,menuHeader,menuExtras,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode)=>ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
   const {p,run,navigate,notify,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
   const match=p.selectedMatch!, game=p.game;
   const gameTitle=game?.name||matchGameName(match,p,copyText('Tic-tac-toe'))||copyText('Match');
