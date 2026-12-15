@@ -388,9 +388,10 @@
       video.muted = true;
       video.playsInline = true;
       video.srcObject = stream;
-      await Promise.race([video.play(), new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Tab capture timed out")), 8000);
+      const playing = await Promise.race([video.play().then(() => true), new Promise(resolve => {
+        timer = setTimeout(() => resolve(false), 8000);
       })]);
+      if (!playing) return null;
       const {videoWidth: width, videoHeight: height} = video;
       if (!width || !height || !isCurrentTab() || hasPrivateContent()) return null;
       const scale = Math.min(1, 1280 / width, 1600 / height);
