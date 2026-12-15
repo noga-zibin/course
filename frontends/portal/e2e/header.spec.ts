@@ -254,7 +254,7 @@ test('game details and browsing share the left drawer without a full-screen butt
     await matches.click();await expect(page).toHaveURL(/#matches$/);
     await menu.click();await expect(matches).toHaveAttribute('aria-current','page');
     await page.getByTestId('header-calls').click();await expect(page).toHaveURL(/#calls$/);
-    await expect(page.getByRole('heading',{name:'Calls',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'New call',exact:true})).toBeVisible();
     await page.getByTestId('toolbar-notifications').click();await closeTopDialog(page);
     await page.getByTestId('toolbar-account').click();await closeTopDialog(page);
     await page.getByTestId('toolbar-brand').click();await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
