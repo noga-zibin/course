@@ -238,7 +238,7 @@ test('header icons open inbox, account and the bug form from the match menu with
   await page.screenshot({path:info.outputPath('header-avatar-actions.png')});
 });
 
-test('game details and browsing share the left drawer and compact full-screen controls',async({page,request})=>{
+test('game details and browsing share the left drawer without a full-screen button',async({page,request})=>{
   const name=uniqueName('Navigation game'),id=await createGame(request,name);
   await loginAs(page,await createUser(request,uniqueName('Navigation player')));
   for(const width of [320,390,1440]){
@@ -246,9 +246,8 @@ test('game details and browsing share the left drawer and compact full-screen co
     await expect(page.getByTestId('game-detail-scroll').getByRole('heading',{name,exact:true})).toBeVisible();
     const menu=page.getByTestId('match-menu-button'),focus=page.getByTestId('match-focus-button');
     await expect(page.getByTestId('header-games')).toHaveCount(0);
-    await focus.click();
-    await expect(page.getByTestId('match-floating-controls').getByRole('button')).toHaveCount(2);
-    await focus.click();await menu.click();
+    await expect(focus).toHaveCount(0);
+    await menu.click();
     const games=page.getByTestId('header-games'),matches=page.getByTestId('header-matches');
     const box=(await games.boundingBox())!;expect(box.x).toBeLessThan(60);
     expect(box.y+box.height).toBeLessThanOrEqual((await matches.boundingBox())!.y);
@@ -259,5 +258,6 @@ test('game details and browsing share the left drawer and compact full-screen co
     await page.getByTestId('toolbar-notifications').click();await closeTopDialog(page);
     await page.getByTestId('toolbar-account').click();await closeTopDialog(page);
     await page.getByTestId('toolbar-brand').click();await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
+    await expect(focus).toHaveCount(0);
   }
 });

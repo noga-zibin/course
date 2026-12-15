@@ -11,27 +11,27 @@ import {FocusGlyph} from './FocusGlyph';
 import {HistoryGlyph,historyButtons} from './HistoryGlyph';
 import {copyText} from '../platform/i18n';
 import {bugButtonLabel,focusButtonLabel,openBugReport,toggleFocusFromButton,type BugButtonProps} from './bugControl';
-import {BUG_HEIGHT,BUG_WIDTH,bugBounds,clampBugPoint,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize,normalizedBugPoint,resolveBugPoint,setBugPosition,useBugPosition,type BugBounds,type BugPoint} from './bugPosition';
+import {BUG_HEIGHT,BUG_WIDTH,bugBounds,clampBugPoint,DOCKED_REPORT_BUTTON_WIDTH,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize,normalizedBugPoint,resolveBugPoint,setBugPosition,useBugPosition,type BugBounds,type BugPoint} from './bugPosition';
 import {recordDiagnosticEvent,recordDiagnosticLog} from '../core/diagnostics';
 import {protectBugControlGesture} from '../platform/legacy';
 import {createBugGestureProtection} from './bugGestureProtection';
-export function BugButton({toolbarLinks,onMenuPress,menuLabel,alignHeader=false,menuExpanded=false,history,matchStatus,matchClock,focused=false,onToggleFocus}:BugButtonProps={}){
+export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false,history,matchStatus,matchClock,focused=false,onToggleFocus}:BugButtonProps={}){
   const insets=useSafeAreaInsets(),{width,height}=useWindowDimensions(),saved=useBugPosition();
-  const grouped=Boolean(onToggleFocus),docked=grouped&&!focused,compact=matchControlsSize(width,insets);
+  const grouped=Boolean(onToggleFocus),docked=Boolean(toolbarLinks)&&!focused,compact=matchControlsSize(width,insets);
   const size=docked?matchDockSize(width,insets,Boolean(history)):grouped?compact:{width:BUG_WIDTH,height:BUG_HEIGHT};
   const {width:controlWidth,height:controlHeight}=size;
   const split=docked&&size.height>MATCH_DOCK_HEIGHT;
   const bounds=bugBounds(width,height,insets,undefined,size);
-  const defaultHeaderPoint={x:bounds.left,y:Math.min(bounds.bottom,bounds.top+14)};
-  const point=alignHeader&&!grouped&&!saved?defaultHeaderPoint:resolveBugPoint(docked?null:saved,bounds);
+  const point=resolveBugPoint(docked?null:saved,bounds);
   const translation=useSharedValue(point);
   const limits=useSharedValue(bounds);
   const origin=useSharedValue(point);
   const dragging=useSharedValue(false);
   const buttons=docked&&history?historyButtons(history):[];
-  const fixedSlots=grouped?2+Number(docked&&Boolean(onMenuPress)):1;
+  const reportSlots=grouped?2:1;
+  const fixedSlots=docked?Number(Boolean(onMenuPress)):reportSlots;
   const slots=fixedSlots+buttons.length;
-  const slotWidth=split?44:docked?matchDockButtonWidth(controlWidth,slots):(controlWidth-2)/slots;
+  const slotWidth=split?44:docked?matchDockButtonWidth(controlWidth-reportSlots*DOCKED_REPORT_BUTTON_WIDTH,slots):(controlWidth-2)/slots;
   const buttonHeight=split?44:controlHeight-2;
   const disabledSlots=buttons.reduce((mask,button,i)=>button.disabled?mask|(1<<(i+fixedSlots)):mask,0);
   const pressedSlot=useSharedValue(0),pressedOpacity=useSharedValue(0);
@@ -93,7 +93,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,alignHeader=false,
   },[limits,origin,translation]);
   // The direct detector attaches to the transformed control itself. A separate
   // layout-less detector host gives Android accessibility a zero-height parent.
-  const pan=useMemo(()=>Gesture.Pan().minDistance(5).maxPointers(1)
+  const pan=useMemo(()=>Gesture.Pan().enabled(!docked||grouped).minDistance(5).maxPointers(1)
     .runOnJS(false).cancelsTouchesInView(true)
     .onTouchesDown(event=>{
       'worklet';
@@ -131,23 +131,26 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,alignHeader=false,
       else if(docked)translation.value=origin.value;
       dragging.value=false;
       scheduleOnRN(commitDrag,translation.value,limits.value,timing.value,Date.now(),!success,{x:event.absoluteX,y:event.absoluteY});
-    }),[split,buttonHeight,commitDrag,controlHeight,controlWidth,disabledSlots,docked,dragging,limits,move,origin,pressedOpacity,pressedSlot,slots,slotWidth,timing,translation]);
+    }),[split,buttonHeight,commitDrag,controlHeight,controlWidth,disabledSlots,docked,dragging,grouped,limits,move,origin,pressedOpacity,pressedSlot,slots,slotWidth,timing,translation]);
   const buttonStyle=({pressed,focused}:any)=>[styles.button,{height:buttonHeight},docked&&{flex:0,width:slotWidth},pressed&&{backgroundColor:'#465572'},focused&&{outlineColor:'#70d5ff',outlineStyle:'solid',outlineWidth:2}];
+  const reportButtonStyle=(state:Parameters<typeof buttonStyle>[0])=>[buttonStyle(state),docked&&{width:DOCKED_REPORT_BUTTON_WIDTH}];
+  const reportControls=<>
+    {onToggleFocus&&<Pressable android_ripple={{color:'#465572'}} accessibilityRole="button" accessibilityLabel={focusButtonLabel(focused)}
+      onPress={()=>toggleFocusFromButton(focused,onToggleFocus)} style={reportButtonStyle} testID="match-focus-button"><FocusGlyph focused={focused}/></Pressable>}
+    <Pressable android_ripple={{color:'#465572'}} accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
+      onPress={openBugReport} style={reportButtonStyle} testID="bug-report-button"><BugGlyph/></Pressable>
+  </>;
   return <GestureDetector gesture={pan}><Animated.View ref={nativeView} collapsable={false} onLayout={protectGesture} testID={grouped?'match-floating-controls':undefined} style={[styles.position,{left:0,top:0,width:controlWidth,height:controlHeight},style]}>
     <Animated.View pointerEvents="none" accessible={false} style={[styles.pressHighlight,{width:slotWidth,height:buttonHeight},pressedStyle]}/>
     {docked&&onMenuPress&&<Pressable android_ripple={{color:'#465572'}} accessibilityRole="button" accessibilityLabel={(menuLabel??copyText('Match menu'))} accessibilityState={{expanded:menuExpanded}}
       onPress={onMenuPress} style={buttonStyle} testID="match-menu-button"><MenuGlyph/></Pressable>}
-    <Pressable android_ripple={{color:'#465572'}} accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
-      onPress={openBugReport} style={buttonStyle} testID="bug-report-button"><BugGlyph/></Pressable>
-    {onToggleFocus&&<Pressable android_ripple={{color:'#465572'}} accessibilityRole="button" accessibilityLabel={focusButtonLabel(focused)}
-      onPress={()=>toggleFocusFromButton(focused,onToggleFocus)} style={buttonStyle} testID="match-focus-button"><FocusGlyph focused={focused}/></Pressable>}
     {buttons.map((control,index)=><Pressable android_ripple={{color:'#465572'}} key={control.id} accessibilityRole="button" accessibilityLabel={control.label} accessibilityState={{disabled:control.disabled,busy:control.busy}} disabled={control.disabled}
       onPress={()=>{if(!control.disabled){recordDiagnosticEvent('press',{label:control.label});control.onPress();}}} style={state=>[buttonStyle(state),split&&{position:'absolute',left:index*slotWidth,top:45},control.disabled&&styles.disabled]} testID={control.id}>{control.busy?<LoadingSpinner decorative color="#eef0f5"/>:<HistoryGlyph kind={control.kind}/>}</Pressable>)}
     {docked&&(matchStatus||matchClock)&&<View pointerEvents="none" style={[styles.historySummary,split&&{position:'absolute',left:220,right:0,top:47}]}>
       {matchStatus&&<Text testID="history-status" accessibilityLiveRegion="polite" numberOfLines={matchClock?1:2} style={styles.historyStatus}>{matchStatus}</Text>}
       {matchClock}
     </View>}
-    {docked&&!menuExpanded&&toolbarLinks}
+    {docked?toolbarLinks?.(reportControls):reportControls}
   </Animated.View></GestureDetector>;
 }
 const styles=StyleSheet.create({position:{position:'absolute',flexDirection:'row',direction:'ltr',backgroundColor:'#171c2a',borderWidth:1,borderColor:'#3b4760',borderRadius:8,zIndex:2147483647,elevation:100},

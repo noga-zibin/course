@@ -216,28 +216,30 @@ class NativeSmoke:
             arguments.extend(["-a", "android.intent.action.VIEW", "-d", "buildplay://portal#local"])
         self.command(*arguments)
 
-    def assert_bug_control(self, stage: str, *, clear_navigation: bool = False,
+    def assert_bug_control(self, stage: str, *, portal_header: bool = False,
                            docked: bool = False, dock_anchor: tuple[int, int] | None = None):
         node = self.wait(self.BUG_BUTTON, clickable=True, scroll=False)
         box = bounds(node)
         if box is None or box[0] < 0 or box[1] < 0 or box[2] > self.width or box[3] > self.height:
             raise RuntimeError(f"Bug control is outside the screen during {stage}")
-        if clear_navigation:
-            if box[0] > self.width * .2 or box[1] > self.height * .2:
-                raise RuntimeError("Default bug control is not at the top left")
-            navigation = self.find(self.dump(), "Menu")
-            navigation_box = bounds(navigation) if navigation is not None else None
-            if navigation_box is None or intersection(box, navigation_box) is not None:
-                raise RuntimeError("Bug control covers the navigation menu")
-            if navigation_box[1] >= box[3]:
-                raise RuntimeError("Bug control still reserves a separate header row")
-        elif docked:
-            menu_box = bounds(self.wait("Match menu", clickable=True, scroll=False))
-            if menu_box is None or abs(menu_box[1] - box[1]) > self.height * .01 or intersection(box, menu_box) is not None:
-                raise RuntimeError("Bug control is not in the match dock")
+        if portal_header or docked:
+            bell = bounds(self.wait("Notifications", clickable=True, scroll=False))
+            if bell is None or abs(bell[1] - box[1]) > 2 or abs(bell[0] - box[2]) > 2:
+                raise RuntimeError("Bug control is not immediately to the left of Notifications")
+            if docked:
+                focus = bounds(self.wait("Full screen", clickable=True, scroll=False))
+                if focus is None or abs(focus[1] - box[1]) > 2 or abs(focus[2] - box[0]) > 2:
+                    raise RuntimeError("Full screen is not immediately to the left of the bug control")
+            else:
+                tree = self.dump()
+                if self.find(tree, "Full screen") is not None or self.find(tree, "Exit full screen") is not None:
+                    raise RuntimeError("Full screen is available outside the match board")
         elif dock_anchor is not None:
-            if abs(box[0] - dock_anchor[0]) > self.width * .01 or abs(box[1] - dock_anchor[1]) > self.height * .01:
+            focus = bounds(self.wait("Exit full screen", clickable=True, scroll=False))
+            if focus is None or abs(focus[0] - dock_anchor[0]) > self.width * .01 or abs(focus[1] - dock_anchor[1]) > self.height * .01:
                 raise RuntimeError("Full-screen controls did not start at the dock's top-left position")
+            if abs(focus[2] - box[0]) > 2 or abs(focus[1] - box[1]) > 2:
+                raise RuntimeError("Exit full screen is not immediately to the left of the bug control")
         elif getattr(self, "bug_drag_origin", None) is not None and abs(box[0] - self.bug_drag_origin[0]) < self.width * .05:
             raise RuntimeError(f"Chosen bug control position was reset during {stage}")
         self.events.append({"assertion": "bug-control-visible-in-screen", "stage": stage, "bounds": box})
@@ -277,13 +279,12 @@ class NativeSmoke:
         presses Send report, creates an account, or changes saved credentials.
         Capturing the current window and editing a draft work fully offline.
         """
-        self.assert_bug_control("home", clear_navigation=True)
-        self.drag_bug_control()
-        self.tap("Exit full screen", scroll=False)
+        self.assert_bug_control("single-player-list", portal_header=True)
         self.tap("Menu", scroll=False)
         self.tap_node(self.wait(("Account menu", "Log in"), clickable=True))
         self.wait("Close dialog")
         self.wait("Language", scroll=True, dialog=True)
+        self.drag_bug_control()
         self.assert_bug_control("account-modal")
         self.capture("bug-01-account-modal")
 

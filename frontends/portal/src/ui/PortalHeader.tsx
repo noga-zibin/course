@@ -8,6 +8,7 @@ import {colors} from './components';
 
 import {BugGlyph} from './BugGlyph';
 import {NavigationGlyph} from './NavigationGlyph';
+import {DOCKED_REPORT_BUTTON_WIDTH} from './bugPosition';
 
 const badgeColor = '#ff6868';
 
@@ -36,8 +37,8 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     </Pressable>;
   })}</>;
 }
-export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,clock,...actions}:Actions&{
-  onMatchChat?:()=>void;onGames:()=>void;short:boolean;centered:boolean;turnStatus?:string;clock?:React.ReactNode;
+export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,clock,reportControls,...actions}:Actions&{
+  onMatchChat?:()=>void;onGames:()=>void;short:boolean;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
 }){
   const markSize=centered?18:28;
   const brand=<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
@@ -45,7 +46,8 @@ export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,cloc
     <Image accessible={false} source={require('../../assets/home-mark.png')} style={{width:markSize,height:markSize}}/>{!short&&<Text numberOfLines={1} style={s.wordmark}>BuildPlay</Text>}
     {centered&&<Text numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
   </Pressable>;
-  return <View pointerEvents="box-none" style={[s.toolbar,centered&&s.wideToolbar]}>
+  const actionWidth=onMatchChat?3*s.iconButton.width+2*DOCKED_REPORT_BUTTON_WIDTH:2*s.iconButton.width+DOCKED_REPORT_BUTTON_WIDTH;
+  return <View pointerEvents="box-none" style={[s.toolbar,centered?s.wideToolbar:{minWidth:actionWidth+markSize+2*s.brand.paddingHorizontal}]}>
     {centered?<View pointerEvents="box-none" style={s.toolbarCenter}>
       {brand}
       {turnStatus&&(Platform.OS==='web'
@@ -56,6 +58,7 @@ export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,cloc
     {centered?clock:<View style={{flex:1}}/>}
     {onMatchChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')}
       style={s.iconButton} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
+    {reportControls}
     <AccountActions {...actions} compact/>
   </View>;
 }

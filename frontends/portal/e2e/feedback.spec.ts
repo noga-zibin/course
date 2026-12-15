@@ -71,6 +71,12 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   ]);
   await expect(section('Resolved').getByRole('button')).toHaveText([/Closed without a fix/,/Verified report/]);
   await page.getByRole('button',{name:/Waiting on my answer/}).click();
+  const bug=page.getByTestId('bug-report-button'),bell=page.getByTestId('toolbar-notifications');
+  await expect(bug).toBeVisible();
+  await expect(page.getByTestId('match-focus-button')).toHaveCount(0);
+  const bugBox=(await bug.boundingBox())!,bellBox=(await bell.boundingBox())!;
+  expect(Math.abs(bugBox.y-bellBox.y)).toBeLessThan(1);
+  expect(Math.abs(bugBox.x+bugBox.width-bellBox.x)).toBeLessThan(1);
   const history=page.getByTestId('conversation-history');
   const atEnd=()=>history.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2);
   await expect(history.getByText(/^Investigation update 11 /)).toBeInViewport();

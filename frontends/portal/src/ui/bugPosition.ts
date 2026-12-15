@@ -2,6 +2,7 @@ import {useSyncExternalStore} from 'react';
 
 export const BUG_WIDTH=36, BUG_HEIGHT=32;
 export const MATCH_CONTROLS_WIDTH=80, MATCH_CONTROLS_HEIGHT=44;
+export const DOCKED_REPORT_BUTTON_WIDTH=40;
 export const MATCH_DOCK_HEIGHT=46, MATCH_DOCK_CLEARANCE=MATCH_DOCK_HEIGHT+4;
 export type BugPoint={x:number;y:number};
 export type BugBounds={left:number;top:number;right:number;bottom:number};
@@ -23,7 +24,7 @@ export function matchDockSize(width:number,insets:Insets,hasRemote=false) {
 }
 
 export function matchDockButtonWidth(width:number,slots:number) {
-  return Math.max(0,Math.min(44,Math.floor((width-90)/slots)));
+  return Math.max(0,Math.min(44,Math.floor((width-90)/Math.max(1,slots))));
 }
 
 /** Keep the entire control inside the visible viewport and its safe area. */

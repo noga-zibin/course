@@ -20,23 +20,21 @@ async function drag(page:Page,control:Locator,x:number,y:number,touch:boolean) {
   }
 }
 
-test('floating bug control drags without reporting and keeps its position over dialogs',async({page,isMobile})=>{
+test('the bug control docks beside the bell and can be dragged over an account dialog',async({page,isMobile})=>{
   await page.goto('/portal');
   const control=page.getByRole('button',{name:label,exact:true});await expect(control).toBeVisible();
-  const initial=(await control.boundingBox())!,games=(await page.getByTestId('match-menu-button').boundingBox())!;
-  expect(games.y).toBeLessThan(initial.y+initial.height);
-  expect(games.x+games.width).toBeLessThanOrEqual(initial.x);
+  const initial=(await control.boundingBox())!,bell=(await page.getByTestId('toolbar-notifications').boundingBox())!;
+  expect(Math.abs(initial.y-bell.y)).toBeLessThan(1);
+  expect(Math.abs(initial.x+initial.width-bell.x)).toBeLessThan(1);
+  await expect(page.getByTestId('match-focus-button')).toHaveCount(0);
+  await selectDrawerItem(page,'account');
+  await expect(page.getByRole('button',{name:'Close dialog',exact:true})).toBeVisible();
   await drag(page,control,240,270,isMobile);
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
   await expect.poll(async()=>(await control.boundingBox())!.x).toBeGreaterThan(150);
   const moved=(await control.boundingBox())!;
   expect(moved.x).toBeGreaterThan(150);expect(moved.y).toBeGreaterThan(180);
 
-  await page.getByTestId('match-focus-button').click();
-  await selectDrawerItem(page,'account');
-  await expect(page.getByRole('button',{name:'Close dialog',exact:true})).toBeVisible();
-  await expect(control).toBeVisible();
-  await expect.poll(()=>control.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);
   await drag(page,control,140,175,isMobile);
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
   if(isMobile)await control.tap();else await control.click();
@@ -47,6 +45,7 @@ test('floating bug control drags without reporting and keeps its position over d
 
 test('moved bug control clamps after viewport changes and retains keyboard activation',async({page,isMobile})=>{
   await page.setViewportSize({width:900,height:650});await page.goto('/portal');
+  await selectDrawerItem(page,'account');
   const control=page.getByRole('button',{name:label,exact:true});await expect(control).toBeVisible();
   await drag(page,control,899,649,isMobile);
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
@@ -122,7 +121,7 @@ test('the docked match remote frees the board in focus mode and its compact cont
   const menu=page.getByTestId('match-menu-button'),focus=page.getByTestId('match-focus-button');
   await expect(group).toBeVisible();await expect(menu).toHaveAttribute('aria-expanded','false');
   async function assertPair(){
-    const whole=(await group.boundingBox())!,left=(await bug.boundingBox())!,right=(await focus.boundingBox())!;
+    const whole=(await group.boundingBox())!,left=(await focus.boundingBox())!,right=(await bug.boundingBox())!;
     expect(Math.abs(left.y-right.y)).toBeLessThan(1);
     expect(Math.abs(left.x+left.width-right.x)).toBeLessThan(1);
     expect(left.x).toBeGreaterThanOrEqual(whole.x);expect(right.x+right.width).toBeLessThanOrEqual(whole.x+whole.width);
@@ -138,6 +137,9 @@ test('the docked match remote frees the board in focus mode and its compact cont
   await expect(group.getByTestId('toolbar-store')).toHaveCount(0);
   await expect(group.getByRole('button',{name:'Back to matches',exact:true})).toHaveCount(0);
   const initial=await assertPair();
+  const bugBox=(await bug.boundingBox())!,bellBox=(await group.getByTestId('toolbar-notifications').boundingBox())!;
+  expect(Math.abs(bugBox.y-bellBox.y)).toBeLessThan(1);
+  expect(Math.abs(bugBox.x+bugBox.width-bellBox.x)).toBeLessThan(1);
   const initialBoard=(await board.boundingBox())!;
   expect(initial.y+initial.height).toBeLessThanOrEqual(initialBoard.y+1);
   await drag(page,bug,180,220,isMobile);
