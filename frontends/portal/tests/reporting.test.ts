@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {configureReporter,createReporter} from '../src/core/reporting';
 import {ApiError,PortalApi} from '../src/core/api';
 import type {BugReportBody} from '../src/core/bug-report-outbox';
+import {diagnosticSnapshot} from '../src/core/diagnostics';
 import {observeHttpResponses} from '../src/platform/http-diagnostics';
 test('diagnostic reports redact remembered credentials and URL secrets and carry no auth headers',async()=>{
   const requests:any[]=[];const report=createReporter('https://example.test',()=>['old-password','current-password'],async(...args)=>{requests.push(args);});
@@ -148,6 +149,35 @@ test('only a confirmed match reaction cooldown is excluded from automatic report
     body = 'Rate limited by the gateway';
     await assert.rejects(api.request('POST', path), /Invalid server response/);
     assert.deepEqual(reports, [`HTTP 429 POST ${path}`]);
+  } finally {
+    configureReporter(() => {});
+  }
+});
+
+test('friend preview keeps self-code validation visible without filing an automatic report', async () => {
+  const reports: BugReportBody[] = [];
+  const telemetry: string[] = [];
+  configureReporter(createReporter('', () => [], async (_url, options) => {
+    telemetry.push(JSON.parse(String(options.body)).message);
+  }, {submit: async body => { reports.push(body); }}));
+  try {
+    const path = '/friends/sample';
+    const detail = 'Choisissez le code d’un autre joueur';
+    let body = JSON.stringify({detail, code: 'choose_another_player_code'});
+    const observed = observeHttpResponses(async () => new Response(body, {status: 400}));
+    const api = new PortalApi('https://example.test', () => 'fr', observed);
+    await assert.rejects(api.request('GET', path), (error: unknown) =>
+      error instanceof ApiError && error.status === 400 && error.message === detail);
+    const message = `HTTP 400 GET ${path}`;
+    const logs = diagnosticSnapshot().logs as {level: string; message: string}[];
+    assert.ok(logs.some(log => log.level === 'warn' && log.message === message));
+    assert.deepEqual(reports, []);
+    assert.deepEqual(telemetry, []);
+
+    body = 'Bad request from the gateway';
+    await assert.rejects(api.request('GET', path), /Invalid server response/);
+    assert.deepEqual(reports.map(report => report.text), [`Automatic client error (http_error): ${message}`]);
+    assert.deepEqual(telemetry, [message]);
   } finally {
     configureReporter(() => {});
   }

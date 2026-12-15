@@ -46,6 +46,10 @@ export function isMatchReactionRateLimit(method:string,path:string,status:number
   return status===429&&method.toUpperCase()==='POST'&&/^\/matches\/[^/]+\/reactions\/?$/.test(path);
 }
 
+export function isFriendPreviewBadRequest(method:string,path:string,status:number) {
+  return status===400&&method.toUpperCase()==='GET'&&/^\/friends\/[^/]+\/?$/.test(path);
+}
+
 export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown}) {
   if(!Number.isInteger(status)||status<400||status===404||status>=600)return;
   const path=diagnosticPath(url);
@@ -64,6 +68,14 @@ export function reportHttpError(method:string,url:string,status:number,response?
     // PortalApi classifies the response once it has read the body.
     if(!response)return;
     if(response.code==='reaction_cooldown'){
+      recordDiagnosticLog('warn',message);
+      return;
+    }
+  }
+  if(isFriendPreviewBadRequest(verb,path,status)){
+    // PortalApi distinguishes self-code validation from unexpected bad requests.
+    if(!response)return;
+    if(response.code==='choose_another_player_code'){
       recordDiagnosticLog('warn',message);
       return;
     }
