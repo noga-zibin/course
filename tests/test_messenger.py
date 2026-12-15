@@ -1,5 +1,9 @@
 """Messenger delivery, incremental reads, contact discovery and blocking."""
+import json
+from types import SimpleNamespace
 import uuid
+
+from game_platform import messenger_calls
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
 from game_platform.messenger_feed import PAGE
@@ -48,6 +52,47 @@ def test_declined_direct_call_stops_ringing_and_ends_callers_session():
     assert not api.ok("GET", call + "/invitation", as_user=bob)["ringing"]
     assert api.request("GET", call, as_user=alice).status_code == 410
     assert api.request("POST", call + "/join", as_user=bob).status_code == 410
+
+
+def test_call_history_records_participant_outcomes_and_completed_duration(monkeypatch):
+    store = query_store("call_history")
+    api = Api(store=store)
+    alice, bob, carol, outsider = [api.new_user(name) for name in ("Alice", "Bob", "Carol", "Outsider")]
+    room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob, carol]})
+    path = "/messenger/rooms/" + room["id"]
+    nonce = str(uuid.uuid4())
+    api.ok("POST", path, as_user=alice, json={"kind": "audio", "nonce": nonce})
+    call = f"{path}/calls/{nonce}"
+
+    def history(user, call_id=nonce):
+        response = api.ok("POST", "/messenger/call-history", as_user=user,
+                          json={"calls": [{"room": room["id"], "id": call_id}]})
+        return response["calls"][0]
+
+    api.ok("POST", call + "/join", as_user=alice)
+    assert history(alice) == history(bob) == {"outcome": "ringing"}
+    api.ok("POST", call + "/decline", as_user=carol)
+    assert history(carol) == {"outcome": "unanswered", "duration_ms": 0}
+    assert history(alice) == {"outcome": "ringing"}
+
+    wall_clock = messenger_calls.time
+    now = wall_clock.time_ns()
+    monkeypatch.setattr(messenger_calls, "time", SimpleNamespace(
+        time=wall_clock.time, monotonic=wall_clock.monotonic, time_ns=lambda: now,
+    ))
+    api.ok("POST", call + "/join", as_user=bob)
+    assert history(alice) == history(bob) == {"outcome": "answered", "duration_ms": None, "connected": True}
+    now += 12_345_000_000
+    api.ok("DELETE", call, as_user=alice)
+    api.ok("DELETE", call, as_user=alice)
+    assert history(alice) == history(bob) == {"outcome": "answered", "duration_ms": 12345, "connected": False}
+    assert history(carol) == {"outcome": "unanswered", "duration_ms": 0}
+    assert history(outsider) == {"outcome": "unknown"}
+
+    legacy = str(uuid.uuid4())
+    legacy_ref = store.ref("messenger_receipts", json.dumps([room["id"], legacy]))
+    store.raw_put(legacy_ref, {"sender": alice, "owner": alice, "expires": 1, "ended": True})
+    assert history(alice, legacy) == {"outcome": "unknown"}
 
 
 def test_timestamp_page_boundaries():

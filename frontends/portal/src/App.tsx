@@ -303,13 +303,16 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     writeRoute('build='+encodeURIComponent(id));
   };
   const openFeedback=(id:string)=>{navigate('feedback');setFeedbackId(id);if(id)writeRoute('feedback='+id);};
+  const openConversation=(id:string)=>{
+    navigate('chats');setFriendCode('');setFriend('');setChat(id);setShareSession(n=>n+1);writeRoute('chat='+id);
+  };
   const openNotificationUrl = async (raw: string) => {
     const scope = notificationScope.current, guard = () => {if (scope !== notificationScope.current) throw new AccountScopeChangedError();};
     const target = notificationTarget(raw, p.baseUrl); if (!target) throw new Error(copyText('This notification link is unavailable.'));
     if(target.kind==='feedback')openFeedback(target.id);
     else if (target.kind === 'invite') {await openInvite(target.id); guard();}
     else if(target.kind==='friend'){navigate('chats');setChat('');setFriendCode('');setFriend(target.id);writeRoute('friend='+encodeURIComponent(target.id));}
-    else if(target.kind==='chat'){navigate('chats');setFriendCode('');setFriend('');setChat(target.id);setShareSession(n=>n+1);writeRoute('chat='+target.id);await openChatMessage(raw);}
+    else if(target.kind==='chat'){openConversation(target.id);await openChatMessage(raw);}
     else await openMatch(target.id);
   };
   const notificationDelivery = useNotificationDelivery(p, openNotificationUrl, setNotice, localOnly);
@@ -505,6 +508,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
 
   const gameVisible = p.selectedMatch !== null;
   const fullChats=p.ready&&screen==='chats'&&!gameVisible;
+  const fullCalls=p.ready&&screen==='calls'&&!gameVisible;
   useLayoutEffect(()=>{onChatLayout(fullChats);},[fullChats,onChatLayout]);
   const headerHeight=fullChats?62:matchDockSize(width,insets,boardVisible).height+4;
   const MatchStage=gameVisible?(require('./ui/MatchStage') as typeof import('./ui/MatchStage')).MatchStage:null;
@@ -630,7 +634,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     {!p.ready || (openingLink && !p.selectedMatch && !p.error && screen==='matches') ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} history={history} onMenuDismissed={menuDismissed}/>
       : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <>{chatHome&&chatView}<Catalog viewport={catalogViewport} /></>
-      : Calls ? <Calls key={chatScope} onCall={enterCall}/>
+      : Calls ? <Calls key={chatScope} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store/>
       : screen==='daily-seed' ? <DailySeedPage/>
       : screen==='streak' ? <><Title>{copyText('Streak')}</Title><DailyPanel/></>
@@ -661,6 +665,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
         fixedFrame||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
         fullChats?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} enabled={Platform.OS==='ios'}
           style={{flex:1,minWidth:0,minHeight:0,marginBottom:call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</KeyboardAvoidingView>:
+        fullCalls?<View style={{flex:1,minWidth:0,marginBottom:call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</View>:
         <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
           contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:width<600?14:28}]}
           keyboardShouldPersistTaps="handled"

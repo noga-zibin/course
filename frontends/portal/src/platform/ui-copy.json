@@ -4679,6 +4679,132 @@
     "hi": "{name} को कॉल करें",
     "ar": "الاتصال بـ {name}"
   },
+  "No answer": {
+    "es": "Sin respuesta",
+    "fr": "Sans réponse",
+    "de": "Keine Antwort",
+    "pt": "Sem resposta",
+    "zh": "无人接听",
+    "hi": "कोई जवाब नहीं",
+    "ar": "لم يتم الرد"
+  },
+  "Missed": {
+    "es": "Perdida",
+    "fr": "Manqué",
+    "de": "Verpasst",
+    "pt": "Perdida",
+    "zh": "未接来电",
+    "hi": "मिस्ड कॉल",
+    "ar": "فائتة"
+  },
+  "Call info": {
+    "es": "Detalles de la llamada",
+    "fr": "Détails de l’appel",
+    "de": "Anrufdetails",
+    "pt": "Detalhes da chamada",
+    "zh": "通话详情",
+    "hi": "कॉल की जानकारी",
+    "ar": "تفاصيل المكالمة"
+  },
+  "Call info for {name}": {
+    "es": "Detalles de la llamada con {name}",
+    "fr": "Détails de l’appel avec {name}",
+    "de": "Anrufdetails für {name}",
+    "pt": "Detalhes da chamada com {name}",
+    "zh": "与{name}的通话详情",
+    "hi": "{name} की कॉल की जानकारी",
+    "ar": "تفاصيل المكالمة مع {name}"
+  },
+  "Back to calls": {
+    "es": "Volver a llamadas",
+    "fr": "Retour aux appels",
+    "de": "Zurück zu den Anrufen",
+    "pt": "Voltar às chamadas",
+    "zh": "返回通话列表",
+    "hi": "कॉल सूची पर लौटें",
+    "ar": "العودة إلى المكالمات"
+  },
+  "Message": {
+    "es": "Mensaje",
+    "fr": "Message",
+    "de": "Nachricht",
+    "pt": "Mensagem",
+    "zh": "发消息",
+    "hi": "मैसेज",
+    "ar": "رسالة"
+  },
+  "Audio": {
+    "es": "Audio",
+    "fr": "Audio",
+    "de": "Audio",
+    "pt": "Áudio",
+    "zh": "语音",
+    "hi": "ऑडियो",
+    "ar": "صوت"
+  },
+  "Video": {
+    "es": "Video",
+    "fr": "Vidéo",
+    "de": "Video",
+    "pt": "Vídeo",
+    "zh": "视频",
+    "hi": "वीडियो",
+    "ar": "فيديو"
+  },
+  "Profile": {
+    "es": "Perfil",
+    "fr": "Profil",
+    "de": "Profil",
+    "pt": "Perfil",
+    "zh": "个人资料",
+    "hi": "प्रोफ़ाइल",
+    "ar": "الملف الشخصي"
+  },
+  "Answered": {
+    "es": "Contestada",
+    "fr": "Décroché",
+    "de": "Angenommen",
+    "pt": "Atendida",
+    "zh": "已接听",
+    "hi": "जवाब दिया",
+    "ar": "تم الرد"
+  },
+  "Ringing": {
+    "es": "Sonando",
+    "fr": "Sonnerie",
+    "de": "Klingelt",
+    "pt": "Chamando",
+    "zh": "正在响铃",
+    "hi": "घंटी बज रही है",
+    "ar": "جارٍ الرنين"
+  },
+  "Outcome unavailable": {
+    "es": "Resultado no disponible",
+    "fr": "Résultat indisponible",
+    "de": "Ergebnis nicht verfügbar",
+    "pt": "Resultado indisponível",
+    "zh": "通话结果不可用",
+    "hi": "कॉल का नतीजा उपलब्ध नहीं",
+    "ar": "نتيجة المكالمة غير متاحة"
+  },
+  "Unavailable": {
+    "es": "No disponible",
+    "fr": "Indisponible",
+    "de": "Nicht verfügbar",
+    "pt": "Indisponível",
+    "zh": "不可用",
+    "hi": "उपलब्ध नहीं",
+    "ar": "غير متاح"
+  },
+  "Duration": {
+    "es": "Duración",
+    "fr": "Durée",
+    "de": "Dauer",
+    "pt": "Duração",
+    "zh": "时长",
+    "hi": "अवधि",
+    "ar": "المدة"
+  },
   "Earlier activity": {
     "es": "Actividad anterior",
     "fr": "Activité antérieure",

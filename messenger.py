@@ -208,9 +208,6 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
     push_proofs = {}
     recipients = []
     sender_page = None
-    if kind in ("audio", "video"):
-        store.raw_put(store.ref("messenger_receipts", json.dumps([room["id"], str(nonce)])),
-                      {"sender": sender, "owner": sender, "expires": int(time.time()) + 180})
     pushes = []
     for user in users:
         if sender in user.blocked_user_ids or user.id in author.blocked_user_ids:
@@ -246,6 +243,10 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
                           delivery_proof=proof if sub.delivery != "expo" else "")
                           for sub in subscriptions)
     store.raw_put(previous, {"sent": True, "owner": sender, "page": sender_page, "recipients": recipients, "push_proofs": push_proofs, "counts_unread": notify})
+    if kind in ("audio", "video"):
+        ref = store.ref("messenger_receipts", json.dumps([room["id"], str(nonce)]))
+        store.raw_put(ref, {"sender": sender, "owner": sender, "expires": int(time.time()) + 180,
+                            "recipients": recipients, "answered_by": []})
     if pushes:
         from game_platform.scaling_service import OutboxNotifier
         if isinstance(platform._push_notifier, OutboxNotifier):

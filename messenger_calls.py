@@ -25,6 +25,15 @@ class CallGame(BaseModel):
     target_player_count: int | None = Field(default=None, ge=2)
 
 
+class HistoryCall(BaseModel):
+    room: str = Field(pattern=r"^[a-f0-9]{64}$")
+    id: uuid.UUID
+
+
+class CallHistory(BaseModel):
+    calls: list[HistoryCall] = Field(max_length=24)
+
+
 def ice_servers(user):
     servers = [{"urls": ["stun:stun.l.google.com:19302"]}]
     try:
@@ -39,47 +48,121 @@ def ice_servers(user):
 
 def install(app):
     from game_platform.api import Platform, CallerId, _match_out
-    from game_platform.messenger import deliver, room_for, thread
+    from game_platform.messenger import deliver, ensure_store, room_for, thread
     from game_platform.query_store import retry_transaction
     lock = threading.RLock()
     calls = {}
 
+    def invitation_ref(store, room_id, call_id):
+        return store.ref("messenger_receipts", json.dumps([room_id, call_id]))
+
     def invitation_for(platform, room_id, call_id):
         store = platform._store
-        ref = store.ref("messenger_receipts", json.dumps([room_id, call_id]))
+        ref = invitation_ref(store, room_id, call_id)
         return ref, store.raw_get(ref)
 
+    def close_interval(invite, end_ms):
+        start_ms = invite.get("connected_at_ms")
+        if start_ms is None:
+            return invite
+        duration = invite.get("duration_ms", 0) + max(0, end_ms - start_ms)
+        return dict(invite, duration_ms=duration, connected_at_ms=None)
+
+    def finish_interval(platform, room_id, call_id, end_ms):
+        store = platform._store
+
+        def record():
+            ref, invite = invitation_for(platform, room_id, call_id)
+            if invite and invite.get("connected_at_ms") is not None:
+                store.raw_put(ref, close_interval(invite, end_ms))
+
+        retry_transaction(store, record)
+
+    def expire_peers(platform, key, now):
+        peers = calls.get(key, {})
+        expired = sorted((peer["seen"], member) for member, peer in peers.items() if peer["seen"] < now - 45)
+        for seen, member in expired:
+            if len(peers) == 2:
+                # With no hangup signal, count through the last heartbeat.
+                finish_interval(platform, *key, int((time.time() - (now - seen)) * 1000))
+            del peers[member]
+        if not peers:
+            calls.pop(key, None)
+
+    def accept(platform, room_id, call_id, caller, members):
+        store = platform._store
+
+        def record():
+            ref, invite = invitation_for(platform, room_id, call_id)
+            if (not invite or invite.get("ended") or caller in invite.get("declined", ())
+                    or invite["expires"] < time.time() and not members):
+                raise HTTPException(410, "Call ended")
+            blocked = platform._require_user(caller).blocked_user_ids
+            participants = members | {invite["sender"]}
+            if participants & blocked or any(caller in platform._require_user(i).blocked_user_ids for i in participants):
+                raise HTTPException(403, "Call unavailable")
+            if "answered_by" in invite:
+                update = {}
+                if caller in invite["recipients"] and caller not in invite["answered_by"]:
+                    update["answered_by"] = [*invite["answered_by"], caller]
+                if len(members) == 1 and caller not in members:
+                    update["connected_at_ms"] = time.time_ns() // 1_000_000
+                if update:
+                    store.raw_put(ref, dict(invite, **update))
+
+        retry_transaction(store, record)
+
     def active(platform, room_id, call_id, caller, join=False):
-        room = room_for(platform, caller, room_id)
+        room_for(platform, caller, room_id)
         now = time.monotonic()
-        for key, peers in list(calls.items()):
-            for member in list(peers):
-                if peers[member]["seen"] < now - 45:
-                    del peers[member]
-            if not peers:
-                del calls[key]
+        for key in list(calls):
+            expire_peers(platform, key, now)
         key = (room_id, call_id)
         if join:
-            _, invitation = invitation_for(platform, room_id, call_id)
-            if (not invitation or invitation.get("ended") or caller in invitation.get("declined", ())
-                    or invitation["expires"] < time.time() and key not in calls):
-                raise HTTPException(410, "Call ended")
-            members = set(calls.get(key, {})) | {invitation["sender"]}
-            user = platform._require_user(caller)
-            if members & user.blocked_user_ids or any(caller in platform._require_user(i).blocked_user_ids for i in members):
-                raise HTTPException(403, "Call unavailable")
+            accept(platform, room_id, call_id, caller, set(calls.get(key, {})))
             calls.setdefault(key, {}).setdefault(caller, {"events": [], "seq": 0, "seen": now})
         peers = calls.get(key, {})
         if caller not in peers:
             raise HTTPException(410, "Call ended")
         blocked = platform._require_user(caller).blocked_user_ids
         if set(peers) & blocked or any(caller in platform._require_user(i).blocked_user_ids for i in peers):
+            if len(peers) == 2:
+                finish_interval(platform, *key, time.time_ns() // 1_000_000)
             del peers[caller]
             raise HTTPException(403, "Call ended")
         peers[caller]["seen"] = now
         return peers
 
     prefix = "/messenger/rooms/{room_id}/calls/{call_id}"
+
+    @app.post("/messenger/call-history")
+    def call_history(body: CallHistory, platform: Platform, caller_id: CallerId):
+        store = ensure_store(platform)
+        keys = [(entry.room, str(entry.id)) for entry in body.calls]
+        refs = [invitation_ref(store, *key) for key in keys]
+        now = time.time()
+
+        def details(invite, connected):
+            if not invite or "answered_by" not in invite:
+                return {"outcome": "unknown"}
+            outgoing = caller_id == invite["sender"]
+            if not outgoing and caller_id not in invite["recipients"]:
+                return {"outcome": "unknown"}
+            answered = invite["answered_by"]
+            accepted = bool(answered) if outgoing else caller_id in answered
+            if accepted:
+                return {"outcome": "answered", "duration_ms": invite.get("duration_ms"),
+                        "connected": connected}
+            if invite.get("ended") or invite["expires"] <= now or caller_id in invite.get("declined", ()):
+                return {"outcome": "unanswered", "duration_ms": 0}
+            return {"outcome": "ringing"}
+
+        with lock:
+            for key in keys:
+                expire_peers(platform, key, time.monotonic())
+            connected = [len(calls.get(key, ())) >= 2 for key in keys]
+        with store.atomic():
+            return {"calls": [details(invite, active) for invite, active in zip(store._get_all(refs), connected)]}
 
     @app.get(prefix + "/invitation")
     def invitation(room_id: str, call_id: str, platform: Platform, caller_id: CallerId):
@@ -95,13 +178,20 @@ def install(app):
     def decline(room_id: str, call_id: str, platform: Platform, caller_id: CallerId):
         with lock:
             room = room_for(platform, caller_id, room_id)
-            ref, invite = invitation_for(platform, room_id, call_id)
-            if not invite or caller_id == invite["sender"]:
-                raise HTTPException(404, "Call unavailable")
-            declined = set(invite.get("declined", ())) | {caller_id}
-            ended = set(room["members"]) <= declined | {invite["sender"]}
-            platform._store.raw_put(ref, dict(invite, declined=sorted(declined), ended=ended or invite.get("ended", False)))
-            if ended:
+            store = platform._store
+
+            def mark_declined():
+                ref, invite = invitation_for(platform, room_id, call_id)
+                if not invite or caller_id == invite["sender"]:
+                    raise HTTPException(404, "Call unavailable")
+                declined = set(invite.get("declined", ())) | {caller_id}
+                ended = set(room["members"]) <= declined | {invite["sender"]}
+                if ended:
+                    invite = close_interval(invite, time.time_ns() // 1_000_000)
+                store.raw_put(ref, dict(invite, declined=sorted(declined), ended=ended or invite.get("ended", False)))
+                return ended
+
+            if retry_transaction(store, mark_declined):
                 calls.pop((room_id, call_id), None)
             return {"declined": True}
 
@@ -170,9 +260,21 @@ def install(app):
     def leave(room_id: str, call_id: str, platform: Platform, caller_id: CallerId):
         with lock:
             room_for(platform, caller_id, room_id)
-            peers = calls.get((room_id, call_id), {})
+            key = (room_id, call_id)
+            expire_peers(platform, key, time.monotonic())
+            peers = calls.get(key, {})
+            if len(peers) == 2 and caller_id in peers:
+                finish_interval(platform, *key, time.time_ns() // 1_000_000)
+            if set(peers) <= {caller_id}:
+                store = platform._store
+
+                def mark_ended():
+                    ref, invite = invitation_for(platform, room_id, call_id)
+                    if invite and caller_id == invite["sender"] and not invite.get("ended"):
+                        store.raw_put(ref, dict(invite, ended=True))
+
+                retry_transaction(store, mark_ended)
             peers.pop(caller_id, None)
-            ref, invite = invitation_for(platform, room_id, call_id)
-            if invite and caller_id == invite["sender"] and not peers:
-                platform._store.raw_put(ref, dict(invite, ended=True))
+            if not peers:
+                calls.pop(key, None)
         return {"left": True}

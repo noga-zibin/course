@@ -10,7 +10,7 @@ import {getDocumentAsync} from 'expo-document-picker';
 import {PresenceDot} from './Presence';
 import {friendInviteUrl} from '../core/links';
 import {notificationTarget} from '../core/notifications';
-import React,{useCallback,useEffect,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {AppState,Dimensions,Image,Linking,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,type ViewStyle,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
 import {getItem,setItem} from '../platform/storage';
@@ -62,13 +62,13 @@ function separatorDate(stamp:number,today:number,locale:string){
   if(days===1)return copyText('Yesterday');
   return date.toLocaleDateString(locale,{year:'numeric',month:'short',day:'numeric'});
 }
-function messageDate(stamp:number,locale:string){
-  const date=new Date(stamp),today=new Date();
-  const days=(calendarDay(today)-calendarDay(date))/86400000;
+function messageDate(stamp:number,locale:string,today=calendarDay(new Date()),call=false){
+  const date=new Date(stamp),days=(today-calendarDay(date))/86400000;
   if(days===0)return date.toLocaleTimeString(locale,{hour:'numeric',minute:'2-digit'});
   if(days===1)return copyText('Yesterday');
-  if(days>1&&days<7)return date.toLocaleDateString(locale,{weekday:'long'});
-  return date.toLocaleDateString(locale,{month:'short',day:'numeric',...(date.getFullYear()!==today.getFullYear()?{year:'numeric' as const}:{})});
+  if(days>1&&days<=(call?7:6))return date.toLocaleDateString(locale,{weekday:'long'});
+  if(call)return date.toLocaleDateString(locale,{month:'numeric',day:'numeric',year:'2-digit'});
+  return date.toLocaleDateString(locale,{month:'short',day:'numeric',...(date.getFullYear()!==new Date(today).getUTCFullYear()?{year:'numeric' as const}:{})});
 }
 function Checks({status}:{status?:Item['status']}){
   if(status==='pending')return null;
@@ -186,9 +186,14 @@ type TranscriptRow =
   | {key:string;stamp:number;kind:'message';item:Item}
   | {key:string;stamp:number;kind:'match';match:Match}
   | {key:string;stamp:number;kind:'draft';draft:ChatDraft};
-function Avatar({label,index=0,id}:{label:string;index?:number;id?:string}){
-  return <View style={[s.avatar,{backgroundColor:['#bacbff','#b3eddf','#efc5e9','#f5d4a1'][index%4]}]}>
-    <Copy style={{color:'#192438',fontWeight:'800'}}>{label.trim().slice(0,1).toUpperCase()}</Copy><PresenceDot id={id} overlay/></View>;
+function Avatar({label,index=0,id,picture,size=40}:{label:string;index?:number;id?:string;picture?:string;size?:number}){
+  const [failedPicture,setFailedPicture]=useState<string>();
+  const dimensions={width:size,height:size,borderRadius:size/2};
+  return <View style={[s.avatar,dimensions,{backgroundColor:['#bacbff','#b3eddf','#efc5e9','#f5d4a1'][index%4]}]}>
+    {picture&&picture!==failedPicture?<Image accessible={false} source={{uri:picture}} style={dimensions} onError={()=>setFailedPicture(picture)}/>:
+      <Copy style={{color:'#192438',fontWeight:'800',...(size>40&&{fontSize:size/2})}}>{label.trim().slice(0,1).toUpperCase()}</Copy>}
+    <PresenceDot id={id} overlay/>
+  </View>;
 }
 type ShareProps={matchReactionId?:string;shared?:DraftItem[];removeShared?:(id?:string)=>Promise<void>;revealSharedDraft?:()=>void;endedCalls?:ReadonlySet<string>};
 function FriendCode({open}:{open:(ids:string[])=>Promise<void>}){
@@ -662,17 +667,132 @@ export function Chats({matchReactionId,initialMembers,shared,removeShared,reveal
   if(!p.account)return <View style={s.panel}><Row>{menu&&<ChatMenuButton menu={menu}/>}<Title>Chats</Title></Row><Copy>Message friends, make a call, or play a game together.</Copy><Button onPress={openAccount}>Continue to chats</Button></View>;
   return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame,fill,menu}}/>;
 }
-export function Calls({onCall}:{onCall:(call:Call)=>void}){
+export function Calls({onCall,onMessage}:{onCall:(call:Call)=>void;onMessage:(room:string)=>void}){
   const {p,openAccount}=useApp();
-  if(!p.account)return <View style={s.panel}><Title>{copyText('Calls')}</Title><Button secondary icon={<NavigationGlyph kind="account"/>} onPress={openAccount}>{copyText('Log in')}</Button></View>;
-  return <CallList key={JSON.stringify([p.baseUrl,p.account.id])} onCall={onCall}/>;
+  if(!p.account)return <View style={s.callToolbar}><Button secondary icon={<NavigationGlyph kind="account"/>} onPress={openAccount}>{copyText('Log in')}</Button></View>;
+  return <CallList key={JSON.stringify([p.baseUrl,p.account.id])} onCall={onCall} onMessage={onMessage}/>;
 }
-function CallList({onCall}:{onCall:(call:Call)=>void}){
+
+type CallRecord={outcome:'answered'|'unanswered'|'ringing'|'unknown';duration_ms?:number|null;connected?:boolean};
+function useCallRecords(calls:Item[],selected:Item|null,api:ReturnType<typeof useApp>['p']['actions']['messengerRequest']){
+  const known=useRef(new Map<string,CallRecord>());
+  const [records,setRecords]=useState(known.current);
+  const selectedKey=selected?messageKey(selected):null;
+  useEffect(()=>{
+    let alive=true,timer:ReturnType<typeof setTimeout>;
+    async function refresh(){
+      const pending=calls.filter(item=>{
+        const key=messageKey(item),record=known.current.get(key);
+        return key===selectedKey||!record||record.outcome==='ringing';
+      });
+      if(!pending.length)return;
+      if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden)){
+        try{
+          for(let i=0;i<pending.length&&alive;i+=24){
+            const batch=pending.slice(i,i+24);
+            const result:{calls:CallRecord[]}=await api('POST','/messenger/call-history',{
+              calls:batch.map(item=>({room:item.room.id,id:item.id})),
+            });
+            if(!alive)return;
+            const updated=new Map(known.current);
+            batch.forEach((item,index)=>updated.set(messageKey(item),result.calls[index]));
+            known.current=updated;
+            setRecords(updated);
+          }
+        }catch{ /* Call history remains available while outcomes are retried. */ }
+      }
+      if(alive)timer=setTimeout(()=>void refresh(),5000);
+    }
+    void refresh();
+    return()=>{alive=false;clearTimeout(timer);};
+  },[api,calls,selectedKey]);
+  return records;
+}
+
+function callDuration(ms:number,locale:string){
+  const seconds=Math.floor(ms/1000);
+  const padded=new Intl.NumberFormat(locale,{minimumIntegerDigits:2});
+  const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;
+  return [hours?new Intl.NumberFormat(locale).format(hours):null,padded.format(minutes),padded.format(seconds%60)]
+    .filter(part=>part!==null).join(':');
+}
+
+function CallInfo({item,me,record,close,message,start,pending}:{
+  item:Item;me:string;record?:CallRecord;close:()=>void;message:()=>void;
+  start:(video:boolean)=>Promise<unknown>;pending:boolean;
+}){
+  const {p}=useApp();
+  const id=peer(item.room,me),label=name(item.room,me),outgoing=item.sender===me;
+  const [profile,setProfile]=useState<{display_name:string;picture_url:string}>();
+  const [showProfile,setShowProfile]=useState(false);
+  useEffect(()=>{
+    if(!id)return;
+    let live=true;
+    void p.actions.messengerRequest('GET','/users/'+encodeURIComponent(id)).then(
+      ({display_name,picture_url})=>{if(live)setProfile({display_name,picture_url});},()=>{});
+    return()=>{live=false;};
+  },[id,p.actions]);
+  const profileName=profile?.display_name||label;
+  const pictureHref=profile?.picture_url||(id?p.profiles[id]?.picture_url:undefined);
+  let picture:string|undefined;
+  try{if(pictureHref)picture=new URL(pictureHref,p.baseUrl).href;}catch{}
+  const outcome=record?.outcome;
+  const status=outcome==='answered'?'Answered':outcome==='unanswered'?(outgoing?'No answer':'Missed'):
+    outcome==='ringing'?'Ringing':'Outcome unavailable';
+  const duration=record?.connected?copyText('In progress'):record?.duration_ms==null?
+    copyText('Unavailable'):callDuration(record.duration_ms,p.locale);
+  const exactTime=new Date(item.stamp).toLocaleString(p.locale,{
+    weekday:'long',year:'numeric',month:'long',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',
+  });
+  return <>
+    <View style={[s.callInfoBar,{borderColor:colors.border}]}>
+      <ChatIcon label="Back to calls" onPress={close}><NavigationGlyph kind="back"/></ChatIcon>
+      <Copy accessibilityRole="header" style={s.callInfoHeading}>{copyText('Call info')}</Copy>
+    </View>
+    <ScrollView style={s.fill} contentContainerStyle={s.callInfoContent}>
+      <View style={s.callInfoProfile}>
+        <Avatar label={profileName} picture={picture} size={96}/>
+        <Title>{profileName}</Title>
+      </View>
+      <View style={s.callActions}>
+        <Button compact secondary icon={<NavigationGlyph kind="chats" size={18}/>} onPress={message}>{copyText('Message')}</Button>
+        <Button compact secondary icon={<NavigationGlyph kind="calls" size={18}/>} disabled={pending} onPress={()=>start(false)}>{copyText('Audio')}</Button>
+        <Button compact secondary icon={<NavigationGlyph kind="video" size={18}/>} disabled={pending} onPress={()=>start(true)}>{copyText('Video')}</Button>
+        <Button compact secondary icon={<NavigationGlyph kind="account" size={18}/>} onPress={()=>setShowProfile(true)}>{copyText('Profile')}</Button>
+      </View>
+      <View style={[s.callRecord,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+        <View style={s.callRecordHeading}>
+          <NavigationGlyph kind={item.kind==='video'?'video':'calls'}/>
+          <Copy style={{fontWeight:'700'}}>{copyText(summary(item))}</Copy>
+        </View>
+        <Copy muted>{exactTime}</Copy>
+        <View style={[s.callRecordFields,{borderColor:colors.border}]}>
+          <Copy>{copyText(outgoing?'Outgoing':'Incoming')}</Copy>
+          <Copy style={outcome==='unanswered'?{color:colors.error}:undefined}>{copyText(status)}</Copy>
+          <Copy muted style={s.callDuration}>{copyText('Duration')} · {duration}</Copy>
+        </View>
+      </View>
+    </ScrollView>
+    {showProfile&&<Dialog visible title={copyText('Profile')} onClose={()=>setShowProfile(false)}>
+      <View style={s.callInfoProfile}>
+        <Avatar label={profileName} picture={picture} size={72}/>
+        <Title small>{profileName}</Title>
+        {!id&&Object.entries(item.room.members).filter(([member])=>member!==me)
+          .map(([member,displayName])=><Copy key={member}>{displayName}</Copy>)}
+      </View>
+    </Dialog>}
+  </>;
+}
+
+function CallList({onCall,onMessage}:Parameters<typeof Calls>[0]){
   const {p,run}=useApp(),account=p.account!,me=account.canonical_user_id||account.id;
   // The Calls view needs every invitation, including several from the same room.
   const feed=useFeed('/messenger/inbox',JSON.stringify([p.baseUrl,account.id,'calls']));
-  const calls=feed.page.items.filter(i=>i.kind==='audio'||i.kind==='video').reverse();
+  const calls=useMemo(()=>feed.page.items.filter(i=>i.kind==='audio'||i.kind==='video').reverse(),[feed.page.items]);
+  const today=useToday();
   const [compose,setCompose]=useState(false);
+  const [selected,setSelected]=useState<Item|null>(null);
+  const records=useCallRecords(calls,selected,p.actions.messengerRequest);
   const {pending,perform}=usePendingAction();
   const start=async(video:boolean,room?:Room,recipients?:Recipients)=>{
     const api=p.actions.messengerRequest;
@@ -682,8 +802,15 @@ function CallList({onCall}:{onCall:(call:Call)=>void}){
     setCompose(false);onCall({room:target.id,id,video,members:target.members});
     await feed.refresh();
   };
-  return <View style={s.panel}>
-    <Row><View style={{flex:1}}><Title>{copyText('Calls')}</Title></View><Button compact secondary icon={<NavigationGlyph kind={compose?'close':'plus'}/>} onPress={()=>setCompose(!compose)}>{copyText(compose?'Cancel':'New call')}</Button></Row>
+  return <View style={s.callsScreen}>
+    {selected?<CallInfo key={messageKey(selected)} item={selected} me={me} record={records.get(messageKey(selected))}
+      close={()=>setSelected(null)} message={()=>onMessage(selected.room.id)}
+      start={video=>perform(()=>run(()=>start(video,selected.room)))} pending={pending}/>:<>
+    <View style={s.callToolbar}>
+      <Button compact secondary expanded={compose} icon={<NavigationGlyph kind={compose?'close':'plus'}/>}
+        onPress={()=>setCompose(!compose)}>{copyText(compose?'Cancel':'New call')}</Button>
+    </View>
+    <ScrollView style={s.fill} keyboardShouldPersistTaps="handled" contentContainerStyle={s.callListContent}>
     {compose&&<RecipientPicker actions={(recipients,disabled)=><Row>
       {[false,true].map(video=><Button key={String(video)} secondary icon={<NavigationGlyph kind={video?'video':'calls'}/>}
         compact disabled={pending||disabled} onPress={()=>perform(()=>run(()=>start(video,undefined,recipients)))}>
@@ -691,12 +818,35 @@ function CallList({onCall}:{onCall:(call:Call)=>void}){
     </Row>}/>}
     {feed.error&&<Notice error>{feed.error}</Notice>}
     {!calls.length&&<Copy muted>{copyText('No recent calls')}</Copy>}
-    {calls.map(item=><View key={item.id} style={s.thread}><Avatar id={peer(item.room,me)} label={name(item.room,me)}/>
-      <View style={{flex:1}}><Copy style={{fontWeight:'700'}}>{name(item.room,me)}</Copy>
-        <Copy muted small>{copyText(item.sender===me?'Outgoing':'Incoming')} · {copyText(summary(item))} · {new Date(item.stamp).toLocaleString(p.locale)}</Copy></View>
-      <Pressable style={s.callButton} accessibilityRole="button" accessibilityLabel={copyText('Call {name}',{name:name(item.room,me)})} disabled={pending} onPress={()=>perform(()=>run(()=>start(item.kind==='video',item.room)))}><NavigationGlyph kind="calls"/></Pressable>
-    </View>)}
+    {calls.map((item,index)=>{
+      const label=name(item.room,me),outgoing=item.sender===me;
+      const video=item.kind==='video',glyph=video?'video':'calls';
+      const unanswered=records.get(messageKey(item))?.outcome==='unanswered';
+      const status=copyText(outgoing?unanswered?'No answer':'Outgoing':unanswered?'Missed':'Incoming');
+      const statusColor=unanswered?colors.error:colors.muted;
+      return <View key={messageKey(item)} style={s.callRow}>
+        <Avatar id={peer(item.room,me)} label={label} index={index}/>
+        <View style={[s.callDetails,{borderColor:colors.border}]}>
+          <View style={s.callIdentity}>
+            <Copy numberOfLines={1} style={[s.conversationName,unanswered&&!outgoing&&{color:colors.error}]}>{label}</Copy>
+            <View style={s.callStatus} accessible accessibilityLabel={`${status} · ${copyText(summary(item))}`}>
+              <NavigationGlyph kind={outgoing?'outgoing':'incoming'} size={12} color={statusColor}/>
+              <NavigationGlyph kind={glyph} size={16} color={statusColor}/>
+              <Copy small style={[s.callStatusText,{color:statusColor}]}>{status}</Copy>
+            </View>
+          </View>
+          <Copy muted small>{messageDate(item.stamp,p.locale,today,true)}</Copy>
+          <Pressable accessibilityRole="button" accessibilityLabel={copyText('Call info for {name}',{name:label})}
+            onPress={()=>setSelected(item)}
+            style={({pressed,focused}: {pressed:boolean;focused?:boolean})=>[s.callButton,pressed&&{backgroundColor:colors.raised},
+              focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2}]}>
+            <NavigationGlyph kind="callInfo" size={22} color={colors.blue}/>
+          </Pressable>
+        </View>
+      </View>;
+    })}
     {!!feed.page.older&&<Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button>}
+    </ScrollView></>}
   </View>;
 }
 function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu}:Parameters<typeof Chats>[0]){
@@ -828,7 +978,24 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
 const s=StyleSheet.create({
   attachmentMenu:{width:132,padding:6,gap:4,
     backgroundColor:colors.background,borderRadius:10,borderWidth:1,borderColor:colors.muted},
-  callButton:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:22,backgroundColor:colors.raised},
+  callsScreen:{flex:1,minHeight:0,width:'100%',maxWidth:920,alignSelf:'center'},
+  callToolbar:{alignItems:'flex-end',paddingHorizontal:16,paddingVertical:6},
+  callListContent:{paddingHorizontal:16,paddingBottom:16},
+  callRow:{flexDirection:'row',alignItems:'center',gap:12},
+  callDetails:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:8,minHeight:57,paddingVertical:6,borderBottomWidth:StyleSheet.hairlineWidth},
+  callIdentity:{flex:1,minWidth:0},
+  callStatus:{flexDirection:'row',alignItems:'center',gap:3},
+  callStatusText:{flexShrink:1},
+  callButton:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:22},
+  callInfoBar:{flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,paddingVertical:6,borderBottomWidth:StyleSheet.hairlineWidth},
+  callInfoHeading:{fontSize:18,fontWeight:'700'},
+  callInfoContent:{paddingHorizontal:16,paddingVertical:20,gap:20},
+  callInfoProfile:{alignItems:'center',gap:12},
+  callActions:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:8},
+  callRecord:{padding:14,borderRadius:14,borderWidth:StyleSheet.hairlineWidth,gap:6},
+  callRecordHeading:{flexDirection:'row',alignItems:'center',gap:8},
+  callRecordFields:{flexDirection:'row',flexWrap:'wrap',gap:10,paddingTop:10,marginTop:4,borderTopWidth:StyleSheet.hairlineWidth},
+  callDuration:{marginStart:'auto'},
   conversation:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,paddingHorizontal:4,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.border},
   previewColumn:{flex:1,minWidth:0,gap:4},previewLine:{flexDirection:'row',alignItems:'center',gap:5},
   conversationName:{flex:1,fontWeight:'700',fontSize:16},unread:{minWidth:22,height:22,paddingHorizontal:5,borderRadius:11,alignItems:'center',justifyContent:'center',backgroundColor:'#62d999'},

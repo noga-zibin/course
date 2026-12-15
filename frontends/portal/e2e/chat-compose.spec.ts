@@ -1,5 +1,58 @@
 import {expect,test} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
 import {createGame,createUser,loginAs,uniqueName} from './helpers';
+
+test('call history shows relative dates and opens private call details',async({page,request})=>{
+  const owner=await createUser(request,uniqueName('Call history owner'));
+  const peer=await createUser(request,uniqueName('Call contact'));
+  await loginAs(page,owner);
+  await page.setViewportSize({width:390,height:844});
+  const now=await page.evaluate(()=>new Date(2026,11,14,16,0).getTime());
+  await page.clock.setFixedTime(now);
+  const stamps=await page.evaluate(()=>[14,13,10,6].map(day=>new Date(2026,11,day,12,34,56).getTime()));
+  const room={id:'a'.repeat(64),title:'',members:{[owner.id]:owner.display_name,[peer.id]:peer.display_name}};
+  const statuses=['answered','unanswered','answered','unanswered'];
+  const items=stamps.map((stamp,index)=>({id:randomUUID(),stamp,room,
+    sender:index<2?owner.id:peer.id,kind:index%2?'audio':'video',text:''}));
+  await page.route('**/messenger/inbox*',r=>r.fulfill({json:{
+    items:new URL(r.request().url()).searchParams.has('after')?[]:[...items].reverse(),older:null,
+  }}));
+  await page.route('**/messenger/acknowledge',r=>r.fulfill({json:{ok:true}}));
+  await page.route('**/messenger/call-history',r=>{
+    const calls=r.request().postDataJSON().calls as {id:string}[];
+    return r.fulfill({json:{calls:calls.map(({id})=>{
+      const index=items.findIndex(item=>item.id===id);
+      return {outcome:statuses[index],duration_ms:index===0?321000:0};
+    })}});
+  });
+  await page.route('**/users/'+peer.id,r=>r.fulfill({json:{
+    id:peer.id,display_name:peer.display_name,email:'private@example.test',phone:'+12125550123',
+  }}));
+  const thread='/messenger/rooms/'+room.id;
+  await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{items:[],older:null,room}}));
+  await page.goto('/portal#calls');
+  await expect(page.getByRole('heading',{name:'Calls',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'New call',exact:true})).toBeVisible();
+  for(const text of ['12:34 PM','Yesterday','Thursday','12/6/26','Outgoing','No answer','Incoming','Missed']){
+    await expect(page.getByText(text,{exact:true})).toBeVisible();
+  }
+  await page.getByRole('button',{name:'Call info for '+peer.display_name,exact:true}).first().click();
+  await expect(page.getByRole('heading',{name:'Call info',exact:true})).toBeVisible();
+  await expect(page.getByText('Answered',{exact:true})).toBeVisible();
+  await expect(page.getByText(/Monday, December 14, 2026.*12:34:56 PM/)).toBeVisible();
+  await expect(page.getByText(/Duration.*05:21/)).toBeVisible();
+  for(const name of ['Message','Audio','Video','Profile']){
+    await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
+  }
+  await page.getByRole('button',{name:'Profile',exact:true}).click();
+  await expect(page.getByText('private@example.test',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('+12125550123',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.getByRole('button',{name:'Message',exact:true}).click();
+  await expect(page).toHaveURL(new RegExp('#chat='+room.id+'$'));
+  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
+});
 
 test('chat creation requires another player and sends each recipient once',async({page,request})=>{
   const account=await createUser(request,uniqueName('Chat player'));
