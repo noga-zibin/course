@@ -62,6 +62,34 @@ def test_manual_report_starts_without_a_public_placeholder(worker, tmp_path, mon
                                         method="POST", body={"version": "v1"})
 
 
+@pytest.mark.parametrize(("automatic", "reporter", "contactable"), [
+    (True, "player", False), (True, None, False), (False, None, False), (False, "player", True),
+])
+def test_resumed_result_only_posts_reply_text_for_contactable_reports(
+        worker, tmp_path, monkeypatch, automatic, reporter, contactable):
+    identifier = "a" * 32
+    result = {"state": "pending_verification", "email": "Awaiting rollout.", "analysis_summary": "Release details.",
+              "investigation": "Deployment checked.", "next_steps": "Replay after deployment.",
+              "changes_summary": "Fixed the interaction.", "commit": "b" * 40, "score": 5, "rationale": "Observed failure."}
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "one", "submission")
+        db.execute("UPDATE jobs SET prepared=?", (json.dumps({"result": result, "expected": "v1", "status": "open"}),))
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    api = Mock()
+    api.get.return_value = {"id": identifier, "automatic": automatic, "reporter_user_id": reporter,
+                            "updated_at": "v1", "status": "open"}
+    api.request.return_value = {"id": identifier, "updated_at": "v2", "feedback_run": job["run"]}
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+
+    worker.process(tmp_path, {}, job)
+
+    saved = api.request.call_args.kwargs["body"]
+    assert saved["feedback"]["message"] == (result["email"] if contactable else "")
+    assert saved["feedback"]["analysis_summary"] == (result["analysis_summary"] if contactable else "")
+    assert result["investigation"] in saved["resolution"]
+    assert result["next_steps"] in saved["resolution"]
+
+
 @pytest.mark.parametrize("already_queued", [False, True])
 def test_stale_reply_uses_the_current_arrival_version(worker, tmp_path, monkeypatch, already_queued):
     identifier = "a" * 32

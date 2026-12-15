@@ -312,6 +312,8 @@ def investigate(state, config, job, row, evidence, api):
                 result.update(state="pending_verification", message="The change is awaiting verification on the live website.", next_steps=(
                     f"{observed} Read /static/app/version.json again and confirm its commit includes "
                     f"{result['commit']}. Preserve the live behavior checks already recorded in the investigation."))
+        if not contactable:
+            result.update(message="", analysis_summary="")
     return {"result": result, "expected": row["updated_at"], "status": row["status"],
             "user": row.get("reporter_user_id"), "authorization": row.get("authorization"),
             "submitted": row.get("text"), "trusted": policy["preauthorized"]}
@@ -354,7 +356,6 @@ def process(state, config, job):
             db.execute("UPDATE jobs SET prepared=? WHERE seq=?", (json.dumps(saved), job["seq"]))
     result = saved["result"]
     stage = result["state"]
-    message = result.get("message", result.get("email", ""))  # Recover pre-portal prepared runs.
     if row.get("feedback_run") != job["run"]:
         current = api.get(job["report"], include_deleted=True)
         if current.get("status") == "deleted":
@@ -370,12 +371,16 @@ def process(state, config, job):
             # The incoming evidence and reviewed disposition are already in the job ledger.
             finish(state, job)
             return
+        contactable = bool(current.get("reporter_user_id") and not current.get("automatic"))
+        # Older prepared results may carry text even when there is no reporter reply path.
+        message = result.get("message", result.get("email", "")) if contactable else ""
+        analysis_summary = result.get("analysis_summary", "")[:2000] if contactable else ""
         notes = (f"Investigation\n{result['investigation']}\n\nNext steps\n{result['next_steps'] or 'None'}")
         change = {"expected_updated_at": saved["expected"], "expected_status": saved["status"],
                   "status": "handled" if stage == "acknowledged" else agent.STATES[stage], "resolution": notes, "changes_summary": result["changes_summary"],
                   "commit": result["commit"] or None, "rollout_verified": stage == "verified",
                   "feedback": {"run": job["run"], "state": stage, "message": message, "approval_question": result["next_steps"][:500] if stage == "pending_owner" else "",
-                               "analysis_summary": result.get("analysis_summary", "")[:2000], "reproduced": result.get("reproduced", False), "score": result["score"], "rationale": result["rationale"]}}
+                               "analysis_summary": analysis_summary, "reproduced": result.get("reproduced", False), "score": result["score"], "rationale": result["rationale"]}}
         row = api.request("/admin/bug-reports/" + row["id"] + "/status", method="POST", body=change)
         if row.get("feedback_run") != job["run"]:
             raise RuntimeError("Report write was not confirmed")
