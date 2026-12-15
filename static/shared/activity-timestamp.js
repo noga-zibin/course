@@ -15,6 +15,12 @@
     const date = new Date(stamp);
     if (Number.isNaN(date.getTime())) return "";
     if (style === "deadline") return date.toLocaleString(locale);
+    if (style === "call-detail") {
+      return date.toLocaleString(locale, {
+        weekday: "long", year: "numeric", month: "long", day: "numeric",
+        hour: "numeric", minute: "2-digit", second: "2-digit",
+      });
+    }
 
     const days = (today - calendarDay(date)) / 86_400_000;
     if (style === "day-heading") {

@@ -40,7 +40,7 @@ test('call history shows relative dates and opens private call details',async({p
   await page.getByRole('button',{name:'Call info for '+peer.display_name,exact:true}).first().click();
   await expect(page.getByRole('heading',{name:'Call info',exact:true})).toBeVisible();
   await expect(page.getByText('Answered',{exact:true})).toBeVisible();
-  await expect(page.getByText('12:34 PM',{exact:true})).toBeVisible();
+  await expect(page.getByText(/Monday, December 14, 2026.*12:34:56 PM/)).toBeVisible();
   await expect(page.getByText(/Duration.*05:21/)).toBeVisible();
   for(const name of ['Message','Audio','Video','Profile']){
     await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
@@ -49,6 +49,10 @@ test('call history shows relative dates and opens private call details',async({p
   await expect(page.getByText('private@example.test',{exact:true})).toHaveCount(0);
   await expect(page.getByText('+12125550123',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.getByRole('button',{name:'Back to calls',exact:true}).click();
+  await expect(page.getByText('Yesterday',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Call info for '+peer.display_name,exact:true}).nth(1).click();
+  await expect(page.getByText(/Sunday, December 13, 2026.*12:34:56 PM/)).toBeVisible();
   await page.getByRole('button',{name:'Message',exact:true}).click();
   await expect(page).toHaveURL(new RegExp('#chat='+room.id+'$'));
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();

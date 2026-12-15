@@ -707,7 +707,7 @@ function CallInfo({item,me,record,close,message,start,pending}:{
           <NavigationGlyph kind={item.kind==='video'?'video':'calls'}/>
           <Copy style={{fontWeight:'700'}}>{copyText(summary(item))}</Copy>
         </View>
-        <Copy muted>{formatActivityTimestamp(item.stamp,p.locale)}</Copy>
+        <Copy muted>{formatActivityTimestamp(item.stamp,p.locale,{style:'call-detail'})}</Copy>
         <View style={[s.callRecordFields,{borderColor:colors.border}]}>
           <Copy>{copyText(outgoing?'Outgoing':'Incoming')}</Copy>
           <Copy style={outcome==='unanswered'?{color:colors.error}:undefined}>{copyText(status)}</Copy>
