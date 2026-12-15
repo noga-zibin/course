@@ -1,4 +1,5 @@
 {
+  "ui.time.yesterday": "Yesterday",
   "error.daily_seed_no_eligible_game": "no game is eligible for today's Daily Seed",
   "error.pass_goal_unfinished": "this pass goal is not finished yet",
   "error.pass_tier_not_found": "pass tier not found",

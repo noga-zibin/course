@@ -52,12 +52,6 @@ function useToday(){
   },[]);
   return today;
 }
-function separatorDate(stamp:number,today:number,locale:string){
-  const date=new Date(stamp),days=(today-calendarDay(date))/86400000;
-  if(days===0)return copyText('Today');
-  if(days===1)return copyText('Yesterday');
-  return date.toLocaleDateString(locale,{year:'numeric',month:'short',day:'numeric'});
-}
 function Checks({status}:{status?:Item['status']}){
   if(status==='pending')return null;
   const double=status==='delivered'||status==='read';
@@ -440,7 +434,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   timeline.sort((a,b)=>a.stamp-b.stamp);
   const today=useToday();
   const heading=name(room,me);
-  const time=(stamp:number)=>new Date(stamp).toLocaleTimeString(p.locale,{hour:'numeric',minute:'2-digit'});
+  const time=(stamp:number)=>formatActivityTimestamp(stamp,p.locale,{style:'time'});
   const renderMatchEvent=(item:Item)=>{
     const match=referencedMatch(item,p.myMatches);
     const title=(match&&matchGameName(match,p))||item.game_name||copyText('Multiplayer game');
@@ -502,7 +496,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   for(const [day,rows] of days){
     const header=<View key={'date/'+day} pointerEvents="none" style={s.dateHeader}>
       <View style={s.datePill}><Copy small accessibilityRole="header" style={{fontWeight:'700'}}>
-        {separatorDate(rows[0].stamp,today,p.locale)}
+        {formatActivityTimestamp(rows[0].stamp,p.locale,{today,style:'day-heading'})}
       </Copy></View>
     </View>;
     const messages=<View key={'messages/'+day} style={s.dayRows}>
@@ -692,9 +686,6 @@ function CallInfo({item,me,record,close,message,start,pending}:{
     outcome==='ringing'?'Ringing':'Outcome unavailable';
   const duration=record?.connected?copyText('In progress'):record?.duration_ms==null?
     copyText('Unavailable'):callDuration(record.duration_ms,p.locale);
-  const exactTime=new Date(item.stamp).toLocaleString(p.locale,{
-    weekday:'long',year:'numeric',month:'long',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',
-  });
   return <>
     <View style={[s.callInfoBar,{borderColor:colors.border}]}>
       <ChatIcon label="Back to calls" onPress={close}><NavigationGlyph kind="back"/></ChatIcon>
@@ -716,7 +707,7 @@ function CallInfo({item,me,record,close,message,start,pending}:{
           <NavigationGlyph kind={item.kind==='video'?'video':'calls'}/>
           <Copy style={{fontWeight:'700'}}>{copyText(summary(item))}</Copy>
         </View>
-        <Copy muted>{exactTime}</Copy>
+        <Copy muted>{formatActivityTimestamp(item.stamp,p.locale)}</Copy>
         <View style={[s.callRecordFields,{borderColor:colors.border}]}>
           <Copy>{copyText(outgoing?'Outgoing':'Incoming')}</Copy>
           <Copy style={outcome==='unanswered'?{color:colors.error}:undefined}>{copyText(status)}</Copy>
@@ -786,7 +777,7 @@ function CallList({onCall,onMessage}:Parameters<typeof Calls>[0]){
               <Copy small style={[s.callStatusText,{color:statusColor}]}>{status}</Copy>
             </View>
           </View>
-          <Copy muted small>{formatActivityTimestamp(item.stamp,p.locale,today,true)}</Copy>
+          <Copy muted small>{formatActivityTimestamp(item.stamp,p.locale,{today})}</Copy>
           <Pressable accessibilityRole="button" accessibilityLabel={copyText('Call info for {name}',{name:label})}
             onPress={()=>setSelected(item)}
             style={({pressed,focused}: {pressed:boolean;focused?:boolean})=>[s.callButton,pressed&&{backgroundColor:colors.raised},

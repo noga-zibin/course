@@ -1,4 +1,5 @@
 {
+  "ui.time.yesterday": "أمس",
   "error.daily_seed_no_eligible_game": "لا توجد لعبة مؤهلة لتحدي Daily Seed اليوم",
   "error.pass_goal_unfinished": "لم يكتمل هدف التذكرة هذا بعد",
   "error.pass_tier_not_found": "تعذّر العثور على مستوى التذكرة",

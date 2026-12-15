@@ -78,10 +78,12 @@ test('report filters include later pages, distinguish zero from unassessed',asyn
     return route.fulfill({json:query.has('cursor')?{items:[low,high],next_cursor:null}:{items:[first],next_cursor:'later-page'}});
   });
   await page.route('**/admin/bug-reports/later-zero',route=>route.fulfill({json:{...low,screenshot:null,diagnostics:{}}}));
+  await page.clock.setFixedTime(new Date('2026-11-21T12:00:00Z'));
   await page.goto('/bug-reports?search=reporter%40example.invalid&report=later-zero');
   await expect(page.locator('#summary')).toContainText('2 of 3 reports match');
   await expect(page.locator('#summary')).toContainText('Average score 5.00/10 across 2 assessed reports');
   const zero=page.locator('#report-later-zero');
+  await expect(zero.locator('.report-heading')).toContainText('· Yesterday');
   await expect(zero.locator('.report-score')).toHaveText('Score: 0/10');
   await expect(zero.locator('details').first()).toHaveAttribute('open','');
   await expect(zero).toContainText('Fixed the board layout');

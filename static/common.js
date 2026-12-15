@@ -13,6 +13,7 @@ if (typeof I18n === "undefined") {
       fill((count === 1 ? fallbacks.one : fallbacks.many) ?? key, { count, ...params }),
     number: (value) => String(value),
     date: (value) => new Date(value).toLocaleString(),
+    locale: () => "en",
     revision: () => 0,
   };
 }
@@ -194,8 +195,11 @@ function copyable(text) {
 
 function formatTime(iso) {
   if (!iso) return "";
-  // In the viewer's language and time zone, e.g. "Nov 6, 2026, 3:04:05 PM" or "6 nov 2026, 15:04:05".
-  return I18n.date(iso, { dateStyle: "medium", timeStyle: "medium" });
+  // An older open page can load this script without the new dependency.
+  if (!globalThis.BuildPlayTimestamps) return I18n.date(iso, {dateStyle: "medium", timeStyle: "medium"});
+  return globalThis.BuildPlayTimestamps.formatActivityTimestamp(iso, I18n.locale(), {
+    translate: label => I18n.t("ui.time.yesterday", {}, label),
+  });
 }
 
 // API calls

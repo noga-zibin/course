@@ -34,13 +34,13 @@ test('call history shows relative dates and opens private call details',async({p
   await page.goto('/portal#calls');
   await expect(page.getByRole('heading',{name:'Calls',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'New call',exact:true})).toBeVisible();
-  for(const text of ['12:34 PM','Yesterday','Thursday','12/6/26','Outgoing','No answer','Incoming','Missed']){
+  for(const text of ['12:34 PM','Yesterday','Thursday','Dec 6','Outgoing','No answer','Incoming','Missed']){
     await expect(page.getByText(text,{exact:true})).toBeVisible();
   }
   await page.getByRole('button',{name:'Call info for '+peer.display_name,exact:true}).first().click();
   await expect(page.getByRole('heading',{name:'Call info',exact:true})).toBeVisible();
   await expect(page.getByText('Answered',{exact:true})).toBeVisible();
-  await expect(page.getByText(/Monday, December 14, 2026.*12:34:56 PM/)).toBeVisible();
+  await expect(page.getByText('12:34 PM',{exact:true})).toBeVisible();
   await expect(page.getByText(/Duration.*05:21/)).toBeVisible();
   for(const name of ['Message','Audio','Video','Profile']){
     await expect(page.getByRole('button',{name,exact:true})).toBeVisible();

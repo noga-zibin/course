@@ -1,4 +1,5 @@
 {
+  "ui.time.yesterday": "Gestern",
   "error.daily_seed_no_eligible_game": "kein Spiel ist für die heutige Daily-Seed-Herausforderung geeignet",
   "error.pass_goal_unfinished": "Dieses Pass-Ziel ist noch nicht abgeschlossen",
   "error.pass_tier_not_found": "Pass-Stufe nicht gefunden",

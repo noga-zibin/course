@@ -1,4 +1,5 @@
 {
+  "ui.time.yesterday": "कल",
   "error.daily_seed_no_eligible_game": "आज की डेली सीड चुनौती के लिए कोई गेम योग्य नहीं है",
   "error.pass_goal_unfinished": "पास का यह लक्ष्य अभी पूरा नहीं हुआ है",
   "error.pass_tier_not_found": "पास का स्तर नहीं मिला",

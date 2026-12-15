@@ -3,6 +3,7 @@ import {StyleSheet, TextInput, View} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {Button, Copy, Row, Title, colors} from './components';
 import {useApp} from './context';
+import {formatActivityTimestamp} from './activity-timestamp';
 import {copyText} from '../platform/i18n';
 import {joinCodeLive, type JoinCodeData} from '../core/feature-bundle';
 import type {Match} from '../core/types';
@@ -74,7 +75,7 @@ export function JoinCodeShareCard({matchId}: {matchId: string}) {
       : live
         ? <>
             <Copy selectable style={s.code}>{data!.code}</Copy>
-            <Copy small muted>{data!.expires_at ? copyText('Expires {time}', {time: new Date(data!.expires_at).toLocaleString()}) : copyText('No live code. Create one to invite players.')}</Copy>
+            <Copy small muted>{data!.expires_at ? copyText('Expires {time}', {time: formatActivityTimestamp(data!.expires_at,p.locale,{style:'deadline'})}) : copyText('No live code. Create one to invite players.')}</Copy>
           </>
         : <Copy small muted>{loaded ? copyText('No live code. Create one to invite players.') : copyText('Loading…')}</Copy>}
   </View>;

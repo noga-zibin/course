@@ -54,6 +54,11 @@ test('feedback conversation can be reopened from its notification',async({baseUR
 
 test('feedback groups actionable conversations and keeps a long thread reply above the keyboard',async({page,request})=>{
   const user=await createUser(request,uniqueName('Feedback reader'));
+  const today=await page.evaluate(()=>new Date(2026,9,7,16).getTime());
+  const messageTimes=await page.evaluate(()=>[
+    new Date(2026,9,1,11),new Date(2026,9,6,11),new Date(2026,9,7,12,34),
+  ].map(date=>date.toISOString()));
+  await page.clock.setFixedTime(today);
   const rows=[
     {id:'1'.repeat(32),title:'Verified report',state:'verified',created_at:'2026-10-03T10:00:00Z'},
     {id:'2'.repeat(32),title:'BuildPlay is checking the fix',state:'pending_verification',created_at:'2026-10-02T10:00:00Z'},
@@ -63,7 +68,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
     {id:'6'.repeat(32),title:'Closed without a fix',state:'closed',created_at:'2026-10-06T10:00:00Z'},
   ];
   const selected=rows[2],path='/me/feedback/'+selected.id;
-  const events=Array.from({length:12},(_,i)=>({id:String(i),role:'agent',at:'2026-10-01T11:00:00Z',
+  const events=Array.from({length:12},(_,i)=>({id:String(i),role:'agent',at:messageTimes[i<10?0:i-9],
     state:'pending',text:'Investigation update '+i+' '+('Checked the reported behavior. '.repeat(10))}));
   await page.route('**/me/feedback',route=>route.fulfill({json:{trusted:false,owner:false,items:rows}}));
   await page.route('**'+path,route=>route.fulfill({json:{...selected,text:selected.title,milestones:[],screenshot:null}}));
@@ -88,15 +93,18 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   expect(Math.abs(bugBox.y-bellBox.y)).toBeLessThan(1);
   expect(Math.abs(bugBox.x+bugBox.width-bellBox.x)).toBeLessThan(1);
   const history=page.getByTestId('conversation-history');
+  await expect(history.getByText('BuildPlay · Thursday',{exact:true})).toHaveCount(10);
+  await expect(history.getByText('BuildPlay · Yesterday',{exact:true})).toBeVisible();
+  await expect(history.getByText('BuildPlay · 12:34 PM',{exact:true})).toBeVisible();
   const atEnd=()=>history.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2);
   await expect(history.getByText(/^Investigation update 11 /)).toBeInViewport();
   await expect.poll(atEnd).toBe(true);
-  events.push({...events[0],id:'next',text:'A new investigation update'});
+  events.push({...events[11],id:'next',text:'A new investigation update'});
   await expect(history.getByText('A new investigation update',{exact:true})).toBeInViewport();
   await expect.poll(atEnd).toBe(true);
   await history.evaluate(node=>{node.scrollTop=0;});
   await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
-  events.push({...events[0],id:'later',text:'Another investigation update'});
+  events.push({...events[11],id:'later',text:'Another investigation update'});
   await expect(history.getByText('Another investigation update',{exact:true})).toHaveCount(1);
   await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
   expect(await history.evaluate(node=>node.scrollTop)).toBe(0);
