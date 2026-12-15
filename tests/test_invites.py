@@ -125,7 +125,8 @@ def test_a_merge_never_makes_someone_their_own_inviter(api: Api) -> None:
     api.ok(
         "POST", f"/users/{ann_guest}/merge", json={"into_user_id": ann, "into_password": api.passwords_by_user_id[ann]}, as_user=ann_guest
     )
-    assert api.platform._store.get_user(ann).invited_by_user_id == bob
+    assert api.platform._store.get_user(ann).invited_by_user_id is None
+    assert api.platform._store.get_user(bob).invited_by_user_id == ann_guest
     assert api.platform._store.get_user(ann_guest).replaced_by_user_id == ann
 
 
