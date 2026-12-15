@@ -13,9 +13,6 @@ if ! cmp -s requirements.txt "$work/game_platform/requirements.txt"; then
   python="$work/venv/bin/python"
   "$python" -m pip install --quiet -r "$work/game_platform/requirements.txt"
 fi
-if [ -f /opt/game-platform/phone-country.mmdb ]; then
-  bash "$work/game_platform/deploy/update-phone-country.sh" || echo "Keeping the previous phone country database."
-fi
 cd "$work"
 nice -n 10 "$python" -m game_platform.deployment_cache \
   /opt/game-platform/config.json "$revision"

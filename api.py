@@ -1183,11 +1183,9 @@ def _client_address(request: Request) -> str | None:
 
 
 @auth_router.get("/phone/region")
-def phone_login_region(request: Request) -> dict[str, str | None]:
-    """Suggest an ISO country code from the current connection."""
-    from game_platform.phone_country import phone_country
-
-    return {"country": phone_country(request.app.state.phone_country_database, _client_address(request))}
+def phone_login_region() -> dict[str, str | None]:
+    """Keep older Portal bundles working with their manual country picker."""
+    return {"country": None}
 
 
 def _start_login_code(
@@ -3491,7 +3489,6 @@ def create_app(
     email_sender: CodeSender | None = None,
     cors_allow_origins: Sequence[str] = ("*",),
     public_base_url: str = "",
-    phone_country_database=None,
     browser_audit_enabled: bool = False,
     game_builder_codex_user: str = "",
     game_builder_origin: str = "",
@@ -3539,7 +3536,6 @@ def create_app(
     app.state.monitor = monitor
     observability.set_current(monitor)
     app.state.public_base_url = public_base_url
-    app.state.phone_country_database = phone_country_database
     app.state.started_at = time.monotonic()
     app.state.auth_config = auth_config if auth_config is not None else AuthConfig()
     app.state.bug_report_config = bug_report_config if bug_report_config is not None else BugReportConfig()

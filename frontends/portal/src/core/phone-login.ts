@@ -1,10 +1,9 @@
-import {getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString, type CountryCode} from 'libphonenumber-js/min';
+import {getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode} from 'libphonenumber-js/min';
 
 export type {CountryCode};
 
-export function phoneLoginRegion(country: unknown) {
-  if (typeof country !== 'string' || !isSupportedCountry(country)) return undefined;
-  return {country: country as CountryCode, callingCode: `+${getCountryCallingCode(country as CountryCode)}`};
+export function phoneLoginCallingCode(country: CountryCode) {
+  return `+${getCountryCallingCode(country)}`;
 }
 
 export function phoneLoginCountries(locale: string) {
@@ -12,7 +11,7 @@ export function phoneLoginCountries(locale: string) {
     ? new Intl.DisplayNames([locale], {type: 'region'}) : null;
   return getCountries().map(country => {
     const name = names?.of(country) || country;
-    return {country, name, label: `${name} (+${getCountryCallingCode(country)})`};
+    return {country, name, label: `${name} (${phoneLoginCallingCode(country)})`};
   }).sort((left, right) => left.name.localeCompare(right.name, locale));
 }
 

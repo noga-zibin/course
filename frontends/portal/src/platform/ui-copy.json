@@ -6740,15 +6740,6 @@
     "hi": "कोई देश या क्षेत्र नहीं मिला।",
     "ar": "لا توجد بلدان أو مناطق مطابقة."
   },
-  "Detecting your country or region…": {
-    "es": "Detectando tu país o región…",
-    "fr": "Détection de ton pays ou de ta région…",
-    "de": "Dein Land oder deine Region wird ermittelt…",
-    "pt": "A detetar o teu país ou região…",
-    "zh": "正在检测你所在的国家或地区…",
-    "hi": "आपका देश या क्षेत्र पता किया जा रहा है…",
-    "ar": "جارٍ تحديد بلدك أو منطقتك…"
-  },
   "Choose a country or enter + and the country code.": {
     "es": "Elige un país o introduce + y el código de país.",
     "fr": "Choisis un pays ou saisis + et l’indicatif du pays.",

@@ -1059,7 +1059,6 @@ test('phone verification validates local numbers and preserves explicit country 
   browserStorage();
   const requests:unknown[]=[];
   const restore=mockedFetch((url,init)=>{
-    if(url.pathname==='/auth/phone/region')return {country:'GB'};
     if(url.pathname==='/auth/phone/start'){
       requests.push(JSON.parse(init.body as string));
       return {verification_id:'synthetic-code'};
@@ -1068,16 +1067,17 @@ test('phone verification validates local numbers and preserves explicit country 
   try{
     const store=new PortalStore(testRuntime());
     await store.bootstrap('https://local.test');
-    const region=await store.actions.phoneLoginRegion();
-    assert.deepEqual(region,{country:'GB',callingCode:'+44'});
-    await assert.rejects(store.actions.requestCode('phone','123','sms',region?.country),/country code/);
+    await assert.rejects(store.actions.requestCode('phone','123','sms','GB'),/country code/);
+    await assert.rejects(store.actions.requestCode('phone','020 7946 0958','sms'),/country code/);
     assert.deepEqual(requests,[]);
-    const result=await store.actions.requestCode('phone','020 7946 0958','sms',region?.country);
+    const result=await store.actions.requestCode('phone','020 7946 0958','sms','GB');
     assert.equal(result.phone_number,'+442079460958');
-    await store.actions.requestCode('phone','+1 (202) 555-0123','call',region?.country);
+    await store.actions.requestCode('phone','+1 (202) 555-0123','call','GB');
+    await store.actions.requestCode('phone','+44 20 7946 0958','sms');
     assert.deepEqual(requests,[
       {phone_number:'+442079460958',delivery_method:'sms'},
       {phone_number:'+12025550123',delivery_method:'call'},
+      {phone_number:'+442079460958',delivery_method:'sms'},
     ]);
   }finally{restore();}
 });

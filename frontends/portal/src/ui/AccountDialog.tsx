@@ -20,7 +20,7 @@ import {AccountDeletionStatus} from './AccountDeletion';
 import {InactiveSignInError} from '../core/api';
 import {AvatarPicker} from './AvatarPicker';
 import {configuredOAuthProviders, oauthStartUrl, OAUTH_PROVIDER_LABELS, OAUTH_PROVIDER_ORDER} from '../core/feature-bundle';
-import {phoneLoginCountries, phoneLoginRegion, type CountryCode} from '../core/phone-login';
+import {phoneLoginCountries, phoneLoginCallingCode, type CountryCode} from '../core/phone-login';
 
 type LinkedLogin = {kind:string; identifier?:string; google_email?:string};
 
@@ -106,24 +106,9 @@ export function AccountDialog({visible,onClose,required=false,loginError}: {visi
   ]:oauthProviders;
   const selected=methods.some(item=>item.value===method)?method:required||googleClientId?'':methods[0]?.value;
   const hasVerifiedLogin=Boolean(googleClientId||verifiedMethods.length||oauthProviders.length);
-  const [detectedPhoneRegion,setDetectedPhoneRegion]=useState<{epoch:number;country?:CountryCode}>();
   const [chosenPhoneRegion,setChosenPhoneRegion]=useState<{epoch:number;country:CountryCode}>();
-  const detectingPhoneRegion=visible&&selected==='phone'&&(!p.account||approvedLink===epoch)&&p.network;
-  useEffect(()=>{
-    if(!detectingPhoneRegion)return;
-    let active=true;
-    p.actions.phoneLoginRegion().then(region=>{
-      if(active)setDetectedPhoneRegion({epoch,country:region?.country});
-    }).catch(()=>{
-      if(active)setDetectedPhoneRegion({epoch});
-    });
-    return ()=>{active=false;};
-  },[detectingPhoneRegion,epoch,p.actions]);
-  const detected=detectedPhoneRegion?.epoch===epoch?detectedPhoneRegion:undefined;
-  const chosen=chosenPhoneRegion?.epoch===epoch?chosenPhoneRegion.country:undefined;
-  const phoneCountry=chosen??detected?.country;
-  const callingCode=phoneLoginRegion(phoneCountry)?.callingCode;
-  const phoneRegionPending=detectingPhoneRegion&&!chosen&&!detected;
+  const phoneCountry=chosenPhoneRegion?.epoch===epoch?chosenPhoneRegion.country:undefined;
+  const callingCode=phoneCountry?phoneLoginCallingCode(phoneCountry):undefined;
   const allowed=!p.account||approvedLink===epoch;
   const act=async(task:()=>Promise<unknown>,showError=setError)=>{
     const own=current.current,rev=revision.current;
@@ -262,14 +247,9 @@ export function AccountDialog({visible,onClose,required=false,loginError}: {visi
           onSelect={country=>{++revision.current;setChosenPhoneRegion({epoch,country});setCodeRequestError('');}}/>}
         <Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');}} hint={selected==='phone'&&!verification?(callingCode
         ?copyText('Local numbers use {v0}. For another country, include + and the country code.',{v0:callingCode})
-        :phoneRegionPending ? copyText('Detecting your country or region…') :
-          copyText('Choose a country or enter + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
+        :copyText('Choose a country or enter + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
         {codeRequestError&&<View testID="verification-request-error"><Notice error>{codeRequestError}</Notice></View>}
-        {selected==='phone'&&!verification&&!chosen&&detected?.country&&(Platform.OS==='web'
-          ? <a href="https://db-ip.com" target="_blank" rel="noreferrer" style={{fontSize:12,color:colors.muted}}>IP Geolocation by DB-IP</a>
-          : <Text accessibilityRole="link" onPress={()=>void act(()=>Linking.openURL('https://db-ip.com'))}
-            style={{fontSize:12,color:colors.muted,textDecorationLine:'underline'}}>IP Geolocation by DB-IP</Text>)}
-        {!verification?<Row><Button disabled={!identifier.trim()||!p.network||(selected==='phone'&&phoneRegionPending&&!identifier.trim().startsWith('+'))} onPress={()=>requestVerification()}>{t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network||(phoneRegionPending&&!identifier.trim().startsWith('+'))} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
+        {!verification?<Row><Button disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification()}>{t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
           :<><Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>setCode(value.replace(/[^0-9]/g,''))} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
             <Button disabled={!code||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code,name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}))}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');}}>{copyText('Use another address or resend')}</Button></>}
       </>}
