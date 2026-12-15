@@ -58,9 +58,8 @@ def test_match_and_invite_urls_credit_the_same_owner(api: Api) -> None:
     token = _invite(api, match_id, as_user=alice)
     via_invite = api.ok("POST", "/users", json={"display_name": "carol", "invite_token": token})
     via_match = api.ok("POST", "/users", json={"display_name": "dave", "invite_match_id": match_id})
-    tree = {row["id"]: row for row in api.ok("GET", "/admin/invites")["users"]}
-    assert tree[via_invite["id"]]["invited_by_user_id"] == alice
-    assert tree[via_match["id"]]["invited_by_user_id"] == alice
-    assert tree[via_invite["id"]]["invite_source"] == tree[via_match["id"]]["invite_source"] == 1
+    for result in (via_invite, via_match):
+        user = api.platform._store.get_user(result["id"])
+        assert (user.invited_by_user_id, user.invite_source, user.invited_via_match_id) == (alice, 1, match_id)
     assert {user["id"] for user in api.ok("GET", "/users/me/referrals", as_user=alice)["referred_users"]} == {
         via_invite["id"], via_match["id"]}

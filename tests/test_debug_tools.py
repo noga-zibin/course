@@ -33,7 +33,7 @@ def test_debug_pages_are_served(api: Api, path: str) -> None:
         credentials = ("fixture-admin", api.client.app.state.master_password)
         denied = api.client.get(path, follow_redirects=False)
         assert denied.status_code == 303
-        assert denied.headers["location"].startswith("/admin/login?next=")
+        assert denied.headers["location"].startswith("/auth/admin-login?next=")
         login_google_admin(api.client)
         response = api.client.get(path, follow_redirects=False)
         assert response.status_code == 200

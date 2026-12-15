@@ -289,7 +289,7 @@ function syncUrl() {
 function showReviewSignIn() {
   const panel = $("review-sign-in");
   const next = location.pathname + location.search + location.hash;
-  panel.querySelector("a").href = "/admin/login?" + new URLSearchParams({next});
+  panel.querySelector("a").href = "/auth/admin-login?" + new URLSearchParams({next});
   panel.hidden = false;
 }
 

@@ -26,21 +26,21 @@
   };
   let statusCopy = copy.loading, errorKey = "", signedIdentity = null;
   function setStatus(value) { statusCopy = value; $("status").textContent = value ? value() : ""; }
-  const paths = new Set(["/admin", "/browse", "/stats", "/feedback", "/bug-reports", "/console", "/docs", "/redoc", "/game-test", "/game-server-bugs"]);
-  const staticPages = new Set(["admin.html", "browse.html", "stats.html", "feedback.html", "bug-reports.html", "console.html", "game-test.html", "game-server-bugs.html"]);
+  const paths = new Set(["/browse", "/stats", "/feedback", "/bug-reports", "/console", "/docs", "/redoc", "/game-test", "/game-server-bugs"]);
+  const staticPages = new Set(["browse.html", "stats.html", "feedback.html", "bug-reports.html", "console.html", "game-test.html", "game-server-bugs.html"]);
   function safeNext(value) {
-    if (!value || !value.startsWith("/") || value.startsWith("//") || Array.from(value).some(char => char.codePointAt(0) === 92 || char.codePointAt(0) < 32)) return "/admin";
+    if (!value || !value.startsWith("/") || value.startsWith("//") || Array.from(value).some(char => char.codePointAt(0) === 92 || char.codePointAt(0) < 32)) return "/console";
     try {
       const url = new URL(value, location.origin);
       const path = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
-      if (url.origin !== location.origin || path === "/admin/login") return "/admin";
-      if (!paths.has(path) && !path.startsWith("/admin/") && !(path.startsWith("/static/") && staticPages.has(path.slice(8)))) return "/admin";
+      if (url.origin !== location.origin) return "/console";
+      if (!paths.has(path) && !(path.startsWith("/static/") && staticPages.has(path.slice(8)))) return "/console";
       return `${url.pathname}${url.search}${url.hash}`;
-    } catch { return "/admin"; }
+    } catch { return "/console"; }
   }
   let destination = safeNext(new URLSearchParams(location.search).get("next"));
   // A browser retains the original fragment across the server's sign-in
-  // redirect. Preserve it so the requested admin tab opens after sign-in.
+  // redirect. Preserve it when returning to the requested tool.
   if (!destination.includes("#") && location.hash) destination += location.hash;
   $("continue").href = destination;
   let submitting = false;

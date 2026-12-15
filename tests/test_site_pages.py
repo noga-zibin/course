@@ -13,13 +13,13 @@ MARKER = '/static/site-bug-report.js?v=13'
 def test_public_pages_and_not_found_have_one_early_reporter():
     client = TestClient(create_app(master_password="fixture-master"))
     for path in ("/", "/portal", "/static/privacy.html", "/static/delete-account.html",
-                 "/admin/login", "/not-a-page"):
+                 "/auth/admin-login", "/not-a-page"):
         response = client.get(path, headers={"Accept": "text/html"})
         assert response.status_code in (200, 404), path
         assert response.text.count(STORAGE) == response.text.count(MARKER) == 1, path
         assert response.text.index(STORAGE) < response.text.index(MARKER), path
         assert response.text.index(MARKER) < response.text.index("</head>"), path
-    login = client.get("/admin/login")
+    login = client.get("/auth/admin-login")
     assert 'data-admin="true"' in login.text
 
 
@@ -73,7 +73,7 @@ def test_google_signin_and_unexpected_server_errors_have_the_icon_too():
         raise RuntimeError("unexpected fixture failure")
 
     client = TestClient(app, raise_server_exceptions=False)
-    redirect = client.get("/admin", headers={"Accept": "text/html"}, follow_redirects=False)
+    redirect = client.get("/console", headers={"Accept": "text/html"}, follow_redirects=False)
     assert redirect.status_code == 303
     assert "www-authenticate" not in redirect.headers
     signin = client.get(redirect.headers["location"])
@@ -87,7 +87,7 @@ def test_google_signin_and_unexpected_server_errors_have_the_icon_too():
 
 def test_google_html_gate_does_not_redirect_private_api_automation():
     client = TestClient(create_app(master_password="fixture-master"))
-    assert client.get("/admin", auth=("admin", "fixture-master"),
+    assert client.get("/console", auth=("admin", "fixture-master"),
                       follow_redirects=False).status_code == 303
     queue = client.get("/game-server-bugs", auth=("admin", "fixture-master"),
                        headers={"Accept": "application/json"})

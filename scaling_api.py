@@ -6,7 +6,7 @@ from fastapi import HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from google.api_core.exceptions import DeadlineExceeded, ServiceUnavailable
 from game_platform.schemas import (
-    CursorPageOut, GameSummaryOut, MatchOut, ReferralTestAccountUpdate, UserOut, UserWithPasswordOut, MoveOut,
+    CursorPageOut, GameSummaryOut, MatchOut, UserOut, UserWithPasswordOut, MoveOut,
 )
 from game_platform.game_catalog import game_categories
 from game_platform.move_history import history_prefix
@@ -349,73 +349,6 @@ def install(app, *, debug_tools):
 
     if debug_tools:
 
-        @app.put(
-            "/v2/admin/users/{user_id}/test-account",
-            dependencies=[MasterPassword],
-            include_in_schema=False,
-        )
-        def set_test_account(platform: Platform, user_id: str, body: ReferralTestAccountUpdate):
-            store_of(platform)
-            platform.set_test_account(user_id=user_id, is_test_account=body.is_test_account)
-            return {"is_test_account": body.is_test_account}
-
-        @app.get(
-            "/v2/admin/referrals/summary",
-            dependencies=[MasterPassword],
-            include_in_schema=False,
-        )
-        def referral_summary(platform: Platform):
-            from game_platform.scaling_referrals import report
-
-            try:
-                store = store_of(platform)
-                if getattr(store.client, "ram_first", False):
-                    snapshot = platform.current_referral_snapshot()
-                    return {
-                        "summary": snapshot["summary"],
-                        "generated_at": snapshot["generated_at"],
-                        "consistency": "recent live snapshot",
-                    }
-                _, job, _ = report(store)
-                return {
-                    "summary": job["summary"],
-                    "generated_at": job["generated_at"],
-                    "consistency": "offline snapshot",
-                }
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
-
-        @app.get(
-            "/v2/admin/referrals/users",
-            dependencies=[MasterPassword],
-            include_in_schema=False,
-        )
-        def referral_users(
-            platform: Platform,
-            parent_id: str | None = Query(None, max_length=512),
-            q: str = Query("", max_length=200),
-            limit: int = Query(50, ge=1, le=100),
-            cursor: str | None = None,
-        ):
-            from game_platform.scaling_referrals import live_users, users
-
-            try:
-                store = store_of(platform)
-                if getattr(store.client, "ram_first", False):
-                    return live_users(
-                        platform.current_referral_snapshot(), namespace=store.namespace,
-                        parent_id=parent_id, q=q, limit=limit, cursor=cursor,
-                    )
-                return users(
-                    store,
-                    parent_id=parent_id,
-                    q=q,
-                    limit=limit,
-                    cursor=cursor,
-                )
-            except ValueError as exc:
-                raise HTTPException(400, str(exc)) from exc
-
         @app.get(
             "/v2/admin/{kind}", dependencies=[MasterPassword], include_in_schema=False
         )
@@ -442,7 +375,7 @@ def install(app, *, debug_tools):
                 # it includes the password (the API credential the console
                 # needs to act as the user).
                 items = [
-                    UserWithPasswordOut.of_user(user).model_dump() | {"is_test_account": user.is_test_account}
+                    UserWithPasswordOut.of_user(user).model_dump()
                     for user in result.items
                 ]
             elif kind == "matches":

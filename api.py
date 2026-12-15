@@ -2824,13 +2824,6 @@ def bug_reports_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "bug-reports.html")
 
 
-@debug_router.get("/admin", dependencies=[MasterPassword])
-def admin() -> FileResponse:
-    """Hub page for the super-admin tools (API console, data browser,
-    statistics, API docs), shown as tabs."""
-    return FileResponse(_STATIC_DIR / "admin.html")
-
-
 @debug_router.get("/privacy")
 def privacy() -> FileResponse:
     return FileResponse(_STATIC_DIR / "privacy.html")
@@ -3037,13 +3030,6 @@ def historical_conversion_events(platform: Platform, owner_user_id: str | None =
     return {"items": page.items, "next_cursor": page.next_cursor}
 
 
-@debug_router.get("/admin/invites", dependencies=[MasterPassword])
-def admin_invites(platform: Platform) -> dict[str, JsonValue]:
-    """The invite tree: who brought whom, with direct and total (transitive)
-    invites per user."""
-    return platform.invite_stats()
-
-
 @debug_router.get("/admin/feedback", dependencies=[MasterPassword])
 def admin_feedback(
     platform: Platform,
@@ -3073,11 +3059,6 @@ def admin_game_votes(platform: Platform) -> dict[str, JsonValue]:
 def admin_game_vote_comments(platform: Platform, game_id: str) -> dict[str, JsonValue]:
     """A game's latest 👎 comments (up to 50), newest first, with the player's name."""
     return platform.admin_game_vote_comments(game_id=game_id)
-
-
-@debug_router.get("/admin/ratings", dependencies=[MasterPassword])
-def ratings_page() -> FileResponse:
-    return FileResponse(_STATIC_DIR / "ratings.html")
 
 
 @debug_router.post("/admin/feedback/{feedback_id}/status", dependencies=[MasterPassword])
@@ -3494,7 +3475,7 @@ def create_app(
     game_builder_origin: str = "",
     monitor: observability.Monitor | None = None,
 ) -> FastAPI:
-    """[debug_tools] adds the web pages (/, /portal, /admin, /console, /browse)
+    """[debug_tools] adds the web pages (/, /portal, /console, /browse)
     and the backoffice's /stats and /admin/* endpoints; the admin user pages
     expose private operational data. Admin HTML and browser API requests need
     a verified Google session from the fixed email allowlist. Non-browser

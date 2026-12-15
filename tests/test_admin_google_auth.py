@@ -27,7 +27,7 @@ def client_for(platform=None):
     admin_auth.install(app, platform_dependency=_get_platform,
                        write_origin_check=_check_master_write_origin)
 
-    @app.get("/admin/private")
+    @app.get("/console")
     def private(request: Request):
         return admin_auth.admin_page_access(request) or Response("private fixture")
 
@@ -49,10 +49,10 @@ def google_login(client, *, headers=None):
 
 def test_admin_requires_fresh_google_proof_and_saves_google_email_without_credentials():
     client = client_for()
-    assert client.get("/admin/private").status_code == 303
-    before = client.get("/admin/private", auth=MASTER)
+    assert client.get("/console").status_code == 303
+    before = client.get("/console", auth=MASTER)
     assert before.status_code == 303
-    assert before.headers["location"] == "/admin/login?next=%2Fadmin%2Fprivate"
+    assert before.headers["location"] == "/auth/admin-login?next=%2Fconsole"
     with patch.object(admin_auth, "verify_google_admin_token", side_effect=oauth.ProviderError("invalid proof")):
         assert client.post("/auth/admin-session", json={"id_token": "bad"}).status_code == 401
     response = google_login(client)
@@ -66,9 +66,9 @@ def test_admin_requires_fresh_google_proof_and_saves_google_email_without_creden
     user = client.app.state.platform.get_user(user_id)
     assert user.email == "alice@example.test"
     assert [(account.kind, account.identifier) for account in user.linked_accounts] == [("google", "fixture-google-subject")]
-    assert client.get("/admin/private", auth=MASTER).text == "private fixture"
+    assert client.get("/console", auth=MASTER).text == "private fixture"
     # Google proof alone authorizes the browser; no password is sent.
-    assert client.get("/admin/private").text == "private fixture"
+    assert client.get("/console").text == "private fixture"
     assert client.get("/who-am-i").json() == {"id": user_id}
     status = client.get("/auth/admin-session")
     assert status.json()["user"]["email"] == "alice@example.test"
@@ -86,7 +86,7 @@ def test_known_account_password_or_master_password_cannot_forge_google_cookie():
     assert platform._store.list_users() == []
     # Even knowledge of the shared password cannot construct an opaque session.
     client.cookies.set(admin_auth.ADMIN_COOKIE, hashlib.sha256(MASTER[1].encode()).hexdigest())
-    assert client.get("/admin/private", auth=MASTER).status_code == 303
+    assert client.get("/console", auth=MASTER).status_code == 303
     assert client.get("/who-am-i").json() == {"id": None}
 
 
@@ -97,7 +97,7 @@ def test_configured_admin_emails_are_exactly_allowed(email):
         response = client.post("/auth/admin-session", json={"id_token": "fresh-proof"})
     assert response.status_code == 200
     assert "authorization" not in response.request.headers
-    assert client.get("/admin/private").text == "private fixture"
+    assert client.get("/console").text == "private fixture"
 
 
 @pytest.mark.parametrize("email", ["outsider@example.test", "alice+extra@example.test", "a.lice@example.test"])
@@ -143,7 +143,7 @@ def test_master_password_authorizes_automation_and_browser_requires_google():
     assert "www-authenticate" not in browser.headers
     google_login(client)
     assert client.get("/admin/stats").status_code == 200
-    assert client.get("/admin", follow_redirects=False).status_code == 200
+    assert client.get("/console", follow_redirects=False).status_code == 200
     assert app.state.master_password == "master-password-fixture"
 
     # A cached, malformed Basic header must not bring back the browser's
@@ -198,7 +198,7 @@ def test_google_session_rotation_expiry_and_server_restart_fail_closed():
     assert restarted.get("/auth/admin-session").json() == {"signed_in": False}
     sessions.clock = lambda: time.monotonic() + admin_auth.SESSION_SECONDS + 1
     assert client.get("/auth/admin-session").json() == {"signed_in": False}
-    assert client.get("/admin/private", auth=MASTER).status_code == 303
+    assert client.get("/console", auth=MASTER).status_code == 303
 
 
 def test_google_session_follows_canonical_merge_but_rejects_deleted_or_unlinked_owner():
@@ -212,16 +212,16 @@ def test_google_session_follows_canonical_merge_but_rejects_deleted_or_unlinked_
     assert client.get("/who-am-i").json() == {"id": survivor.id}
     platform._store.put_user(replace(platform.get_user(survivor.id), deletion_started_at=dt.datetime.now(dt.timezone.utc)))
     assert client.get("/auth/admin-session").json() == {"signed_in": False}
-    assert client.get("/admin/private", auth=MASTER).status_code == 303
+    assert client.get("/console", auth=MASTER).status_code == 303
 
 
-@pytest.mark.parametrize("value", ["https://evil.example", "//evil.example", "/\\evil.example", "/admin/login", "/portal", "/admin\n/evil"])
+@pytest.mark.parametrize("value", ["https://evil.example", "//evil.example", "/\\evil.example", "/auth/admin-login", "/portal", "/admin\n/evil"])
 def test_admin_return_url_is_same_origin_and_protected(value):
-    assert admin_auth.safe_admin_next(value) == "/admin"
+    assert admin_auth.safe_admin_next(value) == "/console"
 
 
-def test_admin_return_url_preserves_tab_and_report_links():
-    assert admin_auth.safe_admin_next("/admin#stats") == "/admin#stats"
+def test_admin_return_url_preserves_fragments_and_report_links():
+    assert admin_auth.safe_admin_next("/stats#charts") == "/stats#charts"
     assert admin_auth.safe_admin_next("/bug-reports?report=fixture") == "/bug-reports?report=fixture"
     assert admin_auth.safe_admin_next("/static/stats.html") == "/static/stats.html"
 

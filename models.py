@@ -250,7 +250,6 @@ class User:
     theme: str = ""
     blocked_user_ids: frozenset[str] = frozenset()
     trusted_reporter: bool | None = None
-    is_test_account: bool = False
     notifications_enabled: bool = True
     notification_prompt_seen: bool = False
     notification_reminder_after_ms: int = 0
@@ -276,17 +275,15 @@ class User:
     # directly at this user, so there are never replacement chains. Defaults to
     # empty so older data files still load.
     replaced_user_ids: tuple[str, ...] = ()
-    # The owner of the first shared match this account opened while it had no
-    # inviter. None until a match or invite link supplies a valid owner. It may
-    # name an account that was later merged into another one; GamePlatform.invite_stats resolves it to the survivor.
+    # The first valid inviter from a chat or match link. This may name an
+    # account that later merged into another account.
     # Defaults to None so older data files still load.
     invited_by_user_id: str | None = None
     # The match invite (Invite.token) the account was created through, if any, so
     # the invite can tell sign-ups from existing users. Defaults to None so older
     # data files load.
     invited_via_invite_token: str | None = None
-    # The shared match which first recruited this account. Survives release/reuse
-    # of the lobby's short invite code and records attribution for existing users.
+    # Recruitment source (chat or match), and the match ID for match links.
     invite_source: int | None = None
     invited_via_match_id: str | None = None
     # Games the user saved to their library, most recently saved last. Defaults to

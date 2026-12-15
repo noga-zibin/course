@@ -68,32 +68,6 @@ async function refreshPagedBrowse() {
     $(id+"-count").textContent=`${rows.length} on this page`;
     $(id).replaceChildren(...rows.map(row=>{
       const detail=el("details",{},el("summary",{textContent:row.display_name||row.name||row.id||row.game_id}),el("pre",{textContent:JSON.stringify(row,null,2)}));
-      if (kind === "users" && !row.replaced_by_user_id) {
-        const toggle = el("input", {type: "checkbox", checked: row.is_test_account === true});
-        const error = el("span", {role: "status"});
-        toggle.addEventListener("change", async () => {
-          const isTest = toggle.checked;
-          toggle.disabled = true;
-          error.textContent = "";
-          try {
-            const response = await fetch(`/v2/admin/users/${encodeURIComponent(row.id)}/test-account`, {
-              method: "PUT",
-              headers: {"Content-Type": "application/json"},
-              body: JSON.stringify({is_test_account: isTest}),
-            });
-            if (!response.ok) throw new Error(String(response.status));
-            row.is_test_account = isTest;
-            detail.querySelector("pre").textContent = JSON.stringify(row, null, 2);
-          } catch {
-            toggle.checked = !isTest;
-            error.textContent = I18n.t("ui.admin.test_account_save_failed", {}, "Couldn’t save the test-account tag.");
-          } finally {
-            toggle.disabled = false;
-          }
-        });
-        detail.insertBefore(el("label", {}, toggle, I18n.t("ui.admin.test_account", {}, "Test account (exclude from Referrals)")), detail.querySelector("pre"));
-        detail.insertBefore(error, detail.querySelector("pre"));
-      }
       return detail;
     }),back,next);
   }

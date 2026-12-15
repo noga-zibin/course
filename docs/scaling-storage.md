@@ -90,13 +90,6 @@ integration tests must pass before upgrading that SDK.
   with `next_start`, `total` and the player's view of the initial state.
 * `/v2/admin/{kind}`: master-password-protected administrative pages when debug
   tools are enabled; credentials and game source are not included in summaries.
-* `/v2/admin/referrals/summary` and `/v2/admin/referrals/users`: report summary,
-  descending leaderboard, child pages (`parent_id`, empty for roots), and one
-  name-prefix/full-user-ID search (`q`). All require master access.
-  The Invites backoffice negotiates this mode and loads one branch/page at a time.
-  RAM-first deployments build the tree from the current account store on demand
-  and reuse it for up to 30 seconds. Other paginated deployments use the offline
-  referral snapshot.
 
 Cursors are opaque query-bound positions ordered by scattered document ID, not
 chronological snapshots. Concurrent changes can affect a later page. They confer
@@ -115,12 +108,8 @@ The offline `experiment-dashboard` command builds A/B metrics using persistent
 distinct-user sets, with bounded memory and atomic publication. Its schema matches
 the existing dashboard; the build timestamp is visible. Run it repeatedly with
 stopped writers and a stable run ID until complete; queries do not scan all users
-or events. `referral-dashboard` similarly uses a persistent leaf queue to aggregate
-transitive counts and tree height. Cycles are cut deterministically in the report
-without changing source accounts. It publishes a snapshot only when complete.
-Both commands accept `--limit` as a per-invocation record-step budget. Deploy the
-updated `referral_nodes` child indexes before using the latter. Reports and their
-deduplication/queue records require an administrative retention policy.
+or events. The command accepts `--limit` as a per-invocation record-step budget.
+Reports and their deduplication records require an administrative retention policy.
 The offline `dashboard` command adds a resumable report of total records, moves,
 match statuses and new users/games/matches per day for a fixed 30-day window.
 The stats page displays the report's build time. It does not claim a consistent

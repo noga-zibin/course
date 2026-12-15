@@ -2000,9 +2000,9 @@ class GamePlatform:
         # points directly at the survivor. There are never replacement chains.
         absorbed = (from_user_id, *source.replaced_user_ids)
         replaced_ids = _dedupe((*into.replaced_user_ids, *absorbed))
-        # Invites: whoever the source invited now counts for the survivor (invite
-        # stats resolve merged-away inviters). If only the source was invited, the
-        # survivor inherits that inviter, unless it would make a cycle.
+        # Referral lookups resolve merged-away inviters to the survivor. If only
+        # the source was invited, the survivor inherits that inviter when it can
+        # do so without creating a cycle.
         invited_by = into.invited_by_user_id
         attribution = into
         if self._inviter_of(into) is None:
@@ -6035,8 +6035,7 @@ class GamePlatform:
             )
 
     def referrals(self, *, caller_id: str) -> tuple[list[Invite], list[User]]:
-        """The caller's match invites, and the users the caller invited: through a
-        match invite or a personal invite link (GET /admin/invites has the tree)."""
+        """The caller's match invites and the accounts they recruited."""
         with self._lock:
             invites = self._store.list_invites(created_by_user_id=caller_id)
             referred = [
@@ -6867,102 +6866,6 @@ class GamePlatform:
                 "new_per_day": last_days([m.created_at for m in matches]),
             },
         }
-
-    def invite_stats(self) -> dict[str, JsonValue]:
-        """The invite tree, for the backoffice: who brought whom to the platform.
-
-        Each live (not merged-away) user appears once, with the inviter recorded when
-        their account was created (resolved through merges), how many users they
-        invited directly, and how many in total: the people they invited, the people
-        those people invited, and so on. [depth] is how many invites separate the user
-        from someone who came without one. Users are sorted by total invites, most
-        first.
-        """
-        with self._lock:
-            users = [u for u in self._store.list_users() if u.replaced_by_user_id is None]
-        return self._invite_stats_for(users)
-
-    def _invite_stats_for(self, users) -> dict[str, JsonValue]:
-        """The invite tree over [users], which must be the live (not merged-away)
-        accounts. Computed from the given records plus per-user inviter lookups,
-        so the scalable platform can feed it users read in bounded pages."""
-        users = [user for user in users if not user.is_test_account]
-        now = self._clock()
-        parent = {user.id: self._inviter_of(user) for user in users}
-        live = {user.id for user in users}
-        for user_id, inviter in parent.items():
-            if inviter not in live:
-                parent[user_id] = None
-        # Merges can in principle make someone their own (indirect) inviter. Cut any
-        # such loop at the user who was created last, so every chain ends.
-        order = sorted(users, key=lambda u: (u.created_at, u.id))
-        for user in order:
-            seen = {user.id}
-            current = parent[user.id]
-            while current is not None:
-                if current in seen:
-                    parent[user.id] = None
-                    break
-                seen.add(current)
-                current = parent[current]
-        children: dict[str, list[str]] = {user.id: [] for user in users}
-        for user_id, inviter in parent.items():
-            if inviter is not None:
-                children[inviter].append(user_id)
-        # Total invites: everyone below a user. Children are always counted before
-        # their inviter (reverse breadth-first order), so no recursion is needed.
-        roots = [user.id for user in order if parent[user.id] is None]
-        depth: dict[str, int] = {}
-        queue = collections.deque((root, 0) for root in roots)
-        visit_order: list[str] = []
-        while queue:
-            user_id, level = queue.popleft()
-            depth[user_id] = level
-            visit_order.append(user_id)
-            queue.extend((child, level + 1) for child in children[user_id])
-        total: dict[str, int] = {}
-        for user_id in reversed(visit_order):
-            total[user_id] = sum(1 + total[child] for child in children[user_id])
-        names = {user.id: user.display_name for user in users}
-        rows = sorted(
-            users,
-            key=lambda u: (-total[u.id], -len(children[u.id]), u.display_name.lower(), u.id),
-        )
-        return {
-            "generated_at": now.isoformat(),
-            "summary": {
-                "users": len(users),
-                "invited_users": sum(1 for u in users if parent[u.id] is not None),
-                "inviters": sum(1 for u in users if children[u.id]),
-                "biggest_tree": max((1 + total[root] for root in roots), default=0),
-                "longest_chain": max(depth.values(), default=0),
-            },
-            "users": [
-                {
-                    "id": user.id,
-                    "display_name": user.display_name,
-                    "picture_url": user.picture_url,
-                    "invited_by_user_id": parent[user.id],
-                    "invite_source": user.invite_source or (1 if user.invited_via_match_id else None),
-                    "invited_by_name": names.get(parent[user.id] or "", ""),
-                    "direct_invites": len(children[user.id]),
-                    "total_invites": total[user.id],
-                    "depth": depth[user.id],
-                    "created_at": user.created_at.isoformat(),
-                }
-                for user in rows
-            ],
-        }
-
-    # Administration (the caller has the master password, not a user's credentials)
-
-    def set_test_account(self, *, user_id: str, is_test_account: bool) -> None:
-        with self._lock:
-            user = self._require_user(user_id)
-            if user.replaced_by_user_id is not None:
-                raise NotFoundError("user not found")
-            if user.is_test_account != is_test_account:
-                self._store.put_user(replace(user, is_test_account=is_test_account))
 
     # Feedback: users' bugs, suggestions and reports of problems, about users, games,
     # matches or the platform

@@ -95,12 +95,12 @@ def test_non_loopback_google_only_admin_starts_without_shared_master_and_fails_c
         main.main()
     assert apps[0].state.master_password == ""
     client = TestClient(apps[0], base_url="https://testserver", follow_redirects=False)
-    assert client.get("/admin").status_code == 303
+    assert client.get("/console").status_code == 303
     assert client.get("/admin/stats").status_code == 503
     with patch("game_platform.admin_auth.verify_google_admin_token", return_value=(
         "fixture-subject", "Teacher", "teacher@example.test", "")):
         assert client.post("/auth/admin-session", json={"id_token": "fresh-proof"}).status_code == 200
-    assert client.get("/admin").status_code == 200
+    assert client.get("/console").status_code == 200
     assert client.get("/admin/stats").status_code == 200
 
 @pytest.mark.parametrize("endpoint", [

@@ -150,10 +150,6 @@ class UserCreate(_Request):
     invite_token: str | None = None
 
 
-class ReferralTestAccountUpdate(_Request):
-    is_test_account: StrictBool
-
-
 class UserUpdate(_Request):
     """Omitted fields are left unchanged. A [locale] of "" clears the preference."""
 

@@ -221,7 +221,7 @@ for(const unavailable of ['invalid cached locales','unavailable locale script'])
     if(unavailable==='unavailable locale script')await page.route('**/static/i18n.js?*',route=>route.abort());
     await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'synthetic-client'}}));
     await page.route('**/auth/admin-session',route=>route.fulfill({json:{signed_in:false}}));
-    await page.goto('/admin/login');
+    await page.goto('/auth/admin-login');
     await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
     await expect(page.getByRole('status')).toHaveText('Sign in with Google to continue.');
   });

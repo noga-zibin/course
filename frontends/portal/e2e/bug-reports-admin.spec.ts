@@ -17,7 +17,7 @@ test('report review links back through sign-in after its session expires',async(
   await page.route(/\/admin\/bug-reports\?/,unauthorized);
   await page.goto('/bug-reports?status=open');
   await expect(page.getByRole('link',{name:'Sign in with Google to continue.'})).toHaveAttribute(
-    'href','/admin/login?next=%2Fbug-reports%3Fstatus%3Dopen');
+    'href','/auth/admin-login?next=%2Fbug-reports%3Fstatus%3Dopen');
   await expect.poll(()=>page.evaluate(()=>(window as any).SiteBugReporter.snapshot().apiCalls.filter(
     (call:{status:number})=>call.status===401).length)).toBe(1);
   expect(unexpectedReports).toEqual([]);
@@ -32,8 +32,8 @@ test('private bug report review displays evidence safely and records an escalati
   const id=(await sent.json()).id;
   await context.setHTTPCredentials({username:'review-test',password:'e2e-test-master'});
   await loginAdmin(page);
-  await page.goto('/admin#bug-reports');
-  const review=page.frameLocator('iframe[data-tab="bug-reports"]');
+  await page.goto('/bug-reports');
+  const review=page;
   await review.getByRole('combobox',{name:'Status',exact:true}).selectOption('open');
   const report=review.locator('article').filter({hasText:description});
   await expect(report).toBeVisible();
@@ -122,9 +122,6 @@ test('admin report copy and revised privacy text translate while resolution draf
   await context.setHTTPCredentials({username:'translation-test',password:'e2e-test-master'});
   await loginAdmin(page);
   await page.addInitScript(()=>{if(!localStorage.getItem('game-platform.locale.v1'))localStorage.setItem('game-platform.locale.v1',JSON.stringify('es'));});
-  await page.goto('/admin#bug-reports');
-  await expect(page.getByRole('tab',{name:es['ui.admin.tab_bug_reports'],exact:true})).toBeVisible();
-  await expect(page.getByRole('tab',{name:es['ui.admin.tab_legacy_feedback'],exact:true})).toBeVisible();
   await page.goto('/bug-reports');
   const review=page,report=review.locator('article').filter({hasText:description});
   await report.getByText(es['ui.bug_reports.evidence'],{exact:true}).click();

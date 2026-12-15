@@ -273,9 +273,6 @@ account's inviter if it has none and the relationship remains cycle-free. Deleti
 a user preserves their historical recruitment node and the original inviter
 relationships of the people they invited.
 
-A user's *total* invites count everyone they brought in transitively: the people they
-invited, the people those people invited, and so on. The protected `GET /admin/invites` endpoint returns these counts.
-
 ### Notifications
 
 Web, Android and iOS share a private in-app notification inbox with unread counts.
@@ -495,13 +492,13 @@ Any logged-in user (guests included) can send feedback in their own words:
   context: a game's version, a match's game, version and move count, and the page it came
   from.
 - Admins mark feedback reviewed or dismissed, or reopen it, with the buttons in the
-  Feedback tab (`POST /admin/feedback/{id}/status {status}`). Each change records who and
+  standalone `/feedback` tool (`POST /admin/feedback/{id}/status {status}`). Each change records who and
   when (`status_changed_by`, `status_changed_at`). For legacy feedback, "who" is
   the API automation's audit username, or `"admin"` for browser updates. The
-  Feedback tab shows open feedback by default. A repeat of the same feedback (above) is
+  feedback tool shows open feedback by default. A repeat of the same feedback (above) is
   new text, so it reopens a reviewed or dismissed message.
-- Feedback is private: only admins list it (`GET /admin/feedback` and the Feedback tab of
-  `/admin`), and nobody is told who sent it. Nothing is hidden or removed because of it.
+- Feedback is private. Admins can list it through `GET /admin/feedback` or
+  the standalone feedback tool.
 - With the Firestore query store, sending feedback reads Firestore twice (the login check,
   then one batch with the sender, their daily-limit document, the target and its
   counters) and writes once; the admin listing is two queries; changing a status is one
@@ -550,7 +547,8 @@ legacy rosters.
   attributes its owner to an authenticated account with no recorded inviter.
   Signup and login carry the shared match context so this also works for new
   visitors. Existing inviter relationships are never overwritten; self-links and
-  cycles are excluded. This persisted relation feeds the protected `GET /admin/invites` report. Match invitation `views` count opens, while `acceptances`
+  cycles are excluded. The persisted attribution includes the inviter and whether
+  the link was for a chat or match. Match invitation `views` count opens, while `acceptances`
   record users who actually took seats (with `signed_up` when applicable); these
   engagement counters are separate from recruitment attribution.
   `GET /users/me/referrals` summarizes a user's own invitations and referred
@@ -931,7 +929,6 @@ Administrators do not need a player's credentials:
 | Endpoint | Description |
 |----------|-------------|
 | `GET /admin/stats` | The statistics behind `/stats` |
-| `GET /admin/invites` | The invite tree: a summary, and per user their inviter, direct and total (transitive) invites and depth, sorted by total |
 | `GET /admin/feedback?kind=&target_type=&target_id=&status=` | Users' [feedback](#feedback), newest first (up to 200), and the 20 targets with the most "problem" reports |
 | `GET /admin/bug-reports?status=open&limit=50&cursor=` | Private report headers and next cursor; `status=all` includes handled and escalated reports |
 | `GET /admin/bug-reports/{id}` | Complete report with screenshot and diagnostic evidence |
@@ -994,7 +991,7 @@ sign-in with an email in the VM's `admin_google_emails` configuration.
 The list is fixed at startup; authorization does not fetch the course sheet,
 and an empty list denies browser access. There is no shared-password prompt.
 The verified Google session lasts eight hours, ends on server restart, and can
-be ended with Use another Google account in the admin header.
+be ended with **Use another Google account** at `/auth/admin-login`.
 
 ### Master password
 

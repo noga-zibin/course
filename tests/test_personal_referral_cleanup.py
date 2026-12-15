@@ -9,7 +9,6 @@ import pytest
 from game_platform.models import Invite, InviteAcceptance, LinkedAccount, User
 from game_platform.personal_referral_cleanup import clean_user, cleanup, cleanup_json_file
 from game_platform.query_store import QueryStore
-from game_platform.scaling_referrals import rebuild, report, users
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
 
@@ -97,20 +96,12 @@ def test_dry_run_is_read_only_and_apply_resumes_removing_reservations_and_snapsh
             backups = [json.loads(path.read_text()) for path in (tmp_path / "apply" / "preimages").glob("*.json")]
             assert any(row["path"] == personal_ref.path and row["fields"] for row in backups)
             assert any(row["path"] == reservation.path and row["deleted"] for row in backups)
-            with pytest.raises(ValueError):
-                report(cold)
             assert cold.get_analytics("recruitment_nodes", token_child)["inviter_user_id"] == owner
             assert cold.get_analytics("recruitment_nodes", match_child)["inviter_user_id"] == token_child
             assert cold.get_analytics("recruitment_nodes", personal)["inviter_user_id"] is None
             verified = finish(cold, tmp_path / "verify", page_size=1)
             assert all(verified["counts"][kind]["legacy"] == 0
                        for kind in ("users", "referrals", "referral_nodes", "dashboard_runs"))
-            for _ in range(100):
-                if rebuild(cold, run_id="match-only", max_records=1)["complete"]:
-                    break
-            assert users(cold)["items"][0]["id"] == owner
-            assert users(cold)["items"][0]["total_invites"] == 2
-            assert "referral_code" not in users(cold)["items"][0]
         finally:
             cold.close()
     finally:

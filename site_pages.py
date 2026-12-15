@@ -18,14 +18,14 @@ from starlette.responses import HTMLResponse
 
 
 ADMIN_PAGES = frozenset({
-    "/admin", "/browse", "/stats",
+    "/browse", "/stats",
     "/feedback", "/bug-reports", "/console", "/docs", "/redoc",
 })
 ADMIN_FILES = frozenset({
-    "admin.html", "browse.html", "stats.html",
+    "browse.html", "stats.html",
     "feedback.html", "bug-reports.html", "console.html",
 })
-PUBLIC_PAGES = frozenset({"/", "/portal", "/admin/login"})
+PUBLIC_PAGES = frozenset({"/", "/portal", "/auth/admin-login"})
 REPORTING_VERSION = "13"
 OUTBOX_SCRIPT = b'<script src="/static/shared/bug-report-outbox.js?v=3"></script>'
 STORAGE_SCRIPT = b'<script src="/static/shared/device-storage.js?v=1"></script>'
@@ -106,7 +106,7 @@ class SitePagesMiddleware:
             scope["extensions"] = {key: value for key, value in scope.get("extensions", {}).items()
                                    if key not in ("http.response.pathsend", "http.response.zerocopysend")}
 
-        admin_mode = admin or path in ("/admin/login", "/static/admin-login.html")
+        admin_mode = admin or path in ("/auth/admin-login", "/static/admin-login.html")
         snippet = reporting_markup(admin_mode, admin_id)
         pending_start = None
         prefix = bytearray()

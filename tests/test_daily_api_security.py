@@ -84,7 +84,7 @@ def test_unconfigured_admin_page_redirects_to_google_signin_without_accepting_ba
     for auth in (None, ("admin", ""), ("admin", MASTER)):
         response = client.get("/browse", auth=auth, follow_redirects=False)
         assert response.status_code == 303
-        assert response.headers["location"] == "/admin/login?next=%2Fbrowse"
+        assert response.headers["location"] == "/auth/admin-login?next=%2Fbrowse"
         assert "www-authenticate" not in response.headers
 
 

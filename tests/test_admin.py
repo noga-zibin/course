@@ -61,16 +61,18 @@ def test_stats_of_an_empty_platform(api: Api) -> None:
 def test_admin_pages_use_google_sessions_and_machine_apis_keep_their_contract() -> None:
     client = TestClient(create_app(master_password="s3cret"))
     assert client.get("/stats", follow_redirects=False).status_code == 303
-    assert client.get("/admin", follow_redirects=False).status_code == 303
     assert client.get("/admin/stats").status_code == 401
     assert client.delete("/admin/users/x").status_code == 401
-    for path in ("/stats", "/admin"):
+    for path in ("/stats", "/console"):
         response = client.get(path, auth=("", "s3cret"), follow_redirects=False)
         assert response.status_code == 303
-        assert response.headers["location"].startswith("/admin/login?next=")
+        assert response.headers["location"].startswith("/auth/admin-login?next=")
     login_google_admin(client)
     assert client.get("/stats", follow_redirects=False).status_code == 200
-    assert client.get("/admin", follow_redirects=False).status_code == 200
+    for path in ("/admin", "/admin/login", "/admin/invites", "/admin/ratings",
+                 "/static/admin.html", "/static/admin.js", "/static/ratings.html", "/static/ratings.js",
+                 "/v2/admin/referrals/summary", "/v2/admin/referrals/users"):
+        assert client.get(path, follow_redirects=False).status_code == 404
     assert client.get("/admin/stats").status_code == 200
 
 

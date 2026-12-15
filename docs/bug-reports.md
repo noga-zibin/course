@@ -182,7 +182,7 @@ following endpoints are available to admins.
 | `POST /admin/bug-reports/{id}/status` | Update review status, notes and fixing commit. |
 
 Admin HTML documents require Google sign-in only at
-`/admin/login`, including direct static admin pages and API documentation pages.
+`/auth/admin-login`, including direct static admin pages and API documentation pages.
 The verified Google subject identifies the platform account, and its verified
 email must exactly match the fixed `admin_google_emails` list in the VM's
 server configuration. An empty list denies all browser admin access.

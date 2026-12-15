@@ -25,26 +25,26 @@ from game_platform.oauth import ProviderError, verify_google_admin_token
 ADMIN_COOKIE = "__Host-buildplay-admin"
 SESSION_SECONDS = 8 * 60 * 60
 STATIC_HTML = frozenset({
-    "admin.html", "browse.html", "stats.html", "feedback.html", "bug-reports.html",
+    "browse.html", "stats.html", "feedback.html", "bug-reports.html",
     "console.html", "game-test.html", "game-server-bugs.html",
 })
 ADMIN_PATHS = frozenset({
-    "/admin", "/browse", "/stats", "/feedback", "/bug-reports", "/console", "/docs", "/redoc",
+    "/browse", "/stats", "/feedback", "/bug-reports", "/console", "/docs", "/redoc",
     "/game-test", "/game-server-bugs",
 })
 
 
 def safe_admin_next(value: str | None) -> str:
     if not value or not value.startswith("/") or value.startswith("//") or "\\" in value or any(ord(char) < 32 for char in value):
-        return "/admin"
+        return "/console"
     parsed = urlsplit(value)
-    if parsed.scheme or parsed.netloc or parsed.path == "/admin/login":
-        return "/admin"
+    if parsed.scheme or parsed.netloc:
+        return "/console"
     path = parsed.path.rstrip("/") or "/"
-    if (path in ADMIN_PATHS or path.startswith("/admin/")
+    if (path in ADMIN_PATHS
             or path.startswith("/static/") and path.removeprefix("/static/") in STATIC_HTML):
         return value
-    return "/admin"
+    return "/console"
 
 
 @dataclass(frozen=True)
@@ -136,7 +136,7 @@ def admin_page_access(request: Request) -> Response | None:
         request.state.bug_report_admin_id = valid[1].id
         return None
     target = safe_admin_next(request.url.path + ("?" + request.url.query if request.url.query else ""))
-    response = RedirectResponse("/admin/login?next=" + quote(target, safe=""), status_code=303)
+    response = RedirectResponse("/auth/admin-login?next=" + quote(target, safe=""), status_code=303)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -161,7 +161,7 @@ def install(app, *, platform_dependency, write_origin_check):
     app.state.admin_google_emails = frozenset(email.strip().casefold() for email in getattr(app.state, "admin_google_emails", ()))
     router = APIRouter(include_in_schema=False)
 
-    @router.get("/admin/login")
+    @router.get("/auth/admin-login")
     def login_page():
         return FileResponse(Path(__file__).parent / "static" / "admin-login.html",
                             headers={"Cache-Control": "no-store"})

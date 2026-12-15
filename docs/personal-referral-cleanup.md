@@ -63,13 +63,9 @@ protected backups. Recovery must compare the current document with the journal's
 and `after_sha256: null`, and must still be absent before restoration. Recovery
 must also run with writers stopped.
 
-The cleanup invalidates the published referral-report pointer, because its counts
-may contain removed personal-only relationships. Rebuild with a **new run ID**
-using the existing `scaling_tools referral-dashboard` command before reopening the admin
-report. Restart the application and workers to clear their caches, then verify
-the leaderboard and referral report. A fresh dry-run directory can verify that
-user code fields, reservation documents, and obsolete referral snapshots are gone; invalidating an
-existing report pointer remains a planned change in such a fresh preview.
+The cleanup removes legacy referral snapshots and their published pointer.
+A fresh dry run can verify that obsolete code fields, reservation documents,
+and snapshots are gone.
 
 For a stopped legacy JSON-file deployment, the module also provides
 `cleanup_json_file(path, private_backup_directory, apply=False)`. It preserves the

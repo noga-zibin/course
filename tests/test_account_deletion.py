@@ -347,25 +347,22 @@ def test_invite_inbox_copies_are_erased_even_for_a_recipient_outside_the_match(q
 
 
 def test_full_worker_scrubs_completed_referral_snapshot_before_removing_account():
-    from game_platform.scaling_referrals import _node, rebuild
+    from game_platform.tests.test_account_deletion_reports import node, report
+
     api, store, _ = setup()
     target, child = api.new_user("Erase cached name"), api.new_user("Keep child")
-    store.put_user(replace(store.get_user(child), invited_by_user_id=target))
-    for _ in range(10):
-        if rebuild(store, run_id="privacy", max_records=20)["complete"]:
-            break
-    report = store.ref("dashboard_runs", "referrals:privacy")
-    assert store.raw_get(_node(report, target))["display_name"] == "Erase cached name"
-    assert store.raw_get(_node(report, child))["parent_name"] == "Erase cached name"
-    header = store.raw_get(report)
+    run = report(store, "privacy")
+    target_node = node(run, target, name="Erase cached name")
+    child_node = node(run, child, parent=target, name="Keep child")
+    header = store.raw_get(run)
     due = schedule(api, target)
     drain(api.platform, due, steps=5)
     assert store.get_user(target) is None
-    assert store.raw_get(_node(report, target)) is None
-    child_row = store.raw_get(_node(report, child))
+    assert store.raw_get(target_node) is None
+    child_row = store.raw_get(child_node)
     assert child_row["display_name"] == "Keep child" and child_row["parent_name"] == ""
     assert child_row["parent_id"] is None and store.get_user(child) is not None
-    assert store.raw_get(report) == header
+    assert store.raw_get(run) == header
 
 
 def test_large_linked_identity_set_schedules_claims_and_purges_with_bounded_writes():

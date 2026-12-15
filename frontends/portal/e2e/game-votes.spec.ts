@@ -1,10 +1,9 @@
 // Game votes: finish a match against the computer, rate it 👍 on the end-of-match card,
-// change to 👎 with a comment on the game's details page, and find the rating and the
-// comment in the admin Ratings tab.
+// change to 👎 with a comment on the game's details page, and verify the public rating.
 import fs from 'node:fs';
 import path from 'node:path';
 import {test, expect, type APIRequestContext, type Page} from '@playwright/test';
-import {createGame, createUser, loginAdmin, loginAs} from './helpers';
+import {createGame, createUser, loginAs} from './helpers';
 
 const EVIDENCE = process.env.GAME_VOTES_EVIDENCE_DIR;
 // Optional extra viewport for screenshots (e.g. "844x390" for an iPhone held sideways).
@@ -126,18 +125,6 @@ test('rate a game after a match, change the vote on its details page, and see it
   await expect(page.getByTestId('game-rating-label')).toHaveText('40% 👍 · 5 ratings');
   await shot(page, 'details-rating', info.project.name);
 
-  // Admin Ratings: the game is listed with its counts, and its row opens the 👎 comments.
-  await loginAdmin(page);
-  await page.goto('/admin/ratings');
-  const row = page.locator(`tr[data-game-id="${gameId}"]`);
-  await expect(row).toContainText(name);
-  await expect(row).toContainText('40%');
-  await expect(row).toContainText('👍 2 · 👎 3');
-  await row.getByRole('button', {name: '👎 comments'}).click();
-  const comments = page.locator('tr.comments');
-  await expect(comments).toContainText('The computer is too easy to beat.');
-  await expect(comments).toContainText(player.display_name || 'Voter');
-  await shot(page, 'admin-ratings', info.project.name);
 });
 
 test('game cards show the rating once a game has 5 votes, asking for all cards at once', async ({page, request}, info) => {

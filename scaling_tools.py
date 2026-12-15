@@ -215,7 +215,6 @@ def main():
             "delete-user",
             "libraries",
             "experiment-dashboard",
-            "referral-dashboard",
         ],
     )
     parser.add_argument("--from-user", help="merge: the user merged away")
@@ -260,7 +259,6 @@ def main():
             "delete-user",
             "libraries",
             "experiment-dashboard",
-            "referral-dashboard",
         )
         and args.database == "(default)"
         and not os.environ.get("FIRESTORE_EMULATOR_HOST")
@@ -275,13 +273,7 @@ def main():
         if args.command == "init"
         else QueryStore(client, namespace=args.namespace)
     )
-    if args.command == "referral-dashboard":
-        if not args.source_writers_stopped:
-            parser.error("referral report requires stopped source writers")
-        from game_platform.scaling_referrals import rebuild
-
-        result = rebuild(store, run_id=args.run_id, max_records=args.limit)
-    elif args.command == "experiment-dashboard":
+    if args.command == "experiment-dashboard":
         if not args.source_writers_stopped:
             parser.error("experiment report requires stopped source writers")
         from game_platform.scaling_experiment_report import rebuild

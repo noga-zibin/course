@@ -7,7 +7,7 @@ test.beforeEach(async({baseURL,page})=>{
   await loginAdmin(page);
 });
 
-for(const name of ['admin','browse','stats']){
+for(const name of ['browse','stats']){
   test(`${name}.html loads without JavaScript errors`,async({page})=>{
     const errors:string[]=[];
     page.on('pageerror',error=>errors.push(error.message));
