@@ -100,8 +100,8 @@ normal submission, server checks, and scene play tests afterward.
    complete match, and explain the decisions behind the first three moves.
    Omit text on routine middle moves. Explain why the final move will end
    this match and let the reader play it with Next.
-   Include rules, UI instructions, tutorial, supporting SVG illustrations, all
-   translations and an `alternative_names` array. Research established names,
+   Include rules, UI instructions, tutorial, a catalog cover, supporting SVG
+   illustrations, all translations and an `alternative_names` array. Research established names,
    regional spellings and names in other languages for the same game. Portal
    search uses these names regardless of the player's selected language. Use
    an empty array when you cannot confirm an alternative.
@@ -118,6 +118,22 @@ normal submission, server checks, and scene play tests afterward.
    For a long scenario, `play_suggested` previews bot-selected UI events and submits
    them in bounded batches through the same play API. The server still checks each
    submitted event and the scenario outcome.
+
+## Catalog cover artwork
+
+Make original cover art that helps players recognize the game and want to try
+it. Show distinctive equipment, pieces or a representative moment in play.
+Search for public photos or illustrations of the game when references can help.
+Look at which objects, angles and lighting make the game clear, then compose
+your own artwork.
+
+Use a full-bleed, text-free 16:9 SVG with a strong focal point, clear silhouettes
+and enough contrast to read in a phone carousel. Check the cover at thumbnail
+size before submitting it. Keep the gameplay diagrams as separate supporting
+images. Supply the cover artwork as `cover_svg` when you call
+`make_game_materials`. See the [image requirements](docs/agent-game-import.md#request).
+
+## Updating an existing game
 
 Update an existing game only through `PATCH /games/{game_id}`, including its
 submission secret or the configured master password in

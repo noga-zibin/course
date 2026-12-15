@@ -65,7 +65,10 @@ Required fields:
 - `rules`, `ui_instructions`: substantive specifications.
 - `tutorial`: `{text, html}`, with a responsive viewport; interactive tutorials
   must meet the existing localization contract.
-- `images`: 4–6 `{caption, svg}` entries: a 16:9 text-free cover, then 3–5 supporting images.
+- `images` contains 4–6 `{caption, svg}` entries. Lead with an original 16:9
+  text-free catalog cover, then include 3–5 supporting images. The cover should
+  show objects or a moment that players will recognize at phone-thumbnail size.
+  See the [cover artwork guide](../GAME_DEVELOPMENT_GUIDE.md#catalog-cover-artwork).
 - `unit_tests`: `state_schema`, `view_schema`, `move_schema`, and 3–10 `cases`.
   Include initial, intermediate and terminal examples, complete expected player
   and spectator views, fixed context/seed and terminal payouts. Each case includes
