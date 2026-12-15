@@ -193,7 +193,7 @@ def test_portal_header_bug_control_sits_next_to_notifications_without_full_scree
     with pytest.raises(RuntimeError, match="left of Notifications"):
         value.assert_bug_control("home", portal_header=True)
     bell.set("bounds", "[258,70][366,166]")
-    ET.SubElement(tree, "node", {"content-desc": "Full screen"})
+    ET.SubElement(tree, "node", {"content-desc": "Full screen", "bounds": "[42,70][150,166]"})
     with pytest.raises(RuntimeError, match="outside the match board"):
         value.assert_bug_control("home", portal_header=True)
     value.assert_bug_control("account-modal")
