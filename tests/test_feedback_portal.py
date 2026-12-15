@@ -1,6 +1,10 @@
 """Account-scoped feedback sessions, approvals, and transactional inbox updates."""
+import base64
+from io import BytesIO
 import uuid
 from datetime import datetime, timezone
+
+from PIL import Image
 
 from game_platform.tests.test_bug_report_quotas import verified_user
 from game_platform.tests.test_bug_reports import AUTH, api, payload, store
@@ -63,6 +67,30 @@ def test_private_thread_replies_transitions_and_notification(api):
     assert [n.url for n in inbox if n.event == "feedback"] == ["/portal#feedback=" + identifier]
     assert not any(n.event == "feedback" for n in api.platform._store.get_user(other).notifications)
     assert api.request("GET", "/me/feedback-approvals", as_user=reporter).status_code == 403
+
+
+def test_feedback_attachments_are_private_and_available_to_the_reviewer(api):
+    reporter = api.new_user("Reporter")
+    other = api.new_user("Other")
+    screenshot = BytesIO()
+    Image.new("RGB", (90, 45), "orange").save(screenshot, format="PNG")
+    image = {"name": "board.png", "mime": "image/png", "data": base64.b64encode(screenshot.getvalue()).decode()}
+    form = {**payload(screenshot=None), "attachments": [image]}
+    sent = api.request("POST", "/bug-reports", as_user=reporter, json=form)
+    assert sent.status_code == 201
+    identifier = sent.json()["id"]
+    path = "/me/feedback/" + identifier
+    message = {"id": str(uuid.uuid4()), "text": "What is in this screenshot?", "attachments": [image]}
+    for _ in range(2):
+        assert api.request("POST", path + "/messages", as_user=reporter, json=message).is_success
+    items = api.request("GET", path + "/events", as_user=reporter).json()["items"]
+    assert len(items) == 1 and items[0]["attachments"] == [{"name": "board.png", "mime": "image/png"}]
+    for key in ("initial", message["id"]):
+        attachment = f"/attachments/{key}/0"
+        assert api.request("GET", path + attachment, as_user=reporter).content == screenshot.getvalue()
+        assert api.request("GET", path + attachment, as_user=other).status_code == 404
+        result = api.client.get("/admin/bug-reports/" + identifier + attachment, auth=AUTH).json()
+        assert result["contents"][0]["url"].startswith("data:image/jpeg;base64,")
 
 
 def test_background_feedback_checks_are_silent_until_the_phase_changes(api):

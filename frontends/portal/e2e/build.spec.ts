@@ -21,6 +21,9 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
     }
     if (req.method() === 'POST' && url.pathname === '/me/game-builds') {
       expect(req.postDataJSON().text).toBe(prompt);
+      expect(req.postDataJSON().attachments).toEqual([{
+        name: 'board-notes.txt', mime: 'text/plain', data: Buffer.from('Use a purple board.').toString('base64'),
+      }]);
       opened = true;
     }
     if (req.method() === 'POST' && url.pathname.endsWith('/messages')) {
@@ -40,6 +43,12 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   await selectDrawerItem(page, 'build');
   await expect(page.getByRole('heading', {name: 'What game do you want to build?'})).toBeVisible();
   await page.getByRole('textbox', {name: 'Describe your game and give it a name'}).fill(prompt);
+  await page.getByRole('button', {name: 'Add attachment'}).click();
+  const [files] = await Promise.all([
+    page.waitForEvent('filechooser'), page.getByRole('button', {name: 'Files', exact: true}).click(),
+  ]);
+  await files.setFiles({name: 'board-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Use a purple board.')});
+  await expect(page.getByRole('button', {name: 'Remove board-notes.txt'})).toBeVisible();
   await page.getByRole('button', {name: 'Start building'}).click();
   await expect(page).toHaveURL(/#build=builder-example-01$/);
   await expect(page.getByTestId('build-stage')).toHaveText('Checking the game catalog');

@@ -28,3 +28,7 @@ google-cloud-monitoring>=2.0,<3
 
 # Reads the local IP-to-country database used for phone login defaults.
 maxminddb>=2.8,<4
+
+# Normalize private screenshots and render PDF references for conversation agents.
+Pillow>=12,<13
+pypdfium2>=5,<6

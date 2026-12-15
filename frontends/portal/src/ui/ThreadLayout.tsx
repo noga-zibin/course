@@ -1,3 +1,4 @@
+import {AgentAttachmentButton,AgentAttachmentDrafts,type AttachmentDraft} from './AgentAttachments';
 import React, {useEffect, useRef, useState} from 'react';
 import {Keyboard, Platform, ScrollView, View} from 'react-native';
 import {Button, Field, Row} from './components';
@@ -12,6 +13,7 @@ type ThreadReply = {
   onSend: () => Promise<void>;
   busy: boolean;
   disabled?: boolean;
+  attachments: AttachmentDraft;
 };
 
 /** Let the history scroll independently while keeping the composer in view. */
@@ -80,7 +82,12 @@ export function ThreadLayout({children, reply, overlay}: {
         <Field label={reply.label} multiline value={reply.value} maxLength={reply.maxLength}
           editable={!replyDisabled} onChangeText={reply.onChangeText} onFocus={onFocus}
           style={{height:inputHeight,minHeight:44}}/>
-        <Row><Button busy={reply.busy} disabled={replyDisabled||!reply.value.trim()} onPress={reply.onSend}>{reply.sendLabel}</Button></Row>
+        <AgentAttachmentDrafts draft={reply.attachments} disabled={replyDisabled}/>
+        <Row>
+          <AgentAttachmentButton draft={reply.attachments} disabled={replyDisabled}/>
+          <Button busy={reply.busy} disabled={replyDisabled||(!reply.value.trim()&&!reply.attachments.items.length)}
+            onPress={reply.onSend}>{reply.sendLabel}</Button>
+        </Row>
       </View>}
     </View>
     {overlay}

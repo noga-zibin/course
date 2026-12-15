@@ -107,7 +107,7 @@ class Session:
         self.send({"id": event["id"], "error": {"code": -32601, "message": "Unavailable in the game builder."}})
 
     def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
-            web_search=False, effort="medium", advance=None):
+            web_search=False, effort="medium", advance=None, inputs=()):
         self.request(1, "initialize", {
             "clientInfo": {"name": "buildplay-builder", "version": "1.0"},
             "capabilities": {"experimentalApi": True},
@@ -127,16 +127,17 @@ class Session:
         deadline = time.monotonic() + TURN_SECONDS
         request_id = 3
         while True:
-            text = self.run_turn(thread_id, request_id, prompt, schema, effort, call_tool, web_search, deadline)
+            text = self.run_turn(thread_id, request_id, prompt, schema, effort, call_tool, web_search, deadline, inputs)
             following = advance(text) if advance else None
             if following is None:
                 return text
+            inputs = ()
             prompt, schema = following
             request_id += 1
 
-    def run_turn(self, thread_id, request_id, prompt, schema, effort, call_tool, web_search, turn_deadline):
+    def run_turn(self, thread_id, request_id, prompt, schema, effort, call_tool, web_search, turn_deadline, inputs=()):
         turn = {"threadId": thread_id, "effort": effort, "environments": [],
-                "input": [{"type": "text", "text": prompt}]}
+                "input": [{"type": "text", "text": prompt}, *inputs]}
         if schema:
             turn["outputSchema"] = schema
         # A turn can begin emitting events as soon as it starts. Handle both

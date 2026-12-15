@@ -25,7 +25,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, Str
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
-from game_platform import observability
+from game_platform import agent_attachments as media, observability
 from game_platform.paging import decode_cursor, encode_cursor, page_size
 
 
@@ -46,7 +46,7 @@ _DIAGNOSTIC_SECRET = re.compile(
 )
 
 
-class BugReportCreate(BaseModel):
+class BugReportCreate(media.WithAttachments):
     model_config = ConfigDict(extra="forbid")
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=10_000)]
     screenshot: str | None = Field(default=None, max_length=MAX_SCREENSHOT_CHARS)
@@ -165,7 +165,7 @@ def reviewed_report(row):
 
 
 def report_summary(row):
-    return {key: value for key, value in row.items() if key not in ("screenshot", "diagnostics", "conversation")}
+    return {key: value for key, value in row.items() if key not in ("screenshot", "diagnostics", "conversation", "initial_media", "reply_media")}
 
 
 def take_report_slot(previous, now, *, automatic=False, fingerprint=None):
@@ -212,7 +212,7 @@ def prepare_report_limits(previous_by_key, row):
             for key, previous in previous_by_key.items()}
 
 
-class FeedbackReply(BaseModel):
+class FeedbackReply(media.WithAttachments):
     id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,100}$")]
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
@@ -268,7 +268,10 @@ def conversation_event(row, change, now):
     if "delete_by" in change:
         return None if row["status"] == "deleted" else {"role": "reporter", "state": "deleted", "at": now, "text": ""}
     if "portal_reply" in change:
-        return {"role": "reporter", "state": "open", "at": now, "text": change["portal_reply"]}
+        event = {"role": "reporter", "state": "open", "at": now, "text": change["portal_reply"]}
+        if change.get("attachments"):
+            event["attachments"] = media.metadata(change["attachments"])
+        return event
     if "timeline" in change:
         event = change["timeline"]
         if (event["state"] == "investigating" and not event.get("historical")
@@ -507,13 +510,14 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
         report_id = (hashlib.sha256(json.dumps([caller_id, key]).encode()).hexdigest()[:32]
                      if key else uuid.uuid4().hex)
         declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > MAX_REPORT_BYTES:
+        limit = media.MAX_REQUEST_BYTES if caller_id else MAX_REPORT_BYTES
+        if declared.isdigit() and int(declared) > limit:
             raise HTTPException(413, "bug report too large")
         body = bytearray()
         try:
             async with asyncio.timeout(UPLOAD_TIMEOUT_SECONDS):
                 async for chunk in request.stream():
-                    if len(body) + len(chunk) > MAX_REPORT_BYTES:
+                    if len(body) + len(chunk) > limit:
                         raise HTTPException(413, "bug report too large")
                     body.extend(chunk)
         except TimeoutError:
@@ -521,10 +525,16 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
         except ClientDisconnect:
             return Response(status_code=observability.CLIENT_CLOSED_REQUEST)
         try:
-            report = BugReportCreate.model_validate_json(bytes(body))
+            report = BugReportCreate.model_validate_json(body)
         except ValueError:
+            if len(body) > MAX_REPORT_BYTES:
+                raise HTTPException(413, "bug report too large") from None
             # Do not echo the invalid input: it may be private diagnostic data.
             raise HTTPException(422, "invalid bug report: check text, screenshot and diagnostic size") from None
+        if not report.attachments and len(body) > MAX_REPORT_BYTES:
+            raise HTTPException(413, "bug report too large")
+        if report.attachments and (not caller_id or report.automatic):
+            raise HTTPException(403, "Sign in to attach files to feedback")
         # ASGI's client is resolved by the server's trusted-proxy policy. The
         # logging context accepts X-Forwarded-For for attribution and must not
         # be used for quotas: a browser can supply its own header prefix.
@@ -560,6 +570,8 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
                        "reporter_user_id": caller_id, "status": "open", "created_at": now,
                        "updated_at": now, "resolution": "", "commit": None, "changed_by": None,
                        "score": None, "score_rationale": "", "changes_summary": ""}
+                if report.attachments:
+                    row.update(attachments=media.metadata(report.media()), initial_media=report.media())
                 created = platform._store.create_bug_report(row, rate_keys=rate_keys, idempotent=key is not None)
                 if created is False:
                     return JSONResponse(status_code=200, content={"status": "duplicate"})
@@ -601,7 +613,7 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
     def feedback_detail(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
         row = own_report(platform, caller, identifier)
         return {**public_summary(row), "text": row["text"], "screenshot": row.get("screenshot"),
-                "milestones": legacy_milestones(row)}
+                "milestones": legacy_milestones(row), "attachments": row.get("attachments", [])}
 
     @router.delete("/me/feedback/{identifier}")
     def delete_feedback(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
@@ -623,16 +635,28 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
             raise HTTPException(404, "Feedback not found")
         return result
 
-    @router.post("/me/feedback/{identifier}/messages")
-    def feedback_reply(identifier: str, reply: FeedbackReply, platform=Depends(platform_dependency),
+    @router.get("/me/feedback/{identifier}/attachments/{message}/{index}", include_in_schema=False)
+    def feedback_media(identifier: str, message: str, index: int, platform=Depends(platform_dependency),
                        caller=Depends(caller_dependency)):
         user = identity(platform, caller)
-        row = platform._store.set_bug_report_status(identifier, {"portal_reply": reply.text,
-            "event_id": str(reply.id), "author_id": user.id}, changed_by="reporter", now=utc_now())
-        if row is None:
-            raise HTTPException(404, "Feedback not found")
-        wake(identifier)
-        return {"status": "accepted"}
+        return media.download(platform._store.feedback_attachment(identifier, message, index, user.id))
+
+    @router.post("/me/feedback/{identifier}/messages")
+    async def feedback_reply(identifier: str, request: Request, platform=Depends(platform_dependency),
+                             caller=Depends(caller_dependency)):
+        reply = await media.read_message(request, FeedbackReply)
+
+        def save():
+            user = identity(platform, caller)
+            row = platform._store.set_bug_report_status(identifier, {"portal_reply": reply.text,
+                "event_id": str(reply.id), "author_id": user.id, "attachments": reply.media()},
+                changed_by="reporter", now=utc_now())
+            if row is None:
+                raise HTTPException(404, "Feedback not found")
+            wake(identifier)
+            return {"status": "accepted"}
+
+        return await run_in_threadpool(save)
 
     def owner_only(request, platform, caller):
         if not is_owner(identity(platform, caller), request.app.state.bug_report_config):
@@ -684,6 +708,11 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
     @private.get("/admin/bug-reports/{identifier}/events")
     def private_events(identifier: str, after: int = Query(0, ge=0), platform=Depends(platform_dependency)):
         return platform._store.feedback_events(identifier, after, None)
+
+    @private.get("/admin/bug-reports/{identifier}/attachments/{message}/{index}")
+    def private_media(identifier: str, message: str, index: int, platform=Depends(platform_dependency)):
+        item = media.require_media(platform._store.feedback_attachment(identifier, message, index, None))
+        return {"name": item["name"], "contents": media.model_content(item)}
 
     @private.post("/admin/bug-reports/{identifier}/events", dependencies=[Depends(automation_dependency)])
     def record_event(identifier: str, event: ReviewEvent, platform=Depends(platform_dependency)):

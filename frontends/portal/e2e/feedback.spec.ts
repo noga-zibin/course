@@ -13,11 +13,21 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   const {id}=await (await sent).json();
   await expect(page.getByText('Please make the status easier to read.',{exact:true})).toBeVisible();
   await page.getByRole('textbox',{name:'Reply to this report'}).fill('This happens on the small screen.');
+  const screenshot=await page.getByText('Please make the status easier to read.',{exact:true}).screenshot();
+  await page.getByRole('button',{name:'Add attachment'}).click();
+  await expect(page.getByRole('button',{name:'Camera',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Files',exact:true})).toBeVisible();
+  const [photos]=await Promise.all([
+    page.waitForEvent('filechooser'),page.getByRole('button',{name:'Photos',exact:true}).click(),
+  ]);
+  await photos.setFiles({name:'status-screenshot.png',mimeType:'image/png',buffer:screenshot});
+  await expect(page.getByRole('button',{name:'Remove status-screenshot.png'})).toBeVisible();
   const saved=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/me/feedback/'+id+'/messages');
   await page.getByRole('button',{name:'Send reply',exact:true}).click();
   expect((await saved).ok()).toBeTruthy();
   await expect(page.getByRole('textbox',{name:'Reply to this report'})).toHaveValue('');
   await expect(page.getByText('This happens on the small screen.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('img',{name:'status-screenshot.png'})).toBeVisible();
   const path='/admin/bug-reports/'+id;
   const report=await (await request.get(path,{headers:E2E_ADMIN_HEADERS})).json();
   const update=await request.post(path+'/status',{headers:E2E_ADMIN_HEADERS,data:{

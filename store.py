@@ -98,6 +98,8 @@ class Store(Protocol):
 
     def feedback_events(self, report_id: str, after: int, user_id: str | None) -> dict | None: ...
 
+    def feedback_attachment(self, report_id: str, message: str, index: int, user_id: str | None) -> dict | None: ...
+
     def list_bug_reports(self, *, status: str | None, limit: int, after: str | None = None, mail_stage: str | None = None) -> tuple[list[dict[str, Any]], str | None]: ...
 
     def set_bug_report_status(self, report_id: str, change: dict[str, Any], *, changed_by: str, now: str) -> dict[str, Any] | None: ...
@@ -1007,7 +1009,9 @@ class InMemoryStore:
 
     def get_bug_report(self, report_id):
         with self._bug_report_lock:
-            return copy.deepcopy(self._bug_reports.get(report_id))
+            row = self._bug_reports.get(report_id)
+            return copy.deepcopy({key: value for key, value in row.items()
+                                  if key not in ("initial_media", "reply_media")}) if row else None
 
     def user_feedback(self, user_id):
         from game_platform.bug_reports import public_summary
@@ -1023,6 +1027,18 @@ class InMemoryStore:
                 return None
             events = row.get("conversation", [])
             return {"items": copy.deepcopy(events[after:after + 16]), "total": len(events), "state": row.get("feedback_state") or row["status"]}
+
+    def feedback_attachment(self, report_id, message, index, user_id):
+        from game_platform.agent_attachments import valid_media_key
+        if not valid_media_key(message, index):
+            return None
+        with self._bug_report_lock:
+            row = self._bug_reports.get(report_id)
+            if (not row or row["status"] == "deleted" or row.get("automatic")
+                    or (user_id and row.get("reporter_user_id") != user_id)):
+                return None
+            files = row.get("initial_media", []) if message == "initial" else row.get("reply_media", {}).get(message, [])
+            return copy.deepcopy(files[index]) if index < len(files) else None
 
     def list_bug_reports(self, *, status, limit, after=None, mail_stage=None):
         from game_platform.bug_reports import report_summary
@@ -1052,6 +1068,8 @@ class InMemoryStore:
                     return copy.deepcopy(report_summary(row))
                 updated = {**updated, "turn_count": len(events) + 1,
                            "conversation": [*events, {**event, "id": key or str(len(events) + 1)}]}
+                if change.get("attachments"):
+                    updated["reply_media"] = {**row.get("reply_media", {}), key: change["attachments"]}
                 if not change.get("timeline", {}).get("historical"):
                     notify_feedback(self, updated, event, now)
             row = updated

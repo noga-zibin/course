@@ -1,3 +1,4 @@
+import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AppState, Platform, Pressable, Text, View} from 'react-native';
 import {PortalApi} from '../core/api';
@@ -27,7 +28,7 @@ type GameLink = {id: string; name: string};
 type Summary = {id: string; title: string; game_id: string | null; stage: string; updated_at: number};
 type BuildIndex = {available: boolean; items: Summary[]; next_cursor: string | null};
 type Thread = Summary & {active: boolean; before: number | null; messages: {
-  sequence: number; role: 'user' | 'assistant'; text: string; links?: GameLink[];
+  sequence: number; role: 'user' | 'assistant'; text: string; attachments?: AttachmentInfo[]; links?: GameLink[];
 }[]};
 type Props = {selected: string; onSelect: (id: string) => void; onGame: (id: string) => void};
 
@@ -71,13 +72,14 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   const [thread, setThread] = useState<Thread | null>(null);
   const [older, setOlder] = useState<{messages: Thread["messages"]; before: number | null} | null>(null);
   const [draft, setDraft] = useState('');
+  const attachments = useAgentAttachments();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<Summary | null>(null);
   const [refresh, setRefresh] = useState(0);
   const live = useRef(true);
   const inFlight = useRef(false);
-  const attempt = useRef({id: '', text: ''});
+  const attempt = useRef({id: '', key: ''});
   const endpoint = selected ? path + '/' + encodeURIComponent(selected) : path;
   const account = p.account;
 
@@ -152,17 +154,22 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   };
 
   const send = async () => {
-    if (inFlight.current || !draft.trim()) return;
+    if (inFlight.current || (!draft.trim() && !attachments.items.length)) return;
     inFlight.current = true;
     setBusy(true);
     setError('');
-    const text = draft.trim();
-    if (attempt.current.text !== text) attempt.current = {id: requestId(), text};
+    const text = draft.trim() || copyText('Please review the attached files.');
+    const key = JSON.stringify([text,attachments.items.map(item=>item.id)]);
+    if (attempt.current.key !== key) attempt.current = {id: requestId(), key};
     try {
-      const receipt = await api.request<Thread>('POST', selected ? endpoint + '/messages' : path, attempt.current, account);
+      const files = await attachments.read();
+      const receipt = await api.request<Thread>('POST', selected ? endpoint + '/messages' : path, {
+        text, id: attempt.current.id, ...(files.length ? {attachments: files} : {}),
+      }, account);
       if (!live.current) return;
       setDraft('');
-      attempt.current = {id: '', text: ''};
+      attachments.clear();
+      attempt.current = {id: '', key: ''};
       if (selected) {
         setThread(previous => mergeThread(previous, receipt));
         setRefresh(current => current + 1);
@@ -207,7 +214,7 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   if (selected) return <ThreadLayout reply={thread ? {
     label: copyText(thread.game_id ? 'What would you like to change?' : 'Reply to the builder'),
     sendLabel: copyText('Send'), value: draft, maxLength: 6000, onChangeText: setDraft, onSend: send,
-    busy, disabled: thread.active,
+    busy, disabled: thread.active, attachments,
   } : undefined}>
     <Row><Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button></Row>
     <Title>{thread?.title || copyText('Build')}</Title>
@@ -222,6 +229,7 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
       }}>
         <Copy muted small>{copyText(turn.role === 'user' ? 'You' : 'BuildPlay')}</Copy>
         <Copy selectable>{turn.text}</Copy>
+        <AgentAttachmentHistory baseUrl={p.baseUrl} path={endpoint+'/attachments/'+turn.sequence} files={turn.attachments}/>
         {turn.links?.map(game => <PlayLink game={game} onGame={onGame} key={game.id} />)}
       </Card>)}
       {!!thread.game_id && <Card>
@@ -236,7 +244,11 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     {index?.available === false ? <Notice>{copyText('Game building is currently unavailable.')}</Notice> : <>
       <Field label={copyText('Describe your game and give it a name')} multiline
         style={{minHeight: 150}} maxLength={6000} value={draft} onChangeText={setDraft} editable={!busy} />
-      <Row><Button onPress={send} busy={busy} disabled={busy || !index || !draft.trim()}>{copyText('Start building')}</Button></Row>
+      <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
+      <Row>
+        <AgentAttachmentButton draft={attachments} disabled={busy || !index}/>
+        <Button onPress={send} busy={busy} disabled={busy || !index || (!draft.trim() && !attachments.items.length)}>{copyText('Start building')}</Button>
+      </Row>
     </>}
     {!!error && !deleting && <Notice error>{error}</Notice>}
     <Title small>{copyText('Your games')}</Title>

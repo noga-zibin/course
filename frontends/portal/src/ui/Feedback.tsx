@@ -1,3 +1,4 @@
+import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import {ThreadLayout} from './ThreadLayout';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {AppState,Image,Pressable,View} from 'react-native';
@@ -13,8 +14,8 @@ import {useReadNotifications} from './useReadNotifications';
 import {formatActivityTimestamp} from './activity-timestamp';
 
 type Summary={id:string;title:string;created_at:string;updated_at:string;state:string;verification_requested?:boolean};
-type Turn={id?:string;at:string;role:string;state:string;text:string;analysis?:string;reproduced?:boolean};
-type Detail=Summary&{text:string;screenshot:string|null;milestones:Turn[]};
+type Turn={id?:string;at:string;role:string;state:string;text:string;attachments?:AttachmentInfo[];analysis?:string;reproduced?:boolean};
+type Detail=Summary&{text:string;screenshot:string|null;attachments?:AttachmentInfo[];milestones:Turn[]};
 type Index={trusted:boolean;owner:boolean;items:Summary[]};
 type Proposal=Summary&{proposal:string};
 const states:Record<string,string>={open:'Open',handling:'In progress',investigating:'Investigating',pending:'In progress',
@@ -64,6 +65,8 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
     return item.event==='feedback'&&target?.kind==='feedback'&&listedReports.has(target.id);
   },[listedReports,p.baseUrl]);
   useReadNotifications(p,readable&&!selected&&index?listedNotification:null);
+  const attachments=useAgentAttachments();
+  const initialAttempt=useRef({key:'',id:''});
   const submitting=useRef(false);
   const active=useRef(true);
   useEffect(()=>{active.current=true;return ()=>{active.current=false;};},[]);
@@ -94,9 +97,16 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
     if(submitting.current)return;
     submitting.current=true;setBusy(true);setError('');
     try{
-      const receipt=await portalBugReports(p.baseUrl,p.account,p.locale).submit({text:draft.trim(),screenshot:null,diagnostics:{}});
+      const text=draft.trim()||copyText('Please review the attached files.');
+      const files=await attachments.read();
+      const body={text,screenshot:null,diagnostics:{}};
+      const key=JSON.stringify([text,attachments.items.map(item=>item.id)]);
+      if(initialAttempt.current.key!==key)initialAttempt.current={key,id:requestId()};
+      const receipt=files.length
+        ?await api.request<{id:string}>('POST','/bug-reports',{...body,attachments:files},p.account,initialAttempt.current.id)
+        :await portalBugReports(p.baseUrl,p.account,p.locale).submit(body);
       if(!active.current)return;
-      setDraft('');setRefresh(v=>v+1);
+      setDraft('');attachments.clear();initialAttempt.current={key:'',id:''};setRefresh(v=>v+1);
       if(receipt?.id)onSelect(receipt.id);
       else setNotice(copyText('Report saved on this device. It will send when you reconnect.'));
     }catch(e){if(active.current)setError(problem(e));}finally{submitting.current=false;if(active.current)setBusy(false);}
@@ -124,7 +134,11 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
       <Copy>{copyText('Your feedback can authorize significant changes to BuildPlay. Please use that responsibility carefully.')}</Copy>
     </Card>}
     <Field label={copyText('New feedback')} multiline style={{minHeight:150}} maxLength={10000} value={draft} editable={!busy} onChangeText={setDraft}/>
-    <Row><Button onPress={submit} busy={busy} disabled={busy||draft.trim().length<5}>{copyText('Submit feedback')}</Button></Row>
+    <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
+    <Row>
+      <AgentAttachmentButton draft={attachments} disabled={busy}/>
+      <Button onPress={submit} busy={busy} disabled={busy||(draft.trim().length<5&&(!!draft.trim()||!attachments.items.length))}>{copyText('Submit feedback')}</Button>
+    </Row>
     {!!error&&<Notice error>{error}</Notice>}{!!notice&&<Notice>{notice}</Notice>}
     {!index?<Copy muted>{copyText('Loading…')}</Copy>:!index.items.length&&!proposals.length?<Copy muted>{copyText('No feedback yet.')}</Copy>:
       conversationGroups(index.items,proposals).filter(group=>group.rows.length).map(group=>
@@ -154,7 +168,8 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
     return item.event==='feedback'&&target?.kind==='feedback'&&target.id===id;
   },[id,p.baseUrl]);
   useReadNotifications(p,readable&&detail&&state?threadNotification:null);
-  const attempt=useRef({text:'',id:''}),sending=useRef(false),offset=useRef(0);
+  const attachments=useAgentAttachments();
+  const attempt=useRef({key:'',id:''}),sending=useRef(false),offset=useRef(0);
   const path='/me/feedback/'+encodeURIComponent(id);
   useEffect(()=>{
     let live=true;
@@ -186,10 +201,13 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
   const reply=async()=>{
     if(sending.current)return;
     sending.current=true;setBusy(true);setError('');
-    if(attempt.current.text!==draft)attempt.current={text:draft,id:requestId()};
+    const text=draft.trim()||copyText('Please review the attached files.');
+    const key=JSON.stringify([text,attachments.items.map(item=>item.id)]);
+    if(attempt.current.key!==key)attempt.current={key,id:requestId()};
     try{
-      await api.request('POST',path+'/messages',attempt.current,p.account);
-      setDraft('');attempt.current={text:'',id:''};setRefresh(v=>v+1);
+      const files=await attachments.read();
+      await api.request('POST',path+'/messages',{text,id:attempt.current.id,...(files.length?{attachments:files}:{})},p.account);
+      setDraft('');attachments.clear();attempt.current={key:'',id:''};setRefresh(v=>v+1);
     }catch(e){setError(problem(e));}finally{sending.current=false;setBusy(false);}
   };
   const history=[...(detail?.milestones||[]),...events].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
@@ -205,7 +223,7 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
   };
   return <ThreadLayout reply={detail?{
     label: copyText('Reply to this report'), sendLabel: copyText('Send reply'), value: draft, maxLength: 4000,
-    onChangeText: setDraft, onSend: reply, busy,
+    onChangeText: setDraft, onSend: reply, busy, attachments,
   }:undefined} overlay={confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
     <Copy>{copyText('This removes the conversation from Feedback and asks BuildPlay to stop any work in progress.')}</Copy>
     <Row><Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
@@ -217,12 +235,15 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
     {detail?<><Title>{copyText('Feedback conversation')}</Title><Copy muted>{label(state||detail.state)}</Copy>
       <Card><Copy small muted>{copyText('You')} · {formatActivityTimestamp(detail.created_at,p.locale)} · {label('open')}</Copy>
       <Copy selectable>{detail.text}</Copy>
+      <AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/initial'} files={detail.attachments}/>
       {detail.screenshot&&<Image source={{uri:detail.screenshot}} accessibilityLabel={copyText('Submitted screenshot')} resizeMode="contain" style={{width:'100%',height:240}}/>}</Card>
       {history.map((item,i)=><Card key={item.id||'history-'+i} style={{borderLeftColor:item.role==='reporter'?colors.border:colors.accent,borderLeftWidth:3}}>
         <Copy small muted>{item.role==='reporter'?copyText('You'):copyText('BuildPlay')} · {formatActivityTimestamp(item.at,p.locale)}</Copy>
         <Copy style={{fontWeight:'700'}}>{label(item.state)}{item.reproduced?' · '+copyText('Reproduced'):''}</Copy>
         {!!item.analysis&&<Copy selectable>{item.analysis}</Copy>}
-        {!!item.text&&<Copy selectable>{item.text}</Copy>}</Card>)}
+        {!!item.text&&<Copy selectable>{item.text}</Copy>}
+        {!!item.id&&<AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/'+encodeURIComponent(item.id)} files={item.attachments}/>}
+      </Card>)}
       </>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}
   </ThreadLayout>;
 }

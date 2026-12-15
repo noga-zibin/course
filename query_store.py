@@ -2004,6 +2004,9 @@ class QueryStore:
             payload = json.dumps({key: row[key] for key in ("screenshot", "diagnostics")},
                                  ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             self.raw_put(ref.collection("body").document("report"), {"json": payload})
+            if row.get("initial_media"):
+                from game_platform.agent_attachments import put_media
+                put_media(self, ref.collection("body"), "initial", row["initial_media"])
             self.raw_put(ref, report_summary(row))
             for key, data in updates.items():
                 self.raw_put(limit_refs[key], data)
@@ -2038,6 +2041,17 @@ class QueryStore:
             items = page["items"][after % 16:min(16, total - after // 16 * 16)]
         return {"items": items, "total": total, "state": row.get("feedback_state") or row["status"]}
 
+    def feedback_attachment(self, report_id, message, index, user_id):
+        from game_platform.agent_attachments import get_media, valid_media_key
+        if not valid_media_key(message, index):
+            return None
+        ref = self.ref("bug_reports", report_id)
+        row = self._read_doc(ref)
+        if (not row or row.get("tombstone") or row["status"] == "deleted" or row.get("automatic")
+                or (user_id and row.get("reporter_user_id") != user_id)):
+            return None
+        return get_media(self, ref.collection("body"), message, index)
+
     def list_bug_reports(self, *, status, limit, after=None, mail_stage=None):
         from game_platform.paging import page_size
         page_size(limit)
@@ -2067,6 +2081,9 @@ class QueryStore:
                 page = body.document(f"turns-{count // 16}")
                 items = (self.raw_get(page) or {}).get("items", [])
                 self.raw_put(page, {"items": [*items, {**event, "id": key or str(count + 1)}]})
+                if change.get("attachments"):
+                    from game_platform.agent_attachments import put_media
+                    put_media(self, body, key, change["attachments"])
                 if key:
                     self.raw_put(body.document("event-" + key), {"turn": count + 1})
                 updated = {**updated, "turn_count": count + 1}

@@ -181,6 +181,9 @@ class SavingStore:
                 self._set_dirty()
             return created
 
+    def feedback_attachment(self, report_id, message, index, user_id):
+        return self._inner.feedback_attachment(report_id, message, index, user_id)
+
     def get_bug_report(self, report_id):
         with self._lock:
             return self._inner.get_bug_report(report_id)

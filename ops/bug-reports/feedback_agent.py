@@ -61,7 +61,7 @@ def stop_review(run):
                    capture_output=True, timeout=10)
 
 
-def invoke(repo, prompt, contract, *, thread_file=None, run=None):
+def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=()):
     directory = repo.parent
     output = directory / "answer.json"
     spec = directory / "schema.json"
@@ -76,7 +76,7 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None):
             *(["resume", session] if session else []), *(["--json"] if thread_file else ["--ephemeral"]),
             "--dangerously-bypass-approvals-and-sandbox", "--model", MODEL,
             "-c", 'model_reasoning_effort="medium"', "--output-schema", str(spec),
-            "-o", str(output), "-"]
+            "-o", str(output), *[flag for image in images for flag in ("--image", str(image))], "-"]
     parent = os.environ.get("BUILDPLAY_FEEDBACK_PARENT")
     if parent in ("buildplay-feedback.service", "buildplay-feedback-evaluation.service"):
         args[1:1] = ["-p", "BindsTo=" + parent]

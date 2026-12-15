@@ -1,4 +1,5 @@
 """Regression coverage for the portal's private authoring conversations."""
+import base64
 import json
 from io import BytesIO
 from pathlib import Path
@@ -7,6 +8,7 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 import quickjs
+from PIL import Image
 from fastapi.testclient import TestClient
 
 from game_platform.api import create_app
@@ -64,6 +66,46 @@ def test_build_receipt_and_history_read_turns_without_an_entries_index(monkeypat
     older = client.get(url, headers=owner, params={"before": latest["before"]}).json()
     assert older["before"] is None
     assert [turn["sequence"] for turn in older["messages"]] == [0, 1]
+
+
+def test_builder_screenshot_reaches_the_model_as_an_image(monkeypatch):
+    store = query_store("builder-media")
+    platform = ScalablePlatform(store=store)
+    owner = credentials(platform.create_user(display_name="Builder"))
+    other = credentials(platform.create_user(display_name="Other"))
+    client = TestClient(create_app(
+        platform, game_builder_codex_user="test-builder", game_builder_origin="http://127.0.0.1:8000"))
+    screenshot = BytesIO()
+    Image.new("RGB", (80, 40), "purple").save(screenshot, format="PNG")
+    image = {"name": "board.png", "mime": "image/png", "data": base64.b64encode(screenshot.getvalue()).decode()}
+    sent = client.post(BUILD, headers=owner, json={**REQUEST, "attachments": [image]})
+    assert sent.status_code == 202
+    id = sent.json()["id"]
+    assert sent.json()["messages"][0]["attachments"] == [{"name": "board.png", "mime": "image/png"}]
+    path = f"{BUILD}/{id}/attachments/0/0"
+    assert client.get(path, headers=owner).content == screenshot.getvalue()
+    assert client.get(path, headers=other).status_code == 404
+
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    monkeypatch.setattr(agent, "catalog", lambda: {})
+
+    def vision_response(instructions, prompt, *, inputs, **options):
+        assert REQUEST["text"] in prompt
+        assert "board.png" in inputs[0]["text"]
+        assert inputs[1]["type"] == "image"
+        pixels = Image.open(BytesIO(base64.b64decode(inputs[1]["url"].split(",", 1)[1])))
+        red, green, blue = pixels.getpixel((20, 20))
+        assert red > 100 and green < 10 and blue > 100
+        return json.dumps({"name": "Board review", "outcome": "answered",
+                           "message": "The board is purple.", "matches": []})
+
+    monkeypatch.setattr(agent, "respond", vision_response)
+    threads = Conversations(store)
+    owner_id = owner["X-User-Id"]
+    run_turn(agent, platform, threads, threads.claim(owner_id, id))
+    detail = client.get(f"{BUILD}/{id}", headers=owner).json()
+    assert detail["messages"][-1]["text"] == "The board is purple."
+    assert detail["stage"] == "answered"
 
 
 def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(monkeypatch):
@@ -293,12 +335,15 @@ def test_codex_authoring_stages_reuse_one_thread(monkeypatch):
     monkeypatch.setattr(session, "send", sent.append)
     monkeypatch.setattr(session, "read", lambda deadline: next(events))
     result = session.run("Instructions", "Write rules",
-                         advance=lambda reply: ("Write presentation", None) if reply == "rules" else None)
+                         advance=lambda reply: ("Write presentation", None) if reply == "rules" else None,
+                         inputs=[{"type": "image", "url": "data:image/jpeg;base64,fixture"}])
     assert result == "presentation"
     assert requests == ["initialize", "thread/start"]
     turns = [message for message in sent if message["method"] == "turn/start"]
     assert [turn["params"]["threadId"] for turn in turns] == ["same-thread", "same-thread"]
     assert [turn["params"]["input"][0]["text"] for turn in turns] == ["Write rules", "Write presentation"]
+    assert turns[0]["params"]["input"][1]["type"] == "image"
+    assert len(turns[1]["params"]["input"]) == 1
     assert [turn["id"] for turn in turns] == [3, 4]
 
 
