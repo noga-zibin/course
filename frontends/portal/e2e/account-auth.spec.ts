@@ -60,8 +60,14 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     const started=page.waitForRequest(req=>new URL(req.url()).pathname===`/auth/${method}/start`);
     await page.getByRole('button',{name:'Send code',exact:true}).click();
     expect((await started).postDataJSON()).toEqual(method==='phone'?{phone_number:identifier,delivery_method:'sms'}:{email:identifier});
-    await page.getByLabel('Verification code',{exact:true}).fill('123456');
+    const code=page.getByRole('textbox',{name:'Verification code',exact:true});
+    await expect(code).toHaveJSProperty('type','text');
+    await expect(code).toHaveAttribute('autocomplete','one-time-code');
+    await code.fill('a012-345');
+    await expect(code).toHaveValue('012345');
+    const verified=page.waitForRequest(req=>new URL(req.url()).pathname===`/auth/${method}/verify`);
     await page.getByRole('button',{name:'Verify',exact:true}).click();
+    expect((await verified).postDataJSON().code).toBe('012345');
     await expect(page.getByRole('button',{name:'Confirm link',exact:true})).toHaveCount(0);
     await expect(page.getByRole('alert')).toContainText(`${label} verified and linked: ${identifier}`);
     await expect(page.getByText(`${label} (1)`,{exact:true})).toBeVisible();
