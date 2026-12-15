@@ -94,8 +94,15 @@ normal submission, server checks, and scene play tests afterward.
 2. Define state, move and view schemas and complete initial, intermediate and terminal examples.
    For public games, omit `viewFor` or follow the [identity view contract](docs/server-side-game-api.md#public-rules-state-and-private-projections)
    and derive player-specific display data inside the presentation reducer.
-   For hidden-state games, compare `viewFor` for every seat at the same position
-   in each phase. Set `pass_and_play_handoff: false` when the board and gameplay
+   For hidden-state games, compare the full `viewFor` result for every seat
+   and a null spectator. For each reveal, test the positions immediately before
+   and after the accepted action that makes the information public, even when
+   both positions share a phase. In Bridge, dummy's cards stay private when
+   bidding ends and become public only after the opening lead. Check that the
+   reveal persists after the first trick is cleared. Check nested fields,
+   legal moves and history for hidden identities. The renderer receives the
+   projection, so hiding a piece visually does not protect its data.
+   Set `pass_and_play_handoff: false` when the board and gameplay
    information are shared and the rules conceal secrets from all seats. Keep
    the handoff for private hands, roles, clues or choices shown to one seat.
    Seat labels, orientation and legal-action controls can vary on a shared

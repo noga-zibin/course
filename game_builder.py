@@ -1284,6 +1284,14 @@ class BuildAgent:
                         return (
                             "Review the private-state rules you just wrote against the researched rules before "
                             "the worker rehearses them. " + RULE_BODY_BINDINGS +
+                            "For every hidden-to-public reveal, name the accepted action that authorizes it. "
+                            "Check the full viewFor result for every seat and a null spectator immediately before "
+                            "and after that action. A phase change or a known role alone may precede the reveal. "
+                            "In Bridge, the auction identifies dummy, but only the accepted opening lead reveals "
+                            "dummy's cards. They must stay public after the first trick is cleared. "
+                            "Keep hidden identities out of all projected fields, including legal moves, history, "
+                            "and nested objects. A piece hidden by the renderer can still leak through the view. "
+                            "Use test_javascript to check release boundaries with synthetic state when practical. "
                             "Trace the smallest roster and, if supported, the largest. Trace "
                             "normal round completion, the last phase, every type of forced transition, ties, "
                             "partial or unequal contributions, and opportunities to act again after resources "
