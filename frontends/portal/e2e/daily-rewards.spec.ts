@@ -49,9 +49,9 @@ test('My record only fetches account data when signed in', async ({page, request
     if (new URL(pending.url()).pathname === '/me/record') recordRequests.push(pending.method());
   });
 
-  await page.goto('/portal');
-  await selectDrawerItem(page, 'record');
-  await expect(page.getByText('Log in to see your record.')).toBeVisible();
+  await page.goto('/portal#record');
+  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  await expect(page.getByText('Win rate', {exact: true})).toHaveCount(0);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(recordRequests).toEqual([]);
 
