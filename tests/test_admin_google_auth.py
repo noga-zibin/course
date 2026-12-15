@@ -295,6 +295,8 @@ def test_ordinary_google_login_keeps_optional_email_profile_contract():
     with patch.object(oauth.google_id_token, "verify_oauth2_token", return_value=profile):
         assert oauth.verify_google_id_token("fixture-token", "fixture-client") == (
             "fixture-subject", "Alice", "", "")
+        with pytest.raises(oauth.ProviderError):
+            oauth.verify_google_admin_token("fixture-token", "fixture-client")
 
 
 @pytest.mark.parametrize("temporary_failure", [TransportError("network unavailable"), SimpleNamespace(status=503)])
@@ -311,5 +313,3 @@ def test_google_login_retries_a_temporary_public_certificate_failure(temporary_f
     assert nonce == "a" * 32
     assert transport.return_value.call_count == 2
     assert verifier.call_count == 1
-        with pytest.raises(oauth.ProviderError):
-            oauth.verify_google_admin_token("fixture-token", "fixture-client")
