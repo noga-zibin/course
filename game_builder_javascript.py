@@ -4,11 +4,13 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_RESULT_BYTES = 64 * 1024
 MAX_BODY_BYTES = 6 * MAX_SOURCE_BYTES + 4096
 TIMEOUT_ERROR = "JavaScript evaluation exceeded its time limit."
+
 
 def evaluate(source, profile):
     from game_platform import declarative_ui, game_logic
@@ -38,10 +40,21 @@ def evaluate_in_worker(source, seconds, memory_bytes, stack_bytes):
     context.set_memory_limit(memory_bytes)
     context.set_max_stack_size(stack_bytes)
     context.set_time_limit(seconds)
+    stringify = context.eval("JSON.stringify.bind(JSON)")
+    started = time.process_time()
     try:
         result = context.eval(source)
         if isinstance(result, quickjs.Object):
-            result = json.loads(result.json())
+            # JSON serialization can run user-defined getters or toJSON.
+            # Give it only the remainder of the original execution budget.
+            remaining = seconds - (time.process_time() - started)
+            if remaining <= 0:
+                return json.dumps({"ok": False, "error": TIMEOUT_ERROR})
+            context.set_time_limit(remaining)
+            encoded = stringify(result)
+            if encoded is not None and len(encoded) > MAX_RESULT_BYTES:
+                return json.dumps({"ok": False, "error": "The evaluation result is too large."})
+            result = json.loads(encoded)
         output = json.dumps({"ok": True, "result": result}, ensure_ascii=True, allow_nan=False)
         if len(output) <= MAX_RESULT_BYTES:
             return output

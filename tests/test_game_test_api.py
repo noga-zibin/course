@@ -56,6 +56,7 @@ def test_javascript_evaluates_isolated_snippets_before_submission(api):
 
 @pytest.mark.parametrize(("source", "profile", "error"), [
     ("while (true) {}", "server", "time limit"),
+    ("({toJSON() { while (true) {} }})", "server", "time limit"),
     ("new ArrayBuffer(32 * 1024 * 1024)", "ui", "out of memory"),
     ("'x'.repeat(70000)", "scratch", "too large"),
 ])
