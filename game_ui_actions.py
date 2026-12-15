@@ -22,6 +22,18 @@ class Action(BaseModel):
     value: Annotated[str, Field(max_length=4000)] | int | float | bool | None = None
 
 
+def exercise_opening_bid(move, offered):
+    """Exercise play beyond an auction even when every bot would pass."""
+    def action(choice):
+        if isinstance(choice, dict):
+            return choice.get("type") or choice.get("kind") or choice.get("action")
+        return choice
+
+    if action(move) == "pass" and isinstance(offered, list):
+        return next((choice for choice in offered if action(choice) == "bid"), move)
+    return move
+
+
 def ui_message(logic, result, ctx, seat, seed, strings=None, *, public_rules_state=False):
     player_id = ctx["players"][seat]["id"]
     state = result["state"]

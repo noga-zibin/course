@@ -43,6 +43,7 @@ LEASE_SECONDS = 480
 AUTHOR_SESSIONS = 3
 AUTHOR_PLAY_SESSIONS = 6
 CANDIDATE_TESTS = 4
+VISUAL_REVISIONS = 2
 MAX_PLANNED_PLAY_EVENTS = 512
 GUIDED_PLAY_BATCHES = 2
 GUIDED_SCENARIO_RESTARTS = 3
@@ -137,8 +138,10 @@ objects, perspective, composition and lighting that make good covers recognizabl
 your own artwork from those observations. Never reuse a reference image or trace its layout.
 Show the most distinctive pieces or a representative moment from the game with a strong
 focal point, readable silhouettes, and clear contrast. Compose it for a full-bleed 16:9 crop.
-Render an inert standalone SVG with a 16:9 viewBox, vector elements and no text, UI, title
-treatment, logos, or external assets. Keep the subject clear at thumbnail scale. For a
+Render an inert standalone SVG with a 16:9 viewBox and no text, UI, title treatment, logos
+or external assets. Use only svg, g, path, rect, circle, ellipse, line, polyline, polygon,
+defs, linearGradient, radialGradient, stop and clipPath. Use translucent offset shapes for
+shadows. Filters, blur and CSS are unsupported. Keep the subject clear at thumbnail scale. For a
 cover-only revision, save the cover field as an object with caption and svg."""
 INSTRUCTIONS = """You are BuildPlay's game-building agent. Create original games and
 implement named traditional games from public rules with original code and assets.
@@ -306,12 +309,18 @@ PRIVATE_RULES_REVIEW = output_object({
     "state_fields": RULE_FIELDS, "view_for": TEXT_FIELD, "view_fields": RULE_FIELDS,
     "move_variants": {"type": "array", "items": output_object({"fields": RULE_FIELDS})},
 })
+DISPLAY_GUIDANCE = (
+    "Use '{}' for match_display_json by default. This field only configures the match host. "
+    "For example, '{\"controls_below_board\":true}' moves the controls below the board. "
+    "Keep name, description, category, rules and other game metadata out of this field. "
+    "Supply options directly, without a match_display wrapper. See import_schema for all options. "
+)
 PRESENTATION_STAGE = output_object({
     "viewport_json": TEXT_FIELD, "boards_json": TEXT_FIELD, "piece_types_json": TEXT_FIELD,
     "svg_assets_json": TEXT_FIELD, "motion_json": TEXT_FIELD,
     "strings_json": TEXT_FIELD, "helpers": TEXT_FIELD, "reduce": TEXT_FIELD,
     "ui_instructions": TEXT_FIELD, "captions": TEXT_LIST, "cover_svg": TEXT_FIELD,
-    "match_display_json": TEXT_FIELD, "action_paths_json": TEXT_FIELD,
+    "match_display_json": {**TEXT_FIELD, "description": DISPLAY_GUIDANCE}, "action_paths_json": TEXT_FIELD,
 })
 VISUAL_REVIEW = output_object({
     "playability": TEXT_FIELD, "readability": TEXT_FIELD, "cover": TEXT_FIELD,
@@ -622,6 +631,22 @@ TOOLS = [
          }}}),
     tool("test_game_draft", "Run test_game on the current draft without sending the package again."),
 ]
+
+
+def authored_display(raw):
+    """Recover misplaced draft metadata only at the structured authoring boundary."""
+    try:
+        options = json.loads(raw)
+        if isinstance(options, dict):
+            # The rules stage owns these fields. Never let a repeated copy change
+            # that draft or discard valid host settings alongside it.
+            for key in ("name", "alternative_names", "description", "category", "popularity_score", "rules"):
+                options.pop(key, None)
+            if options.keys() == {"match_display"}:
+                options = options["match_display"]
+        return MatchDisplay.model_validate(options).to_storage()
+    except (TypeError, ValueError) as exc:
+        raise BuildError(f"Invalid match_display_json. {DISPLAY_GUIDANCE}{str(exc)[:800]}") from None
 
 
 class Published(Exception):
@@ -1123,7 +1148,12 @@ class BuildAgent:
                         "Keep decks and opponents' private information out of every viewer projection. Include "
                         "legal_moves in the acting seat's view and use no reveal across pass-and-play handoffs. "
                         "Every ongoing seat must have a legal continuation, including an explicit pass or transition "
-                        "when ordinary moves are blocked. Separate random roll actions from board movement when "
+                        "when ordinary moves are blocked. In auction games trace a real bid through the entire "
+                        "playing phase as well as the all-pass case. In trick taking, an empty trick has no led "
+                        "suit. Check that the opening lead and every new trick have legal cards before filtering "
+                        "followers by suit. When one seat controls another hand, separate the acting player from "
+                        "the hand being played in the rules and view. "
+                        "Separate random roll actions from board movement when "
                         "the game rolls resources for a turn. A roll move requests a roll, without supplying "
                         "its result. Generate every chance outcome inside newMatch or applyMove using "
                         "ctx.random(). Never trust a client's die faces, drawn cards or other random results. "
@@ -1247,9 +1277,6 @@ class BuildAgent:
                         json.dumps(payload, ensure_ascii=False),
                         RULE_STAGE,
                     )
-                if reviewing is not None and revisions >= 2 and (payload["changes"] or payload["captions"]):
-                    raise BuildError("The game still needs visual improvements after two revisions. "
-                                     + str(payload.get("readability", ""))[:500])
                 try:
                     if phase == 0 and not payload["all_state_public"] and not private_reviewed:
                         private_rules = payload
@@ -1422,8 +1449,9 @@ class BuildAgent:
                             "the game rules or choices inside the renderer. Offer scene actions only when "
                             "frame.status==='ongoing', frame.acting_for_player_index is an integer, and !frame.replay. "
                             "Return make_move from reduce itself, never from inside a forEach callback. "
-                            "The acting seat is frame.acting_for_player_index directly, with the same roster order "
-                            "as ctx.players. When reading identities, frame.players entries use player_id. "
+                            "Use frame.my_player_index to position the viewer's own hand even when waiting or "
+                            "in replay. Only use frame.acting_for_player_index for interaction. The roster order "
+                            "matches ctx.players. When reading identities, frame.players entries use player_id. "
                             "Make all legal choices reachable through the scene, including rolls, passes "
                             "and special actions. Use the rendered pieces, cards and destinations for "
                             "choices involving those objects. Show game information "
@@ -1447,8 +1475,7 @@ class BuildAgent:
                             "Actions 'move' require nonempty move_targets. Return {scene,local_state} when "
                             "there is no move. Use the locale strings from frame.strings. Make the board "
                             "and its real legal moves playable via tap and, for movable pieces, drag/drop. "
-                            "For optional platform match layout or animation settings, use match_display_json "
-                            "with the match_display field from the live import schema. Otherwise supply '{}'. "
+                            + DISPLAY_GUIDANCE +
                             "For moves with long action paths or free-form input, action_paths_json may map "
                             "the 1-based rehearsal move number to its array of offered UI events. Otherwise supply '{}'. "
                             "The following rehearsal is the real opening and finish for the five captions "
@@ -1489,9 +1516,9 @@ class BuildAgent:
                         language_errors = localization_errors(presentation, draft["server_code"])
                         if language_errors:
                             raise BuildError("\n".join(language_errors))
-                        display = MatchDisplay.model_validate_json(payload.get("match_display_json", "{}"))
+                        settings = authored_display(payload.get("match_display_json", "{}"))
                         draft.pop("match_display", None)
-                        if settings := display.to_storage():
+                        if settings:
                             draft["match_display"] = settings
                         draft["declarative_ui"] = presentation
                         draft["ui_instructions"] = payload["ui_instructions"]
@@ -1502,6 +1529,12 @@ class BuildAgent:
                         })
                         if "error" in prepared:
                             raise BuildError(prepared["error"])
+                        # Each review can submit changes. Once the last edit passes the
+                        # same checks, translate it without asking for an unusable edit.
+                        if revisions >= VISUAL_REVISIONS:
+                            phase = 2
+                            corrections = 0
+                            return localize()
                         report, images = review_input(presentation, draft["images"][0]["svg"], snapshots)
                         reviewing = payload
                         return ReviewTurn(
@@ -1517,7 +1550,7 @@ class BuildAgent:
                             "specific game at thumbnail size? Fix problems now. In changes return only modified "
                             "Stage 3 fields, with the complete replacement string for each. Return captions "
                             "as [] unless replacing all five. Return both arrays empty only if ready. "
-                            f"Remaining revision rounds: {2 - revisions}. Samples: " + json.dumps(report),
+                            f"Remaining revision rounds: {VISUAL_REVISIONS - revisions}. Samples: " + json.dumps(report),
                             VISUAL_REVIEW, images,
                         )
                     else:

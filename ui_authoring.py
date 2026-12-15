@@ -9,7 +9,7 @@ from game_platform import game_traces as traces
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_contract import ContractLogic
 from game_platform.game_logic import GameLogicError, InvalidMoveError
-from game_platform.game_ui_actions import Action, check_event, scene_event, ui_message
+from game_platform.game_ui_actions import Action, check_event, exercise_opening_bid, scene_event, ui_message
 
 MAX_PLAY_EVENTS = 16
 
@@ -232,6 +232,10 @@ def suggest_events(body, progress):
         try:
             move = runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
                                      ctx=ctx, seed=(trial["seed"] + move_number) % 2**32)
+            if move_number == 0 and desired_winner is not None:
+                view = trial["message"]["view"]
+                if isinstance(view, dict):
+                    move = exercise_opening_bid(move, view.get("legal_moves"))
             frame = {"scene": trial["scene"], "local_state": trial["locals"][seat]}
             path = scene_event(runner.ui, trial["message"], frame, move,
                                budget=180, depth=MAX_PLAY_EVENTS - len(events), return_path=True)

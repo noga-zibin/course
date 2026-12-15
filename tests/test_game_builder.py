@@ -17,7 +17,7 @@ from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, BuildDeleted, C
 from game_platform.game_builder_codex import MODEL, CodexError, ReviewTurn, Session, command
 from game_platform.game_contract import verify_examples
 from game_platform.game_logic import InvalidMoveError
-from game_platform.game_ui_actions import scene_event
+from game_platform.game_ui_actions import exercise_opening_bid, scene_event
 from game_platform.game_walkthrough import replay_walkthrough
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import Query, query_store
@@ -438,6 +438,16 @@ def test_guided_move_can_select_several_objects_before_confirming():
     assert {event["id"] for event in path[:-1]} == {"object_3", "object_6", "object_9", "object_12", "object_15"}
 
 
+def test_guided_auction_uses_an_offered_bid_when_the_opener_passes():
+    passed = {"type": "pass"}
+    bid = {"type": "bid", "amount": 5}
+    higher = {"type": "bid", "amount": 10}
+    assert exercise_opening_bid(passed, [passed, bid, higher]) == bid
+    assert exercise_opening_bid(higher, [passed, bid, higher]) == higher
+    assert exercise_opening_bid(passed, [passed]) == passed
+    assert exercise_opening_bid(passed, None) == passed
+
+
 def test_rehearsal_reports_a_repeated_position_with_its_actor(monkeypatch):
     class Loop:
         def __init__(self, *_args, **_kwargs):
@@ -776,7 +786,19 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
     assert last["after"]["outcome"]["winner_ids"] == [last["ctx"]["players"][1]["id"]]
 
 
-def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypatch):
+def test_structured_display_recovers_metadata_but_validates_host_options():
+    metadata = dict(name="Example", description="Summary", category="board", rules="Rules")
+    assert game_builder.authored_display(json.dumps(metadata)) == {}
+    options = {"controls_below_board": True}
+    assert game_builder.authored_display(json.dumps({**metadata, **options})) == options
+    assert game_builder.authored_display(json.dumps({"match_display": options})) == options
+    for raw in ('{"fixed_frame":"true"}', '{"unknown":1}', '[]', '{'):
+        with pytest.raises(game_builder.BuildError, match="Invalid match_display_json"):
+            game_builder.authored_display(raw)
+
+
+@pytest.mark.parametrize("last_edit", [False, True])
+def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypatch, last_edit):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     preview = [{"type": "image", "url": "data:image/jpeg;base64,sample"}]
     calls = []
@@ -798,6 +820,8 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
                          computer_move="return {};", random_move="return {};")
             assert advance(json.dumps(rules))[1] is game_builder.PRESENTATION_STAGE
             presentation = dict(viewport_json='{"width":300,"height":300}',
+                                match_display_json=json.dumps(dict(name="Wrong", description="Wrong",
+                                                                   category="board", rules="Wrong", fixed_frame=True)),
                                 boards_json='[{"id":"b","kind":"free","x":0,"y":0,"width":300,"height":300}]',
                                 piece_types_json='{"mark":{"shape":"image","asset":"mark"}}',
                                 svg_assets_json=json.dumps({"mark": COVER_SVG}), motion_json="{}",
@@ -812,8 +836,12 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
         revised = advance(json.dumps({"changes": [{"field": "ui_instructions", "source": "Tap a square."}],
                                       "captions": []}))
         assert isinstance(revised, ReviewTurn)
-        prompt, schema = advance('{"changes":[],"captions":[]}')
-        assert schema is game_builder.LOCALIZATION_STAGE and "Tap a square." in prompt
+        changes = [{"field": "ui_instructions", "source": "Tap an empty square."}] if last_edit else []
+        prompt, schema = advance(json.dumps({"changes": changes, "captions": []}))
+        assert schema is game_builder.LOCALIZATION_STAGE
+        assert ("Tap an empty square." if last_edit else "Tap a square.") in prompt
+        assert call_tool("read_game_draft", {"fields": ["match_display", "name", "description", "rules"]}) == {
+            "match_display": {"fixed_frame": True}, "name": "Example", "description": "Desc", "rules": "Rules"}
         assert "_review_scenes" not in call_tool("read_game_draft", {"fields": ["_review_scenes"]})
         raise game_builder.Published()
 
@@ -823,4 +851,4 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
     monkeypatch.setattr(game_builder, "review_input", lambda *_: ([], preview))
     agent.author({"secret": "private"}, [{"role": "user", "text": "Build."}], None,
                  lambda *_: None, lambda *_: None, catalog_review={})
-    assert calls == ["rehearse", "complete", "complete"]
+    assert calls == ["rehearse"] + ["complete"] * (3 if last_edit else 2)

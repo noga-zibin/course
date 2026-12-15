@@ -13,7 +13,7 @@ from game_platform.game_artifacts import validate_cover
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.game_traces import MAX_MOVES_PER_MATCH
 from game_platform.game_walkthrough import _players
-from game_platform.game_ui_actions import replay_actions, scene_event, ui_message
+from game_platform.game_ui_actions import exercise_opening_bid, replay_actions, scene_event, ui_message
 
 
 MAX_REHEARSAL_VISITS = 24
@@ -69,16 +69,21 @@ def rehearse(draft):
                 break
             offered = state.get("legal_moves") if isinstance(state, dict) else None
             if offered == []:
-                raise ValueError("An ongoing state has an empty legal_moves array. Offer a transition or finish.")
+                phase = str(state.get("phase", "unknown"))[:60]
+                raise ValueError(f"An ongoing state has an empty legal_moves array after {ply} moves "
+                                 f"in phase {phase}. Check the first move of a new phase, including an "
+                                 "empty trick where the leader can play any permitted card. Offer a transition or finish.")
             move = logic.call("computerMove", state, player, ctx=ctx, seed=seed + ply + 1)
             if isinstance(offered, list) and move not in offered:
                 raise ValueError("computerMove did not return one of the actual legal_moves. Use the same "
                                  "offered moves for players and bots. Generate chance outcomes in applyMove.")
+            if ply == 0:
+                move = exercise_opening_bid(move, offered)
             try:
                 after = logic.call("applyMove", state, player, move, ctx=ctx, seed=seed + ply + 1)
             except InvalidMoveError as exc:
                 seat = next(i for i, entry in enumerate(players) if entry["id"] == player)
-                raise ValueError(f"applyMove rejected computerMove on move {ply + 1}, seat {seat}: {move!r}.") from exc
+                raise ValueError(f"applyMove rejected the rehearsed move {ply + 1}, seat {seat}: {move!r}.") from exc
             if ply == 0:
                 wrong_player = next((p["id"] for p in players if p["id"] not in result["turn"]), None)
                 if wrong_player:

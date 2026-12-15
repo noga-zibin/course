@@ -82,6 +82,10 @@ normal submission, server checks, and scene play tests afterward.
    For races with several pieces, the computer should advance the whole side toward
    distinct goal slots and clear starting areas so other seats can finish. Rehearse a
    complete game to catch bots that undo moves or get stuck at a goal entrance.
+   For auction games, exercise a bid through the end of play and check what
+   happens if everyone passes. Rehearsal can choose a legal opening bid to
+   reach the later phases. In trick-taking games, check the opening lead,
+   following suit, and the lead after each completed trick.
    Give the computer a strategy grounded in what its seat can see. Check a
    position with an immediate win, one with an obvious threat, and a choice
    between short-term points and progress. Use random play to explore other
@@ -114,6 +118,9 @@ normal submission, server checks, and scene play tests afterward.
    Use [match display options](docs/agent-game-import.md#match-display-options)
    when the match host should change framing, show destinations, or animate
    confirmed moves for the person who made them.
+   In a structured build use `{}` for `match_display_json` by default.
+   Supply only the settings object, for example `{"controls_below_board":true}`.
+   The rules stage already saved the name, description, category and rules.
 4. Inspect the reducer with `POST /games/declarative/validate` as needed. Use
    the [declarative play tests](docs/agent-game-import.md#declarative-play-tests)
    to exercise the actual controls and their effect on game state. Review
@@ -181,7 +188,8 @@ Make original cover art that helps players recognize the game and want to try
 it. Show distinctive equipment, pieces or a representative moment in play.
 Search for public photos or illustrations of the game when references can help.
 Look at which objects, angles and lighting make the game clear, then compose
-your own artwork.
+your own artwork. Use translucent offset shapes for shadows. The renderer
+accepts inert SVG shapes and gradients and rejects filters and CSS.
 
 Use a full-bleed, text-free 16:9 SVG with a strong focal point, clear silhouettes
 and enough contrast to read in a phone carousel. Check the cover at thumbnail
