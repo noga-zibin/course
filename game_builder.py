@@ -1188,7 +1188,11 @@ class BuildAgent:
                             "piece already being rendered instead of drawing a duplicate interactive piece. "
                             "Pieces are {id,type,board,position:{x,y},actions,move_targets}. actions is an "
                             "array like ['tap','move'] with move_targets an array of target ID strings. "
-                            "Use actions:[] and no move_targets for passive pieces. "
+                            "Build the target array and the per-source target IDs together from the same legal "
+                            "moves. Every ID in move_targets must appear in this exact scene's targets, including "
+                            "before a selection. Do not hide a target on selection while a different piece still "
+                            "references it. Omit move_targets when there are no destinations, rather than returning "
+                            "an empty array. Use passive pieces for empty board holes. "
                             "Set colors such as text_color on the piece type. For different piece colors, "
                             "declare different types rather than adding color fields to scene.pieces. "
                             "Targets are {id,board,position:{x,y},label?}; use unique IDs with only letters, "
@@ -1217,6 +1221,8 @@ class BuildAgent:
                             "Read the bounds from the view or the legal examples. Do not make a button for every amount. "
                             "For a board tap then destination or a drop, return the exact move object from legal_moves. "
                             "A drop supplies event.piece_id and event.target_id; a tap supplies event.id. "
+                            "Draw a movement path only for the selected route or the last completed move. "
+                            "Do not draw a path for every empty hole or every available move. "
                             "Do not enable another player's pieces. Generate target IDs that identify both the "
                             "source and the action when several legal moves share a destination. "
                             "Actions 'move' require nonempty move_targets. Return {scene,local_state} when "
@@ -1277,10 +1283,17 @@ class BuildAgent:
                         )
                 except (BuildError, ValueError, KeyError, TypeError) as exc:
                     corrections += 1
-                    if corrections > 2:
+                    if corrections > (4 if phase == 1 else 2):
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
+                    guidance = ""
+                    if phase == 1 and corrections >= 2:
+                        guidance = (" Use a simple board and controls first. Omit optional paths. For each drag "
+                                    "target, add the scene target and append its ID to the matching source piece "
+                                    "in the same loop. A piece without destinations omits move_targets. "
+                                    "If you cannot produce a valid drag interaction, offer the same legal moves "
+                                    "through explicit tap controls and omit drag actions and move_targets.")
                     return ("Complete the same stage again, returning the full corrected result. "
-                            "The worker was unable to use your stage output: " + str(exc)[:3000],
+                            "The worker was unable to use your stage output: " + str(exc)[:3000] + guidance,
                             (RULE_STAGE, PRESENTATION_STAGE, LOCALIZATION_STAGE)[phase])
                 phase += 1
                 corrections = 0
