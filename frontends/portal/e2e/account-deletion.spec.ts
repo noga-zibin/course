@@ -3,6 +3,8 @@ import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 
+test.use({timezoneId:'UTC'});
+
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Deletion checks require a disposable loopback server.');
 });
@@ -47,13 +49,17 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   await dialog.getByRole('button',{name:'Confirm account deletion',exact:true}).click();
   const response=await scheduled;expect(response.status()).toBe(200);const accepted=await response.json();
   await expect(dialog.getByTestId('account-deletion-status')).toContainText('Account deletion scheduled');
-  const deadline=await page.evaluate(value=>new Date(value).toLocaleString('en'),accepted.deletion_scheduled_at);
-  await expect(dialog.getByTestId('account-deletion-status')).toContainText(deadline);
+  const deadline=await page.evaluate(value=>{
+    const date=new Date(value);
+    return date.toLocaleDateString('en',{month:'short',day:'numeric',year:date.getFullYear()===new Date().getFullYear()?undefined:'numeric'});
+  },accepted.deletion_scheduled_at);
+  const deadlineLabel=`Undo before ${deadline}.`;
+  await expect(dialog.getByTestId('account-deletion-status').getByText(deadlineLabel,{exact:true})).toBeVisible();
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByTestId('account-deletion-warning')).toBeVisible();
   await page.screenshot({path:test.info().outputPath('deletion-scheduled.png')});
   await page.reload();
-  await expect(page.getByTestId('account-deletion-warning')).toContainText(deadline,{timeout:15000});
+  await expect(page.getByTestId('account-deletion-warning').getByText(deadlineLabel,{exact:true})).toBeVisible({timeout:15000});
   expect((await profile(request,user)).deletion_scheduled_at).toBe(accepted.deletion_scheduled_at);
   const undone=deletionResponse(page,'DELETE');
   await page.getByTestId('account-deletion-warning').getByRole('button',{name:'Undo account deletion',exact:true}).click();

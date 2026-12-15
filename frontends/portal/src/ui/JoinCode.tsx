@@ -75,7 +75,7 @@ export function JoinCodeShareCard({matchId}: {matchId: string}) {
       : live
         ? <>
             <Copy selectable style={s.code}>{data!.code}</Copy>
-            <Copy small muted>{data!.expires_at ? copyText('Expires {time}', {time: formatActivityTimestamp(data!.expires_at,p.locale,{style:'deadline'})}) : copyText('No live code. Create one to invite players.')}</Copy>
+            <Copy small muted>{data!.expires_at ? copyText('Expires {time}', {time: formatActivityTimestamp(data!.expires_at,p.locale)}) : copyText('No live code. Create one to invite players.')}</Copy>
           </>
         : <Copy small muted>{loaded ? copyText('No live code. Create one to invite players.') : copyText('Loading…')}</Copy>}
   </View>;

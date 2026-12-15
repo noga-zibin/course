@@ -19,7 +19,7 @@ export function AccountDeletionStatus({onUndo, testID = 'account-deletion-status
   return <View accessibilityRole="alert" accessibilityLiveRegion="polite" testID={testID}>
     <Card style={{padding:16,borderColor:colors.pink}}>
       <Title small>{copyText('Account deletion scheduled')}</Title>
-      <Copy>{status.started?copyText('Account deletion is being processed.'):status.expired?copyText('The undo deadline has passed. Your account is awaiting permanent deletion.'):copyText('Undo before {v0}.',{v0:formatActivityTimestamp(status.deadline,p.locale,{style:'deadline'})})}</Copy>
+      <Copy>{status.started?copyText('Account deletion is being processed.'):status.expired?copyText('The undo deadline has passed. Your account is awaiting permanent deletion.'):copyText('Undo before {v0}.',{v0:formatActivityTimestamp(status.deadline,p.locale)})}</Copy>
       {!status.started&&!status.expired&&<Copy small muted>{copyText('You can undo for 24 hours. Permanent deletion may take up to another hour.')}</Copy>}
       {status.canUndo&&<Button secondary disabled={!p.network||p.deletionUpdating} onPress={onUndo}>{copyText('Undo account deletion')}</Button>}
       {!p.network&&status.canUndo&&<Copy small>{copyText('Connect to the internet to update account deletion.')}</Copy>}

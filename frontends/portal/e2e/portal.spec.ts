@@ -639,8 +639,17 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   const created=await game(request,`Shared cross-device ${Date.now()}`),headers={'X-User-Id':b.id,'X-User-Password':b.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
   await restore(page,a);await page.goto(`/portal#match=${match.id}`);
-  const partner=await browser.newContext({baseURL});const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`);
-  await expect(bob.getByTestId('join-code-share').getByRole('button',{name:'Create code',exact:true})).toBeEnabled();
+  const partner=await browser.newContext({baseURL,timezoneId:'UTC'});const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`);
+  const joinCodeCard=bob.getByTestId('join-code-share');
+  const codeCreated=bob.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`/matches/${match.id}/join-code`);
+  await joinCodeCard.getByRole('button',{name:'Create code',exact:true}).click();
+  const codeResponse=await codeCreated;
+  expect(codeResponse.status()).toBe(201);
+  const expiry=await bob.evaluate(value=>{
+    const date=new Date(value);
+    return date.toLocaleDateString('en',{month:'short',day:'numeric',year:date.getFullYear()===new Date().getFullYear()?undefined:'numeric'});
+  },(await codeResponse.json()).expires_at);
+  await expect(joinCodeCard.getByText(`Expires ${expiry}`,{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Join match',exact:true,disabled:false}).click();
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   let lost=false;

@@ -14,7 +14,6 @@
     if (stamp == null || stamp === "") return "";
     const date = new Date(stamp);
     if (Number.isNaN(date.getTime())) return "";
-    if (style === "deadline") return date.toLocaleString(locale);
     if (style === "call-detail") {
       return date.toLocaleString(locale, {
         weekday: "long", year: "numeric", month: "long", day: "numeric",
