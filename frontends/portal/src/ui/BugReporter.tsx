@@ -97,7 +97,18 @@ export function BugReporter({p,screen,onFeedback}: {p:PortalState;screen:string;
     const context=current.current;
     void (async()=>{
       let image:string|null=null,failure='',captureFailed=false,failureDetail:unknown;
-      try{let timer:ReturnType<typeof setTimeout>;try{image=await Promise.race([captureBugScreenshot(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Screenshot capture timed out. You can still send the report.')),8000);})]);}finally{clearTimeout(timer!);}}catch(e){failure=e instanceof Error?e.message:String(e);captureFailed=true;failureDetail=e;}
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      try {
+        const capture=captureBugScreenshot();
+        // Web applies its timeout after the browser's permission picker closes.
+        image=Platform.OS==='web'?await capture:await Promise.race([capture,new Promise<never>((_,reject)=>{
+          timer=setTimeout(()=>reject(new Error('Screenshot capture timed out. You can still send the report.')),8000);
+        })]);
+      } catch(e) {
+        failure=e instanceof Error?e.message:String(e);captureFailed=true;failureDetail=e;
+      } finally {
+        clearTimeout(timer);
+      }
       if(!mounted.current||context.p.baseUrl!==current.current.p.baseUrl||context.p.account?.id!==current.current.p.account?.id){busy.current=false;return;}
       const captureMs=Math.round(performance.now()-started);
       const capturedAt=new Date().toISOString();

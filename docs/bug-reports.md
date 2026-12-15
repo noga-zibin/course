@@ -29,16 +29,22 @@ Embedded pages share their parent's control and forward unexpected errors only
 to a same-origin parent. Once the Portal mounts, its existing reporter takes
 over from the early web recorder, keeping one visible icon.
 
-Web screenshots use `html-to-image` to rasterize the visible viewport and
-preserve nested scroll positions in the rasterized copy. Password
-inputs and elements marked `data-private` are excluded, along with the bug
-control. Native builds use `react-native-view-shot` to capture the current
-window. Images are compressed to JPEG and limited to 500,000 data-URL characters.
-Some browser or native rendering surfaces can prevent capture. Capture times
-out after eight seconds; the dialog
-explains the failure and still permits a text-and-diagnostics report. Users
-review the preview before sending; visible non-password content can appear in
-the screenshot.
+On supported browsers, the bug icon opens the browser's screen-sharing picker.
+Choose the current BuildPlay tab to capture one frame of the visible page.
+BuildPlay verifies the selected tab with Capture Handle and stops the stream
+after taking the screenshot. The picker stays open until the user responds.
+When the browser cannot verify or capture the tab, the user cancels or denies
+permission, or the page contains password inputs or elements marked
+`data-private`, BuildPlay falls back to `html-to-image`. This method clones
+the visible viewport, preserves nested scroll positions in the copy, omits
+private elements and floating report controls, and rasterizes the result.
+
+Native builds use `react-native-view-shot` to capture the current window or
+the active app modal's native view. Both platforms compress screenshots to
+JPEG and limit them to 500,000 data-URL characters. Capture work times out
+after eight seconds per attempt. If all attempts fail, the dialog explains
+the failure and still accepts a report with text and diagnostics. The dialog
+previews the screenshot before the user sends it.
 
 ## Diagnostic evidence and privacy
 

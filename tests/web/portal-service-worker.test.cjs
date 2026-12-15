@@ -22,9 +22,9 @@ test('the web artifact carries capture code and revises its cache when any repor
     const prepare=()=>preparePortalWebAssets({output,staticDirectory});
     let manifest=prepare();
     assert.equal(readFileSync(path.join(output,'site-bug-capture.js'),'utf8'),'capture-v1');
-    assert.ok(manifest.versionedAssets.includes('/static/app/site-bug-capture.js?v=1'));
-    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.js?v=12'));
-    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.css?v=12'));
+    assert.ok(manifest.versionedAssets.includes('/static/app/site-bug-capture.js?v=2'));
+    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.js?v=13'));
+    assert.ok(manifest.versionedAssets.includes('/static/site-bug-report.css?v=13'));
     assert.ok(manifest.versionedAssets.includes('/static/shared/device-storage.js?v=1'));
     assert.ok(manifest.versionedAssets.includes('/static/shared/bug-report-outbox.js?v=3'));
     assert.ok(manifest.assets.includes('/static/app/index-abcd1234.js'));
@@ -40,7 +40,7 @@ test('offline reporter assets match exact versions while admin documents and API
   const {renderPortalServiceWorker}=await import('../../tools/portal-web-assets.mjs');
   const listeners={},saved=new Map(),precache=[];
   const assets=['/static/app/index.html','/static/app/_expo/static/js/web/index-abcd1234.js'];
-  const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=3','/static/site-bug-report.js?v=12','/static/site-bug-report.css?v=12','/static/app/site-bug-capture.js?v=1'];
+  const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=3','/static/site-bug-report.js?v=13','/static/site-bug-report.css?v=13','/static/app/site-bug-capture.js?v=2'];
   const cache={async addAll(urls){for(const url of urls){precache.push(url);saved.set(url,{body:`cached:${url}`});}},async match(key){return saved.get(key);}};
   vm.runInNewContext(renderPortalServiceWorker({cache:'buildplay-shared-fixture',assets,versionedAssets}),{
     URL,location:{origin:'https://buildplay.test'},caches:{async open(){return cache;}},
@@ -66,7 +66,7 @@ test('offline reporter assets match exact versions while admin documents and API
   for(const url of ['/admin','/static/admin.html','/admin/bug-reports','/auth/admin-session'])
     assert.equal(await request(url,{mode:'navigate'}),null,url);
   assert.equal(await request('/bug-reports',{method:'POST'}),null);
-  assert.equal(await request('https://other.test/static/site-bug-report.js?v=12'),null);
+  assert.equal(await request('https://other.test/static/site-bug-report.js?v=13'),null);
 });
 
 test('the worker forwards HTTP errors for script requests to the initiating client',async()=>{

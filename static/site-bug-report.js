@@ -14,6 +14,7 @@
   const secrets = new Set(), automaticSent = new Set(), telemetrySent = new Set(), drafts = new Map();
   let scope = null, sessionId = "", claimed = false, capture = null, capturePromise = null, portalHttpError;
   let overlay = null, control = null, dialog = null, captureBusy = false, opened = 0;
+  let tabCaptureHandle;
   let position = {x: 1, y: 1};
   const topLevel = window.parent === window;
   const append = (list, value, limit) => {
@@ -225,7 +226,7 @@
   window.SiteBugReporter = {active: true, recordLog, recordEvent, snapshot, reportIssue,
     rememberSecrets(values) {try {for (const value of values) if (typeof value === "string" && value) secrets.add(value);} catch { /* Redaction remains best effort. */ }},
     claimPortal(httpError) {claimed = true; portalHttpError = httpError; if (overlay) overlay.remove(); if (dialog) closeDialog();},
-    registerCapture(next) {capture = next;}, open: openReport};
+    registerCapture(next) {capture = next;}, captureTab, open: openReport};
 
   for (const level of ["debug", "log", "info", "warn", "error"]) {
     const previous = console[level];
@@ -362,11 +363,57 @@
     document.addEventListener("fullscreenchange", () => place(true)); window.addEventListener("resize", () => place());
     window.visualViewport?.addEventListener("resize", () => place()); window.visualViewport?.addEventListener("scroll", () => place());
   }
+  async function captureTab() {
+    const media = navigator.mediaDevices;
+    const hasPrivateContent = () => document.querySelector('input[type="password"],[data-private="true"]');
+    if (!topLevel || navigator.userActivation?.isActive === false ||
+        !media?.getDisplayMedia || !media.setCaptureHandleConfig || hasPrivateContent()) return null;
+
+    let stream, video, timer;
+    try {
+      if (!tabCaptureHandle) {
+        const handle = crypto.randomUUID();
+        media.setCaptureHandleConfig({handle, permittedOrigins: [location.origin]});
+        tabCaptureHandle = handle;
+      }
+      // Call directly from the user's action, before loading the DOM capture bundle.
+      stream = await media.getDisplayMedia({video: {displaySurface: "browser"}, audio: false,
+        preferCurrentTab: true, selfBrowserSurface: "include", monitorTypeSurfaces: "exclude", surfaceSwitching: "exclude"});
+      // Picker options are hints. Verify the chosen tab before reading any pixels.
+      const [track] = stream.getVideoTracks();
+      const isCurrentTab = () => track?.getCaptureHandle?.()?.handle === tabCaptureHandle;
+      if (!isCurrentTab() || hasPrivateContent()) return null;
+
+      video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      await Promise.race([video.play(), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Tab capture timed out")), 8000);
+      })]);
+      const {videoWidth: width, videoHeight: height} = video;
+      if (!width || !height || !isCurrentTab() || hasPrivateContent()) return null;
+      const scale = Math.min(1, 1280 / width, 1600 / height);
+      const frame = document.createElement("canvas");
+      frame.width = Math.max(1, Math.round(width * scale));
+      frame.height = Math.max(1, Math.round(height * scale));
+      const context = frame.getContext("2d");
+      if (!context) return null;
+      context.drawImage(video, 0, 0, frame.width, frame.height);
+      return frame;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      for (const track of stream?.getTracks() ?? []) track.stop();
+      if (video) video.srcObject = null;
+    }
+  }
   function loadCapture() {
     if (capture) return Promise.resolve(capture);
     if (capturePromise) return capturePromise;
     capturePromise = new Promise((resolve, reject) => {
-      const script = element("script", {src: "/static/app/site-bug-capture.js?v=1"});
+      const script = element("script", {src: "/static/app/site-bug-capture.js?v=2"});
       script.onload = () => capture ? resolve(capture) : reject(new Error(t("ui.site_bug.capture_unavailable", "Screenshot unavailable. You can still send the report.")));
       script.onerror = () => reject(new Error(t("ui.site_bug.capture_unavailable", "Screenshot unavailable. You can still send the report.")));
       document.head.appendChild(script);
@@ -383,7 +430,14 @@
     if (dialog?.open) {dialog.querySelector("textarea")?.focus(); return;}
     syncScope(); const capturedScope = scope; captureBusy = true; control?.setAttribute("aria-busy", "true");
     let screenshot = null, captureFailed = false, timer;
-    try {screenshot = await Promise.race([loadCapture().then(fn => fn()), new Promise((_, reject) => {timer = setTimeout(() => reject(new Error(t("ui.site_bug.capture_unavailable", "Screenshot unavailable. You can still send the report."))), 8000);})]);}
+    try {
+      const frame = await captureTab();
+      syncScope();
+      if (scope !== capturedScope || claimed) return;
+      screenshot = await Promise.race([loadCapture().then(fn => fn(frame)), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(t("ui.site_bug.capture_unavailable", "Screenshot unavailable. You can still send the report."))), 8000);
+      })]);
+    }
     catch (error) {captureFailed = true; recordLog("warn", "screenshot_capture", error);}
     finally {clearTimeout(timer); captureBusy = false; control?.removeAttribute("aria-busy");}
     syncScope(); if (scope !== capturedScope || claimed) return;

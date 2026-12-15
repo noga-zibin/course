@@ -46,6 +46,68 @@ test('standalone bug icon captures a real screenshot and sends redacted diagnost
   for(const secret of ['private-input-secret','private-google-token','private-old-account-password','private-query-token','private-log-password'])expect(diagnostics).not.toContain(secret);
 });
 
+for(const scenario of ['standalone tab','Portal tab','permission denied','different tab','private content']){
+  test(`browser screenshot handles ${scenario}`,async({page,isMobile})=>{
+    await page.addInitScript(mode=>{
+      let handle:string;
+      let track:MediaStreamTrack|undefined;
+      const requests:unknown[]=[];
+      Object.assign(window,{reportCaptureState:()=>({requests,trackState:track?.readyState})});
+      Object.defineProperties(navigator.mediaDevices,{
+        setCaptureHandleConfig:{value:(config:{handle:string})=>{handle=config.handle;}},
+        getDisplayMedia:{value:async(options:DisplayMediaStreamOptions)=>{
+          requests.push({options,activated:navigator.userActivation.isActive});
+          if(mode==='permission denied')throw new DOMException('Permission denied','NotAllowedError');
+          const canvas=document.createElement('canvas');
+          canvas.width=200;canvas.height=200;
+          const ctx=canvas.getContext('2d')!;
+          const stream=canvas.captureStream(30);
+          [track]=stream.getVideoTracks();
+          Object.assign(track,{getCaptureHandle:()=>({handle:mode==='different tab'?'another-tab':handle})});
+          const paint=()=>{
+            if(track?.readyState!=='live')return;
+            ctx.fillStyle='rgb(0,255,0)';ctx.fillRect(0,0,200,200);
+            requestAnimationFrame(paint);
+          };
+          paint();
+          return stream;
+        }},
+      });
+    },scenario);
+    const portal=scenario==='Portal tab';
+    await page.goto(portal?'/portal#games':'/site-bug-fixture');
+    if(portal)await expect(page.locator('#site-bug-button')).toHaveCount(0);
+    if(!portal&&scenario!=='private content')await page.locator('input[type=password]').evaluate(node=>node.remove());
+    const bug=page.getByRole('button',{name:label,exact:true});
+    if(isMobile)await bug.tap();else await bug.click();
+    const image=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
+    await expect(image).toBeVisible();
+    const pixel=await image.evaluate(async node=>{
+      const image=node as HTMLImageElement;
+      await image.decode();
+      const canvas=document.createElement('canvas');
+      canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+      const ctx=canvas.getContext('2d')!;
+      ctx.drawImage(image,0,0);
+      return [...ctx.getImageData(50,180,1,1).data];
+    });
+    const {requests,trackState}=await page.evaluate(()=>(window as any).reportCaptureState());
+    if(scenario==='private content')expect(requests).toEqual([]);
+    else expect(requests).toEqual([{activated:true,options:expect.objectContaining({audio:false,preferCurrentTab:true})}]);
+    const usedTab=portal||scenario==='standalone tab';
+    if(usedTab) {
+      expect(pixel[0]).toBeLessThan(25);
+      expect(pixel[1]).toBeGreaterThan(230);
+      expect(pixel[2]).toBeLessThan(25);
+    } else {
+      expect(pixel[0]).toBeGreaterThan(230);
+      expect(pixel[1]).toBeLessThan(25);
+      expect(pixel[2]).toBeGreaterThan(230);
+    }
+    if(usedTab||scenario==='different tab')expect(trackState).toBe('ended');
+  });
+}
+
 test('unexpected errors submit silent bounded automatic reports with no screenshot or reporting recursion',async({page})=>{
   const sent:any[]=[],telemetry:any[]=[];
   await page.route('**/bug-reports',route=>{sent.push(route.request().postDataJSON());return route.fulfill({status:503,json:{detail:'Unavailable'}});});

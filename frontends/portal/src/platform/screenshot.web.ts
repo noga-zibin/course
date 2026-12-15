@@ -1,6 +1,27 @@
+export async function captureBugScreenshot():Promise<string> {
+  const reporter=(window as Window & {SiteBugReporter?:{captureTab?:()=>Promise<HTMLCanvasElement|null>}}).SiteBugReporter;
+  // The browser permission prompt is user-paced. Bound the actual capture work.
+  const frame=await reporter?.captureTab?.();
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try {
+    return await Promise.race([renderBugScreenshot(frame),new Promise<never>((_,reject)=>{
+      timer=setTimeout(()=>reject(new Error('Screenshot capture timed out. You can still send the report.')),8000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function renderBugScreenshot(frame?:HTMLCanvasElement|null):Promise<string> {
+  if(frame){
+    try{return encodeScreenshot(frame);}catch{/* Fall back to the DOM capture if the frame cannot be encoded. */}
+  }
+  return captureDomScreenshot();
+}
+
 /** Rasterize the viewport after preserving nested native-web scroll positions.
  * html-to-image clones styles and inputs, but omits scrollTop/scrollLeft. */
-export async function captureBugScreenshot():Promise<string> {
+async function captureDomScreenshot():Promise<string> {
   const {toSvg}=require('html-to-image') as typeof import('html-to-image');
   const width=window.innerWidth,height=window.innerHeight,scale=Math.min(1,1280/width,1600/height);
   const pageLeft=window.scrollX,pageTop=window.scrollY;
@@ -78,6 +99,10 @@ export async function captureBugScreenshot():Promise<string> {
   const canvas=document.createElement('canvas');canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
   const context=canvas.getContext('2d');if(!context)throw new Error('Screenshot capture is unavailable in this browser.');
   context.drawImage(image,0,0,canvas.width,canvas.height);
+  return encodeScreenshot(canvas);
+}
+
+function encodeScreenshot(canvas:HTMLCanvasElement):string {
   for(const quality of [.7,.45,.25,.1]) {const result=canvas.toDataURL('image/jpeg',quality);if(result.length<=500000)return result;}
   const small=document.createElement('canvas');small.width=Math.round(canvas.width/2);small.height=Math.round(canvas.height/2);
   const smallContext=small.getContext('2d');if(!smallContext)throw new Error('Screenshot capture is unavailable in this browser.');
