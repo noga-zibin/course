@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {configureReporter,createReporter} from '../src/core/reporting';
+import {configureReporter,createReporter,reportBrowserError} from '../src/core/reporting';
 import {ApiError,PortalApi} from '../src/core/api';
 import type {BugReportBody} from '../src/core/bug-report-outbox';
 import {diagnosticSnapshot} from '../src/core/diagnostics';
@@ -46,6 +46,33 @@ test('automatic queue failures are swallowed without opening a user flow',async(
   for(let index=0;index<10;index++)report('unhandled_rejection',`failure ${index}`);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls,10,'at most five telemetry events and five automatic reports');
+});
+
+test('global ResizeObserver notifications keep telemetry without filing automatic bug reports',async()=>{
+  const reports:BugReportBody[]=[];
+  const telemetry:string[]=[];
+  configureReporter(createReporter('',()=>[],async(_url,options)=>{telemetry.push(JSON.parse(String(options.body)).kind);},{
+    submit:async body=>{reports.push(body);},
+  }));
+  try{
+    const message='ResizeObserver loop completed with undelivered notifications.';
+    const event={error:null,message,filename:'https://example.test/portal',lineno:0,colno:0};
+    reportBrowserError(event);
+    reportBrowserError(event);
+    reportBrowserError({...event,message:'ResizeObserver loop limit exceeded'});
+    reportBrowserError({...event,error:new Error(message)});
+    reportBrowserError({...event,filename:'https://example.test/app.js',lineno:12});
+    reportBrowserError({...event,message:'Unexpected layout error'});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(telemetry,['resize_observer_notification','resize_observer_notification','script_error','script_error','script_error']);
+    assert.deepEqual(reports.map(body=>body.text),[
+      `Automatic client error (script_error): ${message}`,
+      `Automatic client error (script_error): ${message} (/app.js:12:0)`,
+      'Automatic client error (script_error): Unexpected layout error (/portal:0:0)',
+    ]);
+    const logs=diagnosticSnapshot().logs as {level:string;message:string}[];
+    assert.ok(logs.some(entry=>entry.level==='warn'&&entry.message===message+' (/portal:0:0)'));
+  }finally{configureReporter(()=>{});}
 });
 
 test('native fetch reports HTTP failures other than 404 without consuming the response',async()=>{

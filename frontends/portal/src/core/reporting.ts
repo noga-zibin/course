@@ -38,6 +38,22 @@ export function configureReporter(next:Reporter){
 }
 export function reportClientIssue(kind:string,error:unknown){recordDiagnosticLog('error',kind,error);report?.(kind,error);}
 
+export function reportBrowserError(event:Pick<ErrorEvent,'error'|'message'|'filename'|'lineno'|'colno'>) {
+  const {error,message,filename,lineno,colno}=event;
+  const detail=`${message} (${diagnosticPath(filename||'')}:${lineno||0}:${colno||0})`;
+  // Browsers defer undelivered ResizeObserver notifications to the next
+  // rendering update and emit a window error without a thrown exception.
+  if(error==null&&!lineno&&!colno&&(
+    message==='ResizeObserver loop completed with undelivered notifications.'||
+    message==='ResizeObserver loop limit exceeded'
+  )){
+    recordDiagnosticLog('warn',detail);
+    report?.('resize_observer_notification',detail);
+    return;
+  }
+  reportClientIssue('script_error',error||detail);
+}
+
 export function isCallGameConflict(method:string,path:string,status:number) {
   return status===409&&method.toUpperCase()==='POST'&&/^\/messenger\/rooms\/[^/]+\/calls\/[^/]+\/matches\/?$/.test(path);
 }

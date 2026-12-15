@@ -26,11 +26,11 @@ import {BugButton} from './ui/BugButton';
 import {openBugReport} from './ui/bugControl';
 import {NativeGestureRoot} from './ui/NativeGestureRoot';
 import {matchDockSize} from './ui/bugPosition';
-import {diagnosticPath,recordDiagnosticPage,recordDiagnosticEvent,rememberDiagnosticSecrets} from './core/diagnostics';
+import {recordDiagnosticPage,recordDiagnosticEvent,rememberDiagnosticSecrets} from './core/diagnostics';
 import {installWebApp,updatePortalAnalytics} from './ui/webApp';
 import {fillsMatchLandscape} from './game/matchBoardLayout';
 import {getDirection} from './platform/i18n';
-import {configureReporter,createReporter,reportClientIssue,reportHttpError} from './core/reporting';
+import {configureReporter,createReporter,reportBrowserError,reportClientIssue,reportHttpError} from './core/reporting';
 import {portalBugReports} from './core/bug-report-outbox';
 import {ErrorBoundary} from './ui/ErrorBoundary';
 import {readLocalUiTest} from './platform/legacy';
@@ -494,10 +494,9 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     if(Platform.OS==='web'){
       (window as any).SiteBugReporter?.claimPortal?.(reportHttpError);
       document.documentElement.lang=p.locale;document.documentElement.dir=getDirection();
-      const error=(event:ErrorEvent)=>reportClientIssue('script_error',event.error||`${event.message} (${diagnosticPath(event.filename||'')}:${event.lineno||0}:${event.colno||0})`);
       const rejection=(event:PromiseRejectionEvent)=>reportClientIssue('unhandled_rejection',event.reason);
-      window.addEventListener('error',error);window.addEventListener('unhandledrejection',rejection);
-      return()=>{window.removeEventListener('error',error);window.removeEventListener('unhandledrejection',rejection);};
+      window.addEventListener('error',reportBrowserError);window.addEventListener('unhandledrejection',rejection);
+      return()=>{window.removeEventListener('error',reportBrowserError);window.removeEventListener('unhandledrejection',rejection);};
     }
     const errors=(globalThis as any).ErrorUtils,previous=errors?.getGlobalHandler?.();
     if(previous)errors.setGlobalHandler((error:Error,fatal:boolean)=>{reportClientIssue('script_error',error);previous(error,fatal);});
