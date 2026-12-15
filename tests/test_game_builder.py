@@ -540,6 +540,41 @@ def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
     assert len(attempts) == 2
 
 
+def test_worker_finishes_guided_play_when_the_author_session_ends(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    draft = {"name": "Example"}
+    event = {"type": "tap", "id": "play"}
+    published = []
+    requests = []
+
+    def respond(_instructions, _prompt, *, call_tool, **_options):
+        assert not requests
+        call_tool("save_game_draft", {"fields": draft})
+        assert call_tool("test_game_draft", {})["status"] == "playing"
+        raise game_builder.TransientBuildError("The game builder timed out.")
+
+    def api(path, *, body, secret):
+        assert path == "/game-test/play" and secret == "private"
+        requests.append(body)
+        if body.get("events"):
+            assert body["events"] == [event] and body["revision"] == 0
+            return {"status": "published", "game_id": "example", "name": "Example"}
+        result = {"status": "playing", "scenario": 0, "revision": 0}
+        if body.get("suggest"):
+            result["suggested_events"] = [event]
+        return result
+
+    monkeypatch.setattr(agent, "read_contract", lambda _document: [])
+    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (object(), draft, set()))
+    monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged"})
+    monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(agent, "game_api", api)
+    agent.author({"secret": "private"}, [{"role": "user", "text": "Build Example."}], None,
+                 lambda _stage: None, lambda *game: published.append(game))
+    assert published == [("example", "Example")]
+    assert len(requests) == 3
+
+
 def test_long_play_plan_is_split_and_stops_at_a_new_scenario(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     sent = []

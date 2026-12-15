@@ -41,6 +41,7 @@ AUTHOR_PLAY_SESSIONS = 6
 CANDIDATE_TESTS = 4
 MAX_PLANNED_PLAY_EVENTS = 512
 GUIDED_PLAY_BATCHES = 2
+GUIDED_SCENARIO_RESTARTS = 3
 RETRY_DELAYS = (0.5, 1)
 TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
 ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -716,17 +717,18 @@ class BuildAgent:
         return {**report, "events_applied": applied}
 
     def play_suggested(self, tested, secret):
-        def play(**args):
-            return self.game_api("/game-test/play", body={**tested, "suggest": True, **args}, secret=secret)
+        def play(*, suggest=True, **args):
+            return self.game_api("/game-test/play", body={**tested, "suggest": suggest, **args}, secret=secret)
 
         report = play()
         scenario = report.get("scenario")
         applied = 0
-        for _ in range(GUIDED_PLAY_BATCHES):
+        for batch in range(GUIDED_PLAY_BATCHES):
             events = report.get("suggested_events")
             if report["status"] != "playing" or report["scenario"] != scenario or not events:
                 break
-            report = play(revision=report["revision"], events=events)
+            report = play(revision=report["revision"], events=events,
+                          suggest=batch + 1 < GUIDED_PLAY_BATCHES)
             applied += report.get("events_applied", 0)
             if report.get("stale_revision"):
                 break
@@ -797,6 +799,7 @@ class BuildAgent:
         attempts = 0
         tested = None
         play_progress = {}
+        guided_restarts = {}
         accepted_play_events = 0
         draft = {}
         last_error = ""
@@ -1396,6 +1399,31 @@ class BuildAgent:
 
             return advance
 
+        def resume_guided_play():
+            # The model can run out of time while the supported UI path is
+            # still making progress. Keep submitting the same checked events
+            # and return to the model when the scene needs a decision.
+            while tested is not None:
+                scenario = play_progress.get("scenario")
+                if scenario is None:
+                    return
+                status = play_progress.get("status")
+                if status == "restart_required":
+                    restarts = guided_restarts.get(scenario, 0)
+                    if restarts >= GUIDED_SCENARIO_RESTARTS:
+                        return
+                    guided_restarts[scenario] = restarts + 1
+                    report = call_tool("play_game", {"revision": play_progress["revision"], "restart": True})
+                    if report.get("status") != "playing" or report.get("stale_revision"):
+                        return
+                elif status == "playing":
+                    prior_events = accepted_play_events
+                    report = call_tool("play_suggested", {})
+                    if accepted_play_events == prior_events and report.get("status") != "restart_required":
+                        return
+                else:
+                    return
+
         try:
             session_start_events = 0
             for session_index in range(AUTHOR_PLAY_SESSIONS):
@@ -1451,6 +1479,8 @@ class BuildAgent:
                     reply = {"outcome": "incomplete", "message": message}
                 if game_id and reply["outcome"] != "incomplete":
                     return reply
+                if tested is not None:
+                    resume_guided_play()
                 if attempts >= CANDIDATE_TESTS and not tested:
                     break
             if reply["outcome"] != "incomplete":
