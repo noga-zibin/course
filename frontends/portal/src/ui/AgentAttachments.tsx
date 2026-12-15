@@ -8,7 +8,7 @@ import {AttachmentPicker} from './AttachmentPicker';
 import {ChatAttachment} from './ChatAttachment';
 import {Button,Copy,Row} from './components';
 
-const maxBytes = 2_500_000;
+const maxBytes = 5_000_000;
 const maxFiles = 3;
 const imageTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const typesByExtension: Record<string,string> = {
@@ -32,7 +32,7 @@ export function useAgentAttachments() {
   const add = (files: Omit<DraftItem,'id'>[]) => {
     if (files.length + items.length > maxFiles) throw new Error(copyText('Choose up to three attachments.'));
     if ([...items,...files].reduce((size,item)=>size+(item.size || 0),0) > maxBytes) {
-      throw new Error(copyText('Choose attachments of 2.5 MB or less in total.'));
+      throw new Error(copyText('Choose attachments of 5 MB or less in total.'));
     }
     if (files.some(file=>!fileType(file) && (file.mime || file.name?.includes('.')))) {
       throw new Error(copyText(supportedFileTypes));

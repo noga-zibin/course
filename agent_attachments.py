@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from starlette.requests import ClientDisconnect
 from urllib.parse import quote
 
-MAX_BYTES = 2_500_000
+MAX_BYTES = 5_000_000
 MAX_ATTACHMENTS = 3
 MAX_ENCODED = (MAX_BYTES + 2) // 3 * 4
 MAX_REQUEST_BYTES = MAX_ENCODED + 200_000
@@ -87,7 +87,7 @@ async def read_message(request, model):
         return model.model_validate_json(body)
     except ValueError:
         # Validation errors can include raw private attachment data.
-        raise HTTPException(422, "Check your message and attach supported files up to 2.5 MB total") from None
+        raise HTTPException(422, "Check your message and attach supported files up to 5 MB total") from None
 
 
 def metadata(files):
@@ -176,5 +176,5 @@ def model_content(item):
             if image.width * image.height > 25_000_000:
                 return [{"type": "text", "text": "[Image dimensions are too large. Ask for a smaller image.]"}]
             return [image_input(image)]
-    except (OSError, ValueError, RuntimeError, pdfium.PdfiumError, Image.DecompressionBombError):
+    except (OSError, ValueError, RuntimeError, Image.DecompressionBombError):
         return [{"type": "text", "text": "[Could not decode this attachment. Ask the player to resend it.]"}]

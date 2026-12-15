@@ -1,7 +1,7 @@
 import React,{useRef,useState} from 'react';
 import {Modal,Platform,Pressable,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {getDocumentAsync} from 'expo-document-picker';
-import {launchCameraAsync,launchImageLibraryAsync,requestCameraPermissionsAsync} from 'expo-image-picker';
+import {launchCameraAsync,launchImageLibraryAsync,requestCameraPermissionsAsync,UIImagePickerPreferredAssetRepresentationMode} from 'expo-image-picker';
 import type {DraftItem} from '../platform/chat-share-types';
 import {copyText} from '../platform/i18n';
 import {ChatCamera} from './ChatCamera';
@@ -38,9 +38,13 @@ export function AttachmentPicker({onPick,disabled,photosOnly,action:sharedAction
       if(source==='Camera'&&!(await requestCameraPermissionsAsync()).granted){
         throw new Error(copyText('Allow camera access to take a photo.'));
       }
+      const quality=photosOnly?0.8:1;
       const result=source==='Camera'
-        ?await launchCameraAsync({mediaTypes:['images'],quality:1})
-        :await launchImageLibraryAsync({mediaTypes:photosOnly?['images']:['images','videos'],allowsMultipleSelection:true,quality:1});
+        ?await launchCameraAsync({mediaTypes:['images'],quality})
+        :await launchImageLibraryAsync({
+          mediaTypes:photosOnly?['images']:['images','videos'],allowsMultipleSelection:true,quality,
+          ...(photosOnly?{preferredAssetRepresentationMode:UIImagePickerPreferredAssetRepresentationMode.Compatible}:{}),
+        });
       if(!result.canceled)await onPick(result.assets.map(asset=>({
         uri:asset.uri,name:asset.fileName||asset.file?.name||(asset.type==='video'?'Video':'Photo'),
         mime:asset.mimeType||asset.file?.type,file:asset.file,size:asset.fileSize??asset.file?.size,
