@@ -11,10 +11,11 @@ import {useApp} from './context';
 const sources=['Camera','Photos','Files'] as const;
 type Source=(typeof sources)[number];
 
-export function AttachmentPicker({onPick,disabled,photosOnly}:{
+export function AttachmentPicker({onPick,disabled,photosOnly,action:sharedAction}:{
   onPick:(items:Omit<DraftItem,'id'>[])=>void|Promise<void>;
   disabled?:boolean;
   photosOnly?:boolean;
+  action?:ReturnType<typeof usePendingAction>;
 }){
   const {run}=useApp();
   const button=useRef<React.ComponentRef<typeof View>>(null);
@@ -22,7 +23,8 @@ export function AttachmentPicker({onPick,disabled,photosOnly}:{
   const [menu,setMenu]=useState<{left:number;top:number}|null>(null);
   const [cameraOpen,setCameraOpen]=useState(false);
   const {width}=useWindowDimensions();
-  const action=usePendingAction();
+  const localAction=usePendingAction();
+  const action=sharedAction??localAction;
   const pick=(source:Source)=>{
     if(source==='Camera'&&Platform.OS==='web'){setCameraOpen(true);return;}
     return action.perform(()=>run(async()=>{

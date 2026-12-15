@@ -331,6 +331,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     await feed.refresh();
   }));
   const [picked,setPicked]=useState<DraftItem[]>([]);
+  const mediaAction=usePendingAction();
   const queued=[...(shared??[]),...picked];
   const removeItem=async(item:DraftItem)=>{
     if(shared?.some(row=>row.id===item.id))await removeShared?.(item.id);
@@ -592,7 +593,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     {fill?!!queued.length&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{attachmentDrafts}</ScrollView>:attachmentDrafts}
     {animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText||reactionBlocked} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
     <Row style={[s.composerBar,{backgroundColor:colors.surface,borderColor:colors.border}]}>
-      <AttachmentPicker onPick={sendAttachments}/>
+      <AttachmentPicker onPick={sendAttachments} action={mediaAction}/>
       <PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}
         onPhoto={photo=>{void sendAttachments([photo]);}}>
         <TextInput accessibilityLabel="Message" placeholder="Message" placeholderTextColor={colors.muted} style={s.composer}
