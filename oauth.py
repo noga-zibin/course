@@ -9,7 +9,7 @@ import time
 from collections.abc import Mapping
 
 import requests
-from google.auth.exceptions import GoogleAuthError
+from google.auth.exceptions import GoogleAuthError, TransportError
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token as google_id_token
 
@@ -26,6 +26,15 @@ def _verified_google_claims(id_token: str, client_id: str):
             transport = GoogleRequest(session=session)
 
             def fetch_certificates(url, method="GET", body=None, headers=None, **kwargs):
+                # Only the public key download is retried. An invalid ID token
+                # still fails verification on the first attempt.
+                try:
+                    response = transport(url, method=method, body=body, headers=headers, timeout=10)
+                except (TransportError, requests.RequestException):
+                    pass
+                else:
+                    if response.status not in (429, 500, 502, 503, 504):
+                        return response
                 return transport(url, method=method, body=body, headers=headers, timeout=10)
 
             claims = google_id_token.verify_oauth2_token(

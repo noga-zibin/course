@@ -1130,33 +1130,40 @@ location.replace(destination);
 
 @auth_router.post("/google/redirect", include_in_schema=False)
 async def google_redirect(request: Request) -> HTMLResponse:
+    def rejected(reason: str) -> HTMLResponse:
+        observability.log_event("google_redirect_rejected", reason=reason)
+        return _google_redirect_return()
+
     config = _auth_config_of(request).google
     if not config.client_id or str(request.base_url).rstrip("/") not in config.redirect_origins:
-        return _google_redirect_return()
+        return rejected("origin_not_configured")
     if request.headers.get("content-type", "").split(";", 1)[0].strip() != "application/x-www-form-urlencoded":
-        return _google_redirect_return()
+        return rejected("unsupported_content_type")
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > 16_384:
-            return _google_redirect_return()
+            return rejected("form_too_large")
         body.extend(chunk)
     try:
         form = parse_qs(body.decode("utf-8"), encoding="utf-8", errors="strict", max_num_fields=16)
     except (ValueError, UnicodeError):
-        return _google_redirect_return()
+        return rejected("invalid_form")
     csrf = request.cookies.get("g_csrf_token", "")
     csrf_values = form.get("g_csrf_token", [])
     credentials = form.get("credential", [])
-    if (not csrf or len(csrf_values) != 1 or len(credentials) != 1
-            or not secrets.compare_digest(csrf.encode(), csrf_values[0].encode())):
-        return _google_redirect_return()
+    if len(credentials) != 1 or len(csrf_values) != 1:
+        return rejected("missing_or_repeated_form_fields")
+    if not csrf:
+        return rejected("missing_csrf_cookie")
+    if not secrets.compare_digest(csrf.encode(), csrf_values[0].encode()):
+        return rejected("csrf_mismatch")
     try:
         profile, nonce = await run_in_threadpool(verify_google_redirect_token, credentials[0], config.client_id)
         ticket = request.app.state.oauth_state_store.issue(
             "google-redirect", "", None, profile=oauth_providers.ProviderProfile(*profile), nonce=nonce,
         )
     except ProviderError:
-        return _google_redirect_return()
+        return rejected("credential_verification_failed")
     return _google_redirect_return(ticket)
 
 

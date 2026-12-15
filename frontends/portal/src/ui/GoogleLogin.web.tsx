@@ -1,6 +1,6 @@
 import {copyText} from '../platform/i18n';
 import React, {useEffect, useRef, useState} from 'react';
-import {LoadingSpinner, Notice, colors, usePendingAction} from './components';
+import {Button, LoadingSpinner, Notice, colors, usePendingAction} from './components';
 import type {GoogleLoginProps} from './GoogleLogin';
 import {loadGoogleIdentity} from '../platform/google-identity';
 import {googleRedirectUri, prepareGoogleRedirect} from '../platform/google-redirect';
@@ -10,6 +10,8 @@ export default function GoogleLogin({clientId, locale, onToken, redirectOrigins,
   const callback = useRef(onToken);
   callback.current = onToken;
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const {pending, perform} = usePendingAction();
   const redirectUri = googleRedirectUri(redirectOrigins);
   const buttonLocale = locale === 'zh' ? 'zh_CN' : locale;
@@ -18,6 +20,7 @@ export default function GoogleLogin({clientId, locale, onToken, redirectOrigins,
     const container = holder.current;
     if (!container) return;
     let active = true;
+    setLoadError('');
     void loadGoogleIdentity('id', buttonLocale.replace('_', '-')).then(() => {
       if (!active) return;
       const google = (window as any).google.accounts.id;
@@ -41,15 +44,16 @@ export default function GoogleLogin({clientId, locale, onToken, redirectOrigins,
         theme: 'filled_black', size: 'large', width: 280, locale: buttonLocale,
         ...(redirect ? {click_listener: redirect.rememberClick} : {}),
       });
-    }).catch((error: Error) => active && setError(copyText(error.message)));
+    }).catch((error: Error) => active && setLoadError(copyText(error.message)));
     return () => {
       active = false;
       container.replaceChildren();
     };
-  }, [accountId, buttonLocale, clientId, perform, redirectUri]);
+  }, [accountId, attempt, buttonLocale, clientId, perform, redirectUri]);
 
   return <><div style={{display:'flex',alignItems:'center',gap:12}} aria-busy={pending}>
-    <div ref={holder} inert={pending} style={{minHeight:44,opacity:pending?.65:1}} />
+    <div ref={holder} hidden={Boolean(loadError)} inert={pending} style={{minHeight:44,opacity:pending?.65:1}} />
+    {loadError&&<Button secondary onPress={()=>setAttempt(value=>value+1)}>{copyText('Retry')}</Button>}
     {pending&&<LoadingSpinner color={colors.accent}/>}
-  </div>{error&&<Notice error>{error}</Notice>}</>;
+  </div>{(loadError||error)&&<Notice error>{loadError||error}</Notice>}</>;
 }

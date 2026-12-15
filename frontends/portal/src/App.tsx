@@ -775,7 +775,7 @@ export default function App() {
       <BugReporter onFeedback={id=>{
         if(headerNavigation.current)headerNavigation.current.feedback(id);
         else if(Platform.OS==='web')window.location.assign(id ? '/portal#feedback='+encodeURIComponent(id) : '/portal#feedback');
-      }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
+      }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={loginRequired?'login':p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
       {!loginRequired&&!chatLayout&&!matchChatOpen&&<BugButton toolbarLinks={!embedded?reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}

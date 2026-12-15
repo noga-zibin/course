@@ -7,6 +7,47 @@ test.use({locale:'en-US'});
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Authentication acceptance uses only a disposable loopback server.');});
 
+test('the mobile login dialog can send a bug report while signed out', async ({page}) => {
+  await verifiedSignInFixtures(page, []);
+  await page.setViewportSize({width: 390, height: 700});
+  await page.route('**/bug-reports', route => route.fulfill({status: 201, json: {id: 'login-report', status: 'open'}}));
+  await page.goto('/');
+  const login = page.getByRole('dialog', {name: 'Log in', exact: true});
+  const bug = login.getByRole('button', {name: 'Report a bug or request a feature', exact: true});
+  await bug.click();
+  const report = page.getByRole('dialog', {name: 'Report a bug or feature request', exact: true});
+  const description = 'Google sent me back to the login dialog.';
+  await report.getByRole('textbox', {name: 'Bug or feature request'}).fill(description);
+  const submitted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/bug-reports');
+  await report.getByRole('button', {name: 'Send report', exact: true}).click();
+  const request = await submitted;
+  expect(request.headers()['x-user-id']).toBeUndefined();
+  expect(request.postDataJSON()).toMatchObject({text: description, diagnostics: {context: {screen: 'login', user: null}}});
+  await expect(report.getByText('Thanks! Your report was sent.')).toBeVisible();
+  await report.getByRole('button', {name: 'Close', exact: true}).click();
+  await expect(bug).toBeVisible();
+});
+
+test('Google sign-in can recover when its script initially fails to load', async ({page}) => {
+  await page.route('**/auth/config', route => route.fulfill({json: {google_client_id: 'fixture-client'}}));
+  let loads = 0;
+  await page.route('https://accounts.google.com/gsi/client**', route => ++loads === 1 ? route.abort() : route.fulfill({
+    contentType: 'application/javascript',
+    body: `window.google = {accounts: {id: {initialize() {}, renderButton(holder) {
+      const button = document.createElement('button');
+      button.textContent = 'Test Google sign-in';
+      holder.appendChild(button);
+    }}}};`,
+  }));
+  await page.goto('/');
+  const login = page.getByRole('dialog', {name: 'Log in', exact: true});
+  await expect(login.getByText('Could not load Google sign-in. Check your connection.')).toBeVisible();
+  await login.getByRole('button', {name: 'Retry', exact: true}).click();
+  await expect(login.getByRole('button', {name: 'Test Google sign-in', exact: true})).toBeVisible();
+  await expect(login.getByRole('alert')).toHaveCount(0);
+  expect(loads).toBe(2);
+});
+
 test('the homepage requires login, orders providers first and confirms guest signup',async({page,request})=>{
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/config',route=>route.fulfill({
@@ -373,6 +414,7 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
     }}};
   });
   let nonce: string | null = null;
+  let callbacks = 0;
   await page.route('**/auth/google/redirect', async route => {
     expect(route.request().isNavigationRequest()).toBe(true);
     expect(route.request().method()).toBe('POST');
@@ -380,6 +422,7 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
     const response = await route.fetch();
     const html = await response.text();
     expect(html).toContain('ticket: null');
+    if (++callbacks === 1) return route.fulfill({response});
     const headers = response.headers();
     delete headers['content-length'];
     await route.fulfill({response, headers, body: html.replace('ticket: null', `ticket: "${ticket}"`)});
@@ -395,6 +438,9 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
   await page.goto('/portal?fixture=redirect');
   const button = page.getByRole('button', {name: 'Test Google redirect'});
   await expect(button).toHaveAttribute('data-mode', 'redirect');
+  await button.click();
+  await expect(page.getByText('Google sign-in could not be completed. Try again.')).toBeVisible();
+  await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
   await button.click();
   await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
   await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true}))

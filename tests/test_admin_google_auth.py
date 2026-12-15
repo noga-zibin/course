@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.testclient import TestClient
+from google.auth.exceptions import TransportError
 
 from game_platform import admin_auth, oauth
 from game_platform.api import _check_master_write_origin, _get_platform, create_app
@@ -294,5 +295,21 @@ def test_ordinary_google_login_keeps_optional_email_profile_contract():
     with patch.object(oauth.google_id_token, "verify_oauth2_token", return_value=profile):
         assert oauth.verify_google_id_token("fixture-token", "fixture-client") == (
             "fixture-subject", "Alice", "", "")
+
+
+@pytest.mark.parametrize("temporary_failure", [TransportError("network unavailable"), SimpleNamespace(status=503)])
+def test_google_login_retries_a_temporary_public_certificate_failure(temporary_failure):
+    def verify(token, fetch_certificates, **kwargs):
+        assert fetch_certificates("https://www.googleapis.com/oauth2/v1/certs").status == 200
+        return claims(nonce="a" * 32)
+
+    with (patch.object(oauth, "GoogleRequest") as transport,
+          patch.object(oauth.google_id_token, "verify_oauth2_token", side_effect=verify) as verifier):
+        transport.return_value.side_effect = [temporary_failure, SimpleNamespace(status=200)]
+        profile, nonce = oauth.verify_google_redirect_token("fixture-token", "fixture-client")
+    assert profile[0] == "fixture-subject"
+    assert nonce == "a" * 32
+    assert transport.return_value.call_count == 2
+    assert verifier.call_count == 1
         with pytest.raises(oauth.ProviderError):
             oauth.verify_google_admin_token("fixture-token", "fixture-client")
