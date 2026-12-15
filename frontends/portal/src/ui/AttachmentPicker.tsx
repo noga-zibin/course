@@ -4,29 +4,28 @@ import {getDocumentAsync} from 'expo-document-picker';
 import {launchCameraAsync,launchImageLibraryAsync,requestCameraPermissionsAsync,UIImagePickerPreferredAssetRepresentationMode} from 'expo-image-picker';
 import type {DraftItem} from '../platform/chat-share-types';
 import {copyText} from '../platform/i18n';
-import {ChatCamera} from './ChatCamera';
 import {Button,colors,usePendingAction} from './components';
 import {useApp} from './context';
 
 const sources=['Camera','Photos','Files'] as const;
 type Source=(typeof sources)[number];
 
-export function AttachmentPicker({onPick,disabled,photosOnly,action:sharedAction}:{
+export type AttachmentPickerProps = {
   onPick:(items:Omit<DraftItem,'id'>[])=>void|Promise<void>;
   disabled?:boolean;
   photosOnly?:boolean;
   action?:ReturnType<typeof usePendingAction>;
-}){
+};
+
+export function AttachmentPicker({onPick,disabled,photosOnly,action:sharedAction}:AttachmentPickerProps){
   const {run}=useApp();
   const button=useRef<React.ComponentRef<typeof View>>(null);
   const iosSource=useRef<Source|null>(null);
   const [menu,setMenu]=useState<{left:number;top:number}|null>(null);
-  const [cameraOpen,setCameraOpen]=useState(false);
   const {width}=useWindowDimensions();
   const localAction=usePendingAction();
   const action=sharedAction??localAction;
   const pick=(source:Source)=>{
-    if(source==='Camera'&&Platform.OS==='web'){setCameraOpen(true);return;}
     return action.perform(()=>run(async()=>{
       if(source==='Files'){
         const result=await getDocumentAsync({type:'*/*',multiple:true,copyToCacheDirectory:true,base64:false});
@@ -78,10 +77,6 @@ export function AttachmentPicker({onPick,disabled,photosOnly,action:sharedAction
         </View>
       </View>}
     </Modal>
-    {cameraOpen&&<ChatCamera onClose={()=>setCameraOpen(false)} onPhoto={photo=>{
-      setCameraOpen(false);
-      void action.perform(()=>run(async()=>{await onPick([photo]);}));
-    }}/>}
   </>;
 }
 

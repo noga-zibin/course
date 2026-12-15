@@ -14,11 +14,8 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await expect(page.getByText('Please make the status easier to read.',{exact:true})).toBeVisible();
   await page.getByRole('textbox',{name:'Reply to this report'}).fill('This happens on the small screen.');
   const screenshot=await page.getByText('Please make the status easier to read.',{exact:true}).screenshot();
-  await page.getByRole('button',{name:'Add attachment'}).click();
-  await expect(page.getByRole('button',{name:'Camera',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Files',exact:true})).toBeVisible();
   const [photos]=await Promise.all([
-    page.waitForEvent('filechooser'),page.getByRole('button',{name:'Photos',exact:true}).click(),
+    page.waitForEvent('filechooser'),page.getByRole('button',{name:'Add attachment'}).click(),
   ]);
   await photos.setFiles({name:'status-screenshot.png',mimeType:'image/png',buffer:screenshot});
   await expect(page.getByRole('button',{name:'Remove status-screenshot.png'})).toBeVisible();

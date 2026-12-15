@@ -351,7 +351,7 @@ test('a single friend code previews the player before opening a direct chat',asy
   expect(await people()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
 
-test('the attachment menu sends selected photos, videos and files without confirmation',async({page,request})=>{
+test('the attachment button opens the browser picker and sends selected photos, videos and files',async({page,request})=>{
   const me=await createUser(request,uniqueName('Media sender'));
   await loginAs(page,me);
   const room={id:'b'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
@@ -367,40 +367,12 @@ test('the attachment menu sends selected photos, videos and files without confir
     uploaded.push([new URL(request.url()).searchParams.get('filename'),request.headers()['content-type']]);
     await route.fulfill({json:{sent:true}});
   });
-  await page.addInitScript(()=>{
-    let previousTrack:MediaStreamTrack|undefined;
-    let failFirstFrontRequest=true;
-    Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async({video}:MediaStreamConstraints)=>{
-      if(previousTrack?.readyState==='live')throw new Error('Previous camera is still active');
-      const facingMode=(video as MediaTrackConstraints).facingMode as ConstrainDOMStringParameters;
-      if(facingMode.exact==='user'&&failFirstFrontRequest){
-        failFirstFrontRequest=false;
-        throw new DOMException('Front camera unavailable','NotReadableError');
-      }
-      const canvas=document.createElement('canvas');
-      canvas.width=canvas.height=32;
-      const context=canvas.getContext('2d')!;
-      const stream=canvas.captureStream(10);
-      const timer=setInterval(()=>context.fillRect(0,0,32,32),30);
-      const track=stream.getVideoTracks()[0];
-      const getSettings=track.getSettings.bind(track);
-      track.getSettings=()=>({...getSettings(),facingMode:String(facingMode.exact??facingMode.ideal)});
-      const stop=track.stop.bind(track);
-      track.stop=()=>{clearInterval(timer);stop();};
-      previousTrack=track;
-      return stream;
-    }});
-  });
   await page.goto('/portal#chat='+room.id);
   const message=page.getByRole('textbox',{name:'Message',exact:true});
   await message.fill('Keep this draft');
   const picker=page.getByRole('button',{name:'Add attachment',exact:true});
-  await picker.click();
-  const camera=page.getByRole('button',{name:'Camera',exact:true});
-  await expect(camera).toBeVisible();
-  const menuBottom=(await page.getByRole('button',{name:'Files',exact:true}).boundingBox())!;
-  expect(menuBottom.y+menuBottom.height).toBeLessThanOrEqual((await picker.boundingBox())!.y);
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Photos',exact:true}).click()]);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),picker.click()]);
+  await expect(page.getByRole('button',{name:/^(Camera|Photos|Files)$/})).toHaveCount(0);
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ncZkAAAAASUVORK5CYII=','base64');
   await chooser.setFiles([
     {name:'photo.png',mimeType:'image/png',buffer:png},
@@ -414,28 +386,9 @@ test('the attachment menu sends selected photos, videos and files without confir
   await expect(page.getByText('photo.png',{exact:true})).toHaveCount(0);
   await expect(page.getByText('clip.mp4',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Send to Ada',exact:true})).toHaveCount(1);
-  await picker.click();
-  const [files]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Files',exact:true}).click()]);
+  const [files]=await Promise.all([page.waitForEvent('filechooser'),picker.click()]);
   await files.setFiles({name:'notes.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7')});
   await expect.poll(()=>uploaded.at(-1)).toEqual(['notes.pdf','application/pdf']);
-  await picker.click();
-  await camera.click();
-  const switchCamera=page.getByRole('button',{name:'Switch camera',exact:true});
-  const facing=()=>page.locator('video').evaluate(video=>
-    ((video as HTMLVideoElement).srcObject as MediaStream|null)?.getVideoTracks()[0]?.getSettings().facingMode);
-  await expect.poll(facing).toBe('environment');
-  await switchCamera.click();
-  await expect(page.getByText('Could not switch cameras.',{exact:true})).toBeVisible();
-  await expect(switchCamera).toBeEnabled();
-  expect(await facing()).toBe('environment');
-  await switchCamera.click();
-  await expect.poll(facing).toBe('user');
-  await switchCamera.click();
-  await expect.poll(facing).toBe('environment');
-  await switchCamera.click();
-  await expect.poll(facing).toBe('user');
-  await page.getByRole('button',{name:'Take photo',exact:true}).click();
-  await expect.poll(()=>uploaded.at(-1)).toEqual(['Camera photo.jpg','image/jpeg']);
   await expect(message).toHaveValue('Keep this draft');
 });
 
