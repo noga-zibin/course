@@ -69,6 +69,9 @@ normal submission, server checks, and scene play tests afterward.
    ending and any ties or other distinct endings supported by the game.
 3. Build a `declarative_ui` package conforming to [the schema](schemas/declarative-ui.schema.json)
    and the [tabletop interaction requirements](docs/declarative-game-requirements.md#2-model-the-physical-game).
+   Use the [shared piece types](docs/declarative-games.md#shared-game-pieces) for
+   cards, piles, dice and counters. A card's piece text supplies its face, such
+   as `Q♥`, so the same renderer draws its rank, suit and back across devices.
    Keep the last accepted move in authoritative state and its filtered view,
    including the source, intermediate stops and destination needed for replay.
    Implement optional `gameUI.getLastMoveAnimations(view, scene)` to return
@@ -85,8 +88,9 @@ normal submission, server checks, and scene play tests afterward.
    to exercise the actual controls and their effect on game state. Review
    enabled actions, piece visibility, spectator views and complete matches.
    Inspect the opening and finish in the walkthrough and check a live turn
-   and a waiting turn at phone size. Confirm that players can read the board,
-   identify what they can act on, and complete a move by using those objects.
+   and a waiting turn at phone size. Measure primary touch targets after the
+   host fits the board. Aim for at least 44×44 logical units at the default fit.
+   Check that labels and faces remain readable and each object can be tapped.
    When the Builder cannot infer a long interaction from a legal move,
    provide `action_paths` to `make_game_materials`, keyed by the 1-based
    rehearsal move number. The server checks each event against the scene

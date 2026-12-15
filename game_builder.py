@@ -101,8 +101,14 @@ PHYSICAL_PLAY = """Model the familiar game as it is played at a table. Render th
 players need to see and let them act on those objects. For board and tile games, show the board,
 pieces and legal destinations. For card games, render readable ranks and suits (or the deck's
 own faces), the viewer's hand, public table cards or melds, and the stock and discard piles
-where the rules use them. Hide opponents' private faces and identities. Use card and card_pile
-pieces, stable card IDs like card_17, and a hand layout that fits and stays touchable on a phone.
+where the rules use them. Hide opponents' private faces and identities. Reuse the shared card,
+card_pile, dice and counter piece types wherever they match a game object. Put a suited
+card's face in the card piece's text (for example Q♥) so the shared renderer draws its rank
+and suit. Give physical pieces stable IDs such as card_17.
+Check a small portrait phone and landscape at the default fitted zoom. Measure sizes after
+the host fits the board to the screen. Aim for at least 44×44 on-screen logical units for
+each primary touch target. Keep the art, suits and numbers readable and touchable. Use the
+space efficiently and wrap rows or paginate large hands when fitting would shrink the pieces.
 Tap the deck or discard pile to draw, and tap cards to select, play or discard them as appropriate.
 For a meld or other move involving several objects, select the visible objects one at a time,
 highlight the selection and legal next choices, and enable a single contextual submit action
@@ -1304,8 +1310,9 @@ class BuildAgent:
                             "of {id,kind,x,y,width,height,color?}; kind:'free' supports x/y positions, while "
                             "kind:'grid' also requires rows and columns. piece_types_json is a dictionary "
                             "keyed by type ID with values {shape,width,height,color?,border_color?}; choose "
-                            "shape:'card' for cards and 'card_pile' (with a scene count) for decks and piles. "
-                            "Use shapes such as 'circle' or 'rect' for other pieces. "
+                            "shape:'card' with scene text for card faces and 'card_pile' (with a scene count) "
+                            "for decks and piles. Use 'dice' and 'counter' for dice and counters. Use shapes "
+                            "such as 'circle' or 'rect' for objects without a specialized shared piece type. "
                             "strings_json is a dictionary of English "
                             "string IDs to text. Use six-digit hex colors. "
                             "Copy every player-facing error or status string from the rules source into "

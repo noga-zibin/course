@@ -61,6 +61,11 @@ should correspond to their physical roles. Faces, orientation, stacking and
 ownership must remain understandable. Object IDs must stay stable as an object
 moves, changes zones, is captured or changes appearance.
 
+Reuse the [shared game piece types](declarative-games.md#shared-game-pieces)
+for cards, piles, dice and counters. For a standard deck, put the face in
+`card.text` using a rank and suit such as `Q♥`. The shared renderer draws
+the rank and suit on the card. Use the face-down option for hidden cards.
+
 Place the viewer's hand where they can read and tap each card on a phone.
 Render the relevant stock, discard pile, and public melds or tricks. Show
 readable card faces with ranks and suits or the deck's own symbols. Keep
@@ -129,6 +134,9 @@ a valid move; they do not have to reveal the best strategy.
   written in the JSON spec. Visible objects must be recognizable as well as
   touchable; an oversized invisible hitbox alone does not make tiny artwork
   readable. Text, numbers, suits and ownership indicators must also be legible.
+  Check the first rendered board at the default fit on a small portrait phone
+  and in landscape. Aim for **44×44 logical units** for primary touch targets
+  at that fit. Wrap or paginate a large hand before shrinking its cards.
 - Start with the entire declared board viewport fitted into its panel at
   **100%**, including dense boards. Permit zooming below 100% for an overview,
   and zooming in and panning for precise play; do not force a cropped minimum
