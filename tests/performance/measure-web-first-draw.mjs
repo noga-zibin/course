@@ -36,7 +36,7 @@ try {
       });
       const page = await context.newPage();
       await page.goto('http://127.0.0.1:18764/portal');
-      await page.getByText('Let’s play.', {exact: true}).waitFor();
+      await page.getByRole('dialog', {name: 'Log in', exact: true}).waitFor();
       const paint = await page.waitForFunction(() =>
         performance.getEntriesByName('first-contentful-paint')[0]?.startTime);
       samples.push(await paint.jsonValue());
