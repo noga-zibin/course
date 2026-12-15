@@ -67,9 +67,13 @@ def rehearse(draft):
             visits[fingerprint] += 1
             if visits[fingerprint] >= MAX_REHEARSAL_VISITS:
                 break
-            offered = state.get("legal_moves") if isinstance(state, dict) else None
+            # Private rules can compute moves only in viewFor. An empty list in
+            # hidden state says nothing about the choices the player can see.
+            view = state if draft.get("all_state_public") else logic.call(
+                "viewFor", state, player, ctx=ctx, seed=seed)
+            offered = view.get("legal_moves") if isinstance(view, dict) else None
             if offered == []:
-                phase = str(state.get("phase", "unknown"))[:60]
+                phase = str(view.get("phase", "unknown"))[:60]
                 raise ValueError(f"An ongoing state has an empty legal_moves array after {ply} moves "
                                  f"in phase {phase}. Check the first move of a new phase, including an "
                                  "empty trick where the leader can play any permitted card. Offer a transition or finish.")

@@ -749,7 +749,9 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     rehearsals = []
     view_fields = [{"name": "seat", "definition": '{"type":"integer"}', "required": True}]
-    view_for = "return {seat: playerSeat, legal_moves: state.legal_moves};"
+    # Private rules can derive the acting player's moves only when projecting
+    # the hand, leaving an empty list in the stored state.
+    view_for = "return {seat: playerSeat, legal_moves: playerSeat === ctx.move_count % 2 ? [{}] : []};"
     apply_move = local_id + """
         if (playerSeat !== ctx.move_count % 2) throw new InvalidMove("Illegal move");
         if (id !== ctx.players[playerSeat].id) throw new Error("Mismatched actor");
@@ -767,7 +769,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
         assert schema is game_builder.RULE_STAGE and game_builder.RULE_BODY_BINDINGS in prompt
         rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
                      all_state_public=False, state_fields=[], view_fields=view_fields, move_variants=[{"fields": []}],
-                     helpers="", new_match="return {state: {legal_moves: [{}]}, turn: [0]};",
+                     helpers="", new_match="return {state: {legal_moves: []}, turn: [0]};",
                      apply_move=apply_move, computer_move="return {};", random_move="return {};", view_for=view_for)
         prompt, schema = advance(json.dumps(rules))
         assert schema is game_builder.PRIVATE_RULES_REVIEW and game_builder.RULE_BODY_BINDINGS in prompt
