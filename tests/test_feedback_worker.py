@@ -208,6 +208,39 @@ def test_pending_followups_back_off_after_legacy_job(worker, tmp_path, monkeypat
             assert job["due"] == 1000 + expected_delay
 
 
+@pytest.mark.parametrize(("scheduled_version", "scheduled_commit", "keep_schedule"), [
+    ("old", "b" * 40, True),
+    ("stale", "b" * 40, False),
+    ("old", "c" * 40, False),
+])
+def test_audit_preserves_verification_backoff_for_the_same_fix(
+        worker, tmp_path, monkeypatch, scheduled_version, scheduled_commit, keep_schedule):
+    identifier, commit = "a" * 32, "b" * 40
+    monkeypatch.setattr(worker.time, "time", lambda: 1000)
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "scheduled", "followup", {
+            "version": scheduled_version, "verification_commit": scheduled_commit, "verification_delay": 38400,
+        }, delay=36000, priority=10)
+        worker.queue.enqueue(db, identifier, "audit", "audit")
+        saved = {"result": {"state": "pending_verification", "commit": commit}, "expected": "old"}
+        db.execute("UPDATE jobs SET prepared=? WHERE event='audit'", (json.dumps(saved),))
+        job = db.execute("SELECT * FROM jobs WHERE event='audit'").fetchone()
+    api = Mock()
+    api.get.return_value = {"id": identifier, "updated_at": "new", "feedback_run": job["run"]}
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+
+    worker.process(tmp_path, {}, job)
+
+    api.request.assert_not_called()
+    with worker.queue.database(tmp_path) as db:
+        replacement = db.execute("SELECT * FROM jobs WHERE event=?", ("follow:" + job["run"],)).fetchone()
+    assert json.loads(replacement["input"]) == {
+        "version": "new", "verification_commit": commit, "verification_delay": 38400 if keep_schedule else 600,
+    }
+    assert replacement["due"] == (37000 if keep_schedule else 1600)
+    assert replacement["priority"] == (10 if keep_schedule else 5)
+
+
 def test_daily_routing_uses_new_york_time_and_leaves_trusted_reports_ready(worker, tmp_path, monkeypatch):
     from datetime import datetime
     stamp = datetime.fromisoformat("2026-07-07T20:00:00+00:00").timestamp()
