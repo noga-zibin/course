@@ -223,12 +223,15 @@ def test_deleted_inviter_cannot_be_replaced_by_opening_another_owners_links(link
         api.platform._store.put_user(replace(stored, invited_by_user_id=None))
     other = api.new_user("Another owner")
     other_match, other_token = lobby(api, other)
-    before = summary(api.platform._store)["events"]["recruited"]
+    before = [row for row in api.platform._store.list_analytics("funnel_events")
+              if row["event"] == "recruited" and row["user_id"] == recruit]
     api.ok("GET", f"/matches/{other_match}", as_user=recruit)
     api.ok("GET", f"/invites/{other_token}", as_user=recruit)
     assert api.ok("GET", "/users/me/recruitment", as_user=recruit)["inviter_chain"] == [owner]
     assert api.platform._store.get_user(recruit).invited_by_user_id == (None if legacy_live_field_cleared else owner)
-    assert summary(api.platform._store)["events"]["recruited"] == before
+    after = [row for row in api.platform._store.list_analytics("funnel_events")
+             if row["event"] == "recruited" and row["user_id"] == recruit]
+    assert after == before
 
 
 def test_share_play_completion_and_revocation_are_permanent_observed_stages(linked_api):
@@ -241,15 +244,15 @@ def test_share_play_completion_and_revocation_are_permanent_observed_stages(link
     api.ok("POST", f"/invites/{token}/accept", as_user=player)
     assert api.move(match, as_user=player, next_turn=1).status_code == 201
     assert api.move(match, as_user=owner, next_turn=None).status_code == 201
-    counts = summary(api.platform._store, match_id=match)
-    assert counts["events"]["invite_shared"] == 1
-    assert counts["distinct_visitors"]["invite_shared"] == 1
-    assert counts["events"]["match_played"] == 1
-    assert counts["events"]["match_completed"] == 1
-    assert counts["events"]["player_played"] == 2
-    assert counts["distinct_accounts"]["player_played"] == 2
-    assert counts["distinct_accounts"]["match_started"] == 2
-    assert counts["distinct_accounts"]["match_completed"] == 2
+    events = api.platform._store.list_analytics("funnel_events", filters=[("match_id", "==", match)])
+    shared, = [event for event in events if event["event"] == "invite_shared"]
+    assert shared["visitor_id"] == "anonymous-forwarder"
+    for stage in ("match_played", "match_started", "match_completed"):
+        event, = [row for row in events if row["event"] == stage]
+        if stage != "match_played":
+            assert set(event["participant_user_ids"]) == {owner, player}
+    played = [row["user_id"] for row in events if row["event"] == "player_played"]
+    assert sorted(played) == sorted([owner, player])
     other_match, other_token = lobby(api, owner)
     assert api.request("POST", f"/invites/{other_token}/revoke", as_user=owner).status_code == 409
     assert api.ok("GET", f"/invites/{other_token}")["match"]["id"] == other_match
@@ -274,7 +277,9 @@ def test_first_player_conversion_does_not_read_previous_move_pages():
     with patch.object(cold, '_read_moves', side_effect=AssertionError('previous history was loaded')):
         assert api.move(match, as_user=owner, next_turn=0).status_code == 201
         assert api.move(match, as_user=player, next_turn=1).status_code == 201
-    assert summary(cold, match_id=match)['events']['player_played'] == 2
+    events = cold.list_analytics("funnel_events", filters=[("match_id", "==", match)])
+    played = [row["user_id"] for row in events if row["event"] == "player_played"]
+    assert sorted(played) == sorted([owner, player])
 
 
 def test_internal_invite_restore_recruits_without_another_funnel_open(linked_api):
@@ -288,4 +293,6 @@ def test_internal_invite_restore_recruits_without_another_funnel_open(linked_api
     assert restored.status_code == 200
     assert api.platform._store.get_user(existing).invited_by_user_id == owner
     assert api.platform._store.get_invite(token).views == 2
-    assert summary(api.platform._store, match_id=match)['events']['link_opened'] == 1
+    events = api.platform._store.list_analytics("funnel_events", filters=[("match_id", "==", match)])
+    opened, = [row for row in events if row["event"] == "link_opened"]
+    assert opened["visitor_id"] == "same-browser-visitor"
