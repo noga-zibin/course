@@ -1,14 +1,20 @@
 import {expect, test} from '@playwright/test';
-import {createUser, expectReplyAboveKeyboard, loginAs, selectDrawerItem, uniqueName} from './helpers';
+import {createGame, createUser, expectReplyAboveKeyboard, loginAs, selectDrawerItem, uniqueName} from './helpers';
 
 test('Build opens a conversation, follows progress and reopens a game for revisions', async ({page, request}) => {
   const user = await createUser(request, uniqueName('Builder'));
   await loginAs(page, user);
   const id = 'builder-example-01';
-  const prompt = 'Make Three Squares, a game about claiming squares.';
-  const title = 'Three Squares';
-  const base = {id, title, game_id: null, updated_at: 1};
-  const kept = {...base, id: 'builder-example-02', title: 'Keep this conversation', stage: 'awaiting_reply'};
+  const title = uniqueName('Three Squares');
+  const gameId = await createGame(request, title);
+  const gamePath = '/game/' + gameId;
+  const prompt = 'Make ' + title + ', a game about claiming squares.';
+  const [now, recent, older] = await page.evaluate(() =>
+    [new Date(2026, 11, 15, 16), new Date(2026, 11, 15, 12, 34), new Date(2026, 11, 11, 12, 34)].map(date => date.getTime()),
+  );
+  await page.clock.setFixedTime(now);
+  const base = {id, title, game_id: null as string | null, updated_at: recent / 1000};
+  const kept = {...base, id: 'builder-example-02', title: 'Keep this conversation', stage: 'awaiting_reply', updated_at: older / 1000};
   const userTurn = {sequence: 0, role: 'user', text: prompt};
   let opened = false;
   let thread = {...base, stage: 'checking_catalog', active: true, before: null,
@@ -28,9 +34,8 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
     }
     if (req.method() === 'POST' && url.pathname.endsWith('/messages')) {
       expect(req.postDataJSON().text).toBe('Use an L-shaped board.');
-      thread = {...thread, stage: 'ready', active: false,
+      thread = {...thread, game_id: gameId, stage: 'ready', active: false,
                 messages: [...thread.messages, {sequence: 2, role: 'user', text: 'Use an L-shaped board.'}]};
-      Object.assign(thread, {game_id: 'three-squares'});
     }
     if (req.method() === 'DELETE') {
       expect(url.pathname).toBe('/me/game-builds/' + id);
@@ -59,12 +64,23 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   await expect(page.getByRole('link', {name: 'Square Game'})).toHaveAttribute('href', '/game/square-game');
   await page.getByRole('textbox', {name: 'Reply to the builder'}).fill('Use an L-shaped board.');
   await page.getByRole('button', {name: 'Send', exact: true}).click();
-  await expect(page.getByRole('link', {name: 'Play Three Squares'})).toHaveAttribute('href', '/game/three-squares');
+  const play = {name: 'Play ' + title, exact: true};
+  await expect(page.getByRole('link', play)).toHaveAttribute('href', gamePath);
   await page.getByRole('button', {name: 'Back to Build'}).click();
-  await page.getByRole('button', {name: /^Three Squares/}).click();
+  const builtCard = page.getByTestId('build-conversation-' + id);
+  const pendingCard = page.getByTestId('build-conversation-' + kept.id);
+  await expect(builtCard.getByText('12:34 PM', {exact: true})).toBeVisible();
+  await expect(pendingCard.getByText('Friday', {exact: true})).toBeVisible();
+  await expect(pendingCard.getByRole('link')).toHaveCount(0);
+  await expect(builtCard.getByRole('link', play)).toHaveAttribute('href', gamePath);
+  await builtCard.getByRole('link', play).click();
+  await expect(page).toHaveURL(new RegExp(gamePath + '$'));
+  await expect(page.getByRole('heading', {name: title, exact: true})).toBeVisible();
+  await selectDrawerItem(page, 'build');
+  await builtCard.getByRole('button', {name: /^Three Squares/}).click();
   await expect(page.getByRole('textbox', {name: 'What would you like to change?'})).toBeVisible();
   await page.getByRole('button', {name: 'Back to Build'}).click();
-  const remove = page.getByRole('button', {name: 'Delete conversation: Three Squares'});
+  const remove = page.getByRole('button', {name: 'Delete conversation: ' + title});
   await remove.click();
   const confirm = page.getByRole('dialog');
   await expect(confirm.getByRole('heading', {name: 'Delete conversation?'})).toBeVisible();

@@ -4,6 +4,7 @@ import {AppState, Platform, Pressable, Text, View} from 'react-native';
 import {PortalApi} from '../core/api';
 import {requestId} from '../core/random-id';
 import {copyText} from '../platform/i18n';
+import {formatActivityTimestamp} from './activity-timestamp';
 import {Button, Card, colors, Copy, Dialog, Field, Notice, Row, Title} from './components';
 import {useApp} from './context';
 import {ThreadLayout} from './ThreadLayout';
@@ -25,7 +26,7 @@ const stages: Record<string, string> = {
   failed: 'Build interrupted',
 };
 type GameLink = {id: string; name: string};
-type Summary = {id: string; title: string; game_id: string | null; stage: string; updated_at: number};
+type Summary = {id: string; title: string; game_id: string | null; stage: string; updated_at: number | null};
 type BuildIndex = {available: boolean; items: Summary[]; next_cursor: string | null};
 type Thread = Summary & {active: boolean; before: number | null; messages: {
   sequence: number; role: 'user' | 'assistant'; text: string; attachments?: AttachmentInfo[]; links?: GameLink[];
@@ -254,12 +255,16 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     <Title small>{copyText('Your games')}</Title>
     {!index && !error && <Copy muted>{copyText('Loading…')}</Copy>}
     {index?.available && index.items.length === 0 && !index.next_cursor && <Copy muted>{copyText('Your games and build conversations will appear here.')}</Copy>}
-    {index?.items.slice().sort((a, b) => b.updated_at - a.updated_at).map(item =>
-      <Card key={item.id}>
+    {index?.items.slice().sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0)).map(item =>
+      <Card key={item.id} testID={'build-conversation-' + item.id}>
         <Pressable accessibilityRole="button" onPress={() => onSelect(item.id)} style={{gap: 8}}>
           <Copy style={{fontWeight: '700'}}>{item.title}</Copy>
-          <Copy small muted>{stageLabel(item.stage)}</Copy>
+          <Row style={{justifyContent: 'space-between'}}>
+            <Copy small muted>{stageLabel(item.stage)}</Copy>
+            {item.updated_at != null && <Copy small muted>{formatActivityTimestamp(item.updated_at * 1000, p.locale)}</Copy>}
+          </Row>
         </Pressable>
+        {!!item.game_id && <PlayLink game={{id: item.game_id, name: copyText('Play {v0}', {v0: item.title})}} onGame={onGame} />}
         <Row><Button compact secondary disabled={busy}
           label={copyText('Delete conversation: {v0}', {v0: item.title})}
           onPress={() => {setError(''); setDeleting(item);}}>{copyText('Delete conversation')}</Button></Row>
