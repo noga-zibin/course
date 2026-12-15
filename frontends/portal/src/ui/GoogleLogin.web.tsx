@@ -5,18 +5,21 @@ import type {GoogleLoginProps} from './GoogleLogin';
 import {loadGoogleIdentity} from '../platform/google-identity';
 import {googleRedirectUri, prepareGoogleRedirect} from '../platform/google-redirect';
 
-export default function GoogleLogin({clientId, onToken, redirectOrigins, accountId = null}: GoogleLoginProps) {
+export default function GoogleLogin({clientId, locale, onToken, redirectOrigins, accountId = null}: GoogleLoginProps) {
   const holder = useRef<HTMLDivElement>(null);
   const callback = useRef(onToken);
   callback.current = onToken;
   const [error, setError] = useState('');
   const {pending, perform} = usePendingAction();
   const redirectUri = googleRedirectUri(redirectOrigins);
+  const buttonLocale = locale === 'zh' ? 'zh_CN' : locale;
 
   useEffect(() => {
+    const container = holder.current;
+    if (!container) return;
     let active = true;
-    void loadGoogleIdentity('id').then(() => {
-      if (!active || !holder.current) return;
+    void loadGoogleIdentity('id', buttonLocale.replace('_', '-')).then(() => {
+      if (!active) return;
       const google = (window as any).google.accounts.id;
       const redirect = redirectUri ? prepareGoogleRedirect(accountId) : null;
       if (redirect) {
@@ -34,13 +37,16 @@ export default function GoogleLogin({clientId, onToken, redirectOrigins, account
           });
         }});
       }
-      google.renderButton(holder.current, {
-        theme: 'filled_black', size: 'large', width: 280,
+      google.renderButton(container, {
+        theme: 'filled_black', size: 'large', width: 280, locale: buttonLocale,
         ...(redirect ? {click_listener: redirect.rememberClick} : {}),
       });
     }).catch((error: Error) => active && setError(copyText(error.message)));
-    return () => { active = false; };
-  }, [accountId, clientId, perform, redirectUri]);
+    return () => {
+      active = false;
+      container.replaceChildren();
+    };
+  }, [accountId, buttonLocale, clientId, perform, redirectUri]);
 
   return <><div style={{display:'flex',alignItems:'center',gap:12}} aria-busy={pending}>
     <div ref={holder} inert={pending} style={{minHeight:44,opacity:pending?.65:1}} />

@@ -222,6 +222,7 @@ export function AccountDialog({visible,onClose,required=false,loginError}: {visi
     {allowed&&googleClientId&&<GoogleLogin
       key={`${epoch}:${selected??''}`}
       clientId={googleClientId}
+      locale={p.locale}
       redirectOrigins={p.authConfig?.google_redirect_origins}
       accountId={p.account?.id}
       onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}

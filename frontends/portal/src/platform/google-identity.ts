@@ -1,10 +1,12 @@
 let loading: Promise<void> | undefined;
 
-export function loadGoogleIdentity(feature: 'id' | 'oauth2'): Promise<void> {
+export function loadGoogleIdentity(feature: 'id' | 'oauth2', language?: string): Promise<void> {
   if ((window as any).google?.accounts?.[feature]) return Promise.resolve();
   return loading ??= new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
+    const url = new URL('https://accounts.google.com/gsi/client');
+    if (language) url.searchParams.set('hl', language);
+    script.src = url.href;
     script.async = true;
     script.onload = () => resolve();
     script.onerror = () => {
