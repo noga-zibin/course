@@ -17,12 +17,14 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false
   const [host,setHost]=useState<HTMLDivElement|null>(null);
   const [modalOpen,setModalOpen]=useState(false);
   const [reportOpen,setReportOpen]=useState(false);
+  const [browserFullscreen,setBrowserFullscreen]=useState(false);
   const insets=useSafeAreaInsets(),saved=useBugPosition();
   const viewport=()=>({width:Math.min(window.visualViewport?.width??window.innerWidth,document.documentElement.clientWidth||window.innerWidth),height:window.visualViewport?.height??window.innerHeight,
     x:window.visualViewport?.offsetLeft??0,y:window.visualViewport?.offsetTop??0});
   const [screen,setScreen]=useState(viewport);
-  const grouped=Boolean(onToggleFocus)&&!reportOpen&&!menuExpanded&&(!modalOpen||focused);
-  const docked=Boolean(toolbarLinks)&&!focused&&!modalOpen&&!reportOpen&&!menuExpanded;
+  const overlayOpen=modalOpen||browserFullscreen;
+  const grouped=Boolean(onToggleFocus)&&!reportOpen&&!menuExpanded&&(!overlayOpen||focused);
+  const docked=Boolean(toolbarLinks)&&!focused&&!overlayOpen&&!reportOpen&&!menuExpanded;
   const compact=matchControlsSize(screen.width,insets);
   const size=docked?matchDockSize(screen.width,insets,Boolean(history)):grouped?compact:{width:BUG_WIDTH,height:BUG_HEIGHT};
   const {width:controlWidth,height:controlHeight}=size;
@@ -59,6 +61,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false
       const modals=Array.from(document.querySelectorAll('dialog[open]')).filter(dialog=>{try{return dialog.matches(':modal');}catch{return true;}});
       setReportOpen(modals.some(dialog=>dialog.hasAttribute('data-bug-report-dialog')));
       setModalOpen(modals.length>0||Boolean(document.querySelector('[role="dialog"][aria-modal="true"]')));
+      setBrowserFullscreen(Boolean(document.fullscreenElement));
       // Modal dialogs make outside descendants inert, so the control must move
       // inside the active modal as well as rise in the browser top layer.
       const active=document.activeElement?.closest('dialog');
