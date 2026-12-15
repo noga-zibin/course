@@ -621,7 +621,8 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       <PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}
         onPhoto={photo=>{void sendAttachments([photo]);}}>
         <TextInput accessibilityLabel="Message" placeholder="Message" placeholderTextColor={colors.muted} style={s.composer}
-        value={draft} maxLength={2000} onChangeText={setDraft} returnKeyType="send" blurOnSubmit={false}
+        value={draft} maxLength={2000} onChangeText={setDraft} returnKeyType="send"
+        {...(Platform.OS==='web'?{blurOnSubmit:false}:{submitBehavior:'submit' as const})}
         onSubmitEditing={submitDraft}/></PhotoPaste>
       <Button compact secondary label={copyText('Emoji')} expanded={animalsOpen} onPress={()=>setAnimalsOpen(!animalsOpen)}>☺</Button>
       <Button compact label={copyText('Send')} disabled={sendingText||!draft.trim()} onPress={submitDraft}>➤</Button></Row>

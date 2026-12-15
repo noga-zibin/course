@@ -601,7 +601,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
   const matchMembers=ownsSeat&&boardMatch&&!isSinglePlayerMatch(boardMatch)
     ? [...new Set(activePlayers.map(player=>player.user_id!))].sort() : [];
-  const matchChat=matchChatOpen&&Chats&&<Chats key={JSON.stringify(matchMembers)} readable={destinationVisible} initialRoom="" friend="" friendCode=""
+  const matchChat=matchChatOpen&&Chats&&<Chats key={JSON.stringify(matchMembers)} fill={Platform.OS!=='web'} readable={destinationVisible} initialRoom="" friend="" friendCode=""
     matchReactionId={boardMatch?.status==='ongoing'?boardMatch.id:undefined}
     initialMembers={matchMembers.length>=2&&matchMembers.length<=8?JSON.stringify(matchMembers):undefined}
     openInvite={async code=>{closeMatchChat();await openInvite(code);}} onCall={enterCall}

@@ -7,7 +7,7 @@ import {Copy, Dialog, colors} from './components';
 import {ReactionEmote} from './ReactionEmote';
 import {useApp} from './context';
 import React, {useEffect, useRef, useState} from 'react';
-import {Pressable, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, StyleSheet, View} from 'react-native';
 import Animated, {FadeIn, FadeOut} from 'react-native-reanimated';
 
 export function MatchReactions({match, chat, openChat, closeChat}: {match: Match; openChat:()=>void; chat: React.ReactNode; closeChat:()=>void}) {
@@ -97,7 +97,7 @@ export function MatchReactions({match, chat, openChat, closeChat}: {match: Match
       ))}
     </View>
     </View>
-    {chat&&<Dialog visible instant startAtEnd title={copyText('Chats')} onClose={closeChat}>
+    {chat&&<Dialog visible instant startAtEnd={Platform.OS==='web'} fillBody={Platform.OS!=='web'} title={copyText('Chats')} onClose={closeChat}>
       {canReact && (local || !p.messengerAvailable || match.players.filter(player=>player.active!==false && player.kind==='human').length>8) && <View testID="reaction-picker" style={styles.emoteRow}>
         {REACTION_EMOTES.map(emote => (
           <Pressable key={emote} testID={`reaction-pick-${emote}`} accessibilityRole="button"
