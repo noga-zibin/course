@@ -9,6 +9,7 @@ import {claimableTiers, nextGoal, tierProgressPercent} from '../core/pass';
 import {finishedRecordMatches, recentForm, type FormResult} from '../core/record';
 import {matchGameName} from './match-game';
 import {MatchOutcome} from './MatchOutcome';
+import {formatActivityTimestamp} from './activity-timestamp';
 import type {Match} from '../core/types';
 
 // The caller's record: accrued stats, the streak with its Duolingo-style
@@ -94,7 +95,7 @@ export function Record() {
     const opponents = match.players.filter(player => player.user_id !== identity).map(player =>
       player.name || p.profiles[player.user_id || '']?.display_name || copyText('Player {v0}', {v0: player.player_index + 1}));
     const title = opponents.length ? copyText('{v0} against {v1}', {v0: name, v1: opponents.join(', ')}) : name;
-    const date = new Date(match.updated_at || match.created_at).toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'});
+    const date = formatActivityTimestamp(match.updated_at || match.created_at, p.locale);
     const rematchLabel = match.rematch_match_id ? copyText('Open rematch')
       : match.bet_per_player ? copyText('Rematch · {v0} tokens', {v0: match.bet_per_player}) : copyText('Play again');
     return <Card key={match.id} testID={`record-match-${match.id}`} style={s.entry}>

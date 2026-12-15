@@ -7,6 +7,7 @@ import {copyText,playerText} from '../platform/i18n';
 import type {InAppNotification} from '../core/types';
 import {Button, Card, Copy, Dialog, Empty, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
+import {formatActivityTimestamp} from './activity-timestamp';
 
 export function NotificationPreferences() {
   const {p, run, notificationDelivery} = useApp();
@@ -43,7 +44,8 @@ export function NotificationItem({item,onOpen}: {item:InAppNotification;onOpen:(
     onPress={()=>perform(async()=>{setError('');try{await onOpen(item);}catch(reason){setError(visibleErrorMessage(reason)??'');}})}
     style={({pressed,focused}:any)=>[opening&&{opacity:.5},pressed&&{opacity:.8},focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2,borderRadius:14}]}>
     <Card style={{padding:16,borderColor:colors.accent}}>
-      <Row><PresenceDot id={sender}/><Copy style={{fontWeight:'700',flex:1}}>{item.title}</Copy>{opening&&<LoadingSpinner decorative color={colors.accent}/>}</Row><Copy>{item.body}</Copy>{error&&<Notice error>{error}</Notice>}<Copy small muted>{new Date(item.created_at).toLocaleString()}</Copy>
+      <Row><PresenceDot id={sender}/><Copy style={{fontWeight:'700',flex:1}}>{item.title}</Copy>{opening&&<LoadingSpinner decorative color={colors.accent}/>}</Row><Copy>{item.body}</Copy>{error&&<Notice error>{error}</Notice>}
+      <Copy small muted>{formatActivityTimestamp(item.created_at,p.locale)}</Copy>
     </Card>
   </Pressable>;
 }

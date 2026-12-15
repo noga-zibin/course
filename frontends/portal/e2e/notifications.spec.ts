@@ -44,6 +44,29 @@ async function fakeWebPush(page:Page) {
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Notification acceptance uses only a disposable loopback server.');});
 
+test('notification cards use the chat activity timestamp format',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Notification dates'));
+  await loginAs(page,user);
+  const now=await page.evaluate(()=>new Date(2026,11,15,16,0).getTime());
+  await page.clock.setFixedTime(now);
+  const stamps=await page.evaluate(()=>[
+    new Date(2026,11,15,12,34,56),new Date(2026,11,14,12,34,56),
+    new Date(2026,11,11,12,34,56),new Date(2026,11,1,12,34,56),
+    new Date(2025,11,31,12,34,56),
+  ].map(date=>date.toISOString()));
+  const items=stamps.map((created_at,index)=>({
+    id:'date-'+index,event:'feedback',title:'Feedback update',body:'Sample update '+index,
+    url:'/portal#feedback',created_at,read_at:null,
+  }));
+  await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
+  await page.goto('/portal');
+  await selectDrawerItem(page,'notifications');
+  const labels=['12:34 PM','Yesterday','Friday','Dec 1','Dec 31, 2025'];
+  for(const [index,label] of labels.entries()){
+    await expect(page.getByTestId('notification-date-'+index).getByText(label,{exact:true})).toBeVisible();
+  }
+});
+
 test('a current account still sees a failed notification enrollment',async({page,request})=>{
   const alice=await createUser(request,uniqueName('Current enrollment'));
   await fakeWebPush(page);await loginAs(page,alice);

@@ -10,6 +10,7 @@ import {copyText} from '../platform/i18n';
 import {Button,Card,Copy,Dialog,Field,Notice,Row,Title,colors} from './components';
 import {useApp} from './context';
 import {useReadNotifications} from './useReadNotifications';
+import {formatActivityTimestamp} from './activity-timestamp';
 
 type Summary={id:string;title:string;created_at:string;updated_at:string;state:string;verification_requested?:boolean};
 type Turn={id?:string;at:string;role:string;state:string;text:string;analysis?:string;reproduced?:boolean};
@@ -21,7 +22,6 @@ const states:Record<string,string>={open:'Open',handling:'In progress',investiga
   pending_verification:'Awaiting live verification',verified:'Fixed and verified',handled:'Closed',closed:'Closed',
   acknowledged:'Acknowledged',approved:'Approved',declined:'Declined'};
 const label=(state:string)=>copyText(states[state]||state);
-const date=(at:string)=>new Date(at).toLocaleString();
 const problem=(e:unknown)=>e instanceof Error?e.message:String(e);
 
 function conversationGroups(items:Summary[],proposals:Proposal[]){
@@ -131,7 +131,7 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
       <View key={group.title} style={{gap:10}}><Title small>{copyText(group.title)}</Title>
         {group.rows.map(({item,proposal,own})=><Card key={item.id}>
           {own&&<Pressable accessibilityRole="button" onPress={()=>onSelect(item.id)}>
-            <Copy numberOfLines={2} style={{fontWeight:'700'}}>{item.title}</Copy><Copy small muted>{item.verification_requested?copyText('Your verification requested'):label(item.state)} · {date(item.created_at)}</Copy>
+            <Copy numberOfLines={2} style={{fontWeight:'700'}}>{item.title}</Copy><Copy small muted>{item.verification_requested?copyText('Your verification requested'):label(item.state)} · {formatActivityTimestamp(item.created_at,p.locale)}</Copy>
           </Pressable>}
           {proposal&&<><Copy>{proposal.proposal}</Copy><Row>
             <Button compact disabled={busy} onPress={()=>decide(proposal,'approved')}>{copyText('Approve')}</Button>
@@ -215,11 +215,11 @@ function Thread({id,api,back,readable,onRemoved}:{id:string;api:PortalApi;back:(
       {detail&&<Button secondary compact disabled={busy} onPress={()=>setConfirmDelete(true)}>{copyText('Delete conversation')}</Button>}</Row>
     {!!error&&<Notice error>{error}</Notice>}
     {detail?<><Title>{copyText('Feedback conversation')}</Title><Copy muted>{label(state||detail.state)}</Copy>
-      <Card><Copy small muted>{copyText('You')} · {date(detail.created_at)} · {label('open')}</Copy>
+      <Card><Copy small muted>{copyText('You')} · {formatActivityTimestamp(detail.created_at,p.locale)} · {label('open')}</Copy>
       <Copy selectable>{detail.text}</Copy>
       {detail.screenshot&&<Image source={{uri:detail.screenshot}} accessibilityLabel={copyText('Submitted screenshot')} resizeMode="contain" style={{width:'100%',height:240}}/>}</Card>
       {history.map((item,i)=><Card key={item.id||'history-'+i} style={{borderLeftColor:item.role==='reporter'?colors.border:colors.accent,borderLeftWidth:3}}>
-        <Copy small muted>{item.role==='reporter'?copyText('You'):copyText('BuildPlay')} · {date(item.at)}</Copy>
+        <Copy small muted>{item.role==='reporter'?copyText('You'):copyText('BuildPlay')} · {formatActivityTimestamp(item.at,p.locale)}</Copy>
         <Copy style={{fontWeight:'700'}}>{label(item.state)}{item.reproduced?' · '+copyText('Reproduced'):''}</Copy>
         {!!item.analysis&&<Copy selectable>{item.analysis}</Copy>}
         {!!item.text&&<Copy selectable>{item.text}</Copy>}</Card>)}

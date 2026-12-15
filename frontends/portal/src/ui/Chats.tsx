@@ -28,6 +28,7 @@ import type {ChatDraft,InAppNotification,Match} from '../core/types';
 import {matchGameName} from './match-game';
 import {isSinglePlayerMatch} from './match-kind';
 import {useReadNotifications} from './useReadNotifications';
+import {calendarDay,formatActivityTimestamp} from './activity-timestamp';
 
 type Room={id:string;title:string;members:Record<string,string>};
 type Item={id:string;stamp:number;room:Room;sender:string;kind:'text'|'match'|'audio'|'video'|'photo'|'movie'|'file';text:string;match_event?:'joined'|'invited'|'rematch';match_id?:string;game_name?:string;pageIndex?:number;status?:'delivered'|'read'|'pending'|'sent'};
@@ -36,9 +37,6 @@ type Page={summaries?:Record<string,ListSummary>;items:Item[];older:number|null;
 // Older join records use the server's deterministic UUIDv5. Client invites used UUIDv4.
 const joinedMatch=(i:Item)=>i.kind==='match'&&(i.match_event?i.match_event==='joined':i.id[14]==='5');
 const summary=(i:Item)=>i.kind==='text'?i.text:i.kind==='photo'?'Photo':i.kind==='movie'?'Video':i.kind==='file'?i.text:i.match_event==='rematch'?'Rematch':joinedMatch(i)?'Joined the game':i.kind==='match'?'Game invitation':i.kind==='video'?'Video call':'Audio call';
-function calendarDay(value:Date){
-  return Date.UTC(value.getFullYear(),value.getMonth(),value.getDate());
-}
 function useToday(){
   const [today,setToday]=useState(()=>calendarDay(new Date()));
   useEffect(()=>{
@@ -61,14 +59,6 @@ function separatorDate(stamp:number,today:number,locale:string){
   if(days===0)return copyText('Today');
   if(days===1)return copyText('Yesterday');
   return date.toLocaleDateString(locale,{year:'numeric',month:'short',day:'numeric'});
-}
-function messageDate(stamp:number,locale:string,today=calendarDay(new Date()),call=false){
-  const date=new Date(stamp),days=(today-calendarDay(date))/86400000;
-  if(days===0)return date.toLocaleTimeString(locale,{hour:'numeric',minute:'2-digit'});
-  if(days===1)return copyText('Yesterday');
-  if(days>1&&days<=(call?7:6))return date.toLocaleDateString(locale,{weekday:'long'});
-  if(call)return date.toLocaleDateString(locale,{month:'numeric',day:'numeric',year:'2-digit'});
-  return date.toLocaleDateString(locale,{month:'short',day:'numeric',...(date.getFullYear()!==new Date(today).getUTCFullYear()?{year:'numeric' as const}:{})});
 }
 function Checks({status}:{status?:Item['status']}){
   if(status==='pending')return null;
@@ -856,7 +846,7 @@ function CallList({onCall,onMessage}:Parameters<typeof Calls>[0]){
               <Copy small style={[s.callStatusText,{color:statusColor}]}>{status}</Copy>
             </View>
           </View>
-          <Copy muted small>{messageDate(item.stamp,p.locale,today,true)}</Copy>
+          <Copy muted small>{formatActivityTimestamp(item.stamp,p.locale,today,true)}</Copy>
           <Pressable accessibilityRole="button" accessibilityLabel={copyText('Call info for {name}',{name:label})}
             onPress={()=>setSelected(item)}
             style={({pressed,focused}: {pressed:boolean;focused?:boolean})=>[s.callButton,pressed&&{backgroundColor:colors.raised},
@@ -969,7 +959,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
             <Avatar id={peer(i.room,me)} label={label} index={j}/>
             <View style={s.previewColumn}><View style={s.previewLine}>
               <Copy numberOfLines={1} style={s.conversationName}>{label}</Copy>
-              <Copy small style={{color:unread?'#62d999':colors.muted}}>{messageDate(i.stamp,p.locale)}</Copy>
+              <Copy small style={{color:unread?'#62d999':colors.muted}}>{formatActivityTimestamp(i.stamp,p.locale)}</Copy>
             </View><View style={s.previewLine}>
               {i.sender===me&&<Checks status={checks}/>}
               {call&&<NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={16} color={colors.muted}/>}
