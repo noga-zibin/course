@@ -197,8 +197,20 @@ test('a rejected capture from a previous account cannot enter the next report di
   const submitted=await sent;expect(submitted.headers()['x-user-id']).toBe(bob.id);
   expect(JSON.stringify(submitted.postDataJSON().diagnostics)).not.toContain('alice-private-capture-failure-marker');
   const receipt=await (await submitted.response())!.json();
-  await page.getByRole('button',{name:'View my feedback',exact:true}).click();
+  const openReport=page.locator('dialog[data-bug-report-dialog][open]');
+  await page.evaluate(()=>{
+    const pushState=history.pushState;
+    history.pushState=function(data,unused,url){
+      if(url&&new URL(url,location.href).hash.startsWith('#feedback')&&document.body.dataset.reportOpenAtFeedbackNavigation===undefined){
+        document.body.dataset.reportOpenAtFeedbackNavigation=String(!!document.querySelector('dialog[data-bug-report-dialog][open]'));
+      }
+      return pushState.call(this,data,unused,url);
+    };
+  });
+  await openReport.getByRole('button',{name:'View my feedback',exact:true}).click();
   await expect(page).toHaveURL(url=>url.hash==='#feedback='+receipt.id);
+  await expect(page.locator('body')).toHaveAttribute('data-report-open-at-feedback-navigation','false');
+  await expect(openReport).toHaveCount(0);
   await expect(page.getByText(submitted.postDataJSON().text,{exact:true}).first()).toBeVisible();
 });
 

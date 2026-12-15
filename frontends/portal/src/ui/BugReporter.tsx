@@ -131,7 +131,7 @@ export function BugReporter({p,screen,onFeedback}: {p:PortalState;screen:string;
   }),[dimensions.width,dimensions.height]);
   const close=()=>{opened.current=false;setReport(null);recordDiagnosticEvent('bug_report_closed');};
   return <BugReportDialog visible={report!==null} title={copyText("Report a bug or feature request")} onClose={close} wide>
-    {report&&<BugReportForm onFeedback={onFeedback} p={p} screenshot={report.screenshot} captureError={report.error} captured={report.captured} draft={draft} inputRef={inputRef} onClose={close} onSent={submittedText=>{
+    {dismiss=>report&&<BugReportForm onFeedback={onFeedback} p={p} screenshot={report.screenshot} captureError={report.error} captured={report.captured} draft={draft} inputRef={inputRef} onClose={dismiss} onSent={submittedText=>{
       // A late response must not erase edits made while it was in flight.
       if(draft.current===submittedText)draft.current='';
     }}/>}
