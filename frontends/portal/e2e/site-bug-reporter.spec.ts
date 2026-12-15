@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {createUser,loginAs,uniqueName} from './helpers';
 
 const label='Report a bug or request a feature';
 const fixture=(admin=true,extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=3"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js" data-admin="${admin}"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><h1>Standalone page</h1><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
@@ -47,7 +48,7 @@ test('standalone bug icon captures a real screenshot and sends redacted diagnost
 });
 
 for(const scenario of ['standalone tab','Portal tab','permission denied','different tab','private content']){
-  test(`browser screenshot handles ${scenario}`,async({page,isMobile})=>{
+  test(`browser screenshot handles ${scenario}`,async({page,isMobile,request})=>{
     await page.addInitScript(mode=>{
       let handle:string;
       let track:MediaStreamTrack|undefined;
@@ -75,6 +76,7 @@ for(const scenario of ['standalone tab','Portal tab','permission denied','differ
       });
     },scenario);
     const portal=scenario==='Portal tab';
+    if(portal)await loginAs(page,await createUser(request,uniqueName('Portal tab reporter')));
     await page.goto(portal?'/portal#games':'/site-bug-fixture');
     if(portal)await expect(page.locator('#site-bug-button')).toHaveCount(0);
     if(!portal&&scenario!=='private content')await page.locator('input[type=password]').evaluate(node=>node.remove());
