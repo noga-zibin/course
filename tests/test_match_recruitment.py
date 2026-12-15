@@ -247,10 +247,11 @@ def test_share_play_completion_and_revocation_are_permanent_observed_stages(link
     events = api.platform._store.list_analytics("funnel_events", filters=[("match_id", "==", match)])
     shared, = [event for event in events if event["event"] == "invite_shared"]
     assert shared["visitor_id"] == "anonymous-forwarder"
-    for stage in ("match_played", "match_started", "match_completed"):
+    first_move, = [row for row in events if row["event"] == "match_played"]
+    assert first_move["user_id"] == player
+    for stage in ("match_started", "match_completed"):
         event, = [row for row in events if row["event"] == stage]
-        if stage != "match_played":
-            assert set(event["participant_user_ids"]) == {owner, player}
+        assert set(event["participant_user_ids"]) == {owner, player}
     played = [row["user_id"] for row in events if row["event"] == "player_played"]
     assert sorted(played) == sorted([owner, player])
     other_match, other_token = lobby(api, owner)
