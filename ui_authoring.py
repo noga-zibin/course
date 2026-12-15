@@ -219,11 +219,13 @@ def suggest_events(body, progress):
         seat = runner.seat()
         ctx = trial["ctx"]
         move_number = ctx["move_count"]
-        # Opponents still play toward a finish. A small amount of seeded
-        # variation gives the requested seat an advantage without letting
-        # opponents linger in setup positions for most of a race.
+        # Let opponents clear their starting areas before varying their moves.
+        # Increase the variation after a redo so the requested seat has a
+        # better chance of winning a long match without weakening validation.
         round_number = move_number // len(ctx["players"])
-        use_computer = desired_winner in (None, seat) or round_number < 12 or round_number % 5 != 4
+        interval = 2 if trial["attempt"] else 3
+        use_computer = (desired_winner in (None, seat) or round_number < 12
+                        or round_number % interval != interval - 1)
         callback = "computerMove" if use_computer else "randomMove"
         if not runner.logic.has(callback):
             callback = "randomMove" if callback == "computerMove" else "computerMove"
