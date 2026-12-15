@@ -234,7 +234,7 @@ def suggest_events(body, progress):
                                      ctx=ctx, seed=(trial["seed"] + move_number) % 2**32)
             frame = {"scene": trial["scene"], "local_state": trial["locals"][seat]}
             path = scene_event(runner.ui, trial["message"], frame, move,
-                               budget=180, depth=3, return_path=True)
+                               budget=180, depth=MAX_PLAY_EVENTS - len(events), return_path=True)
             if len(events) + len(path) > MAX_PLAY_EVENTS:
                 break
             runner.events(path)

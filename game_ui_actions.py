@@ -104,19 +104,24 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
             if isinstance(value, (str, int)):
                 likely_ids.update((str(value), f"{field}_{value}"))
     tokens = _move_tokens(move)
+    selections = {str(item).lower() for value in move.values() if isinstance(value, list)
+                  for item in value if type(item) in (int, str)} if isinstance(move, dict) else set()
+
+    def id_parts(identifier):
+        identifier = identifier.lower()
+        return {identifier, *re.split(r"[-_:.]|(?<=[a-z])(?=[0-9])", identifier)}
 
     def relevance(event):
         ident = event.get("target_id", event["id"])
-        parts = set(re.split(r"[-_:.]|(?<=[a-z])(?=[0-9])", ident.lower()))
-        return (ident not in likely_ids, -len(parts & tokens), event["type"] in ("rotate", "flip"))
+        return (ident not in likely_ids, -len(id_parts(ident) & tokens), event["type"] in ("rotate", "flip"))
 
     target = canonical_json(move)
     seen = {canonical_json(frame.get("local_state"))}
     order = count()
-    frontier = [(0, next(order), (), frame)]
+    frontier = [(0, next(order), (), frame, frozenset())]
     calls = 0
     while frontier and calls < budget:
-        _, _, path, current = heappop(frontier)
+        _, _, path, current, picked = heappop(frontier)
         events = sorted(offered_events(current["scene"], move), key=relevance)
         for event in events:
             if calls >= budget:
@@ -130,10 +135,12 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
             key = canonical_json(answer.get("local_state"))
             if emitted is None and len(path) + 1 < depth and key not in seen:
                 seen.add(key)
-                # Shallow paths and events naming more of the move's values first.
+                # For a group selection, favor paths that have touched more of its
+                # distinct object IDs. Every event and the final move are still verified.
+                matched = picked | (id_parts(event["id"]) & selections) if selections else picked
                 not_likely, minus_matches, _ = relevance(event)
-                priority = (len(path) + 1) * 0.5 + not_likely + minus_matches
-                heappush(frontier, (priority, next(order), (*path, event), answer))
+                priority = (len(path) + 1) * 0.5 + not_likely + minus_matches - len(matched)
+                heappush(frontier, (priority, next(order), (*path, event), answer, matched))
     raise ValueError(f"no offered UI action emits {move!r}")
 
 

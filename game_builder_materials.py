@@ -8,7 +8,7 @@ import sys
 from collections import Counter
 from html import escape
 
-from game_platform.declarative_ui import DeclarativeLogic
+from game_platform.declarative_ui import DeclarativeLogic, visible_pieces
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.game_traces import MAX_MOVES_PER_MATCH
 from game_platform.game_walkthrough import _players
@@ -16,6 +16,15 @@ from game_platform.game_ui_actions import replay_actions, scene_event, ui_messag
 
 
 MAX_REHEARSAL_VISITS = 24
+CARD_CATEGORIES = {"cards", "trick-taking", "trick-taking-duels", "card-shedding", "rummy-matching"}
+
+
+def require_visible_cards(spec, scene, context):
+    for piece in visible_pieces(scene).values():
+        shape = spec["piece_types"][piece["type"]]["shape"]
+        if shape in ("card", "card_pile") and piece.get("count", 1) > 0 and piece.get("opacity", 1) > 0:
+            return
+    raise ValueError(f"{context} must show playing cards using visible card or occupied card_pile pieces.")
 
 
 def rehearse(draft):
@@ -185,6 +194,7 @@ def complete(draft, rehearsal, captions, action_paths=None):
     steps = rehearsal["turns"]
     spec = draft["declarative_ui"]
     ui = DeclarativeLogic(spec)
+    card_game = draft.get("category") in CARD_CATEGORIES
     public = draft["all_state_public"]
     schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
     logic = GameLogic(draft["server_code"], game_schemas=schemas)
@@ -219,6 +229,8 @@ def complete(draft, rehearsal, captions, action_paths=None):
                              public_rules_state=public)
         try:
             frame = ui.reduce(message)
+            if index == 0 and card_game:
+                require_visible_cards(spec, frame["scene"], "The opening turn")
             if path is None:
                 scene_event(ui, message, frame, move)
             else:
@@ -254,12 +266,14 @@ def complete(draft, rehearsal, captions, action_paths=None):
         except ValueError as exc:
             raise ValueError(f"Walkthrough move {index + 1} cannot be played through the UI: {exc}") from exc
 
-    def picture(result, ctx, seat, caption, *, cover=False):
+    def picture(result, ctx, seat, caption, *, cover=False, opening=False):
         message = ui_message(logic, result, ctx, seat, rehearsal["seed"], spec.get("strings"),
                              public_rules_state=public)
         if "acting_for_player_index" in message:
             message["acting_for_player_index"] = None
         scene = ui.reduce(message)["scene"]
+        if opening and card_game:
+            require_visible_cards(spec, scene, "The read-only opening shown in the walkthrough")
         return image_for(spec, scene, caption, cover=cover)
 
     cases = []
@@ -301,7 +315,7 @@ def complete(draft, rehearsal, captions, action_paths=None):
         "unit_tests": {**draft["unit_tests"], "cases": cases},
         "images": [
             picture(steps[0]["before"], steps[0]["ctx"], 0, "Cover", cover=True),
-            picture(steps[0]["before"], steps[0]["ctx"], 0, "Opening position"),
+            picture(steps[0]["before"], steps[0]["ctx"], 0, "Opening position", opening=True),
             picture(sample["before"], sample["ctx"], 0, "During the game"),
             picture(steps[-1]["after"], steps[-1]["ctx"], 0, "Finished game"),
         ],

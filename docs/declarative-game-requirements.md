@@ -61,10 +61,20 @@ should correspond to their physical roles. Faces, orientation, stacking and
 ownership must remain understandable. Object IDs must stay stable as an object
 moves, changes zones, is captured or changes appearance.
 
-Avoid requiring players to enter object IDs, coordinates or commands when they
-could act directly on an object. Buttons remain appropriate for actions such
-as pass, confirm, bid or roll. Rotation and scaling must only be advertised
-when they are valid game actions; camera zoom is a separate host operation.
+Place the viewer's hand where they can read and tap each card on a phone.
+Render the relevant stock, discard pile, and public melds or tricks. Show
+readable card faces with ranks and suits or the deck's own symbols. Keep
+opponents' private card identities out of the scene. The board and the
+information visible to the viewer must remain available in waiting turns,
+the walkthrough, replay and the final position.
+
+For a meld, let players select cards in their hand, distinguish selected
+cards visually, and show which cards can complete or extend the selection.
+Use a single contextual action to submit a legal selection. Keep object IDs
+internal and make every legal choice reachable through the objects and
+their destinations. Do not enumerate legal moves or card combinations as
+buttons. Buttons remain appropriate for actions such as pass, confirm, bid
+or roll. Advertise rotation and scaling only when they are legal game actions.
 
 Selecting an object alone must not submit an incomplete choice. A completed
 legal action, such as dropping a piece at a legal destination, may commit the

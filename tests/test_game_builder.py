@@ -17,6 +17,7 @@ from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, BuildDeleted, C
 from game_platform.game_builder_codex import MODEL, CodexError, Session, command
 from game_platform.game_contract import verify_examples
 from game_platform.game_logic import InvalidMoveError
+from game_platform.game_ui_actions import scene_event
 from game_platform.game_walkthrough import replay_walkthrough
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import Query, query_store
@@ -373,6 +374,39 @@ def test_generated_materials_replay_original_rules(public):
     assert replay_walkthrough(draft["server_code"], schemas, material["walkthrough"], [2],
                               all_state_public=public) == []
     assert len(material["images"]) == 4 and "<text" not in material["images"][0]["svg"]
+
+
+def test_generated_card_game_materials_reject_an_opening_without_cards():
+    source = game_builder.DOC_ROOT / "games" / "declarative" / "tictactoe.json"
+    draft = {**json.loads(source.read_text()), "category": "cards", "all_state_public": True}
+    rehearsal = game_builder_materials.rehearse(draft)
+    with pytest.raises(ValueError, match="The opening turn must show playing cards"):
+        game_builder_materials.complete(
+            draft, rehearsal,
+            ["Make a line.", "Take a square.", "Block a line.", "Make a threat.", "End the game."],
+        )
+
+
+def test_guided_move_can_select_several_objects_before_confirming():
+    choices = range(1, 16)
+    requested = {"type": "group", "objects": [3, 6, 9, 12, 15]}
+
+    def reduce(message, selected=None):
+        selected = frozenset(selected or [])
+        if "event" in message:
+            identifier = message["event"]["id"]
+            if identifier == "confirm":
+                return {"make_move": {"type": "group", "objects": sorted(selected)}}
+            selected ^= {int(identifier.removeprefix("object_"))}
+        pieces = [{"id": f"object_{item}", "actions": ["tap"]} for item in choices
+                  if len(selected) < 5 or item in selected]
+        controls = [{"id": "confirm", "kind": "button"}] if len(selected) == 5 else []
+        return {"scene": {"pieces": pieces, "controls": controls}, "local_state": sorted(selected)}
+
+    ui = SimpleNamespace(reduce=reduce)
+    path = scene_event(ui, {}, reduce({}), requested, budget=180, depth=16, return_path=True)
+    assert path[-1] == {"type": "tap", "id": "confirm"}
+    assert {event["id"] for event in path[:-1]} == {"object_3", "object_6", "object_9", "object_12", "object_15"}
 
 
 def test_rehearsal_reports_a_repeated_position_with_its_actor(monkeypatch):
