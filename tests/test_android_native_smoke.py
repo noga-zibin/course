@@ -178,21 +178,24 @@ def test_native_draft_must_keep_keyboard_focus_after_controlled_updates():
     assert value.find(tree, "Local smoke draft", editable=True, focused=True) is not None
 
 
-def test_default_bug_control_floats_beside_navigation_without_covering_it_or_reserving_a_row():
+def test_portal_header_bug_control_sits_next_to_notifications_without_full_screen():
     value = driver()
     bug = ET.Element("node", {"bounds": "[150,70][258,166]"})
-    value.wait = lambda *args, **options: bug
-    value.dump = lambda: ET.fromstring('''<hierarchy><node content-desc="Menu" bounds="[15,70][123,166]"/></hierarchy>''')
-    value.assert_bug_control("home", clear_navigation=True)
-    value.dump = lambda: ET.fromstring('''<hierarchy><node content-desc="Menu" bounds="[100,70][208,166]"/></hierarchy>''')
-    with pytest.raises(RuntimeError, match="covers"):
-        value.assert_bug_control("home", clear_navigation=True)
-    value.dump = lambda: ET.fromstring('''<hierarchy><node content-desc="Menu" bounds="[15,180][123,276]"/></hierarchy>''')
-    with pytest.raises(RuntimeError, match="separate header row"):
-        value.assert_bug_control("home", clear_navigation=True)
-    bug.set("bounds", "[400,70][508,166]")
-    with pytest.raises(RuntimeError, match="top left"):
-        value.assert_bug_control("home", clear_navigation=True)
+    bell = ET.Element("node", {"bounds": "[258,70][366,166]"})
+    tree = ET.Element("hierarchy")
+    value.wait = lambda label, **options: {value.BUG_BUTTON: bug, "Notifications": bell}[label]
+    value.dump = lambda: tree
+    value.assert_bug_control("home", portal_header=True)
+    bell.set("bounds", "[250,70][358,166]")
+    with pytest.raises(RuntimeError, match="left of Notifications"):
+        value.assert_bug_control("home", portal_header=True)
+    bell.set("bounds", "[258,180][366,276]")
+    with pytest.raises(RuntimeError, match="left of Notifications"):
+        value.assert_bug_control("home", portal_header=True)
+    bell.set("bounds", "[258,70][366,166]")
+    ET.SubElement(tree, "node", {"content-desc": "Full screen"})
+    with pytest.raises(RuntimeError, match="outside the match board"):
+        value.assert_bug_control("home", portal_header=True)
     value.assert_bug_control("account-modal")
     bug.set("bounds", "[1000,70][1108,166]")
     with pytest.raises(RuntimeError, match="outside"):
