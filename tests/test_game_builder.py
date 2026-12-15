@@ -22,6 +22,8 @@ from game_platform.game_walkthrough import replay_walkthrough
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import Query, query_store
 
+COVER_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9">'
+             '<circle cx="8" cy="4.5" r="2"/></svg>')
 BUILD = "/me/game-builds"
 REQUEST = {"id": "builder-request-01", "text": "Build Three Squares, a game about claiming squares."}
 
@@ -366,6 +368,7 @@ def test_generated_materials_replay_original_rules(public):
     material = game_builder_materials.complete(
         draft, rehearsal,
         ["Make a line of three.", "Take a square.", "Block a line.", "Make another threat.", "End the game."],
+        cover_svg=COVER_SVG,
     )
     tests = material["unit_tests"]
     results = verify_examples(draft["server_code"], tests, public_rules_state=public)
@@ -373,7 +376,8 @@ def test_generated_materials_replay_original_rules(public):
     schemas = {key: tests[key + "_schema"] for key in ("state", "move", "view")}
     assert replay_walkthrough(draft["server_code"], schemas, material["walkthrough"], [2],
                               all_state_public=public) == []
-    assert len(material["images"]) == 4 and "<text" not in material["images"][0]["svg"]
+    assert len(material["images"]) == 4
+    assert material["images"][0] == {"caption": "Cover", "svg": COVER_SVG}
 
 
 def test_generated_card_game_materials_reject_an_opening_without_cards():
@@ -384,6 +388,7 @@ def test_generated_card_game_materials_reject_an_opening_without_cards():
         game_builder_materials.complete(
             draft, rehearsal,
             ["Make a line.", "Take a square.", "Block a line.", "Make a threat.", "End the game."],
+            cover_svg=COVER_SVG,
         )
 
 

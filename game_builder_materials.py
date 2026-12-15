@@ -9,6 +9,7 @@ from collections import Counter
 from html import escape
 
 from game_platform.declarative_ui import DeclarativeLogic, visible_pieces
+from game_platform.game_artifacts import validate_cover
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
 from game_platform.game_traces import MAX_MOVES_PER_MATCH
 from game_platform.game_walkthrough import _players
@@ -125,14 +126,10 @@ def rehearse(draft):
     return best
 
 
-def image_for(spec, scene, caption, *, cover=False):
+def image_for(spec, scene, caption):
     width, height = spec["viewport"]["width"], spec["viewport"]["height"]
-    image_width, image_height = (640, 360) if cover else (width, height)
-    scale = min(image_width / width, image_height / height)
-    offset_x, offset_y = (image_width - width * scale) / 2, (image_height - height * scale) / 2
-    output = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {image_width} {image_height}">',
-              '<rect width="100%" height="100%" fill="#f6eee1"/>',
-              f'<g transform="translate({offset_x} {offset_y}) scale({scale})">']
+    output = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">',
+              '<rect width="100%" height="100%" fill="#f6eee1"/>']
 
     def color(value, fallback):
         return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{3,8}", value) else fallback
@@ -183,14 +180,16 @@ def image_for(spec, scene, caption, *, cover=False):
                           f'rx="4" fill="{fill}" stroke="{line}"/>')
         else:
             output.append(f'<circle cx="{x}" cy="{y}" r="{size/2}" fill="{fill}" stroke="{line}"/>')
-        if item.get("text") and not cover:
+        if item.get("text"):
             text = escape(str(item["text"]))
             output.append(f'<text x="{x}" y="{y+size/6}" text-anchor="middle" fill="{line}" '
                           f'font-size="{size/2}">{text}</text>')
-    return {"caption": caption, "svg": "".join([*output, "</g></svg>"])}
+    return {"caption": caption, "svg": "".join([*output, "</svg>"])}
 
 
-def complete(draft, rehearsal, captions, action_paths=None):
+def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
+    cover = {"caption": "Cover", "svg": cover_svg}
+    validate_cover(cover)
     steps = rehearsal["turns"]
     spec = draft["declarative_ui"]
     ui = DeclarativeLogic(spec)
@@ -266,7 +265,7 @@ def complete(draft, rehearsal, captions, action_paths=None):
         except ValueError as exc:
             raise ValueError(f"Walkthrough move {index + 1} cannot be played through the UI: {exc}") from exc
 
-    def picture(result, ctx, seat, caption, *, cover=False, opening=False):
+    def picture(result, ctx, seat, caption, *, opening=False):
         message = ui_message(logic, result, ctx, seat, rehearsal["seed"], spec.get("strings"),
                              public_rules_state=public)
         if "acting_for_player_index" in message:
@@ -274,7 +273,7 @@ def complete(draft, rehearsal, captions, action_paths=None):
         scene = ui.reduce(message)["scene"]
         if opening and card_game:
             require_visible_cards(spec, scene, "The read-only opening shown in the walkthrough")
-        return image_for(spec, scene, caption, cover=cover)
+        return image_for(spec, scene, caption)
 
     cases = []
     indexes = [0, len(steps) // 2, len(steps) - 1]
@@ -314,7 +313,7 @@ def complete(draft, rehearsal, captions, action_paths=None):
         "walkthrough": {"seed": rehearsal["seed"], "vary_seed": True, "steps": walk},
         "unit_tests": {**draft["unit_tests"], "cases": cases},
         "images": [
-            picture(steps[0]["before"], steps[0]["ctx"], 0, "Cover", cover=True),
+            cover,
             picture(steps[0]["before"], steps[0]["ctx"], 0, "Opening position", opening=True),
             picture(sample["before"], sample["ctx"], 0, "During the game"),
             picture(steps[-1]["after"], steps[-1]["ctx"], 0, "Finished game"),
@@ -329,7 +328,8 @@ def main():
         if data["operation"] == "rehearse":
             result = rehearse(data["draft"])
         else:
-            result = complete(data["draft"], data["rehearsal"], data["captions"], data.get("action_paths"))
+            result = complete(data["draft"], data["rehearsal"], data["captions"],
+                              cover_svg=data["cover_svg"], action_paths=data.get("action_paths"))
         print(json.dumps({"result": result}, ensure_ascii=False))
     except Exception as error:
         print(json.dumps({"error": str(error)[:3000]}))
