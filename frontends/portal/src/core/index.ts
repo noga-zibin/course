@@ -12,6 +12,7 @@ import type {InviteShareChannel} from './invite-sharing';
 import {withoutPersonalReferral} from './account-data';
 import { useSyncExternalStore } from 'react';
 import { PortalApi, ApiError, ApiTimeoutError, InactiveSignInError, OfflineReadError } from './api';
+import {REACTION_COOLDOWN_MS} from './reactions';
 import {recordDiagnosticEvent,setDiagnosticScope} from './diagnostics';
 import { AccountRepository, emptyAccountData, equal, requestId } from './repository';
 import {protectedResponsePaths, matchRetentionPriority} from './cache-policy';
@@ -39,7 +40,7 @@ import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCa
 export * from './types';
 export { t } from '../platform/i18n';
 
-const initial = (): PortalState => ({ attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 const legacyCarouselPaths = {
   popularGames: '/games/popular',
@@ -1500,11 +1501,29 @@ export class PortalStore {
   private async requestMatchAction(match: Match, action: string, body?: any) { this.requireNoSendingMove(match.id); const token = this.selection; const path=action==='join'&&!match.awaiting_rematch_confirmation&&!match.can_accept_opponent_invite&&this.selectedInvite?.matchId===match.id?`/invites/${encodeURIComponent(this.selectedInvite.token)}/accept`:`/matches/${encodeURIComponent(match.id)}/${action}`; const result = await this.request('POST', path, body); if (result?.id) { await this.cache(`/matches/${result.id}`, result); if (token === this.selection && this.state.selectedMatch?.id === match.id) this.patch({ selectedMatch: this.decorate(result) }); } await this.refreshProfile().catch(() => {}); return result; }
   async matchAction(action: string, body?: any) { const match = this.state.selectedMatch; if (!match) throw new Error('Choose a match first'); return this.requestMatchAction(match,action,body); }
   async sendMatchReaction(matchId: string, emote: string) {
-    const match = this.state.selectedMatch; if (!match || match.id !== matchId) return;
-    const account = this.state.account; if (!account) throw new Error('Log in first');
-    // The 400ms match poll picks the reaction up for the other players; the
-    // sender sees their own reaction in the same poll response.
-    await this.request('POST', `/matches/${encodeURIComponent(matchId)}/reactions`, {emote});
+    if (this.state.selectedMatch?.id !== matchId || this.state.blockedReactionMatchIds.includes(matchId)) return false;
+    if (!this.state.account) throw new Error('Log in first');
+    const generation = this.generation;
+    const unblock = () => {
+      if (generation === this.generation) {
+        this.patch({blockedReactionMatchIds: this.state.blockedReactionMatchIds.filter(id => id !== matchId)});
+      }
+    };
+    this.patch({blockedReactionMatchIds: [...this.state.blockedReactionMatchIds, matchId]});
+    try {
+      // Start the cooldown after acknowledgement so server processing time
+      // cannot leave the picker ready before the server accepts another send.
+      await this.request('POST', `/matches/${encodeURIComponent(matchId)}/reactions`, {emote});
+      setTimeout(unblock, REACTION_COOLDOWN_MS);
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429 && error.code === 'reaction_cooldown') {
+        setTimeout(unblock, REACTION_COOLDOWN_MS);
+      } else {
+        unblock();
+      }
+      throw error;
+    }
   }
   async removePlayer(userId: string) { const match = this.state.selectedMatch; if (!match) return; const token = this.selection; const result = await this.request('DELETE', `/matches/${encodeURIComponent(match.id)}/players/${encodeURIComponent(userId)}`); await this.cache(`/matches/${result.id}`, result); if (token === this.selection) this.patch({ selectedMatch: this.decorate(result) }); }
   async archiveMatch(id: string, { deleted = false, hidePermanently = true, onlySynced = false, cloudOnly = false }: { deleted?: boolean; hidePermanently?: boolean; onlySynced?: boolean; cloudOnly?: boolean } = {}) {

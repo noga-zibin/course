@@ -42,7 +42,11 @@ export function isCallGameConflict(method:string,path:string,status:number) {
   return status===409&&method.toUpperCase()==='POST'&&/^\/messenger\/rooms\/[^/]+\/calls\/[^/]+\/matches\/?$/.test(path);
 }
 
-export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown}) {
+export function isMatchReactionRateLimit(method:string,path:string,status:number) {
+  return status===429&&method.toUpperCase()==='POST'&&/^\/matches\/[^/]+\/reactions\/?$/.test(path);
+}
+
+export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown}) {
   if(!Number.isInteger(status)||status<400||status===404||status>=600)return;
   const path=diagnosticPath(url);
   if(/^\/(?:bug-reports|client-errors)\/?$/.test(path))return;
@@ -52,6 +56,14 @@ export function reportHttpError(method:string,url:string,status:number,response?
     // PortalApi classifies these conflicts after it reads the response body.
     if(!response)return;
     if(response.detail==='Wait for another player to join the call'){
+      recordDiagnosticLog('warn',message);
+      return;
+    }
+  }
+  if(isMatchReactionRateLimit(verb,path,status)){
+    // PortalApi classifies the response once it has read the body.
+    if(!response)return;
+    if(response.code==='reaction_cooldown'){
       recordDiagnosticLog('warn',message);
       return;
     }

@@ -2,8 +2,8 @@ import {visitorId} from './visitor';
 import {rememberDiagnosticSecrets,startDiagnosticRequest} from './diagnostics';
 import type { Account } from './types';
 import { readCampaignCode } from './attribution';
-import {isCallGameConflict,reportHttpError} from './reporting';
-export class ApiError extends Error { constructor(public status: number, message: string, public detail?: any) { super(message); } }
+import {isCallGameConflict,isMatchReactionRateLimit,reportHttpError} from './reporting';
+export class ApiError extends Error { constructor(public status: number, message: string, public detail?: any, public code?: string) { super(message); } }
 export class ApiTimeoutError extends Error { name='ApiTimeoutError'; }
 export class OfflineReadError extends TypeError {}
 export class InactiveSignInError extends Error { name='InactiveSignInError'; }
@@ -42,9 +42,11 @@ export class PortalApi {
       try { value = text ? JSON.parse(text) : null; }
       catch { throw new ApiError(response.status || 502, 'Invalid server response'); }
       finally {
-        if(isCallGameConflict(method,path,response.status))reportHttpError(method,path,response.status,{detail:value?.detail});
+        if(isCallGameConflict(method,path,response.status)||isMatchReactionRateLimit(method,path,response.status)){
+          reportHttpError(method,path,response.status,{detail:value?.detail,code:value?.code});
+        }
       }
-      if (!response.ok) { const detail = value?.detail; throw new ApiError(response.status, typeof detail === 'string' ? detail : detail?.message || response.statusText || 'Request failed', detail); }
+      if (!response.ok) { const detail = value?.detail; throw new ApiError(response.status, typeof detail === 'string' ? detail : detail?.message || response.statusText || 'Request failed', detail, typeof value?.code==='string' ? value.code : undefined); }
       return value;
     } catch(error) {
       const failure=controller.signal.aborted&&!received

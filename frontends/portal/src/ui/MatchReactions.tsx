@@ -51,7 +51,7 @@ export function MatchReactions({match, chat, openChat, closeChat}: {match: Match
   const canReact=kind!=='computer'&&match.status==='ongoing'&&(local||match.players.some(player=>
     player.active!==false&&player.user_id&&[ownId,p.account?.canonical_user_id].includes(player.user_id)));
 
-  const coolingDown = !canSendReaction(lastSentAt);
+  const coolingDown = local ? !canSendReaction(lastSentAt) : p.blockedReactionMatchIds.includes(match.id);
   const showLocal = (reaction: MatchReaction) => {
     seenIds.current.add(reaction.id);
     setShown(current => [...current, reaction]);
@@ -63,8 +63,8 @@ export function MatchReactions({match, chat, openChat, closeChat}: {match: Match
   const send = (emote: string) => {
     if (!isReactionEmote(emote) || coolingDown) return;
     closeChat();
-    setLastSentAt(Date.now());
     if (local) {
+      setLastSentAt(Date.now());
       // Pass-and-play shares one device, so the reaction is shown locally:
       // the player whose turn it is just reacted for everyone at the table.
       const turnPlayer = match.players.find(player => match.turn_of_player_indices?.includes(player.player_index));

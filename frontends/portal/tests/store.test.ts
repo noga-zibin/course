@@ -9,6 +9,7 @@ import { redactedArchive } from '../src/core/redaction';
 import { setLocale, localizeGame, gameTexts, getDirection, t } from '../src/platform/i18n';
 import { AccountScopeChangedError, visibleErrorMessage } from '../src/core/account-scope';
 import { ApiError } from '../src/core/api';
+import { REACTION_COOLDOWN_MS } from '../src/core/reactions';
 import { matchOutcome } from '../src/core/results';
 import { presentationSteps } from '../src/game/interactions';
 
@@ -50,6 +51,56 @@ function testRuntime() {
     if (!result.ok) throw new Error(result.message); return result.result;
   };
 }
+
+test('match reactions wait for the server acknowledgement and the full cooldown', async t => {
+  browserStorage(true);
+  const match = {
+    id: 'reaction-match', game_id: 'bundled-tictactoe', game_version: 1,
+    owner_user_id: 'visitor', match_kind: 'multiplayer', status: 'ongoing',
+    players: [{id: 'visitor', user_id: 'visitor', player_index: 0, kind: 'human'},
+      {id: 'opponent', user_id: 'opponent', player_index: 1, kind: 'human'}],
+    state: {}, move_count: 0, turn_of_player_indices: [0],
+  };
+  let posts = 0;
+  let start!: () => void;
+  let acknowledge!: () => void;
+  const firstRequest = new Promise<void>(resolve => { start = resolve; });
+  const firstResponse = new Promise<void>(resolve => { acknowledge = resolve; });
+  const restore = mockedFetch(async url => {
+    if (url.pathname === '/matches/reaction-match') return match;
+    if (url.pathname === '/matches/reaction-match/reactions') {
+      if (++posts === 1) {
+        start();
+        await firstResponse;
+      }
+      return {emote: '🦊'};
+    }
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    await store.actions.selectMatch(match.id);
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const first = store.actions.sendMatchReaction(match.id, '🦊');
+    await firstRequest;
+    t.mock.timers.tick(119);
+    assert.deepEqual(store.getSnapshot().blockedReactionMatchIds, [match.id]);
+    assert.equal(await store.actions.sendMatchReaction(match.id, '🦊'), false);
+    acknowledge();
+    assert.equal(await first, true);
+
+    t.mock.timers.tick(REACTION_COOLDOWN_MS - 34);
+    assert.equal(await store.actions.sendMatchReaction(match.id, '🦊'), false);
+    assert.equal(posts, 1);
+    t.mock.timers.tick(34);
+    assert.deepEqual(store.getSnapshot().blockedReactionMatchIds, []);
+    assert.equal(await store.actions.sendMatchReaction(match.id, '🦊'), true);
+    assert.equal(posts, 2);
+  } finally {
+    t.mock.timers.reset();
+    restore();
+  }
+});
 
 test('signed-out users must sign in before creating any match',async()=>{
   browserStorage();const restore=mockedFetch();

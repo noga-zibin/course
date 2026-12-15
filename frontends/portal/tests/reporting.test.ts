@@ -133,3 +133,22 @@ test('call game launch reports unexpected conflicts and keeps the waiting respon
     assert.deepEqual(reports,[`HTTP 409 POST ${path}`]);
   }finally{configureReporter(()=>{});}
 });
+
+test('only a confirmed match reaction cooldown is excluded from automatic reports', async () => {
+  const reports: string[] = [];
+  configureReporter((kind, error) => { if (kind === 'http_error') reports.push(String(error)); });
+  try {
+    const path = '/matches/sample-match/reactions';
+    let body = JSON.stringify({detail: 'Patientez un instant.', code: 'reaction_cooldown'});
+    const observed = observeHttpResponses(async () => new Response(body, {status: 429}));
+    const api = new PortalApi('https://example.test', () => 'fr', observed);
+    await assert.rejects(api.request('POST', path),
+      error => error instanceof ApiError && error.status === 429 && error.code === 'reaction_cooldown');
+    assert.deepEqual(reports, []);
+    body = 'Rate limited by the gateway';
+    await assert.rejects(api.request('POST', path), /Invalid server response/);
+    assert.deepEqual(reports, [`HTTP 429 POST ${path}`]);
+  } finally {
+    configureReporter(() => {});
+  }
+});

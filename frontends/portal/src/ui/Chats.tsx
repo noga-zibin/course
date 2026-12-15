@@ -316,10 +316,12 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     }));
   };
   const [animalsOpen,setAnimalsOpen]=useState(false);
+  const reactionBlocked=!!matchReactionId&&p.blockedReactionMatchIds.includes(matchReactionId);
   const chooseAnimal=(emoji:string)=>sendText(()=>run(async()=>{
     scroll.current.nearBottom=true;
-    if(matchReactionId)await p.actions.sendMatchReaction(matchReactionId,emoji);
-    else await p.actions.queueChat(room.id,randomUUID(),emoji);
+    if(matchReactionId){
+      if(!await p.actions.sendMatchReaction(matchReactionId,emoji))return;
+    }else await p.actions.queueChat(room.id,randomUUID(),emoji);
     setAnimalsOpen(false);
     await feed.refresh();
   }));
@@ -608,7 +610,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       {children}
     </ScrollView></View>
     {fill?!!queued.length&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{attachmentDrafts}</ScrollView>:attachmentDrafts}
-    {animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
+    {animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText||reactionBlocked} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
     <Row style={[s.composerBar,{backgroundColor:colors.surface,borderColor:colors.border}]}>
       <View ref={attachmentButton} collapsable={false}>
         <Button secondary compact label="Add attachment" expanded={!!attachmentMenu} disabled={mediaAction.pending}
