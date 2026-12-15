@@ -376,6 +376,14 @@ moves, captures, bar entry and bearing off.
 Give the renderer only the card identities and counts the current viewer may
 see. A face-down card uses covered artwork and a generic accessibility label.
 
+Size the **exposed area** of each selectable object after fitting the viewport.
+For example, a 60-unit card on a 900-unit board fitted to 360 pixels is at
+most 24 pixels wide. Use multiple centered rows with enough spacing to read
+the faces. Check that tapping a visible edge selects the intended card.
+For a multi-card action, toggle the chosen IDs in `local_state`, highlight
+possible extensions and submit one matching legal move on confirmation.
+Reset that selection on a new position or a change of viewer.
+
 ### Groups, pivots and mirrors
 
 Any piece can be a parent. Use the invisible `group` shape for a parent that
@@ -906,6 +914,14 @@ choices in `local_state` until the final event emits `make_move`.
 
 ## Assets and hidden information
 
+In a structured Portal build, `svg_assets_json` encodes an object mapping
+asset IDs to original inert SVG strings. The worker encodes and validates
+them as the inline assets below. Use a board's `background_asset` for fixed
+art and a piece type's `asset` for distinctive objects. Keep interactive
+pieces, changing values and translated labels separate from the background.
+`motion_json` encodes the package's `motion` object. Use short transitions
+to explain a change in state. Supply `{}` for each unused field.
+
 An asset descriptor looks like:
 
 ```json
@@ -991,6 +1007,12 @@ contents as `ui_code` when assembling the JSON request. The same applies to
 `server_code`; authors do not need to maintain escaped JavaScript manually.
 
 ## Validate, playtest and publish
+
+Follow the [rendered draft review](../GAME_DEVELOPMENT_GUIDE.md#review-the-rendered-draft-before-translation)
+before localization. Check fit on the busiest turn, then play the proposed
+controls. Validate a second legal path, a canceled selection, a forced action
+where applicable and the visible result. Keep the public position readable
+throughout replay and hide any private information from other viewers.
 
 To inspect a reducer response in isolation, call the server probe:
 

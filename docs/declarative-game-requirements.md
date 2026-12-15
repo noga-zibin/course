@@ -218,6 +218,9 @@ Composite pieces attach via `parent` and share a pivot and group actions.
 
 Before accepting a game or host update, verify:
 
+- The catalog thumbnail shows distinctive equipment or an important moment.
+  The opening shows the same game and makes the first decision obvious.
+  Follow the [visual review checklist](../GAME_DEVELOPMENT_GUIDE.md#review-the-rendered-draft-before-translation).
 - Rules and presentation execute in QuickJS using JSON messages, with no game
   HTML or WebView dependency; invalid and out-of-turn moves remain rejected by
   the server.
@@ -241,8 +244,7 @@ directions, including the reviewer's moves. Play history advances in recorded
 order after each animation settles; Pause stops automatic advancement. Manual
 steps or returning to live also stop playback. History remains read-only, and
 reduced-motion users receive immediate scenes with readable playback intervals.
-The schema exposes reusable primitives and per-game piece types, rather than
-the complete shared component collection described above. Rendered minimum
-sizes and the full acceptance checklist require device-level verification;
-passing the JSON schema does not guarantee them. Native clients still need
-their own renderer and host bridge.
+The shared renderer includes [cards, piles, dice, counters and hand layouts](declarative-games.md#shared-game-pieces).
+Use these wherever they match the equipment. The builder's web previews
+show fitted scenes. Verify gestures, safe areas, accessibility and native
+layout on the relevant devices as well.

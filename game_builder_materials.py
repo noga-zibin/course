@@ -28,6 +28,14 @@ def require_visible_cards(spec, scene, context):
     raise ValueError(f"{context} must show playing cards using visible card or occupied card_pile pieces.")
 
 
+def check_card_choices(scene, choices):
+    buttons = sum(c.get("kind", "button") == "button" for c in scene.get("controls", []))
+    if (buttons >= choices >= 10 and not scene.get("targets")
+            and not any(p.get("actions") for p in visible_pieces(scene).values())):
+        raise ValueError(f"{buttons} buttons for {choices} choices with no interactive pieces. "
+                         "Select cards directly, then use one contextual action. Keep pass or confirm separate.")
+
+
 def rehearse(draft):
     schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
     logic = GameLogic(draft["server_code"], game_schemas=schemas)
@@ -210,6 +218,13 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
             for key, path in paths.items())):
         raise ValueError("Supply at most 40 action_paths keyed by rehearsal move number, with 1–32 events each.")
 
+    snapshots = {}
+
+    def capture(label, message, scene):
+        # The browser gets only the scene and renderer metadata from a synthetic match.
+        snapshots[label] = {**message, "state": {}, "view": scene}
+
+    busiest = None
     seen_actions = set()
     for index, entry in enumerate(steps):
         move = entry["move"]
@@ -228,6 +243,19 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
                              public_rules_state=public)
         try:
             frame = ui.reduce(message)
+            scene = frame["scene"]
+            view = message["view"]
+            choices = view.get("legal_moves") if isinstance(view, dict) else None
+            count = len(choices) if isinstance(choices, list) else 0
+            if card_game:
+                check_card_choices(scene, count)
+            if index == 0:
+                capture("opening", message, scene)
+            else:
+                density = (len(scene.get("controls", [])), count, len(scene.get("pieces", [])))
+                if busiest is None or density > busiest:
+                    busiest = density
+                    capture("busy turn", message, scene)
             if index == 0 and card_game:
                 require_visible_cards(spec, frame["scene"], "The opening turn")
             if path is None:
@@ -265,13 +293,18 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
         except ValueError as exc:
             raise ValueError(f"Walkthrough move {index + 1} cannot be played through the UI: {exc}") from exc
 
-    def picture(result, ctx, seat, caption, *, opening=False):
+    def picture(result, ctx, seat, caption, *, sample=None):
         message = ui_message(logic, result, ctx, seat, rehearsal["seed"], spec.get("strings"),
                              public_rules_state=public)
-        if "acting_for_player_index" in message:
-            message["acting_for_player_index"] = None
+        if sample:
+            message["replay"] = {"index": ctx["move_count"], "total": len(steps)}
+        elif message["acting_for_player_index"] is None and result["turn"] and "waiting" not in snapshots:
+            capture("waiting", message, ui.reduce(message)["scene"])
+        message["acting_for_player_index"] = None
         scene = ui.reduce(message)["scene"]
-        if opening and card_game:
+        if sample:
+            capture(sample, message, scene)
+        if sample == "walkthrough opening" and card_game:
             require_visible_cards(spec, scene, "The read-only opening shown in the walkthrough")
         return image_for(spec, scene, caption)
 
@@ -302,6 +335,8 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
                if kind == "terminal" else {}),
         })
     sample = steps[indexes[1]]
+    last = steps[-1]
+    picture(last["before"], last["ctx"], 0, "Final choice", sample="before final move")
     walk = [{"text": captions[0]}]
     for index, entry in enumerate(steps):
         caption = captions[index + 1] if index < 3 else captions[4] if index == len(steps) - 1 else None
@@ -314,10 +349,11 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
         "unit_tests": {**draft["unit_tests"], "cases": cases},
         "images": [
             cover,
-            picture(steps[0]["before"], steps[0]["ctx"], 0, "Opening position", opening=True),
+            picture(steps[0]["before"], steps[0]["ctx"], 0, "Opening position", sample="walkthrough opening"),
             picture(sample["before"], sample["ctx"], 0, "During the game"),
-            picture(steps[-1]["after"], steps[-1]["ctx"], 0, "Finished game"),
+            picture(last["after"], {**last["ctx"], "move_count": len(steps)}, 0, "Finished game", sample="finish"),
         ],
+        "_review_scenes": snapshots,
     }
 
 

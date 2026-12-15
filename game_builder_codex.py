@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,14 @@ import uuid
 MODEL = "gpt-6-luna"
 IDLE_SECONDS = 240
 TURN_SECONDS = 900
+REVIEW_SECONDS = 180
+
+
+@dataclass(frozen=True)
+class ReviewTurn:
+    prompt: str
+    schema: dict
+    inputs: list
 
 
 class CodexError(Exception):
@@ -125,14 +134,21 @@ class Session:
             raise CodexError("Codex returned an unexpected permission or model configuration.")
         thread_id = thread["thread"]["id"]
         deadline = time.monotonic() + TURN_SECONDS
+        review_allowance = REVIEW_SECONDS
         request_id = 3
         while True:
             text = self.run_turn(thread_id, request_id, prompt, schema, effort, call_tool, web_search, deadline, inputs)
             following = advance(text) if advance else None
             if following is None:
                 return text
-            inputs = ()
-            prompt, schema = following
+            if isinstance(following, ReviewTurn):
+                # One allowance per session, even when the review asks for several revisions.
+                deadline += review_allowance
+                review_allowance = 0
+                prompt, schema, inputs = following.prompt, following.schema, following.inputs
+            else:
+                inputs = ()
+                prompt, schema = following
             request_id += 1
 
     def run_turn(self, thread_id, request_id, prompt, schema, effort, call_tool, web_search, turn_deadline, inputs=()):
@@ -143,7 +159,10 @@ class Session:
         # A turn can begin emitting events as soon as it starts. Handle both
         # its RPC response and its notifications in the same loop.
         self.send({"id": request_id, "method": "turn/start", "params": turn})
-        deadline = min(turn_deadline, time.monotonic() + IDLE_SECONDS)
+        # Cap uninterrupted generation below the build lease. Each actual tool
+        # call renews that lease. Streaming a long reducer is useful activity.
+        generation_deadline = min(turn_deadline, time.monotonic() + 360)
+        deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
         text = ""
         while True:
             event = self.read(deadline)
@@ -155,9 +174,12 @@ class Session:
                 success = not isinstance(content, dict) or "error" not in content
                 self.send({"id": event["id"], "result": {"success": success,
                            "contentItems": [{"type": "inputText", "text": json.dumps(content, ensure_ascii=False)}]}})
-                deadline = min(turn_deadline, time.monotonic() + IDLE_SECONDS)
+                generation_deadline = min(turn_deadline, time.monotonic() + 360)
+                deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
             elif method and "id" in event:
                 self.deny(event)
+            elif method == "item/agentMessage/delta" and params.get("threadId") == thread_id and params.get("delta"):
+                deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
             elif method == "item/started":
                 item_type = params["item"]["type"]
                 if item_type in {"commandExecution", "fileChange", "mcpToolCall", "collabAgentToolCall"} or (

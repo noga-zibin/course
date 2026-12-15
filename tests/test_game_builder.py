@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from game_platform.api import create_app
 from game_platform import game_builder, game_builder_materials
 from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, BuildDeleted, Conversations, run_turn
-from game_platform.game_builder_codex import MODEL, CodexError, Session, command
+from game_platform.game_builder_codex import MODEL, CodexError, ReviewTurn, Session, command
 from game_platform.game_contract import verify_examples
 from game_platform.game_logic import InvalidMoveError
 from game_platform.game_ui_actions import scene_event
@@ -328,6 +328,10 @@ def test_codex_authoring_stages_reuse_one_thread(monkeypatch):
         {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
         {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "presentation"}}},
         {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+        {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "reviewed"}}},
+        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+        {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "localized"}}},
+        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
     ])
 
     def request(id, method, params):
@@ -337,17 +341,23 @@ def test_codex_authoring_stages_reuse_one_thread(monkeypatch):
     monkeypatch.setattr(session, "request", request)
     monkeypatch.setattr(session, "send", sent.append)
     monkeypatch.setattr(session, "read", lambda deadline: next(events))
-    result = session.run("Instructions", "Write rules",
-                         advance=lambda reply: ("Write presentation", None) if reply == "rules" else None,
+    preview = {"type": "image", "url": "data:image/jpeg;base64,preview"}
+    stages = {"rules": ("Write presentation", None),
+              "presentation": ReviewTurn("Review", game_builder.VISUAL_REVIEW, [preview]),
+              "reviewed": ("Translate", None)}
+    result = session.run("Instructions", "Write rules", advance=stages.get,
                          inputs=[{"type": "image", "url": "data:image/jpeg;base64,fixture"}])
-    assert result == "presentation"
+    assert result == "localized"
     assert requests == ["initialize", "thread/start"]
     turns = [message for message in sent if message["method"] == "turn/start"]
-    assert [turn["params"]["threadId"] for turn in turns] == ["same-thread", "same-thread"]
-    assert [turn["params"]["input"][0]["text"] for turn in turns] == ["Write rules", "Write presentation"]
+    assert [turn["params"]["threadId"] for turn in turns] == ["same-thread"] * 4
+    assert [turn["params"]["input"][0]["text"] for turn in turns] == [
+        "Write rules", "Write presentation", "Review", "Translate"]
     assert turns[0]["params"]["input"][1]["type"] == "image"
     assert len(turns[1]["params"]["input"]) == 1
-    assert [turn["id"] for turn in turns] == [3, 4]
+    assert turns[2]["params"]["input"][1:] == [preview]
+    assert len(turns[3]["params"]["input"]) == 1
+    assert [turn["id"] for turn in turns] == [3, 4, 5, 6]
 
 
 @pytest.mark.parametrize("public", [True, False])
@@ -378,6 +388,20 @@ def test_generated_materials_replay_original_rules(public):
                               all_state_public=public) == []
     assert len(material["images"]) == 4
     assert material["images"][0] == {"caption": "Cover", "svg": COVER_SVG}
+    samples = material["_review_scenes"]
+    assert samples["opening"]["acting_for_player_index"] is not None
+    assert samples["waiting"]["acting_for_player_index"] is None
+    assert all(s["state"] == {} and "legal_moves" not in s["view"] for s in samples.values())
+    assert samples["before final move"]["replay"]["index"] == len(rehearsal["turns"]) - 1
+    assert samples["finish"]["status"] == "over"
+    assert samples["finish"]["replay"]["index"] == len(rehearsal["turns"])
+
+
+def test_card_choice_check_catches_button_only_move_lists():
+    scene = {"pieces": [], "controls": [{"kind": "button"}] * 16}
+    with pytest.raises(ValueError, match="Select cards directly"):
+        game_builder_materials.check_card_choices(scene, 16)
+    game_builder_materials.check_card_choices({"controls": [{"kind": "button"}]}, 16)
 
 
 def test_generated_card_game_materials_reject_an_opening_without_cards():
@@ -707,3 +731,53 @@ def test_game_api_retries_temporary_reads_without_replaying_writes(monkeypatch, 
         with pytest.raises(game_builder.TransientBuildError):
             agent.game_api("/games/three-squares", body=body, method=method)
     assert attempts == [method] * request_count
+
+
+def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    preview = [{"type": "image", "url": "data:image/jpeg;base64,sample"}]
+    calls = []
+
+    def materials(operation, draft, **details):
+        calls.append(operation)
+        if operation == "rehearse":
+            return {"turns": [{"move": {}, "player": "one", "after": {"outcome": {}}}], "initial_view": {}}
+        assert "assets" in draft["declarative_ui"]
+        return {"_review_scenes": {}, "images": [{"svg": COVER_SVG}],
+                "walkthrough": {"steps": [{"text": text} for text in details["captions"]]}}
+
+    def respond(instructions, prompt, *, schema, advance, call_tool, inputs=None, **_):
+        if schema is game_builder.PLAN_STAGE:
+            assert advance("{}")[1] is game_builder.RULE_STAGE
+            rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
+                         all_state_public=True, state_fields=[], view_fields=[], move_variants=[{"fields": []}],
+                         helpers="", new_match="return {};", apply_move="return {};",
+                         computer_move="return {};", random_move="return {};")
+            assert advance(json.dumps(rules))[1] is game_builder.PRESENTATION_STAGE
+            presentation = dict(viewport_json='{"width":300,"height":300}',
+                                boards_json='[{"id":"b","kind":"free","x":0,"y":0,"width":300,"height":300}]',
+                                piece_types_json='{"mark":{"shape":"image","asset":"mark"}}',
+                                svg_assets_json=json.dumps({"mark": COVER_SVG}), motion_json="{}",
+                                strings_json='{"server_illegal_move":"Illegal move"}',
+                                helpers="", reduce="return {scene:{}};", ui_instructions="Tap.",
+                                cover_svg=COVER_SVG, captions=["Goal", "One", "Two", "Three", "End"])
+            turn = advance(json.dumps(presentation))
+            assert isinstance(turn, ReviewTurn), turn
+            assert turn.inputs == preview
+            raise game_builder.TransientBuildError("Lost session")
+        assert schema is game_builder.VISUAL_REVIEW and inputs == preview
+        revised = advance(json.dumps({"changes": [{"field": "ui_instructions", "source": "Tap a square."}],
+                                      "captions": []}))
+        assert isinstance(revised, ReviewTurn)
+        prompt, schema = advance('{"changes":[],"captions":[]}')
+        assert schema is game_builder.LOCALIZATION_STAGE and "Tap a square." in prompt
+        assert "_review_scenes" not in call_tool("read_game_draft", {"fields": ["_review_scenes"]})
+        raise game_builder.Published()
+
+    monkeypatch.setattr(agent, "read_contract", lambda _: [])
+    monkeypatch.setattr(agent, "draft_materials", materials)
+    monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(game_builder, "review_input", lambda *_: ([], preview))
+    agent.author({"secret": "private"}, [{"role": "user", "text": "Build."}], None,
+                 lambda *_: None, lambda *_: None, catalog_review={})
+    assert calls == ["rehearse", "complete", "complete"]

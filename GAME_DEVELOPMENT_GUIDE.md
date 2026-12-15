@@ -24,6 +24,22 @@ It has public web search, scoped BuildPlay API tools and optional temporary
 scratch files. Use `write_scratch_file` and `read_scratch_file` with plain
 filenames. The scratch directory is deleted when the request ends.
 
+## Plan a game a player can recognize
+
+Describe the first meaningful decision before designing the screen. Identify
+the objects in play, what each seat knows, which choices are legal and how
+the player selects, changes and commits one. Repeat for the busiest turn.
+For a traditional game, check the physical layout and conventions as well as
+the written rules. For an original game, choose a consistent visual theme and
+make its central mechanic clear from the opening position.
+
+Give the play area the most space. Group each player's pieces and resources,
+keep scores near their owners and use a consistent color, outline and shape
+language for selection and legal destinations. Make the last change easy to
+follow. A new player should see what to do without opening the rules.
+
+## Implementation
+
 The builder also has a shared read-only `core/` directory containing the
 tracked GitHub repository. The worker refreshes `main` before authoring
 and pins that commit for the build. Use `list_core_directory` to find files
@@ -56,6 +72,11 @@ normal submission, server checks, and scene play tests afterward.
    For races with several pieces, the computer should advance the whole side toward
    distinct goal slots and clear starting areas so other seats can finish. Rehearse a
    complete game to catch bots that undo moves or get stuck at a goal entrance.
+   Give the computer a strategy grounded in what its seat can see. Check a
+   position with an immediate win, one with an obvious threat, and a choice
+   between short-term points and progress. Use random play to explore other
+   branches. Preserve the player's decisions even when a bot would always
+   choose one option.
 2. Define state, move and view schemas and complete initial, intermediate and terminal examples.
    For public games, omit `viewFor` or follow the [identity view contract](docs/server-side-game-api.md#public-rules-state-and-private-projections)
    and derive player-specific display data inside the presentation reducer.
@@ -118,6 +139,31 @@ normal submission, server checks, and scene play tests afterward.
    For a long scenario, `play_suggested` previews bot-selected UI events and submits
    them in bounded batches through the same play API. The server still checks each
    submitted event and the scenario outcome.
+
+## Review the rendered draft before translation
+
+In a staged new build the Portal returns the cover at 256×144 and samples
+from the shared web renderer. Review the opening, a busy live turn in portrait
+and landscape, a waiting seat when applicable, and the walkthrough through
+the final choice and result. The pictures use synthetic play and English
+strings. They show the game panel, excluding the surrounding Portal.
+
+- Trace a move from the visible board. Check that someone can find an alternate
+  legal choice and change a partial selection. Fix tiny faces, overlapping
+  hit areas, duplicate controls and any menu of internal move IDs.
+- Compare the active and waiting views. Preserve the visible game when input
+  is disabled. Check that the walkthrough captions match the visible pieces
+  and the final score and winner are apparent.
+- Check the smallest reported SVG button bounds alongside the image. Bounds
+  alone cannot detect occlusion or guarantee a usable touch target. Reflow
+  cramped content and remove wasted margins before reducing sizes.
+- Submit complete replacements for changed presentation fields. The worker
+  repeats validation and review for up to two rounds of edits. Translate the
+  accepted version. Check that longer translations and RTL text still fit.
+
+If rendering is unavailable, use the scene counts, source and fitted-size
+estimates and state that limitation. Static previews complement the recorded
+interaction tests. They cannot verify gestures, timing or native device layout.
 
 ## Catalog cover artwork
 
