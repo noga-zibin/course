@@ -55,6 +55,8 @@ test('moved bug control clamps after viewport changes and retains keyboard activ
   await expect.poll(async()=>(await control.boundingBox())!.x).toBeGreaterThan(800);
   await page.setViewportSize({width:320,height:480});
   await expect.poll(async()=>{const box=(await control.boundingBox())!;return box.x>=0&&box.y>=0&&box.x+box.width<=320&&box.y+box.height<=480;}).toBe(true);
+  await control.focus();
+  await expect(control).toBeFocused();
   await control.press('Enter');
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeVisible();
 });

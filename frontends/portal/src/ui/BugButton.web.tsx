@@ -59,13 +59,14 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false
     Object.assign(node.style,{position:'fixed',inset:'0',width:'100%',height:'100%',margin:'0',padding:'0',border:'0',background:'transparent',pointerEvents:'none',zIndex:'2147483647',overflow:'visible'});
     const place=(promote=false)=>{
       const modals=Array.from(document.querySelectorAll('dialog[open]')).filter(dialog=>{try{return dialog.matches(':modal');}catch{return true;}});
+      const portalModal=document.querySelector('[role="dialog"][aria-modal="true"]');
       setReportOpen(modals.some(dialog=>dialog.hasAttribute('data-bug-report-dialog')));
-      setModalOpen(modals.length>0||Boolean(document.querySelector('[role="dialog"][aria-modal="true"]')));
+      setModalOpen(modals.length>0||Boolean(portalModal));
       setBrowserFullscreen(Boolean(document.fullscreenElement));
-      // Modal dialogs make outside descendants inert, so the control must move
-      // inside the active modal as well as rise in the browser top layer.
+      // Native dialogs make outside nodes inert. The Portal modal also keeps
+      // keyboard focus within its descendants, even for a top-layer popover.
       const active=document.activeElement?.closest('dialog');
-      const parent=(active&&modals.includes(active)?active:modals[modals.length-1])||document.fullscreenElement||document.body;
+      const parent=(active&&modals.includes(active)?active:modals[modals.length-1])||portalModal||document.fullscreenElement||document.body;
       const moved=node.parentElement!==parent;if(moved)parent.appendChild(node);
       if(typeof node.showPopover==='function'){
         try {if(promote&&node.matches(':popover-open'))node.hidePopover();if(!node.matches(':popover-open'))node.showPopover();}catch{/* Detached during an update. */}

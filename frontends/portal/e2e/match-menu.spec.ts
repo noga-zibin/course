@@ -103,8 +103,11 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
     for(const remoteWidth of [390,650,768]){
       await page.setViewportSize({width:remoteWidth,height:900});
       await expect(page.getByTestId('header-games')).toHaveCount(0);
-      const menuBox=(await menu.boundingBox())!,remote=(await page.getByTestId('history-start').boundingBox())!;
-      expect(remote.y>=menuBox.y+menuBox.height).toBe(remoteWidth===390);
+      await expect.poll(async()=>{
+        const menuBox=await menu.boundingBox(),remote=await page.getByTestId('history-start').boundingBox();
+        if(!menuBox||!remote)return null;
+        return remote.y>=menuBox.y+menuBox.height;
+      }).toBe(remoteWidth===390);
     }
     await menu.click();await page.getByTestId('header-matches').click();
     await menu.click();
