@@ -219,8 +219,12 @@ def suggest_events(body, progress):
         seat = runner.seat()
         ctx = trial["ctx"]
         move_number = ctx["move_count"]
-        # For a prescribed winner, let that seat use the stronger policy.
-        callback = "computerMove" if desired_winner in (None, seat) else "randomMove"
+        # Give opponents room to leave setup positions before weakening their
+        # play. Periodic computer moves keep a random opponent from blocking
+        # the path indefinitely.
+        round_number = move_number // len(ctx["players"])
+        use_computer = desired_winner in (None, seat) or round_number < 12 or round_number % 4 == 0
+        callback = "computerMove" if use_computer else "randomMove"
         if not runner.logic.has(callback):
             callback = "randomMove" if callback == "computerMove" else "computerMove"
         try:
