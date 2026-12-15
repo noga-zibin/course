@@ -171,8 +171,8 @@ test('friend preview keeps self-code validation visible without filing an automa
     const message = `HTTP 400 GET ${path}`;
     const logs = diagnosticSnapshot().logs as {level: string; message: string}[];
     assert.ok(logs.some(log => log.level === 'warn' && log.message === message));
-    assert.deepEqual(reports, []);
-    assert.deepEqual(telemetry, []);
+    assert.equal(reports.length, 0);
+    assert.equal(telemetry.length, 0);
 
     body = 'Bad request from the gateway';
     await assert.rejects(api.request('GET', path), /Invalid server response/);
