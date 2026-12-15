@@ -78,7 +78,8 @@ variant, state the choice, and proceed without asking for confirmation. A reques
 to build poker with no further qualification means a heads-up, single-hand
 no-limit Texas Hold’em table. Support additional seats when the player asks for them.
 For Chinese Checkers, use the ordinary rules with ten marbles and the opposite
-tip as the goal. Treat extra camp restrictions as variants. In the standard
+tip as the goal. Use the shared axialStarBoard(4) for the board geometry in the
+rules and presentation. Treat extra camp restrictions as variants. In the standard
 rules, a marble may move into any empty position it can legally reach, including
 empty holes in an opponent's starting triangle. Jumps never remove marbles.
 Look up unfamiliar rules and choose reasonable
@@ -370,6 +371,46 @@ function minCostGoalAssignment(costs) {
         } while (column !== 0);
     }
     return -columnPotential[0];
+}
+"""
+
+AXIAL_STAR_BOARD = """
+function axialStarBoard(radius) {
+    const coords = [];
+    const index = new Map();
+    function add(q, r) {
+        const id = coords.length;
+        coords.push([q, r]);
+        index.set(q + "," + r, id);
+        return id;
+    }
+    for (let q = -radius; q <= radius; q++) {
+        for (let r = -radius; r <= radius; r++) {
+            if (Math.abs(q + r) <= radius) add(q, r);
+        }
+    }
+    const arms = [];
+    for (let side = 0; side < 6; side++) {
+        const arm = [];
+        for (let depth = 1; depth <= radius; depth++) {
+            for (let r = -radius; r <= -depth; r++) {
+                let q = radius + depth;
+                let row = r;
+                for (let rotation = 0; rotation < side; rotation++) [q, row] = [-row, q + row];
+                arm.push(add(q, row));
+            }
+        }
+        arms.push(arm);
+    }
+    const directions = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+    const neighbors = coords.map(([q, r]) => directions
+        .map(([dq, dr]) => index.get((q + dq) + "," + (r + dr)))
+        .filter(id => id !== undefined));
+    const jumps = coords.map(([q, r]) => directions
+        .map(([dq, dr]) => [index.get((q + dq) + "," + (r + dr)),
+                            index.get((q + 2 * dq) + "," + (r + 2 * dr))])
+        .filter(([over, landing]) => over !== undefined && landing !== undefined));
+    return {coords, arms, neighbors, jumps};
 }
 """
 
@@ -993,6 +1034,9 @@ class BuildAgent:
                         "max(|q|,|r|,|s|)<=R. To attach outward triangles to its sides, the first triangle has "
                         "q=R+k with r from -R through -k inclusive for k=1..R. Rotate it by (q,r)->(-r,q+r) "
                         "for the other sides. Check that all base holes join the hexagon along its edge. "
+                        "Use the supplied axialStarBoard(radius) when you need this topology. It returns "
+                        "{coords,arms,neighbors,jumps}; coords are [q,r], arms list hole IDs, and jumps lists "
+                        "[over,landing] pairs per hole. Generate rules from those IDs. "
                         "For a multi-piece race, score progress for the entire side toward distinct goal slots. "
                         "Use the supplied minCostGoalAssignment(costs) for equal numbers of pieces and goal "
                         "slots. Pass a square matrix: one row per piece and one column per goal, with an "
@@ -1160,6 +1204,8 @@ class BuildAgent:
                             source = ACTION_PREFIXES + source
                         if re.search(r"\bminCostGoalAssignment\s*\(", source):
                             source = GOAL_ASSIGNMENT + source
+                        if re.search(r"\baxialStarBoard\s*\(", source):
+                            source = AXIAL_STAR_BOARD + source
                         draft = {**payload, "server_code": source, "unit_tests": schemas}
                         self.check_candidate_fields(draft)
                         review = call_tool("rehearse_game_draft", {})
@@ -1173,6 +1219,8 @@ class BuildAgent:
                             "controls, and five genuine captions. Return the reducer body "
                             "without surrounding braces or a function declaration. The worker supplies the "
                             "gameUI wrapper, format and version. The exact presentation shape is strict. "
+                            "If the rules use axialStarBoard(radius), call it with the same radius in your "
+                            "presentation helpers to use the same hole IDs and coordinates. "
                             "viewport_json is {width,height,camera_enabled?}. boards_json is a bare array "
                             "of {id,kind,x,y,width,height,color?}; kind:'free' supports x/y positions, while "
                             "kind:'grid' also requires rows and columns. piece_types_json is a dictionary "
@@ -1241,6 +1289,8 @@ class BuildAgent:
                             raise BuildError("Explain how to play using the controls your reducer offers.")
                         ui_source = (payload["helpers"] + "\nconst gameUI = {reduce(input, localState) {\n" +
                                      payload["reduce"] + "\n}};")
+                        if re.search(r"\baxialStarBoard\s*\(", ui_source):
+                            ui_source = AXIAL_STAR_BOARD + ui_source
                         presentation = {"format": "buildplay-ui", "version": 1, "ui_code": ui_source,
                                         **{key: json.loads(payload[key + "_json"])
                                            for key in ("viewport", "boards", "piece_types", "strings")}}

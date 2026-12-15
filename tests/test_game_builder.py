@@ -383,6 +383,18 @@ def test_goal_assignment_allocates_a_distinct_destination_to_each_piece():
     assert vm.eval("minCostGoalAssignment([[0, 1], [1, 0]])") == 0
 
 
+def test_axial_star_attaches_each_ten_hole_arm_along_a_full_edge():
+    vm = quickjs.Context()
+    vm.eval(game_builder.AXIAL_STAR_BOARD)
+    assert vm.eval("""
+        const star = axialStarBoard(4);
+        star.coords.length === 121 &&
+        new Set(star.coords.map(point => point.join(","))).size === 121 &&
+        star.arms.every(arm => arm.length === 10 &&
+            arm.filter(id => star.neighbors[id].some(neighbor => neighbor < 61)).length === 4)
+    """)
+
+
 def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     calls = []
