@@ -512,6 +512,10 @@ test('a full legacy browser cache is evicted automatically while durable saves a
   await page.goto(`/portal#game=${created.id}`);
   await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
   await expect(page.getByText(/Could not save downloaded data|Saved data needs attention/)).toHaveCount(0);
+  await expect.poll(()=>page.evaluate(()=>{
+    const legacy=localStorage.getItem('game-platform.portal.v1.visitor');
+    return legacy!==null&&!Object.hasOwn(JSON.parse(legacy).responses,'/old-unused-download');
+  })).toBe(true);
   const preserved=await page.evaluate(()=>{
     const legacy=JSON.parse(localStorage.getItem('game-platform.portal.v1.visitor')!);
     const current=Object.keys(localStorage).find(key=>key.startsWith('buildplay.shared.v1.')&&key.endsWith('.visitor'))!;
