@@ -556,8 +556,8 @@ legacy rosters.
   [Permanent recruitment and conversion history](docs/recruitment-history.md)
   preserves allocation/event evidence and inviter ancestry after account or match
   deletion. `GET /users/me/recruitment` returns your inviter chain; protected
-  `/admin/recruitment/{user_id}` and `/admin/conversion-funnel` report retained
-  history, with `/admin/conversion-funnel/events` for paginated events and
+  `/admin/recruitment/{user_id}` reports retained ancestry, with
+  `/admin/conversion-funnel/events` for paginated events and
   `/admin/conversion-funnel/invites` for archived invitation allocations.
 
 ### Languages

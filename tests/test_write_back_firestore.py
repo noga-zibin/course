@@ -290,7 +290,6 @@ def test_user_code_allocation_checks_cold_and_pending_reservations_in_ram():
 
 
 def test_create_match_uses_no_point_reads_with_warm_dependencies():
-    from game_platform.conversion_funnel import summary
     from game_platform.tests.helpers import Api
 
     remote = PausedFirestore()
@@ -318,8 +317,10 @@ def test_create_match_uses_no_point_reads_with_warm_dependencies():
         assert second.json()["invite_code"] == "bbbb"
         match_ref = store.ref("matches", "second-match")
         assert remote.read_paths == []
-        assert summary(store, match_id="second-match")["events"] == {"invite_created": 1}
-        assert summary(store, owner_user_id=owner)["events"] == {"invite_created": 2}
+        events = store.list_analytics("funnel_events", filters=[("owner_user_id", "==", owner)])
+        assert sorted((row["match_id"], row["event"]) for row in events) == [
+            ("first-match", "invite_created"), ("second-match", "invite_created"),
+        ]
 
         remote.read_paths.clear()
         replay = create("second-match")

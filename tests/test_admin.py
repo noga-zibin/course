@@ -69,7 +69,7 @@ def test_admin_pages_use_google_sessions_and_machine_apis_keep_their_contract() 
         assert response.headers["location"].startswith("/auth/admin-login?next=")
     login_google_admin(client)
     assert client.get("/stats", follow_redirects=False).status_code == 200
-    for path in ("/admin", "/admin/login", "/admin/invites", "/admin/ratings",
+    for path in ("/admin", "/admin/login", "/admin/invites", "/admin/ratings", "/admin/conversion-funnel",
                  "/static/admin.html", "/static/admin.js", "/static/ratings.html", "/static/ratings.js",
                  "/v2/admin/referrals/summary", "/v2/admin/referrals/users"):
         assert client.get(path, follow_redirects=False).status_code == 404

@@ -6,7 +6,6 @@ from unittest.mock import patch
 import pytest
 from google.api_core.exceptions import Aborted
 
-from game_platform.conversion_funnel import summary
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import Transaction, query_store
 from game_platform.tests.helpers import Api
@@ -101,8 +100,8 @@ def test_owner_poll_skips_recruitment_history_and_preserves_link_tracking(linked
         "X-Visitor-Id": "owner-visitor", "X-Link-Open": "1",
     })
     assert response.status_code == 200
-    events = summary(store, match_id=match)["events"]
-    assert events.get("link_opened", 0) == (1 if match_kind == "multiplayer" else 0)
+    events = store.list_analytics("funnel_events", filters=[("match_id", "==", match)])
+    assert sum(event["event"] == "link_opened" for event in events) == int(match_kind == "multiplayer")
     assert store.get_user(owner).invited_by_user_id is None
 
 
@@ -133,9 +132,9 @@ def test_match_detail_retries_aborted_commit_and_records_link_open_once(monkeypa
         assert response.status_code == 200
         assert response.json()["id"] == match
         assert attempts == 2
-        totals = summary(store, match_id=match)
-        assert totals["events"]["link_opened"] == 1
-        assert totals["distinct_visitors"]["link_opened"] == 1
+        events = store.list_analytics("funnel_events", filters=[("match_id", "==", match)])
+        opened, = [row for row in events if row["event"] == "link_opened"]
+        assert opened["visitor_id"] == "visitor-example-123"
     finally:
         platform.close_workers()
         api.client.close()
@@ -169,13 +168,12 @@ def test_visitor_funnel_and_ancestry_survive_invite_match_and_user_deletion(link
     retained = store.list_analytics("invite_history")
     assert len(retained) == 1 and retained[0]["views"] == 2
     assert retained[0]["acceptances"][0]["user_id"] == account["id"]
-    before = summary(store, match_id=match)
-    assert before["events"]["link_opened"] == 2
-    assert before["distinct_visitors"]["link_opened"] == 1
-    assert before["events"]["account_created"] == 1
-    assert before["events"]["recruited"] == 1
-    assert before["events"]["match_joined"] == 1
-    assert before["events"]["match_started"] == 1
+    filters = [("match_id", "==", match)]
+    before = store.list_analytics("funnel_events", filters=filters)
+    opens = [row for row in before if row["event"] == "link_opened"]
+    assert [row["visitor_id"] for row in opens] == ["visitor-example-123"] * 2
+    for stage in ("account_created", "recruited", "match_joined", "match_started"):
+        assert sum(row["event"] == stage for row in before) == 1
     api.ok("DELETE", f"/admin/users/{owner}")
     assert store.get_match(match) is None
     assert api.ok("GET", "/users/me/recruitment", as_user=account["id"])["inviter_chain"] == [owner]
@@ -183,9 +181,9 @@ def test_visitor_funnel_and_ancestry_survive_invite_match_and_user_deletion(link
     historical = api.ok("GET", f"/admin/recruitment/{account['id']}")
     assert historical["inviter_chain"] == [owner]
     assert historical["node"]["deleted_at"]
-    after = api.ok("GET", "/admin/conversion-funnel", params={"match_id": match})
-    assert all(after["events"][stage] == count for stage, count in before["events"].items())
-    assert after["events"]["match_deleted"] == 1
+    after = store.list_analytics("funnel_events", filters=filters)
+    assert {row["id"]: row for row in before}.items() <= {row["id"]: row for row in after}.items()
+    assert sum(row["event"] == "match_deleted" for row in after) == 1
     rows = store.list_analytics("funnel_events") + store.list_analytics("recruitment_nodes")
     assert all(not ({"display_name", "email", "password", "ip_address"} & row.keys()) for row in rows)
 

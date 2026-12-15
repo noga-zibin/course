@@ -57,7 +57,7 @@ def assert_no_profile_data(value):
 
 
 @pytest.mark.parametrize("path", [
-    "/admin/recruitment/{user_id}", "/admin/conversion-funnel",
+    "/admin/recruitment/{user_id}",
     "/admin/conversion-funnel/events", "/admin/conversion-funnel/invites",
 ])
 def test_every_history_admin_api_requires_admin_authorization(api, path):
@@ -93,25 +93,17 @@ def test_own_chain_cannot_be_read_with_spoofed_or_other_account_credentials(api)
     assert_no_profile_data(own)
 
 
-def test_scoped_totals_and_pages_do_not_mix_owners_or_duplicate_records(api):
+def test_scoped_pages_do_not_mix_owners_or_duplicate_records(api):
     first, second = api.new_user("Private first owner"), api.new_user("Private second owner")
     game_id = api.new_game(owner=first, allowed_player_counts=[2])
     matches = [lobby(api, first, game_id)[0], lobby(api, first, game_id)[0],
                lobby(api, second, game_id)[0]]
     for match_id in matches:
         recruit(api, match_id)
-    global_totals = api.ok("GET", "/admin/conversion-funnel")
-    owner_totals = api.ok("GET", "/admin/conversion-funnel", params={"owner_user_id": first})
-    match_totals = api.ok("GET", "/admin/conversion-funnel", params={"match_id": matches[0]})
-    disjoint = api.ok("GET", "/admin/conversion-funnel",
-                      params={"owner_user_id": second, "match_id": matches[0]})
-    assert global_totals["events"]["recruited"] == 3
-    assert owner_totals["events"]["recruited"] == 2
-    assert owner_totals["distinct_accounts"]["recruited"] == 2
-    assert match_totals["events"]["recruited"] == 1
-    assert disjoint["events"] == {}
     events = pages(api, "/admin/conversion-funnel/events", owner_user_id=first)
     assert len(events) > 2
+    assert len([row for row in events if row["event"] == "recruited"]) == 2
+    assert pages(api, "/admin/conversion-funnel/events", owner_user_id=second, match_id=matches[0]) == []
     assert len({event["id"] for event in events}) == len(events)
     assert all(event["owner_user_id"] == first and event["match_id"] in matches[:2] for event in events)
     allocations = pages(api, "/admin/conversion-funnel/invites", owner_user_id=first)
@@ -152,7 +144,7 @@ def test_deleted_account_and_match_history_remain_private_after_json_reload(tmp_
     match_id, _ = lobby(api, owner)
     child = recruit(api, match_id, name="Private child name")
     password = api.passwords_by_user_id[child]
-    before = api.ok("GET", "/admin/conversion-funnel", params={"match_id": match_id})
+    before = pages(api, "/admin/conversion-funnel/events", match_id=match_id)
     api.ok("DELETE", f"/admin/users/{owner}")
     api.ok("DELETE", f"/admin/users/{child}")
     store.close()
@@ -162,9 +154,8 @@ def test_deleted_account_and_match_history_remain_private_after_json_reload(tmp_
         ancestry = restored.ok("GET", f"/admin/recruitment/{child}")
         assert ancestry["node"]["deleted_at"]
         assert ancestry["inviter_chain"] == [owner]
-        totals = restored.ok("GET", "/admin/conversion-funnel", params={"match_id": match_id})
-        for stage, count in before["events"].items():
-            assert totals["events"][stage] == count
+        after = pages(restored, "/admin/conversion-funnel/events", match_id=match_id)
+        assert {row["id"]: row for row in before}.items() <= {row["id"]: row for row in after}.items()
         allocations = pages(restored, "/admin/conversion-funnel/invites", match_id=match_id)
         assert len(allocations) == 1 and allocations[0]["released_at"]
         assert restored.client.get("/users/me/recruitment", headers={

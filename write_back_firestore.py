@@ -104,7 +104,7 @@ class WriteBackFirestore:
         kinds = (
             "invites", "user_codes", "retired_match_codes", "matches", "account_deletion_fences",
             "match_deletion_fences", "requests", "jobs", "outbox", "token_ledger_pending",
-            "invite_history", "funnel_events", "funnel_totals", "push_subscriptions",
+            "invite_history", "funnel_events", "push_subscriptions",
             "matchmaking", "cleanup", "users", "recruitment_nodes",
             "experiments", "experiment_assignments", "experiment_events",
             "messenger_rooms", "messenger_events", "messenger_receipts", "messenger_discovery", "identities",

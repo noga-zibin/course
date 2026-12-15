@@ -19,10 +19,8 @@ Three database collections retain the primary historical evidence:
   times. Account deletion and merge events use stable identities so retries do
   not duplicate them.
 
-The separate `funnel_totals` collection maintains transactional aggregate counters
-and distinct-account/visitor markers so summary reads stay bounded. Start and
-completion account counts include the match participants; `player_played` counts
-only accounts that actually made a move.
+Start and completion events include match participants. A `player_played`
+event records an account's first move in a match.
 
 These records survive account and match deletion. They contain no display names,
 email addresses, login identifiers, credentials, network addresses or request
@@ -38,8 +36,8 @@ from current graph edges: if a root is recruited later, every descendant's chain
 extends automatically. Missing historical ancestors terminate the known path;
 malformed cycles stop without repeating an ID.
 
-Protected `GET /admin/conversion-funnel` summarizes conversion evidence, and
-`GET /admin/conversion-funnel/events` pages through the underlying events, and
+Protected `GET /admin/conversion-funnel/events` pages through conversion events.
+Protected
 `GET /admin/conversion-funnel/invites` pages through archived invitation
 allocations. Tracked stages include invitation creation, successful device copy/share actions, link opening, account
 creation, recruitment, joining, match start, first played move, each player's first move, completion and

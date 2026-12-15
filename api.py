@@ -2991,13 +2991,6 @@ def historical_recruitment(platform: Platform, user_id: str) -> dict:
                 "inviter_chain": inviter_chain(platform._store, user_id)}
 
 
-@debug_router.get("/admin/conversion-funnel", dependencies=[MasterPassword])
-def historical_conversion_funnel(platform: Platform, owner_user_id: str | None = None,
-                                match_id: str | None = None) -> dict:
-    from game_platform.conversion_funnel import summary
-    return summary(platform._store, owner_user_id=owner_user_id, match_id=match_id)
-
-
 @debug_router.get("/admin/conversion-funnel/invites", dependencies=[MasterPassword])
 def historical_invite_allocations(platform: Platform, owner_user_id: str | None = None,
                                   match_id: str | None = None,

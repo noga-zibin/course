@@ -6,7 +6,6 @@ import uuid
 import pytest
 from google.cloud import firestore
 
-from game_platform.conversion_funnel import summary
 from game_platform.query_store import QueryStore
 from game_platform.models import Invite
 from game_platform.recruitment_history import inviter_chain
@@ -68,9 +67,11 @@ def test_open_signup_join_start_and_delete_retain_full_funnel_after_restart(stor
                 break
         stages = {row["event"] for row in events}
         assert {"link_opened", "account_created", "recruited", "match_joined", "match_started", "match_deleted"} <= stages
-        totals = summary(cold, owner_user_id=owner, match_id=match_id)
-        assert totals["events"]["account_created"] == totals["events"]["match_started"] == 1
-        assert totals["distinct_visitors"]["link_opened"] == 1
+        for stage in ("account_created", "match_started"):
+            event, = [row for row in events if row["event"] == stage]
+            assert event["owner_user_id"] == owner
+        opened, = [row for row in events if row["event"] == "link_opened"]
+        assert opened["visitor_id"] == "browser-unique-id"
     finally:
         cold.close()
 
@@ -95,7 +96,8 @@ def test_cleanup_has_private_preimages_preserves_match_edge_and_backfills_nodes(
         assert inviter_chain(cold, child) == [owner]
         archive, = cold.list_analytics("invite_history")
         assert archive["views"] == 5 and archive["reconstructed"] is True
-        assert summary(cold, match_id="retained-match")["events"]["invite_created"] == 1
+        event, = cold.list_analytics("funnel_events", filters=[("match_id", "==", "retained-match")])
+        assert event["event"] == "invite_created"
         assert list((tmp_path / "apply" / "preimages").glob("*.json"))
     finally:
         cold.close()

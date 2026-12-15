@@ -123,7 +123,7 @@ def test_resume_rejects_different_namespace_or_mode(tmp_path):
 
 
 def test_legacy_active_invites_are_archived_without_inventing_view_events(tmp_path):
-    from game_platform.conversion_funnel import allocation_id, summary
+    from game_platform.conversion_funnel import allocation_id
     store = query_store("legacy_invite_archive")
     now = dt.datetime(2026, 11, 20, tzinfo=dt.UTC)
     invite = Invite(token="abcd", match_id="historical-match", created_by_user_id="owner",
@@ -141,7 +141,6 @@ def test_legacy_active_invites_are_archived_without_inventing_view_events(tmp_pa
         assert row["acceptances"] == [{"user_id": "newcomer", "accepted_at": now.isoformat(), "signed_up": True}]
         events = store.list_analytics("funnel_events")
         assert len(events) == 1 and events[0]["event"] == "invite_created" and events[0]["reconstructed"]
-        assert "link_opened" not in summary(store)["events"]
         assert finish(store, tmp_path / "apply", apply=True)["processed_this_pass"] == 0
     finally:
         store.close()

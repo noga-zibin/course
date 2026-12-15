@@ -82,8 +82,8 @@ def test_direct_deletion_preserves_allocations_events_and_recruitment_nodes(anal
     assert sum(row["event"] == "match_deleted" for row in events) == 1
     started, = [row for row in events if row["event"] == "match_started"]
     assert set(started["participant_user_ids"]) == {owner, friend}
-    from game_platform.conversion_funnel import summary
-    assert summary(analytics, owner_user_id=owner)["events"]["match_deleted"] == 1
+    deleted, = [row for row in events if row["event"] == "match_deleted"]
+    assert deleted["owner_user_id"] == owner
 
 
 def test_all_analytics_collections_round_trip_through_json(tmp_path):
@@ -93,7 +93,6 @@ def test_all_analytics_collections_round_trip_through_json(tmp_path):
         "recruitment_nodes": {"user_id": "deleted-account", "inviter_user_id": "older-account", "deleted_at": "2026-11-22T00:00:00Z"},
         "invite_history": {"token": "aaaa", "match_id": "deleted-match", "released_at": "2026-11-22T00:00:00Z", "views": 3},
         "funnel_events": {"event": "signup", "user_id": "deleted-account", "allocation_id": "allocation"},
-        "funnel_totals": {"scope": "all", "events": {"signup": 1}},
     }
     try:
         for kind, row in records.items():

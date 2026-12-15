@@ -534,9 +534,6 @@ class QueryStore:
         row = self.raw_get(self.ref("matches", match_id))
         return bool(row and row.get("tombstone"))
 
-    def has_funnel_marker(self, marker):
-        return self._registered_key_exists("funnel_totals", marker)
-
     def get_analytics(self, kind, identity):
         analytics_query(kind)
         return copy.deepcopy(self.raw_get(self.ref(kind, identity)))

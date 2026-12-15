@@ -40,7 +40,7 @@ from game_platform.models import (
 from game_platform.paging import Page, decode_cursor, encode_cursor, page_size
 
 
-ANALYTICS_KINDS = frozenset({"recruitment_nodes", "invite_history", "funnel_events", "funnel_totals"})
+ANALYTICS_KINDS = frozenset({"recruitment_nodes", "invite_history", "funnel_events"})
 
 
 def analytics_query(kind, filters=()):
@@ -432,7 +432,6 @@ class Snapshot:
     recruitment_nodes: tuple[dict[str, Any], ...] = ()
     invite_history: tuple[dict[str, Any], ...] = ()
     funnel_events: tuple[dict[str, Any], ...] = ()
-    funnel_totals: tuple[dict[str, Any], ...] = ()
     retired_user_codes: tuple[str, ...] = ()
     retired_match_codes: tuple[str, ...] = ()
 
@@ -560,7 +559,6 @@ class InMemoryStore:
             recruitment_nodes=tuple(copy.deepcopy(list(self._analytics["recruitment_nodes"].values()))),
             invite_history=tuple(copy.deepcopy(list(self._analytics["invite_history"].values()))),
             funnel_events=tuple(copy.deepcopy(list(self._analytics["funnel_events"].values()))),
-            funnel_totals=tuple(copy.deepcopy(list(self._analytics["funnel_totals"].values()))),
             users=tuple(self._users.values()),
             token_movements=tuple(self._token_movements.values()),
             game_versions=tuple(
