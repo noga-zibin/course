@@ -98,7 +98,6 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const [feedbackId,setFeedbackId]=useState('');
   const [buildId,setBuildId]=useState('');
   const [screen, setScreen] = useState<Screen>('games');
-  const [home,setHome]=useState(!localOnly&&(Platform.OS!=='web'||(!window.location.hash&&!window.location.search)));
   const [shared,setShared]=useState<IncomingShare|null>(null);
   const [shareSession,setShareSession]=useState(0);
   const removeShared=async(id?:string)=>{
@@ -181,7 +180,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     if(window.location.pathname!==path||window.location.search||window.location.hash)window.history.replaceState(null,'',path);
   };
   const clearInvite = () => {navigation.current++; acceptingInvite.current=''; setPendingInvite(''); setInvitePreview(null);};
-  const navigate = (next: Screen) => {setBuildId('');setFeedbackId('');setHome(false);onCloseMatchMenu();history.stopPlayback();clearInvite();if(next==='games')p.actions.clearGame();else p.actions.clearMatch(); setScreen(next); writeRoute(next);};
+  const navigate = (next: Screen) => {setBuildId('');setFeedbackId('');onCloseMatchMenu();history.stopPlayback();clearInvite();if(next==='games')p.actions.clearGame();else p.actions.clearMatch(); setScreen(next); writeRoute(next);};
   const openGame = async (id: string, replace = false) => {
     clearInvite();
     setScreen('games');
@@ -280,7 +279,6 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       }
       return;
     }
-    setHome(!localOnly&&['/','/portal','/portal/'].includes(homeUrl.pathname)&&!homeUrl.search&&!homeUrl.hash);
     if (Platform.OS === 'web' && target?.kind === 'app-login') { setAppSession(target.id); return; }
     if(!attributed)await p.actions.rememberAttribution(raw);
     if(!target)return;
@@ -300,7 +298,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
 
   const openBuild=(id:string)=>{
     if(!id){navigate('build');return;}
-    setHome(false);clearInvite();p.actions.clearGame();setBuildId(id);setScreen('build');
+    clearInvite();p.actions.clearGame();setBuildId(id);setScreen('build');
     writeRoute('build='+encodeURIComponent(id));
   };
   const openFeedback=(id:string)=>{navigate('feedback');setFeedbackId(id);if(id)writeRoute('feedback='+id);};
@@ -568,8 +566,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     <AccountDeletionBanner/>
     {(!p.network || p.pending>0) && <Notice>{p.network ? t('ui.offline.online','Online') : t('ui.offline.offline','Offline')} · {p.pending} {copyText('pending saves')}. {p.localMatches.some(match=>match.saving_on_device)?copyText('Saving on this device…'):p.pending ? copyText('Your progress is saved locally and will sync to the cloud when connected.') : copyText('Downloaded single-player games keep working offline; progress syncs when you reconnect.')}</Notice>}
   </>;
-  const chatHome=p.messengerAvailable&&home&&screen==='games'&&!p.selectedGameId&&!gameVisible;
-  const Chats=(matchChatOpen||chatHome||screen==='chats')?(require('./ui/Chats') as typeof import('./ui/Chats')).Chats:null;
+  const Chats=(matchChatOpen||screen==='chats')?(require('./ui/Chats') as typeof import('./ui/Chats')).Chats:null;
   const enterCall=(next:Call)=>{
     closeMatchChat();
     recordDiagnosticEvent('call_open',{video:next.video});
@@ -600,7 +597,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       if(next.notificationId&&notificationScope.current===next.owner)await p.actions.readNotification(next.notificationId);
     });
   };
-  const chatView=Chats&&<Chats key={shareSession} fill={fullChats} menu={fullChats?{open:onOpenMatchMenu,expanded:matchMenuOpen}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
+  const chatView=screen==='chats'&&Chats&&<Chats key={shareSession} fill={fullChats} menu={fullChats?{open:onOpenMatchMenu,expanded:matchMenuOpen}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
   const boardMatch=p.selectedMatch;
   const activePlayers=boardMatch?.players.filter(player=>player.kind==='human'&&player.active!==false&&player.user_id)??[];
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
@@ -635,7 +632,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
     {!p.ready || (openingLink && !p.selectedMatch && !p.error && screen==='matches') ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} history={history} onMenuDismissed={menuDismissed}/>
-      : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <>{chatHome&&chatView}<Catalog viewport={catalogViewport} /></>
+      : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <Catalog viewport={catalogViewport} />
       : Calls ? <Calls key={chatScope} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store/>
       : screen==='daily-seed' ? <DailySeedPage/>

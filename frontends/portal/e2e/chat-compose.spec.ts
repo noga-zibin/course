@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
-import {createGame,createUser,loginAs,uniqueName} from './helpers';
+import {createGame,createUser,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
 test('call history shows relative dates and opens private call details',async({page,request})=>{
   const owner=await createUser(request,uniqueName('Call history owner'));
@@ -305,7 +305,13 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
     title=route.request().postDataJSON().title;
     return route.fulfill({json:groupInfo()});
   });
-  await page.goto('/portal#chats');
+  await page.goto('/portal');
+  await expect(page.getByText('Let’s play.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Chats',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'New chat',exact:true})).toHaveCount(0);
+  await expect(page.getByText('Friday group',{exact:true})).toHaveCount(0);
+  await selectDrawerItem(page,'chats');
+  await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeVisible();
   const row=page.getByRole('button').filter({has:page.getByText('Friday group',{exact:true})}).first();
   await expect(row.getByText('Yesterday',{exact:true})).toBeVisible();
   await expect(row.getByLabel('Muted',{exact:true})).toBeVisible();
