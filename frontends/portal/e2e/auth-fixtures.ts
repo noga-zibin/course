@@ -43,7 +43,5 @@ export async function logoutAndSignIn(page:Page,account:any){
   const logout=page.getByRole('button',{name:'Log out',exact:true});
   if(!await logout.isVisible())await selectDrawerItem(page,'account');
   await logout.click();
-  await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Log in',exact:true}).first()).toBeEnabled());
-  await selectDrawerItem(page,'account');
   await signInWithGoogleFixture(page,account);
 }

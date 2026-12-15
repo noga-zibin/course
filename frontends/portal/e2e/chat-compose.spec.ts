@@ -156,7 +156,7 @@ test('a chat invite still connects both players after the sign-in handoff leaves
   const sender=await createUser(request,uniqueName('Chat invite sender'));
   const recipient=await createUser(request,uniqueName('Chat invite recipient'));
   await page.goto('/user/'+sender.user_code);
-  await expect(page.getByRole('button',{name:'Continue to chats',exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
   await page.evaluate(async user=>{
     await (window as any).BuildPlayStorage.setItem('game-platform.auth-response',JSON.stringify(user));
   },recipient);

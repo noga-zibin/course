@@ -68,7 +68,7 @@ function PhoneCountryPicker({country, locale, onSelect}: {
   </View>;
 }
 
-export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>void}) {
+export function AccountDialog({visible,onClose,required=false,loginError}: {visible:boolean;onClose:()=>void;required?:boolean;loginError?:string|null}) {
   const {p}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const [codeRequestError,setCodeRequestError]=useState('');
@@ -99,7 +99,12 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
   const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone')}]:[])];
   const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
   const oauthProviders=configuredOAuthProviders(p.authConfig);
-  const selected=methods.some(item=>item.value===method)?method:googleClientId?'':methods[0]?.value;
+  const priorityProviders=['github','discord'];
+  const loginProviders=required?[
+    ...priorityProviders.flatMap(name=>oauthProviders.filter(provider=>provider.name===name)),
+    ...oauthProviders.filter(provider=>!priorityProviders.includes(provider.name)),
+  ]:oauthProviders;
+  const selected=methods.some(item=>item.value===method)?method:required||googleClientId?'':methods[0]?.value;
   const hasVerifiedLogin=Boolean(googleClientId||verifiedMethods.length||oauthProviders.length);
   const [detectedPhoneRegion,setDetectedPhoneRegion]=useState<{epoch:number;country?:CountryCode}>();
   const [chosenPhoneRegion,setChosenPhoneRegion]=useState<{epoch:number;country:CountryCode}>();
@@ -178,8 +183,15 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
     });
   };
   const googleSuccess=copyText('Google login verified and linked.');
-  return <Dialog visible={visible} title={p.account?t('ui.auth.account','Your account'):t('ui.auth.log_in','Welcome to BuildPlay')} onClose={close}>
-    {error&&<Notice error>{error}</Notice>}
+  const bonusMessage=t('ui.auth.verified_bonus','Get 10 tokens with your first verified login, then 10 on each later day you visit, up to 100 free tokens total. Days do not need to be consecutive. Guests receive no free tokens.');
+  const providerButtons=allowed&&loginProviders.length>0&&<View style={{gap:10}}>{loginProviders.map(provider=><OAuthProviderButton key={provider.name} provider={provider.name} label={copyText('Continue with {v0}',{v0:provider.label})} onPress={()=>startOAuth(provider.name)}/>)}</View>;
+  const savedAccounts=!p.account&&p.accounts.length>0&&<View style={{gap:10}}><Copy small muted>{copyText('Saved accounts on this device')}</Copy>{p.accounts.map(a=><Button key={a.id} secondary onPress={()=>authenticate(guard=>p.actions.switchAccount(a.id,guard))}>{copyText('Sign in as {v0}',{v0:a.display_name})}</Button>)}</View>;
+  const guestForm=<>
+    <Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/>
+    <Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button>
+  </>;
+  return <Dialog visible={visible} title={p.account?t('ui.auth.account','Your account'):t('ui.auth.log_in','Log in')} onClose={required?undefined:close} instant={required}>
+    {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
     <Choices label={t('ui.language.label','Language')} value={p.locale} options={getLocales().map(item=>({value:item.code,label:item.native_name||item.name||item.code}))} onChange={value=>act(()=>p.actions.setLocale(value))}/>
     {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={THEME_OPTIONS.map(item=>({value:item.value,label:item.value==='gamenight'?t('ui.theme.gamenight','Game Night'):t('ui.theme.default','Default')}))} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
     {p.account&&<Card style={{padding:16}}><ProfileBackdrop shade picture={p.profile?.background?new URL(p.profile.background,p.baseUrl).href:undefined} style={{padding:16}}><Row><PresenceDot id={p.account.canonical_user_id||p.account.id}/>{p.account.picture_url&&<CosmeticFrame id={p.profile?.frame} size={52}><Image source={{uri:new URL(p.account.picture_url,p.baseUrl).href}} style={{width:'100%',height:'100%'}}/></CosmeticFrame>}<View style={{flex:1,gap:4}}><Title small><CosmeticName color={p.profile?.name_color} effect={p.profile?.name_effect}>{p.account.display_name}</CosmeticName></Title><Copy small muted>{linked.length?copyText("Verified account"):copyText("Guest account")} · {p.profile?.token_balance??0} {copyText("tokens")}</Copy></View></Row></ProfileBackdrop>
@@ -197,7 +209,8 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
     </Card>}
     {p.account&&<NotificationPreferences/>}
     {p.account&&<AvatarPicker key={p.account.id}/>}
-    {!p.account&&p.accounts.length>0&&<View style={{gap:10}}><Copy small muted>{copyText('Saved accounts on this device')}</Copy>{p.accounts.map(a=><Button key={a.id} secondary onPress={()=>authenticate(guard=>p.actions.switchAccount(a.id,guard))}>{copyText('Sign in as {v0}',{v0:a.display_name})}</Button>)}</View>}
+
+    {!required&&savedAccounts}
     {p.account&&<><Title small>{copyText('Link a verified login')}</Title><Copy small muted>{copyText('To use a different BuildPlay account, log out first.')}</Copy>
       {success&&<Notice>{success}</Notice>}
       <Card><Title small>{t('ui.auth.linked_logins','Linked logins')}</Title>
@@ -218,7 +231,7 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
       {hasVerifiedLogin&&!allowed&&<>{confirmLink===epoch?<Card testID="confirm-login-link"><Title small>{copyText('Link this login to your current account?')}</Title><Copy>{copyText('All linked login methods open the same BuildPlay account, with the same profile, matches and tokens.')}</Copy><Row><Button onPress={()=>{if(current.current.epoch===epoch&&current.current.visible){setApprovedLink(epoch);setConfirmLink(null);}}}>{copyText('Confirm link')}</Button><Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button></Row></Card>:<Button secondary onPress={()=>{setSuccess('');setConfirmLink(epoch);}}>{copyText('Link a verified login')}</Button>}</>}
       {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
     </>}
-    {(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{t('ui.auth.verified_bonus','Get 10 tokens with your first verified login, then 10 on each later day you visit, up to 100 free tokens total. Days do not need to be consecutive. Guests receive no free tokens.')}</Copy>}
+    {!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
     {/* Remount when the method changes so an earlier Google prompt cannot finish the old attempt. */}
     {allowed&&googleClientId&&<GoogleLogin
       key={`${epoch}:${selected??''}`}
@@ -234,9 +247,15 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
         await p.actions.google(token,Boolean(p.account),guard);
       },googleSuccess)}
     />}
+    {required&&providerButtons}
+    {required&&savedAccounts}
     {allowed&&methods.length>0&&<>
       <Choices label={t('ui.auth.login_method','Continue with')} value={selected??''} options={methods} onChange={value=>{++revision.current;setMethod(value);setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');}}/>
-      {selected==='guest'&&<><Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/><Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button></>}
+      {selected==='guest'&&(required?<Card testID="confirm-guest-login">
+        {hasVerifiedLogin&&<Copy testID="verified-login-bonus">{bonusMessage}</Copy>}
+        {guestForm}
+        <Button secondary onPress={()=>{++revision.current;setMethod('');setError('');}}>{t('ui.action.cancel','Cancel')}</Button>
+      </Card>:guestForm)}
       {(selected==='phone'||selected==='email')&&<>
         {selected==='phone'&&!verification&&<PhoneCountryPicker key={epoch} country={phoneCountry} locale={p.locale}
           onSelect={country=>{++revision.current;setChosenPhoneRegion({epoch,country});setCodeRequestError('');}}/>}
@@ -255,8 +274,10 @@ export function AccountDialog({visible,onClose}: {visible:boolean;onClose:()=>vo
       </>}
     </>}
     {allowed&&selected==='email'&&<View style={{gap:10}}><Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>{magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>:<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>act(async()=>{await p.actions.request('POST','/auth/email/magic/start',{email:identifier.trim()});setMagicSent(true);})}>{copyText('Email me a sign-in link')}</Button>}</View>}
-    {allowed&&oauthProviders.length>0&&<View style={{gap:10}}>{oauthProviders.map(provider=><OAuthProviderButton key={provider.name} provider={provider.name} label={copyText('Continue with {v0}',{v0:provider.label})} onPress={()=>startOAuth(provider.name)}/>)}</View>}
-    <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>
-    <PrivacyDialog visible={visible&&privacy} onClose={()=>setPrivacy(false)} />
+    {!required&&<>
+      {providerButtons}
+      <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>
+      <PrivacyDialog visible={visible&&privacy} onClose={()=>setPrivacy(false)} />
+    </>}
   </Dialog>;
 }

@@ -126,7 +126,6 @@ test('Google sign-in shows immediate feedback and ignores duplicate provider cal
   const account=await createUser(request,uniqueName('Slow Google sign-in'));
   await verifiedSignInFixtures(page,[account]);
   await page.goto('/portal');
-  await selectDrawerItem(page,'account');
   const posts=await slowRequest(page,request=>path(request)==='/auth/google');
   await page.evaluate(id=>{(window as any).__testGoogle.token=id;},account.id);
   await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click();

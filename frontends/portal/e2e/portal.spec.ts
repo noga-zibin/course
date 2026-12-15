@@ -201,7 +201,8 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   } finally { await guestContext.close(); }
 });
 
-test('visitors can watch existing matches after the game leaves the catalog',async({page,request})=>{
+test('spectators can watch existing matches after the game leaves the catalog',async({page,request})=>{
+  await restore(page,await account(request,'Archived match spectator'));
   const host=await account(request,'Archived match host'),opponent=await account(request,'Archived match opponent'),created=await game(request,uniqueName('Archived public match'));
   const headers={'X-User-Id':host.id,'X-User-Password':host.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
@@ -220,7 +221,8 @@ test('visitors can watch existing matches after the game leaves the catalog',asy
   await expect(page.getByText('Game in progress',{exact:true})).toBeVisible();
 });
 
-test('a failed direct game load offers a return to the catalog',async({page})=>{
+test('a failed direct game load offers a return to the catalog',async({page,request})=>{
+  await restore(page,await account(request,'Direct game visitor'));
   const id='00000000-0000-4000-8000-00000000b710';
   await page.context().route('**/games/'+id,route=>route.fulfill({status:503,json:{detail:'Fixture temporarily unavailable'}}));
   await page.goto('/portal#game='+id);
@@ -232,6 +234,7 @@ test('a failed direct game load offers a return to the catalog',async({page})=>{
 });
 
 test('a visible catalog row recovers from a gateway timeout without reopening the catalog',async({page,request})=>{
+  await restore(page,await account(request,'Catalog recovery viewer'));
   const rules=await game(request,uniqueName('Catalog row recovery'));
   const card={id:rules.id,version:rules.version,name:rules.name,description:rules.description,
     allowed_player_counts:rules.allowed_player_counts,renderer_type:rules.renderer_type};
@@ -272,6 +275,7 @@ test('the first play-mode tap works while an uncached game is downloading',async
 });
 
 test('How to play opens from a catalog summary while the game package is downloading',async({page,request})=>{
+  await restore(page,await account(request,'Instructions viewer'));
   const created=await game(request,uniqueName('Downloading instructions'));
   const card={id:created.id,version:created.version,name:created.name,description:created.description,
     allowed_player_counts:created.allowed_player_counts,renderer_type:created.renderer_type};
@@ -313,6 +317,7 @@ test('browser Back from a local match restores its game detail screen and play c
 });
 
 test('walkthrough remote autoplays silent moves and waits before the winning move',async({page,request})=>{
+  await restore(page,await account(request,'Walkthrough viewer'));
   await page.setViewportSize({width:390,height:667});
   const created=await game(request,uniqueName('Walkthrough playback'));
   // Three silent replies separate the opening from the winning move.
@@ -431,7 +436,7 @@ test('campaign arrival persists before login and attributes the guest signup',as
     await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.experiment-campaign.v1'))).toBe(key);
     // Drop the query before logging in: attribution must survive navigation.
     await page.goto('/portal');
-    await selectDrawerItem(page,'account');
+    await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
     const guestName=uniqueName('Campaign guest');
     await page.getByRole('textbox',{name:/Your name|Display name/}).fill(guestName);
     const signupRequest=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/users');
@@ -452,7 +457,8 @@ test('campaign arrival persists before login and attributes the guest signup',as
   }
 });
 
-for(const savedLayout of ['hamburger','left'])test(`navigation stays directly accessible with the saved ${savedLayout} layout`,async({page})=>{
+for(const savedLayout of ['hamburger','left'])test(`navigation stays directly accessible with the saved ${savedLayout} layout`,async({page,request})=>{
+  await restore(page,await account(request,'Navigation layout viewer'));
   await page.addInitScript(layout=>localStorage.setItem('buildplay.navigation.v2',layout),savedLayout);
   await page.goto('/portal');
   await expect(page.getByRole('button',{name:'Navigation menu',exact:true})).toHaveCount(0);
@@ -504,7 +510,7 @@ test('a full legacy browser cache is evicted automatically while durable saves a
     };
   });
   await page.goto(`/portal#game=${created.id}`);
-  await expect(page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
   await expect(page.getByText(/Could not save downloaded data|Saved data needs attention/)).toHaveCount(0);
   const preserved=await page.evaluate(()=>{
     const legacy=JSON.parse(localStorage.getItem('game-platform.portal.v1.visitor')!);
@@ -531,7 +537,8 @@ test('a full legacy browser cache is evicted automatically while durable saves a
 
 test('guest identity survives reload, shared navigation stays responsive, and bug reporting works',async({page})=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
-  await page.goto('/portal');await selectDrawerItem(page,'account');
+  await page.goto('/portal');
+  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Shared guest');
   await page.getByRole('button',{name:/Continue as guest/}).click();
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
@@ -603,10 +610,10 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === `/matches/${match.id}/join-code`) joinCodeReads++;
   });
-  await page.goto(`/match/${match.invite_code}`);await expect(page.getByRole('heading',{name:created.name,exact:true})).toBeVisible();
+  await page.goto(`/match/${match.invite_code}`);await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
   await expect(page.getByTestId('join-code-share')).toHaveCount(0);
   await expect(page.getByRole('textbox',{name:/Invite link|Player code or ID|Open a match or invite link/})).toHaveCount(0);
-  await page.getByRole('button',{name:'Log in to join',exact:true}).click();
+  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');await page.getByRole('button',{name:'Continue as guest',exact:true}).click();
   await expect(page.getByRole('button',{name:'Close dialog'})).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));

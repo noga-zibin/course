@@ -49,7 +49,8 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   expect(page.url()).toBe(before);expect(errors).toEqual([]);
 });
 
-test('anonymous visitors can read Privacy offline from the translated account dialog',async({page,context})=>{
+test('players can read Privacy offline from the translated account dialog',async({page,context,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Translated privacy player')));
   await page.goto('/portal');
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
   await selectDrawerItem(page,'account');

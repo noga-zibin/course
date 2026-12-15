@@ -7,11 +7,35 @@ test.use({locale:'en-US'});
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Authentication acceptance uses only a disposable loopback server.');});
 
-test('signed-out players see the verified bonus and can still create a zero-token Guest',async({page,request})=>{
-  await verifiedSignInFixtures(page,[]);await page.goto('/portal');await selectDrawerItem(page,'account');
-  await expect(page.getByTestId('verified-login-bonus')).toContainText('100 free tokens total');
-  await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
+test('the homepage requires login, orders providers first and confirms guest signup',async({page,request})=>{
+  await verifiedSignInFixtures(page,[]);
+  await page.route('**/auth/config',route=>route.fulfill({
+    json:{google_client_id:'fixture-google-client',oauth_providers:['discord','github'],email_login_enabled:true,phone_login_enabled:true},
+  }));
+  await page.goto('/');
+  const login=page.getByRole('dialog');
+  await expect(login).toBeVisible();
+  await expect(login.getByRole('button',{name:'Close dialog',exact:true})).toHaveCount(0);
+  await expect(page.getByTestId('match-menu-button')).toHaveCount(0);
+  await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(1,1);
+  await expect(login).toBeVisible();
+  await login.getByRole('button',{name:/Français/}).click();
+  await expect(page.locator('html')).toHaveAttribute('lang','fr');
+  await expect(login).toBeVisible();
+  await login.getByRole('button',{name:/English/}).click();
+  await expect(page.locator('html')).toHaveAttribute('lang','en');
+  const methods=login.getByRole('button',{name:/^(Test Google sign-in|Continue with (GitHub|Discord)|Continue with: (Email|Phone number|Guest))$/});
+  await expect(methods).toHaveText(['Test Google sign-in','Continue with GitHub','Continue with Discord','Email','Phone number','Guest']);
+  const guest=login.getByRole('button',{name:'Continue with: Guest',exact:true});
+  await guest.click();
+  const confirmation=login.getByTestId('confirm-guest-login');
+  await expect(confirmation).toContainText('100 free tokens total');
+  await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(login).toBeVisible();
+  await guest.click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Auth Guest fixture');
   const created=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/users');
   await page.getByRole('button',{name:'Continue as guest',exact:true}).click();const user=await(await created).json();
@@ -89,7 +113,6 @@ test('phone login uses the current network country rather than the browser langu
   await page.route('**/auth/phone/region',route=>route.fulfill({json:{country:'GB'}}));
   await page.route('**/auth/phone/start',route=>route.fulfill({json:{verification_id:'fixture-verification'}}));
   await page.goto('/portal');
-  await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click();
   await expect(page.getByText('Local numbers use +44. For another country, include + and the country code.')).toBeVisible();
   await page.getByRole('textbox',{name:'Phone number',exact:true}).fill('020 7946 0958');
@@ -154,9 +177,8 @@ test('switching saved accounts requires logout and explicit signed-out state sur
   await selectDrawerItem(page,'account');
   await expect(page.getByRole('button',{name:`Sign in as ${bob.display_name}`,exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Log out',exact:true}).click();
-  await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Log in',exact:true}).first()).toBeVisible());
+  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
   await page.reload();await expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveCount(0);
-  await selectDrawerItem(page,'account');
   await expect(page.getByRole('button',{name:`Sign in as ${bob.display_name}`,exact:true})).toBeVisible();
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((item:any)=>item.id))).toEqual([bob.id]);
   expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe('visitor');
@@ -183,7 +205,6 @@ test('app login confirms the selected account and leaves a direct return link', 
   const login = new URL(loginUrl);
   login.hash += '&invite=app-login-match-invite';
   await page.goto(login.pathname + login.hash);
-  await page.getByRole('button', {name: 'Log in to continue', exact: true}).click();
   await page.evaluate(id => { (window as any).__testGoogle.token = id; }, user.id);
   const signup = page.waitForRequest(req => req.method()==='POST' && new URL(req.url()).pathname==='/auth/google');
   await page.getByRole('button', {name: 'Test Google sign-in', exact: true}).click();
@@ -355,7 +376,6 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
     }});
   });
   await page.goto('/portal?fixture=redirect');
-  await selectDrawerItem(page, 'account');
   const button = page.getByRole('button', {name: 'Test Google redirect'});
   await expect(button).toHaveAttribute('data-mode', 'redirect');
   await button.click();

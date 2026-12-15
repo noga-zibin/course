@@ -20,7 +20,8 @@ async function drag(page:Page,control:Locator,x:number,y:number,touch:boolean) {
   }
 }
 
-test('the bug control docks beside the bell and can be dragged over an account dialog',async({page,isMobile})=>{
+test('the bug control docks beside the bell and can be dragged over an account dialog',async({page,request,isMobile})=>{
+  await loginAs(page,await createUser(request,uniqueName('Bug drag player')));
   await page.goto('/portal');
   const control=page.getByRole('button',{name:label,exact:true});await expect(control).toBeVisible();
   const initial=(await control.boundingBox())!,bell=(await page.getByTestId('toolbar-notifications').boundingBox())!;
@@ -28,7 +29,7 @@ test('the bug control docks beside the bell and can be dragged over an account d
   expect(Math.abs(initial.x+initial.width-bell.x)).toBeLessThan(1);
   await expect(page.getByTestId('match-focus-button')).toHaveCount(0);
   await page.getByTestId('toolbar-account').click();
-  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Your account',exact:true})).toBeVisible();
   const floating=page.locator('[data-bug-overlay]').getByRole('button',{name:label,exact:true});
   await drag(page,floating,240,270,isMobile);
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
@@ -45,10 +46,11 @@ test('the bug control docks beside the bell and can be dragged over an account d
   await expect(page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true})).toBeVisible();
 });
 
-test('moved bug control clamps after viewport changes and retains keyboard activation',async({page,isMobile})=>{
+test('moved bug control clamps after viewport changes and retains keyboard activation',async({page,request,isMobile})=>{
+  await loginAs(page,await createUser(request,uniqueName('Bug drag player')));
   await page.setViewportSize({width:900,height:650});await page.goto('/portal');
   await page.getByTestId('toolbar-account').click();
-  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Your account',exact:true})).toBeVisible();
   const control=page.locator('[data-bug-overlay]').getByRole('button',{name:label,exact:true});
   await drag(page,control,899,649,isMobile);
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
@@ -61,7 +63,8 @@ test('moved bug control clamps after viewport changes and retains keyboard activ
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeVisible();
 });
 
-test('the web preview uses the page offset at the time capture begins',async({page})=>{
+test('the web preview uses the page offset at the time capture begins',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Bug drag player')));
   await page.goto('/portal');
   const control=page.getByRole('button',{name:label,exact:true});
   await expect(control).toBeVisible();
@@ -102,7 +105,8 @@ test('the web preview uses the page offset at the time capture begins',async({pa
   expect(red).toBeLessThan(70);
 });
 
-test('dragged bug control remains above native browser modals and fullscreen content',async({page,isMobile})=>{
+test('dragged bug control remains above native browser modals and fullscreen content',async({page,request,isMobile})=>{
+  await loginAs(page,await createUser(request,uniqueName('Bug drag player')));
   await page.goto('/portal');const control=page.getByRole('button',{name:label,exact:true});await expect(control).toBeVisible();
   await page.evaluate(()=>{const dialog=document.createElement('dialog');dialog.id='drag-blocker';dialog.style.cssText='position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;background:black';document.body.appendChild(dialog);dialog.showModal();});
   await drag(page,control,200,220,isMobile);

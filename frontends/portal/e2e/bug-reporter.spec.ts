@@ -5,7 +5,8 @@ import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Bug reporter tests require a disposable loopback server.');});
 const label='Report a bug or request a feature';
 
-test('the report composer and send button stay visible below the preview on a short screen',async({page})=>{
+test('the report composer and send button stay visible below the preview on a short screen',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Report player')));
   await page.setViewportSize({width:390,height:420});
   await page.goto('/portal');
   await page.getByRole('button',{name:label,exact:true}).first().click();
@@ -214,7 +215,8 @@ test('a rejected capture from a previous account cannot enter the next report di
   await expect(page.getByText(submitted.postDataJSON().text,{exact:true}).first()).toBeVisible();
 });
 
-test('a late report success preserves a newer reopened draft',async({page})=>{
+test('a late report success preserves a newer reopened draft',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Report player')));
   let respond:(()=>Promise<void>)|undefined;
   await page.route('**/bug-reports',route=>{respond=()=>route.fulfill({status:201,json:{id:'delayed-report',status:'open'}});});
   await page.goto('/portal');
@@ -238,7 +240,8 @@ test('a late report success preserves a newer reopened draft',async({page})=>{
   await expect(input).toHaveValue('');
 });
 
-test('fast draft edits retain their input and survive closing above the account modal without sending',async({page})=>{
+test('fast draft edits retain their input and survive closing above the account modal without sending',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Report player')));
   let sent=0;page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports')sent++;});
   await page.goto('/portal');await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:label,exact:true}).click();
@@ -256,14 +259,13 @@ test('fast draft edits retain their input and survive closing above the account 
 });
 
 test('captures before opening, sends real screenshot with recent diagnostics, and remains above modal and the board-only match',async({page,request})=>{
+  const account=await createUser(request,'Report owner');await loginAs(page,account);
   await page.goto('/portal');await selectDrawerItem(page,'account');
   const bug=page.getByRole('button',{name:label,exact:true});await expect(bug).toBeVisible();
   // A shared account modal must never cover or disable the always-visible icon.
   await expect.poll(()=>bug.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  const owner=await request.post('/users',{data:{display_name:'Report owner'}});expect(owner.ok(),await owner.text()).toBeTruthy();const account=await owner.json();await page.addInitScript(account=>{if(window!==window.top)return;localStorage.setItem('game-platform.accounts.v1',JSON.stringify([account]));localStorage.setItem('game-platform.current-account.v1',account.id);},account);
-  // A hash-only navigation keeps the running app, so reload to adopt this fixture.
-  await page.goto('/portal#local');await page.reload();await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleName('Account menu'));
+  await page.goto('/portal#local');
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(account.display_name));
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
   await expect(page.getByTestId('game-stage')).toBeVisible();await expect(page.getByTestId('drawer-items')).toHaveCount(0);await expect(bug).toBeVisible();
@@ -306,7 +308,8 @@ test('captures before opening, sends real screenshot with recent diagnostics, an
   const listed=await request.get('/admin/bug-reports?status=open',{headers:E2E_ADMIN_HEADERS});expect(listed.ok()).toBe(true);const rows=await listed.json();const reports=rows.items||rows.reports||rows.bug_reports;expect(reports.some((row:any)=>row.text===submitted.text)).toBe(true);
 });
 
-test('bug icon works above a browser modal and fullscreen without Array.at',async({page,isMobile})=>{
+test('bug icon works above a browser modal and fullscreen without Array.at',async({page,request,isMobile})=>{
+  await loginAs(page,await createUser(request,uniqueName('Report player')));
   await page.addInitScript(()=>{Reflect.deleteProperty(Array.prototype,'at');});
   await page.goto('/portal');
   await expect(page.getByTestId('match-menu-button')).toBeVisible();
@@ -328,7 +331,8 @@ test('bug icon works above a browser modal and fullscreen without Array.at',asyn
   }
 });
 
-test('capture failure still allows a report, and reconnect retries a lost upload with the same evidence',async({page,context})=>{
+test('capture failure still allows a report, and reconnect retries a lost upload with the same evidence',async({page,request,context})=>{
+  await loginAs(page,await createUser(request,uniqueName('Report player')));
   await page.goto('/portal');await page.evaluate(()=>{HTMLCanvasElement.prototype.toDataURL=()=>{throw new Error('Screenshot test failure');};});
   await page.getByRole('button',{name:label,exact:true}).click();await expect(page.getByText(/Screenshot unavailable:/)).toBeVisible();
   const text='Keep this report when the connection fails.';

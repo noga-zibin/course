@@ -126,7 +126,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
         void p.actions.completeGoogleRedirect(google.ticket, google.nonce, google.accountId).catch(() => {});
       } else {
         setNotice(copyText('Google sign-in could not be completed. Try again.'));
-        setAccount(true);
+        if(google.accountId)setAccount(true);
       }
       return;
     }
@@ -142,6 +142,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     return ()=>{active=false;unsubscribe();};
   },[p.ready,p.baseUrl]);
   const [account, setAccount] = useState<boolean|null>(null);
+  const loginRequired=Platform.OS==='web'&&!p.account;
   const [menuDestination,setMenuDestination]=useState<'account'|'inbox'|'report'|null>(null);
   const content = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealSharedDraft=useCallback(()=>content.current?.scrollToEnd({animated:false}),[]);
@@ -617,7 +618,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const Feedback=screen==='feedback'?(require('./ui/Feedback') as typeof import('./ui/Feedback')).Feedback:null;
   const Leaderboard=screen==='leaderboard'?(require('./ui/Leaderboard') as typeof import('./ui/Leaderboard')).Leaderboard:null;
   const Record=screen==='record'?(require('./ui/Record') as typeof import('./ui/Record')).Record:null;
-  const AccountDialog=account!==null?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
+  const AccountDialog=((loginRequired&&p.ready)||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
   const CallOverlay=call?(require('./ui/CallOverlay') as typeof import('./ui/CallOverlay')).CallOverlay:null;
   const contentBody=<>
     {(notice || p.error) && <Notice error={notice!=='Call ended'} onDismiss={()=>{setNotice('');p.actions.clearError();}}>{notice || p.error}</Notice>}
@@ -656,50 +657,53 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   return <Context.Provider value={{p,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
     <SafeAreaView style={[s.safe,{direction:getDirection()}]} edges={['top','bottom','left','right']}>
       <StatusBar style="light" />
-      {!matchFocused&&!fullChats&&<View style={{height:headerHeight}}/>}
-      {!boardVisible&&<Dialog drawer instant visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
-        {drawerItems}
-        {fullChats&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
-      </Dialog>}
-      <View style={{flex:1,flexDirection:'row',minHeight:0}}>
-        {((Feedback&&feedbackId)||(Build&&buildId))&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
-        fixedFrame||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
-        fullChats?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} enabled={Platform.OS==='ios'}
-          style={{flex:1,minWidth:0,minHeight:0,marginBottom:call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</KeyboardAvoidingView>:
-        fullCalls?<View style={{flex:1,minWidth:0,marginBottom:call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</View>:
-        <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
-          contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:width<600?14:28}]}
-          keyboardShouldPersistTaps="handled"
-          onLayout={contentKey==='games' ? event=>catalogViewport.resize(event.nativeEvent.layout.height)
-            : gameDetails ? ({nativeEvent:{layout}})=>{
-              setDetailViewportHeight(layout.height);
-              if(Platform.OS!=='web')recordDiagnosticEvent('game_detail_viewport',{
-                height:Math.round(layout.height),width:Math.round(layout.width),
-              });
-            } : undefined}
-          onScroll={contentKey==='games' ? event=>catalogViewport.update(event.nativeEvent.contentOffset.y,event.nativeEvent.layoutMeasurement.height) : undefined}
-          onContentSizeChange={gameDetails&&Platform.OS!=='web' ? (_,height)=>recordDiagnosticEvent('game_detail_content_size',{height:Math.round(height)}) : undefined}
-          onScrollEndDrag={gameDetails&&Platform.OS!=='web' ? ({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>recordDiagnosticEvent('game_detail_scroll',{
-            offset:Math.round(contentOffset.y),contentHeight:Math.round(contentSize.height),viewportHeight:Math.round(layoutMeasurement.height),
-          }) : undefined}
-          scrollEventThrottle={32}>
-          {gameDetails?<View style={[s.content,s.detailContent,{padding:detailPadding}]}>{contentBody}</View>:contentBody}
-        </ScrollView>}
-      </View>
-      {banner}
-      {incomingCall?.owner===chatScope&&!call&&<Dialog instant visible title={copyText(incomingCall.video?'Incoming video call':'Incoming audio call')} onClose={()=>void respondToCall(false)}>
-        <Title>{incomingCall.caller}</Title>
-        <Row><Button onPress={()=>respondToCall(true)}>{copyText('Accept call')}</Button>
-          <Button danger onPress={()=>respondToCall(false)}>{copyText('Decline call')}</Button></Row>
-      </Dialog>}
-      {CallOverlay&&call?.owner===chatScope&&<CallOverlay key={call.id} call={call} hangup={finishCall}
-        readyToPlay={readyToPlay} onControlsHeight={setCallControlsHeight}
-        onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
-          ? {...current,participants:count}:current)}
-        play={()=>{setPickGame(v=>v+1);navigate('chats');setFriendCode('');setFriend('');setChat(call.room);}}/>}
-      {!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
-      {AccountDialog&&account!==null&&<AccountDialog visible={account} onClose={()=>setAccount(false)} />}
-      {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
+      {loginRequired ? (!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>) : <>
+        {!matchFocused&&!fullChats&&<View style={{height:headerHeight}}/>}
+        {!boardVisible&&<Dialog drawer instant visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
+          {drawerItems}
+          {fullChats&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
+        </Dialog>}
+        <View style={{flex:1,flexDirection:'row',minHeight:0}}>
+          {((Feedback&&feedbackId)||(Build&&buildId))&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
+          fixedFrame||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
+          fullChats?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} enabled={Platform.OS==='ios'}
+            style={{flex:1,minWidth:0,minHeight:0,marginBottom:call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</KeyboardAvoidingView>:
+          fullCalls?<View style={{flex:1,minWidth:0,marginBottom:call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</View>:
+          <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
+            contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:width<600?14:28}]}
+            keyboardShouldPersistTaps="handled"
+            onLayout={contentKey==='games' ? event=>catalogViewport.resize(event.nativeEvent.layout.height)
+              : gameDetails ? ({nativeEvent:{layout}})=>{
+                setDetailViewportHeight(layout.height);
+                if(Platform.OS!=='web')recordDiagnosticEvent('game_detail_viewport',{
+                  height:Math.round(layout.height),width:Math.round(layout.width),
+                });
+              } : undefined}
+            onScroll={contentKey==='games' ? event=>catalogViewport.update(event.nativeEvent.contentOffset.y,event.nativeEvent.layoutMeasurement.height) : undefined}
+            onContentSizeChange={gameDetails&&Platform.OS!=='web' ? (_,height)=>recordDiagnosticEvent('game_detail_content_size',{height:Math.round(height)}) : undefined}
+            onScrollEndDrag={gameDetails&&Platform.OS!=='web' ? ({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>recordDiagnosticEvent('game_detail_scroll',{
+              offset:Math.round(contentOffset.y),contentHeight:Math.round(contentSize.height),viewportHeight:Math.round(layoutMeasurement.height),
+            }) : undefined}
+            scrollEventThrottle={32}>
+            {gameDetails?<View style={[s.content,s.detailContent,{padding:detailPadding}]}>{contentBody}</View>:contentBody}
+          </ScrollView>}
+        </View>
+        {banner}
+        {incomingCall?.owner===chatScope&&!call&&<Dialog instant visible title={copyText(incomingCall.video?'Incoming video call':'Incoming audio call')} onClose={()=>void respondToCall(false)}>
+          <Title>{incomingCall.caller}</Title>
+          <Row><Button onPress={()=>respondToCall(true)}>{copyText('Accept call')}</Button>
+            <Button danger onPress={()=>respondToCall(false)}>{copyText('Decline call')}</Button></Row>
+        </Dialog>}
+        {CallOverlay&&call?.owner===chatScope&&<CallOverlay key={call.id} call={call} hangup={finishCall}
+          readyToPlay={readyToPlay} onControlsHeight={setCallControlsHeight}
+          onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
+            ? {...current,participants:count}:current)}
+          play={()=>{setPickGame(v=>v+1);navigate('chats');setFriendCode('');setFriend('');setChat(call.room);}}/>}
+        {!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
+        {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
+      </>}
+      {AccountDialog&&<AccountDialog visible={loginRequired?p.ready:!!account} required={loginRequired}
+        onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}/>}
     </SafeAreaView>
   </Context.Provider>;
 }
@@ -763,6 +767,7 @@ export default function App() {
   const turnClock=p.replayIndex===null&&match?.status==='ongoing'&&match.turn_deadline?
           <TurnClock deadline={match.turn_deadline} serverTime={match.server_time} compact/>:undefined;
   const embedded=Platform.OS==='web'?document.getElementById('declarative-spec'):null;
+  const loginRequired=Platform.OS==='web'&&!embedded&&!p.account;
   const EmbeddedGameHost=embedded?(require('./game/EmbeddedGameHost') as typeof import('./game/EmbeddedGameHost')).EmbeddedGameHost:null;
   return <NativeGestureRoot>
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly}>
@@ -774,7 +779,7 @@ export default function App() {
         if(headerNavigation.current)headerNavigation.current.feedback(id);
         else if(Platform.OS==='web')window.location.assign(id ? '/portal#feedback='+encodeURIComponent(id) : '/portal#feedback');
       }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
-      {!chatLayout&&!matchChatOpen&&<BugButton toolbarLinks={!embedded?reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
+      {!loginRequired&&!chatLayout&&!matchChatOpen&&<BugButton toolbarLinks={!embedded?reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
         onMatchChat={boardVisible?openMatchChat:undefined}
