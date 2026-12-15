@@ -329,7 +329,7 @@ The package has these top-level fields:
 | Field | Purpose |
 | --- | --- |
 | `format`, `version` | Exactly `"buildplay-ui"` and `1`. Reject unsupported versions rather than guessing. |
-| `viewport` | Positive logical `width` and `height`; renderers scale this coordinate system to available space. Optional boolean `camera_enabled` defaults to `true`. Set it to `false` to keep the fitted board fixed. Set `camera_controls` to `true` to show zoom and reset buttons for dense boards; it defaults to `false` and has no effect when the camera is disabled. |
+| `viewport` | Positive logical `width` and `height`; renderers scale this coordinate system to available space. Optional boolean `camera_enabled` defaults to `true`. Set it to `false` to keep the fitted board fixed during regular play. Portal web fullscreen lets players zoom and fits the visible board and playable objects within the available space. Set `camera_controls` to `true` to show zoom and reset buttons for dense boards; it defaults to `false` and has no effect when the camera is disabled. |
 | `motion` | Optional bounded opponent movement/roll/announcement timing policy. |
 | `font` | Optional opt-in typeface for scene text: `{"family":"rounded"}` or `{"family":"sans"}`. Absent keeps the platform default. |
 | `boards` | One or more positioned surfaces: `grid`, `hex`, `graph`, `track`, `free` or `zone`. |

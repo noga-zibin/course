@@ -10,6 +10,61 @@ const backToMatches=(page:Page)=>page.getByRole('button',{name:/^←\s+Matches$/
 const matchesNavigation=(page:Page)=>page.getByRole('button',{name:'Matches',exact:true});
 async function activate(control:Locator,touch:boolean){if(touch)await control.tap();else await control.click();}
 
+test('fullscreen fits the board in both orientations and enables pinch zoom for a fixed board',async({page,request,isMobile},info)=>{
+  const gameId=await createGame(request,uniqueName('Fullscreen board'));
+  const host=await createUser(request,'Fullscreen host'),opponent=await createUser(request,'Fullscreen opponent');
+  const headers={'X-User-Id':host.id,'X-User-Password':host.password};
+  const created=await request.post('/matches',{headers,data:{game_id:gameId}});
+  expect(created.ok()).toBeTruthy();
+  const match=await created.json();
+  const joined=await request.post(`/matches/${match.id}/join`,{headers:{'X-User-Id':opponent.id,'X-User-Password':opponent.password},data:{}});
+  expect(joined.ok()).toBeTruthy();
+  await page.route(url=>url.pathname===`/games/${gameId}`||url.pathname.startsWith(`/games/${gameId}/versions/`),async route=>{
+    const response=await route.fetch();
+    const game=await response.json();
+    game.declarative_ui.viewport.camera_enabled=false;
+    await route.fulfill({response,json:game});
+  });
+  await loginAs(page,opponent);
+  await page.setViewportSize({width:390,height:667});
+  await page.goto(`/portal#match=${match.id}`);
+  await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
+  const focus=page.getByTestId('match-focus-button');
+  const svg=page.getByLabel('Game board. Use pieces and highlighted destinations.').locator('svg').first();
+  const board=svg.locator('rect').first();
+  await expect(svg).toHaveAttribute('viewBox','0 0 600 560');
+  await activate(focus,isMobile);
+  for(const {width,height} of [{width:390,height:667},{width:844,height:390}]){
+    await page.setViewportSize({width,height});
+    await expect(svg).toHaveAttribute('viewBox','24 100 400 400');
+    await expect.poll(async()=>{
+      const canvas=await svg.boundingBox(),art=await board.boundingBox();
+      if(!canvas||!art)return Number.POSITIVE_INFINITY;
+      return width<height?Math.abs(art.width-canvas.width):Math.abs(art.height-canvas.height);
+    }).toBeLessThan(2);
+    await page.screenshot({path:info.outputPath(`fullscreen-fit-${width}.png`)});
+  }
+  await page.setViewportSize({width:390,height:667});
+  await expect.poll(async()=>Math.round((await svg.boundingBox())?.width??0)).toBe(390);
+  const art=(await board.boundingBox())!,x=art.x+art.width/2,y=art.y+art.height/2;
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x-30,y,id:1},{x:x+30,y,id:2}]});
+  for(let step=1;step<=6;step++){
+    const distance=30+step*9;
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-distance,y,id:1},{x:x+distance,y,id:2}]});
+  }
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await cdp.detach();
+  await expect.poll(async()=>Number((await svg.getAttribute('viewBox'))?.split(' ')[2])).toBeLessThan(300);
+  await page.screenshot({path:info.outputPath('fullscreen-pinch-390.png')});
+  await activate(focus,isMobile);
+  await expect(svg).toHaveAttribute('viewBox','0 0 600 560');
+  const current=await request.get(`/matches/${match.id}`,{headers});
+  expect(current.ok()).toBeTruthy();
+  expect((await current.json()).move_count).toBe(0);
+});
+
 test('online matches use the shared navigation and retain their public game through the match menu and browser Back',async({page,request,isMobile},info)=>{
   test.setTimeout(60000);
   const name=uniqueName('Online navigation game'),gameId=await createGame(request,name);

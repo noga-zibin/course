@@ -51,6 +51,7 @@ export type GameRendererProps = {
   movePulse?: MovePulse;
   frameHeight?: number;
   fillFrame?: boolean;
+  fullscreen?: boolean;
   soundEnabled?: boolean;
   /** A guided surface (a walkthrough) steps at the reader's pace:
    * local-only controls still work, but `auto_advance` never schedules. */
@@ -93,7 +94,7 @@ type Gesture = {
 };
 type Display = {scene: Scene; previous: Scene; animate: boolean; feedback?:boolean; serial: number; replay:boolean;ghosts:Piece[];inferGroups?:boolean;moves?:Map<string,MoveTrack>;tracks?:Map<string,SceneTrack>;started?:number};
 
-function Renderer({spec, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onScene,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
+function Renderer({spec, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onScene,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
   const [display, setDisplay] = useState<Display>({scene: {}, previous: {}, animate: false, serial: 0,replay:false,ghosts:[]});
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -130,7 +131,10 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   const canvas = useRef<React.ComponentRef<typeof View>>(null), surface=useRef<React.ComponentRef<typeof View>>(null), origin = useRef({x:0,y:0});
   const fittedGeometry=useRef('');
   const visibleBoards = useMemo(()=>boardPresentation?.visibleBoard ? spec.boards.filter(boardPresentation.visibleBoard) : undefined,[spec,boardPresentation]);
-  const bounds = useMemo(()=>contentBounds(spec,display.scene,visibleBoards),[spec,display.scene,visibleBoards]);
+  const cameraEnabled=fullscreen||spec.viewport.camera_enabled!==false;
+  // Fullscreen fits the board and playable objects without the authored viewport margin.
+  const fitBoards=visibleBoards??(fullscreen&&!fillFrame?spec.boards:undefined);
+  const bounds = useMemo(()=>contentBounds(spec,display.scene,fitBoards),[spec,display.scene,fitBoards]);
   const widthFittedHeight=width*bounds.height/bounds.width;
   // A measured frame fits the board below its controls in the actual safe-area
   // space. Do not enlarge a dense overview into a scrolling or clipped canvas;
@@ -166,7 +170,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   const select = (id: string | null) => {selectedRef.current=id;setSelected(id);};
   const showPreview = (id: string | null) => {previewRef.current=id;setPreview(id);};
 
-  useLayoutEffect(()=>{fitGeometry();},[width,frameHeight,dimensions.width,dimensions.height,fill]);
+  useLayoutEffect(()=>{fitGeometry();},[width,frameHeight,dimensions.width,dimensions.height,fill,fullscreen]);
 
   const report = useCallback((reason: unknown) => {
     if (!alive.current || reason instanceof AccountScopeChangedError) return;
@@ -480,7 +484,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   function fitGeometry() {
     const c=current.current;
     const rect=(surface.current as unknown as {getBoundingClientRect?:()=>{width:number;height:number}})?.getBoundingClientRect?.();
-    const key=`${rect?.width||c.width}:${c.framed?rect?.height||c.frameHeight:Platform.OS==='web'?window.innerHeight:c.windowHeight}:${c.framed}:${c.fill}`;
+    const key=`${rect?.width||c.width}:${c.framed?rect?.height||c.frameHeight:Platform.OS==='web'?window.innerHeight:c.windowHeight}:${c.framed}:${c.fill}:${fullscreen}`;
     if(fittedGeometry.current===key)return;
     fittedGeometry.current=key;
     // Compare the physical frame, not delayed layout notifications. A stale
@@ -506,7 +510,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
     canvas.current?.measureInWindow((x,y)=>{origin.current={x,y};});
   }
   function setSafeCamera(next: Camera) {
-    if(spec.viewport.camera_enabled===false)return;
+    if(!cameraEnabled)return;
     const zoom=clamp(next.zoom,.25,6);
     if(zoom<=1){setCamera({zoom,x:0,y:0});return;}
     const box=current.current.bounds,l=cameraLimits(box,zoom);
@@ -514,7 +518,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
       y:clamp(next.y,l.minY-box.y-(box.height-l.height)/2,l.maxY-box.y-(box.height-l.height)/2)});
   }
   function zoomTo(zoom: number, at?: Point) {
-    if(spec.viewport.camera_enabled===false)return;
+    if(!cameraEnabled)return;
     const c=current.current, point=at||{x:c.width/2,y:c.height/2}, anchor=boardPoint(point), nextZoom=clamp(zoom,.25,6);
     const nextLimits=cameraLimits(c.bounds,nextZoom);
     const projected=scenePoint(projectCanvas(c.width,c.height,{x:0,y:0,...nextLimits},c.fill),point);
@@ -622,7 +626,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
         const b={x:touches[1].pageX-origin.current.x,y:touches[1].pageY-origin.current.y};
         const center={x:(a.x+b.x)/2,y:(a.y+b.y)/2},distance=Math.hypot(a.x-b.x,a.y-b.y);
         if(g.kind!=='pinch'){g.kind='pinch';g.distance=distance;g.camera=current.current.camera;g.anchor=actions.current.boardPoint(center);}
-        if(spec.viewport.camera_enabled!==false){
+        if(cameraEnabled){
           const c=current.current,zoom=clamp(g.camera.zoom*distance/Math.max(1,g.distance!),.25,6),l=cameraLimits(c.bounds,zoom);
           const projected=scenePoint(projectCanvas(c.width,c.height,{x:0,y:0,...l},c.fill),center);
           actions.current.setSafeCamera({zoom,x:g.anchor!.x-projected.x-c.bounds.x-(c.bounds.width-l.width)/2,
@@ -676,7 +680,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
       else if(target&&target.id===g.target)actions.current.activateTarget(target,g.touch);
     },
     onPanResponderTerminate:()=>{endGesture();setDrag(null);actions.current.select(null);actions.current.showPreview(null);},
-  }),[spec,showDestinationsAfterSelection,dragFrames,autoAdvance]);
+  }),[spec,showDestinationsAfterSelection,dragFrames,autoAdvance,cameraEnabled,fullscreen]);
 
   const selectedPiece=display.scene.pieces?.find(piece=>piece.id===selected);
   const selectedActions=selectedPiece?pieceActions(selectedPiece):[];
@@ -813,7 +817,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
     if(key==='escape'){endGesture();setDrag(null);select(null);showPreview(null);return;}
     if(key==='r'&&selectedActions.includes('rotate')){event.preventDefault();transform({type:'rotate',id:'',delta:event.shiftKey?-90:90});}
     else if(key==='f'&&selectedActions.includes('flip')){event.preventDefault();transform({type:'flip',id:''});}
-    else if(spec.viewport.camera_enabled!==false){
+    else if(cameraEnabled){
       if(key==='+'||key==='='){event.preventDefault();zoomTo(camera.zoom*1.25);}
       else if(key==='-'){event.preventDefault();zoomTo(camera.zoom/1.25);}
       else if(key==='0'||key==='home'){event.preventDefault();setCamera({zoom:1,x:0,y:0});}
@@ -821,11 +825,11 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
     }
   };
   const webProps: Record<string, unknown>=Platform.OS==='web'?{onKeyDown:keyboard,onWheel:(event:{deltaY:number;clientX:number;clientY:number;ctrlKey:boolean;metaKey:boolean;preventDefault():void})=>{
-    if(spec.viewport.camera_enabled===false||!event.ctrlKey&&!event.metaKey)return;
+    if(!cameraEnabled||!event.ctrlKey&&!event.metaKey)return;
     event.preventDefault();measureOrigin();zoomTo(camera.zoom*(event.deltaY<0?1.15:1/1.15),{x:event.clientX-origin.current.x,y:event.clientY-origin.current.y});
   }}:{};
 
-  const canvasWebStyle=Platform.OS==='web'&&(framed||camera.zoom>1)?{...styles.canvas,touchAction:'none'}:undefined;
+  const canvasWebStyle=Platform.OS==='web'&&(fullscreen||framed||camera.zoom>1)?{...styles.canvas,touchAction:'none'}:undefined;
   const svgFrame={width:'100%' as const,height:'100%' as const,preserveAspectRatio:fill?'none':undefined,
     viewBox:`${view.x} ${view.y} ${view.width} ${view.height}`};
   const nativeLayers=Platform.OS==='ios'||Platform.OS==='android';
@@ -866,7 +870,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   const controls=display.scene.controls?.length ? <View style={styles.controls}>
     {display.scene.controls.map(control=><SceneControl key={control.id} control={control} enabled={controlEnabled(control,active,localActive)} dispatch={dispatch} fontFamily={fontOf(spec)}/>)}
   </View> : null;
-  const cameraControlsEnabled=spec.viewport.camera_controls===true&&spec.viewport.camera_enabled!==false;
+  const cameraControlsEnabled=spec.viewport.camera_controls===true&&cameraEnabled;
   const focusedCameraControls=!showToolbar&&cameraControlsEnabled&&framed;
   // Use the full frame so adding the button row cannot change the layout decision.
   const fittedBoardWidth=Math.min(width,(frameHeight??0)*bounds.width/bounds.height);
