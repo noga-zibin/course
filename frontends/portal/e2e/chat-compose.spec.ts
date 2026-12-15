@@ -231,9 +231,12 @@ test('day headings stay pinned while scrolling messages and an existing multipla
     items:new URL(r.request().url()).searchParams.has('after')?[]:items,older:null,room,
   }}));
   await page.goto('/portal#chat='+room.id);
-  const headings=page.getByRole('heading').filter({hasText:/^(Oct 30, 2026|Yesterday|Today)$/});
-  await expect(headings).toHaveText(['Oct 30, 2026','Yesterday','Today']);
+  const headings=page.getByRole('heading').filter({hasText:/^(Friday|Yesterday|Today)$/});
+  await expect(headings).toHaveText(['Friday','Yesterday','Today']);
   const transcript=page.getByTestId('chat-transcript');
+  await expect(transcript.getByText('12:00 PM',{exact:true})).toHaveCount(0);
+  await expect(transcript.getByText('11:55 PM',{exact:true})).toHaveCount(0);
+  await expect(transcript.getByText('12:05 AM',{exact:true}).last()).toBeVisible();
   const outgoing=transcript.getByText('Today message 19',{exact:true});
   const incoming=transcript.getByText('מה שלומך?',{exact:true});
   await expect(outgoing).toBeInViewport();

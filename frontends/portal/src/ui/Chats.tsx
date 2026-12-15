@@ -434,7 +434,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   timeline.sort((a,b)=>a.stamp-b.stamp);
   const today=useToday();
   const heading=name(room,me);
-  const time=(stamp:number)=>formatActivityTimestamp(stamp,p.locale,{style:'time'});
+  const web=Platform.OS==='web';
   const renderMatchEvent=(item:Item)=>{
     const match=referencedMatch(item,p.myMatches);
     const title=(match&&matchGameName(match,p))||item.game_name||copyText('Multiplayer game');
@@ -447,9 +447,10 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       </Button>
     </View>;
   };
-  const renderRow=(row:TranscriptRow)=>{
+  const renderRow=(row:TranscriptRow,showTime:boolean)=>{
+    const time=showTime?formatActivityTimestamp(row.stamp,p.locale,{style:'time'}):'';
     if(row.kind==='match')return <View style={[s.bubble,s.theirs]}>
-      <Copy small muted>{time(row.stamp)}</Copy>
+      {!!time&&<Copy small muted>{time}</Copy>}
       <Button compact secondary onPress={()=>run(()=>openMatch(row.match.id,row.match))}>
         {matchGameName(row.match,p)||copyText('Multiplayer game')} · {copyText('Open match')}
       </Button>
@@ -477,7 +478,9 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
           <Copy>{copyText(i.sender===me?'Outgoing':'Incoming')} · {copyText(summary(i))}</Copy></Row>
           {Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>Join call</Button>:
             <Button compact secondary onPress={()=>run(()=>send(i.kind))}>Call again</Button>}</View>}
-        <View style={s.messageMeta}><Copy muted style={s.messageTime}>{time(i.stamp)}</Copy>{own&&<Checks status={i.status}/>}</View>
+        {(time||(own&&i.status!=='pending'))&&<View style={s.messageMeta}>
+          {!!time&&<Copy muted style={s.messageTime}>{time}</Copy>}{own&&<Checks status={i.status}/>}
+        </View>}
       </View>;
   };
 
@@ -496,11 +499,11 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   for(const [day,rows] of days){
     const header=<View key={'date/'+day} pointerEvents="none" style={s.dateHeader}>
       <View style={s.datePill}><Copy small accessibilityRole="header" style={{fontWeight:'700'}}>
-        {formatActivityTimestamp(rows[0].stamp,p.locale,{today,style:'day-heading'})}
+        {formatActivityTimestamp(rows[0].stamp,p.locale,{today,style:web&&day<today?'activity':'day-heading'})}
       </Copy></View>
     </View>;
     const messages=<View key={'messages/'+day} style={s.dayRows}>
-      {rows.map(row=><React.Fragment key={row.key}>{renderRow(row)}</React.Fragment>)}
+      {rows.map(row=><React.Fragment key={row.key}>{renderRow(row,!web||day===today)}</React.Fragment>)}
     </View>;
     if(Platform.OS==='web'){
       // The section boundary pushes its CSS sticky header away as the next day arrives.
