@@ -226,9 +226,9 @@ def test_delete_build_is_private_and_prevents_worker_and_client_retries():
 @pytest.mark.parametrize(("review_outcome", "author_outcome", "expected"), [
     ("answered", None, "answered"),
     ("build", "incomplete", "failed"),
-    ("build", "clarification", "failed"),
+    ("build", "clarification", "awaiting_reply"),
 ])
-def test_only_a_blocking_review_sets_waiting_for_reply(review_outcome, author_outcome, expected):
+def test_build_email_distinguishes_failure_from_a_normal_pause(review_outcome, author_outcome, expected):
     backing_store = query_store("builder")
     platform = ScalablePlatform(store=backing_store)
     owner = platform.create_user(display_name="Builder").id
@@ -253,11 +253,47 @@ def test_only_a_blocking_review_sets_waiting_for_reply(review_outcome, author_ou
                               "message": "Catalog reply", "matches": ["existing"]},
         author=author,
     )
-    run_turn(agent, platform, store, row)
+    emails = []
+    sender = SimpleNamespace(send_message=lambda *args: emails.append(args))
+    run_turn(agent, platform, store, row,
+             alert=lambda *args: game_builder.email_build_alert(sender, *args))
 
     result = store.detail(owner, store.get(owner, id))
     assert result["stage"] == expected and not result["active"]
     assert result["game_id"] is None
+    if expected == "failed":
+        (destination, subject, body), = emails
+        assert destination == game_builder.BUILD_ALERT_EMAIL
+        assert subject == "BuildPlay game build failed"
+        assert "#build=" + id in body and "designing" in body
+        assert row["secret"] not in body and REQUEST["text"] not in body
+    else:
+        assert emails == []
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+def test_stalled_request_alerts_once_and_leaves_build_recoverable(monkeypatch, claimed):
+    backing_store = query_store("builder")
+    platform = ScalablePlatform(store=backing_store)
+    owner = platform.create_user(display_name="Builder").id
+    store = Conversations(backing_store)
+    now = 100000.0
+    monkeypatch.setattr(game_builder.time, "time", lambda: now)
+    id = REQUEST["id"]
+    store.send(owner, id, game_builder.MessageIn(**REQUEST), create=True)
+    if claimed:
+        row = store.claim(owner, id)
+        store.update(row, stage="designing")
+        deadline = game_builder.LEASE_SECONDS + game_builder.LEASE_ALERT_GRACE
+    else:
+        deadline = game_builder.QUEUE_ALERT_SECONDS
+    now += deadline - 1
+    assert list(store.take_stalled_alerts()) == []
+    now += 1
+    assert list(store.take_stalled_alerts()) == [(id, "designing" if claimed else "queued")]
+    assert list(store.take_stalled_alerts()) == []
+    assert store.claim(owner, id)
+    assert list(store.take_stalled_alerts()) == []
 
 
 def test_review_research_can_use_web_search_and_sees_catalog_aliases_outside_shortlist(monkeypatch):

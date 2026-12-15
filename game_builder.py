@@ -34,12 +34,17 @@ from game_platform.game_traces import traces_supported
 from game_platform.game_ui_actions import offered_events
 from game_platform.i18n import LOCALE_CODES
 from game_platform.match_display import MatchDisplay
+from game_platform.observability import log_event
 from game_platform.service import InvalidRequestError
 from game_platform.ui_authoring import MAX_PLAY_EVENTS
 
 logger = logging.getLogger(__name__)
 MESSAGE_PAGE = 30
 LEASE_SECONDS = 480
+BUILD_ALERT_EMAIL = "yoav.zibin@gmail.com"
+LEASE_ALERT_GRACE = 60
+QUEUE_ALERT_SECONDS = 3600
+WATCHDOG_SECONDS = 60
 AUTHOR_SESSIONS = 3
 AUTHOR_PLAY_SESSIONS = 6
 CANDIDATE_TESTS = 4
@@ -1698,7 +1703,7 @@ class BuildAgent:
                     message = (str(exc) if isinstance(exc, TransientBuildError)
                                else "The authoring session ended without a valid result.")
                     reply = {"outcome": "incomplete", "message": message}
-                if game_id and reply["outcome"] != "incomplete":
+                if reply["outcome"] == "clarification" or (game_id and reply["outcome"] != "incomplete"):
                     return reply
                 if tested is not None:
                     resume_guided_play()
@@ -1861,7 +1866,8 @@ class Conversations:
             if len(timestamps) >= 20:
                 raise HTTPException(429, "You have reached today's game builder limit. Try again tomorrow.")
             self.store.raw_put(rate_ref, {"timestamps": [*timestamps, now]})
-            row = {**row, "request_id": message.id, "stage": "queued", "lease_until": 0, "updated_at": now}
+            row = {**row, "request_id": message.id, "stage": "queued", "lease_until": now, "updated_at": now}
+            row.pop("stall_alerted", None)
             files = message.media()
             turn = {"role": "user", "text": text}
             if files:
@@ -1876,6 +1882,31 @@ class Conversations:
         query = self.store.collection("game_builds").where(
             filter=FieldFilter("lease_until", "<=", time.time())).order_by("lease_until")
         return (doc.to_dict() for doc in query.limit(5).stream())
+
+    def take_stalled_alerts(self):
+        now = time.time()
+        query = self.store.collection("game_builds").where(
+            filter=FieldFilter("lease_until", "<=", now - LEASE_ALERT_GRACE))
+        for doc in query.stream():
+            candidate = doc.to_dict()
+            if not self.is_stalled(candidate, now):
+                continue
+            with self.store.atomic():
+                current = self.store.raw_get(doc.reference)
+                if not current or not self.is_stalled(current, now):
+                    continue
+                current["stall_alerted"] = True
+                self.store.raw_put(doc.reference, current)
+            yield current["id"], current["stage"]
+
+    @staticmethod
+    def is_stalled(row, now):
+        if (not row.get("request_id") or row.get("stall_alerted")
+                or row.get("stage") in {"ready", "awaiting_reply", "answered", "failed"}):
+            return False
+        if row["stage"] == "queued" and not row.get("lease"):
+            return row["updated_at"] <= now - QUEUE_ALERT_SECONDS
+        return row["lease_until"] <= now - LEASE_ALERT_GRACE
 
     def claim(self, owner, id):
         ref = self.ref(owner, id)
@@ -1898,6 +1929,10 @@ class Conversations:
             if not current or not current.get("request_id") or current["lease"] != row["lease"]:
                 raise BuildError("This worker no longer owns the build.")
             self.store.assert_account_write_allowed([row["owner"]])
+            previous_stage = current["stage"]
+            if stage == "failed" and previous_stage == "ready":
+                # The publish committed. Let lease recovery finish saving its reply.
+                return None
             current.update(changes, stage=stage, updated_at=time.time(), lease_until=time.time() + LEASE_SECONDS)
             if message is not None:
                 current["request_id"] = None
@@ -1908,9 +1943,23 @@ class Conversations:
                     "links": links or [],
                 })
             self.store.raw_put(ref, current)
+            return previous_stage
 
 
-def run_turn(agent, platform, store, row):
+def email_build_alert(sender, build_id, stage, reason):
+    try:
+        sender.send_message(
+            BUILD_ALERT_EMAIL, f"BuildPlay game build {reason}",
+            f"Build {build_id} {reason} during the {stage} stage.\n\n"
+            f"https://www.buildplay.fun/portal#build={build_id}",
+        )
+    except Exception as exc:
+        log_event("game_build_alert_email_failed", "Could not queue the game builder email",
+                  level=logging.ERROR, alert="minor", build_id=build_id, stage=stage,
+                  error_type=type(exc).__name__)
+
+
+def run_turn(agent, platform, store, row, *, alert=None):
     owner, id = row["owner"], row["id"]
 
     def stage(name):
@@ -1918,6 +1967,11 @@ def run_turn(agent, platform, store, row):
 
     def published(game_id, name):
         store.update(row, stage="ready", game_id=game_id, title=name)
+
+    def failed(message):
+        previous_stage = store.update(row, stage="failed", message=message)
+        if alert and previous_stage:
+            alert(id, previous_stage, "failed")
 
     try:
         if row["stage"] == "ready":
@@ -1954,21 +2008,24 @@ def run_turn(agent, platform, store, row):
         saved = store.get(owner, id)
         if saved["stage"] == "ready":
             stage_name = "ready"
-        elif row["game_id"] and reply["outcome"] in {"answered", "clarification"}:
-            stage_name = "awaiting_reply" if reply["outcome"] == "clarification" else "answered"
+        elif reply["outcome"] == "clarification":
+            stage_name = "awaiting_reply"
+        elif row["game_id"] and reply["outcome"] == "answered":
+            stage_name = "answered"
         elif reply["outcome"] == "incomplete":
-            stage_name = "failed"
+            failed(reply["message"])
+            return
         else:
             raise BuildError("The build ended before the game was published. Ask the builder to continue.")
         store.update(row, stage=stage_name, message=reply["message"])
     except BuildDeleted:
         return
     except BuildError as exc:
-        store.update(row, stage="failed", message=str(exc))
+        failed(str(exc))
     except Exception as exc:
         # Exception payloads can contain candidate content or credentials.
         logger.warning("Game builder failed (%s)", type(exc).__name__)
-        store.update(row, stage="failed", message="The build was interrupted. Ask the builder to continue.")
+        failed("The build was interrupted. Ask the builder to continue.")
 
 
 def install(app, caller_dep, *, codex_user="", origin=""):
@@ -1978,6 +2035,18 @@ def install(app, caller_dep, *, codex_user="", origin=""):
     available = bool(store is not None and codex_user and origin)
     wake = threading.Event()
     stopped = threading.Event()
+
+    def alert(id, stage, reason):
+        email_build_alert(app.state.email_sender, id, stage, reason)
+
+    def watchdog():
+        while not stopped.wait(WATCHDOG_SECONDS):
+            try:
+                for id, stage in store.take_stalled_alerts():
+                    alert(id, stage, "stalled")
+            except Exception as exc:
+                log_event("game_build_watchdog_failed", "Could not check the game builder queue",
+                          level=logging.ERROR, alert="minor", error_type=type(exc).__name__)
 
     def worker():
         agent = BuildAgent(codex_user, origin)
@@ -1991,7 +2060,7 @@ def install(app, caller_dep, *, codex_user="", origin=""):
                     try:
                         row = store.claim(pending["owner"], pending["id"])
                         if row:
-                            run_turn(agent, platform, store, row)
+                            run_turn(agent, platform, store, row, alert=alert)
                             break
                     except BuildDeleted:
                         pass
@@ -2012,6 +2081,7 @@ def install(app, caller_dep, *, codex_user="", origin=""):
             async with previous_lifespan(application) as state:
                 stopped.clear()
                 threading.Thread(target=worker, name="game-builder", daemon=True).start()
+                threading.Thread(target=watchdog, name="game-builder-watchdog", daemon=True).start()
                 logger.info("Portal game builder worker started")
                 try:
                     yield state
