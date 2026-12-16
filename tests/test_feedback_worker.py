@@ -90,6 +90,27 @@ def test_resumed_result_only_posts_reply_text_for_contactable_reports(
     assert result["next_steps"] in saved["resolution"]
 
 
+def test_stale_followup_is_superseded_without_starting_review(worker, tmp_path, monkeypatch):
+    identifier = "a" * 32
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "one", "followup", {"version": "v1"})
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    api = Mock()
+    api.get.return_value = {"id": identifier, "updated_at": "v2", "status": "handling"}
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+    investigate = Mock()
+    monkeypatch.setattr(worker, "investigate", investigate)
+
+    worker.process(tmp_path, {}, job)
+
+    investigate.assert_not_called()
+    api.request.assert_not_called()
+    with worker.queue.database(tmp_path) as db:
+        assert db.execute("SELECT finished FROM jobs").fetchone()[0] is not None
+        assert [row["kind"] for row in db.execute("SELECT kind FROM activity ORDER BY id")] == [
+            "queued", "review superseded"]
+
+
 @pytest.mark.parametrize("already_queued", [False, True])
 def test_stale_reply_uses_the_current_arrival_version(worker, tmp_path, monkeypatch, already_queued):
     identifier = "a" * 32
