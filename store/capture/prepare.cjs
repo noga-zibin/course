@@ -3,19 +3,37 @@ const fs = require('node:fs'), vm = require('node:vm');
 if (process.env.GITHUB_ACTIONS !== 'true') throw Error('Use a disposable runner');
 const read = path => fs.readFileSync(path, 'utf8');
 const write = (path, text) => fs.writeFileSync(path, text);
+const pins=require('./games.json');
+const digest = text => require('node:crypto').createHash('sha256').update(text).digest('hex');
+function releaseGame(slug) {
+  const pin=pins[slug];
+  const url='https://buildplay.fun/games/'+pin.id+'/versions/'+pin.version;
+  const result=require('node:child_process').execFileSync('curl',
+    ['--max-time','30','--retry','2','-fsS',url],{maxBuffer:8*1024*1024});
+  const data=JSON.parse(result);
+  if (data.id!==pin.id || data.version!==pin.version ||
+      digest(data.server_code)!==pin.hashes.server_code ||
+      digest(data.declarative_ui.ui_code)!==pin.hashes.ui_code) {
+    throw Error('Review changed package before capture: '+slug);
+  }
+  return Object.fromEntries(['version','id','name','all_state_public','public_rules_state','match_display',
+    'declarative_ui','server_code','game_logic_rules','game_ui_rules','tutorial_text','description',
+    'allowed_player_counts','supports_local_practice','game_schemas','renderer_type','walkthrough']
+    .map(key=>[key,data[key]]));
+}
 const assets = {}, covers = {}, boards = {};
 const games = ['chess','checkers','connect4','backgammon','mancala','reversi','hex'];
 for (const id of games) {
-  const raw = JSON.parse(read('games/declarative/'+id+'.json'));
-  const name = raw.name.replace(/ \(Declarative\)/i,'');
-  covers[id] = raw.images[0].svg;
-  assets[id] = {id, name, version:1, renderer_type:'declarative', description:raw.description,
-    cover_url:'/cover/'+id, allowed_player_counts:raw.allowed_player_counts, supports_local_practice:true};
-  if (!games.slice(0,4).includes(id)) continue;
-  const game = assets[id];
-  Object.assign(game, {all_state_public:raw.all_state_public, server_code:raw.server_code,
-    game_logic_rules:raw.rules, game_ui_rules:raw.ui_instructions, tutorial_text:raw.tutorial,
-    declarative_ui:JSON.parse(JSON.stringify(raw.declarative_ui).replaceAll(' (Declarative)',''))});
+  const source = JSON.parse(read('games/declarative/'+id+'.json'));
+  covers[id] = source.images[0].svg;
+  if (!pins[id]) {
+    assets[id]={id,name:source.name.replace(/ \(Declarative\)/i,''),version:1,renderer_type:'declarative',
+      description:source.description,cover_url:'/cover/'+id,allowed_player_counts:source.allowed_player_counts};
+    continue;
+  }
+  const raw=releaseGame(id);
+  const name=raw.name;
+  assets[id]={...raw,cover_url:'/cover/'+id};
   const players = ['Maya','Eli'].map((name,i)=>({name, display_name:name, id:'seat'+i,
     player_index:i, active:true, kind:'human', user_id:i?'eli':'maya',picture_url:'',max_loss:0}));
   const rules = vm.runInNewContext(raw.server_code+'\n;game;', {InvalidMove:Error},{timeout:3000});
@@ -34,7 +52,7 @@ for (const id of games) {
       if(!result.turn)break;
       ctx.move_count++;
       const state = rules.viewFor ? rules.viewFor(result.state,players[0].id,ctx) : result.state;
-      boards[id].push(structuredClone({id:'match-'+id,game_id:id,game_version:1,owner_user_id:'maya',
+      boards[id].push(structuredClone({id:'match-'+id,game_id:raw.id,game_version:raw.version,owner_user_id:'maya',
         players,status:'ongoing',match_kind:'multiplayer',state,move_count:ctx.move_count,
         turn_of_player_indices:[players.findIndex(p=>p.id===result.turn[0])],
         last_move_player_index:previous,created_at:new Date().toISOString(),token_pot:0,bet_per_player:0}));

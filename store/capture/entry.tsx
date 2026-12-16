@@ -35,7 +35,7 @@ function stage(scene){
   globalThis.demoCall=['call','connect4','chessCall'].includes(scene)?{owner:JSON.stringify([base.baseUrl,account.id]),
     room:room.id,id:'evening',participants:2,members:room.members,video:true}:null;
   portal.patch({...base,game:detail?assets.chess:frames?assets[id]:null,selectedMatch:frames?.[Math.max(0,frames.length-5)]||null,
-    selectedGameId:detail?'chess':null,selectedGame:detail?assets.chess:null});
+    selectedGameId:detail?assets.chess.id:null,selectedGame:detail?assets.chess:null});
   return frames;
 }
 stage(scenes[0]);

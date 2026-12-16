@@ -1,0 +1,34 @@
+{
+  "backgammon": {
+    "id": "5f5293c3-2a3a-4eec-b631-9debf59be0ca",
+    "version": 16,
+    "hashes": {
+      "server_code": "57bd3dd39225b2545a12940da0c1c44f14df99161077713f8adb2cd890b693ce",
+      "ui_code": "ee5bfa37970d72cc5e1fc5bb708a457f6fdbd0359c27421755e5707773b20906"
+    }
+  },
+  "checkers": {
+    "id": "04aad4ba-8cf6-4dd5-8d65-9dead4dab5ee",
+    "version": 8,
+    "hashes": {
+      "server_code": "ad515f8aa00fea55ab18ec9b1fb71faac9d01614160ec6a55732557f7ef28621",
+      "ui_code": "81cb4e90c96325c08b95551889ad48cb9a0e25c60c19072777bcfd880d42e2bc"
+    }
+  },
+  "chess": {
+    "id": "5ceeb4a4-da2f-4218-884e-d485968d9c78",
+    "version": 11,
+    "hashes": {
+      "server_code": "68bf72962657b04ab4ae38eb37b97b976c1a406500d2b2c7079a9ee361a8b90c",
+      "ui_code": "e5f13f71c4ba4454cd3c0c09358a3d854b961cdeb74c70eb4558f477d2ffbd2f"
+    }
+  },
+  "connect4": {
+    "id": "e299b14e-480d-44f3-8132-74282a46cebc",
+    "version": 12,
+    "hashes": {
+      "server_code": "2101785b75f22c3fe3284c55d4a6e127b091bd77ece113f37364f7ce8d510624",
+      "ui_code": "47c3c6adf95140347fbddd89ea5a95b611b6c02ad2a59b2db58ddd6a61ab48aa"
+    }
+  }
+}
