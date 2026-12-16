@@ -7045,5 +7045,14 @@
     "zh": "最后更新：2026年12月16日。",
     "hi": "अंतिम अपडेट: 16 दिसंबर 2026।",
     "ar": "آخر تحديث: 16 ديسمبر 2026."
+  },
+  "Import all ({count})": {
+    "es": "Importar todos ({count})",
+    "fr": "Tout importer ({count})",
+    "de": "Alle importieren ({count})",
+    "pt": "Importar todos ({count})",
+    "zh": "全部导入（{count}）",
+    "hi": "सभी आयात करें ({count})",
+    "ar": "استيراد الكل ({count})"
   }
 }

@@ -12,7 +12,9 @@ type Props = {
 };
 
 export function ContactSelection({rows,busy,close,save}:Props) {
-  const [selected,setSelected]=useState(new Set<number>());
+  const allContacts=()=>new Set(rows.keys());
+  const [selected,setSelected]=useState(allContacts);
+  const allSelected=rows.length>0 && selected.size===rows.length;
   const [query,setQuery]=useState('');
   const [limit,setLimit]=useState(25);
   const matches=useMemo(()=>{
@@ -34,13 +36,13 @@ export function ContactSelection({rows,busy,close,save}:Props) {
       <Field label={copyText('Search contacts')} value={query} autoCorrect={false} autoCapitalize="none"
         onChangeText={text=>{setQuery(text);setLimit(25);}}/>
       <Row>
-        {!query.trim()&&<Button compact secondary disabled={busy} onPress={()=>setSelected(new Set(rows.map((_,i)=>i)))}>
+        {!query.trim()&&<Button compact secondary disabled={busy||allSelected} onPress={()=>setSelected(allContacts())}>
           {copyText('Select all ({count})',{count:rows.length})}
         </Button>}
         <Button compact secondary disabled={busy||!selected.size} onPress={()=>setSelected(new Set<number>())}>{copyText('Clear selection')}</Button>
       </Row>
       <Button disabled={busy||!selected.size} onPress={()=>save(rows.filter((_,i)=>selected.has(i)))}>
-        {copyText('Import selected ({count})',{count:selected.size})}
+        {copyText(allSelected?'Import all ({count})':'Import selected ({count})',{count:selected.size})}
       </Button>
       {/* Contact details must never become diagnostic button labels or translation keys. */}
       {matches.slice(0,limit).map(({row,index})=>

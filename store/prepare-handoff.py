@@ -52,6 +52,7 @@ def main():
             'purpose': 'App functionality',
             'optional': True,
             'linkedToAccount': True,
+            'selection': 'Preselect all available contacts for matching. Allow changes and require confirmation before upload. Invitations remain individual.',
             'deletion': 'Chats → New chat → Delete imported contacts',
             'verification': 'Review signed builds and processor disclosures against review/PRIVACY.md before attesting.',
         },
