@@ -36,6 +36,7 @@ test('standalone bug icon captures a real screenshot and sends redacted diagnost
   await page.screenshot({path:testInfo.outputPath('site-bug-manual.png')});
   await input.fill('The standalone page needs a clearer navigation label.');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect(page.getByText('Thanks! Your report was sent.',{exact:true})).toBeVisible();
   const report=sent.find(row=>!row.body.automatic);
   expect(report.headers['x-user-id']).toBeUndefined();expect(report.headers['x-user-password']).toBeUndefined();
@@ -197,11 +198,13 @@ test('manual report drafts survive capture and upload failures while the icon re
   const input=page.getByRole('textbox',{name:'Bug or feature request',exact:true});
   await input.fill('Keep my standalone report while submission is unavailable.');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('Your text is saved here');
   await expect(input).toHaveValue('Keep my standalone report while submission is unavailable.');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();await bug.click();
   await expect(input).toHaveValue('Keep my standalone report while submission is unavailable.');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect(page.getByText('Thanks! Your report was sent.',{exact:true})).toBeVisible();
 });
 
@@ -243,6 +246,7 @@ test('offline manual and automatic reports survive closing the page and send on 
   await context.setOffline(true);
   await page.evaluate(message=>(window as any).SiteBugReporter.reportIssue('script_error',new Error(message)),automatic);
   await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect(page.getByText('Report saved on this device. It will send when you reconnect.')).toBeVisible();
   expect(sent).toHaveLength(0);
   await page.close();

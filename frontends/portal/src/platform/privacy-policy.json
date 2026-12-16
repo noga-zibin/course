@@ -65,7 +65,11 @@
     },
     {
       "kind": "paragraph",
-      "text": "We use this information only to operate BuildPlay: to keep you logged in, to show you available games and your matches, and to let you play with others. Usage analytics help us understand and improve the site. We do not sell your personal information, and we do not share it with third parties except the login and messaging providers needed to verify you (Google, Twilio, or our email provider), Google Analytics for usage measurement, and OpenAI Codex for reviewing and repairing submitted bug reports, and only for those purposes. Bug reports are available to platform administrators and the authorized repair workflow, rather than other players."
+      "text": "With your permission, BuildPlay sends builder messages, conversation history and files to OpenAI to create and edit games. Withdraw permission for future messages in Account on this device. You can still play and chat. Each manual report or feedback message asks separately before sharing with OpenAI. You can remove a screenshot before sending."
+    },
+    {
+      "kind": "paragraph",
+      "text": "We use this information only to operate BuildPlay: to keep you logged in, to show you available games and your matches, and to let you play with others. Usage analytics help us understand and improve the site. We do not sell your personal information, and we do not share it with third parties except the login and messaging providers needed to verify you (Google, Twilio, or our email provider), Google Analytics for usage measurement, and OpenAI Codex for game creation, feedback and reviewing and repairing submitted bug reports, and only for those purposes. Bug reports are available to platform administrators and the authorized repair workflow, rather than other players."
     },
     {
       "kind": "paragraph",

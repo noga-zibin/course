@@ -54,6 +54,13 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   await files.setFiles({name: 'board-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Use a purple board.')});
   await expect(page.getByRole('button', {name: 'Remove board-notes.txt'})).toBeVisible();
   await page.getByRole('button', {name: 'Start building'}).click();
+  const consent=page.getByRole('dialog',{name:'Share with OpenAI?'});
+  await expect(consent).toBeVisible();
+  expect(opened).toBe(false);
+  await consent.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'Describe your game and give it a name'})).toHaveValue(prompt);
+  await page.getByRole('button',{name:'Start building'}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect(page).toHaveURL(/#build=builder-example-01$/);
   await expect(page.getByTestId('build-stage')).toHaveText('Checking the game catalog');
   thread = {...thread, stage: 'awaiting_reply', active: false, messages: [userTurn, {
@@ -93,6 +100,16 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   await page.reload();
   await expect(keep).toBeVisible();
   await expect(remove).toHaveCount(0);
+  await selectDrawerItem(page,'account');
+  const settings=page.getByRole('dialog',{name:'Your account',exact:true});
+  await settings.getByRole('button',{name:'Withdraw builder consent'}).click();
+  await expect(settings.getByText(/BuildPlay will ask before sharing/)).toBeVisible();
+  await settings.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.goto('/portal#build');
+  await page.getByRole('textbox',{name:'Describe your game and give it a name'}).fill(prompt);
+  await page.getByRole('button',{name:'Start building'}).click();
+  await expect(consent).toBeVisible();
+  expect(opened).toBe(false);
 });
 
 test('Build keeps progress and the reply visible while only the messages scroll', async ({page, request}) => {
@@ -141,6 +158,7 @@ test('Build keeps progress and the reply visible while only the messages scroll'
 
   const sent = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === path + '/messages');
   await send.click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   expect((await sent).postDataJSON().text).toBe('Keep the opening rules.');
   await expect(stage).toHaveText('Building the game');
   await expect.poll(() => stage.evaluate(node => {

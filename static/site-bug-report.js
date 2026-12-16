@@ -455,18 +455,38 @@
     const ready = () => {send.disabled = submitting || text.value.trim().length < 5;};
     text.addEventListener("input", () => {drafts.set(capturedScope, text.value); ready();}); ready();
     content.append(element("p", {textContent: t("ui.site_bug.help", "Describe what happened, what you expected, or the feature you would like.")}));
-    if (screenshot) content.append(element("img", {class: "site-bug-screenshot", src: screenshot, alt: t("ui.site_bug.screenshot_alt", "Screenshot captured before opening this report")}));
+    let includeImage = true;
+    if (screenshot) {
+      const image = element("img", {class: "site-bug-screenshot", src: screenshot, alt: t("ui.site_bug.screenshot_alt", "Screenshot captured before opening this report")});
+      const toggle = element("button", {type: "button", textContent: t("ui.site_bug.remove_image", "Remove screenshot")});
+      toggle.addEventListener("click", () => {
+        includeImage = !includeImage;
+        image.hidden = !includeImage;
+        toggle.textContent = includeImage ? t("ui.site_bug.remove_image", "Remove screenshot") : t("ui.site_bug.restore_image", "Restore screenshot");
+      });
+      content.append(image, toggle);
+    }
     if (captureFailed) content.append(element("p", {class: "site-bug-capture-note", textContent: t("ui.site_bug.capture_unavailable", "Screenshot unavailable. You can still send the report.")}));
     content.append(element("label", {htmlFor: text.id, textContent: t("ui.site_bug.field", "Bug or feature request")}), text, failure, send);
-    send.addEventListener("click", async () => {
+    const form = Array.from(content.childNodes);
+    const approve = element("button", {type: "button", class: "site-bug-send", textContent: t("ui.site_bug.allow", "Allow and send")});
+    const cancel = element("button", {type: "button", textContent: t("ui.action.cancel", "Cancel")});
+    cancel.addEventListener("click", () => {content.replaceChildren(...form); text.focus();});
+    send.addEventListener("click", () => {
+      if (send.disabled) return;
+      content.replaceChildren(element("p", {textContent: t("ui.site_bug.ai_notice", "Allow BuildPlay to share this report, any screenshot or files, account details and diagnostic logs with OpenAI for review and repair? Offline reports send when you reconnect.")}), cancel, approve);
+      cancel.focus();
+    });
+    approve.addEventListener("click", async () => {
       if (send.disabled || !nativeFetch) return;
+      content.replaceChildren(...form);
       syncScope(); if (scope !== capturedScope) return;
       const submittedText = text.value.trim();
       submitting = true; ready(); send.textContent = t("ui.site_bug.sending", "Sending…"); failure.hidden = true;
       try {
         let safeText = submittedText;
         for (const secret of secrets) safeText = safeText.split(secret).join("[redacted]");
-        const report = await submitReport({text: safeText, screenshot, automatic: false, diagnostics: snapshot({screenshotCapturedAt: capturedAt})});
+        const report = await submitReport({text: safeText, screenshot: includeImage ? screenshot : null, automatic: false, diagnostics: snapshot({screenshotCapturedAt: capturedAt})});
         if ((drafts.get(capturedScope) || "").trim() === submittedText) drafts.delete(capturedScope);
         if (current !== opened || scope !== capturedScope || !dialog) return;
         const done = element("button", {type: "button", textContent: t("ui.action.close", "Close")}); done.addEventListener("click", closeDialog);

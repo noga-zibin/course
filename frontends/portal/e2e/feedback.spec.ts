@@ -10,6 +10,7 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await page.getByRole('textbox',{name:'New feedback'}).fill('Please make the status easier to read.');
   const sent=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Submit feedback',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   const {id}=await (await sent).json();
   await expect(page.getByText('Please make the status easier to read.',{exact:true})).toBeVisible();
   await page.getByRole('textbox',{name:'Reply to this report'}).fill('This happens on the small screen.');
@@ -21,6 +22,7 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await expect(page.getByRole('button',{name:'Remove status-screenshot.png'})).toBeVisible();
   const saved=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/me/feedback/'+id+'/messages');
   await page.getByRole('button',{name:'Send reply',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   expect((await saved).ok()).toBeTruthy();
   await expect(page.getByRole('textbox',{name:'Reply to this report'})).toHaveValue('');
   await expect(page.getByText('This happens on the small screen.',{exact:true})).toBeVisible();
@@ -110,6 +112,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await expectReplyAboveKeyboard(page,input,send);
   const saved=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path+'/messages');
   await send.click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   expect((await saved).postDataJSON().text).toBe('It worked.');
 });
 

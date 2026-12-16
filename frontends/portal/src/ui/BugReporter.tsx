@@ -1,3 +1,4 @@
+import {AIConfirmation} from './AIConsent';
 import {visibleErrorMessage} from '../core/account-scope';
 import {copyText} from '../platform/i18n';
 import React,{useEffect,useRef,useState} from 'react';
@@ -31,6 +32,8 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
 }) {
   const [text,setText]=useState(draft.current),[error,setError]=useState(''),[sent,setSent]=useState<{id?:string}|null>(null);
   const [submitting,setSubmitting]=useState(false);
+  const [review,setReview]=useState(false);
+  const [includeImage,setIncludeImage]=useState(true);
   const sending=useRef(false);
   const layoutRecorded=useRef(false);
   const formScroll=useScrollAtEnd();
@@ -43,26 +46,29 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
     }}>
     <Copy muted>{copyText("Describe what happened, what you expected, or the feature you would like.")}</Copy>
     </View>
-    {screenshot&&<Image source={{uri:screenshot}} accessibilityLabel={copyText("Screenshot captured before opening this report")} resizeMode="contain" style={{width:'100%',height:220,borderRadius:8,backgroundColor:'#10141f'}}/>}
+    {screenshot&&includeImage&&<Image source={{uri:screenshot}} accessibilityLabel={copyText("Screenshot captured before opening this report")} resizeMode="contain" style={{width:'100%',height:220,borderRadius:8,backgroundColor:'#10141f'}}/>}
+    {screenshot&&<Button compact secondary onPress={()=>setIncludeImage(value=>!value)}>{copyText(includeImage?'Remove screenshot':'Restore screenshot')}</Button>}
     {captureError&&<Notice error>{copyText("Screenshot unavailable: {v0}",{v0:captureError})}</Notice>}
   </>;
   const input=<Field ref={inputRef} label={copyText("Bug or feature request")} multiline value={text} onChangeText={value=>{draft.current=value;setText(value);}} maxLength={10000}/>;
   const sendError=error&&<Notice error>{error}</Notice>;
-  const send=<Button disabled={text.trim().length<5||submitting||!p.ready||!p.baseUrl} onPress={async()=>{
+  if(review)return <ScrollView keyboardShouldPersistTaps="handled"><AIConfirmation inline busy={submitting}
+    cancel={()=>setReview(false)} confirm={async()=>{
       if(sending.current)return;
       sending.current=true;setSubmitting(true);setError('');
       try {
         let safeText=text.trim();
         for(const account of p.accounts)if(account.password)safeText=safeText.split(account.password).join('[redacted]');
         const result=await portalBugReports(p.baseUrl,p.account,p.locale).submit({
-          text:safeText,screenshot,diagnostics:diagnosticSnapshot({...captured.context,screenshotCapturedAt:captured.capturedAt}),
+          text:safeText,screenshot:includeImage?screenshot:null,diagnostics:diagnosticSnapshot({...captured.context,screenshotCapturedAt:captured.capturedAt}),
         });
         recordDiagnosticEvent(result?.id?'bug_report_sent':'bug_report_queued',result?.id?{id:result.id}:undefined);
         onSent(text);
         setSent(result??{});
       } catch(e){setError(visibleErrorMessage(e)??'');}
-      finally{sending.current=false;setSubmitting(false);}
-    }}>{submitting?copyText("Sending…"):copyText("Send report")}</Button>;
+      finally{sending.current=false;setSubmitting(false);setReview(false);}
+    }}/></ScrollView>;
+  const send=<Button disabled={text.trim().length<5||submitting||!p.ready||!p.baseUrl} onPress={()=>setReview(true)}>{copyText("Send report")}</Button>;
   if(Platform.OS==='web')return <View style={{gap:12,flexShrink:1,minHeight:0}}>
     <ScrollView {...formScroll} testID="bug-report-scroll" style={{flexShrink:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10}}>
       {preview}

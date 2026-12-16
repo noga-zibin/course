@@ -109,6 +109,7 @@ test('a rejected enrollment from the previous account stays out of the next acco
   await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
   await page.getByRole('textbox',{name:'Bug or feature request',exact:true}).fill('Bob reports a separate issue after changing accounts.');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect.poll(()=>report).toBeTruthy();
   expect(JSON.stringify(report)).not.toContain(marker);
 });

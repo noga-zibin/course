@@ -20,6 +20,11 @@ test('the mobile login dialog can send a bug report while signed out', async ({p
   await report.getByRole('textbox', {name: 'Bug or feature request'}).fill(description);
   const submitted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/bug-reports');
   await report.getByRole('button', {name: 'Send report', exact: true}).click();
+  await expect(report.getByText(/Allow BuildPlay to share this report/)).toBeVisible();
+  await report.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(report.getByRole('textbox',{name:'Bug or feature request'})).toHaveValue(description);
+  await report.getByRole('button', {name: 'Send report', exact: true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   const request = await submitted;
   expect(request.headers()['x-user-id']).toBeUndefined();
   expect(request.postDataJSON()).toMatchObject({text: description, diagnostics: {context: {screen: 'login', user: null}}});

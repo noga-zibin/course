@@ -1,3 +1,4 @@
+import {AIConfirmation,allowBuilder,builderAllowed,builderKey} from './AIConsent';
 import {SafetyReport} from './SafetyReport';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
@@ -58,7 +59,7 @@ export function Build(props: Props) {
     <Copy>{copyText('Log in to build a game and return to it later.')}</Copy>
     <Row><Button onPress={openAccount}>{copyText('Log in')}</Button></Row>
   </Card>;
-  return <Conversation key={JSON.stringify([p.account.id, props.selected])} {...props} api={api} />;
+  return <Conversation key={JSON.stringify([p.baseUrl,p.account.id, props.selected])} {...props} api={api} />;
 }
 
 function mergeThread(previous: Thread | null, latest: Thread): Thread {
@@ -83,7 +84,9 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   const inFlight = useRef(false);
   const attempt = useRef({id: '', key: ''});
   const endpoint = selected ? path + '/' + encodeURIComponent(selected) : path;
-  const account = p.account;
+  const account = p.account!;
+  const consentKey=builderKey(p.baseUrl,account.id);
+  const [asking,setAsking]=useState(false);
 
   useEffect(() => {
     live.current = true;
@@ -155,7 +158,7 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     }
   };
 
-  const send = async () => {
+  const deliver = async (grant:boolean) => {
     if (inFlight.current || (!draft.trim() && !attachments.items.length)) return;
     inFlight.current = true;
     setBusy(true);
@@ -164,7 +167,15 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     const key = JSON.stringify([text,attachments.items.map(item=>item.id)]);
     if (attempt.current.key !== key) attempt.current = {id: requestId(), key};
     try {
+      if(grant)await allowBuilder(consentKey);
+      if(!await builderAllowed(consentKey)){
+        if(grant)throw new Error(copyText('Could not access AI preferences. Please try again.'));
+        if(live.current)setAsking(true);
+        return;
+      }
+      if(!live.current)return;
       const files = await attachments.read();
+      if(!live.current)return;
       const receipt = await api.request<Thread>('POST', selected ? endpoint + '/messages' : path, {
         text, id: attempt.current.id, ...(files.length ? {attachments: files} : {}),
       }, account);
@@ -185,6 +196,10 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
       if (live.current) setBusy(false);
     }
   };
+
+  const send=()=>deliver(false);
+  const consent=asking&&<AIConfirmation builder busy={busy} cancel={()=>setAsking(false)}
+    confirm={async()=>{setAsking(false);await deliver(true);}}/>;
 
   const deleteConversation = async () => {
     if (!deleting || inFlight.current) return;
@@ -213,7 +228,7 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   };
 
   const turns = [...(older?.messages || []), ...(thread?.messages || [])];
-  if (selected) return <ThreadLayout renderHeader={compact => <View style={{gap: compact ? 4 : 14}}>
+  if (selected) return <ThreadLayout overlay={consent} renderHeader={compact => <View style={{gap: compact ? 4 : 14}}>
     {!compact && <Row>
       <Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button>
       {thread && <SafetyReport reference={selected}/>}
@@ -246,6 +261,7 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   </ThreadLayout>;
 
   return <View style={{gap: 16, width: '100%', maxWidth: 800, alignSelf: 'center'}}>
+    {consent}
     <Title>{copyText('What game do you want to build?')}</Title>
     {index?.available === false ? <Notice>{copyText('Game building is currently unavailable.')}</Notice> : <>
       <Field label={copyText('Describe your game and give it a name')} multiline

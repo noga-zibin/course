@@ -1,3 +1,4 @@
+import {AISettings,builderKey} from './AIConsent';
 import {ProfileBackdrop} from './ProfileBackdrop';
 import {CosmeticFrame} from './CosmeticFrame';
 import {CosmeticName} from './CosmeticName';
@@ -216,6 +217,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       </View>:<Button compact secondary danger disabled={!p.network||p.deletionUpdating} onPress={()=>setConfirmDeletion(true)}>{copyText('Request account deletion')}</Button>}
       {editing&&<><Field label={t('ui.auth.display_name','Display name')} value={name} onChangeText={setName} maxLength={200}/><Button disabled={!name.trim()} onPress={()=>act(async()=>{await p.actions.updateProfile({display_name:name.trim()});setEditing(false);})}>{t('ui.action.save','Save')}</Button></>}
     </Card>}
+    {visible&&p.account&&<AISettings key={builderKey(p.baseUrl,p.account.id)} consentKey={builderKey(p.baseUrl,p.account.id)}/>}
     {p.account&&<NotificationPreferences/>}
     {p.account&&<AvatarPicker key={p.account.id}/>}
 

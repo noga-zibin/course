@@ -15,6 +15,12 @@ Apple asks about retained collection, use, identity linkage and cross-company tr
 | Error reports, support and screenshots | Crash, performance and other diagnostics, customer support, photos/screenshots, user ID | Crash logs, diagnostics, other performance data, photos, messages, IDs | Automatic diagnostics can include identity. Manual reports can contain visible private content. Inspect queues, support records, retention, third-party processing and whether opt-out is available. |
 | [Safety reports](../../safety_reports.py) | User ID, customer support, other user content | User IDs, other user-generated content | A user chooses a category. Internal account and conversation IDs go to the monitored safety inbox. Message text and files are excluded. Check mailbox and queue retention and handling of requested deletions. |
 
+## AI data sharing
+
+- [ ] Verify that declining the first builder send leaves the draft and attachments on the device. Test a new build and a reply, account switching, withdrawal under Account, and the next send after withdrawal. Existing submissions and in-progress processing cannot be recalled.
+- [ ] Review manual reports, screenshots, file attachments, replies and offline delivery. Confirm that cancellation sends nothing and that a removed screenshot stays out of the payload.
+- [ ] Audit unattended diagnostic reports separately. They can include identity and logs and currently bypass the manual consent screen. Check downstream OpenAI access before signing either form. Verify operator access, retention, third-party processing and the consent behavior of older builds.
+
 ## Required reconciliation before signing
 
 - [ ] On iOS review privacy manifests, required-reason API declarations, SDK signatures and the archive privacy report. Verify whether any third-party data linkage for advertising or data brokers triggers ATT. Analytics with an internal ID alone does not resolve the tracking question.

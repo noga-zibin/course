@@ -126,6 +126,7 @@ test('switching accounts keeps an earlier private report and diagnostics out of 
   await input.fill('Bob has a different report for his own session.');
   const sent=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   const submitted=await sent,body=submitted.postDataJSON();
   expect(submitted.headers()['x-user-id']).toBe(bob.id);
   expect(body.diagnostics.context.user.id).toBe(bob.id);
@@ -195,6 +196,7 @@ test('a rejected capture from a previous account cannot enter the next report di
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('Bob report must exclude the old capture failure.');
   const sent=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   const submitted=await sent;expect(submitted.headers()['x-user-id']).toBe(bob.id);
   expect(JSON.stringify(submitted.postDataJSON().diagnostics)).not.toContain('alice-private-capture-failure-marker');
   const receipt=await (await submitted.response())!.json();
@@ -225,6 +227,7 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await bug.click();await input.fill('The first report is still being sent.');
   const finished=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect.poll(()=>Boolean(respond)).toBe(true);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await bug.click();const nextDraft='Keep this newer unsent draft after the earlier report finishes.';
@@ -234,6 +237,7 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await expect(input).toHaveValue(nextDraft);
   // A successful send still clears its own unchanged draft.
   respond=undefined;await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect.poll(()=>Boolean(respond)).toBe(true);await respond!();
   await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
   await page.getByRole('button',{name:'Close',exact:true}).click();await bug.click();
@@ -297,6 +301,7 @@ test('captures before opening, sends real screenshot with recent diagnostics, an
   expect(toolbarColor[2]).toBeGreaterThan(220);
   await page.evaluate(()=>document.getElementById('scroll-screenshot-proof')?.remove());
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('The game board needs a clearer turn marker.');await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   const submitted=(await capture).postDataJSON();expect(submitted.screenshot).toBe(uri);expect(submitted.diagnostics.context.matchId).toBeTruthy();expect(submitted.diagnostics.pages.some((row:any)=>row.page.matchMenuOpen)).toBe(true);expect(submitted.diagnostics.apiCalls.length).toBeGreaterThan(0);
   const reportLayout=submitted.diagnostics.events.find((row:any)=>row.name==='bug_form_laid_out');
   expect(reportLayout.metadata.capture_ms).toBeGreaterThanOrEqual(0);
@@ -326,7 +331,8 @@ test('bug icon works above a browser modal and fullscreen without Array.at',asyn
     await page.evaluate(async()=>{const full=document.createElement('div');full.id='full-screen';full.style.cssText='position:fixed;inset:0;background:black';document.body.appendChild(full);await full.requestFullscreen();});
     await expect(bug).toBeVisible();await expect.poll(()=>bug.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);
     await bug.click();await page.getByRole('textbox',{name:'Bug or feature request'}).fill('Report while the browser is still in fullscreen.');
-    await page.getByRole('button',{name:'Send report',exact:true}).click();await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
+    await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
     await page.evaluate(()=>document.exitFullscreen());
   }
 });
@@ -345,6 +351,7 @@ test('capture failure still allows a report, and reconnect retries a lost upload
   });
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill(text);
   await page.getByRole('button',{name:'Send report',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect(page.getByText('Report saved on this device. It will send when you reconnect.')).toBeVisible();
   expect(attempts).toHaveLength(1);
   await context.setOffline(true);

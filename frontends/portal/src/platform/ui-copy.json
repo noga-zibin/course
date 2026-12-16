@@ -3536,15 +3536,6 @@
     "hi": "गेम गतिविधि। साइट के काम करने के लिए हम आपके खेले गए मैच, उनकी चालों सहित, सहेजते हैं।",
     "ar": "نشاط اللعب. نخزن المباريات التي تلعبها، بما في ذلك الحركات، كي يعمل الموقع."
   },
-  "We use this information only to operate BuildPlay: to keep you logged in, to show you available games and your matches, and to let you play with others. Usage analytics help us understand and improve the site. We do not sell your personal information, and we do not share it with third parties except the login and messaging providers needed to verify you (Google, Twilio, or our email provider), Google Analytics for usage measurement, and OpenAI Codex for reviewing and repairing submitted bug reports, and only for those purposes. Bug reports are available to platform administrators and the authorized repair workflow, rather than other players.": {
-    "es": "Usamos esta información únicamente para operar BuildPlay: mantener tu sesión iniciada, mostrarte los juegos disponibles y tus partidas y permitirte jugar con otras personas. Los análisis de uso nos ayudan a entender y mejorar el sitio. No vendemos tu información personal ni la compartimos con terceros, excepto con los proveedores de inicio de sesión y mensajería necesarios para verificarte (Google, Twilio o nuestro proveedor de correo electrónico), con Google Analytics para medir el uso y con OpenAI Codex para revisar y corregir los informes de errores enviados, y únicamente para esos fines. Los informes de errores están disponibles para los administradores de la plataforma y el flujo de reparación autorizado, no para otros jugadores.",
-    "fr": "Nous utilisons ces informations uniquement pour faire fonctionner BuildPlay : maintenir votre connexion, afficher les jeux disponibles et vos parties et vous permettre de jouer avec d’autres personnes. Les statistiques d’utilisation nous aident à comprendre et à améliorer le site. Nous ne vendons pas vos informations personnelles et ne les partageons pas avec des tiers, sauf avec les fournisseurs de connexion et de messagerie nécessaires à votre vérification (Google, Twilio ou notre fournisseur de messagerie), Google Analytics pour mesurer l’utilisation et OpenAI Codex pour examiner les rapports de bugs soumis et y apporter des correctifs, uniquement à ces fins. Les rapports de bugs sont accessibles aux administrateurs de la plateforme et au processus de réparation autorisé, et non aux autres joueurs.",
-    "de": "Wir verwenden diese Informationen nur für den Betrieb von BuildPlay: um dich angemeldet zu halten, dir verfügbare Spiele und deine Partien zu zeigen und dich mit anderen spielen zu lassen. Nutzungsanalysen helfen uns, die Website zu verstehen und zu verbessern. Wir verkaufen deine personenbezogenen Daten nicht und geben sie nur an die für deine Verifizierung benötigten Anmelde- und Nachrichtendienste (Google, Twilio oder unseren E-Mail-Anbieter), an Google Analytics zur Nutzungsmessung und an OpenAI Codex zur Prüfung und Behebung eingereichter Fehlerberichte weiter, jeweils ausschließlich zu diesen Zwecken. Fehlerberichte sind für Plattformadministratoren und den autorisierten Reparaturablauf zugänglich, nicht für andere Spieler.",
-    "pt": "Usamos essas informações apenas para operar o BuildPlay: manter você conectado, mostrar os jogos disponíveis e suas partidas e permitir que jogue com outras pessoas. As análises de uso nos ajudam a entender e melhorar o site. Não vendemos suas informações pessoais nem as compartilhamos com terceiros, exceto com os provedores de login e mensagens necessários para verificar sua identidade (Google, Twilio ou nosso provedor de e-mail), com o Google Analytics para medir o uso e com o OpenAI Codex para revisar e corrigir os relatos de erros enviados, exclusivamente para essas finalidades. Os relatos de erros ficam disponíveis para os administradores da plataforma e o fluxo de reparação autorizado, e não para outros jogadores.",
-    "zh": "我们仅将这些信息用于运营 BuildPlay：保持你的登录状态、向你显示可玩的游戏和你的对局，以及让你与他人一起游玩。使用分析有助于我们了解和改进网站。我们不会出售你的个人信息，也不会与第三方共享，以下情况除外：为验证你身份所需的登录和消息服务提供商（Google、Twilio 或我们的电子邮件提供商）、用于使用情况衡量的 Google Analytics，以及用于审查和修复已提交错误报告的 OpenAI Codex；共享仅限上述用途。错误报告仅供平台管理员和获授权的修复流程访问，不向其他玩家开放。",
-    "hi": "हम इस जानकारी का उपयोग केवल BuildPlay चलाने के लिए करते हैं: आपको लॉग इन रखने, उपलब्ध गेम और आपके मैच दिखाने तथा दूसरों के साथ खेलने देने के लिए। उपयोग संबंधी विश्लेषण हमें साइट को समझने और बेहतर बनाने में मदद करते हैं। हम आपकी व्यक्तिगत जानकारी नहीं बेचते और इसे तीसरे पक्ष से साझा नहीं करते, सिवाय आपकी पुष्टि के लिए आवश्यक लॉगिन और संदेश प्रदाताओं (Google, Twilio या हमारे ईमेल प्रदाता), उपयोग मापने के लिए Google Analytics और भेजी गई बग रिपोर्ट की समीक्षा तथा सुधार के लिए OpenAI Codex के साथ, और केवल इन्हीं उद्देश्यों के लिए। बग रिपोर्ट प्लेटफ़ॉर्म प्रशासकों और अधिकृत सुधार प्रक्रिया के लिए उपलब्ध होती हैं, अन्य खिलाड़ियों के लिए नहीं।",
-    "ar": "نستخدم هذه المعلومات لتشغيل BuildPlay فقط: للإبقاء على تسجيل دخولك، وعرض الألعاب المتاحة ومبارياتك، وإتاحة اللعب مع الآخرين. تساعدنا تحليلات الاستخدام على فهم الموقع وتحسينه. لا نبيع معلوماتك الشخصية ولا نشاركها مع أطراف أخرى، باستثناء مزودي تسجيل الدخول والمراسلة اللازمين للتحقق منك (Google أو Twilio أو مزود البريد الإلكتروني لدينا)، وGoogle Analytics لقياس الاستخدام، وOpenAI Codex لمراجعة بلاغات الأخطاء المقدمة وإصلاحها، ولتلك الأغراض فقط. تتاح بلاغات الأخطاء لمسؤولي المنصة ولسير عمل الإصلاح المصرح به، وليس للاعبين الآخرين."
-  },
   "Your account, profile and every match you participated in will be removed, including shared and completed matches.": {
     "es": "Tu cuenta, perfil y todas las partidas en las que participaste se eliminarán, incluidas las compartidas y las finalizadas.",
     "fr": "Votre compte, votre profil et toutes les parties auxquelles vous avez participé seront supprimés, y compris les parties partagées et terminées.",
@@ -7054,5 +7045,131 @@
     "zh": "全部导入（{count}）",
     "hi": "सभी आयात करें ({count})",
     "ar": "استيراد الكل ({count})"
+  },
+  "AI game builder": {
+    "es": "Creador de juegos con IA",
+    "fr": "Créateur de jeux IA",
+    "de": "KI-Spieleentwickler",
+    "pt": "Criador de jogos com IA",
+    "zh": "AI 游戏创作",
+    "hi": "AI गेम निर्माता",
+    "ar": "منشئ الألعاب بالذكاء الاصطناعي"
+  },
+  "Share with OpenAI?": {
+    "es": "¿Compartir con OpenAI?",
+    "fr": "Partager avec OpenAI ?",
+    "de": "Mit OpenAI teilen?",
+    "pt": "Compartilhar com a OpenAI?",
+    "zh": "与 OpenAI 分享？",
+    "hi": "OpenAI के साथ साझा करें?",
+    "ar": "مشاركة مع OpenAI؟"
+  },
+  "Allow and send": {
+    "es": "Permitir y enviar",
+    "fr": "Autoriser et envoyer",
+    "de": "Erlauben und senden",
+    "pt": "Permitir e enviar",
+    "zh": "允许并发送",
+    "hi": "अनुमति दें और भेजें",
+    "ar": "السماح والإرسال"
+  },
+  "Withdraw builder consent": {
+    "es": "Retirar consentimiento del creador",
+    "fr": "Retirer le consentement au créateur",
+    "de": "Einwilligung für den Builder widerrufen",
+    "pt": "Revogar consentimento do criador",
+    "zh": "撤回创作授权",
+    "hi": "गेम निर्माता की अनुमति वापस लें",
+    "ar": "سحب موافقة إنشاء الألعاب"
+  },
+  "Could not access AI preferences. Please try again.": {
+    "es": "No se pudo acceder a los ajustes de IA. Inténtalo de nuevo.",
+    "fr": "Accès aux préférences IA impossible. Réessayez.",
+    "de": "KI-Einstellungen nicht verfügbar. Bitte erneut versuchen.",
+    "pt": "Não foi possível acessar as preferências de IA. Tente novamente.",
+    "zh": "无法访问 AI 偏好设置，请重试。",
+    "hi": "AI सेटिंग नहीं खुली। फिर कोशिश करें।",
+    "ar": "تعذر الوصول إلى إعدادات الذكاء الاصطناعي. حاول مجددًا."
+  },
+  "BuildPlay will ask before sharing your next builder message with OpenAI.": {
+    "es": "BuildPlay pedirá permiso antes de compartir tu próximo mensaje del creador con OpenAI.",
+    "fr": "BuildPlay demandera votre accord avant de partager votre prochain message de création avec OpenAI.",
+    "de": "BuildPlay fragt vor dem Teilen der nächsten Builder-Nachricht mit OpenAI nach.",
+    "pt": "O BuildPlay pedirá permissão antes de compartilhar sua próxima mensagem de criação com a OpenAI.",
+    "zh": "下次将创作消息分享给 OpenAI 前，BuildPlay 会征求你的同意。",
+    "hi": "अगला गेम निर्माण संदेश OpenAI से साझा करने से पहले BuildPlay अनुमति मांगेगा।",
+    "ar": "سيطلب BuildPlay الإذن قبل مشاركة رسالتك التالية للمنشئ مع OpenAI."
+  },
+  "Withdrawal applies to future builder messages on this device. It cannot recall data already sent.": {
+    "es": "Se aplica a mensajes futuros del creador en este dispositivo. Los datos ya enviados no se pueden recuperar.",
+    "fr": "Le retrait concerne les futurs messages de création sur cet appareil. Les données déjà envoyées ne peuvent pas être rappelées.",
+    "de": "Der Widerruf gilt für künftige Builder-Nachrichten auf diesem Gerät. Bereits gesendete Daten können nicht zurückgerufen werden.",
+    "pt": "A revogação vale para futuras mensagens de criação neste dispositivo. Não recupera dados já enviados.",
+    "zh": "撤回仅影响此设备上今后的创作消息，无法撤回已发送的数据。",
+    "hi": "वापसी इस डिवाइस के आगामी गेम निर्माण संदेशों पर लागू होगी। पहले भेजा डेटा वापस नहीं लिया जा सकता।",
+    "ar": "يسري السحب على رسائل المنشئ المستقبلية على هذا الجهاز. لا يمكن استرجاع البيانات المرسلة سابقًا."
+  },
+  "BuildPlay sends your builder messages, conversation history and files to OpenAI to create and edit games. Allow this for your account on this device? You can withdraw in Account. Playing and chatting do not require access.": {
+    "es": "BuildPlay envía tus mensajes de creación, historial de conversación y archivos a OpenAI para crear y editar juegos. ¿Lo permites para tu cuenta en este dispositivo? Puedes retirar el permiso en Cuenta. Jugar y chatear no requieren permiso.",
+    "fr": "BuildPlay envoie vos messages de création, votre historique de conversation et vos fichiers à OpenAI pour créer et modifier des jeux. Autoriser pour votre compte sur cet appareil ? Retrait possible dans Compte. Jouer et discuter restent possibles sans accord.",
+    "de": "BuildPlay sendet Builder-Nachrichten, Gesprächsverlauf und Dateien an OpenAI, um Spiele zu erstellen und zu bearbeiten. Für dein Konto auf diesem Gerät erlauben? Widerruf unter Konto. Spielen und Chatten gehen auch ohne Zustimmung.",
+    "pt": "O BuildPlay envia mensagens de criação, histórico da conversa e arquivos à OpenAI para criar e editar jogos. Permitir para sua conta neste dispositivo? Revogue em Conta. Jogar e conversar não exigem permissão.",
+    "zh": "BuildPlay 会将创作消息、对话记录和文件发送给 OpenAI，用于创建和编辑游戏。允许此设备上的账号这样做吗？可在账号中撤回。玩游戏和聊天无需授权。",
+    "hi": "गेम बनाने और बदलने के लिए BuildPlay आपके निर्माण संदेश, बातचीत का इतिहास और फ़ाइलें OpenAI को भेजता है। इस डिवाइस पर खाते के लिए अनुमति दें? खाते में अनुमति वापस ले सकते हैं। खेलने और चैट के लिए अनुमति ज़रूरी नहीं है।",
+    "ar": "يرسل BuildPlay رسائل الإنشاء وسجل المحادثة والملفات إلى OpenAI لإنشاء الألعاب وتعديلها. هل تسمح بذلك لحسابك على هذا الجهاز؟ يمكنك سحب الموافقة من الحساب. لا يحتاج اللعب والدردشة إلى إذن."
+  },
+  "Allow BuildPlay to share this feedback conversation and attached files with OpenAI to investigate and respond?": {
+    "es": "¿Permites que BuildPlay comparta esta conversación de comentarios y los adjuntos con OpenAI para investigar y responder?",
+    "fr": "Autoriser BuildPlay à partager cette discussion et les fichiers joints avec OpenAI pour examiner votre retour et répondre ?",
+    "de": "Darf BuildPlay diesen Feedbackverlauf und Anhänge zur Prüfung und Beantwortung mit OpenAI teilen?",
+    "pt": "Permitir que o BuildPlay compartilhe esta conversa de feedback e os anexos com a OpenAI para investigar e responder?",
+    "zh": "允许 BuildPlay 与 OpenAI 分享此反馈对话和附件，用于调查和回复吗？",
+    "hi": "जांच और जवाब के लिए BuildPlay को यह फ़ीडबैक बातचीत और संलग्न फ़ाइलें OpenAI से साझा करने दें?",
+    "ar": "هل تسمح بمشاركة محادثة الملاحظات والمرفقات مع OpenAI للتحقيق والرد؟"
+  },
+  "Allow BuildPlay to share this report, any screenshot or files, account details and diagnostic logs with OpenAI for review and repair? Offline reports send when you reconnect.": {
+    "es": "¿Permites compartir con OpenAI el informe, capturas o archivos, datos de cuenta y registros de diagnóstico para revisar y corregir errores? Si no hay conexión se enviará al reconectar.",
+    "fr": "Autoriser le partage du rapport, des captures ou fichiers, des données du compte et des journaux de diagnostic avec OpenAI pour examen et correction ? Hors ligne, envoi à la reconnexion.",
+    "de": "Bericht, Screenshots oder Dateien, Kontodaten und Diagnoseprotokolle zur Prüfung und Fehlerbehebung mit OpenAI teilen? Offline erfolgt der Versand beim Wiederverbinden.",
+    "pt": "Compartilhar relatório, capturas ou arquivos, dados da conta e registros de diagnóstico com a OpenAI para análise e correção? Se estiver offline, o envio ocorrerá ao reconectar.",
+    "zh": "允许将报告、截图或文件、账号信息和诊断日志分享给 OpenAI 用于审查和修复吗？离线报告会在重新联网时发送。",
+    "hi": "समीक्षा और सुधार के लिए रिपोर्ट, स्क्रीनशॉट या फ़ाइलें, खाते की जानकारी और निदान लॉग OpenAI से साझा करने दें? ऑफ़लाइन रिपोर्ट फिर ऑनलाइन होने पर भेजी जाएगी।",
+    "ar": "هل تسمح بمشاركة التقرير ولقطات الشاشة أو الملفات وتفاصيل الحساب وسجلات التشخيص مع OpenAI للمراجعة والإصلاح؟ تُرسل التقارير عند عودة الاتصال."
+  },
+  "Remove screenshot": {
+    "es": "Quitar captura",
+    "fr": "Retirer la capture",
+    "de": "Screenshot entfernen",
+    "pt": "Remover captura",
+    "zh": "移除截图",
+    "hi": "स्क्रीनशॉट हटाएं",
+    "ar": "إزالة لقطة الشاشة"
+  },
+  "Restore screenshot": {
+    "es": "Restaurar captura",
+    "fr": "Rétablir la capture",
+    "de": "Screenshot wiederherstellen",
+    "pt": "Restaurar captura",
+    "zh": "恢复截图",
+    "hi": "स्क्रीनशॉट वापस लाएं",
+    "ar": "استعادة لقطة الشاشة"
+  },
+  "With your permission, BuildPlay sends builder messages, conversation history and files to OpenAI to create and edit games. Withdraw permission for future messages in Account on this device. You can still play and chat. Each manual report or feedback message asks separately before sharing with OpenAI. You can remove a screenshot before sending.": {
+    "es": "Con tu permiso, BuildPlay envía mensajes de creación, historial y archivos a OpenAI para crear y editar juegos. Retira el permiso para futuros mensajes en Cuenta en este dispositivo. Puedes seguir jugando y chateando. Cada informe manual o comentario pide permiso por separado antes de compartirlo con OpenAI. Puedes quitar la captura antes de enviar.",
+    "fr": "Avec votre accord, BuildPlay envoie les messages de création, l’historique de la conversation et les fichiers à OpenAI pour créer et modifier des jeux. Retirez cet accord pour les futurs messages dans Compte sur cet appareil. Jouer et discuter restent possibles. Chaque rapport manuel ou retour demande un accord distinct avant partage avec OpenAI. Vous pouvez retirer la capture avant l’envoi.",
+    "de": "Mit deiner Zustimmung sendet BuildPlay Builder-Nachrichten, Gesprächsverlauf und Dateien an OpenAI, um Spiele zu erstellen und zu bearbeiten. Widerrufe die Zustimmung für künftige Nachrichten unter Konto auf diesem Gerät. Spielen und Chatten bleiben möglich. Für jeden manuellen Bericht und jede Feedbacknachricht fragen wir vor der Weitergabe an OpenAI separat. Du kannst den Screenshot vor dem Senden entfernen.",
+    "pt": "Com sua permissão, o BuildPlay envia mensagens de criação, histórico da conversa e arquivos à OpenAI para criar e editar jogos. Revogue a permissão para mensagens futuras em Conta neste dispositivo. Você pode continuar jogando e conversando. Cada relatório manual ou comentário solicita permissão separada para compartilhar com a OpenAI. Você pode remover a captura antes do envio.",
+    "zh": "经你同意，BuildPlay 会将创作消息、对话记录和文件发送给 OpenAI，用于创建和编辑游戏。你可在此设备的账号中撤回对未来消息的授权，仍可玩游戏和聊天。手动报告和反馈消息在分享给 OpenAI 前会逐次征求同意。发送前可移除截图。",
+    "hi": "आपकी अनुमति से BuildPlay गेम बनाने और बदलने के लिए निर्माण संदेश, बातचीत का इतिहास और फ़ाइलें OpenAI को भेजता है। इस डिवाइस पर खाते में भविष्य के संदेशों की अनुमति वापस ले सकते हैं। खेलना और चैट करना जारी रहेगा। हर मैन्युअल रिपोर्ट और फ़ीडबैक संदेश को OpenAI से साझा करने के लिए अलग अनुमति मांगी जाती है। भेजने से पहले स्क्रीनशॉट हटा सकते हैं।",
+    "ar": "بإذنك يرسل BuildPlay رسائل الإنشاء وسجل المحادثة والملفات إلى OpenAI لإنشاء الألعاب وتعديلها. اسحب إذن الرسائل المستقبلية من الحساب على هذا الجهاز. يظل اللعب والدردشة متاحين. نطلب إذنًا منفصلًا لكل تقرير يدوي أو رسالة ملاحظات قبل مشاركتها مع OpenAI. يمكنك إزالة لقطة الشاشة قبل الإرسال."
+  },
+  "We use this information only to operate BuildPlay: to keep you logged in, to show you available games and your matches, and to let you play with others. Usage analytics help us understand and improve the site. We do not sell your personal information, and we do not share it with third parties except the login and messaging providers needed to verify you (Google, Twilio, or our email provider), Google Analytics for usage measurement, and OpenAI Codex for game creation, feedback and reviewing and repairing submitted bug reports, and only for those purposes. Bug reports are available to platform administrators and the authorized repair workflow, rather than other players.": {
+    "es": "Usamos esta información únicamente para operar BuildPlay: mantener tu sesión iniciada, mostrarte los juegos disponibles y tus partidas y permitirte jugar con otras personas. Los análisis de uso nos ayudan a entender y mejorar el sitio. No vendemos tu información personal ni la compartimos con terceros, excepto con los proveedores de inicio de sesión y mensajería necesarios para verificarte (Google, Twilio o nuestro proveedor de correo electrónico), con Google Analytics para medir el uso y con OpenAI Codex para crear juegos, atender comentarios y revisar y corregir los informes de errores enviados, y únicamente para esos fines. Los informes de errores están disponibles para los administradores de la plataforma y el flujo de reparación autorizado, no para otros jugadores.",
+    "fr": "Nous utilisons ces informations uniquement pour faire fonctionner BuildPlay : maintenir votre connexion, afficher les jeux disponibles et vos parties et vous permettre de jouer avec d’autres personnes. Les statistiques d’utilisation nous aident à comprendre et à améliorer le site. Nous ne vendons pas vos informations personnelles et ne les partageons pas avec des tiers, sauf avec les fournisseurs de connexion et de messagerie nécessaires à votre vérification (Google, Twilio ou notre fournisseur de messagerie), Google Analytics pour mesurer l’utilisation et OpenAI Codex pour créer des jeux, traiter les retours et examiner les rapports de bugs soumis et y apporter des correctifs, uniquement à ces fins. Les rapports de bugs sont accessibles aux administrateurs de la plateforme et au processus de réparation autorisé, et non aux autres joueurs.",
+    "de": "Wir verwenden diese Informationen nur für den Betrieb von BuildPlay: um dich angemeldet zu halten, dir verfügbare Spiele und deine Partien zu zeigen und dich mit anderen spielen zu lassen. Nutzungsanalysen helfen uns, die Website zu verstehen und zu verbessern. Wir verkaufen deine personenbezogenen Daten nicht und geben sie nur an die für deine Verifizierung benötigten Anmelde- und Nachrichtendienste (Google, Twilio oder unseren E-Mail-Anbieter), an Google Analytics zur Nutzungsmessung und an OpenAI Codex zur Spielerstellung, Bearbeitung von Feedback sowie zur Prüfung und Behebung eingereichter Fehlerberichte weiter, jeweils ausschließlich zu diesen Zwecken. Fehlerberichte sind für Plattformadministratoren und den autorisierten Reparaturablauf zugänglich, nicht für andere Spieler.",
+    "pt": "Usamos essas informações apenas para operar o BuildPlay: manter você conectado, mostrar os jogos disponíveis e suas partidas e permitir que jogue com outras pessoas. As análises de uso nos ajudam a entender e melhorar o site. Não vendemos suas informações pessoais nem as compartilhamos com terceiros, exceto com os provedores de login e mensagens necessários para verificar sua identidade (Google, Twilio ou nosso provedor de e-mail), com o Google Analytics para medir o uso e com o OpenAI Codex para criar jogos, responder a comentários e revisar e corrigir os relatos de erros enviados, exclusivamente para essas finalidades. Os relatos de erros ficam disponíveis para os administradores da plataforma e o fluxo de reparação autorizado, e não para outros jogadores.",
+    "zh": "我们仅将这些信息用于运营 BuildPlay：保持你的登录状态、向你显示可玩的游戏和你的对局，以及让你与他人一起游玩。使用分析有助于我们了解和改进网站。我们不会出售你的个人信息，也不会与第三方共享，以下情况除外：为验证你身份所需的登录和消息服务提供商（Google、Twilio 或我们的电子邮件提供商）、用于使用情况衡量的 Google Analytics，以及用于创建游戏、处理反馈、审查和修复已提交错误报告的 OpenAI Codex；共享仅限上述用途。错误报告仅供平台管理员和获授权的修复流程访问，不向其他玩家开放。",
+    "hi": "हम इस जानकारी का उपयोग केवल BuildPlay चलाने के लिए करते हैं: आपको लॉग इन रखने, उपलब्ध गेम और आपके मैच दिखाने तथा दूसरों के साथ खेलने देने के लिए। उपयोग संबंधी विश्लेषण हमें साइट को समझने और बेहतर बनाने में मदद करते हैं। हम आपकी व्यक्तिगत जानकारी नहीं बेचते और इसे तीसरे पक्ष से साझा नहीं करते, सिवाय आपकी पुष्टि के लिए आवश्यक लॉगिन और संदेश प्रदाताओं (Google, Twilio या हमारे ईमेल प्रदाता), उपयोग मापने के लिए Google Analytics और गेम बनाने, फ़ीडबैक का जवाब देने और भेजी गई बग रिपोर्ट की समीक्षा तथा सुधार के लिए OpenAI Codex के साथ, और केवल इन्हीं उद्देश्यों के लिए। बग रिपोर्ट प्लेटफ़ॉर्म प्रशासकों और अधिकृत सुधार प्रक्रिया के लिए उपलब्ध होती हैं, अन्य खिलाड़ियों के लिए नहीं।",
+    "ar": "نستخدم هذه المعلومات لتشغيل BuildPlay فقط: للإبقاء على تسجيل دخولك، وعرض الألعاب المتاحة ومبارياتك، وإتاحة اللعب مع الآخرين. تساعدنا تحليلات الاستخدام على فهم الموقع وتحسينه. لا نبيع معلوماتك الشخصية ولا نشاركها مع أطراف أخرى، باستثناء مزودي تسجيل الدخول والمراسلة اللازمين للتحقق منك (Google أو Twilio أو مزود البريد الإلكتروني لدينا)، وGoogle Analytics لقياس الاستخدام، وOpenAI Codex لإنشاء الألعاب ومعالجة الملاحظات ومراجعة بلاغات الأخطاء المقدمة وإصلاحها، ولتلك الأغراض فقط. تتاح بلاغات الأخطاء لمسؤولي المنصة ولسير عمل الإصلاح المصرح به، وليس للاعبين الآخرين."
   }
 }

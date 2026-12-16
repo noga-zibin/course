@@ -1,3 +1,4 @@
+import {AIConfirmation} from './AIConsent';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import {ThreadLayout} from './ThreadLayout';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
@@ -63,6 +64,7 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
   const attachments=useAgentAttachments();
   const initialAttempt=useRef({key:'',id:''});
   const submitting=useRef(false);
+  const [review,setReview]=useState(false);
   const active=useRef(true);
   useEffect(()=>{active.current=true;return ()=>{active.current=false;};},[]);
   useEffect(()=>{
@@ -115,7 +117,8 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
     <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
     <Row>
       <AgentAttachmentButton draft={attachments} disabled={busy}/>
-      <Button onPress={submit} busy={busy} disabled={busy||(draft.trim().length<5&&(!!draft.trim()||!attachments.items.length))}>{copyText('Submit feedback')}</Button>
+      {review&&<AIConfirmation busy={busy} cancel={()=>setReview(false)} confirm={async()=>{setReview(false);await submit();}}/>}
+      <Button onPress={()=>setReview(true)} busy={busy} disabled={busy||(draft.trim().length<5&&(!!draft.trim()||!attachments.items.length))}>{copyText('Submit feedback')}</Button>
     </Row>
     {!!error&&<Notice error>{error}</Notice>}{!!notice&&<Notice>{notice}</Notice>}
     {!index?<Copy muted>{copyText('Loading…')}</Copy>:!index.items.length?<Copy muted>{copyText('No feedback yet.')}</Copy>:
@@ -205,6 +208,7 @@ function Thread({id,api,back,readable,onRemoved,approval}:{
   const [draft,setDraft]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
   const [state,setState]=useState('');
   const [confirmDelete,setConfirmDelete]=useState(false);
+  const [review,setReview]=useState(false);
   const removed=useRef(onRemoved);removed.current=onRemoved;
   const threadNotification=useCallback((item:InAppNotification)=>{
     const target=notificationTarget(item.url,p.baseUrl);
@@ -267,8 +271,8 @@ function Thread({id,api,back,readable,onRemoved,approval}:{
   };
   return <ThreadLayout reply={detail&&!approval?{
     label: copyText('Reply to this report'), sendLabel: copyText('Send reply'), value: draft, maxLength: 4000,
-    onChangeText: setDraft, onSend: reply, busy, attachments,
-  }:undefined} overlay={confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
+    onChangeText: setDraft, onSend: async()=>setReview(true), busy, attachments,
+  }:undefined} overlay={review?<AIConfirmation busy={busy} cancel={()=>setReview(false)} confirm={async()=>{setReview(false);await reply();}}/>:confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
     <Copy>{copyText('This removes the conversation from Feedback and asks BuildPlay to stop any work in progress.')}</Copy>
     <Row><Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
       <Button disabled={busy} busy={busy} onPress={deleteThread}>{copyText('Delete conversation')}</Button></Row>

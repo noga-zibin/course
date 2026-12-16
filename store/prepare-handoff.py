@@ -46,6 +46,12 @@ def main():
         'status': 'Prepared for review only. Resolve review/RELEASE.md before submitting.',
         'locale': 'en-US',
         'appCopyrightNotice': '© ' + app_copyright,
+        'aiSharing': {
+            'provider': 'OpenAI',
+            'builder': 'Ask before first send per account and device. Withdraw under Account for future messages.',
+            'manualFeedback': 'Confirm each submission or reply. Screenshots can be removed.',
+            'pending': 'Review automatic error reporting separately before submission.',
+        },
         'contactDiscovery': {
             'appleDataType': 'Contacts',
             'playDataType': 'Contacts',
