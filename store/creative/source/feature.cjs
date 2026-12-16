@@ -46,14 +46,10 @@ async function create() {
   art += sparkle(945, 182, 1.15, lime) + sparkle(543, 348, 0.72, lav) + sparkle(745, 58, 0.6, 'white');
   art +=
     txt('BuildPlay', 31, 93, 130, lav, 'start') +
-    txt('Call. Play.', 76, 90, 225, '#fbfaff', 'start') +
-    txt('Catch up.', 76, 90, 309, lime, 'start');
+    txt('Build. Play.', 74, 90, 225, '#fbfaff', 'start') +
+    txt('Fun.', 82, 90, 309, lime, 'start');
   art +=
-    '<g transform="translate(98 371)" fill="#c6f432">' +
-    [9, 21, 35, 17, 29, 46, 25, 13, 29, 10]
-      .map((h, i) => '<rect x="' + i * 10 + '" y="' + -h / 2 + '" width="5" height="' + h + '" rx="2.5"/>')
-      .join('') +
-    '</g>';
+    txt('Make a game with AI', 30, 93, 382, lav, 'start');
   let source = svg(1024, 500, art)
     .toString()
     .replace('<svg ', '<svg xmlns:xlink="http://www.w3.org/1999/xlink" ');

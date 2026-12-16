@@ -11,7 +11,7 @@ async function apple(device, shots) {
       '-threads',
       '1',
       '-i',
-      'apple/' + device + '.mov',
+      (name === 'build' ? 'builder/' : 'apple/') + device + '.mov',
       '-vf',
       'fps=10,trim=start=' + at,
       '-frames:v',
@@ -24,14 +24,15 @@ async function apple(device, shots) {
   await generate({ [device]: plan });
 }
 if (process.argv[2] === 'iPhone')
-  apple('iPhone', { call: 36.6, checkers: 51.1, four: 69.4, friends: 22, backgammon: 59, library: 14 });
+  apple('iPhone', { build: 63, call: 36.6, checkers: 51.1, four: 69.4, friends: 22, backgammon: 59, library: 14 });
 if (process.argv[2] === 'iPad')
   apple('iPad', {
+    build: 60,
     call: 74.6,
-    chess: 35.8,
+    chess: 37.8,
     checkers: 44.3,
     friends: 18.2,
-    face: 26.7,
+    face: 25.5,
     backgammon: 54,
     library: 9,
   });

@@ -4,13 +4,13 @@ async function google() {
   const plan = {};
   fs.mkdirSync('clean', { recursive: true });
   for (const [device, files, h] of [
-    ['phone', [7, 10, 16, 4, 6, 12, 2], 96],
-    ['small', [7, 10, 16, 3, 5, 12, 2], 106],
-    ['large', [6, 10, 16, 3, 5, 12, 1], 137],
+    ['phone', [13, 7, 10, 16, 4, 6, 12, 2], 96],
+    ['small', [13, 7, 10, 16, 3, 5, 12, 2], 106],
+    ['large', [13, 6, 10, 16, 3, 5, 12, 1], 137],
   ]) {
     plan[device] = [];
     for (let [i, k] of files.entries()) {
-      const src = 'android/' + device + '-' + k + '.png',
+      const src = (i === 0 ? 'builder/' : 'android/') + device + '-' + k + '.png',
         dest = 'clean/' + device + '-' + k + '.png';
       const m = await sharp(src).metadata();
       // Clear emulator notification icons while preserving the app viewport.
@@ -24,7 +24,7 @@ async function google() {
         .removeAlpha()
         .png()
         .toFile(dest);
-      plan[device].push([['call', 'checkers', 'four', 'friends', 'face', 'backgammon', 'library'][i], dest]);
+      plan[device].push([['build', 'call', 'checkers', 'four', 'friends', 'face', 'backgammon', 'library'][i], dest]);
     }
   }
   plan.phone.push(['variant', plan.phone[0][1]]);

@@ -4,11 +4,11 @@ The [manual workflow](../../.github/workflows/store-media.yml) records staged sc
 
 ## Source and scope
 
-- [Android take](https://github.com/yoav-zibin/course/actions/runs/49696052448) from the Android job only. [iPhone and iPad takes](https://github.com/yoav-zibin/course/actions/runs/49696815179) from the subsequent iOS run. The workflow keeps raw takes for seven days. The edited masters and source recipes stay here.
-- The portal supplies the native screens, call controls, player tiles and game views. [prepare.cjs](prepare.cjs) loads selected public package versions and checks the rules and UI code digests against [games.json](games.json). Review any changed game package, code and rights before updating the pins. [entry.tsx](entry.tsx) supplies a staged library, chat, invitations and local match states. These scenes exercise presentation only.
+- [Call and game takes](https://github.com/yoav-zibin/course/actions/runs/49702794984) and [Build takes](https://github.com/yoav-zibin/course/actions/runs/49704887833). The first Apple takes were complete before a logging thread failed during shutdown. [A clean rerun](https://github.com/yoav-zibin/course/actions/runs/49704577013) verified the fix. Raw takes expire after seven days. The edited masters and source recipes stay here.
+- The portal supplies the native screens, call controls, player tiles and game views. [prepare.cjs](prepare.cjs) loads selected public package versions and checks the rules and UI code digests against [games.json](games.json). Review any changed game package, code and rights before updating the pins. [entry.tsx](entry.tsx) supplies a staged library, fictional Orbit Race builder thread, chat, invitations and local match states. The Build scene uses an illustrative reply and no actual game creation request. Record the current UI again before release, including any newly added safety actions. These scenes exercise presentation only.
 - Maya and Eli are fictional. [callers.jpg](callers.jpg) contains generated adult portraits. The camera tiles use stills in place of a media connection and start in repositioned locations. No customer chat, live call, microphone audio or contact book is involved. Recheck every promoted feature with real devices. Obtain permission for any replacement faces, voices or other content.
 - The feature graphic uses the same portraits and custom chess art. Both icons derive from the [app asset](../../frontends/portal/assets/icon.png). The headlines use [Plus Jakarta Sans](../creative/source/Plus-Jakarta-Sans-LICENSE.txt). [music.cjs](../creative/source/music.cjs) synthesizes the instrumental track without samples.
-- Edits include trimmed and retimed scenes, text overlays, crops to the store aspect ratios, Android system status cleanup and a narrow bottom trim on iPhone call footage. The iPad stills use the large store canvas. Keep the [iPhone controls issue](../review/RELEASE.md) open until verified on a production candidate.
+- Edits include trimmed and retimed scenes, text overlays, crops to the store aspect ratios, and Android system status cleanup. The iPad stills use the large store canvas. Keep the [iPhone controls issue](../review/RELEASE.md) open until verified on a production candidate.
 
 ## Capture on GitHub
 
@@ -33,6 +33,9 @@ cd "$scratch"
 gh run download "$RUN" -R yoav-zibin/course -n store-android -D android
 gh run download "$RUN" -R yoav-zibin/course -n store-iPhone -D apple
 gh run download "$RUN" -R yoav-zibin/course -n store-iPad -D apple
+# A new capture includes all scenes. The original edit used two sets of takes.
+mkdir builder
+cp apple/*.mov android/*.png android/*.mp4 builder/
 npm install --prefix "$source_dir" --no-package-lock
 ```
 

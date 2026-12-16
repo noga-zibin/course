@@ -1,31 +1,33 @@
 # BuildPlay · App Store and Google Play
 
-![Call. Play. Catch up. Two friends on a call next to a chess knight and pawn.](google-play/feature-graphic.png)
+![Build. Play. Fun. Two friends on a call next to a chess knight and pawn.](google-play/feature-graphic.png)
 
-**BuildPlay: Board Games** · English (United States) · Prepared for review
+**BuildPlay: Make & Play Games** · English (United States) · Prepared for review
 
-Lead with the moment a friend spots your move. The first screenshot shows two players on video and the board in the same frame. The rest of the page shows how to invite a friend, take turns on different schedules and find another game.
+**Build. Play. Fun.** Ask the AI agent for a two-player race to the moon. Give the rockets a way to steal fuel. When the game is ready, invite a friend and see their reaction over a video call. The first screen shows an illustrative build conversation. The next screens feature games from the catalog.
 
 <p>
-<img src="google-play/phone/01-call.png" width="24%" alt="Video chat while you play chess">
-<img src="google-play/phone/02-checkers.png" width="24%" alt="Take turns in checkers">
-<img src="google-play/phone/03-four.png" width="24%" alt="A new round of four in a row">
-<img src="google-play/phone/04-friends.png" width="24%" alt="Send a chess invitation in chat">
+<img src="google-play/phone/01-build.png" width="24%" alt="Make a game with an AI agent">
+<img src="google-play/phone/02-call.png" width="24%" alt="Video chat while you play chess">
+<img src="google-play/phone/05-friends.png" width="24%" alt="Send a game in chat">
+<img src="google-play/phone/06-face.png" width="24%" alt="Voice and video calls">
 </p>
+
+[Watch the iPhone cut](creative/review/iphone-build-play-fun.mp4) · [Animated preview](creative/review/iphone-build-play-fun.gif) · [Earlier call layout comparison](creative/review/iphone-before-and-after.mp4)
 
 ## Files for the two listings
 
 | | Apple App Store | Google Play |
 |---|---|---|
 | Copy | [Name, subtitle, keywords, promotional text and description](apple/en-US/) | [Title, short and full descriptions, release notes, alt text and YouTube copy](google-play/en-US/) |
-| Screenshots | [6 iPhone](apple/iphone/) · [7 iPad](apple/ipad/) | [7 phone](google-play/phone/) · [7 small tablet](google-play/tablet-7/) · [7 large tablet](google-play/tablet-10/) |
+| Screenshots | [7 iPhone](apple/iphone/) · [8 iPad](apple/ipad/) | [8 phone](google-play/phone/) · [8 small tablet](google-play/tablet-7/) · [8 large tablet](google-play/tablet-10/) |
 | Artwork | [Icon reference](apple/icon-reference.png) for comparison with the archive | [Icon](google-play/icon.png) · [Feature graphic](google-play/feature-graphic.png) |
 | Optional 20-second videos | [iPhone](apple/iphone-preview.mp4) · [iPad](apple/ipad-preview.mp4) | [YouTube master](google-play/youtube.mp4) · [Captions](google-play/en-US/youtube-captions.srt) |
 | Reviewer drafts | [App Review notes](review/apple-notes.txt) · [Game index](review/games.html) | [App access](review/play-access.txt) |
 
 ## Handoff for the publisher or Muse
 
-1. **Read the [release checklist](review/RELEASE.md) first.** Resolve the public iOS update channel, iPhone call controls, catalog rights, safety, login, reviewer access and support URL. Complete the [owner decisions](review/OWNER-INPUTS.md) and [privacy worksheet](review/PRIVACY.md) against the actual release builds. The [support page](web-drafts/support.html) and game index are drafts for later hosting.
+1. **Read the [release checklist](review/RELEASE.md) first.** Verify the public iOS export, physical device calls, catalog rights, moderation, login and reviewer access. Complete the [owner decisions](review/OWNER-INPUTS.md) and [privacy worksheet](review/PRIVACY.md) against the actual release builds. Check the live [support page](https://buildplay.fun/support), [rules](https://buildplay.fun/terms), [child safety standards](https://buildplay.fun/child-safety) and [game index](https://buildplay.fun/game-index).
 2. **Use [handoff.json](handoff.json)** for the exact pasteable strings, app identifiers, ordered media paths, dimensions and SHA-256 hashes. Paths are relative to this directory. A null field needs a decision or an approved value. Keep private contacts, credentials and signed declarations in the appropriate consoles. Follow the [upload map](MEDIA.md) for placement, requirements and official sources.
 3. **Compare the media with real devices.** The native screens use fictional chats, scripted moves and generated still portraits in simulated camera feeds. The recordings show the interface. Verify a live call between two release devices and replace any shots that differ from shipping behavior. The [capture notes](capture/README.md) document the sources and editing steps.
 4. **Stage the listings only after those checks.** Use numeric order within each device folder. Publish the Play video to an approved YouTube channel if using it. Leave the [experiment variants](creative/STRATEGY.md) out of the initial upload. No store submission, public video upload or release is part of this kit.

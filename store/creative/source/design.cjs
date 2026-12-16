@@ -8,7 +8,8 @@ const formats = {
   large: ['google-play/tablet-10', 1530, 2720],
 };
 const themes = {
-  call: ['Video chat', 'while you play', '#c6f432', '#18223a'],
+  build: ['Build a game', 'with AI in chat', '#c6f432', '#18223a'],
+  call: ['Video chat', 'while you play', '#7be0ff', '#18223a'],
   chat: ['Plan game night', 'in the group chat', '#bda8ff', '#15203a'],
   friends: ['Send a game', 'right in chat', '#bda8ff', '#15203a'],
   checkers: ['Your turn.', 'Your pace.', '#ffbc95', '#172135'],
@@ -18,7 +19,7 @@ const themes = {
   chess: ['Play chess', 'with friends', '#a5caff', '#15203a'],
   four: ['One more', 'round?', '#91ebdc', '#122239'],
   face: ['Voice or video?', 'Your call.', '#7be0ff', '#122139'],
-  variant: ['Game night,', 'anywhere', '#c6f432', '#18223a'],
+  variant: ['Build. Play.', 'Fun.', '#c6f432', '#18223a'],
 };
 async function render(src, frame, name, output) {
   const [, w, h] = formats[frame];
