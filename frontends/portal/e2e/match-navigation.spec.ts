@@ -106,7 +106,8 @@ test('match display fits a fixed board and shows only the held piece’s destina
   await page.setViewportSize({width:390,height:667});
   await page.goto(`/portal#match=${match.id}`);
   await expect(page.getByTestId('match-focus-button')).toHaveAccessibleName('Full screen');
-  const svg=page.getByLabel('Game board. Use pieces and highlighted destinations.').locator('svg').first();
+  const canvas=page.getByLabel('Game board. Use pieces and highlighted destinations.');
+  const svg=canvas.locator('svg').first();
   const board=svg.locator('g').first().locator('rect').first();
   const source=page.getByRole('button',{name:/Source token/});
   const other=page.getByRole('button',{name:/Other token/});
@@ -126,6 +127,22 @@ test('match display fits a fixed board and shows only the held piece’s destina
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
     await cdp.detach();
+  }else{
+    // WebKit lacks CDP touch injection. Exercise its DOM TouchEvent path
+    // against the same mounted match surface.
+    const pinch=async(type:string,distance:number)=>canvas.evaluate((node,{type,distance,x,y})=>{
+      const contacts=[-1,1].map((direction,index)=>new Touch({
+        identifier:index+1,target:node,clientX:x+direction*distance,clientY:y,
+      }));
+      node.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,
+        touches:type==='touchend'?[]:contacts,changedTouches:contacts,targetTouches:type==='touchend'?[]:contacts}));
+    },{type,distance,x,y});
+    await pinch('touchstart',30);
+    await pinch('touchmove',85);
+    await expect.poll(async()=>Number((await svg.getAttribute('viewBox'))?.split(' ')[2])).toBeLessThan(250);
+    await page.screenshot({path:info.outputPath('docked-board-pinch.png')});
+    await pinch('touchmove',30);
+    await pinch('touchend',30);
   }
   await expect(svg).toHaveAttribute('viewBox','24 100 400 400');
   expect((await (await request.get(`/matches/${match.id}`,{headers})).json()).move_count).toBe(0);

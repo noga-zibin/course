@@ -144,6 +144,13 @@ jobs:
       - run: npx playwright test -c frontends/portal/playwright.config.ts --shard ${{ matrix.shard }}/4
         env:
           PORTAL_PLATFORM_CI: '1'
+      - name: Check fitted match board gestures in WebKit
+        if: matrix.shard == 1
+        env:
+          PORTAL_WEBKIT_BOARD_CI: '1'
+        run: |
+          npx playwright install --with-deps webkit
+          npx playwright test -c frontends/portal/playwright.config.ts --project=webkit
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
