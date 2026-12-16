@@ -24,7 +24,7 @@ async function apple(device, shots) {
   await generate({ [device]: plan });
 }
 if (process.argv[2] === 'iPhone')
-  apple('iPhone', { call: 34.8, checkers: 48.7, four: 71.4, friends: 20, backgammon: 55.9, library: 11 });
+  apple('iPhone', { call: 36.6, checkers: 51.1, four: 69.4, friends: 22, backgammon: 59, library: 14 });
 if (process.argv[2] === 'iPad')
   apple('iPad', {
     call: 74.6,

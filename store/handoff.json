@@ -23,43 +23,43 @@
     "iPhone": [
       {
         "file": "apple/iphone/01-call.png",
-        "bytes": 808049,
-        "sha256": "7627b74572d84abe54e844a24954ed08508d06f8393239b39edbbdb8f6f4ce27",
+        "bytes": 786748,
+        "sha256": "4d6f971d224ac367a78f331039f4935b74e6699c73d63f9571e41258fa3fcded",
         "width": 1320,
         "height": 2868
       },
       {
         "file": "apple/iphone/02-checkers.png",
-        "bytes": 363432,
-        "sha256": "393aab5b247aa82013c88af2229d1a3f6f5e5d8e8b0439d4a49662d51a8915d6",
+        "bytes": 344214,
+        "sha256": "25dd2ed6c184b1eca49dcf4ad70be0aedfca31f1ff6c6bdf051dce500ef04ef3",
         "width": 1320,
         "height": 2868
       },
       {
         "file": "apple/iphone/03-four.png",
-        "bytes": 1242407,
-        "sha256": "663a19aa2644c4fb697d15c8d055524d4a1e5fdaa99f669eb57cd071ec4dc040",
+        "bytes": 1382639,
+        "sha256": "2eb315de7f1fdc7600148d39d8d716897cf3b4660ef0cd0344f5555cf1ba1e3a",
         "width": 1320,
         "height": 2868
       },
       {
         "file": "apple/iphone/04-friends.png",
-        "bytes": 410631,
-        "sha256": "dca26c1e89bdef3cc3107149c3de1a3151da38be14f8ea9875291cd0c7bfa2b9",
+        "bytes": 418839,
+        "sha256": "7bae364b22372980e3bcbdb8771fc57574b0490001b5ea3d6a046d14277a63b3",
         "width": 1320,
         "height": 2868
       },
       {
         "file": "apple/iphone/05-backgammon.png",
-        "bytes": 779003,
-        "sha256": "ec1447e3d9992526a627e76580d31fc9c5d5587ad6ec7c9511ca262ab9517726",
+        "bytes": 713255,
+        "sha256": "aa3f3097998599714a640f95169947cd2ec1f27230e2455e45370f3e1e8ca0db",
         "width": 1320,
         "height": 2868
       },
       {
         "file": "apple/iphone/06-library.png",
-        "bytes": 651071,
-        "sha256": "698a430a1c2b6f633a7d3a1c84fe4516e414c5b2a0067e641463f62e0846dbab",
+        "bytes": 636610,
+        "sha256": "07ce59d2012a17cc262e64979c29a116a3ee6b74a32d62840df56207a8af624f",
         "width": 1320,
         "height": 2868
       }
@@ -118,8 +118,8 @@
     "optionalPreviews": [
       {
         "file": "apple/iphone-preview.mp4",
-        "bytes": 26521535,
-        "sha256": "2b34cd64eae4c034ae4f54e94ae3ff34156b03919a063abc714f2ddb5768cff9"
+        "bytes": 26521592,
+        "sha256": "d49f6f32ae3999cd51c2bd85c336d6ef60a5ee99ac9dec6d9474f2f402b654aa"
       },
       {
         "file": "apple/ipad-preview.mp4",

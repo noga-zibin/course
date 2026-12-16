@@ -22,7 +22,6 @@ async function edit(device, clips) {
       '[' +
       index +
       ':v]' +
-      (device === 'iPhone' ? 'crop=iw:ih-18:0:0,' : '') +
       'fps=30,trim=start=' +
       at +
       ':duration=' +

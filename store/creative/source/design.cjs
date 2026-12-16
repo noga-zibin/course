@@ -25,8 +25,6 @@ async function render(src, frame, name, output) {
   const [first, second, base, dark] = themes[name];
   const tablet = ['small', 'large'].includes(frame);
   const pad = frame === 'iPad';
-  if (frame === 'iPhone' && (name === 'call' || name === 'variant'))
-    src = await sharp(src).extract({ left: 0, top: 0, width: 1320, height: 2850 }).png().toBuffer();
   if (tablet) {
     await sharp(src)
       .resize(w, h, { fit: 'contain', background: '#10141f' })
