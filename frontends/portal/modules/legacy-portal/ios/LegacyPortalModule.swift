@@ -22,17 +22,6 @@ public final class LegacyPortalModule: Module {
       return true
     }.runOnQueue(.main)
 
-    Function("installAnalyticsWorklet") {
-      guard let appContext = self.appContext else { throw Exceptions.RuntimeLost() }
-      let runtime = try appContext.runtime
-      let analytics = PortalAnalytics()
-      runtime.withUnsafePointee { pointer in
-        BPInstallAnalyticsWorklet(pointer) { _, id, screen, _ in
-          return analytics.view(id: id, name: screen)
-        }
-      }
-    }
-
     Function("installStorageWorklet") {
       guard let appContext = self.appContext else { throw Exceptions.RuntimeLost() }
       let runtime = try appContext.runtime

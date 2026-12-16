@@ -29,7 +29,6 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   await expect(content).toContainText('OpenAI Codex');
   await expect(content).toContainText('are removed when account deletion completes.');
   await expect(content).toContainText('You can undo the request for 24 hours');
-  await expect(content.getByRole('link',{name:'Google Analytics opt-out browser add-on'})).toBeAttached();
   await expect(content.getByRole('link',{name:'admin@buildplay.fun'})).toBeAttached();
   expect(context.pages().length).toBe(pages);expect(page.url()).toBe(before);
   const theme=await content.evaluate(node=>{for(let element:Element|null=node;element;element=element.parentElement){const color=getComputedStyle(element).backgroundColor;if(color!=='rgba(0, 0, 0, 0)'&&color!=='transparent')return color;}return '';});

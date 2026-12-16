@@ -47,8 +47,4 @@ inline void installBinding(jsi::Runtime &runtime, const char *name, Access acces
 inline void installStorageBinding(jsi::Runtime &runtime, Access access) {
   installBinding(runtime, "__buildPlayStorageBinding", std::move(access));
 }
-
-inline void installAnalyticsBinding(jsi::Runtime &runtime, Access access) {
-  installBinding(runtime, "__buildPlayAnalyticsBinding", std::move(access));
-}
 }  // namespace buildplay

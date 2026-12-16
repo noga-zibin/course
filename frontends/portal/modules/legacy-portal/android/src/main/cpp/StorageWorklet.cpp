@@ -27,11 +27,6 @@ Java_com_buildplay_legacyportal_StorageWorklet_install(JNIEnv *, jobject instanc
   buildplay::installStorageBinding(*reinterpret_cast<facebook::jsi::Runtime *>(pointer), retainedAccess(instance));
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_buildplay_legacyportal_AnalyticsWorklet_install(JNIEnv *, jobject instance, jlong pointer) {
-  buildplay::installAnalyticsBinding(*reinterpret_cast<facebook::jsi::Runtime *>(pointer), retainedAccess(instance));
-}
-
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {
   return jni::initialize(vm, [] {});
 }

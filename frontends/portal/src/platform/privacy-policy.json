@@ -42,17 +42,6 @@
     },
     {
       "kind": "bullet",
-      "text": "Usage analytics. We use Google Analytics on the website and in the iOS and Android apps for signed-in users, including guests. It records pages and screens viewed, approximate location, and device type. We send your internal BuildPlay account ID so Google Analytics can recognize the same account across sessions or devices. Google collects this data under its privacy policy. Signing out stops collection. On the website you can also use the {link0}.",
-      "links": [
-        {
-          "placeholder": "link0",
-          "label": "Google Analytics opt-out browser add-on",
-          "url": "https://tools.google.com/dlpage/gaoptout"
-        }
-      ]
-    },
-    {
-      "kind": "bullet",
       "text": "Experiment measurements. We remember a campaign link in this browser when you visit one. We count campaign link visits in daily totals; signup, match-start, and return measurements are associated with your account so the platform can compare experiment outcomes. Account deletion removes the associated assignments and user-level experiment events."
     },
     {
@@ -69,7 +58,7 @@
     },
     {
       "kind": "paragraph",
-      "text": "We use this information only to operate BuildPlay: to keep you logged in, to show you available games and your matches, and to let you play with others. Usage analytics help us understand and improve the site. We do not sell your personal information, and we do not share it with third parties except the login and messaging providers needed to verify you (Google, Twilio, or our email provider), Google Analytics for usage measurement, and OpenAI Codex for game creation, feedback and reviewing and repairing submitted bug reports, and only for those purposes. Bug reports are available to platform administrators and the authorized repair workflow, rather than other players."
+      "text": "We use this information only to operate BuildPlay: to keep you logged in, to show you available games and your matches, and to let you play with others. We do not sell your personal information, and we do not share it with third parties except the login and messaging providers needed to verify you (Google, Twilio, or our email provider), and OpenAI Codex for game creation, feedback and reviewing and repairing submitted bug reports, and only for those purposes. Bug reports are available to platform administrators and the authorized repair workflow, rather than other players."
     },
     {
       "kind": "paragraph",

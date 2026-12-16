@@ -80,10 +80,10 @@ jobs:
             -Pandroid.enableMinifyInReleaseBuilds=false :app:assembleRelease \
             2>&1 | tee "$GITHUB_WORKSPACE/buildplay-build.log"
           cp android/app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/BuildPlay.apk"
-      - name: Verify Firebase configuration in the packaged APK
+      - name: Reject tracking services and advertising permissions in the APK
         run: |
-          set -o pipefail
-          apkanalyzer manifest print "$GITHUB_WORKSPACE/BuildPlay.apk" | python3 scripts/check-android-analytics.py
+          apkanalyzer manifest print "$GITHUB_WORKSPACE/BuildPlay.apk" > "$RUNNER_TEMP/merged.xml"
+          if grep -E 'com.google.android.gms.measurement|AnalyticsConnectorRegistrar|permission.(AD_ID|ACCESS_ADSERVICES_)' "$RUNNER_TEMP/merged.xml"; then exit 1; fi
       - name: Check Android release size
         env:
           BUILDPLAY_PERF_PLATFORM: android
@@ -110,7 +110,6 @@ jobs:
             adb shell svc data disable
             python3 scripts/native-smoke.py fun.buildplay.debug "$GITHUB_WORKSPACE/android-test-results"
             bash scripts/smoke-tic-tac-toe.sh android "${ANDROID_SERIAL:-emulator-5554}" fun.buildplay.debug "$GITHUB_WORKSPACE/android-test-results/tic-tac-toe" "$RUNNER_TEMP/portal-maestro/maestro/bin/maestro"
-            if [ -n "${BUILDPLAY_GOOGLE_SERVICES_FILE:-}" ]; then bash scripts/verify-native-analytics.sh android "$GITHUB_WORKSPACE/BuildPlay.apk" "${ANDROID_SERIAL:-emulator-5554}" "$GITHUB_WORKSPACE/android-test-results/analytics.json"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -255,8 +254,7 @@ jobs:
           app="$GITHUB_WORKSPACE/ios-portal-build/Build/Products/Release-iphonesimulator/BuildPlay.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" = BuildPlay
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = edu.columbia.gameportal.starter
-          test "$(/usr/libexec/PlistBuddy -c 'Print :FIREBASE_ANALYTICS_COLLECTION_ENABLED' "$app/Info.plist")" = false
-          grep -aFq 'FIRAnalytics' "$app/BuildPlay"
+          if grep -aFq FIRAnalytics "$app/BuildPlay"; then exit 1; fi
           grep -aFq 'PortalGoogleSignInSubscriber' "$app/BuildPlay"
           test -f "$app/main.jsbundle"
           python3 scripts/sign-ios-simulator.py "$app"
@@ -334,16 +332,6 @@ jobs:
           bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
           bash scripts/smoke-tic-tac-toe.sh ios "$(cat "$results/simulator.udid")" "$bundle_id" \
             "$results/tic-tac-toe" "$RUNNER_TEMP/portal-maestro/maestro/bin/maestro"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: frontends/portal/package-lock.json
-      - run: npm ci
-      - name: Verify Firebase sign-in, screen change and sign-out on the simulator
-        run: |
-          bash scripts/verify-native-analytics.sh ios "$GITHUB_WORKSPACE/ios-smoke-app/BuildPlay.app" \
-            "$(cat "$GITHUB_WORKSPACE/ios-smoke-results/simulator.udid")" "$GITHUB_WORKSPACE/ios-smoke-results/analytics.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -392,12 +380,8 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-      - name: Configure the production Firebase iOS client
-        env:
-          BUILDPLAY_IOS_GOOGLE_SERVICES_PLIST: ${{ secrets.IOS_GOOGLE_SERVICES_PLIST }}
-        run: |
-          test -n "$IOS_GOOGLE_CLIENT_ID"
-          python3 scripts/configure-ios-analytics.py
+      - name: Check Google sign-in configuration
+        run: test -n "$IOS_GOOGLE_CLIENT_ID"
       - run: npm ci
       - name: Set the TestFlight update runtime
         if: ${{ !inputs.public_candidate }}
@@ -425,9 +409,7 @@ jobs:
             CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$APPLE_TEAM_ID" archive
           archive_app="$GITHUB_WORKSPACE/BuildPlay.xcarchive/Products/Applications/BuildPlay.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$archive_app/Info.plist")" = "$IOS_PORTAL_BUNDLE_ID"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$archive_app/BuildPlayFirebase.plist")" = "$IOS_PORTAL_BUNDLE_ID"
-          test ! -e "$archive_app/GoogleService-Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :FIREBASE_ANALYTICS_COLLECTION_ENABLED' "$archive_app/Info.plist")" = false
+          if grep -aFq FIRAnalytics "$archive_app/BuildPlay"; then exit 1; fi
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$archive_app/Info.plist")" = "${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
           python3 - "$archive_app/Info.plist" <<'PYTHON'
           import os, plistlib, sys

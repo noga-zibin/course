@@ -132,6 +132,17 @@ jobs:
           cp android/app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/BuildPlay.aab"
           jarsigner -verify -strict -keystore "$RUNNER_TEMP/upload.keystore" \
             -storepass:env KEYSTORE_PASSWORD "$GITHUB_WORKSPACE/BuildPlay.aab" upload
+          python3 - "$GITHUB_WORKSPACE/BuildPlay.aab" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as bundle:
+              dex = [name for name in bundle.namelist() if name.endswith('.dex')]
+              if not dex:
+                  raise SystemExit('No Android code found in bundle')
+              for name in dex:
+                  code = bundle.read(name)
+                  if b'Lcom/google/firebase/analytics/FirebaseAnalytics;' in code or b'Lcom/google/android/gms/measurement/AppMeasurementService;' in code:
+                      raise SystemExit(f'Unexpected tracking SDK in {name}')
+          PY
           keytool -printcert -jarfile "$GITHUB_WORKSPACE/BuildPlay.aab" | grep -i "SHA256" | head -2
       - uses: actions/upload-artifact@v4
         if: always()

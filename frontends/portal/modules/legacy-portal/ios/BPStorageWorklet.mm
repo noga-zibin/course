@@ -22,7 +22,3 @@ static buildplay::Access retainedAccess(BPStorageAccess access) {
 void BPInstallStorageWorklet(void *runtime, BPStorageAccess access) {
   buildplay::installStorageBinding(*static_cast<facebook::jsi::Runtime *>(runtime), retainedAccess(access));
 }
-
-void BPInstallAnalyticsWorklet(void *runtime, BPStorageAccess access) {
-  buildplay::installAnalyticsBinding(*static_cast<facebook::jsi::Runtime *>(runtime), retainedAccess(access));
-}

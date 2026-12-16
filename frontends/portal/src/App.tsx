@@ -27,7 +27,7 @@ import {openBugReport} from './ui/bugControl';
 import {NativeGestureRoot} from './ui/NativeGestureRoot';
 import {matchDockSize} from './ui/bugPosition';
 import {recordDiagnosticPage,recordDiagnosticEvent,rememberDiagnosticSecrets} from './core/diagnostics';
-import {installWebApp,updatePortalAnalytics} from './ui/webApp';
+import {installWebApp} from './ui/webApp';
 import {fillsMatchLandscape} from './game/matchBoardLayout';
 import {getDirection} from './platform/i18n';
 import {configureReporter,createReporter,reportBrowserError,reportClientIssue,reportHttpError} from './core/reporting';
@@ -150,13 +150,6 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const [notice, setNotice] = useState('');
   const [statusMessage, notifyStatus] = useState('');
   const [inbox,setInbox] = useState<boolean|null>(null), [notificationBanner,setNotificationBanner] = useState<InAppNotification|null>(null);
-  const analyticsId = p.ready && !localOnly && p.baseUrl === 'https://buildplay.fun'
-    ? p.account?.canonical_user_id || p.account?.id || null : null;
-  const analyticsScreen = account ? 'account' : inbox ? 'inbox' : boardVisible ? 'match'
-    : screen === 'games' && p.selectedGameId ? 'game' : screen;
-  useEffect(() => {
-    updatePortalAnalytics(analyticsId, analyticsScreen);
-  }, [analyticsId, analyticsScreen]);
   const observedNotifications = useRef<{scope:string; ids:Set<string>; initialized:boolean}>({scope:'',ids:new Set(),initialized:false});
   const [appSession,setAppSession] = useState('');
   const [pendingInvite,setPendingInvite]=useState(''),[invitePreview,setInvitePreview]=useState<any>(null);

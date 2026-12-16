@@ -23,8 +23,6 @@ dependencies {
   implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
   // Google ID 1.2.1 requires Kotlin 2.4 metadata. Expo SDK 58 uses Kotlin 2.2.
   implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
-  // Expo SDK 58 uses Kotlin 2.2. Analytics 24 ships Kotlin 2.4 metadata.
-  implementation 'com.google.firebase:firebase-analytics:23.2.0'
   implementation 'com.facebook.react:react-android'
   implementation 'com.facebook.fbjni:fbjni:0.7.0'
   androidTestImplementation 'androidx.test:runner:1.7.0'

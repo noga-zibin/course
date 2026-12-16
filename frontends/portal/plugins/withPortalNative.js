@@ -1,11 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { AndroidConfig, IOSConfig, withAndroidManifest, withAppBuildGradle, withDangerousMod, withFinalizedMod, withMainApplication, withPodfile, withXcodeProject } = require('expo/config-plugins');
+const { AndroidConfig, withAndroidManifest, withAppBuildGradle, withDangerousMod, withFinalizedMod, withPodfile } = require('expo/config-plugins');
 
 /** Preserve the former app's no-backup policy and permit an existing debug key. */
 module.exports = function withPortalNative(config) {
-  // Firebase can discover the default plist before configure() runs. Only the
-  // signed-in Analytics Worklet opens this named production client resource.
   config = withFinalizedMod(config, ['ios', async config => {
     const plist = require('@expo/plist').default;
     const file = path.join(config.modRequest.platformProjectRoot, 'expo-sharing-extension/Info.plist');
@@ -14,22 +12,7 @@ module.exports = function withPortalNative(config) {
     fs.writeFileSync(file, plist.build(info));
     return config;
   }]);
-  const iosClient = process.env.BUILDPLAY_IOS_GOOGLE_SERVICES_FILE;
-  if (iosClient) config = withXcodeProject(config, config => {
-    const root = config.modRequest.projectRoot;
-    const group = IOSConfig.XcodeUtils.getProjectName(root);
-    const filename = 'BuildPlayFirebase.plist';
-    fs.copyFileSync(iosClient, path.join(IOSConfig.Paths.getSourceRoot(root), filename));
-    const filepath = group + '/' + filename;
-    if (!config.modResults.hasFile(filepath)) {
-      config.modResults = IOSConfig.XcodeUtils.addResourceFileToGroup({
-        filepath, groupName: group, project: config.modResults, isBuildFile: true,
-      });
-    }
-    return config;
-  });
-  // FirebaseCoreInternal and Google Sign-In's AppCheckCore import these
-  // pods from Swift. Give them module maps when Expo links pods statically.
+  // Google Sign-In uses these module maps when Expo links pods statically.
   config = withPodfile(config, config => {
     for (const name of ['GoogleUtilities', 'RecaptchaInterop']) {
       const pod = `pod '${name}', :modular_headers => true`;
@@ -50,36 +33,9 @@ module.exports = function withPortalNative(config) {
     'android.permission.ACCESS_ADSERVICES_AD_ID',
     'android.permission.ACCESS_ADSERVICES_ATTRIBUTION',
   ]);
-  config = withMainApplication(config, config => {
-    const base = 'com.buildplay.legacyportal.PortalApplication()';
-    let source = config.modResults.contents;
-    if (!source.includes(base)) {
-      source = source.replace(/(class MainApplication\s*:\s*)(?:android\.app\.)?Application\(\)/, '$1' + base);
-      if (!source.includes(base)) throw new Error('Cannot install the Portal activity lifecycle in MainApplication.');
-      config.modResults.contents = source;
-    }
-    return config;
-  });
   config = withAndroidManifest(config, config => {
     const application = config.modResults.manifest.application?.[0];
     if (application) {
-      AndroidConfig.Manifest.ensureToolsAvailable(config.modResults);
-      for (const flag of ['firebase_analytics_collection_enabled', 'google_analytics_automatic_screen_reporting_enabled',
-        'google_analytics_adid_collection_enabled', 'google_analytics_default_allow_ad_personalization_signals']) {
-        AndroidConfig.Manifest.addMetaDataItemToMainApplication(application, flag, 'false');
-      }
-      // Messaging initializes Firebase at launch. Only the signed-in Worklet
-      // starts the measurement SDK, so omit its eager discovery registration.
-      const discoveryName = 'com.google.firebase.components.ComponentDiscoveryService';
-      const registrar = 'com.google.firebase.components:com.google.firebase.analytics.connector.internal.AnalyticsConnectorRegistrar';
-      const services = application.service ??= [];
-      let discovery = services.find(service => service.$['android:name'] === discoveryName);
-      if (!discovery) {
-        discovery = {$: {'android:name': discoveryName}};
-        services.push(discovery);
-      }
-      discovery['meta-data'] = [...(discovery['meta-data'] || []).filter(item => item.$['android:name'] !== registrar),
-        {$: {'android:name': registrar, 'tools:node': 'remove'}}];
       application.$['android:allowBackup'] = 'false';
       application.$['android:fullBackupContent'] = '@xml/portal_backup_rules';
       application.$['android:dataExtractionRules'] = '@xml/portal_data_extraction_rules';

@@ -51,7 +51,6 @@
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
-    "@qwik.dev/partytown": "1.0.5",
     "@testing-library/react-native": "^14.1.1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",

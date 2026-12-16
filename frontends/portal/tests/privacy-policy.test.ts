@@ -10,7 +10,7 @@ const app=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 test('the bundled privacy policy matches the canonical public policy and retains its links',()=>{
   execFileSync(process.execPath,[path.join(app,'scripts/sync-privacy-policy.mjs'),'--check']);
   const urls=policy.blocks.flatMap(block=>block.links?.map(link=>link.url)??[]);
-  assert.deepEqual(urls,['https://buildplay.fun/','https://tools.google.com/dlpage/gaoptout','mailto:admin@buildplay.fun']);
+  assert.deepEqual(urls,['https://buildplay.fun/','mailto:admin@buildplay.fun']);
   assert.ok(policy.blocks.some(block=>block.text.includes('Screenshots may show information visible in the app; review the preview before sending.')));
   assert.ok(policy.blocks.some(block=>block.text.includes('Invitation and recruitment history is kept permanently after account or match deletion.')));
 });
