@@ -30,5 +30,17 @@
       "server_code": "2101785b75f22c3fe3284c55d4a6e127b091bd77ece113f37364f7ce8d510624",
       "ui_code": "47c3c6adf95140347fbddd89ea5a95b611b6c02ad2a59b2db58ddd6a61ab48aa"
     }
+  },
+  "hex": {
+    "id": "23d06957-0e6e-4845-a187-64209e17e6e6",
+    "version": 7
+  },
+  "mancala": {
+    "id": "96189029-0cf8-401e-8320-50e08458cfe9",
+    "version": 11
+  },
+  "reversi": {
+    "id": "d8f87443-1508-4696-9aef-3d2ff285bbe9",
+    "version": 8
   }
 }

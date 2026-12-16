@@ -224,7 +224,6 @@ jobs:
             ':(exclude).github/workflows/ci.yml' \
             ':(exclude)deploy/sync_oauth_config.py' \
             ':(exclude)docs/weekly-game-chaos-latest.md' \
-            ':(exclude)games/declarative/metro_ui.js' \
             ':(exclude)games/repairs/README.md' \
             ':(exclude)scripts/native-interactions/ios.sh' \
             ':(exclude,glob)scripts/native-interactions/InteractionTests/**' \

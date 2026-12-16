@@ -79,7 +79,6 @@ def main():
             'optionalPreviews': [asset(apple / f'{device}-preview.mp4') for device in ('iphone','ipad')],
             'posterSeconds': {'iphone': 1.5, 'ipad': 0.5},
             'catalogUrl': 'https://buildplay.fun/game-index',
-            'catalogDraft': 'review/games.html',
             'reviewNotesDraft': 'review/apple-notes.txt',
         },
         'googlePlay': {

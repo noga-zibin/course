@@ -9,7 +9,7 @@ on:
         required: true
         default: '44502113490'
       audit_scope:
-        description: All pages and games, or only the two remaining games
+        description: All pages and games, or only the offline starter
         type: choice
         required: true
         default: all
@@ -71,7 +71,7 @@ jobs:
           ditto -x -k parity-ios/input/BuildPlay-simulator.zip parity-ios/app
           audit_args=()
           if [[ "$AUDIT_SCOPE" == remaining-games ]]; then
-            audit_args+=(--skip-pages --games connect4,checkers)
+            audit_args+=(--skip-pages --games tictactoe)
           elif [[ "$AUDIT_SCOPE" != all ]]; then
             echo "Unsupported audit scope" >&2
             exit 1

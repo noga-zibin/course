@@ -23,7 +23,7 @@ as part of this report.
 ## Coverage
 
 - Games, Matches, On this device, Preferences, and the signed-out account dialog.
-- Tic-tac-toe, Connect Four, and Checkers against the local computer.
+- Tic-tac-toe, SVG grid, and Checkers against the local computer.
 - Each game: initial position, three human turns with computer replies, and the
   saved position after an actual app restart or browser reload. This produces
   15 captured positions per platform.
@@ -38,7 +38,7 @@ credentials or production game writes are involved.
 
 iOS evidence combines completed pages and Tic-tac-toe from
 [audit 44520104228](https://github.com/yoav-zibin/course/actions/runs/44520104228)
-with Connect Four and Checkers from
+with SVG grid and Checkers from
 [audit 44524588261](https://github.com/yoav-zibin/course/actions/runs/44524588261).
 The first run stopped at a test locator that did not account for iOS grouping a
 saved card's title and metadata. Its original failed manifest is retained inside
@@ -48,7 +48,7 @@ identical application binary, JavaScript bundle and fixture.
 ## Visual results
 
 Screenshot color-component analysis detected all 42 rack holes and six placed
-Connect Four discs on each platform. The iOS discs were within 0.5 logical pixels
+SVG grid discs on each platform. The iOS discs were within 0.5 logical pixels
 of their holes and within 0.24 logical pixels of the corresponding web/Android
 disc centers, within roughly one logical pixel of raster measurement uncertainty.
 The reported iOS piece-offset defect was not reproduced in this snapshot.
@@ -56,7 +56,7 @@ The reported iOS piece-offset defect was not reproduced in this snapshot.
 Four minor issues remain in the audited snapshot:
 
 - Browser SVG text uses a serif default; native SVG text uses a sans-serif default.
-- Connect Four's long instruction clips at the phone canvas's right and bottom
+- SVG grid's long instruction clips at the phone canvas's right and bottom
   edges. The desktop version still clips its bottom.
 - Checkers' bottom instruction sits too close to the canvas edge and clips slightly.
 - Navigation to Preferences can retain the previous page's vertical scroll offset.

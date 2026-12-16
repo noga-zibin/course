@@ -26,7 +26,7 @@ from game_platform.tools.game_ui_driver import request, save_private
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'https://buildplay.fun'
-REVIEW = ROOT / 'games/public-view-migration.json'
+
 PROJECT = 'project-c9ca4f0b-4e47-43ff-847'
 
 
@@ -171,6 +171,7 @@ def publish(entry, proof, credential, token, state, state_file, *, submit_only=F
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--traces', type=Path, required=True)
     parser.add_argument('--secret-file', type=Path, required=True)
     parser.add_argument('--state-file', type=Path, required=True)
@@ -182,7 +183,7 @@ def main():
         parser.error('the secret file is empty')
     env = {**os.environ, 'DD_TRACE_ENABLED': 'false', 'DD_REMOTE_CONFIGURATION_ENABLED': 'false'}
     state = json.loads(args.state_file.read_text()) if args.state_file.exists() else {}
-    rows = json.loads(REVIEW.read_text())['games']
+    rows = json.loads(args.manifest.read_text())['games']
     entries = [
         row for row in rows if row['all_state_public'] and
         (not args.game or row['name'] in args.game or row['id'] in args.game)

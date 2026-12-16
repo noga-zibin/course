@@ -1,22 +1,23 @@
 import {usesPublicRulesState} from '../../frontends/portal/src/core/public-game-state';
-/** Build an offline opening from the checked-in Backgammon rules and renderer. */
+/** Build an offline opening from the pinned Backgammon rules and renderer. */
 import {createHash} from 'node:crypto';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import {execFileSync} from 'node:child_process';
 import {matchBoardPresentation} from '../../frontends/portal/src/game/matchBoardLayout';
 import {contentBounds, position} from '../../frontends/portal/src/game/validation';
 import type {Piece, Target} from '../../frontends/portal/src/game/types';
 
 const output = process.argv[2];
-const pkg = JSON.parse(readFileSync(path.join(__dirname, '../../games/declarative/backgammon.json'), 'utf8'));
-const matchDisplay = JSON.parse(readFileSync(path.join(__dirname,
-  '../../tests/fixtures/portal-parity/backgammon-match-display.json'), 'utf8'));
-const game = {id: '5f5293c3-2a3a-4eec-b631-9debf59be0ca', version: 10, name: 'Backgammon', description: pkg.description,
-  renderer_type: 'declarative', match_display: matchDisplay,
-  all_state_public: pkg.all_state_public, allowed_player_counts: pkg.allowed_player_counts, supports_local_practice: true,
-  server_code: pkg.server_code, declarative_ui: pkg.declarative_ui, ui_instructions: pkg.ui_instructions,
-  game_logic_rules: pkg.rules, game_schemas: Object.fromEntries(['move','view','state'].map(k=>[k,pkg.unit_tests[k+'_schema']]))};
+// Use the vetted runtime hashes from the store-media capture. Never execute
+// a changed server or presentation script without reviewing the new pin.
+const pin=JSON.parse(readFileSync(path.join(__dirname,'../../store/capture/games.json'),'utf8')).backgammon;
+const game=JSON.parse(execFileSync('curl',['-fsS','--max-time','30','--retry','2',
+  'https://buildplay.fun/games/'+pin.id+'/versions/'+pin.version],{encoding:'utf8',maxBuffer:8*1024*1024}));
+const digest=(code:string)=>createHash('sha256').update(code).digest('hex');
+if(game.id!==pin.id||game.version!==pin.version||digest(game.server_code)!==pin.hashes.server_code||
+   digest(game.declarative_ui.ui_code)!==pin.hashes.ui_code)throw Error('Unreviewed benchmark package');
 const rules = vm.runInNewContext(game.server_code+'\n;game;', {InvalidMove: Error}, {timeout:1000});
 const ui = vm.runInNewContext(game.declarative_ui.ui_code+'\n;gameUI;', {}, {timeout:1000});
 const date='2026-01-01T00:00:00.000Z';

@@ -3,7 +3,7 @@
 import pytest
 
 
-TIC_TAC_TOE = {"tictactoe", "tic_tac_toe_4x4", "tic_tac_toe_4x5", "ultimate_tic_tac_toe"}
+TIC_TAC_TOE = {"tictactoe"}
 
 
 def game_marks(kind):

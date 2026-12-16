@@ -7,7 +7,7 @@ import {PortalStore} from '../src/core';
 import {rulesSource} from '../src/game/runtimeSource';
 
 test('iOS SVG fixture restores offline, plays through real schemas, and retains history after restart', async()=>{
-  const script=fileURLToPath(new URL('../scripts/seed-ios-connect4-fixture.py',import.meta.url));
+  const script=fileURLToPath(new URL('../scripts/seed-ios-grid-fixture.py',import.meta.url));
   const snapshot=JSON.parse(execFileSync('python3',['-c',`
 import importlib.util,json,sys
 spec=importlib.util.spec_from_file_location('ios_fixture',sys.argv[1])
@@ -30,7 +30,7 @@ data,_=module.fixture_snapshot();print(json.dumps(data))
   };
   try{
     const store=new PortalStore(rules);await store.bootstrap('https://buildplay.fun',true);
-    assert.equal(store.getSnapshot().selectedMatch!.id,'local-ci-connect4-alignment');
+    assert.equal(store.getSnapshot().selectedMatch!.id,'local-ci-grid-alignment');
     assert.equal(store.getSnapshot().game!.version,3);
     assert.equal(store.actions.presentationMessage().state.board.filter((v:number)=>v>=0).length,6);
     assert.equal(store.getSnapshot().storageError,null);assert.equal(store.getSnapshot().account,null);

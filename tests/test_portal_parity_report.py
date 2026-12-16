@@ -65,7 +65,7 @@ def test_fixture_contains_real_computer_games_and_ui_actions():
     fixture=json.loads((SCRIPT.parents[1] / "tests/fixtures/portal-parity/common.json").read_text())
     assert json.loads(fixture["storage"]["buildplay.shared.v1.visitor"])==fixture["accountData"]
     assert fixture["accountData"]["selectedId"] is None
-    assert {game["slug"] for game in fixture["games"]}=={"tictactoe","connect4","checkers"}
+    assert {game["slug"] for game in fixture["games"]}=={"tictactoe"}
     for game in fixture["games"]:
         assert game["initial"]["localMode"]=="computer"
         assert [player["kind"] for player in game["initial"]["players"]]==["human","computer"]

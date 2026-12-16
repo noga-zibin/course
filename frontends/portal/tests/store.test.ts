@@ -1172,11 +1172,11 @@ test('a late API failure cannot publish the previous account private error to th
     assert.doesNotMatch(store.getSnapshot().error||'',/alice-private/);
   }finally{restore();}
 });
-test('actual Backgammon package runs through shared practice and persists a legal move', async () => {
+test('starter package runs through shared practice and persists a legal move', async () => {
   browserStorage(true);
-  const source = JSON.parse(readFileSync(new URL('../../../games/declarative/backgammon.json', import.meta.url), 'utf8'));
-  const game = { ...source, id: 'backgammon-test', version: 4, renderer_type: 'declarative', game_schemas: Object.fromEntries(['state','move','view'].map(key => [key, source.unit_tests[`${key}_schema`]])) };
-  const restore = mockedFetch(url => url.pathname === '/games/backgammon-test' ? game : undefined);
+  const source = JSON.parse(readFileSync(new URL('../../../games/declarative/tictactoe.json', import.meta.url), 'utf8'));
+  const game = { ...source, id: 'practice-fixture', version: 4, renderer_type: 'declarative', game_schemas: Object.fromEntries(['state','move','view'].map(key => [key, source.unit_tests[`${key}_schema`]])) };
+  const restore = mockedFetch(url => url.pathname === '/games/practice-fixture' ? game : undefined);
   try {
     const runtime = testRuntime(); const store = new PortalStore(runtime); await store.bootstrap('https://local.test');
     await store.actions.startPractice(game.id, { humans: 2, computers: 0 });

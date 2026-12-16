@@ -12,7 +12,7 @@ from game_platform.agent_import import GameImport
 from game_platform.game_contract import ContractLogic
 from game_platform.game_traces import replay_match
 from game_platform.game_ui_actions import replay_actions
-from game_platform.tests.fixture_game_actions import scene_event
+from game_platform.game_ui_actions import scene_event
 from game_platform.tests.game_cases import game_cases
 from game_platform.tools.declarative_demo import DEMO_KINDS
 from game_platform.tools import game_ui_driver as release

@@ -156,95 +156,12 @@ test('board controls stay above the canvas and hexes and graph targets use board
   await expect(target.locator('rect')).toHaveAttribute('fill','transparent');
 });
 
-test('Catan setup keeps the score choice visible and its island and placement markers legible',{tag:'@game-specific'},async({page,request},info)=>{
-  const catan=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/catan.json'),'utf8')).declarative_ui;
-  const view={
-    ph:'target',seat:0,winVp:10,setupIdx:0,setupSub:'settlement',setupVertex:-1,
-    hexT:Array(19).fill(0),hexN:Array(19).fill(6),robber:18,
-    verts:Array(54).fill(-1),roads:Array(72).fill(-1),vp:[0,0,0],
-    myHand:[0,0,0,0,0],myDev:[0,0,0,0,0],legal:[]
-  };
-  await mount(page,request,catan,state({view}));
-  const canvas=page.getByLabel('Game board. Use pieces and highlighted destinations.');
-  const start=page.getByRole('button',{name:'Start game',exact:true});
-  const canvasBox=(await canvas.boundingBox())!;
-  expect((await start.boundingBox())!.y).toBeLessThan(canvasBox.y);
-  expect(canvasBox.height).toBeLessThanOrEqual(720);
-  await expect(page.getByRole('radio',{name:'✓ 10',exact:true})).toBeVisible();
-  // Terrain is authored SVG artwork now, rather than renderer-generated
-  // polygons. Verify all nineteen actual assets and their drawn hex borders.
-  const terrain=page.locator('g[aria-label="6"] svg[viewBox="0 0 104 104"]');
-  await expect(terrain).toHaveCount(19);
-  for(let index=0;index<19;index++){
-    const tile=terrain.nth(index);
-    await expect(tile).toBeVisible();
-    const border=tile.locator(':scope > path[fill="none"][stroke]');
-    await expect(border).toBeVisible();
-    const borderBox=(await border.boundingBox())!;
-    expect(borderBox.width).toBeGreaterThan(0);expect(borderBox.height).toBeGreaterThan(0);
-    const box=(await tile.boundingBox())!;
-    expect(box.width).toBeGreaterThan(0);expect(box.height).toBeGreaterThan(0);
-    expect(box.x).toBeGreaterThanOrEqual(canvasBox.x);expect(box.y).toBeGreaterThanOrEqual(canvasBox.y);
-    expect(box.x+box.width).toBeLessThanOrEqual(canvasBox.x+canvasBox.width);
-    expect(box.y+box.height).toBeLessThanOrEqual(canvasBox.y+canvasBox.height);
-  }
-  await page.screenshot({path:info.outputPath('catan-target-choice.png'),fullPage:true});
-
-  const setupView={...view,ph:'setup',legal:Array.from({length:12},(_,vertex)=>({type:'placeSettlement',vertex}))};
-  await send(page,state({move_count:2,last_move_player_index:0,view:setupView}));
-  const destination=page.getByRole('button',{name:'Destination v_0',exact:true});
-  await expect(destination.locator('circle')).toHaveCount(2);
-  const portLabels=page.locator('svg text').filter({hasText:/^(3:1|2:1 [A-Z])$/});
-  await expect(portLabels).toHaveCount(9);
-  for(let index=0;index<9;index++){
-    const box=(await portLabels.nth(index).boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(canvasBox.x);
-    expect(box.x+box.width).toBeLessThanOrEqual(canvasBox.x+canvasBox.width);
-  }
-  await destination.click();
-  await expect.poll(()=>moves(page)).toEqual([{type:'placeSettlement',vertex:0}]);
-  await page.screenshot({path:info.outputPath('catan-setup-layout.png'),fullPage:true});
-});
-
 test('scene labels keep their declared left edge in an Arabic document',async({page,request})=>{
   await mount(page,request,spec(`const gameUI={reduce(){return {scene:{labels:[{id:'arabic',x:24,y:24,text:'مرحبا بالعالم 123',font_size:20}]}}}};`));
   await page.evaluate(()=>{document.documentElement.dir='rtl';document.documentElement.lang='ar';});
   const label=page.getByText('مرحبا بالعالم 123',{exact:true});await expect(label).toBeVisible();
   const box=await label.evaluate(node=>{const b=(node as unknown as SVGTextElement).getBBox();return {x:b.x,width:b.width};});
   expect(box.x).toBeGreaterThanOrEqual(23);expect(box.x).toBeLessThanOrEqual(25);
-});
-
-test('Connect Four SVG discs stay centered in their rack holes with native nested-SVG positioning',{tag:'@game-specific'},async({page,request},info)=>{
-  const {game}=JSON.parse(readFileSync(path.resolve(__dirname,'../../../tests/fixtures/declarative/connect4-native-package.json'),'utf8'));
-  const board=Array(42).fill(-1),disc_ids=Array(42).fill(-1);
-  for(const [index,[cell,seat]] of [[35,0],[37,1],[38,0],[39,1],[40,0],[41,1],[32,0],[25,1]].entries()){
-    board[cell]=seat;disc_ids[cell]=index;
-  }
-  const view={board,disc_ids,turn:0,turns:8,over:false,winner:-1,legal:Array.from({length:7},(_,column)=>({column}))};
-  await page.emulateMedia({reducedMotion:'reduce'});
-  await mount(page,request,game.declarative_ui,state({view,state:view,move_count:8,turn_of_player_indices:[0],strings:game.declarative_ui.strings}));
-  const rack=page.locator('svg svg').filter({has:page.locator('circle[cx="37"][cy="284"][r="23"]')}).first();
-  const first=page.getByLabel('Player 1 disc, row 6, column 1',{exact:true}).locator('circle').first();
-  await expect(first).toBeVisible();
-  const assertCenters=async()=>{
-    for(const [cell,seat] of [[35,0],[37,1],[38,0],[39,1],[40,0],[41,1],[32,0],[25,1]]){
-      const row=Math.floor(cell/7),column=cell%7;
-      const piece=page.getByLabel(`Player ${seat+1} disc, row ${row+1}, column ${column+1}`,{exact:true}).locator('circle').first();
-      const hole=rack.locator(`circle[cx="${37+50*column}"][cy="${34+50*row}"][r="23"]`).first();
-      const a=(await piece.boundingBox())!,b=(await hole.boundingBox())!;
-      expect(Math.abs(a.x+a.width/2-b.x-b.width/2)).toBeLessThan(.5);
-      expect(Math.abs(a.y+a.height/2-b.y-b.height/2)).toBeLessThan(.5);
-    }
-  };
-  await assertCenters();
-  // RNSVGGroup's native nested viewports draw at (0,0), without the XML
-  // root's x/y placement. Model that backend here: the old negative offsets
-  // shift every disc half its size, while explicit parent transforms stay put.
-  await page.locator('svg svg').evaluateAll(nodes=>nodes.forEach(node=>{node.removeAttribute('x');node.removeAttribute('y');}));
-  await assertCenters();
-  await page.setViewportSize({width:480,height:640});
-  await expect(assertCenters).toPass({timeout:5000});
-  await page.screenshot({path:info.outputPath('connect4-native-svg-centers.png'),fullPage:true});
 });
 
 test('fitted native scenes retain instructions inside the complete declared viewport',async({page,request})=>{
@@ -366,54 +283,6 @@ test('dense boards can opt in to single-pointer zoom without submitting a move',
   await expect(page.getByRole('button',{name:'Zoom in',exact:true})).toHaveCount(0);
 });
 
-test('Connect6 can enlarge a legal intersection and play it on a narrow screen',{tag:'@game-specific'},async({page,request,isMobile})=>{
-  await page.setViewportSize({width:390,height:844});
-  const game=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/connect6.json'),'utf8'));
-  const opening=game.unit_tests.cases.find((item:{kind:string})=>item.kind==='initial');
-  await mount(page,request,game.declarative_ui,state({view:opening.view_of_mover}));
-  const target=page.getByRole('button',{name:'Row 10, column 10',exact:true});
-  await expect(target).toBeVisible();
-  for(let i=0;i<3;i++)await page.getByRole('button',{name:'Zoom in',exact:true}).click();
-  await expect.poll(async()=>((await target.boundingBox())?.width||0)).toBeGreaterThanOrEqual(44);
-  expect(await moves(page)).toEqual([]);
-  const canvas=page.getByLabel('Game board. Use pieces and highlighted destinations.').locator('svg').first();
-  const before=await canvas.getAttribute('viewBox'),box=(await canvas.boundingBox())!;
-  const cdp=isMobile?await page.context().newCDPSession(page):null;
-  for(let i=0;i<3;i++){
-    const x=box.x+box.width/2,y=box.y+box.height/2;
-    if(cdp){
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
-      for(let step=1;step<=10;step++)
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+step*15,y:y+step*15}]});
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-    }else{
-      await page.mouse.move(x,y);await page.mouse.down();
-      await page.mouse.move(x+150,y+150,{steps:10});await page.mouse.up();
-    }
-  }
-  await cdp?.detach();
-  await expect(canvas).not.toHaveAttribute('viewBox',before!);
-  expect(await moves(page)).toEqual([]);
-  await page.getByRole('button',{name:'Row 1, column 1',exact:true}).click();
-  await expect.poll(()=>moves(page)).toEqual([{cell:0}]);
-});
-
-test('a large Scopa table keeps its hand on the felt and supports a multi-card capture',{tag:'@game-specific'},async({page,request})=>{
-  await page.setViewportSize({width:390,height:844});
-  const game=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/scopa.json'),'utf8'));
-  const opening=game.unit_tests.cases.find((item:{kind:string})=>item.kind==='initial');
-  const table=['S','H','C'].flatMap(suit=>Array.from({length:7},(_,i)=>`${i+1}${suit}`));
-  const view={...opening.view_of_mover,table,hand:['10D'],legal:[{card:'10D',capture:['3S','7C']}]};
-  await mount(page,request,game.declarative_ui,state({view}));
-  const hand=page.getByRole('button',{name:'Play K♦',exact:true});
-  await expect(hand).toBeVisible();
-  await expect(page.locator('svg polyline[stroke="#316f68"]')).toHaveCount(1);
-  await hand.click();
-  await page.getByRole('button',{name:'Take 3♠',exact:true}).click();
-  await page.getByRole('button',{name:'Take 7♣',exact:true}).click();
-  await expect.poll(()=>moves(page)).toEqual([{card:'10D',capture:['3S','7C']}]);
-});
-
 test('scene copy hides internal terminology without changing move identifiers or option values',async({page,request})=>{
   const pkg=spec(`const gameUI={reduce(message){return {scene:{
     pieces:[{id:'declarative_piece',type:'token',board:'board',position:{cell:'0'},text:'Token (Declarative)',aria_label:'Token (Declarative)',actions:['move'],move_targets:['declarative_target']}],
@@ -475,26 +344,6 @@ test('pinching cancels a held piece, zooms the board and leaves the move queue u
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await expect(canvas).not.toHaveAttribute('viewBox',fitted!);
   expect(await moves(page)).toEqual([]);
-});
-
-test('downloaded Backgammon renders original artwork, physical dice and declared checker destinations',{tag:'@game-specific'},async({page,request},info)=>{
-  const game=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/backgammon.json'),'utf8'));
-  const view=structuredClone(game.unit_tests.cases[0].view_of_mover);
-  for(const key of ['configured','opening','opening_roll','can_undo','cube','can_double','difficulty','goal','scores','round_winner','cube_enabled','undo_stack','last_roll','combinedMoves'])delete view[key];
-  Object.assign(view,{cur:0,n:0,winner:null,needRoll:true,dice:[],moves:[],legalMoves:[]});
-  const players=[{player_index:0,name:'Alice',kind:'human'},{player_index:1,name:'Bob',kind:'human'}];
-  await page.emulateMedia({reducedMotion:'reduce'});
-  await mount(page,request,game.declarative_ui,state({view,state:view,players,strings:game.declarative_ui.strings,move_count:0,turn_of_player_indices:[0]}));
-  const die=page.getByRole('button',{name:/^Die 1: roll dice/});await expect(die).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  expect(await page.locator('svg image,svg svg').count()).toBeGreaterThan(20);
-  await page.screenshot({path:info.outputPath('backgammon-shared-board.png'),fullPage:true});
-  await die.click();await expect.poll(()=>moves(page)).toEqual([{action:'roll'}]);
-  const rolled={...view,needRoll:false,dice:[3,3,3,3],moves:[3,3,3,3],legalMoves:[{from:5,to:2,die:3}]};
-  await send(page,state({view:rolled,state:rolled,players,strings:game.declarative_ui.strings,move_count:1,last_move_player_index:0,turn_of_player_indices:[0]}));
-  const checker=page.getByRole('button',{name:/^Player 1: Point 6: Move/});await expect(checker).toBeEnabled({timeout:10000});await checker.click();
-  const destination=page.getByRole('button',{name:/^Point 3$/});await expect(destination).toBeEnabled();await destination.click();
-  await expect.poll(()=>moves(page)).toEqual([{action:'roll'},{action:'move',from:5,to:2}]);
 });
 
 test('stored historical HTML hosts load the shared renderer through opaque frames without static CORS',async({page})=>{
@@ -612,91 +461,4 @@ test('reduced-motion replay settles immediately and remains read only',async({pa
   await send(page,state({move_count:2,view:{n:3},replay:{index:2,total:3}}));
   await expect(counter).toHaveCount(0);await expect(page.getByTestId('history-ghost')).toHaveCount(0);
   expect(await moves(page)).toEqual([]);
-});
-
-for(const kind of ['checkers','chess','four_player_chess'])test(`${kind} lets physical taps choose either source for a shared legal destination`,{tag:'@game-specific'},async({page,request})=>{
-  const game=JSON.parse(readFileSync(path.resolve(__dirname,`../../../games/declarative/${kind}.json`),'utf8'));
-  const view=game.unit_tests.cases[0].view_of_mover;
-  const legal=kind==='checkers'?view.moves.map((m:any)=>({from:m.from,to:m.to,move:{from:m.from,to:m.to}})):
-    view.legalMoves.map((m:any)=>({from:{r:m.fr,c:m.fc},to:{r:m.tr,c:m.tc},move:{...(kind==='four_player_chess'?{kind:'move'}:{}),fr:m.fr,fc:m.fc,tr:m.tr,tc:m.tc}}));
-  const shared=legal.find((m:any)=>legal.some((other:any)=>JSON.stringify(m.to)===JSON.stringify(other.to)&&JSON.stringify(m.from)!==JSON.stringify(other.from)));
-  const pair=legal.filter((m:any)=>JSON.stringify(m.to)===JSON.stringify(shared.to)).slice(0,2);
-  expect(pair.length).toBe(2);
-  await mount(page,request,game.declarative_ui,state({view,state:view,strings:game.declarative_ui.strings}));
-  for(const [index,choice]of pair.entries()){
-    await send(page,state({view,state:view,strings:game.declarative_ui.strings,move_count:index+2}));
-    const sourceName=`Select piece at row ${choice.from.r+1}, column ${choice.from.c+1}`;
-    await page.getByRole('button',{name:kind==='chess'?`${sourceName}: Move`:sourceName,exact:true}).click();
-    await page.getByRole('button',{name:`Move to row ${choice.to.r+1}, column ${choice.to.c+1}`,exact:true}).click();
-    await expect.poll(()=>moves(page)).toHaveLength(index+1);
-    expect((await moves(page)).at(-1)).toEqual(choice.move);
-  }
-});
-
-test('Battleship requests a private automatic fleet and clears its cells when the viewer changes',{tag:'@game-specific'},async({page,request},info)=>{
-  const game=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/battleship.json'),'utf8'));
-  const opening=game.unit_tests.cases[0],view=opening.view_of_mover;
-  await mount(page,request,game.declarative_ui,state({view,state:view,strings:game.declarative_ui.strings,move_count:0}));
-  await page.getByRole('button',{name:'Random fleet',exact:true}).click();
-  await expect.poll(()=>moves(page)).toEqual([{type:'auto_place'}]);
-  const own=opening.expected_view_of_mover;
-  await send(page,state({view:own,state:own,strings:game.declarative_ui.strings,move_count:1,acting_for_player_index:null}));
-  await expect(page.getByText('■',{exact:true})).toHaveCount(17);
-  await page.screenshot({path:info.outputPath('battleship-private-fleet.png'),fullPage:true});
-  const hidden=opening.expected_view_of_other;
-  await send(page,state({view:hidden,state:hidden,strings:game.declarative_ui.strings,move_count:1,my_player_index:1,acting_for_player_index:1}));
-  await expect(page.getByText('■',{exact:true})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Random fleet',exact:true})).toBeVisible();
-  expect(await moves(page)).toEqual([{type:'auto_place'}]);
-});
-
-test('Guess Who portraits expose the public features used by translated questions',{tag:'@game-specific'},async({page,request},info)=>{
-  const game=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/guess_who.json'),'utf8'));
-  const view=game.unit_tests.cases[0].view_of_mover;
-  await mount(page,request,game.declarative_ui,state({view,state:view,strings:game.translations.es.client_strings,locale:'es'}));
-  const cleo=page.getByRole('button',{name:/^Cleo:/});
-  await expect(cleo).toBeVisible();
-  await expect(cleo.locator('svg')).toHaveCount(1);
-  await expect(cleo.locator('path[stroke="#172033"]')).toHaveCount(1);
-  await expect(page.getByRole('button',{name:'Preguntar: ¿Lleva gafas?',exact:true})).toBeVisible();
-  await page.screenshot({path:info.outputPath('guess-who-public-traits.png'),fullPage:true});
-  await cleo.click();await expect.poll(()=>moves(page)).toEqual([{kind:'guess',idx:2}]);
-});
-
-test('Crosswind Cove offers sail targets, harbor trades, and rigged shortcuts',{tag:'@game-specific'}, async ({page, request, isMobile}, info) => {
-  const game = JSON.parse(readFileSync(path.resolve(__dirname, '../../../games/declarative/crosswind_cove.json'), 'utf8'));
-  const players = [{player_index: 0, name: 'Ada'}, {player_index: 1, name: 'Sam'}];
-  const initial = {...game.unit_tests.cases[0].state, positions: [0, 4]};
-  await mount(page, request, game.declarative_ui, state({players, view: initial}));
-  const ship = page.getByRole('button', {name: 'Ship of Ada at Island 1 · Timber: Move', exact: true});
-  const harbor = page.getByRole('button', {name: 'Sail to Central harbor', exact: true});
-  await expect(ship).toBeVisible();
-  await expect(harbor).toBeVisible();
-  if (isMobile) {
-    await ship.tap();
-    await harbor.tap();
-  } else {
-    const from = (await ship.boundingBox())!;
-    const to = (await harbor.boundingBox())!;
-    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {steps: 10});
-    await page.mouse.up();
-  }
-  await expect.poll(() => moves(page)).toEqual([{action: 'sail', target: 8}]);
-
-  const market = game.unit_tests.cases[1].state;
-  await send(page, state({players, move_count: 6, view: market}));
-  await expect(page.getByRole('button', {name: 'Sail to Island 2 · Canvas', exact: true})).toHaveCount(0);
-  await page.getByRole('button', {name: 'Trade 2 Timber → 1 Spice', exact: true}).click();
-  await expect.poll(() => moves(page)).toEqual([{action: 'sail', target: 8}, {action: 'trade', give: 0, take: 2}]);
-
-  const rigged = game.unit_tests.cases[3].state;
-  await send(page, state({players, move_count: 8, view: rigged}));
-  const shortcut = page.getByRole('button', {name: 'Sail to Island 2 · Canvas', exact: true});
-  await expect(shortcut).toBeVisible();
-  await page.screenshot({path: info.outputPath('crosswind-cove.png'), fullPage: true});
-  await send(page, state({players, move_count: 8, view: rigged, replay: {index: 8}}));
-  await expect(shortcut).toHaveCount(0);
-  await expect(page.locator('svg text').filter({hasText: /^Match history$/})).toBeVisible();
 });

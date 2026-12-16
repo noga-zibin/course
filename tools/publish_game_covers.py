@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "games" / "covers" / "review.json"
+
 RETRYABLE = {409, 429, 502, 503, 504}
 
 
@@ -40,7 +40,7 @@ def request(base, path, *, payload=None, raw=False):
 
 
 def image_for(entry):
-    source = ROOT / "games" / entry["source"]
+    source = Path(entry["source"])
     if source.suffix == ".json":
         return json.loads(source.read_text())["images"][0]
     return {"caption": entry["caption"], "svg": source.read_text()}
@@ -110,6 +110,7 @@ def publish(base, entries, *, secret):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--base-url", default="https://buildplay.fun")
     parser.add_argument("--config", type=Path, help="Private deployment configuration for applying covers")
     parser.add_argument("--apply", action="store_true")
@@ -125,7 +126,9 @@ def main():
         secret = json.loads(args.config.read_text()).get("master_password")
         if not isinstance(secret, str) or not secret:
             parser.error("the private configuration must contain a master password")
-    entries = json.loads(MANIFEST.read_text())
+    entries = json.loads(args.manifest.read_text())
+    for entry in entries:
+        entry["source"] = str(args.manifest.resolve().parent / entry["source"])
     if args.game_id:
         entries = [entry for entry in entries if entry["id"] in args.game_id]
         if len(entries) != len(set(args.game_id)):

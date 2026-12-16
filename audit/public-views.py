@@ -18,7 +18,19 @@ from game_platform.tools.game_ui_driver import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-REVIEW = ROOT / 'games/public-view-migration.json'
+def published_games():
+    from urllib.parse import urlencode
+    cursor = None
+    while True:
+        params = {'limit': 100}
+        if cursor:
+            params['cursor'] = cursor
+        with urlopen('https://buildplay.fun/v2/games?' + urlencode(params), timeout=60) as response:
+            page = json.load(response)
+        yield from (row for row in page['items'] if row.get('all_state_public'))
+        cursor = page.get('next_cursor')
+        if not cursor:
+            break
 
 
 def verify_fixture(path):
@@ -43,7 +55,7 @@ def verify_fixture(path):
 def build_candidate(entry):
     with urlopen(f"https://buildplay.fun/games/{entry['id']}/versions/{entry['version']}", timeout=60) as response:
         game = json.load(response)
-    if hashlib.sha256(game['server_code'].encode()).hexdigest() != entry['server_code_sha256']:
+    if game['version'] != entry['version'] or not game.get('all_state_public'):
         raise ValueError('reviewed runtime source changed')
     # CI can exercise the server and UI from the public pinned version. The
     # publisher converts the stored illustrated examples with the same tool.
@@ -111,7 +123,7 @@ def main():
     if args.mode == 'fixtures':
         items = sorted((ROOT / 'games/declarative').glob('*.json'))
     else:
-        items = [row for row in json.loads(REVIEW.read_text())['games'] if row['all_state_public']]
+        items = sorted(published_games(), key=lambda row: row['id'])
         args.output.mkdir(parents=True, exist_ok=True)
     if args.game:
         items = [item for item in items if (item.stem if isinstance(item, Path) else item['name']) in args.game]

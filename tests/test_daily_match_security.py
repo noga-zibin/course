@@ -50,15 +50,17 @@ def test_rejected_move_cannot_leave_private_state_for_a_later_view():
 
 
 @pytest.mark.parametrize("revealed", [False, True])
-def test_bundled_memory_views_do_not_depend_on_unrevealed_card_values(revealed):
-    path = Path(__file__).resolve().parents[1] / "games/declarative/memory.json"
-    body = GameImport.model_validate_json(path.read_text())
-    logic = GameLogic(body.server_code, game_schemas=body.game_schemas())
-    ctx = {"players": [{"id": who, "kind": "human"} for who in ("alice", "bob")], "pot": 0, "move_count": 0}
-    state = logic.call("newMatch", ctx=ctx, seed=42)["state"]
-    if revealed:
-        state = logic.call("applyMove", state, "alice", {"cell": 0}, ctx=ctx, seed=43)["state"]
-        ctx = {**ctx, "move_count": 1}
+def test_hidden_values_do_not_change_public_projection(revealed):
+    logic = UnrestrictedGameLogic("""
+        const game = {
+          viewFor(state) {
+            return {board: state.board.map((value, index) =>
+              state.revealFirst && index === 0 ? value : -1)};
+          }
+        };
+    """)
+    ctx = {"players": [{"id": who, "kind": "human"} for who in ("alice", "bob")], "pot": 0, "move_count": int(revealed)}
+    state = {"board": [2, 1, 3, 4], "revealFirst": revealed}
     alternative = json.loads(json.dumps(state))
     start = 1 if revealed else 0
     alternative["board"][start:] = reversed(alternative["board"][start:])

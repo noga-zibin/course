@@ -3,9 +3,9 @@ import {ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './he
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
 
-async function sharedLobby(request:APIRequestContext, fixture?:string) {
+async function sharedLobby(request:APIRequestContext, openSeat=false) {
   const host=await createUser(request,uniqueName('Leave host')),guest=await createUser(request,uniqueName('Leave guest'));
-  const name=uniqueName('Leave game'),gameId=await createGame(request,name,fixture);
+  const name=uniqueName('Leave game'),gameId=await createGame(request,name,openSeat);
   const created=await request.post('/matches',{headers:headers(host),data:{game_id:gameId}});
   expect(created.ok(),await created.text()).toBeTruthy();const match=await created.json();
   const invitation=await request.post(`/matches/${match.id}/invites`,{headers:headers(host),data:{}});
@@ -58,7 +58,7 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
 });
 
 test('the host uses Leave match to close a waiting lobby',async({page,request})=>{
-  const {host,guest,match}=await sharedLobby(request,'chutes_ladders');
+  const {host,guest,match}=await sharedLobby(request,true);
   await loginAs(page,host);await page.goto(`/portal#match=${match.id}`);
   await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeEnabled();
   await expect(page.getByRole('button',{name:'Delete match',exact:true})).toHaveCount(0);

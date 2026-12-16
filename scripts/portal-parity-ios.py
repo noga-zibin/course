@@ -95,7 +95,7 @@ def seed(simulator_id, output, *, home=None, environment=None):
     owned = json.loads((output / "owned-simulator.json").read_text())
     if owned != {"udid": simulator_id, "createdBy": "portal-parity-ios", "sourceSha": SOURCE}:
         raise ValueError("Simulator ownership proof does not match this audit")
-    store = helper("seed-ios-connect4-fixture")
+    store = helper("seed-ios-grid-fixture")
     device, container = store.find_container(Path.home() if home is None else home, simulator_id, BUNDLE)
     store.require_fresh_container(container)
     directory = store.safe_directory(container / "Library/Application Support/BuildPlayShared", container, create=True)

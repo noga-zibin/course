@@ -14,7 +14,7 @@ on:
         options: [macos-26-intel]
   push:
     branches: [main]
-    paths: ['frontends/portal/**', '.github/workflows/portal-apps.yml', 'tests/fixtures/declarative/connect4-native-package.json', 'tests/performance/**']
+    paths: ['frontends/portal/**', '.github/workflows/portal-apps.yml', 'tests/fixtures/declarative/svg-grid.json', 'tests/performance/**']
 
 concurrency:
   group: workflow-portal-apps:${{ github.ref }}

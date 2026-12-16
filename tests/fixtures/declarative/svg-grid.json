@@ -1,0 +1,140 @@
+{
+  "source": "Synthetic SVG alignment fixture",
+  "game": {
+    "id": "fixture-svg-grid",
+    "version": 3,
+    "name": "Alignment grid",
+    "description": "Synthetic positions for SVG layout and history checks.",
+    "allowed_player_counts": [
+      2
+    ],
+    "supports_local_practice": true,
+    "renderer_type": "declarative",
+    "all_state_public": true,
+    "game_schemas": {
+      "state": {
+        "type": "object",
+        "properties": {
+          "board": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "turn": {
+            "type": "integer"
+          },
+          "disc_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "board",
+          "turn",
+          "disc_ids"
+        ]
+      },
+      "view": {
+        "type": "object",
+        "properties": {
+          "board": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "turn": {
+            "type": "integer"
+          },
+          "disc_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "board",
+          "turn",
+          "disc_ids"
+        ]
+      },
+      "move": {
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        },
+        "required": [
+          "column"
+        ]
+      }
+    },
+    "server_code": "const game = {\n newMatch(ctx) {return {state:{board:Array(42).fill(-1),disc_ids:Array(42).fill(-1),turn:0},turn:[ctx.players[0].id]};},\n applyMove(state,id,move,ctx){\n   const next=JSON.parse(JSON.stringify(state));\n   let cell=35+move.column;\n   while(cell>=0 && next.board[cell]!==-1)cell-=7;\n   if(cell<0)throw new InvalidMove('No space');\n   next.board[cell]=state.turn;\n   next.disc_ids[cell]=ctx.move_count;\n   next.turn=1-state.turn;\n   return {state:next,turn:[ctx.players[next.turn].id]};\n },\n viewFor(state){return state;}\n};",
+    "declarative_ui": {
+      "format": "buildplay-ui",
+      "version": 1,
+      "viewport": {
+        "width": 400,
+        "height": 432
+      },
+      "boards": [
+        {
+          "id": "rack",
+          "kind": "zone",
+          "x": 12,
+          "y": 90,
+          "width": 374,
+          "height": 328,
+          "background_asset": "rack"
+        },
+        {
+          "id": "main",
+          "kind": "zone",
+          "x": 24,
+          "y": 90,
+          "width": 350,
+          "height": 328,
+          "color": "#00000000",
+          "line_color": "#00000000"
+        }
+      ],
+      "assets": {
+        "rack": {
+          "media_type": "image/svg+xml",
+          "uri": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNzQgMzI4Ij48cmVjdCB3aWR0aD0iMzc0IiBoZWlnaHQ9IjMyOCIgZmlsbD0iIzMxNWRhYiIvPjxjaXJjbGUgY3g9IjM3IiBjeT0iMzQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iODciIGN5PSIzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIxMzciIGN5PSIzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIxODciIGN5PSIzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIyMzciIGN5PSIzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIyODciIGN5PSIzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIzMzciIGN5PSIzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIzNyIgY3k9Ijg0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9Ijg3IiBjeT0iODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMTM3IiBjeT0iODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMTg3IiBjeT0iODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMjM3IiBjeT0iODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMjg3IiBjeT0iODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMzM3IiBjeT0iODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMzciIGN5PSIxMzQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iODciIGN5PSIxMzQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMTM3IiBjeT0iMTM0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9IjE4NyIgY3k9IjEzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIyMzciIGN5PSIxMzQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMjg3IiBjeT0iMTM0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9IjMzNyIgY3k9IjEzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIzNyIgY3k9IjE4NCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSI4NyIgY3k9IjE4NCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIxMzciIGN5PSIxODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMTg3IiBjeT0iMTg0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9IjIzNyIgY3k9IjE4NCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIyODciIGN5PSIxODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMzM3IiBjeT0iMTg0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9IjM3IiBjeT0iMjM0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9Ijg3IiBjeT0iMjM0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9IjEzNyIgY3k9IjIzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIxODciIGN5PSIyMzQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMjM3IiBjeT0iMjM0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9IjI4NyIgY3k9IjIzNCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIzMzciIGN5PSIyMzQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMzciIGN5PSIyODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iODciIGN5PSIyODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMTM3IiBjeT0iMjg0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9IjE4NyIgY3k9IjI4NCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48Y2lyY2xlIGN4PSIyMzciIGN5PSIyODQiIHI9IjIzIiBmaWxsPSIjMTAyYzQ5Ii8+PGNpcmNsZSBjeD0iMjg3IiBjeT0iMjg0IiByPSIyMyIgZmlsbD0iIzEwMmM0OSIvPjxjaXJjbGUgY3g9IjMzNyIgY3k9IjI4NCIgcj0iMjMiIGZpbGw9IiMxMDJjNDkiLz48L3N2Zz4="
+        },
+        "disc0": {
+          "media_type": "image/svg+xml",
+          "uri": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PGNpcmNsZSBjeD0iMjQiIGN5PSIyNCIgcj0iMjMiIGZpbGw9IiNmZmRjNDUiLz48L3N2Zz4="
+        },
+        "disc1": {
+          "media_type": "image/svg+xml",
+          "uri": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PGNpcmNsZSBjeD0iMjQiIGN5PSIyNCIgcj0iMjMiIGZpbGw9IiNmMDQ4NWIiLz48L3N2Zz4="
+        }
+      },
+      "piece_types": {
+        "p0": {
+          "shape": "image",
+          "asset": "disc0",
+          "width": 44,
+          "height": 44
+        },
+        "p1": {
+          "shape": "image",
+          "asset": "disc1",
+          "width": 44,
+          "height": 44
+        }
+      },
+      "strings": {},
+      "ui_code": "const gameUI={reduce(input){\n const m=input.state_changed || input;\n const pieces=[];\n for(let i=0;i<m.view.board.length;i++){\n   const seat=m.view.board[i];\n   if(seat<0)continue;\n   pieces.push({id:'mark_'+i,type:'p'+seat,board:'main',actions:[],position:{x:25+50*(i%7),y:34+50*Math.floor(i/7)}});\n }\n return {scene:{pieces}};\n}};"
+    }
+  }
+}

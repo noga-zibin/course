@@ -11,7 +11,7 @@ English (United States). Use the originals from a Git checkout or GitHub’s **D
 | iPhone | [Portrait screenshots](apple/iphone/) | 1320 × 2868, large Dynamic Island display. Use the matching slot. |
 | iPad | [Portrait screenshots](apple/ipad/) | 2064 × 2752, 13-inch display. Required because the native app supports iPad. |
 | App previews | [Phone](apple/iphone-preview.mp4) and [tablet](apple/ipad-preview.mp4) | Optional, separate 886 × 1920 and 1200 × 1600 portrait files. Use the matching platform and language slot. Start with poster frames at 1.5 seconds on iPhone and 0.5 seconds on iPad. Check the builder conversation in the processed previews. |
-| App Review | [Notes](review/apple-notes.txt) and [catalog](review/games.html) | Adapt to actual reviewer access. Put credentials and private contacts in the console only. |
+| App Review | [Notes](review/apple-notes.txt) and [catalog](https://buildplay.fun/game-index) | Adapt to actual reviewer access. Put credentials and private contacts in the console only. |
 
 Provide 1–10 images per required set. Apple can scale the large sets for smaller sizes when the interface is the same. Supply extra sizes if the interface materially changes. The first images often appear in search, so show Build first, with the call and board together second. Use the [screenshot table](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) and [product page guidance](https://developer.apple.com/app-store/product-page/).
 

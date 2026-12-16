@@ -27,7 +27,7 @@ Approved Apple subtitle — **Create with AI, play together**
 | Screenshots | [7 iPhone](apple/iphone/) · [8 iPad](apple/ipad/) | [8 phone](google-play/phone/) · [8 small tablet](google-play/tablet-7/) · [8 large tablet](google-play/tablet-10/) |
 | Artwork | [Icon reference](apple/icon-reference.png) for comparison with the archive | [Icon](google-play/icon.png) · [Feature graphic](google-play/feature-graphic.png) |
 | Optional 20-second videos | [iPhone](apple/iphone-preview.mp4) · [iPad](apple/ipad-preview.mp4) | [YouTube master](google-play/youtube.mp4) · [Captions](google-play/en-US/youtube-captions.srt) |
-| Reviewer drafts | [App Review notes](review/apple-notes.txt) · [Game index](review/games.html) | [App access](review/play-access.txt) |
+| Reviewer drafts | [App Review notes](review/apple-notes.txt) · [Game index](https://buildplay.fun/game-index) | [App access](review/play-access.txt) |
 
 ## Handoff for the publisher or Muse
 

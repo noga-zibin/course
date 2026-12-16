@@ -116,7 +116,7 @@ PLACING = REDUCER.replace(
     {"place": "place", "rotation": 180, "flipped": True},
 ])
 def test_publisher_reaches_moves_that_need_rotation_and_flip_through_offered_tools(move):
-    from game_platform.tests.fixture_game_actions import scene_event
+    from game_platform.game_ui_actions import scene_event
     logic = DeclarativeLogic(spec(PLACING))
     frame = logic.reduce(state_changed())
     answer = scene_event(logic, state_changed(), frame, move)
@@ -124,7 +124,7 @@ def test_publisher_reaches_moves_that_need_rotation_and_flip_through_offered_too
 
 
 def test_publisher_search_is_bounded_when_no_offered_action_matches():
-    from game_platform.tests.fixture_game_actions import scene_event
+    from game_platform.game_ui_actions import scene_event
     logic = DeclarativeLogic(spec(PLACING))
     with pytest.raises(ValueError, match="no offered UI action"):
         scene_event(logic, state_changed(), logic.reduce(state_changed()),
@@ -134,7 +134,7 @@ def test_publisher_search_is_bounded_when_no_offered_action_matches():
 @pytest.mark.parametrize("event_type", ["tap", "drop"])
 @pytest.mark.parametrize("hidden", [False, True])
 def test_publisher_cannot_play_hidden_pieces(event_type, hidden):
-    from game_platform.tests.fixture_game_actions import scene_event
+    from game_platform.game_ui_actions import scene_event
     code = """const gameUI={reduce(m){return {
       scene:{pieces:[{id:'tile',type:'token',board:'board',position:{cell:'0'},
         hidden:HIDDEN,actions:['tap'],move_targets:['place']}],

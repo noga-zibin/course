@@ -38,7 +38,7 @@ def play(kind):
     raise AssertionError("match did not finish")
 
 
-@pytest.mark.parametrize("kind", ["tictactoe", "memory"])
+@pytest.mark.parametrize("kind", ["tictactoe"])
 def test_a_match_replays_move_for_move_to_the_same_state(kind):
     first,second=play(kind),play(kind)
     assert len(first)>2

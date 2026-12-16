@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the six-move native Connect Four fixture and track its yellow reserve disc."""
+"""Export the six-move native SVG grid fixture and track its yellow reserve disc."""
 import hashlib
 import json
 from pathlib import Path
@@ -11,7 +11,7 @@ import numpy as np
 
 def write_fixture(directory):
     root = Path(__file__).resolve().parents[2]
-    seed = runpy.run_path(str(root / 'frontends/portal/scripts/seed-ios-connect4-fixture.py'))
+    seed = runpy.run_path(str(root / 'frontends/portal/scripts/seed-ios-grid-fixture.py'))
     data, proof = seed['fixture_snapshot']()
     key = proof['storage_key']
     filename = hashlib.sha256(key.encode()).hexdigest() + '.json'

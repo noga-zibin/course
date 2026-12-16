@@ -22,7 +22,7 @@ ASC = "https://api.appstoreconnect.apple.com/v1/"
 PLAY = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/fun.buildplay"
 PORTAL_INPUTS = (
     "frontends/portal", ".github/workflows/portal-apps.yml",
-    "tests/fixtures/declarative/connect4-native-package.json", "tests/performance",
+    "tests/fixtures/declarative/svg-grid.json", "tests/performance",
 )
 PLAY_INPUTS = (
     "frontends/portal", ".github/workflows/play-aab.yml",

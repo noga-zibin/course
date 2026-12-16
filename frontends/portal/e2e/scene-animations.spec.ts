@@ -180,27 +180,6 @@ test('an animated interaction submits one move and waits for its accepted snapsh
   expect(await page.evaluate(()=>(window as any).__moves)).toEqual([{angle:90}]);
 });
 
-test('Twist Five rotates the accepted own plate and all its marbles together',{tag:'@game-specific'},async({page,request},info)=>{
-  const game=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/twistfive.json'),'utf8'));
-  const flow=JSON.parse(readFileSync(path.resolve(__dirname,'../../../tests/fixtures/declarative/twistfive-animation-flow.json'),'utf8'));
-  expect(flow.after.my_player_index).toBe(flow.after.last_move_player_index);
-  await mount(page,request,game.declarative_ui,flow.before);
-  const labels=['top-left plate','Black marble at B1','Gold marble at C1','Gold marble at B2','Gold marble at C2'];
-  await watch(page,labels);await send(page,flow.after);
-  await settled(page,labels[0],90);
-  parallelRotation(await frames(page),labels,0,90);
-  const centers=[[180,240],[180,170],[250,170],[180,240],[250,240]];
-  for(const [index,label] of labels.entries()){
-    await settled(page,label,90);
-    const position=await page.getByLabel(label,{exact:true}).evaluate(node=>
-      /translate\(([-\d.e]+)[, ]+([-\d.e]+)\)/.exec(node.getAttribute('transform')||'')?.slice(1).map(Number));
-    expect(position?.map(Math.round)).toEqual(centers[index]);
-  }
-  await expect.poll(()=>page.getByLabel('Last marble placed: C2',{exact:true}).getAttribute('opacity')).toBe('1');
-  await noMoves(page);await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.screenshot({path:info.outputPath('twistfive-own-rotation-final.png'),fullPage:true});
-});
-
 test('shared piles, cards and dice draw the public counts and faces supplied by the game',async({page,request})=>{
   const spec={...specification(),piece_types:{
     stock:{shape:'card_pile',width:40,height:56},card:{shape:'card',width:40,height:56},
@@ -228,12 +207,10 @@ test('shared piles, cards and dice draw the public counts and faces supplied by 
 });
 
 test('adjacent history plays the same plate turn backward',async({page,request})=>{
-  const game=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/twistfive.json'),'utf8'));
-  const flow=JSON.parse(readFileSync(path.resolve(__dirname,'../../../tests/fixtures/declarative/twistfive-animation-flow.json'),'utf8'));
-  const history=(message:Record<string,unknown>)=>({...message,replay:true,acting_for_player_index:null});
-  await mount(page,request,game.declarative_ui,history(flow.after) as ReturnType<typeof state>);
-  const label='top-left plate';
-  await watch(page,[label]);await send(page,history(flow.before));await settled(page,label,0);
+  const history=(step:number)=>state({view:{step},move_count:step,replay:true,acting_for_player_index:null});
+  await mount(page,request,specification(),history(1));
+  const label='Rotating plate';
+  await watch(page,[label]);await send(page,history(0));await settled(page,label,0);
   expect((await frames(page)).some(frame=>frame.angles[label]>0&&frame.angles[label]<90)).toBe(true);
   await noMoves(page);
 });

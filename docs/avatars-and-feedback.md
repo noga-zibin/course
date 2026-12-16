@@ -14,7 +14,7 @@ not the entire catalog. New profile selection uses cosmetic randomness outside
 
 In the web match menu, **Sound off / Sound on** saves a browser-local preference.
 Sounds default off. When enabled, short synthesized cues distinguish piece moves,
-placements, captures, Battleship hits and misses, card actions and dice rolls. Battleship misses make a watery splash; hits make a short, low explosion. A cue plays only after a newly
+placements, captures, hits and misses, card actions and dice rolls. Battleship misses make a watery splash; hits make a short, low explosion. A cue plays only after a newly
 accepted move; initial loads, repeated polls, history playback and reconnects stay
 silent. Browsers require a user gesture before audio can play. No audio assets or
 third-party requests are required.

@@ -80,7 +80,7 @@ in bounded, paginated queries.
 | `static/`    | Web pages: portal, API console and data browser                 |
 | `frontends/portal/` | Shared React Native + web portal and its small native modules; Expo generates the Android/iOS projects |
 | `docs/ab-experiments.md` | Advertisement campaign experiment framework and workflow |
-| `games/`     | The example games' code: tic-tac-toe, poker, take-away and a debug game, plus community game sources |
+| `games/` | Offline starter only. The live catalog and its search aliases are in Firestore. |
 | `data.example.json` | Example data: 8 users, Tic-tac-toe and six matches        |
 | `example_data.py`, `example_data/` | How `data.example.json` is generated     |
 | `tests/`    | Pytest suite, fixtures and shared helpers in `tests/helpers.py` |

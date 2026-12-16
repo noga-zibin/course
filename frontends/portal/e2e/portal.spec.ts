@@ -12,45 +12,6 @@ async function account(request:APIRequestContext,name:string){const response=awa
 async function restore(page:Page,user:any){await page.addInitScript(user=>{localStorage.setItem('game-platform.accounts.v1',JSON.stringify([user]));localStorage.setItem('game-platform.current-account.v1',user.id);},user);}
 async function game(request:APIRequestContext,name:string){const id=await createGame(request,name);const response=await request.get(`/games/${id}`);expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
 
-test('Chess uses the landscape board area without a duplicate title and remains playable',{tag:'@game-specific'},async({page,request})=>{
-  const id='landscape-board-fixture';
-  const chess=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/chess.json'),'utf8'));
-  const game={...chess,id,version:1,renderer_type:'declarative',
-    match_display:{compact_landscape:true,reveal_boards_in_landscape:true,active_outline_width:4,
-      hidden_labels:['title'],hidden_control_strings:['text_20'],animate_own_paths:true,show_destinations:true},
-    game_schemas:Object.fromEntries(['state','move','view'].map(key=>[key,chess.unit_tests[key+'_schema']]))};
-  await loginAs(page,await createUser(request,uniqueName('Chess player')));
-  await page.context().route(url=>url.pathname===`/games/${id}`||url.pathname===`/games/${id}/versions/1`,
-    route=>route.fulfill({json:game}));
-  await page.goto(`/portal#game=${id}`);
-  await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();
-  const stage=page.getByTestId('game-stage'),canvas=stage.locator('svg').first();
-  await expect(canvas).toBeVisible();
-  await expect(stage.getByText('Chess (Declarative)',{exact:true})).toHaveCount(0);
-  await page.setViewportSize({width:750,height:336});
-  await expect(canvas).not.toHaveAttribute('preserveAspectRatio','none');
-  await expect(canvas).toHaveAttribute('viewBox','20 96 560 560');
-  expect((await canvas.boundingBox())!.width).toBe(750);
-  expect((await canvas.boundingBox())!.height).toBeGreaterThan(260);
-  await expect(stage.getByText('Resign',{exact:true})).toHaveCount(0);
-  await stage.getByRole('button',{name:/^Select piece at row 7, column 5:/}).click();
-  await stage.getByRole('button',{name:'Move to row 5, column 5',exact:true}).click();
-  const blackPawn=stage.getByRole('button',{name:/^Select piece at row 2, column 5:/});
-  await expect(blackPawn).toBeVisible();
-  const from=await blackPawn.boundingBox();
-  const to=await canvas.evaluate(svg=>{
-    const position=new DOMPoint(335,341).matrixTransform((svg as unknown as SVGSVGElement).getScreenCTM()!);
-    return {x:position.x,y:position.y};
-  });
-  await page.mouse.move(from!.x+from!.width/2,from!.y+from!.height/2);
-  await page.mouse.down();
-  await page.mouse.move(to.x,to.y,{steps:8});
-  await page.mouse.up();
-  await expect(stage.getByRole('button',{name:/^Select piece at row 8, column 6:/})).toBeVisible();
-  await page.setViewportSize({width:390,height:750});
-  await expect(canvas).not.toHaveAttribute('preserveAspectRatio','none');
-});
-
 test('host controls and the offline starter game retain all eight languages without changing saves',async({page,request})=>{
   test.setTimeout(120000);
   const copy=(source:string,locale:string)=>locale==='en'?source:(sharedCopy as Record<string,Record<string,string>>)[source][locale];

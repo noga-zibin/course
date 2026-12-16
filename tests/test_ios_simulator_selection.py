@@ -288,7 +288,7 @@ elif args[:2]==['simctl','spawn'] and 'launchctl' in args:
 import json,os,sys
 from pathlib import Path
 args=sys.argv[1:]
-if args and args[0].endswith('/seed-ios-connect4-fixture.py'):
+if args and args[0].endswith('/seed-ios-grid-fixture.py'):
     with open({str(calls)!r},'a') as log:
         log.write(json.dumps({{'args':['fixture',*args[1:]],'local_only':False}})+'\\n')
     if {failure_phase!r}=='fixture':sys.exit(11)
@@ -339,5 +339,5 @@ else:
             started = next(index for index,call in enumerate(recorded) if call['args'][:2]==['simctl','launch'])
             assert install < seed < started
             assert recorded[seed]['args'][1]=='--local-only'
-            assert (results/'connect4-fixture.json').exists()
+            assert (results/'grid-fixture.json').exists()
         assert {phase["phase"]: phase["deadline_seconds"] for phase in phases} == expected

@@ -18,8 +18,8 @@ function releaseGame(slug) {
   if (
     data.id !== pin.id ||
     data.version !== pin.version ||
-    digest(data.server_code) !== pin.hashes.server_code ||
-    digest(data.declarative_ui.ui_code) !== pin.hashes.ui_code
+    (pin.hashes && (digest(data.server_code) !== pin.hashes.server_code ||
+    digest(data.declarative_ui.ui_code) !== pin.hashes.ui_code))
   ) {
     throw Error('Review changed package before capture: ' + slug);
   }
@@ -50,21 +50,17 @@ const assets = {},
   boards = {};
 const games = ['chess', 'checkers', 'connect4', 'backgammon', 'mancala', 'reversi', 'hex'];
 for (const id of games) {
-  const source = JSON.parse(read('games/declarative/' + id + '.json'));
-  covers[id] = source.images[0].svg;
-  if (!pins[id]) {
-    assets[id] = {
-      id,
-      name: source.name.replace(/ \(Declarative\)/i, ''),
-      version: 1,
-      renderer_type: 'declarative',
-      description: source.description,
-      cover_url: '/cover/' + id,
-      allowed_player_counts: source.allowed_player_counts,
-    };
+  const raw = releaseGame(id);
+  const coverPath = '/games/' + raw.id + '/versions/' + raw.version + '/cover';
+  covers[id] = require('node:child_process').execFileSync(
+    'curl', ['--max-time', '30', '--retry', '2', '-fsS', 'https://buildplay.fun' + coverPath],
+    {encoding:'utf8', maxBuffer: 1024 * 1024},
+  );
+  if (!pins[id].hashes) {
+    assets[id] = {id, name:raw.name, version:raw.version, renderer_type:raw.renderer_type,
+      description:raw.description, cover_url:'/cover/'+id, allowed_player_counts:raw.allowed_player_counts};
     continue;
   }
-  const raw = releaseGame(id);
   const name = raw.name;
   assets[id] = { ...raw, cover_url: '/cover/' + id };
   const players = ['Maya', 'Eli'].map((name, i) => ({

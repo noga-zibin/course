@@ -25,7 +25,7 @@ test('suggestions rank exact and starting names, match full typed words, dedupli
   games[1].description='Chess is mentioned only in this description.';
   assert.deepEqual(gameSuggestions(games,'chess').slice(0,2).map(game=>game.id),['exact','prefix']);
   assert.equal(gameSuggestions(games,'chess').length,6);
-  assert.deepEqual(gameSuggestions([game('connect','Connect Four'),game('wrong','Connect Five')],'connect fo').map(game=>game.id),['connect']);
+  assert.deepEqual(gameSuggestions([game('connect','Connect Forks'),game('wrong','Connect Paths')],'connect fo').map(game=>game.id),['connect']);
   assert.deepEqual(gameSuggestions([game('punctuation','Tic-tac-toe')],'tic tac t').map(game=>game.id),['punctuation']);
   const localized={...game('localized','Échecs'),_sourceText:{name:'Chess'}};
   assert.equal(gameSuggestions([localized],'é').length,1);assert.equal(gameSuggestions([localized],'chess').length,1);
@@ -34,7 +34,7 @@ test('suggestions rank exact and starting names, match full typed words, dedupli
 
 test('suggestions identify the best matching alternative name',()=>{
   const chess={...game('chess','Chess'),alternative_names:['Ajedrez clásico','Ajedrez','Échecs','Chess Board']};
-  const connect={...game('connect','Connect Four'),alternative_names:['4 in a Row','Puissance 4']};
+  const connect={...game('connect','Connect Forks'),alternative_names:['4 in a Row','Puissance 4']};
   assert.deepEqual(gameSuggestions([chess,connect],'ajed'),[chess]);
   assert.deepEqual(gameSuggestions([chess,connect],'e\u0301checs'),[chess]);
   assert.deepEqual(gameSuggestions([chess,connect],'4 in a ro'),[connect]);
@@ -52,7 +52,7 @@ function fixture(){
   Object.defineProperties(saved,{getItem:{value:(key:string)=>saved[key]??null},setItem:{value:(key:string,value:string)=>{saved[key]=String(value);}},removeItem:{value:(key:string)=>{delete saved[key];}}});
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:saved});
   const catalog=[game('cached','Cobalt Nine')],popular=[game('popular','Chess Club')],queries:string[]=[];
-  let reply:(url:URL)=>Promise<any>|any=url=>({items:[game('found','Connect Four')],next_cursor:null});
+  let reply:(url:URL)=>Promise<any>|any=url=>({items:[game('found','Connect Forks')],next_cursor:null});
   globalThis.fetch=(async(input:string|URL|Request)=>{
     const url=new URL(String(input));let value:any=[];
     if(url.pathname==='/storage/capabilities')value={pagination:true};
@@ -95,7 +95,7 @@ test('suggestions examine bounded subsequent pages for title matches and retain 
   try{
     const store=new PortalStore();await store.bootstrap('https://catalog-pages.test');
     let pages=0;
-    f.reply(url=>{pages++;return url.searchParams.has('cursor')?{items:[game('later','Connect Four')],next_cursor:null}:{items:[game('description','Unrelated title')],next_cursor:'next'};});
+    f.reply(url=>{pages++;return url.searchParams.has('cursor')?{items:[game('later','Connect Forks')],next_cursor:null}:{items:[game('description','Unrelated title')],next_cursor:'next'};});
     assert.equal((await store.actions.suggestGames('connect f'))[0].id,'later');assert.equal(pages,2);
     f.reply(()=>{throw new TypeError('Offline');});
     assert.equal((await store.actions.suggestGames('chess'))[0].id,'popular');assert.equal(store.getSnapshot().network,false);assert.equal(store.getSnapshot().error,null);
@@ -118,7 +118,7 @@ test('an old-account suggestion response cannot enter the new account cache or U
   f.saved['game-platform.current-account.v1']='alice';
   try{
     const store=new PortalStore();await store.bootstrap(base);
-    f.reply(async()=>{entered();await gate;return{items:[game('old-private-query','Connect Four')],next_cursor:null};});
+    f.reply(async()=>{entered();await gate;return{items:[game('old-private-query','Connect Forks')],next_cursor:null};});
     const old=assert.rejects(store.actions.suggestGames('connect'),/Account changed/);await started;
     await store.actions.switchAccount('bob');release();await old;
     const current=await new AccountRepository(base).read('bob');

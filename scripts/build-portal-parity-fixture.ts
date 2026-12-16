@@ -10,9 +10,8 @@ import {rulesSource, presentationSource} from '../frontends/portal/src/game/runt
 
 async function main(){
 const directory=path.resolve('tests/fixtures/portal-parity');
-const packages=JSON.parse(fs.readFileSync(path.join(directory,'packages.json'),'utf8'));
 const bundled=JSON.parse(fs.readFileSync('frontends/portal/src/core/bundled-tictactoe.json','utf8'));
-const games=[{slug:'tictactoe',source:'frontends/portal/src/core/bundled-tictactoe.json',game:bundled},...packages];
+const games=[{slug:'tictactoe',source:'frontends/portal/src/core/bundled-tictactoe.json',game:bundled}];
 const createdAt='2026-11-19T00:00:00.000Z',seed=420;
 const sourceSha=execFileSync('git',['rev-parse',process.env.PARITY_SOURCE_SHA||'HEAD'],{encoding:'utf8'}).trim();
 // A diagnostic-only commit may reuse an app binary; a different application may not.
@@ -72,7 +71,7 @@ for(const {slug,game,source} of games){
   const steps=[];
   for(let index=0;index<3;index++){
     const before=store.getSnapshot().selectedMatch!;if(before.status!=='ongoing')break;
-    const humanMove=slug==='tictactoe'?{cell:before.state.legal[0].cell}:slug==='connect4'?{column:[0,1,0][index]}:{from:before.state.moves[0].from,to:before.state.moves[0].to};
+    const humanMove={cell:before.state.legal[0].cell};
     const message=store.actions.presentationMessage(),uiActions=actionsFor(game,message,humanMove);
     await store.actions.practiceMove(humanMove);
     const persisted=JSON.parse(saved['buildplay.shared.v1.visitor']).local[matchId],afterMessage=store.actions.presentationMessage();

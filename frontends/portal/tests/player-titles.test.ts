@@ -7,7 +7,7 @@ test('all eight localized legacy player titles preserve their exact raw package'
   const values=new Map<string,string>();
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>values.set(key,value)}});
   const original=globalThis.fetch;globalThis.fetch=(async()=>{throw new Error('Offline test');}) as typeof fetch;
-  const game={id:'legacy-title-fixture',version:2,name:'Connect Four (Declarative)',description:'Original package description.',server_code:'original rules',declarative_ui:{format:'buildplay-ui',version:1},translations:Object.fromEntries(['en',...codes].map(code=>[code,{display_name:`${code} title (Declarative)`,client_strings:{cell:`${code} cell`}}]))};
+  const game={id:'legacy-title-fixture',version:2,name:'Connect Forks (Declarative)',description:'Original package description.',server_code:'original rules',declarative_ui:{format:'buildplay-ui',version:1},translations:Object.fromEntries(['en',...codes].map(code=>[code,{display_name:`${code} title (Declarative)`,client_strings:{cell:`${code} cell`}}]))};
   const raw=JSON.stringify(game);
   try{
     for(const code of ['en',...codes]){

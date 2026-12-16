@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-MANIFEST = Path(__file__).resolve().parents[1] / "games/public-state-review.json"
+
 
 
 def source_hash(game):
@@ -104,7 +104,7 @@ def publish(base, rows, *, secret=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="https://buildplay.fun")
-    parser.add_argument("--manifest", type=Path, default=MANIFEST)
+    parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--secret-file", type=Path)
     parser.add_argument("--report", type=Path)
