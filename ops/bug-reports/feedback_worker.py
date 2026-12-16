@@ -392,30 +392,31 @@ def process(state, config, job):
         followup = {"version": row["updated_at"]}
         delay = 600
         priority = 5
+        delay_key = "verification_delay" if stage == "pending_verification" else "pending_delay"
         with queue.database(state) as db:
             if stage == "pending_verification":
-                if job["source"] == "followup" and evidence.get("verification_commit") == result["commit"]:
-                    delay = min(86400, 2 * evidence["verification_delay"])
-                    priority = 10
-                followup.update(verification_commit=result["commit"], verification_delay=delay)
-            else:
-                if job["source"] == "followup" and "pending_delay" in evidence:
-                    delay = min(86400, 2 * evidence["pending_delay"])
-                    priority = 10
-                followup["pending_delay"] = delay
-            if stage == "pending_verification" and job["source"] == "audit":
-                # Saving the audit invalidates the old report version. Keep its
-                # verification schedule when the published fix is the same.
+                followup["verification_commit"] = result["commit"]
+            if (job["source"] == "followup" and delay_key in evidence
+                    and evidence.get("verification_commit") == followup.get("verification_commit")):
+                delay = min(86400, 2 * evidence[delay_key])
+                priority = 10
+            followup[delay_key] = delay
+            if job["source"] == "audit":
+                # An audit changes the version even when it only repairs the handoff.
+                # Carry over the live schedule for the same phase and fix.
+                delay_path = "$." + delay_key
                 scheduled = db.execute("""SELECT due, priority,
-                        json_extract(input, '$.verification_delay') AS verification_delay FROM jobs
+                        json_extract(input, ?) AS followup_delay FROM jobs
                     WHERE report=? AND source='followup'
+                        AND finished IS NULL
                         AND json_extract(input, '$.version')=?
-                        AND json_extract(input, '$.verification_commit')=?
-                        AND json_type(input, '$.verification_delay')='integer'
+                        AND json_extract(input, '$.verification_commit') IS ?
+                        AND json_type(input, ?)='integer'
                     ORDER BY due, seq LIMIT 1""",
-                    (row["id"], saved["expected"], result["commit"])).fetchone()
+                    (delay_path, row["id"], saved["expected"], followup.get("verification_commit"),
+                     delay_path)).fetchone()
                 if scheduled:
-                    followup["verification_delay"] = scheduled["verification_delay"]
+                    followup[delay_key] = scheduled["followup_delay"]
                     delay = max(0, scheduled["due"] - time.time())
                     priority = scheduled["priority"]
             queue.enqueue(db, row["id"], "follow:" + job["run"], "followup", followup,

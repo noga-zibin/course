@@ -264,6 +264,38 @@ def test_audit_preserves_verification_backoff_for_the_same_fix(
     assert replacement["priority"] == (10 if keep_schedule else 5)
 
 
+@pytest.mark.parametrize(("scheduled_version", "finished", "expected_delay", "expected_due", "expected_priority"), [
+    ("old", None, 86400, 81000, 10),
+    ("stale", None, 600, 1600, 5),
+    ("old", 900, 600, 1600, 5),
+])
+def test_pending_audit_preserves_only_the_current_open_followup(
+        worker, tmp_path, monkeypatch, scheduled_version, finished, expected_delay, expected_due, expected_priority):
+    identifier = "a" * 32
+    monkeypatch.setattr(worker.time, "time", lambda: 1000)
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "scheduled", "followup", {
+            "version": scheduled_version, "pending_delay": 86400,
+        }, delay=80000, priority=10)
+        db.execute("UPDATE jobs SET finished=? WHERE event='scheduled'", (finished,))
+        worker.queue.enqueue(db, identifier, "audit", "audit")
+        saved = {"result": {"state": "pending"}, "expected": "old"}
+        db.execute("UPDATE jobs SET prepared=? WHERE event='audit'", (json.dumps(saved),))
+        job = db.execute("SELECT * FROM jobs WHERE event='audit'").fetchone()
+    api = Mock()
+    api.get.return_value = {"id": identifier, "updated_at": "new", "feedback_run": job["run"]}
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
+
+    worker.process(tmp_path, {}, job)
+
+    api.request.assert_not_called()
+    with worker.queue.database(tmp_path) as db:
+        replacement = db.execute("SELECT * FROM jobs WHERE event=?", ("follow:" + job["run"],)).fetchone()
+    assert json.loads(replacement["input"]) == {"version": "new", "pending_delay": expected_delay}
+    assert replacement["due"] == expected_due
+    assert replacement["priority"] == expected_priority
+
+
 def test_submissions_and_replies_share_the_immediate_queue(worker, tmp_path, monkeypatch):
     stamp = 1_783_454_400
     monkeypatch.setattr(worker.time, "time", lambda: stamp)
