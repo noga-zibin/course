@@ -130,3 +130,24 @@ test('Portal shares JSON locale choices with the classic site and migrates bare 
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
 });
+
+test('a hidden former name follows the catalog on board headings without rewriting game actions',async()=>{
+  const values=new Map<string,string>();
+  values.set('game-platform.i18n-bundle.v1:es',JSON.stringify({data:{games:{
+    renamed:{version:3,name:'Former Title',strings:{title:'Former Title',move:'Move'}},
+    downloaded:{version:3,name:'New Title',strings:{title:'Former Title'}}
+  }}}));
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>values.set(key,value)}});
+  const source={title:'Former Title (Declarative)',move:'Former Title',text_2:'Former Title',loc_7:'Play Former Title'};
+  const game={id:'renamed',version:3,name:'New Title',description:'',hidden_alternative_names:['Former Title'],
+    declarative_ui:{strings:source},translations:{es:{display_name:'Nuevo título',client_strings:{...source,title:'Anterior'}}}};
+  const before=JSON.stringify(game);
+  try{
+    await configureI18n('','es',true);
+    assert.equal(localizeGame(game).name,'Nuevo título');
+    assert.deepEqual(gameTexts(game).strings,{...source,title:'Nuevo título',text_2:'Nuevo título'});
+    assert.equal(gameTexts({...game,version:2,hidden_alternative_names:[]}).strings.title,'Anterior');
+    assert.equal(gameTexts({...game,id:'downloaded',name:'Former Title',hidden_alternative_names:[]}).strings.title,'New Title');
+    assert.equal(JSON.stringify(game),before);
+  }finally{await configureI18n('','en',true);}
+});

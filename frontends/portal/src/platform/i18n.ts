@@ -45,11 +45,41 @@ export const getLocale = () => locale;
 export const getDirection = () => direction;
 export const getLocales = () => locales;
 export const subscribeI18n = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+// Metadata-only renames keep the playable version. A cached bundle or the
+// original board can still carry the former name. Match only title labels,
+// never action names, rules, IDs or arbitrary occurrences inside a string.
+function titleKey(value:string) {
+  return playerText(value).normalize('NFC').toLowerCase().trim();
+}
 export function gameTexts(game: any): any {
-  const translated = bundle?.games?.[game?.id]; if (translated?.version === game?.version) return translated;
-  // A pinned older package includes translations for its own immutable version;
-  // the latest catalog bundle must never substitute another version's strings.
-  const pinned = game?.translations?.[locale]; return pinned && typeof pinned === 'object' ? { ...pinned, strings: pinned.client_strings ?? pinned.strings ?? {} } : null;
+  const translated = bundle?.games?.[game?.id];
+  const pinned = game?.translations?.[locale];
+  const aliases:string[] = game?.hidden_alternative_names ?? [];
+  const hidden = (name:string) => aliases.some(alias=>titleKey(alias)===titleKey(name));
+  const current = translated && translated.version===game?.version && !(translated.name && hidden(translated.name));
+  const texts = current ? translated : pinned && typeof pinned==='object'
+    ? {...pinned,strings:pinned.client_strings ?? pinned.strings ?? {}} : null;
+  const source = game?.declarative_ui?.strings;
+  const name = texts?.name || texts?.display_name || game?.name;
+  if(!source || !name)return texts;
+  // Offline packages downloaded before a rename have no search aliases.
+  // A current bundle can still identify their exact former title.
+  const cachedName=game._sourceText?.name ?? game.name;
+  const oldPackage=current && cachedName && cachedName!==name;
+  if(!aliases.length && !oldPackage)return texts;
+  const strings = texts?.strings ?? source;
+  const replacements:Record<string,string> = {};
+  for(const key of Object.keys(source)){
+    if(key!=='title' && !/^(loc|text)_\d+$/.test(key))continue;
+    const label=source[key];
+    if(typeof label!=='string'||!label.trim()||!strings[key])continue;
+    // Some editions print just the series or subtitle on the board.
+    const match=hidden(label) || (oldPackage && titleKey(cachedName)===titleKey(label)) ||
+      (key==='title' && aliases.some(alias=>
+        alias.split(': ').some(part=>titleKey(part)===titleKey(label))));
+    if(match && strings[key]!==name)replacements[key]=name;
+  }
+  return Object.keys(replacements).length ? {...texts,strings:{...strings,...replacements}} : texts;
 }
 export function localizeGame<T extends { id: string; version: number; name: string; description: string; [key: string]: any }>(game: T): T {
   const previous=game._sourceText||{},original=(key:string,fallback:any)=>Object.hasOwn(previous,key)?previous[key]:fallback;
