@@ -34,3 +34,12 @@ test('a stale translation cannot restore an alias as the title',()=>{
   assert.equal(result.name,'New Title');
   assert.equal(result.description,'Play New Title.');
 });
+
+test('ordinary nouns in instructions survive while titles stay masked',()=>{
+  const copy=gameCopy({name:'New Title',hidden_alternative_names:['Station','Old Name','example']});
+  assert.equal(copy('Build a station near the station.'),'Build a station near the station.');
+  assert.equal(copy('La station est ouverte.'),'La station est ouverte.');
+  assert.equal(copy('station'),'New Title');
+  assert.equal(copy('Play station.'),'Play New Title.');
+  assert.equal(copy('The Station, the old name, the example.'),'The New Title, the New Title, the New Title.');
+});

@@ -23,7 +23,12 @@ export function gameCopy(game:Identity):GameCopy {
   const words=[...names].sort((a,b)=>b.length-a.length).map(escapePattern);
   // Capture the boundary instead of using lookbehind on older devices.
   const pattern=new RegExp('(^|[^\\p{L}\\p{N}_])('+words.join('|')+')(?![\\p{L}\\p{N}_])','giu');
-  return text=>text.replace(pattern,(all,prefix,match)=>{
+  return text=>text.replace(pattern,(all,prefix,match,offset)=>{
+    // A capitalized alias can also be a common noun after a determiner.
+    // Keep standalone labels, exact aliases and multi-word titles masked.
+    if(match===match.toLowerCase() && !names.has(match) && /^\p{Ll}+$/u.test(match)
+      && /(?:^|[^\p{L}])(?:a|an|the|its|your|this|each|one|two|three|four|five|six|\d+|el|la|un|una|le|les|o|um|uma)\s+$/iu
+        .test(text.slice(Math.max(0,offset-16),offset+prefix.length)))return all;
     // Short, lower-case words in ordinary sentences are often unrelated.
     if(match.length<=4 && match===match.toLowerCase() && text!==match && !names.has(match))return all;
     return prefix+title;
