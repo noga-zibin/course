@@ -21,7 +21,7 @@ PY
   xcrun simctl install "$sim" "$app"
   xcrun simctl status_bar "$sim" override --time '9:41' --batteryState charged --batteryLevel 100 || true
   python3 - "$sim" "$device" "$bundle" <<'PY'
-from pathlib import Path
+import threading
 import signal
 import subprocess
 import sys
@@ -29,20 +29,25 @@ import time
 
 sim, device, bundle = sys.argv[1:]
 command = ['xcrun', 'simctl', 'io', sim]
-video = subprocess.Popen(command + ['recordVideo', '--codec=h264', f'media/{device}.mov'])
+# Concurrent simctl stills can stall a busy simulator. Extract the PNGs from the MOV.
+ready = threading.Event()
+video = subprocess.Popen(command + ['recordVideo', '--codec=h264', f'media/{device}.mov'],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def listen():
+    for line in video.stdout:
+        print(line, end='', flush=True)
+        if 'Recording started' in line:
+            ready.set()
+
+threading.Thread(target=listen, daemon=True).start()
 try:
-    time.sleep(1)
-    subprocess.run(['xcrun','simctl','launch',sim,bundle],check=True,timeout=45)
-    start = time.monotonic()
-    for i in range(1, 21):
-        time.sleep(max(0, start+3.7*i-time.monotonic()))
-        subprocess.run(command + ['screenshot',f'media/{device}-{i}.png'],timeout=15,check=True)
+    if not ready.wait(40) and video.poll() is not None:
+        raise RuntimeError('Simulator did not start recording')
+    subprocess.run(['xcrun','simctl','launch',sim,bundle], check=True, timeout=150)
+    time.sleep(88)
 finally:
     video.send_signal(signal.SIGINT)
-    try:
-        video.wait(20)
-    except subprocess.TimeoutExpired:
-        video.kill()
+    video.wait(120)
 PY
   xcrun simctl shutdown "$sim"
 done
