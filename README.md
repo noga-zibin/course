@@ -1414,9 +1414,12 @@ use medium reasoning and authoring uses high reasoning. Put the existing feedbac
 to apply that setting. Game creation requires the configured account's existing
 Codex login. Existing conversations remain readable while the runner is disabled.
 
-The worker keeps a read-only `catalog.jsonl` in a private directory. Startup seeds
-the in-memory game list, and committed changes update it without another database
-read. The worker replaces the file only when the exported metadata changes.
+Builder workers on the VM share one Git mirror and one read-only `catalog.jsonl`
+per database namespace under the service account’s `~/.cache/buildplay/`. Startup
+seeds the in-memory game list. Committed changes update it without another
+database read. Workers replace the file atomically only when the exported
+metadata changes. Each active build keeps its original file mapping and Git
+commit so its game references and source files stay consistent.
 The first line lists Portal categories and marks which ones a game can use.
 Each subsequent line contains a title, public and hidden aliases, a short
 description, category and popularity score. An absent score is stored as null.

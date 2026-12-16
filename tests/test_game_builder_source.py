@@ -24,9 +24,11 @@ def test_core_repository_refresh_pins_each_author_to_tracked_source(tmp_path, mo
     monkeypatch.setattr(core, "CORE_REMOTE", upstream.as_uri())
     repository = core.CoreRepository(tmp_path / "core.git")
     original = repository.refresh()
+    other = core.CoreRepository(repository.directory)
+    assert other.refresh().commit == original.commit
 
     commit("updated")
-    updated = repository.refresh()
+    updated = other.refresh()
 
     assert updated.commit != original.commit
     assert original.read_file("core/rules.js", 1, 1)["text"] == "original"

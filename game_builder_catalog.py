@@ -1,6 +1,8 @@
-"""Read-only, worker-local game metadata for review and authoring."""
+"""Shared, read-only game metadata for review and authoring."""
 
+import fcntl
 import json
+import mmap
 import re
 import unicodedata
 from pathlib import Path
@@ -23,14 +25,37 @@ def categories():
 
 
 class CatalogFile:
-    """One worker processes builds serially. Only the worker may replace its private file."""
+    """Each serial worker holds a read-only mapping of the shared file it reviewed."""
 
-    def __init__(self):
-        self.directory = TemporaryDirectory(prefix="buildplay-catalog-")
-        self.path = Path(self.directory.name) / "catalog.jsonl"
+    def __init__(self, directory=None):
+        if directory is None:
+            self._temporary = TemporaryDirectory(prefix="buildplay-catalog-")
+            directory = Path(self._temporary.name)
+        self.path = directory / "catalog.jsonl"
         self.games = None
         self.entries = []
         self.ordered = []
+        self._reader = None
+
+    def _open_snapshot(self, entries):
+        payload = "".join(json.dumps(row, ensure_ascii=False) + "\n"
+                          for row in ({"categories": categories()}, *entries)).encode("utf-8")
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with self.path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            # A different worker or the previous deployment may already have
+            # written this exact export. Compare once per changed snapshot.
+            if not self.path.is_file() or self.path.read_bytes() != payload:
+                pending = self.path.with_suffix(".tmp")
+                pending.unlink(missing_ok=True)
+                with pending.open("xb") as file:
+                    file.write(payload)
+                pending.chmod(0o400)
+                pending.replace(self.path)
+            # Pin this inode so a later replacement cannot renumber references
+            # underneath an active review, even between two tool calls.
+            with self.path.open("rb") as file:
+                return mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)
 
     def update(self, games):
         # The store replaces the mapping on game edits. Unrelated writes and
@@ -44,15 +69,11 @@ class CatalogFile:
              "category": game.category or "miscellaneous", "popularity_score": game.popularity_score}
             for ref, game in enumerate(ordered, 1)
         ]
-        if entries != self.entries or not self.path.is_file():
-            pending = self.path.with_suffix(".tmp")
-            pending.unlink(missing_ok=True)
-            with pending.open("x", encoding="utf-8") as file:
-                file.write(json.dumps({"categories": categories()}, ensure_ascii=False) + "\n")
-                for entry in entries:
-                    file.write(json.dumps(entry, ensure_ascii=False) + "\n")
-            pending.chmod(0o400)
-            pending.replace(self.path)
+        if entries != self.entries or self._reader is None or not self.path.is_file():
+            snapshot = self._open_snapshot(entries)
+            if self._reader is not None:
+                self._reader.close()
+            self._reader = snapshot
         self.games = games
         self.ordered = ordered
         self.entries = entries
@@ -88,21 +109,21 @@ class CatalogFile:
 
         terms = {normalized(query) for query in queries}
         exact, partial, descriptions = [], [], []
-        with self.path.open(encoding="utf-8") as file:
-            next(file)  # Category manifest, also supplied directly in the prompt.
-            for line in file:
-                entry = json.loads(line)
-                if category and entry["category"] != category:
-                    continue
-                names = [normalized(value) for value in (entry["name"], *entry["aliases"], *entry["hidden_aliases"])]
-                if not terms or any(value in terms for value in names):
-                    exact.append(entry)
-                elif any(term in value for term in terms for value in names):
-                    partial.append(entry)
-                else:
-                    description = normalized(entry["description"])
-                    if any(term in description for term in terms):
-                        descriptions.append(entry)
+        self._reader.seek(0)
+        self._reader.readline()  # Category manifest, also supplied directly in the prompt.
+        for line in iter(self._reader.readline, b""):
+            entry = json.loads(line)
+            if category and entry["category"] != category:
+                continue
+            names = [normalized(value) for value in (entry["name"], *entry["aliases"], *entry["hidden_aliases"])]
+            if not terms or any(value in terms for value in names):
+                exact.append(entry)
+            elif any(term in value for term in terms for value in names):
+                partial.append(entry)
+            else:
+                description = normalized(entry["description"])
+                if any(term in description for term in terms):
+                    descriptions.append(entry)
         if category and not terms:
             exact.sort(key=lambda row: (row["popularity_score"] is None, -(row["popularity_score"] or 0)))
         return self.page(exact + partial + descriptions, offset)

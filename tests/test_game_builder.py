@@ -361,6 +361,42 @@ def test_review_searches_large_local_catalog_in_one_session(monkeypatch):
     assert result == {"name": "", "outcome": "answered", "message": reply, "matches": ["tiles"]}
 
 
+def test_workers_share_one_catalog_and_keep_active_references_across_replacements(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def worker():
+        return BuildAgent("test-builder", "http://127.0.0.1:8000", cache_dir=tmp_path, namespace="test")
+
+    first, second = worker(), worker()
+    assert first.core_repository.directory == second.core_repository.directory == tmp_path / "core.git"
+    assert first.catalog.path == second.catalog.path
+    game = SimpleNamespace(id="b", name="Square Game", category="board", popularity_score=50,
+                           description="Claim squares.", alternative_names=(), hidden_alternative_names=())
+    games = {game.id: game}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda agent: agent.catalog.update(games), (first, second)))
+    path = first.catalog.path
+    original = path.stat().st_ino
+    third = worker()
+    third.catalog.update(dict(games))
+    assert path.stat().st_ino == original and path.stat().st_mode & 0o777 == 0o400
+
+    added = SimpleNamespace(**{**vars(game), "id": "a", "name": "Another Game"})
+    updated = {**games, added.id: added}
+    second.catalog.update(updated)
+    current = path.stat().st_ino
+    assert current != original
+
+    def square_ref(agent):
+        item, = agent.catalog.search({"queries": ["Square Game"]})["items"]
+        return item["ref"]
+
+    assert square_ref(first) == square_ref(third) == 1
+    assert square_ref(second) == 2
+    first.catalog.update(updated)
+    assert square_ref(first) == 2 and path.stat().st_ino == current
+
+
 def test_builder_reuses_catalog_until_visible_metadata_changes_without_remote_reads():
     from game_platform.tests.helpers import Api
 

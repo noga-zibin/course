@@ -664,11 +664,11 @@ class Published(Exception):
 
 
 class BuildAgent:
-    def __init__(self, codex_user, origin):
+    def __init__(self, codex_user, origin, *, cache_dir=None, namespace="default"):
         self.codex_user = codex_user
         self.origin = origin
-        self.core_repository = None
-        self.catalog = CatalogFile()
+        self.core_repository = CoreRepository(cache_dir / "core.git") if cache_dir else None
+        self.catalog = CatalogFile(cache_dir / f"catalog-{namespace}" if cache_dir else None)
 
     def respond(self, instructions, prompt, **options):
         try:
@@ -2051,8 +2051,8 @@ def install(app, caller_dep, *, codex_user="", origin=""):
                           level=logging.ERROR, alert="minor", error_type=type(exc).__name__)
 
     def worker():
-        agent = BuildAgent(codex_user, origin)
-        agent.core_repository = CoreRepository(Path.home() / ".cache" / "buildplay" / "core.git")
+        agent = BuildAgent(codex_user, origin, cache_dir=Path.home() / ".cache" / "buildplay",
+                           namespace=platform._store.namespace)
         while not stopped.is_set():
             wake.clear()
             try:
