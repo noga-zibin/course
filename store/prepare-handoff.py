@@ -124,6 +124,7 @@ def main():
             'tenInch': gallery('google-play/tablet-10', (1530, 2720), 4, 8),
             'optionalVideoSource': asset(play/'youtube.mp4'),
             'videoUrl': None,
+            'videoUrlFile': '/home/yoav_zibin/.config/buildplay/store-play-video-url.txt',
             'videoTitle': field('google-play', 'youtube-title', 100),
             'videoDescription': field('google-play', 'youtube-description', 5000),
             'videoCaptions': 'google-play/en-US/youtube-captions.srt',
