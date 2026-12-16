@@ -86,7 +86,7 @@
     },
     {
       "kind": "paragraph",
-      "text": "Token transaction records are kept permanently, including after account or match deletion. They contain user IDs, token amounts and starting balances, the reason and time of each movement, and match IDs when applicable. They do not contain names or login details."
+      "text": "BuildPlay tokens have no monetary value. You cannot buy them with money or exchange them for money, physical prizes or anything else of real-world value. Token transaction records are kept permanently, including after account or match deletion. They contain user IDs, token amounts and starting balances, the reason and time of each movement, and match IDs when applicable. They do not contain names or login details."
     },
     {
       "kind": "paragraph",

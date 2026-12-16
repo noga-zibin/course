@@ -1009,7 +1009,7 @@
   "error.account_deletion_in_progress": "Das Konto wird gelöscht",
   "error.match_deleted": "Die Partie wurde gelöscht",
   "error.account_deletion_target_changed": "Das Löschziel wurde unerwartet geändert",
-  "ui.privacy.token_ledger": "Aufzeichnungen über Markenbewegungen werden dauerhaft aufbewahrt, auch nach dem Löschen eines Kontos oder einer Partie. Sie enthalten Benutzer-IDs, Markenbeträge und Anfangsguthaben, Grund und Zeitpunkt jeder Bewegung sowie gegebenenfalls Partien-IDs. Namen oder Anmeldedaten sind nicht enthalten.",
+  "ui.privacy.token_ledger": "BuildPlay-Marken haben keinerlei Geldwert. Du kannst sie weder mit Geld kaufen noch gegen Geld, Sachpreise oder andere reale Werte eintauschen. Aufzeichnungen über Markenbewegungen werden dauerhaft aufbewahrt, auch nach dem Löschen eines Kontos oder einer Partie. Sie enthalten Benutzer-IDs, Markenbeträge und Anfangsguthaben, Grund und Zeitpunkt jeder Bewegung sowie gegebenenfalls Partien-IDs. Namen oder Anmeldedaten sind nicht enthalten.",
   "ui.privacy.recruitment_history": "Der Einladungs- und Rekrutierungsverlauf wird nach dem Löschen eines Kontos oder einer Partie dauerhaft aufbewahrt. Er enthält interne Konto-, Partien-, Einladungs- und Besucher-IDs, Einladungsbeziehungen, Konversionsereignisse und Zeitstempel. Er enthält keine Namen, Kontaktdaten, Anmeldedaten oder Anfrage- und Netzwerkdaten.",
   "error.legacy_computer_match_no_join": "diese ältere Computerpartie kann keine menschlichen Gegner aufnehmen",
   "ui.reports.clear_filters": "Filter zurücksetzen",

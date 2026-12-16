@@ -1009,7 +1009,7 @@
   "error.account_deletion_in_progress": "la cuenta se está eliminando",
   "error.match_deleted": "la partida se ha eliminado",
   "error.account_deletion_target_changed": "el objetivo de la eliminación ha cambiado inesperadamente",
-  "ui.privacy.token_ledger": "Los registros de movimientos de fichas se conservan permanentemente, incluso después de eliminar una cuenta o partida. Contienen identificadores de usuario, cantidades de fichas y saldos iniciales, el motivo y la fecha de cada movimiento, e identificadores de partida cuando corresponda. No contienen nombres ni datos de inicio de sesión.",
+  "ui.privacy.token_ledger": "Las fichas de BuildPlay no tienen valor monetario. No puedes comprarlas con dinero ni canjearlas por dinero, premios físicos ni nada de valor en el mundo real. Los registros de movimientos de fichas se conservan permanentemente, incluso después de eliminar una cuenta o partida. Contienen identificadores de usuario, cantidades de fichas y saldos iniciales, el motivo y la fecha de cada movimiento, e identificadores de partida cuando corresponda. No contienen nombres ni datos de inicio de sesión.",
   "ui.privacy.recruitment_history": "El historial de invitaciones y reclutamiento se conserva permanentemente tras eliminar una cuenta o partida. Contiene identificadores internos de cuentas, partidas, invitaciones y visitantes, relaciones de invitación, eventos de conversión y fechas. No contiene nombres, datos de contacto, credenciales de acceso ni datos de solicitudes o red.",
   "error.legacy_computer_match_no_join": "esta partida antigua con computadoras no admite rivales humanos",
   "ui.reports.clear_filters": "Borrar filtros",

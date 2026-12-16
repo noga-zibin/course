@@ -1009,7 +1009,7 @@
   "error.account_deletion_in_progress": "正在删除账户",
   "error.match_deleted": "对局已删除",
   "error.account_deletion_target_changed": "删除目标意外发生更改",
-  "ui.privacy.token_ledger": "代币交易记录将永久保留，即使账户或对局已被删除。记录包含用户ID、代币数量和初始余额、每次变动的原因和时间，以及适用时的对局ID，不包含姓名或登录信息。",
+  "ui.privacy.token_ledger": "BuildPlay 代币没有任何货币价值。你不能用真钱购买代币，也不能用代币兑换现金、实物奖品或任何其他具有现实价值的物品。代币交易记录将永久保留，即使账户或对局已被删除。记录包含用户ID、代币数量和初始余额、每次变动的原因和时间，以及适用时的对局ID，不包含姓名或登录信息。",
   "ui.privacy.recruitment_history": "账户或对局删除后，邀请和招募历史将永久保留。其中包括内部账户、对局、邀请和访客 ID、邀请关系、转化事件及时间戳，不包含姓名、联系方式、登录凭据或请求和网络数据。",
   "error.legacy_computer_match_no_join": "这场旧版电脑对局无法接受人类对手",
   "ui.reports.clear_filters": "清除筛选条件",

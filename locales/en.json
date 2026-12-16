@@ -1009,7 +1009,7 @@
   "error.account_deletion_in_progress": "the account is being deleted",
   "error.match_deleted": "the match has been deleted",
   "error.account_deletion_target_changed": "purge target changed unexpectedly",
-  "ui.privacy.token_ledger": "Token transaction records are kept permanently, including after account or match deletion. They contain user IDs, token amounts and starting balances, the reason and time of each movement, and match IDs when applicable. They do not contain names or login details.",
+  "ui.privacy.token_ledger": "BuildPlay tokens have no monetary value. You cannot buy them with money or exchange them for money, physical prizes or anything else of real-world value. Token transaction records are kept permanently, including after account or match deletion. They contain user IDs, token amounts and starting balances, the reason and time of each movement, and match IDs when applicable. They do not contain names or login details.",
   "ui.privacy.recruitment_history": "Invitation and recruitment history is kept permanently after account or match deletion. It contains internal account, match, invitation and visitor IDs, inviter relationships, conversion events and timestamps. It does not contain names, contact details, login credentials or request/network data.",
   "error.legacy_computer_match_no_join": "this legacy computer match cannot accept human opponents",
   "ui.reports.clear_filters": "Clear filters",

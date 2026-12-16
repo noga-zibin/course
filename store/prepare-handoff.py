@@ -78,7 +78,7 @@ def main():
             'appleDownload': 'Free',
             'googlePlayDownload': 'Free',
             'newSubscriptionsOrPaidFeatures': False,
-            'tokenMechanics': 'Keep existing virtual stakes and rewards. Tokens have no cash value and cannot be exchanged for money, physical prizes or real-world value. Verify store eligibility separately.',
+            'tokenMechanics': 'Keep existing virtual stakes and rewards. BuildPlay tokens have no monetary value. You cannot buy them with money or exchange them for money, physical prizes or anything else of real-world value. Verify store eligibility separately.',
         },
         'positioning': 'Social gaming platform with AI creation',
         'campaign': 'Build. Play. Fun.',
