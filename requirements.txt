@@ -12,6 +12,7 @@ httpx>=0.28,<1
 # and the EC key handling behind it.
 pywebpush>=1.9,<3
 cryptography>=42
+PyJWT>=2.10.1,<3
 # Needed to run games' server-side logic (game_logic.py): QuickJS bindings with
 # per-context limits and bytecode serialization.
 quickjs-ng==0.18.0.2

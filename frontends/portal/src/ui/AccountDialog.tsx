@@ -43,6 +43,13 @@ function OAuthBrandIcon({provider}: {provider: string}) {
 }
 
 function OAuthProviderButton({provider, label, onPress}: {provider: string; label: string; onPress: () => void}) {
+  if (provider==='apple') return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+    style={({pressed, focused}: any) => [{backgroundColor:'#000',borderWidth:1,borderColor:'#fff',borderRadius:8,
+      minHeight:44,flexDirection:'row',alignItems:'center',paddingEnd:12,gap:8},
+      pressed&&{opacity:0.8},focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2}]}>
+    <Image accessible={false} source={require('../../assets/apple-sign-in-white.png')} style={{width:31,height:44}}/>
+    <Text style={{color:'#fff',fontWeight:'500',fontSize:17,flexShrink:1}}>{label}</Text>
+  </Pressable>;
   return <Pressable accessibilityRole="button" onPress={onPress}
     style={({pressed, focused}: any) => [{backgroundColor: colors.raised, borderWidth: 1, borderColor: colors.border, borderRadius: 8, minHeight: 44, paddingVertical: 11, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9}, pressed && {opacity: 0.8}, focused && {outlineColor: colors.blue, outlineStyle: 'solid', outlineWidth: 2}]}>
     <OAuthBrandIcon provider={provider}/>
@@ -105,7 +112,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone')}]:[])];
   const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
   const oauthProviders=configuredOAuthProviders(p.authConfig);
-  const priorityProviders=['github','discord'];
+  const priorityProviders=['apple','github','discord'];
   const loginProviders=required?[
     ...priorityProviders.flatMap(name=>oauthProviders.filter(provider=>provider.name===name)),
     ...oauthProviders.filter(provider=>!priorityProviders.includes(provider.name)),

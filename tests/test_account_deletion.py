@@ -375,3 +375,40 @@ def test_large_linked_identity_set_schedules_claims_and_purges_with_bounded_writ
     drain(api.platform, due, steps=50)
     assert store.get_user(target) is None
     assert not any(path.startswith("deletion_identities/") for path in client.docs)
+
+
+@pytest.mark.parametrize("query", [True, False])
+def test_apple_grants_survive_merge_and_revoke_only_after_grace_period(query, monkeypatch):
+    api, store, _ = setup(query)
+    first, _ = api.platform.login_with_linked_account(kind="apple", identifier="first", display_name="First",
+                                                      apple_grant="old")
+    api.platform.login_with_linked_account(kind="apple", identifier="first", display_name="First",
+                                           apple_grant="renewed")
+    second, _ = api.platform.login_with_linked_account(kind="apple", identifier="second", display_name="Second",
+                                                       apple_grant="second-grant")
+    merged = api.platform.merge_users(caller_id=first.id, from_user_id=first.id, into_user_id=second.id,
+                                      into_password=second.password)
+    calls = []
+    monkeypatch.setattr("game_platform.oauth_providers.revoke_apple_grant",
+                        lambda config, account: calls.append(account.apple_grant))
+    due = api.platform.request_account_deletion(caller_id=merged.id, confirmed=True).deletion_scheduled_at
+    run_due_account_deletions(api.platform, now=due - dt.timedelta(seconds=1))
+    assert calls == []
+    drain(api.platform, due)
+    assert sorted(calls) == ["renewed", "second-grant"]
+    assert store.get_user(merged.id) is None
+
+
+def test_failed_apple_revocation_is_retried():
+    from game_platform.oauth import ProviderError
+    api, store, _ = setup()
+    user, _ = api.platform.login_with_linked_account(kind="apple", identifier="player", display_name="Player",
+                                                    apple_grant="encrypted")
+    due = api.platform.request_account_deletion(caller_id=user.id, confirmed=True).deletion_scheduled_at
+    with patch("game_platform.oauth_providers.revoke_apple_grant", side_effect=ProviderError("unavailable")):
+        drain(api.platform, due)
+    assert store.get_user(user.id).linked_accounts[0].apple_grant == "encrypted"
+    with patch("game_platform.oauth_providers.revoke_apple_grant") as revoke:
+        drain(api.platform, due + dt.timedelta(minutes=15))
+        revoke.assert_called_once()
+    assert store.get_user(user.id) is None

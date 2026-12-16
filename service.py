@@ -1722,6 +1722,7 @@ class GamePlatform:
         self,
         *,
         kind: LinkedAccountKind,
+        apple_grant: str = "",
         identifier: str,
         display_name: str,
         email: str = "",
@@ -1747,6 +1748,12 @@ class GamePlatform:
         Returns (user, merged_from_user_id).
         """
         def finish_login(account: User) -> User:
+            if kind == "apple" and apple_grant:
+                account = replace(account, linked_accounts=tuple(
+                    replace(link, apple_grant=apple_grant)
+                    if link.kind == kind and link.identifier == identifier else link
+                    for link in account.linked_accounts))
+                self._store.put_user(account)
             account = self._accept_chat_invite_on_login(account, invite_user_code)
             # Google supplies email only after validating the email_verified claim.
             # Other provider profile fields and the saved profile are not proof.

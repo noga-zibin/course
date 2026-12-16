@@ -461,7 +461,7 @@ jobs:
             -allowProvisioningUpdates \
             -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-      - name: Verify signed Universal Link entitlements
+      - name: Verify signed Universal Link and Sign in with Apple entitlements
         run: |
           ipa=$(python3 -c 'import glob, os; paths = glob.glob(os.environ["GITHUB_WORKSPACE"] + "/export/*.ipa"); assert len(paths) == 1; print(paths[0])')
           destination=$(mktemp -d)
@@ -483,6 +483,8 @@ jobs:
           details = json.loads(Path(sys.argv[2]).read_text())["applinks"]["details"]
           app_ids = {app_id for entry in details for app_id in entry["appIDs"]}
           assert entitlements.get("application-identifier") in app_ids, "Signed app identity is missing from the website association."
+          if sys.argv[4] == "fun.buildplay.sample":
+              assert "Default" in entitlements.get("com.apple.developer.applesignin", []), "Missing Sign in with Apple entitlement."
           assert set(entitlements.get("com.apple.developer.associated-domains", [])) >= {
               "applinks:buildplay.fun", "applinks:www.buildplay.fun",
           }, "The signed app is missing its Universal Link domains."

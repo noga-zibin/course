@@ -64,6 +64,7 @@ class ProviderProfile:
     display_name: str = ""
     email: str = ""
     picture_url: str = ""
+    apple_grant: str = field(default="", repr=False)
 
 
 def _text(value: Any) -> str:
@@ -328,7 +329,7 @@ def apple_client_secret(
         key = serialization.load_pem_private_key(private_key_pem.encode(), password=None)
     except (ValueError, TypeError):
         raise ProviderError("The Apple private key is not configured correctly.") from None
-    if not isinstance(key, ec.EllipticCurvePrivateKey):
+    if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, ec.SECP256R1):
         raise ProviderError("The Apple private key is not configured correctly.")
     der_signature = key.sign(signing_input.encode("ascii"), ec.ECDSA(hashes.SHA256()))
     r, s = decode_dss_signature(der_signature)
@@ -428,6 +429,52 @@ def _json_or_error(response: Any) -> dict[str, Any]:
     return payload
 
 
+def apple_configured(config) -> bool:
+    from cryptography.fernet import Fernet
+    if not all((config.client_id, config.team_id, config.key_id, config.private_key, config.grant_encryption_key)):
+        return False
+    try:
+        Fernet(config.grant_encryption_key.encode())
+        apple_client_secret(client_id=config.client_id, team_id=config.team_id, key_id=config.key_id,
+                            private_key_pem=config.private_key)
+    except (ValueError, ProviderError):
+        return False
+    return True
+
+
+def _apple_claims(token: str, client_id: str) -> dict:
+    import jwt
+    try:
+        header = jwt.get_unverified_header(token)
+        keys = _http_get_json("https://appleid.apple.com/auth/keys")["keys"]
+        key = next(k for k in keys if k["kid"] == header["kid"] and k["kty"] == "RSA")
+        return jwt.decode(token, jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(key)),
+                          algorithms=["RS256"], audience=client_id, issuer="https://appleid.apple.com",
+                          options={"require": ["exp", "iat", "sub", "aud", "iss"]})
+    except (jwt.PyJWTError, ValueError, TypeError, KeyError, StopIteration):
+        raise ProviderError("Apple returned an invalid sign-in response.") from None
+
+
+def revoke_apple_grant(config, account) -> None:
+    from cryptography.fernet import Fernet, InvalidToken
+    if config is None or not apple_configured(config):
+        raise ProviderError("Apple revocation is unavailable.")
+    try:
+        payload = json.loads(Fernet(config.grant_encryption_key.encode()).decrypt(account.apple_grant.encode()))
+        if payload["sub"] != account.identifier or payload["client_id"] != config.client_id:
+            raise ValueError
+        secret = apple_client_secret(client_id=config.client_id, team_id=config.team_id,
+                                     key_id=config.key_id, private_key_pem=config.private_key)
+        response = httpx.post("https://appleid.apple.com/auth/revoke", timeout=10, data={
+            "client_id": config.client_id, "client_secret": secret,
+            "token": payload["token"], "token_type_hint": "refresh_token",
+        })
+        if response.status_code != 200:
+            raise ValueError
+    except (httpx.HTTPError, InvalidToken, ValueError, KeyError, TypeError):
+        raise ProviderError("Apple revocation failed. Retry later.") from None
+
+
 def exchange_code(
     provider: OAuthProvider,
     *,
@@ -437,6 +484,7 @@ def exchange_code(
     redirect_uri: str,
     code_verifier: str | None = None,
     apple_secret_factory: Callable[[], str] | None = None,
+    apple_grant_key: str = "",
 ) -> ProviderProfile:
     """Exchanges an authorization code and returns the provider profile.
 
@@ -489,7 +537,7 @@ def exchange_code(
             id_token = _text(token.get("id_token"))
             if not id_token:
                 raise ProviderError("The login provider returned no identity token.")
-            claims = decode_jwt_claims(id_token)
+            claims = _apple_claims(id_token, client_id) if provider.name == "apple" else decode_jwt_claims(id_token)
             if provider.name == "apple":
                 if (claims.get("iss") != "https://appleid.apple.com" or claims.get("aud") != client_id
                         or not isinstance(claims.get("exp"), int) or claims["exp"] <= time.time()
@@ -506,6 +554,14 @@ def exchange_code(
             if provider.name == "microsoft":
                 claims.setdefault("email", _text(claims.get("preferred_username")))
             result = provider.extractor(claims)
+            if provider.name == "apple":
+                from cryptography.fernet import Fernet
+                refresh = _text(token.get("refresh_token"))
+                if not refresh or not apple_grant_key:
+                    raise ProviderError("Apple did not provide a usable grant.")
+                payload = json.dumps({"sub": result.identifier, "client_id": client_id, "token": refresh})
+                encrypted = Fernet(apple_grant_key.encode()).encrypt(payload.encode()).decode()
+                result = replace(result, apple_grant=encrypted)
         elif provider.name == "tiktok":
             access_token = _text(token.get("access_token"))
             if not access_token:

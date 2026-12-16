@@ -215,6 +215,7 @@ class LinkedAccount:
     kind: LinkedAccountKind
     identifier: str
     linked_at: dt.datetime
+    apple_grant: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)

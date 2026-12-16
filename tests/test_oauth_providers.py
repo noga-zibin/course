@@ -597,7 +597,7 @@ def test_new_provider_kinds_rank_for_merges() -> None:
 def test_apple_native_return_is_bound_to_the_app_and_single_use(monkeypatch, wrong_verifier):
     import hashlib
 
-    api = _oauth_api(apple=OAuthProviderConfig(client_id="example-service"))
+    api = _oauth_api(apple=_apple_config())
     path = "/auth/oauth/apple/native"
     verifier = "a" * 64
     start = api.client.post(path, json={"challenge": hashlib.sha256(verifier.encode()).hexdigest()})
@@ -621,3 +621,49 @@ def test_apple_native_return_is_bound_to_the_app_and_single_use(monkeypatch, wro
     else:
         assert result.status_code == 200 and result.json()["display_name"] == "Taylor"
     assert api.client.post(path + "/exchange", json=body).status_code == 400
+
+
+def _apple_config():
+    from cryptography.fernet import Fernet
+    return OAuthProviderConfig(client_id="example-service", team_id="example-team", key_id="test-key",
+                               private_key=_throwaway_apple_key(), grant_encryption_key=Fernet.generate_key().decode())
+
+
+def test_apple_partial_config_never_offers_login():
+    api = _oauth_api(apple=OAuthProviderConfig(client_id="example-service"), github=GITHUB)
+    assert api.ok("GET", "/auth/config")["oauth_providers"] == ["github"]
+    assert api.client.get("/auth/oauth/apple/start", follow_redirects=False).status_code == 501
+
+
+def test_apple_signed_exchange_encrypts_grant_and_rejects_wrong_signature(monkeypatch):
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    cfg = _apple_config()
+    api = _oauth_api(apple=cfg)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
+    monkeypatch.setattr(oauth_providers, "_http_get_json", lambda url: {"keys": [dict(jwk, kid="test")]})
+    def callback(signing_key):
+        start = api.client.get("/auth/oauth/apple/start", follow_redirects=False)
+        state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+        now = int(time.time())
+        claims = {"sub": "apple-user", "aud": cfg.client_id, "iat": now, "exp": now + 120,
+                  "iss": "https://appleid.apple.com", "email": "unverified@example.test", "email_verified": False}
+        identity = jwt.encode(claims, signing_key, algorithm="RS256", headers={"kid": "test"})
+        monkeypatch.setattr(oauth_providers, "_http_post_form", lambda *args, **kwargs:
+                            {"id_token": identity, "refresh_token": "refresh-fixture"})
+        return api.client.post("/auth/oauth/apple/callback", data={"state": state, "code": "code"},
+                               headers={"Accept": "application/json"}, follow_redirects=False)
+    assert callback(rsa.generate_private_key(public_exponent=65537, key_size=2048)).status_code == 502
+    response = callback(key)
+    assert response.status_code == 200
+    assert "refresh-fixture" not in response.text and "apple_grant" not in response.text
+    assert response.json()["email"] == "" and response.json()["display_name"] == "Player"
+    account = api.platform.get_user(response.json()["user_id"]).linked_accounts[0]
+    assert account.apple_grant and "refresh-fixture" not in account.apple_grant
+    def revoke(url, *, data, timeout):
+        assert url == "https://appleid.apple.com/auth/revoke"
+        assert data["token"] == "refresh-fixture" and data["token_type_hint"] == "refresh_token"
+        return httpx.Response(200)
+    monkeypatch.setattr(httpx, "post", revoke)
+    oauth_providers.revoke_apple_grant(cfg, account)

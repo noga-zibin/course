@@ -7,6 +7,7 @@ the first matching record, checkpoints child cleanup, then queries again.
 import contextlib
 import datetime as dt
 import json
+import logging
 from dataclasses import replace
 from urllib.parse import urlsplit
 
@@ -265,7 +266,12 @@ def _match_step(platform, job, doc):
     return _tombstone(store, job, "matches", doc, match)
 
 
-def _query_step(platform, ref):
+def _revoke_apple(platform, account):
+    from game_platform.oauth_providers import revoke_apple_grant
+    revoke_apple_grant(getattr(platform, "_apple_oauth_config", None), account)
+
+
+def _query_step(platform, ref, revoked=None):
     store = platform._store
     with store.atomic(), _maintenance(store):
         job = store.raw_get(ref)
@@ -331,6 +337,10 @@ def _query_step(platform, ref):
             identity_index = job.get("identity_index", 0)
             if identity_index < len(user.linked_accounts):
                 account = user.linked_accounts[identity_index]
+                if account.kind == "apple" and account.apple_grant and account != revoked:
+                    # Perform the HTTP request outside the retryable transaction.
+                    # Keep the identity reserved until Apple acknowledges revocation.
+                    return account
                 scope = json.dumps([account.kind, account.identifier])
                 reservation = store.raw_get(store.ref("identities", scope))
                 if reservation and reservation.get("user_id") in accounts:
@@ -372,6 +382,9 @@ def _memory_run(platform, now, limit, max_steps):
                 user = replace(user, deletion_started_at=now, notifications_enabled=False, notifications=())
                 store.put_user(user)
                 claimed += 1
+            for link in user.linked_accounts:
+                if link.kind == "apple" and link.apple_grant:
+                    _revoke_apple(platform, link)
             accounts = {user.id, *user.replaced_user_ids}
             for match in store.list_all_matches():
                 related = {match.owner_user_id, *match.human_user_ids, *match.hidden_for_user_ids,
@@ -455,9 +468,29 @@ def run_due_account_deletions(platform, *, limit=25, max_steps=1000, now=None):
         except ConflictError:
             processed += 1
             continue
+        from game_platform.models import LinkedAccount
+        from game_platform.oauth import ProviderError
         while processed < max_steps:
             try:
                 advanced = _query_step(platform, doc.reference)
+                if isinstance(advanced, LinkedAccount):
+                    try:
+                        _revoke_apple(platform, advanced)
+                    except ProviderError:
+                        # Let unrelated deletions proceed even during an Apple outage.
+                        with store.atomic(), _maintenance(store):
+                            job = store.raw_get(doc.reference)
+                            if job and job.get("started_at"):
+                                store.raw_put(doc.reference, {**job, "due_at": now + dt.timedelta(minutes=15)})
+                        logging.getLogger(__name__).error("Apple grant revocation deferred for 15 minutes")
+                        processed += 1
+                        break
+                    revoked = advanced
+                    # Complete this identity step within the same budget unit.
+                    advanced = _query_step(platform, doc.reference, revoked)
+                    if isinstance(advanced, LinkedAccount):
+                        processed += 1
+                        break
             except ConflictError:
                 # Another worker or a pre-claim writer won this transaction.
                 # Its checkpoint is authoritative; a later bounded pass resumes.

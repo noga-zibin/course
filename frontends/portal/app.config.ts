@@ -32,6 +32,8 @@ const config: ExpoConfig = {
   } : {updates: {enabled: false}}),
   orientation: 'default', userInterfaceStyle: 'dark', icon: './assets/icon.png',
   ios: { bundleIdentifier: process.env.IOS_PORTAL_BUNDLE_ID || 'edu.columbia.gameportal.starter', supportsTablet: true,
+    ...(process.env.IOS_PORTAL_BUNDLE_ID === 'fun.buildplay.sample'
+      ? {usesAppleSignIn: true, entitlements: {'com.apple.developer.applesignin': ['Default']}} : {}),
     associatedDomains: appLinkHosts.map(host => `applinks:${host}`),
     ...(iosGoogleClientId ? {scheme: iosGoogleClientId.split('.').reverse().join('.')} : {}),
     buildNumber: process.env.GITHUB_RUN_NUMBER ? `${process.env.GITHUB_RUN_NUMBER}.${process.env.GITHUB_RUN_ATTEMPT || '1'}` : '1',

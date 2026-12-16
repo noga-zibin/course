@@ -102,7 +102,9 @@ class OAuthProviderConfig(_Section):
     # signed with this key, built at exchange time.
     team_id: str = ""
     key_id: str = ""
-    private_key: str = ""
+    private_key: str = Field(default="", repr=False)
+    # Independent Fernet key. Keep stable across Apple signing key rotations.
+    grant_encryption_key: str = Field(default="", repr=False)
 
 
 class AuthConfig(_Section):

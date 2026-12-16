@@ -1006,6 +1006,7 @@ def auth_config(request: Request) -> AuthConfigOut:
             for name in oauth_providers.PROVIDER_ORDER
             if (provider_config := config.oauth.get(name)) is not None
             and provider_config.client_id
+            and (name != "apple" or oauth_providers.apple_configured(provider_config))
         ],
     )
 
@@ -1034,6 +1035,7 @@ def _login_or_link(
     platform: Platform,
     *,
     kind: LinkedAccountKind,
+    apple_grant: str = "",
     identifier: str,
     display_name: str,
     email: str = "",
@@ -1047,6 +1049,7 @@ def _login_or_link(
 ) -> AuthResponse:
     user, merged_from = platform.login_with_linked_account(
         kind=kind,
+        apple_grant=apple_grant,
         identifier=identifier,
         display_name=display_name,
         email=email,
@@ -1412,7 +1415,8 @@ def _oauth_config(request: Request, provider: str):
     if provider_def is None:
         raise HTTPException(HTTPStatus.NOT_FOUND, "unknown login provider")
     config = _auth_config_of(request).oauth.get(provider)
-    if config is None or not config.client_id:
+    if (config is None or not config.client_id
+            or (provider == "apple" and not oauth_providers.apple_configured(config))):
         raise HTTPException(HTTPStatus.NOT_IMPLEMENTED, f"{provider} login is not configured")
     return provider_def, config
 
@@ -1556,6 +1560,7 @@ def oauth_callback(
             redirect_uri=pending.redirect_uri,
             code_verifier=pending.code_verifier,
             apple_secret_factory=apple_factory,
+            apple_grant_key=config.grant_encryption_key if provider == "apple" else "",
         )
     except ProviderError as error:
         raise HTTPException(HTTPStatus.BAD_GATEWAY, str(error)) from error
@@ -1584,6 +1589,7 @@ def _oauth_profile_login(platform: Platform, provider: str, profile: oauth_provi
         platform,
         kind=provider,  # type: ignore[arg-type]
         identifier=profile.identifier,
+        apple_grant=profile.apple_grant,
         display_name=profile.display_name or profile.identifier,
         email=profile.email,
         picture_url=profile.picture_url,
@@ -3679,6 +3685,7 @@ def create_app(
     app.state.public_base_url = public_base_url
     app.state.started_at = time.monotonic()
     app.state.auth_config = auth_config if auth_config is not None else AuthConfig()
+    app.state.platform._apple_oauth_config = app.state.auth_config.oauth.get("apple")
     app.state.bug_report_config = bug_report_config if bug_report_config is not None else BugReportConfig()
     app.state.push_config = push_config if push_config is not None else PushConfig()
     app.state.sms_sender = sms_sender if sms_sender is not None else LogSender()
