@@ -1,3 +1,4 @@
+import {SafetyReport} from './SafetyReport';
 import {AttachmentPicker} from './AttachmentPicker';
 import {ANIMAL_EMOJI} from '../core/reactions';
 import {isOnline} from '../platform/connectivity';
@@ -563,11 +564,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       </View>}
       <Title small>{copyText('Participants')}</Title>
       {Object.entries(room.members).map(([id,label])=><Row key={id}><PresenceDot id={id}/><Copy style={{flex:1}}>{label}</Copy>
-        {id!==me&&<Button compact secondary onPress={()=>run(async()=>{
-          const body=encodeURIComponent('Player ID: '+id+'\nConversation: '+room.id+'\n');
-          try{await Linking.openURL('mailto:admin@buildplay.fun?subject=BuildPlay%20report&body='+body);}
-          catch{await Linking.openURL('https://buildplay.fun/child-safety');}
-        })}>{copyText('Report abuse')}</Button>}
+        {id!==me&&<SafetyReport reference={room.id} player={id}/>}
         {id!==me&&<Button compact secondary onPress={()=>run(async()=>{
           await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id));
           setSettings(false);onPeople();

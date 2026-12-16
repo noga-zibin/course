@@ -1,3 +1,4 @@
+import {SafetyReport} from './SafetyReport';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AppState, Platform, Pressable, Text, View} from 'react-native';
@@ -217,7 +218,7 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     sendLabel: copyText('Send'), value: draft, maxLength: 6000, onChangeText: setDraft, onSend: send,
     busy, disabled: thread.active, attachments,
   } : undefined}>
-    <Row><Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button></Row>
+    <Row><Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button>{thread&&<SafetyReport reference={selected}/>}</Row>
     <Title>{thread?.title || copyText('Build')}</Title>
     {!!error && <Notice error>{error}</Notice>}
     {thread ? <>

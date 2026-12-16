@@ -488,3 +488,23 @@ def test_call_game_seats_connected_players_and_host_can_move_immediately():
                      json={**request, "nonce": str(uuid.uuid4()), "target_player_count": 3})
     assert waiting["status"] == "waiting_for_players"
     assert [p["user_id"] for p in waiting["players"]] == [host, peer]
+
+
+def test_safety_reports_require_participation_and_send_only_references(monkeypatch):
+    api = Api(store=query_store("reports"))
+    sent = []
+    monkeypatch.setattr(api.client.app.state, "email_sender",
+                        SimpleNamespace(send_message=lambda *args: sent.append(args)))
+    alice, bob, other = [api.new_user(name) for name in ("Alice", "Bob", "Other")]
+    room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
+    body = {"kind": "chat", "reference": room["id"], "player": bob, "category": "harassment"}
+    path = "/users/me/safety-reports"
+    assert api.request("POST", path, as_user=other, json=body).status_code == 404
+    assert api.request("POST", path, as_user=alice, json={**body, "player": other}).status_code == 400
+    assert api.request("POST", path, as_user=alice, json={**body, "message": "private"}).status_code == 422
+    assert not sent
+    for _ in range(5):
+        assert api.request("POST", path, as_user=alice, json=body).status_code == 202
+    assert api.request("POST", path, as_user=alice, json=body).status_code == 429
+    assert len(sent) == 5 and sent[0][0] == "admin@buildplay.fun"
+    assert room["id"] in sent[0][2] and "private" not in sent[0][2]

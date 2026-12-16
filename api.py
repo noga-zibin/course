@@ -3660,6 +3660,8 @@ def create_app(
     from game_platform.bug_reports import make_router as make_bug_reports_router
     app.include_router(make_bug_reports_router(
         _get_platform, _check_master_password, _get_caller_id_or_anonymous, _check_admin_automation))
+    from game_platform.safety_reports import install as install_safety_reports
+    install_safety_reports(app)
     from game_platform.game_builder import install as install_game_builder
     install_game_builder(app, _get_caller_id, codex_user=game_builder_codex_user, origin=game_builder_origin)
     app.include_router(router)

@@ -1,4 +1,67 @@
 {
+  "Harassment": {
+    "es": "Acoso",
+    "fr": "Harcèlement",
+    "de": "Belästigung",
+    "pt": "Assédio",
+    "zh": "骚扰",
+    "hi": "उत्पीड़न",
+    "ar": "تحرش"
+  },
+  "Child safety": {
+    "es": "Seguridad infantil",
+    "fr": "Protection des enfants",
+    "de": "Kinderschutz",
+    "pt": "Segurança infantil",
+    "zh": "儿童安全",
+    "hi": "बाल सुरक्षा",
+    "ar": "سلامة الأطفال"
+  },
+  "Inappropriate content": {
+    "es": "Contenido inapropiado",
+    "fr": "Contenu inapproprié",
+    "de": "Unangemessene Inhalte",
+    "pt": "Conteúdo impróprio",
+    "zh": "不当内容",
+    "hi": "अनुचित सामग्री",
+    "ar": "محتوى غير لائق"
+  },
+  "Other": {
+    "es": "Otro",
+    "fr": "Autre",
+    "de": "Sonstiges",
+    "pt": "Outro",
+    "zh": "其他",
+    "hi": "अन्य",
+    "ar": "أخرى"
+  },
+  "Report queued for review.": {
+    "es": "Denuncia en cola para revisión.",
+    "fr": "Signalement en attente d’examen.",
+    "de": "Meldung zur Prüfung vorgemerkt.",
+    "pt": "Denúncia na fila para análise.",
+    "zh": "举报已排队等待审核。",
+    "hi": "रिपोर्ट समीक्षा कतार में है।",
+    "ar": "البلاغ في انتظار المراجعة."
+  },
+  "Report could not be sent. Please email support.": {
+    "es": "No se pudo enviar. Escribe al soporte.",
+    "fr": "Échec de l’envoi. Écrivez à l’assistance.",
+    "de": "Senden fehlgeschlagen. Bitte Support per E-Mail kontaktieren.",
+    "pt": "Falha no envio. Envie um e-mail ao suporte.",
+    "zh": "发送失败，请给客服发邮件。",
+    "hi": "रिपोर्ट नहीं भेजी गई। सहायता को ईमेल करें।",
+    "ar": "تعذّر الإرسال. راسل الدعم بالبريد."
+  },
+  "Choose a reason to send the report. It includes account and conversation IDs. No messages or files are attached.": {
+    "es": "Elige el motivo para enviar la denuncia. Incluye identificadores de cuenta y chat, sin mensajes ni archivos.",
+    "fr": "Choisissez un motif pour envoyer le signalement avec les identifiants de compte et de discussion, sans messages ni fichiers.",
+    "de": "Wähle zum Senden einen Grund. Die Meldung enthält Konto- und Chat-IDs, keine Nachrichten oder Dateien.",
+    "pt": "Escolha um motivo para enviar a denúncia com IDs da conta e conversa, sem mensagens ou arquivos.",
+    "zh": "选择原因即可发送举报。仅附账号和会话编号，不附消息或文件。",
+    "hi": "रिपोर्ट भेजने के लिए कारण चुनें। खाते और बातचीत की आईडी शामिल हैं। संदेश और फ़ाइलें नहीं भेजी जाएँगी।",
+    "ar": "اختر سببًا لإرسال البلاغ مع معرّفات الحساب والمحادثة دون رسائل أو ملفات."
+  },
   "Support": {
     "es": "Ayuda",
     "fr": "Assistance",
