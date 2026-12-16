@@ -1036,3 +1036,64 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
     agent.author({"secret": "private"}, [{"role": "user", "text": "Build."}], None,
                  lambda *_: None, lambda *_: None, catalog_review={})
     assert calls == ["rehearse"] + ["complete"] * (3 if last_edit else 2)
+
+
+def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    traces = []
+    monkeypatch.setattr(game_builder, "log_event", lambda event, **data: traces.append((event, data)))
+    monkeypatch.setattr(game_builder, "review_input", lambda *_: ([], []))
+    checks = []
+
+    def materials(operation, draft, **details):
+        if operation == "rehearse":
+            return {"turns": [{"move": {}, "player": "one", "after": {"outcome": {}}}], "initial_view": {}}
+        ui = draft["declarative_ui"]
+        checks.append(ui["ui_code"])
+        if "return {scene:{}}" not in ui["ui_code"]:
+            raise game_builder.BuildError("Walkthrough move 1 cannot be played through the UI: "
+                                          "Reducer returned no JSON for ui_event. Private candidate text")
+        assert ui["strings"]["server_illegal_move"] == "Illegal move"
+        return {"_review_scenes": {}, "images": [{"svg": COVER_SVG}],
+                "walkthrough": {"steps": [{"text": text} for text in details["captions"]]}}
+
+    def respond(instructions, prompt, *, schema, advance, **_):
+        if schema is game_builder.PLAN_STAGE:
+            advance("{}")
+            rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
+                         all_state_public=True, state_fields=[], view_fields=[], move_variants=[{"fields": []}],
+                         helpers="", new_match="return {};", apply_move="return {};",
+                         computer_move="return {};", random_move="return {};")
+            assert advance(json.dumps(rules))[1] is game_builder.PRESENTATION_STAGE
+            presentation = dict(viewport_json='{"width":300,"height":300}',
+                                boards_json='[{"id":"b","kind":"free","x":0,"y":0,"width":300,"height":300}]',
+                                piece_types_json='{"mark":{"shape":"circle"}}',
+                                svg_assets_json="{}", motion_json="{}", strings_json='{"server_illegal_move":"Illegal move"}',
+                                helpers="", reduce="return;", ui_instructions="Tap.",
+                                cover_svg=COVER_SVG, captions=["Goal", "One", "Two", "Three", "End"])
+            prompt, schema = advance(json.dumps(presentation))
+            assert schema is game_builder.PRESENTATION_REPAIR and "no JSON for ui_event" in prompt
+            raise game_builder.TransientBuildError("The game builder timed out.")
+        assert schema is game_builder.PRESENTATION_REPAIR
+        assert json.loads(prompt)["rejected_presentation"]["reduce"] == "return;"
+        # Empty patches cannot accept a failed presentation as a successful review.
+        assert advance('{"changes":[],"captions":[]}')[1] is game_builder.PRESENTATION_REPAIR
+        turn = advance(json.dumps({"changes": [{"field": "reduce", "source": "return {scene:{}};"}],
+                                   "captions": []}))
+        assert isinstance(turn, ReviewTurn)
+        assert advance('{"changes":[],"captions":[]}')[1] is game_builder.LOCALIZATION_STAGE
+        raise game_builder.Published()
+
+    monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(agent, "draft_materials", materials)
+    agent.author({"id": "build-id", "secret": "private-secret"}, [{"role": "user", "text": "Private prompt"}],
+                 None, lambda *_: None, lambda *_: None, catalog_review={})
+    assert len(checks) == 3 and checks[0] == checks[1] != checks[2]
+    assert "private" not in json.dumps(traces).lower()
+    first, second = [fields for event, fields in traces if fields["action"] == "stage_rejected"]
+    assert first["build_id"] == "build-id" and first["walkthrough_move"] == 1
+    assert first["reason"] == "missing_reducer_result" and first["input_type"] == "ui_event"
+    assert second["stage"] == "presentation_repair" and second["correction"] == 2
+    assert game_builder.diagnostic_fields("Reducer response for state_changed is 256002 UTF-8 bytes") == {
+        "reason": "oversized_reducer_result", "input_type": "state_changed", "result_bytes": 256002,
+    }

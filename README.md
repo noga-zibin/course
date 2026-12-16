@@ -1437,6 +1437,15 @@ scenes through the game API. The server publishes when the scenarios pass.
 BuildPlay keeps the write credential in the private conversation record and
 supplies it for testing and future updates.
 
+To diagnose a build, filter the backend journal for `game_build_trace` and
+the `build_id` from the Portal URL fragment. Group events by `turn`. They
+record worker stages, authoring sessions, stage output sizes, rejected
+corrections, tool errors and elapsed time. Walkthrough failures can include
+the move number, reducer input type and measured response size. These events
+omit prompts, code, tool arguments, raw errors and credentials. A rejected
+presentation stays in worker memory so the next attempt can replace just the
+affected fields. The worker validates the entire result again before review.
+
 ## Agent game imports
 
 Agents submit a complete game through `POST /games` (credentials optional).

@@ -68,6 +68,27 @@ def test_schema_is_valid_and_reducer_returns_json_without_browser_apis():
     assert result["local_state"] == {"selected": "add"}
 
 
+def test_missing_return_identifies_event_instead_of_reporting_a_size_limit():
+    logic = DeclarativeLogic(spec("""const gameUI = {reduce(message) {
+        if (message.type === 'state_changed') return {scene:{}};
+        [1].forEach(() => {return {scene:{}};});
+    }};"""))
+    message = state_changed()
+    assert logic.reduce(message) == {"scene": {}}
+    with pytest.raises(DeclarativeUIError, match="no JSON for ui_event") as error:
+        logic.reduce({"type": "ui_event", "event": {"type": "tap", "id": "add"}, "state_changed": message})
+    assert "256000" not in str(error.value)
+
+
+def test_reducer_limit_reports_actual_utf8_size_and_accepts_exact_boundary():
+    prefix = '{"scene":{},"local_state":""}'
+    body = "const gameUI = {reduce() {return {scene:{},local_state:'é'.repeat(%d) + '%s'};}};"
+    count, remainder = divmod(256000 - len(prefix), 2)
+    assert DeclarativeLogic(spec(body % (count, "a" * remainder))).reduce(state_changed())["scene"] == {}
+    with pytest.raises(DeclarativeUIError, match="state_changed is 256002 UTF-8 bytes"):
+        DeclarativeLogic(spec(body % (count + 1, "a" * remainder))).reduce(state_changed())
+
+
 def test_hex_piece_type_is_valid():
     ui = spec()
     ui["piece_types"]["token"]["shape"] = "hex"

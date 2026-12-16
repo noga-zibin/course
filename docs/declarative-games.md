@@ -297,7 +297,15 @@ covered. Values are public strings or numbers. Numeric `from` and `to` values
 identify player indices. The notice must be identical for every viewer and
 must exclude private cards and other hidden information.
 
-The reducer always returns a **complete scene snapshot**. Optional
+The reducer always returns a **complete scene snapshot**, even on the first
+frame, a selection change, an ignored event or a move submission. Put the
+opening brace on the same line as `return`. A return inside a `forEach`
+callback exits only that callback. A missing result causes a “no JSON”
+error that names the input type. An oversized result reports its UTF-8 byte
+count. Reuse the same pieces for alternative choices, such as selecting a
+subset of dice, and keep input frames and move lists out of local state.
+
+Optional
 `local_state` is JSON interaction state, such as a selected piece ID or an
 unfinished bid. It is passed back on the next call; if omitted, the browser
 resets it to `null`. This state is not authoritative match state. Clear stale

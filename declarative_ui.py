@@ -443,8 +443,19 @@ class DeclarativeLogic:
                 "if(animations!==undefined)result.last_move_animations=animations;}"
                 "return JSON.stringify(result);})()"
             )
-            if not isinstance(result, str) or len(result.encode("utf-8")) > MAX_RESULT_BYTES:
-                raise DeclarativeUIError("Reducer must return a JSON response under 256000 bytes")
+            if not isinstance(result, str):
+                raise DeclarativeUIError(
+                    f"Reducer returned no JSON for {message['type']}. Check for undefined, a missing return, "
+                    "or a newline after return. Return {scene, local_state} from reduce itself on every path, "
+                    "including selection and ignored events. Add make_move only on submit."
+                )
+            size = len(result.encode("utf-8"))
+            if size > MAX_RESULT_BYTES:
+                raise DeclarativeUIError(
+                    f"Reducer response for {message['type']} is {size} UTF-8 bytes (limit {MAX_RESULT_BYTES}). "
+                    "Keep only selection IDs in local_state. Do not copy the input, legal moves or prior frames. "
+                    "Render each object once and reuse it across choices."
+                )
             response = json.loads(result)
         except (quickjs.JSException, ValueError, TypeError, RecursionError) as exc:
             if isinstance(exc, DeclarativeUIError):

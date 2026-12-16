@@ -335,14 +335,17 @@ PRESENTATION_STAGE = output_object({
     "ui_instructions": TEXT_FIELD, "captions": TEXT_LIST, "cover_svg": TEXT_FIELD,
     "match_display_json": {**TEXT_FIELD, "description": DISPLAY_GUIDANCE}, "action_paths_json": TEXT_FIELD,
 })
-VISUAL_REVIEW = output_object({
-    "playability": TEXT_FIELD, "readability": TEXT_FIELD, "cover": TEXT_FIELD,
+PRESENTATION_REPAIR = output_object({
     "changes": {"type": "array", "items": output_object({
         "field": {"type": "string", "enum": [field for field in PRESENTATION_STAGE["properties"]
                                              if field != "captions"]},
         "source": TEXT_FIELD,
     })},
     "captions": TEXT_LIST,
+})
+VISUAL_REVIEW = output_object({
+    "playability": TEXT_FIELD, "readability": TEXT_FIELD, "cover": TEXT_FIELD,
+    **PRESENTATION_REPAIR["properties"],
 })
 LOCALIZATION_STAGE = output_object({
     locale: output_object({"metadata": TEXT_LIST, "captions": TEXT_LIST, "client": TEXT_LIST})
@@ -663,6 +666,29 @@ class Published(Exception):
     """End the turn as soon as the game API confirms publication."""
 
 
+def trace_build(row, action, **fields):
+    log_event("game_build_trace", build_id=row.get("id"), turn=row.get("message_count"),
+              action=action, **fields)
+
+
+def diagnostic_fields(error):
+    """Keep only known diagnostic codes and counters. Errors may contain private draft data."""
+    fields = {}
+    if move := re.search(r"Walkthrough move ([0-9]{1,6}) cannot be played", error):
+        fields["walkthrough_move"] = int(move[1])
+    if missing := re.search(r"Reducer returned no JSON for (state_changed|ui_event)", error):
+        fields.update(reason="missing_reducer_result", input_type=missing[1])
+    elif large := re.search(r"Reducer response for (state_changed|ui_event) is ([0-9]{1,9}) UTF-8 bytes", error):
+        fields.update(reason="oversized_reducer_result", input_type=large[1], result_bytes=int(large[2]))
+    elif "no offered UI action emits" in error:
+        fields["reason"] = "unreachable_move"
+    elif "timed out" in error or "exceeded its time limit" in error:
+        fields["reason"] = "timeout"
+    elif status := re.search(r"HTTP ([0-9]{3})", error):
+        fields["http_status"] = int(status[1])
+    return fields
+
+
 class BuildAgent:
     def __init__(self, codex_user, origin, *, cache_dir=None, namespace="default"):
         self.codex_user = codex_user
@@ -924,6 +950,8 @@ class BuildAgent:
         scratch = TemporaryDirectory(prefix="buildplay-author-")
         scratch_root = Path(scratch.name)
         scratch_tools = {"read_scratch_file", "write_scratch_file"}
+        tool_names = {entry["name"] for entry in author_tools}
+        repairing = None
 
         def call_tool(name, args):
             nonlocal snapshots
@@ -1085,6 +1113,8 @@ class BuildAgent:
                 raise
             except (BuildError, CoreSourceError, ValueError, KeyError, TypeError, OSError) as exc:
                 error = str(exc)[:16000].replace(secret, "[private credential]")
+                trace_build(row, "tool_error", tool=name if name in tool_names else "unknown",
+                            error_type=type(exc).__name__, **diagnostic_fields(error))
                 if name not in scratch_tools:
                     last_error = error[:2000]
                 return {"error": error}
@@ -1110,10 +1140,18 @@ class BuildAgent:
 
             def advance(raw):
                 nonlocal phase, corrections, draft, rehearsal, private_rules, private_reviewed
-                nonlocal reviewing, revisions
+                nonlocal reviewing, repairing, revisions
                 if phase == 3:
                     return None
                 stage("refining" if attempts else "designing")
+                stage_name = {-2: "private_review", -1: "plan", 0: "rules",
+                              1: "presentation", 2: "localization"}[phase]
+                if repairing is not None:
+                    stage_name = "presentation_repair"
+                elif reviewing is not None:
+                    stage_name = "visual_review"
+                trace_build(row, "stage_output", stage=stage_name, session=session_index + 1,
+                            output_bytes=len(raw.encode("utf-8")))
                 payload = json.loads(raw)
                 if phase == -1:
                     phase = 0
@@ -1458,7 +1496,14 @@ class BuildAgent:
                             "render only the projected information. Do not recompute "
                             "the game rules or choices inside the renderer. Offer scene actions only when "
                             "frame.status==='ongoing', frame.acting_for_player_index is an integer, and !frame.replay. "
-                            "Return make_move from reduce itself, never from inside a forEach callback. "
+                            "Every path through reduce must explicitly return a complete scene, including the "
+                            "opening, waiting, replay, ignored taps and intermediate selections. Use one final "
+                            "return {scene, local_state: selection} and add make_move only for a submitted move. "
+                            "Keep the opening brace on the return line. A return inside forEach only exits the callback. "
+                            "The entire JSON response must fit in 256000 UTF-8 bytes. Keep only small selection "
+                            "IDs in local_state. Never copy the frame, legal_moves or previous response into it. "
+                            "For subsets such as dice to reroll, render one tappable piece per die, toggle "
+                            "selected IDs locally and confirm the set with one action. "
                             "Use frame.my_player_index to position the viewer's own hand even when waiting or "
                             "in replay. Only use frame.acting_for_player_index for interaction. The roster order "
                             "matches ctx.players. When reading identities, frame.players entries use player_id. "
@@ -1493,13 +1538,16 @@ class BuildAgent:
                             PRESENTATION_STAGE,
                         )
                     elif phase == 1:
-                        if reviewing is not None:
-                            previous, reviewing = reviewing, None
-                            if not payload["changes"] and not payload["captions"]:
-                                phase = 2
-                                corrections = 0
-                                return localize()
-                            revisions += 1
+                        if repairing is not None or reviewing is not None:
+                            if repairing is not None:
+                                previous, repairing = repairing, None
+                            else:
+                                previous, reviewing = reviewing, None
+                                if not payload["changes"] and not payload["captions"]:
+                                    phase = 2
+                                    corrections = 0
+                                    return localize()
+                                revisions += 1
                             payload = {**previous, **{edit["field"]: edit["source"] for edit in payload["changes"]},
                                        "captions": payload["captions"] or previous["captions"]}
                         if not payload["ui_instructions"].strip():
@@ -1575,15 +1623,28 @@ class BuildAgent:
                         )
                 except (BuildError, ValueError, KeyError, TypeError) as exc:
                     corrections += 1
+                    diagnostic = diagnostic_fields(str(exc))
+                    trace_build(row, "stage_rejected", stage=stage_name, correction=corrections,
+                                error_type=type(exc).__name__, **diagnostic)
                     if corrections > (4 if phase == 1 else 2):
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
                     guidance = " " + RULE_BODY_BINDINGS if phase == 0 else ""
-                    if phase == 1 and corrections >= 2:
+                    if phase == 1 and corrections >= 2 and diagnostic.get("reason") not in {
+                        "missing_reducer_result", "oversized_reducer_result"
+                    }:
                         guidance = (" Keep the visible game objects and their tap interactions. Simplify their "
                                     "layout and omit optional paths. For each drag target, add the scene target "
                                     "and append its ID to the matching source piece in the same loop. "
                                     "A piece without destinations omits move_targets. For multi-object moves, "
                                     "provide a sequence of object taps and the contextual submit event in action_paths.")
+                    if phase == 1 and "reduce" in payload:
+                        # Keep the rejected fields in memory, even before a valid draft exists.
+                        # A repair must pass the full checks again, including an empty edit.
+                        repairing = payload
+                        return ("Repair the Stage 3 presentation. The worker reported: " + str(exc)[:3000] +
+                                guidance + " Return only changed fields in changes, each with its full replacement "
+                                "source. Use captions: [] unless replacing all five. For reduce, supply only the "
+                                "body of reduce(input, localState). Keep the other fields intact.", PRESENTATION_REPAIR)
                     return ("Complete the same stage again, returning the full corrected result. "
                             "The worker was unable to use your stage output: " + str(exc)[:3000] + guidance,
                             (RULE_STAGE, PRESENTATION_STAGE, LOCALIZATION_STAGE)[phase])
@@ -1662,6 +1723,10 @@ class BuildAgent:
                             next_inputs = [*inputs, *pending_stage.inputs]
                         else:
                             prompt, schema = pending_stage
+                        if repairing is not None:
+                            # A fresh session has no record of the rejected output. The saved game
+                            # draft may still have an older presentation if validation failed early.
+                            input_context["rejected_presentation"] = repairing
                         input_context["authoring_stage"] = (
                             "Resume the in-progress build. Read relevant saved fields with read_game_draft "
                             "before continuing. Keep the completed rules and presentation work. " + prompt)
@@ -1690,6 +1755,8 @@ class BuildAgent:
                             "constrained actions, blocked turns and legal outcomes. Later stages implement, "
                             "render, localize, test and publish this original game in the same session."
                         )
+                    trace_build(row, "author_session", session=session_index + 1, tests=attempts,
+                                play_events=accepted_play_events)
                     raw = self.respond(instructions, json.dumps(input_context, ensure_ascii=False),
                                        tools=author_tools, call_tool=call_tool,
                                        schema=schema,
@@ -1699,6 +1766,8 @@ class BuildAgent:
                 except (TransientBuildError, json.JSONDecodeError) as exc:
                     message = (str(exc) if isinstance(exc, TransientBuildError)
                                else "The authoring session ended without a valid result.")
+                    trace_build(row, "session_interrupted", session=session_index + 1,
+                                error_type=type(exc).__name__, **diagnostic_fields(message))
                     reply = {"outcome": "incomplete", "message": message}
                 if reply["outcome"] == "clarification" or (game_id and reply["outcome"] != "incomplete"):
                     return reply
@@ -1961,22 +2030,27 @@ def email_build_alert(sender, build_id, stage, reason):
 
 def run_turn(agent, platform, store, row, *, alert=None):
     owner, id = row["owner"], row["id"]
+    started = time.monotonic()
+    trace_build(row, "started", stage=row["stage"])
 
-    def stage(name):
-        store.update(row, stage=name)
+    def stage(name, **changes):
+        previous = store.update(row, stage=name, **changes)
+        if previous != name:
+            trace_build(row, "stage", stage=name)
 
     def published(game_id, name):
-        store.update(row, stage="ready", game_id=game_id, title=name)
+        stage("ready", game_id=game_id, title=name)
 
     def failed(message):
         previous_stage = store.update(row, stage="failed", message=message)
+        trace_build(row, "failed", stage=previous_stage, **diagnostic_fields(message))
         if alert and previous_stage:
             alert(id, previous_stage, "failed")
 
     try:
         if row["stage"] == "ready":
             # The game committed before an interrupted worker saved the reply.
-            store.update(row, stage="ready", message="Your game is ready. Keep chatting here to revise it.")
+            stage("ready", message="Your game is ready. Keep chatting here to revise it.")
             return
         messages = store.messages(owner, row)["messages"]
         store.hydrate_attachments(owner, id, messages)
@@ -1987,7 +2061,7 @@ def run_turn(agent, platform, store, row, *, alert=None):
                 existing := platform.find_game_by_addition_request_id(row["secret"])
             ) is not None:
                 published(existing.id, existing.name)
-                store.update(row, stage="ready", message="Your game is ready. Keep chatting here to revise it.")
+                stage("ready", message="Your game is ready. Keep chatting here to revise it.")
                 return
             stage("checking_catalog")
             games = platform._store.builder_games()
@@ -1995,9 +2069,9 @@ def run_turn(agent, platform, store, row, *, alert=None):
             related = list(dict.fromkeys(id for id in review["matches"] if id in games))[:5]
             if review["outcome"] != "build":
                 review_stage = "awaiting_reply" if review["outcome"] == "clarification" else "answered"
-                store.update(row, stage=review_stage, title=review["name"][:100] or row["title"],
-                             message=review["message"],
-                             links=[{"id": id, "name": games[id].name} for id in related])
+                stage(review_stage, title=review["name"][:100] or row["title"],
+                      message=review["message"],
+                      links=[{"id": id, "name": games[id].name} for id in related])
                 return
             catalog_review = {
                 "game": review["name"],
@@ -2005,7 +2079,7 @@ def run_turn(agent, platform, store, row, *, alert=None):
                 "games_checked": len(games),
                 "related_games": [games[id].name for id in related],
             }
-            store.update(row, stage="designing", title=review["name"][:100] or row["title"])
+            stage("designing", title=review["name"][:100] or row["title"])
         reply = agent.author(row, messages, platform, stage, published, catalog_review=catalog_review)
         saved = store.get(owner, id)
         if saved["stage"] == "ready":
@@ -2019,7 +2093,7 @@ def run_turn(agent, platform, store, row, *, alert=None):
             return
         else:
             raise BuildError("The build ended before the game was published. Ask the builder to continue.")
-        store.update(row, stage=stage_name, message=reply["message"])
+        stage(stage_name, message=reply["message"])
     except BuildDeleted:
         return
     except BuildError as exc:
@@ -2028,6 +2102,8 @@ def run_turn(agent, platform, store, row, *, alert=None):
         # Exception payloads can contain candidate content or credentials.
         logger.warning("Game builder failed (%s)", type(exc).__name__)
         failed("The build was interrupted. Ask the builder to continue.")
+    finally:
+        trace_build(row, "finished", elapsed_ms=round((time.monotonic() - started) * 1000))
 
 
 def install(app, caller_dep, *, codex_user="", origin=""):
