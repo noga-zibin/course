@@ -28,6 +28,40 @@ const game = {
 """
 
 
+def test_catalog_scan_reuses_checked_schemas_and_still_validates_values():
+    from jsonschema import Draft202012Validator
+    from game_platform.game_schemas import compile_game_schemas
+
+    # More definitions than the old cache held, including a larger schema.
+    catalog = [
+        {key: {"type": "integer", "title": f"{key}-{i}"} for key in ("state", "move", "view")}
+        for i in range(200)
+    ]
+    catalog[0]["state"]["description"] = "x" * 5000
+    for schemas in catalog:
+        compile_game_schemas(schemas)
+
+    with patch.object(Draft202012Validator, "check_schema", wraps=Draft202012Validator.check_schema) as check:
+        for schemas in catalog:
+            validators = compile_game_schemas(schemas)
+            assert validators["move"].is_valid(1)
+            assert not validators["move"].is_valid("1")
+        check.assert_not_called()
+
+
+@pytest.mark.parametrize("length", [20, 5000])
+def test_changed_schema_cannot_reuse_a_success_or_cache_a_failure(length):
+    from jsonschema.exceptions import SchemaError
+    from game_platform.game_schemas import compile_game_schemas
+
+    schemas = {"state": {"description": "x" * length, "type": "integer"}, "move": True, "view": True}
+    compile_game_schemas(schemas)
+    schemas["state"]["type"] = "invalid"
+    for _ in range(2):
+        with pytest.raises(SchemaError):
+            compile_game_schemas(schemas)
+
+
 @pytest.mark.parametrize('function,args,checks', [
     ('newMatch', (), ['state']),
     ('applyMove', ({'n': 0}, 'human', {'n': 1}), ['state', 'move', 'state']),

@@ -11,9 +11,7 @@ from referencing import Registry
 SCHEMA_KEYS = frozenset({"state", "move", "view"})
 
 
-@lru_cache(maxsize=512)
-def _check_schema_once(encoded_schema: str) -> None:
-    """Validate unchanged schema content once, never cache failures."""
+def _check_schema(encoded_schema: str) -> None:
     schema = json.loads(encoded_schema)
     def local_refs(value):
         if isinstance(value, dict):
@@ -28,6 +26,19 @@ def _check_schema_once(encoded_schema: str) -> None:
                 local_refs(child)
     local_refs(schema)
     Draft202012Validator.check_schema(schema)
+
+
+# A catalog traversal checks over a thousand distinct definitions. Keep room
+# for the common ones without reserving as many slots for very large inputs.
+# json.dumps emits ASCII, so the small cache holds at most 8 MiB of key text.
+_check_small_schema = lru_cache(maxsize=2048)(_check_schema)
+_check_large_schema = lru_cache(maxsize=128)(_check_schema)
+
+
+def _check_schema_once(encoded_schema: str) -> None:
+    """Cache only successful checks, keyed by the entire canonical schema."""
+    check = _check_small_schema if len(encoded_schema) <= 4096 else _check_large_schema
+    check(encoded_schema)
 
 
 def compile_game_schemas(game_schemas: Mapping[str, Any]) -> dict[str, Draft202012Validator]:
