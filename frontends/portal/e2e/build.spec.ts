@@ -146,7 +146,8 @@ test('Build keeps progress and the reply visible while only the messages scroll'
   await expect.poll(() => stage.evaluate(node => {
     const rect = node.getBoundingClientRect();
     const view = window.visualViewport!;
-    return rect.top >= view.offsetTop && rect.bottom <= view.offsetTop + view.height;
+    const toolbar = document.querySelector('[data-match-controls="docked"]');
+    return !!toolbar && rect.top >= toolbar.getBoundingClientRect().bottom && rect.bottom <= view.offsetTop + view.height;
   })).toBe(true);
   await expect(history.getByText('Keep the opening rules.')).toBeInViewport();
 });

@@ -30,7 +30,7 @@ export function ThreadLayout({children, renderHeader, reply, overlay}: {
 
   useEffect(() => {
     let version = 0;
-    const resize = (bottom: number | null, visibleTop = 0) => {
+    const resize = (bottom: number | null, top = 0) => {
       const revision = ++version;
       if (bottom === null) {
         setKeyboardFrame(null);
@@ -38,8 +38,7 @@ export function ThreadLayout({children, renderHeader, reply, overlay}: {
       }
       viewport.current?.measureInWindow((_x, y, _width, height) => {
         if (version !== revision) return;
-        const top = Math.max(0, visibleTop - y);
-        setKeyboardFrame({top, height: Math.max(0, Math.min(height, bottom - y) - top)});
+        setKeyboardFrame({top, height: Math.max(0, Math.min(height - top, bottom - y))});
       });
     };
     if (Platform.OS === 'web') {
@@ -47,8 +46,8 @@ export function ThreadLayout({children, renderHeader, reply, overlay}: {
       const change = () => {
         const height = visual?.height ?? window.innerHeight;
         const reduced = webHeightBeforeFocus.current > height + 60;
-        const top = visual?.offsetTop ?? 0;
-        resize(reduced ? height + top : null, top);
+        // Pan with the toolbar, preserving the space already reserved for it above the thread.
+        resize(reduced ? height : null, visual?.offsetTop);
       };
       visual?.addEventListener('resize', change);
       visual?.addEventListener('scroll', change);
