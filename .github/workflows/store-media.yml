@@ -1,0 +1,68 @@
+name: Store media
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Capture on
+        type: choice
+        options: [both, ios, android]
+        default: both
+permissions:
+  actions: read
+  contents: read
+jobs:
+  capture:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: ios, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '49639762589'}
+          - {platform: android, runner: ubuntu-latest, artifact: BuildPlay-android-apk, source: '49685348135'}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - if: inputs.platform == 'both' || inputs.platform == matrix.platform
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: inputs.platform == 'both' || inputs.platform == matrix.platform
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.source }}
+          name: ${{ matrix.artifact }}
+          path: host
+      - if: inputs.platform == 'both' || inputs.platform == matrix.platform
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontends/portal/package-lock.json
+      - if: inputs.platform == 'both' || inputs.platform == matrix.platform
+        run: |
+          mkdir media
+          npm --prefix frontends/portal ci
+          node store/capture/prepare.cjs
+          cd frontends/portal
+          npx expo export:embed --platform ${{ matrix.platform }} --dev false --entry-file index.ts --bundle-output ../../studio.bundle --assets-dest ../../bundle-assets
+      - if: matrix.platform == 'ios' && inputs.platform != 'android'
+        run: bash store/capture/ios.sh
+      - if: matrix.platform == 'android' && inputs.platform != 'ios'
+        run: |
+          sudo chmod a+rw /dev/kvm
+          bash store/capture/android.sh pack
+      - if: matrix.platform == 'android' && inputs.platform != 'ios'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+          script: bash store/capture/android.sh record
+      - if: always() && (inputs.platform == 'both' || inputs.platform == matrix.platform)
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-${{ matrix.platform }}
+          path: media/
+          retention-days: 7

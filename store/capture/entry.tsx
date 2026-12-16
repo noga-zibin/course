@@ -1,0 +1,59 @@
+// Entry point for the isolated store photo shoot. Copied to the runner's portal directory.
+import React from 'react';
+import {registerRootComponent} from 'expo';
+import App from './src/App';
+import {portal} from './src/core';
+const {assets,covers,boards}=require('./studio.json');
+const account={id:'maya',display_name:'Maya',password:'',locale:'en'};
+const room={id:'a'.repeat(64),members:{maya:'Maya',eli:'Eli'},title:''};
+const dialogue=[
+  ['eli','Still up for game night?'],['maya','Absolutely. How was the trip?'],
+  ['eli','I have stories. Call me!'],['maya','Chess while we talk?'],
+  ['eli','Only if I get a rematch.'],['maya','Deal.'],['maya','','match'],
+  ['eli','Ready when you are!']
+];
+const items=dialogue.map(([sender,text,kind],i)=>({sender,text,kind:kind||'text',room,id:'line-'+i,
+  status:'read',stamp:Date.now()-(dialogue.length-i)*43000,game_name:'Chess',match_event:'invited'}));
+globalThis.fetch=async url=>({ok:true,text:async()=>covers[String(url).split('/').pop()]||'',json:async()=>({})});
+const silent=async()=>{};
+Object.assign(portal.actions,{
+  bootstrap:silent, refresh:silent, refreshMatch:silent, observeGamesCarousel:()=>()=>{},
+  loadMoreGames:silent, matchmakingBracket:silent, request:async()=>({ratings:{}}),
+  messengerRequest:async(method,path)=>path.endsWith('/info')?room:path.endsWith('/presence')?
+    {online:['maya','eli']}:{items:path.includes('?after=')?[]:items,room,older:null},
+});
+const savedGames=['chess','backgammon','mancala','checkers','hex'].map(id=>assets[id]);
+const recentGames=['checkers','reversi','hex','mancala','chess'].map(id=>assets[id]);
+const base={ready:true,network:true,baseUrl:'https://studio.invalid',account,accounts:[account],profile:account,
+  messengerAvailable:true,savedGames,recentGames,popularGames:Object.values(assets),cursors:{recentGames:null,popularGames:null}};
+const scenes=['chat','call','connect4','chess','checkers','backgammon','catalog','detail','four','chessCall'];
+function stage(scene){
+  const id=scene==='four'?'connect4':scene==='chessCall'?'chess':scene;
+  const frames=boards[id], detail=scene==='detail';
+  globalThis.demoScreen=scene==='chat'?'chats':'games';
+  globalThis.demoRoom=scene==='chat'?room.id:'';
+  globalThis.demoCall=['call','connect4','chessCall'].includes(scene)?{owner:JSON.stringify([base.baseUrl,account.id]),
+    room:room.id,id:'evening',participants:2,members:room.members,video:true}:null;
+  portal.patch({...base,game:detail?assets.chess:frames?assets[id]:null,selectedMatch:frames?.[Math.max(0,frames.length-5)]||null,
+    selectedGameId:detail?'chess':null,selectedGame:detail?assets.chess:null});
+  return frames;
+}
+stage(scenes[0]);
+function Studio(){
+  const [position,show]=React.useState(0);
+  React.useEffect(()=>{
+    const timers=[];
+    scenes.forEach((scene,index)=>{
+      timers.push(setTimeout(()=>{
+        const frames=stage(scene);
+        show(index);
+        if(frames)frames.slice(-4).forEach((frame,i)=>timers.push(setTimeout(()=>{
+          portal.patch({selectedMatch:frame});
+        },1800+i*1100)));
+      },index*7200));
+    });
+    return ()=>timers.forEach(clearTimeout);
+  },[]);
+  return <App key={position}/>;
+}
+registerRootComponent(Studio);
