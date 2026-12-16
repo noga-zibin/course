@@ -1,0 +1,21 @@
+--- a/ui.js
++++ b/ui.js
+@@ -312,7 +312,8 @@
+       doubling ? 'double_offer' : opening ? 'opening_turn' : !active ? 'waiting_turn' :
+         s.needRoll ? 'roll_turn' : s.bar[s.cur] ? 'bar_turn' : 'move_turn';
+     const labels = [
+-      {id: 'turn', text: t(turnKey, {name: turnName}), x: 20, y: 32, font_size: 22, color: '#fff3cf'},
++      {id: 'turn', text: t(turnKey, {name: turnName}), x: 20, y: 32, font_size: 22,
++        color: turnKey === 'opening_turn' ? '#000000' : '#fff3cf'},
+       ...(!s.needRoll && !finished ? [{id: 'moves_remaining', text: t('moves_remaining', {count: remaining.length}),
+         x: 20, y: 577, font_size: 17, color: '#fff3cf'}] : []),
+       {id: 'bar_label', text: t('bar'), x: 344, y: 92, font_size: 11, color: '#ecd09e'},
+@@ -321,7 +322,7 @@
+     if (opening && !setup && !help) labels.push({id:'opening_status',
+       text:previousTie ? t('opening_tied_roll', {
+         a:s.last_roll.values[0],b:s.last_roll.values[1]}) : t('opening_goal'),
+-      x:20,y:75,font_size:18,color:'#fff3cf'});
++      x:20,y:75,font_size:18,color:'#000000'});
+     if (!finished && !opening && s.needRoll && last && last.move_count === m.move_count && last.seat !== s.cur)
+       labels.push({id:'blocked_roll',text:t('blocked_roll', {name:name(last.seat).slice(0, 18),
+         a:last.values[0],b:last.values[1]}),x:20,y:75,font_size:17,color:'#fff3cf'});
