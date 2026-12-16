@@ -129,11 +129,12 @@ test('Build keeps progress and the reply visible while only the messages scroll'
   await expect(title).toBeInViewport({ratio: 1});
   await expect(stage).toBeInViewport({ratio: 1});
   const stagePosition = await stage.boundingBox();
-  await history.evaluate(node => node.scrollTo(0, 0));
+  // React Native Web overrides scrollTo with its own argument order.
+  await history.evaluate(node => { node.scrollTop = 0; });
   await expect(history.getByText(/^Draft update 0\./)).toBeInViewport();
   await expect(stage).toHaveText('Waiting for your reply');
   expect(await stage.boundingBox()).toEqual(stagePosition);
-  await history.evaluate(node => node.scrollTo(0, node.scrollHeight));
+  await history.evaluate(node => { node.scrollTop = node.scrollHeight; });
   await expect(history.getByText(/^Draft update 11\./)).toBeInViewport();
   await input.fill('Keep the opening rules.');
   await expectReplyAboveKeyboard(page, input, send);
