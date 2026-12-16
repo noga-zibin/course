@@ -131,14 +131,19 @@ test('match display fits a fixed board and shows only the held piece’s destina
     await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
     await cdp.detach();
   }else{
-    // WebKit lacks CDP touch injection. Exercise its DOM TouchEvent path
-    // against the same mounted match surface.
+    // The Linux WebKit runner exposes neither multi-touch injection nor
+    // the Touch constructor. Supply the contacts to the canvas listener.
     const pinch=async(type:string,distance:number)=>canvas.evaluate((node,{type,distance,x,y})=>{
-      const contacts=[-1,1].map((direction,index)=>new Touch({
-        identifier:index+1,target:node,clientX:x+direction*distance,clientY:y,
-      }));
-      node.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,
-        touches:type==='touchend'?[]:contacts,changedTouches:contacts,targetTouches:type==='touchend'?[]:contacts}));
+      const contacts=[-1,1].map((direction,index)=>{
+        const clientX=x+direction*distance;
+        return {identifier:index+1,target:node,clientX,clientY:y,pageX:clientX,pageY:y};
+      });
+      const touches=type==='touchend'?[]:contacts;
+      const event=new Event(type,{bubbles:true,cancelable:true});
+      Object.defineProperties(event,{
+        touches:{value:touches},changedTouches:{value:contacts},targetTouches:{value:touches},
+      });
+      node.dispatchEvent(event);
     },{type,distance,x,y});
     await pinch('touchstart',30);
     await pinch('touchmove',85);
