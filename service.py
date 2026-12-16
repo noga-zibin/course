@@ -1734,14 +1734,15 @@ class GamePlatform:
         campaign_code: str | None = None,
         visitor_id: str | None = None,
     ) -> tuple[User, str | None]:
-        """Logs in with a verified Google subject, phone number or email.
+        """Logs in with a verified provider identity, phone number or email.
 
         With [as_user_id] None this is a plain login: a new user is created on first
         use. With [as_user_id] set (the caller is logged in as that user) the
         credential is linked to that account instead; if it already belongs to a
         different user, the two accounts merge, and the one with the stronger
-        login method survives (google > phone > email > guest). The provider's
-        name and email are refreshed on login; the assigned animal avatar persists. A shared
+        login method survives (google > phone > email > guest). Apple logins
+        preserve the account name and only fill a missing email with a relay
+        address. The assigned animal avatar persists across logins. A shared
         match can recruit either a new account or an existing account without an inviter.
         The first verified day credits 10 tokens; later login days credit 10,
         up to 100 tokens issued across the account's lifetime.
@@ -1800,10 +1801,15 @@ class GamePlatform:
                 owner = self._attribute_recruitment(owner, invite_token=invite_token, invite_match_id=invite_match_id, visitor_id=visitor_id)
                 return finish_login(owner), None
             if as_user_id is None or as_user_id == user.id:
+                # Apple ID tokens supply no name. The signup default and a
+                # Hide My Email address must not replace saved profile details.
+                refresh_email = email.strip()
+                if kind == "apple" and user.email and refresh_email.lower().endswith("@privaterelay.appleid.com"):
+                    refresh_email = ""
                 refreshed = _refresh_profile_from_provider(
                     user,
-                    display_name=_clean_display_name(display_name),
-                    email=email.strip(),
+                    display_name="" if kind == "apple" else _clean_display_name(display_name),
+                    email=refresh_email,
                     picture_url=picture_url.strip(),
                 )
                 if refreshed is not user:

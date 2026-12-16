@@ -206,13 +206,15 @@ def test_google_login_refreshes_changed_profile_details(
         "verify_google_id_token",
         lambda token, client_id: (
             "sub-1",
-            "Gina",
-            "gina@example.com",
+            "Gina Smith",
+            "gina.smith@example.com",
             "https://pic/new",
         ),
     )
     second = api.ok("POST", "/auth/google", json={"id_token": "token"})
     assert second["user_id"] == first["user_id"]
+    assert second["display_name"] == "Gina Smith"
+    assert second["email"] == "gina.smith@example.com"
     assert second["picture_url"] == first["picture_url"]
 
 
@@ -236,6 +238,43 @@ def test_google_login_rejects_bad_tokens(monkeypatch: pytest.MonkeyPatch) -> Non
         502,
         "Google rejected the token",
     )
+
+
+# Apple login
+
+
+@pytest.mark.parametrize("saved_email", ["", "guest@example.test"])
+def test_apple_login_after_link_preserves_guest_profile(saved_email: str) -> None:
+    platform = GamePlatform(store=InMemoryStore(), clock=Clock())
+    guest = platform.create_user(display_name="Custom guest", email=saved_email)
+    relay = "hidden@privaterelay.appleid.com"
+    linked, _ = platform.login_with_linked_account(
+        kind="apple", identifier="apple-sub", display_name="Player", email=relay, as_user_id=guest.id
+    )
+    assert (linked.display_name, linked.email) == (guest.display_name, saved_email)
+
+    signed_in, _ = platform.login_with_linked_account(
+        kind="apple", identifier="apple-sub", display_name="Player", email=relay
+    )
+    assert signed_in.id == guest.id
+    assert signed_in.display_name == guest.display_name
+    assert signed_in.email == (saved_email or relay)
+    stored = platform.get_user(guest.id)
+    assert (stored.display_name, stored.email) == (signed_in.display_name, signed_in.email)
+
+
+def test_apple_relink_keeps_custom_name_and_refreshes_shared_email() -> None:
+    platform = GamePlatform(store=InMemoryStore(), clock=Clock())
+    user, _ = platform.login_with_linked_account(
+        kind="apple", identifier="apple-sub", display_name="Player", email="hidden@privaterelay.appleid.com"
+    )
+    platform.update_user(caller_id=user.id, user_id=user.id, display_name="Custom name")
+    linked, _ = platform.login_with_linked_account(
+        kind="apple", identifier="apple-sub", display_name="Another placeholder",
+        email="shared@example.test", as_user_id=user.id,
+    )
+    assert linked.display_name == "Custom name"
+    assert linked.email == "shared@example.test"
 
 
 # Phone and email codes
