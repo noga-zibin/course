@@ -2,6 +2,8 @@
 
 Prepared December 15, 2026 ET for the existing BuildPlay records. This folder is a staging area. Only an authorized release operator should submit. Check both consoles again on release day. Account roles, agreements, taxes, pricing, rights, territories, consent and ratings are owner decisions.
 
+The publisher approved worldwide availability wherever eligible. For each store, document the eligible territories and exclusions before selecting availability. Hold any territory with unresolved rights, regulatory, game content, token or other requirements until cleared.
+
 ## Stop before submission until these items are resolved
 
 1. **Public iOS build.** Use the manual [Portal apps](../../.github/workflows/portal-apps.yml) workflow on main with `public_candidate` enabled. The distribution job checks that Expo updates are disabled and exports a signed IPA for seven days. That mode skips the TestFlight upload and runtime marker. Normal pushes remain on the tester path. The public mode has not yet been exercised. Verify the archive, version, distribution and artifact access before dispatch. GitHub Actions artifacts in this repository can be downloaded by signed-in users. Test the exact candidate and upload to App Store Connect only with release authorization.

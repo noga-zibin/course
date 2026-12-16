@@ -4,7 +4,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 | Needed from the owner | Suggested starting point | Evidence to retain |
 |---|---|---|
-| Countries and regions | Decide before launch, including any excluded regions | Availability, rights, licenses, trader status, developer verification, agreements and tax details |
+| Regional eligibility | Document exclusions separately for each store | Availability, rights, licenses, trader status, developer verification, agreements and tax details |
 | Legal identity | Name of actual rights holder, original year, customer support contact and legal contact details | Rights/licensing record for the catalog, call portraits, icon, text and music |
 | Age, safety and commerce | Review all available titles, creator access, chats, token economy and purchase paths | Completed ratings, effective age restrictions, moderation ownership, safety contacts and incident response |
 | Privacy | Confirm the actual data inventory and consent flows with the release operator | Dated policy, SDK review, deletion results and final disclosure exports |
@@ -14,6 +14,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 ## Decisions recorded
 
+- Distribute worldwide wherever eligible on both stores. Exclude territories with unresolved licensing, regulatory, game content, token or other requirements until cleared.
 - Offer free downloads on both stores. Launch without new subscriptions or paid features. Keep the current token economy, stakes, rewards and cosmetics unchanged. Review token compliance separately before submission.
 - Position BuildPlay as a **Social gaming platform with AI creation**. Use Games on Apple with Board and Strategy as subcategories. On Google Play, select Game and the Board category.
 - Use **BuildPlay: Make & Play Games** for both en-US store listings and **Create with AI, play together** for the Apple subtitle. Confirm availability in the consoles before submission. If unavailable, return the name for review.

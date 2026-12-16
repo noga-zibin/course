@@ -46,6 +46,10 @@ def main():
         'locale': 'en-US',
         'privacyPolicyUrl': 'https://buildplay.fun/privacy',
         'website': 'https://buildplay.fun/',
+        'distribution': {
+            'scope': 'All eligible countries and territories on both stores',
+            'eligibilityReview': 'Check each store separately. Exclude territories with unresolved licensing, regulatory, game content, token or other requirements until cleared.',
+        },
         'launchPricing': {
             'appleDownload': 'Free',
             'googlePlayDownload': 'Free',
