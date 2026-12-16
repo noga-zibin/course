@@ -15,7 +15,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 ## Decisions recorded
 
 - Distribute worldwide wherever eligible on both stores. Exclude territories with unresolved licensing, regulatory, game content, token or other requirements until cleared.
-- Offer free downloads on both stores. Launch without new subscriptions or paid features. Keep the current token economy, stakes, rewards and cosmetics unchanged. Review token compliance separately before submission.
+- Offer free downloads on both stores. Launch without new subscriptions or paid features. Keep the current token economy, stakes, rewards and cosmetics unchanged. The publisher confirmed that tokens have no cash value and cannot be exchanged for money, physical prizes or other real-world value at launch. Verify store eligibility separately before submission.
 - Position BuildPlay as a **Social gaming platform with AI creation**. Use Games on Apple with Board and Strategy as subcategories. On Google Play, select Game and the Board category.
 - Use **BuildPlay: Make & Play Games** for both en-US store listings and **Create with AI, play together** for the Apple subtitle. Confirm availability in the consoles before submission. If unavailable, return the name for review.
 

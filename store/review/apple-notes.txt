@@ -12,4 +12,4 @@ Game directory https://buildplay.fun/game-index
 Community rules https://buildplay.fun/terms
 Support https://buildplay.fun/support
 
-The catalog is served online. Game packages include rules and presentation logic. The accompanying catalog index lists game metadata and individual universal links. Some multiplayer games offer optional token stakes. The in-app store uses game tokens for cosmetic items. Please see the access information for any additional review instructions.
+The catalog is served online. Game packages include rules and presentation logic. The accompanying catalog index lists game metadata and individual universal links. Some multiplayer games offer optional token stakes. Players can earn tokens and spend them on cosmetics and streak items. Tokens have no cash value and cannot be exchanged for money, physical prizes or other real-world rewards. Please see the access information for any additional review instructions.

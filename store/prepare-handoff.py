@@ -54,7 +54,7 @@ def main():
             'appleDownload': 'Free',
             'googlePlayDownload': 'Free',
             'newSubscriptionsOrPaidFeatures': False,
-            'tokenMechanics': 'Keep unchanged. Review compliance before submission.',
+            'tokenMechanics': 'Keep existing virtual stakes and rewards. Tokens have no cash value and cannot be exchanged for money, physical prizes or real-world value. Verify store eligibility separately.',
         },
         'positioning': 'Social gaming platform with AI creation',
         'campaign': 'Build. Play. Fun.',
