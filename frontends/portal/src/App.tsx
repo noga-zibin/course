@@ -662,12 +662,12 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
           {drawerItems}
           {fullChats&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
         </Dialog>}
-        <View style={{flex:1,flexDirection:'row',minHeight:0}}>
+        <View style={{flex:1,flexDirection:'row',minHeight:0,marginBottom:Platform.OS!=='web'&&call?.owner===chatScope?callControlsHeight:0}}>
           {(((Feedback||Approvals)&&feedbackId)||(Build&&buildId))&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
           fixedFrame||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
           fullChats?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} enabled={Platform.OS==='ios'}
-            style={{flex:1,minWidth:0,minHeight:0,marginBottom:call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</KeyboardAvoidingView>:
-          fullCalls?<View style={{flex:1,minWidth:0,marginBottom:call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</View>:
+            style={{flex:1,minWidth:0,minHeight:0,marginBottom:Platform.OS==='web'&&call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</KeyboardAvoidingView>:
+          fullCalls?<View style={{flex:1,minWidth:0,marginBottom:Platform.OS==='web'&&call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</View>:
           <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
             contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:width<600?14:28}]}
             keyboardShouldPersistTaps="handled"

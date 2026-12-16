@@ -196,5 +196,5 @@ substitute('ui/CallOverlay.native.tsx', "if(Platform.OS==='android'){", 'if(fals
 substitute(
   'ui/CallOverlay.native.tsx',
   'useState<Record<string,Point>>({})',
-  "useState<Record<string,Point>>({maya:{x:require('react-native').Dimensions.get('window').width-240,y:Platform.OS==='ios'?175:143},eli:{x:require('react-native').Dimensions.get('window').width-124,y:Platform.OS==='ios'?175:143}})",
+  "useState<Record<string,Point>>({maya:{x:require('react-native').Dimensions.get('window').width-240,y:4},eli:{x:require('react-native').Dimensions.get('window').width-124,y:4}})",
 );

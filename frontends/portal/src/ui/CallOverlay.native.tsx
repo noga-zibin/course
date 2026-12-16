@@ -1,6 +1,8 @@
 import {PresenceDot} from './Presence';
 import React,{useEffect,useRef,useState} from 'react';
-import {PanResponder,PermissionsAndroid,Platform,View} from 'react-native';
+import {PanResponder,PermissionsAndroid,Platform,View,useWindowDimensions} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {matchDockSize} from './bugPosition';
 import {WebView} from 'react-native-webview';
 import {ApiError,PortalApi} from '../core/api';
 import {useApp} from './context';
@@ -31,14 +33,17 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
   const [ids,setIds]=useState<string[]>([]),[minimized,setMinimized]=useState(false);
   const [muted,setMuted]=useState(false),[camera,setCamera]=useState(call.video);
   const [area,setArea]=useState({width:1,height:1}),[offsets,setOffsets]=useState<Record<string,Point>>({});
+  const insets=useSafeAreaInsets(),{width}=useWindowDimensions();
+  const top=insets.top+matchDockSize(width,insets,!!p.selectedMatch).height+8;
+  const [controls,setControls]=useState(0);
   const compact=minimized||!!p.selectedMatch;
   const positions=React.useMemo(()=>{
     const cols=Math.max(1,Math.floor(area.width/116)),result:Record<string,Point>={};
     ids.forEach((id,i)=>{
-      const pos=offsets[id]||{x:4+(i%cols)*116,y:76+Math.floor(i/cols)*100};
-      result[id]={x:Math.max(0,Math.min(area.width-110,pos.x)),y:Math.max(0,Math.min(area.height-94,pos.y))};
+      const pos=offsets[id]||{x:4+(i%cols)*116,y:4+Math.floor(i/cols)*100};
+      result[id]={x:Math.max(0,Math.min(area.width-110,pos.x)),y:Math.max(0,Math.min(area.height-controls-94,pos.y))};
     });return result;
-  },[area,ids,offsets]);
+  },[area,ids,offsets,controls]);
   function dispatch(value:object){
     browser.current?.injectJavaScript('window.buildPlayMedia?.('+JSON.stringify(value)+');true;');
   }
@@ -83,7 +88,7 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
   const leave=()=>{dispatch({type:'close'});hangup();};
   return <View pointerEvents={compact?'box-none':'auto'}
     onLayout={({nativeEvent:{layout}})=>setArea({width:layout.width,height:layout.height})}
-    style={{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:5,backgroundColor:compact?'transparent':colors.background}}>
+    style={{position:'absolute',top,bottom:insets.bottom,left:insets.left,right:insets.right,zIndex:5,backgroundColor:compact?'transparent':colors.background}}>
     <View pointerEvents="none" style={{position:'absolute',top:0,bottom:0,left:0,right:0}}>
       <WebView<object> ref={browser} source={{uri:url}} originWhitelist={[p.baseUrl]} onShouldStartLoadWithRequest={r=>r.url===url}
         setSupportMultipleWindows={false} incognito allowsInlineMediaPlayback mediaPlaybackRequiresUserAction={false}
@@ -93,18 +98,21 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
         onError={()=>{notify('Could not connect to the call');leave();}}
         onMessage={e=>{void receive(e.nativeEvent.data).catch(error=>{notify(error.message);leave();});}}/>
     </View>
-    {!compact&&<View pointerEvents="none" style={{paddingHorizontal:18,paddingTop:36}}>
+    {!compact&&<View pointerEvents="none" style={{paddingHorizontal:18,paddingTop:4,maxHeight:'28%',overflow:'hidden'}}>
       <Row>{Object.entries(call.members).filter(([id])=>id!==me).map(([id,name])=><Row key={id}><PresenceDot id={id}/><Title>{name}</Title></Row>)}</Row>
       <Copy muted>{ids.length>1?(call.video?'Video call':'Audio call'):ids.length?'Waiting for others to join…':'Connecting…'}</Copy>
     </View>}
     {compact&&ids.map(id=><DragTarget key={id} label={'Move '+(id===me?'your video':call.members[id])}
       point={positions[id]} move={pos=>setOffsets(v=>({...v,[id]:pos}))}/>)}
-    <View onLayout={({nativeEvent:{layout}})=>onControlsHeight(layout.height+8)}
-      style={{position:'absolute',bottom:8,alignSelf:'center',borderRadius:14,padding:6,backgroundColor:colors.surface}}>
-      <Row><Button compact secondary onPress={()=>{dispatch({type:'mute',value:!muted});setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
+    {/* Explicit horizontal constraints let Yoga measure every wrapped row before bottom anchoring. */}
+    <View onLayout={({nativeEvent:{layout}})=>{setControls(layout.height+8);onControlsHeight(layout.height+8);}}
+      style={{position:'absolute',bottom:8,left:4,right:4,borderRadius:14,padding:5,backgroundColor:colors.surface}}>
+      <Row style={{justifyContent:'center',gap:4}}>
+        <Button compact danger onPress={leave}>End call</Button>
+        <Button compact secondary onPress={()=>{dispatch({type:'mute',value:!muted});setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
         {call.video&&<Button compact secondary onPress={()=>{dispatch({type:'camera',value:!camera});setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
         <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>
         {!p.selectedMatch&&<Button compact secondary onPress={()=>setMinimized(!minimized)}>{compact?'Expand':'Minimize'}</Button>}
-        <Button compact danger onPress={leave}>End call</Button></Row></View>
+      </Row></View>
   </View>;
 }
