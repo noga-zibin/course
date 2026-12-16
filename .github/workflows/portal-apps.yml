@@ -212,9 +212,9 @@ jobs:
     name: BuildPlay iOS (simulator build)
     needs: shared-client
     runs-on: ${{ inputs.ios_runner || 'macos-26-intel' }}
-    # Hosted Intel builds of both simulator architectures can reach asset
-    # compilation near the one-hour mark.
-    timeout-minutes: 75
+    # Dual-architecture builds on hosted Intel runners can still be generating
+    # debug symbols at 75 minutes. Allow time for packaging and size checks too.
+    timeout-minutes: 100
     env:
       EXPO_PUBLIC_API_URL: https://buildplay.fun
       EXPO_PUBLIC_EAS_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
