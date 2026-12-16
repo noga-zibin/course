@@ -64,4 +64,4 @@ write(dir+'media.json',JSON.stringify({html}));
 substitute('ui/CallOverlay.native.tsx',/source=\{\{uri:url\}\} originWhitelist=.*$/m, "source={require('../../media.json')} originWhitelist={['*']}");
 substitute('ui/CallOverlay.native.tsx',"if(Platform.OS==='android'){","if(false){");
 substitute('ui/CallOverlay.native.tsx','useState<Record<string,Point>>({})',
-  "useState<Record<string,Point>>({maya:{x:12,y:94},eli:{x:128,y:94}})");
+  "useState<Record<string,Point>>({maya:{x:require('react-native').Dimensions.get('window').width-240,y:Platform.OS==='ios'?175:143},eli:{x:require('react-native').Dimensions.get('window').width-124,y:Platform.OS==='ios'?175:143}})");

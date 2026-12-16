@@ -16,8 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {platform: ios, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '49639762589'}
-          - {platform: android, runner: ubuntu-latest, artifact: BuildPlay-android-apk, source: '49685348135'}
+          - {platform: ios, device: iPad, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '49639762589'}
+          - {platform: ios, device: iPhone, runner: macos-26, artifact: BuildPlay-ios-simulator, source: '49639762589'}
+          - {platform: android, device: android, runner: ubuntu-latest, artifact: BuildPlay-android-apk, source: '49685348135'}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -46,7 +47,7 @@ jobs:
           cd frontends/portal
           npx expo export:embed --platform ${{ matrix.platform }} --dev false --entry-file index.ts --bundle-output ../../studio.bundle --assets-dest ../../bundle-assets
       - if: matrix.platform == 'ios' && inputs.platform != 'android'
-        run: bash store/capture/ios.sh
+        run: bash store/capture/ios.sh ${{ matrix.device }}
       - if: matrix.platform == 'android' && inputs.platform != 'ios'
         run: |
           sudo chmod a+rw /dev/kvm
@@ -63,6 +64,6 @@ jobs:
       - if: always() && (inputs.platform == 'both' || inputs.platform == matrix.platform)
         uses: actions/upload-artifact@v4
         with:
-          name: store-${{ matrix.platform }}
+          name: store-${{ matrix.device }}
           path: media/
           retention-days: 7

@@ -18,19 +18,19 @@ adb shell settings put global sysui_demo_allowed 1
 adb shell am broadcast -a com.android.systemui.demo -e command enter
 adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
 adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941
-for profile in phone:1080x1920:400 small:1200x1920:300 large:1600x2560:280; do
+for profile in phone:1080x1920:352 small:1224x2176:312 large:1530x2720:280; do
   IFS=: read -r device size density <<< "$profile"
   adb shell am force-stop "$package"
   adb shell wm size "$size"
   adb shell wm density "$density"
   sleep 3
   if [[ $device == phone ]]; then
-    adb shell screenrecord --time-limit 79 --bit-rate 16000000 /sdcard/phone.mp4 &
+    adb shell screenrecord --time-limit 89 --bit-rate 16000000 /sdcard/phone.mp4 &
     video=$!
   fi
   adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1
-  for i in $(seq 1 12); do
-    sleep 5.6
+  for i in $(seq 1 19); do
+    sleep 3.7
     adb exec-out screencap -p > "media/$device-$i.png"
   done
   if [[ $device == phone ]]; then

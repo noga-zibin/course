@@ -17,7 +17,7 @@ const items=dialogue.map(([sender,text,kind],i)=>({sender,text,kind:kind||'text'
 globalThis.fetch=async url=>({ok:true,text:async()=>covers[String(url).split('/').pop()]||'',json:async()=>({})});
 const silent=async()=>{};
 Object.assign(portal.actions,{
-  bootstrap:silent, refresh:silent, refreshMatch:silent, observeGamesCarousel:()=>()=>{},
+  bootstrap:silent, refresh:silent, refreshMatch:silent, refreshNotifications:silent, observeGamesCarousel:()=>()=>{},
   loadMoreGames:silent, matchmakingBracket:silent, request:async()=>({ratings:{}}),
   messengerRequest:async(method,path)=>path.endsWith('/info')?room:path.endsWith('/presence')?
     {online:['maya','eli']}:{items:path.includes('?after=')?[]:items,room,older:null},
@@ -26,7 +26,7 @@ const savedGames=['chess','backgammon','mancala','checkers','hex'].map(id=>asset
 const recentGames=['checkers','reversi','hex','mancala','chess'].map(id=>assets[id]);
 const base={ready:true,network:true,baseUrl:'https://studio.invalid',account,accounts:[account],profile:account,
   messengerAvailable:true,savedGames,recentGames,popularGames:Object.values(assets),cursors:{recentGames:null,popularGames:null}};
-const scenes=['chat','call','connect4','chess','checkers','backgammon','catalog','detail','four','chessCall'];
+const scenes=['catalog','chat','call','chessCall','chess','checkers','backgammon','detail','four','connect4'];
 function stage(scene){
   const id=scene==='four'?'connect4':scene==='chessCall'?'chess':scene;
   const frames=boards[id], detail=scene==='detail';
@@ -49,7 +49,7 @@ function Studio(){
         show(index);
         if(frames)frames.slice(-4).forEach((frame,i)=>timers.push(setTimeout(()=>{
           portal.patch({selectedMatch:frame});
-        },1800+i*1100)));
+        },2700+i*1050)));
       },index*7200));
     });
     return ()=>timers.forEach(clearTimeout);
