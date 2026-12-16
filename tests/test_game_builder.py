@@ -15,6 +15,7 @@ from game_platform.api import create_app
 from game_platform import game_builder, game_builder_materials
 from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, BuildDeleted, Conversations, run_turn
 from game_platform.game_builder_codex import MODEL, CodexError, ReviewTurn, Session, command
+from game_platform.game_catalog import GameCatalog
 from game_platform.game_contract import verify_examples
 from game_platform.game_logic import InvalidMoveError
 from game_platform.game_ui_actions import exercise_opening_bid, scene_event
@@ -90,7 +91,6 @@ def test_builder_screenshot_reaches_the_model_as_an_image(monkeypatch):
     assert client.get(path, headers=other).status_code == 404
 
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
-    monkeypatch.setattr(agent, "catalog", lambda: {})
 
     def vision_response(instructions, prompt, *, inputs, **options):
         assert REQUEST["text"] in prompt
@@ -123,11 +123,24 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     conversations = Conversations(store)
     user_id = owner["X-User-Id"]
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
-    monkeypatch.setattr(agent, "catalog", lambda: {"existing": {"id": "existing", "name": "Square Game"}})
-    monkeypatch.setattr(agent, "review", lambda history, games, refresh: {
-        "name": "Three Squares", "outcome": "build" if len(history) > 1 else "clarification",
-        "matches": ["existing", "invented"], "message": "How should it differ from Square Game?",
-    })
+    game = SimpleNamespace(id="existing", name="Square Game", alternative_names=(),
+                           hidden_alternative_names=("Three-Squares",), description="Claim squares.")
+    store.seed_game_catalog(GameCatalog({game.id: game}, {}))
+    monkeypatch.setattr(platform, "find_game_by_addition_request_id", lambda _: pytest.fail("recovery scan"))
+    monkeypatch.setattr(agent, "game_api", lambda *args, **kwargs: pytest.fail("HTTP catalog request"))
+
+    def respond(instructions, prompt, **options):
+        context = json.loads(prompt)
+        first = len(context["conversation"]) == 1
+        if first:
+            match, = context["catalog_mentions"]["items"]
+            assert match["name"] == "Square Game" and "hidden_aliases" not in match
+        return json.dumps({
+            "name": "Three Squares", "outcome": "clarification" if first else "build",
+            "matches": [1, 777], "message": "How should it differ from Square Game?",
+        })
+
+    monkeypatch.setattr(agent, "respond", respond)
     applied = []
 
     def author(row, messages, platform, stage, publish, *, catalog_review):
@@ -247,8 +260,8 @@ def test_build_email_distinguishes_failure_from_a_normal_pause(review_outcome, a
         assert in_progress["active"] and in_progress["stage"] == "designing"
         return {"outcome": author_outcome, "message": "Builder reply"}
 
+    backing_store.seed_game_catalog(GameCatalog({"existing": SimpleNamespace(name="A related game")}, {}))
     agent = SimpleNamespace(
-        catalog=lambda: {"existing": {"id": "existing", "name": "A related game"}},
         review=lambda *args: {"name": "Three Squares", "outcome": review_outcome,
                               "message": "Catalog reply", "matches": ["existing"]},
         author=author,
@@ -296,33 +309,71 @@ def test_stalled_request_alerts_once_and_leaves_build_recoverable(monkeypatch, c
     assert list(store.take_stalled_alerts()) == []
 
 
-def test_review_research_can_use_web_search_and_sees_catalog_aliases_outside_shortlist(monkeypatch):
+def test_review_searches_large_local_catalog_in_one_session(monkeypatch, tmp_path):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
-    monkeypatch.setattr(game_builder, "CATALOG_BATCH", 1)
-    games = {
-        "squares": {"id": "squares", "name": "Square Game", "aliases": [], "description": "Claim squares."},
-        "tiles": {"id": "tiles", "name": "Tile Game", "aliases": ["Tile Chase"], "description": "Claim tiles."},
-    }
+    games = {str(i): SimpleNamespace(id=str(i), name=f"Square {i}", alternative_names=(),
+                                     hidden_alternative_names=(), description="Claim squares.")
+             for i in range(250)}
+    games["tiles"] = SimpleNamespace(id="tiles", name="Tile Game", alternative_names=("Chassé",),
+                                    hidden_alternative_names=("Tile Chase",),
+                                    description="Trade pieces.\n" + "a" * 400, code="private code")
     history = [{"role": "user", "text": "Look online for ideas which aren't in the BuildPlay catalog."}]
-    searches = []
-    reply = "Try a variant where players can trade spaces. Source: https://example.com/variants"
+    calls = []
+    reply = "Try trading spaces. Source: https://example.com/variants"
+    original_tempdir = game_builder.TemporaryDirectory
+    monkeypatch.setattr(game_builder, "TemporaryDirectory",
+                        lambda **kwargs: original_tempdir(dir=tmp_path, **kwargs))
 
-    def respond(instructions, prompt, *, schema, web_search):
-        searches.append(web_search)
+    def respond(instructions, prompt, *, schema, web_search, tools, call_tool, **options):
+        calls.append(web_search)
         context = json.loads(prompt)
         assert context["conversation"] == history
         assert context["latest_player_message"] == history[0]["text"]
-        if not web_search:
-            return json.dumps({"matches": [1] if context["catalog"][0]["ref"] == 1 else []})
-        assert context["catalog"][0]["name"] == "Square Game"
-        assert context["other_catalog_names_and_aliases"] == [["Tile Game", "Tile Chase"]]
-        return json.dumps({"name": "", "outcome": "answered", "message": reply, "matches": []})
+        assert context["catalog_size"] == 251 and not context["catalog_mentions"]["items"]
+        assert "Tile Game" not in prompt and "Square 1" not in prompt
+        assert [tool["name"] for tool in tools] == ["search_catalog"]
+        path, = tmp_path.glob("*/catalog.jsonl")
+        lines = path.read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 251 and "private code" not in lines[-1]
+        assert json.loads(lines[-1])["hidden_aliases"] == ["Tile Chase"]
+        for query in ["CHASSE\u0301", "tile-chase", "trade pieces"]:
+            item, = call_tool("search_catalog", {"queries": [query]})["items"]
+            assert item["name"] == "Tile Game" and item["aliases"] == ["Chassé"]
+            assert len(item["description"]) == 350 and "hidden_aliases" not in item
+        page = call_tool("search_catalog", {"queries": ["squares", "Tile Chase"]})
+        assert page["items"][0]["name"] == "Tile Game"
+        assert page["total"] == 251 and page["next_offset"] == len(page["items"])
+        last = call_tool("search_catalog", {"queries": [], "offset": 250})
+        assert last["items"] == [item] and last["next_offset"] is None
+        assert "error" in call_tool("read_scratch_file", {"filename": "catalog.jsonl"})
+        assert "error" in call_tool("search_catalog", {"queries": [], "offset": -1})
+        return json.dumps({"name": "", "outcome": "answered", "message": reply,
+                           "matches": [item["ref"], 200, 500]})
 
     monkeypatch.setattr(agent, "respond", respond)
     result = agent.review(history, games, lambda: None)
 
-    assert searches == [False, False, True]
-    assert result == {"name": "", "outcome": "answered", "message": reply, "matches": []}
+    assert calls == [True] and not list(tmp_path.iterdir())
+    assert result == {"name": "", "outcome": "answered", "message": reply, "matches": ["tiles"]}
+
+
+def test_interrupted_play_tests_still_recover_a_published_game(monkeypatch):
+    backing_store = query_store("builder")
+    platform = ScalablePlatform(store=backing_store)
+    owner = platform.create_user(display_name="Builder").id
+    store = Conversations(backing_store)
+    id = REQUEST["id"]
+    store.send(owner, id, game_builder.MessageIn(**REQUEST), create=True)
+    row = store.claim(owner, id)
+    store.update(row, stage="play_tests")
+    now = game_builder.time.time()
+    monkeypatch.setattr(game_builder.time, "time", lambda: now + game_builder.LEASE_SECONDS + 1)
+    game = SimpleNamespace(id="recovered", name="Published Game")
+    monkeypatch.setattr(platform, "find_game_by_addition_request_id",
+                        lambda secret: game if secret == row["secret"] else None)
+    run_turn(SimpleNamespace(), platform, store, store.claim(owner, id))
+    saved = store.get(owner, id)
+    assert saved["stage"] == "ready" and saved["game_id"] == game.id
 
 
 @pytest.mark.parametrize(("web_search", "item_type", "mode", "allowed"), [
