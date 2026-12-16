@@ -1,3 +1,4 @@
+import {gameCopy} from '../core/game-copy';
 import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, View, useWindowDimensions} from 'react-native';
 import {usesPublicRulesState} from '../core/public-game-state';
@@ -54,7 +55,7 @@ export function Walkthrough({game, data, viewportHeight, onExit}: {
       players,
       machine: new WalkthroughMachine(
         data.steps, players, walkthroughCall(game, players),
-        (source) => game.translations?.[getLocale()]?.tutorial_strings?.[source] ?? source),
+        (source) => gameCopy(game)(game.translations?.[getLocale()]?.tutorial_strings?.[source] ?? source)),
     };
   }
   const session = sessionRef.current;
@@ -104,7 +105,7 @@ export function Walkthrough({game, data, viewportHeight, onExit}: {
     : null;
   const board = message
     ? <View testID="walkthrough-stage" style={{backgroundColor: colors.surface, width: '100%', minWidth: 0}}>
-        <GameRenderer spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} suppressAutoAdvance
+        <GameRenderer identity={game} spec={game.declarative_ui} movePulse={game.match_display?.move_pulse} message={message} showToolbar={false} suppressAutoAdvance
           frameHeight={dockNavigation && bodyHeight > 0
             ? Math.max(96, bodyHeight - (range ? 0 : captionHeight + 16)) : undefined}
           contextKey={`walkthrough:${game.id}:${game.version}`}

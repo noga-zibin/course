@@ -188,7 +188,7 @@ phase logs, timing summaries and failure diagnostics are in
 `BuildPlay-ios-test-results`. Successful startup remains required for TestFlight.
 
 On a fresh GitHub simulator, the launch check seeds a local SVG grid match
-from the public version-pinned SVG package in
+from the synthetic layout fixture in
 `tests/fixtures/declarative/svg-grid.json`. Its screenshot covers
 disc alignment against the rack holes. The seed helper refuses existing app
 data and runs only for an explicit local-only CI launch; it creates no account

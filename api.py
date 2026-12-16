@@ -2907,6 +2907,26 @@ def bug_reports_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "bug-reports.html")
 
 
+def _catalog_description(game) -> str:
+    """Search aliases are searchable but are not public catalog copy."""
+    aliases = set()
+    for alias in game.hidden_alternative_names:
+        title = re.sub(r"(?i)\s*\(declarative\)$", "", alias).strip()
+        series = title.partition(": ")[0]
+        for text in (title, series if len(series) >= 4 else ""):
+            if text and text.casefold() not in game.name.casefold():
+                aliases.add(text)
+    if not aliases:
+        return game.description
+    pattern = r"(?<!\w)(?:" + "|".join(map(re.escape, sorted(aliases, key=len, reverse=True))) + r")(?!\w)"
+    def replace_title(match):
+        text = match.group()
+        if len(text) <= 4 and text.islower() and text not in aliases and text != game.description:
+            return text
+        return game.name
+    return re.sub(pattern, replace_title, game.description, flags=re.IGNORECASE)
+
+
 _PUBLIC_PAGES = {
     "support": ("support", "help", "call"),
     "terms": ("terms", "rules", "protect"),
@@ -2936,7 +2956,7 @@ def player_information(request: Request, platform: Platform) -> HTMLResponse:
         for game in sorted(catalog.games.values(), key=lambda item: item.name.casefold()):
             link = "https://buildplay.fun/game/" + quote(game.id, safe="")
             body += (f'<article dir="auto"><h2><a href="{link}">{html.escape(game.name)}</a></h2>'
-                     f'<p>{html.escape(game.description)}</p><small>v{game.version}</small></article>')
+                     f'<p>{html.escape(_catalog_description(game))}</p><small>v{game.version}</small></article>')
     else:
         body += (f'<h2>{text("report")}</h2><p>{text("instructions")}</p>'
                  '<a dir="ltr" href="mailto:admin@buildplay.fun">admin@buildplay.fun</a>')

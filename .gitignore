@@ -22,3 +22,12 @@ frontends/portal/modules/*/android/.cxx/
 static/app/
 
 # Generated guided-builder review artifacts (not source).
+
+# Production game content belongs in Firebase. Keep only the offline starter.
+/games/*
+!/games/declarative/
+/games/declarative/*
+!/games/declarative/tictactoe.json
+/store/review/games.html
+**/catalog-title-review.csv
+**/CATALOG-TITLES.md

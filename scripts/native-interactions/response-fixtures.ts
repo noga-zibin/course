@@ -125,7 +125,7 @@ function makeCase(slug:string,game:any,mode:string,level:number,setup=false,midg
       expected={action:'move',from:m.from,to:m.to};
     }else{
       const p=scene.pieces.find((p:any)=>p.move_targets?.length),t=scene.targets.find((t:any)=>p.move_targets.includes(t.id)&&t.id.endsWith('2'));
-      if(!t)throw Error('Missing Connect Four target: '+JSON.stringify(scene.targets));
+      if(!t)throw Error('Missing grid target: '+JSON.stringify(scene.targets));
       if(computer)actions.push({id:'tap-column',at:at(t)});
       else actions.push({id:'drag-disc',at:at(p),to:at(t),lift:spec.piece_types[p.type].height});
       expected={column:2};

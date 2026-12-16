@@ -92,14 +92,7 @@ say so instead of guessing what it contains."""
 GAME_DEFAULTS = """For a request to build a named traditional game, use its standard rules
 unless the player requests a variant. When a familiar name covers multiple variants
 and the player leaves the choice open, pick the most widely played conventional
-variant, state the choice, and proceed without asking for confirmation. A request
-to build poker with no further qualification means a heads-up, single-hand
-no-limit Texas Hold’em table. Support additional seats when the player asks for them.
-For Chinese Checkers, use the ordinary rules with ten marbles and the opposite
-tip as the goal. Use the shared axialStarBoard(4) for the board geometry in the
-rules and presentation. Treat extra camp restrictions as variants. In the standard
-rules, a marble may move into any empty position it can legally reach, including
-empty holes in an opponent's starting triangle. Jumps never remove marbles.
+variant, state the choice, and proceed without asking for confirmation.
 Look up unfamiliar rules and choose reasonable
 defaults for presentation and minor rule conventions. Use your own implementation and
 assets. A related game with different rules is not a duplicate. Ask for clarification
@@ -259,7 +252,6 @@ requested rules. If the catalog contains the same game, name it and ask what dis
 variant the player would like. Set outcome=clarification only for a specific question
 the player must answer before you can build. Set outcome=build when the player wants
 to build and the requested rules or conventional default are clear enough to start.
-If there is no duplicate, "Build poker" is outcome=build with heads-up no-limit Texas Hold’em.
 A selection from earlier
 suggestions can be a build request. Treat a confirmation as approval to proceed with
 the agreed game, even if earlier turns discussed other games. A failed earlier build

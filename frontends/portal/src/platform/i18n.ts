@@ -1,3 +1,4 @@
+import {gameCopy} from '../core/game-copy';
 import * as storage from './storage';
 import {isQuotaError,touchTranslationCache,translationEvictions} from './recoverable-cache';
 import {reportCacheFailure} from './cache-diagnostics';
@@ -89,8 +90,10 @@ export function localizeGame<T extends { id: string; version: number; name: stri
     tutorial_text:original('tutorial_text',game.tutorial_text??game.tutorial?.text)};
   const texts=gameTexts(game),authored=locale==='en'?null:game.translations?.[locale];
   const translated=(value:unknown)=>typeof value==='string'&&value.trim()?value:undefined;
-  const display=(value:any)=>typeof value==='string'?playerText(value):value;
-  return {...game,_sourceText:source,name:display(translated(texts?.name)||translated(texts?.display_name)||source.name),description:display(translated(texts?.description)||translated(texts?.short_description)||source.description),
+  const name=playerText(translated(texts?.name)||translated(texts?.display_name)||source.name);
+  const copy=gameCopy({name,hidden_alternative_names:game.hidden_alternative_names});
+  const display=(value:any)=>typeof value==='string'?copy(playerText(value)):value;
+  return {...game,_sourceText:source,name,description:display(translated(texts?.description)||translated(texts?.short_description)||source.description),
     game_logic_rules:display(translated(authored?.game_logic_rules)||source.game_logic_rules),
     game_ui_rules:display(translated(authored?.game_ui_rules)||source.game_ui_rules),
     tutorial_text:display(translateTutorial(source.tutorial_text,authored?.tutorial_strings))};

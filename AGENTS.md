@@ -35,7 +35,7 @@ For a Gradle failure, run one Gradle command with `--no-daemon --max-workers=1`.
 Use Tic-tac-toe for game-specific tests in routine backend and browser CI. Do
 not add game-specific tests for other games. Keep shared platform regression
 coverage, including tests that use a game as a fixture to exercise a shared
-feature. Existing per-game suites outside Tic-tac-toe are opt-in diagnostics.
+feature.
 
 # Walkthroughs
 
@@ -46,6 +46,10 @@ Include each caption in every locale’s tutorial strings. See the walkthrough
 contract in [the authoring guide](docs/declarative-games.md#guided-walkthroughs).
 
 # Updating game content
+
+Keep production game content in Firebase. Do not commit game exports, catalogs,
+title or alias lists, game-specific code, or per-game reports. Use the live API.
+Keep the offline Tic-tac-toe starter, generic test fixtures and store media.
 
 Use `PATCH /games/{game_id}` as the only game-content update API. Include the
 game's secret or the configured master password in the JSON field

@@ -24,8 +24,7 @@ The root validates the package; `$defs.scene` validates each scene and
 the `state_changed` and `ui_event` inputs; `$defs.event` defines local event
 payloads. The server also checks IDs,
 references, image data, topology and byte limits that JSON Schema cannot fully
-express. See [the spreadsheet requirements review](declarative-game-coverage.md)
-for the supported families and limits of this version.
+express.
 
 ## Catalog placement
 

@@ -42,12 +42,10 @@ scope of routine CI and do not add dedicated tests for other games.
    credentials in prompts, reports, logs, source or payload artifacts. Do not
    create replacement games or reset production data. Shared API changes use
    the existing CI and tested-revision deployment workflow.
-7. Rerun affected games on GitHub against the repaired published versions. Write
-   `docs/weekly-game-chaos-latest.md` with the date, seed, catalog count, coverage,
-   workflow links, findings, causes, fixes, commits and published versions. State
-   any unresolved or incomplete checks precisely and retain the evidence; never
-   claim a repair is verified unless it passed. Push the report to `main` and
-   include its path and a concise result in your final response.
+7. Rerun affected games on GitHub against the repaired published versions.
+   Keep per-game evidence, version details and repair notes private. Report the
+   seed, coverage, workflow links, verified fixes and unresolved checks directly
+   to the operator. Do not commit game data, repair patches or per-game reports.
 
 Do not increase VM resources or spend on paid scale tests. Keep the API healthy
 while this runs. The launcher stores private session logs and its latest final

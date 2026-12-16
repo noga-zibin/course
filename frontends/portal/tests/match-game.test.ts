@@ -8,24 +8,24 @@ const match = {game_id: '5f5293c3-2a3a-4eec-b631-9debf59be0ca', game_version: 1}
 const empty = () => ({matchGames: {}, selectedGame: null, games: [], savedGames: [], recentGames: [], popularGames: []});
 
 test('downloaded match name survives a catalog search or a missing catalog page', () => {
-  const sources = {...empty(), matchGames: {[`${match.game_id}@1`]: game(match.game_id, 'Backgammon')}, games: [game('different', 'Chess')]};
-  assert.equal(matchGameName(match, sources), 'Backgammon');
+  const sources = {...empty(), matchGames: {[`${match.game_id}@1`]: game(match.game_id, 'Example')}, games: [game('different', 'Chess')]};
+  assert.equal(matchGameName(match, sources), 'Example');
   sources.games = [];
-  assert.equal(matchGameName(match, sources), 'Backgammon');
+  assert.equal(matchGameName(match, sources), 'Example');
 });
 
 test('pinned package name wins over a selected or catalog version', () => {
-  const sources = {...empty(), matchGames: {[`${match.game_id}@1`]: game(match.game_id, 'Pinned Backgammon')},
-    selectedGame: game(match.game_id, 'New Backgammon', 2), savedGames: [game(match.game_id, 'Saved Backgammon', 3)]};
-  assert.equal(matchGameName(match, sources), 'Pinned Backgammon');
-  assert.equal(matchGameName(match, {...sources, matchGames: {}, savedGames: [game(match.game_id, 'Pinned Saved Backgammon')]}), 'Pinned Saved Backgammon');
+  const sources = {...empty(), matchGames: {[`${match.game_id}@1`]: game(match.game_id, 'Pinned Example')},
+    selectedGame: game(match.game_id, 'New Example', 2), savedGames: [game(match.game_id, 'Saved Example', 3)]};
+  assert.equal(matchGameName(match, sources), 'Pinned Example');
+  assert.equal(matchGameName(match, {...sources, matchGames: {}, savedGames: [game(match.game_id, 'Pinned Saved Example')]}), 'Pinned Saved Example');
 });
 
 test('selected, saved, recent and popular game metadata can provide missing names', () => {
-  const record = game(match.game_id, 'Backgammon', 2);
-  assert.equal(matchGameName(match, {...empty(), selectedGame: record}), 'Backgammon');
+  const record = game(match.game_id, 'Example', 2);
+  assert.equal(matchGameName(match, {...empty(), selectedGame: record}), 'Example');
   for (const source of ['games', 'savedGames', 'recentGames', 'popularGames']) {
-    assert.equal(matchGameName(match, {...empty(), [source]: [record]}), 'Backgammon');
+    assert.equal(matchGameName(match, {...empty(), [source]: [record]}), 'Example');
   }
 });
 

@@ -208,8 +208,8 @@ def saved_card_title(name):
 
 def parse_game_slugs(text):
     values = text.split(",")
-    if not values or len(set(values)) != len(values) or not set(values) <= {"tictactoe", "connect4", "checkers"}:
-        raise ValueError("Audit games must be unique reviewed slugs: tictactoe,connect4,checkers")
+    if not values or len(set(values)) != len(values) or not set(values) <= {"tictactoe"}:
+        raise ValueError("Audit games must be unique reviewed slugs: tictactoe")
     return values
 
 

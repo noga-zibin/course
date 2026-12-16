@@ -21,8 +21,7 @@ create and participate in matches; game publication is managed by the platform.
 
 **Native-ready declarative games:** [requirements](docs/declarative-game-requirements.md),
 [authoring guide](docs/declarative-games.md),
-[JSON schema](schemas/declarative-ui.schema.json),
-[spreadsheet coverage review](docs/declarative-game-coverage.md), and
+[JSON schema](schemas/declarative-ui.schema.json), and
 [the complete Tic-tac-toe example](games/declarative/tictactoe.json). Submit a `declarative_ui` package
 instead of game HTML; pure QuickJS presentation turns state messages into JSON
 boards, pieces, images and controls, then requests moves through the existing

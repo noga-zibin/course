@@ -106,3 +106,12 @@ def test_player_resources_are_public_localized_and_linked():
     safety = client.get("/child-safety?lang=ar")
     assert safety.headers["content-language"] == "ar"
     assert 'dir="rtl"' in safety.text and "سلامة الأطفال" in safety.text
+
+
+def test_game_directory_keeps_hidden_search_terms_out_of_display_copy():
+    from types import SimpleNamespace
+    from game_platform.api import _catalog_description
+
+    game = SimpleNamespace(name="Current title", hidden_alternative_names=["Former Name", "Earlier (X)"],
+                           description="Former Name and Earlier (X). Former Names stay unchanged.")
+    assert _catalog_description(game) == "Current title and Current title. Former Names stay unchanged."

@@ -223,11 +223,8 @@ jobs:
           git diff --quiet --no-renames "$previous" "$target" -- . \
             ':(exclude).github/workflows/ci.yml' \
             ':(exclude)deploy/sync_oauth_config.py' \
-            ':(exclude)docs/weekly-game-chaos-latest.md' \
-            ':(exclude)games/repairs/README.md' \
             ':(exclude)scripts/native-interactions/ios.sh' \
-            ':(exclude,glob)scripts/native-interactions/InteractionTests/**' \
-            ':(exclude,glob)games/repairs/*.patch' || changed=$?
+            ':(exclude,glob)scripts/native-interactions/InteractionTests/**' || changed=$?
           case "$changed" in
             0) ;;
             1) exit 3 ;;

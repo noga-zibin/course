@@ -1,3 +1,4 @@
+import {gameCopy, sceneCopy} from '../core/game-copy';
 import {AccountScopeChangedError} from '../core/account-scope';
 import {recordDiagnosticLog,recordDiagnosticEvent} from '../core/diagnostics';
 import {createDragFrames} from '../core/dragFrames';
@@ -26,6 +27,7 @@ import {playGameMoveSound,unlockGameSounds} from './gameSound';
 import type {MovePulse} from './matchBoardLayout';
 
 export type GameRendererProps = {
+  identity?: Parameters<typeof gameCopy>[0];
   spec: unknown;
   message: StateMessage;
   presentationHistory?: {view:Json;move_count:number;last_move_player_index?:number|null}[];
@@ -96,7 +98,7 @@ type Gesture = {
 };
 type Display = {scene: Scene; previous: Scene; animate: boolean; feedback?:boolean; serial: number; replay:boolean;ghosts:Piece[];inferGroups?:boolean;moves?:Map<string,MoveTrack>;tracks?:Map<string,SceneTrack>;started?:number};
 
-function Renderer({spec, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onScene,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
+function Renderer({spec, identity, message, presentationHistory, onMove, onError, deliveryKey,onAnimationStateChange,onScene,showToolbar=true,showDestinationsAfterSelection=false,publicView=false,omitPieceId,boardPresentation,movePulse,frameHeight,fillFrame=false,fullscreen=false,soundEnabled=false,suppressAutoAdvance=false}: GameRendererProps & {spec: GameSpec}) {
   const [display, setDisplay] = useState<Display>({scene: {}, previous: {}, animate: false, serial: 0,replay:false,ghosts:[]});
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -249,6 +251,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
     const {result,resolved} = prepared;
     const raw = result.scene;
     let next = boardPresentation ? boardPresentation.presentScene(resolved,latest.current!,sceneRef.current,lastPaint.current) : resolved;
+    if(identity?.hidden_alternative_names?.length)next=sceneCopy(next,gameCopy(identity));
     const message=latest.current!;
     const moveCount=message.move_count;
     const previousMoveCount=lastPaint.current?.move_count;
