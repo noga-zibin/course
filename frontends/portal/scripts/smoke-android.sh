@@ -13,7 +13,9 @@ query_link() {
 }
 
 for host in buildplay.fun www.buildplay.fun; do
-  for route in '' / /portal '/portal#game=tictactoe' /portal/ /static/portal.html /match/abcd /user/abcd /game/bundled-tictactoe; do
+  for route in '' / /portal '/portal#game=tictactoe' /portal/ /static/portal.html /static/welcome.html /static/app/index.html \
+    /support /privacy /privacy/ /delete-account /child-safety /terms /game-index /static/privacy.html \
+    /static/delete-account.html /i/abcd /invite/abcd /match/abcd /user/abcd /game/bundled-tictactoe; do
     url="https://$host$route"
     result=$(query_link "$url")
     if [[ "$result" != *"$package_name/"* ]]; then
@@ -21,7 +23,7 @@ for host in buildplay.fun www.buildplay.fun; do
       exit 1
     fi
   done
-  for route in /auth/app-login /admin/bug-reports /matches/example; do
+  for route in /auth/app-login /auth/oauth/apple/callback /.well-known/assetlinks.json /v2/games /support/private /admin/bug-reports /matches/example; do
     url="https://$host$route"
     result=$(query_link "$url")
     if [[ "$result" == *"$package_name/"* ]]; then

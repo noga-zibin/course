@@ -2830,6 +2830,15 @@ def user_link(code: str, request: Request, platform: Platform) -> HTMLResponse:
     return _portal_link_page(request, title, "Open BuildPlay to start a chat.")
 
 
+@debug_router.get("/i/{token}")
+@debug_router.get("/invite/{token}")
+def legacy_invitation_page(token: str) -> FileResponse:
+    """Let the browser player handle older invitation links at their original URL."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", token):
+        raise HTTPException(404, "invite not found")
+    return FileResponse(_STATIC_DIR / "app/index.html")
+
+
 @debug_router.get("/match/{code}")
 def match_invite_link(code: str, request: Request, platform: Platform) -> HTMLResponse:
     """Keep the invite path intact for browser routing and native app links."""

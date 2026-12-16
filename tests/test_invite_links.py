@@ -71,6 +71,15 @@ def test_stable_match_link_opens_the_portal_without_a_redirect(api: Api):
     assert response.history == []
 
 
+def test_legacy_invitation_paths_keep_the_original_url(api: Api):
+    for prefix in ("/i/", "/invite/"):
+        response = api.request("GET", prefix + "legacy-token")
+        assert response.status_code == 200
+        assert 'id="root"' in response.text
+        assert response.history == []
+        assert api.request("GET", prefix + "invalid.token").status_code == 404
+
+
 def test_invite_management_and_qr_pages_are_removed(api: Api):
     assert api.request("GET", "/invites").status_code == 404
     assert api.request("GET", "/invites/wxyz/qr.svg").status_code == 404
@@ -91,6 +100,10 @@ def test_domain_associations_are_public_json_with_current_signed_apps(api: Api):
     assert exclusion == {"#": "app-login=*", "exclude": True}
     assert {route["/"] for route in routes} == {
         "/", "/portal", "/portal/", "/static/portal.html", "/match/*", "/game/*", "/user/*",
+        "/i/*", "/invite/*", "/static/welcome.html", "/static/app/", "/static/app/index.html",
+        "/static/privacy.html", "/static/delete-account.html",
+        *(name + suffix for name in ("/privacy", "/support", "/delete-account", "/game-index",
+                                     "/terms", "/child-safety") for suffix in ("", "/")),
     }
     assert {entry["target"]["package_name"] for entry in android.json()} == {"fun.buildplay", "fun.buildplay.debug"}
     for entry in android.json():

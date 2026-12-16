@@ -20,10 +20,10 @@ function PolicyText({block,openLink}: {block:PolicyBlock;openLink:(url:string)=>
 
 /** Bundled from the canonical public policy, including its original links.
  * The shared dialog keeps it inside the app and supports offline reading. */
-export function PrivacyDialog({visible,onClose}: {visible:boolean;onClose:()=>void}) {
+export function PrivacyDialog({visible,onClose,onHome}: {visible:boolean;onClose:()=>void;onHome?:()=>void}) {
   const [error,setError]=useState('');
   useEffect(()=>{if(visible)setError('');},[visible]);
-  const openLink=(url:string)=>{void Linking.openURL(url).catch(reason=>setError(reason instanceof Error?reason.message:String(reason)));};
+  const openLink=(url:string)=>{if(onHome&&url==='https://buildplay.fun/'){onHome();return;}void Linking.openURL(url).catch(reason=>setError(reason instanceof Error?reason.message:String(reason)));};
   return <Dialog visible={visible} title={copyText(blocks.find(block=>block.kind==='title')!.text)} onClose={onClose} wide>
     <View testID="privacy-policy-content" style={{gap:16}}>
       {error&&<Notice error>{error}</Notice>}

@@ -1,4 +1,7 @@
-export type PlayerLink = {kind: 'match'; id: string}
+export const publicPages = ['/privacy','/delete-account','/support','/terms','/child-safety','/game-index'] as const;
+export type PublicPage = {kind:'public'; id:typeof publicPages[number]; lang?:string};
+
+export type PlayerLink = PublicPage | {kind: 'match'; id: string}
   | {kind: 'game' | 'invite' | 'rematch' | 'chat' | 'friend' | 'build' | 'feedback' | 'approvals' | 'user' | 'app-login'; id: string}
   | {kind: 'screen'; id: 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals'};
 
@@ -19,20 +22,29 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
   const url = trustedPlayerUrl(raw, baseUrl);
   if (!url) return null;
   const path = url.protocol === 'buildplay:' && url.hostname === 'match' ? `/match${url.pathname}` : url.pathname;
+  if (url.protocol === 'https:' || url.protocol === 'http:') {
+    const canonical = path.replace(/^\/static\/(privacy|delete-account)\.html$/, '/$1').replace(/\/$/, '');
+    const id = publicPages.find(page => page === canonical);
+    if (id) {
+      // Never forward account handoff fragments or tracking parameters into the reader.
+      const lang = url.searchParams.get('lang');
+      return lang && /^[a-z]{2}([-_][a-z]{2,4})?$/i.test(lang) ? {kind:'public',id,lang} : {kind:'public',id};
+    }
+  }
   const game = /^\/game\/([A-Za-z0-9_-]{1,128})\/?$/.exec(path);
   if (game) return {kind: 'game', id: game[1]};
   const user = /^\/user\/([a-z]{4,})\/?$/.exec(path);
   if (user) return {kind: 'user', id: user[1]};
   const canonicalInvite = /^\/match\/([a-z]+)\/?$/.exec(path);
   if (canonicalInvite) return {kind: 'invite', id: canonicalInvite[1]};
-  const legacyInvite = /^\/i\/([A-Za-z0-9_-]+)$/.exec(path);
+  const legacyInvite = /^\/(?:i|invite)\/([A-Za-z0-9_-]{1,128})\/?$/.exec(path);
   if (legacyInvite) return {kind: 'invite', id: legacyInvite[1]};
   const fragment = new URLSearchParams(url.hash.slice(1));
   if (path === '/auth/app-login') {
     const id = fragment.get('app-login');
     return id && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? {kind: 'app-login', id} : null;
   }
-  if (!['', '/', '/portal', '/portal/', '/static/portal.html', '/static/app/', '/static/app/index.html'].includes(path)) return null;
+  if (!['', '/', '/portal', '/portal/', '/static/portal.html', '/static/welcome.html', '/static/app/', '/static/app/index.html'].includes(path)) return null;
   const build=fragment.get('build');
   if(build&&/^[A-Za-z0-9_-]{16,80}$/.test(build))return {kind:'build',id:build};
   const feedback=fragment.get('feedback');
@@ -62,4 +74,14 @@ export function matchInviteUrl(code: string, baseUrl: string): string | null {
   const path = matchInvitePath(code);
   if (!path) return null;
   try { return new URL(path, baseUrl).href; } catch { return null; }
+}
+
+// A chat message or document must never perform an account handoff.
+export function inAppDestination(raw:string,base:string):PlayerLink|null {
+  if(!/^https:\/\//i.test(raw))return null;
+  const url=trustedPlayerUrl(raw,base);
+  if(!url)return null;
+  const fragment=new URLSearchParams(url.hash.slice(1));
+  if(['link-email','link-oauth','app-login'].some(key=>fragment.has(key)))return null;
+  return playerLink(raw,base);
 }

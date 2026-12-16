@@ -248,7 +248,7 @@ function MatchChatBar({navigation}:{navigation:MatchChatNavigation}){
 }
 
 function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,fill,menu,matchNavigation}:ShareProps & {fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
-  const {p,run,openMatch,notify,callGame}=useApp();
+  const {p,run,openMatch,notify,callGame,openPlayerUrl}=useApp();
   const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
   const {height:windowHeight}=useWindowDimensions();
@@ -467,7 +467,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     const i=row.item;
     const own=i.sender===me;
     const message=i.kind==='text'&&i.text.split(/(https?:\/\/[^\s]+)/gi).map((part,index)=>/^https?:\/\//i.test(part)
-      ? <Text accessibilityRole="link" key={index} onPress={()=>run(()=>Linking.openURL(part))} style={{textDecorationLine:'underline'}}>{part}</Text>
+      ? <Text accessibilityRole="link" key={index} onPress={()=>run(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(part):Linking.openURL(part))} style={{textDecorationLine:'underline'}}>{part}</Text>
       : part);
     return <View collapsable={false} ref={view=>{if(view)bubbles.current.set(messageKey(i),view);else bubbles.current.delete(messageKey(i));}} style={[s.bubble,own?s.mine:s.theirs]}>
         {group&&!own&&<Copy small numberOfLines={1} style={{color:colors.blue,fontWeight:'700'}}>{room.members[i.sender]}</Copy>}

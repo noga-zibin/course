@@ -71,8 +71,8 @@ function PhoneCountryPicker({country, locale, onSelect}: {
   </View>;
 }
 
-export function AccountDialog({visible,onClose,required=false,loginError}: {visible:boolean;onClose:()=>void;required?:boolean;loginError?:string|null}) {
-  const {p}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
+export function AccountDialog({visible,onClose,required=false,loginError,children}: {children?:React.ReactNode;visible:boolean;onClose:()=>void;required?:boolean;loginError?:string|null}) {
+  const {p,openPlayerUrl}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const [codeRequestError,setCodeRequestError]=useState('');
   const [editing,setEditing]=useState(false),[error,setError]=useState(''),[confirmLink,setConfirmLink]=useState<number|null>(null),[approvedLink,setApprovedLink]=useState<number|null>(null);
@@ -98,6 +98,7 @@ export function AccountDialog({visible,onClose,required=false,loginError}: {visi
   const linked:LinkedLogin[]=fresh?.epoch===epoch&&fresh.source===savedLinks?fresh.links:savedLinks??[];
   const deletion=accountDeletion(p.account,p.profile);
   const close=()=>{++revision.current;setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);onClose();};
+  const openResource=(url:string)=>act(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(url):Linking.openURL(url));
   const googleClientId=p.authConfig?.google_client_id;
   const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone')}]:[])];
   const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
@@ -281,9 +282,10 @@ export function AccountDialog({visible,onClose,required=false,loginError}: {visi
     {!required&&providerButtons}
     <Row>
       <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>
-      <Button secondary compact onPress={()=>act(()=>Linking.openURL('https://buildplay.fun/support'))}>{copyText('Support')}</Button>
-      <Button secondary compact onPress={()=>act(()=>Linking.openURL('https://buildplay.fun/terms'))}>{copyText('Community rules')}</Button>
+      <Button secondary compact onPress={()=>openResource('https://buildplay.fun/support')}>{copyText('Support')}</Button>
+      <Button secondary compact onPress={()=>openResource('https://buildplay.fun/terms')}>{copyText('Community rules')}</Button>
     </Row>
-    <PrivacyDialog visible={visible&&privacy} onClose={()=>setPrivacy(false)} />
+    <PrivacyDialog onHome={Platform.OS!=='web'&&openPlayerUrl?()=>{setPrivacy(false);void openResource('https://buildplay.fun/');}:undefined} visible={visible&&privacy} onClose={()=>setPrivacy(false)} />
+    {children}
   </Dialog>;
 }

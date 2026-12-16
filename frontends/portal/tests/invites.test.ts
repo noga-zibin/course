@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PortalStore} from '../src/core';
-import {matchInviteUrl, playerLink} from '../src/core/links';
+import {inAppDestination, matchInviteUrl, playerLink} from '../src/core/links';
 import {rememberUrlAttribution, newAccountAttribution} from '../src/core/attribution';
 import {notificationTarget} from '../src/core/notifications';
 import {notificationData} from '../src/platform/notifications-shared';
@@ -154,4 +154,32 @@ test('an explicit watch choice survives saved login without accepting the invita
 
 test('overlapping App and core invitation accepts share one request',async()=>{
   const f=await fixture(true);try{await f.store.actions.openInvite('abcd');f.calls.length=0;const [one,two]=await Promise.all([f.store.actions.acceptInvite('abcd'),f.store.actions.acceptInvite('abcd')]);assert.equal(one?.id,two?.id);assert.equal(f.calls.filter(call=>call.method==='POST'&&call.url.pathname.endsWith('/accept')).length,1);}finally{f.restore();}
+});
+
+test('public links work on both domains and only pass a language to the reader',()=>{
+  for(const host of [base,'https://www.buildplay.fun']){
+    for(const id of ['/privacy','/delete-account','/terms','/support','/child-safety','/game-index']){
+      assert.deepEqual(playerLink(host+id,base),{kind:'public',id});
+      assert.deepEqual(inAppDestination(host+id+'/?lang=he&campaign=abc#chat=abc',base),{kind:'public',id,lang:'he'});
+    }
+    for(const id of ['/privacy','/delete-account']){
+      assert.deepEqual(playerLink(host+'/static'+id+'.html?lang=invalid',base),{kind:'public',id});
+    }
+    assert.deepEqual(inAppDestination(host+'/portal#build',base),{kind:'screen',id:'build'});
+    assert.deepEqual(inAppDestination(host+'/portal#calls',base),{kind:'screen',id:'calls'});
+    assert.deepEqual(inAppDestination(host+'/portal#chat=abc',base),{kind:'chat',id:'abc'});
+    assert.deepEqual(inAppDestination(host+'/invite/old-code',base),{kind:'invite',id:'old-code'});
+  }
+});
+
+test('public documents and chat cannot invoke account handoffs or open arbitrary pages inside the player',()=>{
+  for(const path of ['/support/private','/admin','/v2/games','/.well-known/assetlinks.json',
+    '/auth/app-login#app-login=abc','/portal#app-login=abc','/portal#link-email=abc',
+    '/portal#link-oauth=abc&ticket=example','/auth/oauth/apple/callback']){
+    assert.equal(inAppDestination(base+path,base),null,path);
+  }
+  for(const url of ['https://buildplay.fun.example/privacy','https://user@buildplay.fun/support',
+    'https://buildplay.fun:444/privacy','buildplay:///portal#build','javascript:alert(1)']){
+    assert.equal(inAppDestination(url,base),null,url);
+  }
 });

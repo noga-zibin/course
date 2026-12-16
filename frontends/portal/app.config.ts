@@ -10,6 +10,8 @@ if (iosGoogleClientId && !/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(i
   throw new Error('IOS_GOOGLE_CLIENT_ID must be an iOS OAuth client ID.');
 }
 const iosPushEnabled = Boolean(projectId && process.env.BUILDPLAY_IOS_PUSH_ENABLED === '1');
+// Exact public pages only. In particular /auth, API routes and /.well-known stay on the server.
+const publicPages = ['/support', '/terms', '/child-safety', '/game-index', '/privacy', '/delete-account'];
 const appLinkHosts = ['buildplay.fun', 'www.buildplay.fun'];
 const androidVersionCodeValue = process.env.BUILDPLAY_ANDROID_VERSION_CODE ?? '2';
 const androidVersionCode = Number(androidVersionCodeValue);
@@ -42,7 +44,11 @@ const config: ExpoConfig = {
     intentFilters: [{action: 'VIEW', autoVerify: true,
       category: ['BROWSABLE', 'DEFAULT'],
       data: appLinkHosts.flatMap(host => [
-        ...['', '/', '/portal', '/portal/', '/static/portal.html'].map(path => ({scheme: 'https', host, path})),
+        ...['', '/', '/portal', '/portal/', '/static/portal.html', '/static/welcome.html',
+          '/static/app/', '/static/app/index.html', '/static/privacy.html', '/static/delete-account.html',
+          ...publicPages.flatMap(path => [path, path + '/'])].map(path => ({scheme: 'https', host, path})),
+        {scheme: 'https', host, pathPrefix: '/i/'},
+        {scheme: 'https', host, pathPrefix: '/invite/'},
         {scheme: 'https', host, pathPrefix: '/match/'},
         {scheme: 'https', host, pathPrefix: '/user/'},
         {scheme: 'https', host, pathPrefix: '/game/'},

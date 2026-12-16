@@ -36,7 +36,7 @@ import {ErrorBoundary} from './ui/ErrorBoundary';
 import {readLocalUiTest} from './platform/legacy';
 import {chatReceipt,notificationIsForMatch,notificationTarget} from './core/notifications';
 import {useReadNotifications} from './ui/useReadNotifications';
-import {playerLink,matchInvitePath} from './core/links';
+import {playerLink,matchInvitePath,inAppDestination,type PublicPage} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
 import {subscribeAuthHandoff, takeStoredAuthResponse, takeOAuthLinkResult} from './platform/auth-handoff';
 import {takeGoogleRedirect} from './platform/google-redirect';
@@ -140,6 +140,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     const unsubscribe=subscribeAuthHandoff(p.baseUrl,auth=>{void p.actions.importLogin(auth).catch(()=>{});});
     return ()=>{active=false;unsubscribe();};
   },[p.ready,p.baseUrl]);
+  const [publicPage,setPublicPage]=useState<PublicPage|null>(null);
   const [account, setAccount] = useState<boolean|null>(null);
   const loginRequired=Platform.OS==='web'&&!p.account;
   const [menuDestination,setMenuDestination]=useState<'account'|'inbox'|'report'|null>(null);
@@ -253,6 +254,19 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     if(!raw)return;
     onCloseMatchMenu();
     const target=playerLink(raw,routeBase);
+    if(target?.kind==='public'){
+      if(Platform.OS!=='web'){
+        setInbox(current=>current===null?null:false);
+        setPublicPage(target);
+      }
+      return;
+    }
+    if(Platform.OS!=='web'&&target&&target.kind!=='app-login'){
+      setPublicPage(null);
+      setAccount(current=>current===null?null:false);
+      setInbox(current=>current===null?null:false);
+      closeMatchChat();
+    }
     const homeUrl=new URL(raw,routeBase);
     const fragment=new URLSearchParams(homeUrl.hash.slice(1));
     const emailToken=fragment.get('link-email'),provider=fragment.get('link-oauth');
@@ -296,6 +310,11 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     else if(target.kind==='screen') {setBuildId('');setFeedbackId('');clearInvite();p.actions.clearGame();setScreen(target.id);}
   };
 
+  const openPlayerUrl=async(url:string)=>{
+    if(inAppDestination(url,routeBase))await receiveLink(url);
+    else if(!playerLink(url,routeBase))await Linking.openURL(url);
+  };
+
   const openBuild=(id:string)=>{
     if(!id){navigate('build');return;}
     clearInvite();p.actions.clearGame();setBuildId(id);setScreen('build');
@@ -316,7 +335,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     else await openMatch(target.id);
   };
   const notificationDelivery = useNotificationDelivery(p, openNotificationUrl, setNotice, localOnly);
-  const destinationVisible=!account&&!inbox&&!matchMenuOpen&&!call&&!incomingCall&&!p.notificationPromptReady;
+  const destinationVisible=!publicPage&&!account&&!inbox&&!matchMenuOpen&&!call&&!incomingCall&&!p.notificationPromptReady;
   const visibleMatch=p.selectedMatch;
   const matchDestinationId=destinationVisible&&!matchChatOpen&&p.replayIndex===null&&visibleMatch&&
     !visibleMatch.localMode&&(visibleMatch.status==='waiting_for_players'||p.game?.id===visibleMatch.game_id&&p.game.version===visibleMatch.game_version)
@@ -375,7 +394,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     for (const item of p.notifications) observed.ids.add(item.id);
   }, [p.notifications,visitedMatchNotification]);
   useEffect(() => {
-    if (matchMenuOpen || account || inbox || !p.notificationPrompt || p.notificationPromptReady || !notificationDelivery.status) return;
+    if (publicPage || matchMenuOpen || account || inbox || !p.notificationPrompt || p.notificationPromptReady || !notificationDelivery.status) return;
     let active = true;
     void (async () => {
       const status = await notificationDelivery.checkStatus();
@@ -385,7 +404,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       } else await p.actions.claimNotificationPrompt(status.subscribed);
     })().catch(() => {if (active) p.actions.dismissNotificationPrompt();});
     return () => {active = false;};
-  }, [matchMenuOpen,account,inbox,p.account?.id,p.baseUrl,p.notificationPrompt,p.creationReminder,p.notificationPromptReady,p.profile?.notifications_enabled,notificationDelivery.status,notificationDelivery.checkStatus]);
+  }, [publicPage,matchMenuOpen,account,inbox,p.account?.id,p.baseUrl,p.notificationPrompt,p.creationReminder,p.notificationPromptReady,p.profile?.notifications_enabled,notificationDelivery.status,notificationDelivery.checkStatus]);
 
   const [openingLink,setOpeningLink]=useState(false);
   const [launchLink,setLaunchLink]=useState<{url:string;attributed:boolean}|null>(null);
@@ -403,7 +422,8 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     }
   });}, []);
   useEffect(()=>{
-    if(!p.ready||!launchLink)return;
+    if(!launchLink)return;
+    if(!p.ready&&playerLink(launchLink.url,routeBase)?.kind!=='public')return;
     setLaunchLink(null);
     void run(()=>receiveLink(launchLink.url,launchLink.attributed));
   },[p.ready,launchLink]);
@@ -616,6 +636,10 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const Approvals=screen==='approvals'?(require('./ui/Feedback') as typeof import('./ui/Feedback')).Approvals:null;
   const Leaderboard=screen==='leaderboard'?(require('./ui/Leaderboard') as typeof import('./ui/Leaderboard')).Leaderboard:null;
   const Record=screen==='record'?(require('./ui/Record') as typeof import('./ui/Record')).Record:null;
+  const PublicPageDialog=publicPage?(require('./ui/PublicPageDialog') as typeof import('./ui/PublicPageDialog')).PublicPageDialog:null;
+  const reader=publicPage&&PublicPageDialog?<PublicPageDialog page={publicPage} key={publicPage.id+publicPage.lang}
+    onClose={()=>setPublicPage(null)} onNavigate={url=>void run(()=>openPlayerUrl(url))}
+    onAccount={()=>{setPublicPage(null);setAccount(true);}}/>:null;
   const AccountDialog=((loginRequired&&p.ready)||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
   const CallOverlay=call?(require('./ui/CallOverlay') as typeof import('./ui/CallOverlay')).CallOverlay:null;
   const contentBody=<>
@@ -653,7 +677,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       {game_id:gameId,target_player_count:target,nonce:randomUUID()});
     await openMatch(match.id,match);
   }} : undefined;
-  return <Context.Provider value={{p,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
+  return <Context.Provider value={{p,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
     <SafeAreaView style={[s.safe,{direction:getDirection()}]} edges={['top','bottom','left','right']}>
       <StatusBar style="light" />
       {loginRequired ? (!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>) : <>
@@ -698,11 +722,12 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
           onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
             ? {...current,participants:count}:current)}
           play={()=>{setPickGame(v=>v+1);navigate('chats');setFriendCode('');setFriend('');setChat(call.room);}}/>}
-        {!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
+        {!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
         {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
       </>}
       {AccountDialog&&<AccountDialog visible={loginRequired?p.ready:!!account} required={loginRequired}
-        onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}/>}
+        onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}>{account&&reader}</AccountDialog>}
+      {!account&&reader}
     </SafeAreaView>
   </Context.Provider>;
 }
