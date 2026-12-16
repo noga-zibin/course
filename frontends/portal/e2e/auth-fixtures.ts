@@ -10,7 +10,16 @@ export async function verifiedSignInFixtures(page:Page,accounts:any[]){
     (window as any).__testGoogle=state;
     (window as any).google={accounts:{id:{
       initialize({callback}:any){state.current=callback;state.callbacks.push(callback);},
-      renderButton(holder:HTMLElement,options:{locale?:string}){const button=document.createElement('button');button.textContent='Test Google sign-in';button.dataset.locale=options.locale;button.onclick=()=>state.current?.({credential:state.token});holder.appendChild(button);},
+      renderButton(holder:HTMLElement,options:{locale:string;width:number;text:string;logo_alignment:string}){
+        const button=document.createElement('button');
+        button.textContent='Test Google sign-in';
+        button.dataset.locale=options.locale;
+        button.dataset.text=options.text;
+        button.dataset.logoAlignment=options.logo_alignment;
+        Object.assign(button.style,{display:'block',width:options.width+'px',height:'40px'});
+        button.onclick=()=>state.current?.({credential:state.token});
+        holder.appendChild(button);
+      },
     }}};
   });
   await page.route('**/auth/me',route=>{

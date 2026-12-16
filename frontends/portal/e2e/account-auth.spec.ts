@@ -53,6 +53,46 @@ test('Google sign-in can recover when its script initially fails to load', async
   expect(loads).toBe(2);
 });
 
+test('login providers keep a common icon column and centered labels when resized', async ({page}) => {
+  await verifiedSignInFixtures(page, []);
+  await page.route('**/auth/config', route => route.fulfill({json: {
+    google_client_id: 'fixture-google-client', oauth_providers: ['discord', 'apple', 'github'],
+  }}));
+  await page.goto('/');
+  const login = page.getByRole('dialog', {name: 'Log in', exact: true});
+  const google = login.getByRole('button', {name: 'Test Google sign-in'});
+  await expect(google).toHaveAttribute('data-text', 'continue_with');
+  await expect(google).toHaveAttribute('data-logo-alignment', 'left');
+  for (const width of [390, 820]) {
+    await page.setViewportSize({width, height: 800});
+    const apple = login.getByRole('button', {name: 'Continue with Apple'});
+    await expect(apple).toBeVisible();
+    const row = (await apple.boundingBox())!;
+    expect(row.width).toBeLessThanOrEqual(Math.min(width, 400));
+    if (width === 820) expect(row.width).toBe(400);
+    await expect.poll(async () => (await google.boundingBox())?.width).toBe(row.width);
+    const first = (await google.boundingBox())!;
+    let bottom = first.y + first.height;
+    for (const provider of ['Apple', 'GitHub', 'Discord']) {
+      const label = 'Continue with ' + provider;
+      const button = login.getByRole('button', {name: label});
+      const box = (await button.boundingBox())!;
+      expect(box).toMatchObject({x: first.x, width: first.width, height: first.height});
+      expect(box.y - bottom).toBe(10);
+      bottom = box.y + box.height;
+      const centers = await button.getByText(label, {exact: true}).evaluate(text => {
+        const icon = text.previousElementSibling!.firstElementChild!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const caption = range.getBoundingClientRect();
+        return {icon: icon.x + icon.width / 2, caption: caption.x + caption.width / 2};
+      });
+      expect(centers.icon).toBeCloseTo(first.x + 20, 0);
+      expect(centers.caption).toBeCloseTo(first.x + first.width / 2 + 19, 0);
+    }
+  }
+});
+
 test('the homepage requires login, orders providers first and confirms guest signup',async({page,request})=>{
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/config',route=>route.fulfill({

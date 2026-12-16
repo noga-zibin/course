@@ -43,17 +43,23 @@ function OAuthBrandIcon({provider}: {provider: string}) {
 }
 
 function OAuthProviderButton({provider, label, onPress}: {provider: string; label: string; onPress: () => void}) {
-  if (provider==='apple') return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
-    style={({pressed, focused}: any) => [{backgroundColor:'#000',borderWidth:1,borderColor:'#fff',borderRadius:8,
-      minHeight:44,flexDirection:'row',alignItems:'center',paddingEnd:12,gap:8},
-      pressed&&{opacity:0.8},focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2}]}>
-    <Image accessible={false} source={require('../../assets/apple-sign-in-white.png')} style={{width:31,height:44}}/>
-    <Text style={{color:'#fff',fontWeight:'500',fontSize:17,flexShrink:1}}>{label}</Text>
-  </Pressable>;
-  return <Pressable accessibilityRole="button" onPress={onPress}
-    style={({pressed, focused}: any) => [{backgroundColor: colors.raised, borderWidth: 1, borderColor: colors.border, borderRadius: 8, minHeight: 44, paddingVertical: 11, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9}, pressed && {opacity: 0.8}, focused && {outlineColor: colors.blue, outlineStyle: 'solid', outlineWidth: 2}]}>
-    <OAuthBrandIcon provider={provider}/>
-    <Text style={{color: colors.text, fontWeight: '700', fontSize: 14, textAlign: 'center', flexShrink: 1, minWidth: 0}}>{label}</Text>
+  const apple = provider === 'apple';
+  const web = Platform.OS === 'web';
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+    style={({pressed, focused}: any) => [{
+      backgroundColor: apple ? '#000' : colors.raised, borderColor: apple ? '#fff' : colors.border,
+      borderWidth: 1, borderRadius: web ? 4 : 8, minHeight: web ? 40 : 44,
+      flexDirection: 'row', alignItems: 'center',
+    }, pressed && {opacity: 0.8}, focused && {outlineColor: colors.blue, outlineStyle: 'solid', outlineWidth: 2}]}>
+    {/* Match the icon column and centered caption of Google's large filled button. */}
+    {(apple || OAUTH_BRAND_ICONS[provider]) && <View style={{width: 38, alignItems: 'center'}}>
+      {apple
+        ? <Image accessible={false} source={require('../../assets/apple-sign-in-white.png')}
+            style={{width: 27, height: 38, transform: [{translateY: 1.5}]}}/>
+        : <OAuthBrandIcon provider={provider}/>}
+    </View>}
+    <Text style={{flex: 1, paddingHorizontal: 8, paddingVertical: 6, textAlign: 'center',
+      color: apple ? '#fff' : colors.text, fontSize: 14, fontWeight: '500'}}>{label}</Text>
   </Pressable>;
 }
 
@@ -208,7 +214,10 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   };
   const googleSuccess=copyText('Google login verified and linked.');
   const bonusMessage=t('ui.auth.verified_bonus','Get 10 tokens with your first verified login, then 10 on each later day you visit, up to 100 free tokens total. Days do not need to be consecutive. Guests receive no free tokens.');
-  const providerButtons=allowed&&loginProviders.length>0&&<View style={{gap:10}}>{loginProviders.map(provider=><OAuthProviderButton key={provider.name} provider={provider.name} label={copyText('Continue with {v0}',{v0:provider.label})} onPress={()=>startOAuth(provider.name)}/>)}</View>;
+  // Google Identity Services caps its web button at 400px.
+  const providerGroup = {gap: 10, width: '100%', maxWidth: Platform.OS === 'web' && googleClientId ? 400 : undefined, alignSelf: 'center'} as const;
+  const providerButtons = loginProviders.map(provider => <OAuthProviderButton key={provider.name}
+    provider={provider.name} label={copyText('Continue with {v0}', {v0: provider.label})} onPress={() => startOAuth(provider.name)}/>);
   const savedAccounts=!p.account&&p.accounts.length>0&&<View style={{gap:10}}><Copy small muted>{copyText('Saved accounts on this device')}</Copy>{p.accounts.map(a=><Button key={a.id} secondary onPress={()=>authenticate(guard=>p.actions.switchAccount(a.id,guard))}>{copyText('Sign in as {v0}',{v0:a.display_name})}</Button>)}</View>;
   const guestForm=<>
     <Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/>
@@ -261,23 +270,25 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
     </>}
     {!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
-    {/* Remount when the method changes so an earlier Google prompt cannot finish the old attempt. */}
-    {allowed&&googleClientId&&<GoogleLogin
-      key={`${epoch}:${selected??''}`}
-      clientId={googleClientId}
-      locale={p.locale}
-      redirectOrigins={p.authConfig?.google_redirect_origins}
-      accountId={p.account?.id}
-      onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}
-      onBrowserLogin={()=>authenticate(guard=>p.actions.browserLogin(Boolean(p.account),guard,true),copyText('Login verified and linked.'))}
-      onNativeLogin={getToken=>authenticate(async guard=>{
-        const token=await getToken();
-        if(token===null)return false;
-        guard();
-        await p.actions.google(token,Boolean(p.account),guard);
-      },googleSuccess)}
-    />}
-    {required&&providerButtons}
+    {allowed && (googleClientId || (required && providerButtons.length > 0)) && <View style={providerGroup}>
+      {/* Remount when the method changes so an earlier Google prompt cannot finish the old attempt. */}
+      {googleClientId&&<GoogleLogin
+        key={`${epoch}:${selected??''}`}
+        clientId={googleClientId}
+        locale={p.locale}
+        redirectOrigins={p.authConfig?.google_redirect_origins}
+        accountId={p.account?.id}
+        onToken={token=>authenticate(guard=>p.actions.google(token,Boolean(p.account),guard),googleSuccess)}
+        onBrowserLogin={()=>authenticate(guard=>p.actions.browserLogin(Boolean(p.account),guard,true),copyText('Login verified and linked.'))}
+        onNativeLogin={getToken=>authenticate(async guard=>{
+          const token=await getToken();
+          if(token===null)return false;
+          guard();
+          await p.actions.google(token,Boolean(p.account),guard);
+        },googleSuccess)}
+      />}
+      {required&&providerButtons}
+    </View>}
     {required&&savedAccounts}
     {allowed&&methods.length>0&&<>
       <Choices label={t('ui.auth.login_method','Continue with')} value={selected??''} options={methods} onChange={value=>{++revision.current;setMethod(value);setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');}}/>
@@ -299,7 +310,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       </>}
     </>}
     {allowed&&selected==='email'&&!reviewAddress&&<View style={{gap:10}}><Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>{magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>:<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>act(async()=>{await p.actions.request('POST','/auth/email/magic/start',{email:identifier.trim()});setMagicSent(true);})}>{copyText('Email me a sign-in link')}</Button>}</View>}
-    {!required&&providerButtons}
+    {!required && allowed && providerButtons.length > 0 && <View style={providerGroup}>{providerButtons}</View>}
     <Row>
       <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>
       <Button secondary compact onPress={()=>openResource('https://buildplay.fun/support')}>{copyText('Support')}</Button>

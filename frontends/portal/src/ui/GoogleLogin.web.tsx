@@ -20,6 +20,7 @@ export default function GoogleLogin({clientId, locale, onToken, redirectOrigins,
     const container = holder.current;
     if (!container) return;
     let active = true;
+    let observer: ResizeObserver | undefined;
     setLoadError('');
     void loadGoogleIdentity('id', buttonLocale.replace('_', '-')).then(() => {
       if (!active) return;
@@ -40,19 +41,31 @@ export default function GoogleLogin({clientId, locale, onToken, redirectOrigins,
           });
         }});
       }
-      google.renderButton(container, {
-        theme: 'filled_black', size: 'large', width: 280, locale: buttonLocale,
-        ...(redirect ? {click_listener: redirect.rememberClick} : {}),
-      });
+      // Resize just the button without restarting the current sign-in attempt.
+      let width = 0;
+      const render = () => {
+        if (!active || !container.clientWidth || width === container.clientWidth) return;
+        width = container.clientWidth;
+        container.replaceChildren();
+        google.renderButton(container, {
+          theme: 'filled_black', size: 'large', text: 'continue_with', logo_alignment: 'left',
+          width, locale: buttonLocale,
+          ...(redirect ? {click_listener: redirect.rememberClick} : {}),
+        });
+      };
+      render();
+      observer = new ResizeObserver(render);
+      observer.observe(container);
     }).catch((error: Error) => active && setLoadError(copyText(error.message)));
     return () => {
       active = false;
+      observer?.disconnect();
       container.replaceChildren();
     };
   }, [accountId, attempt, buttonLocale, clientId, perform, redirectUri]);
 
-  return <><div style={{display:'flex',alignItems:'center',gap:12}} aria-busy={pending}>
-    <div ref={holder} hidden={Boolean(loadError)} inert={pending} style={{minHeight:44,opacity:pending?.65:1}} />
+  return <><div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:10}} aria-busy={pending}>
+    <div ref={holder} hidden={Boolean(loadError)} inert={pending} style={{width:'100%',minHeight:40,opacity:pending?.65:1}} />
     {loadError&&<Button secondary onPress={()=>setAttempt(value=>value+1)}>{copyText('Retry')}</Button>}
     {pending&&<LoadingSpinner color={colors.accent}/>}
   </div>{(loadError||error)&&<Notice error>{loadError||error}</Notice>}</>;
