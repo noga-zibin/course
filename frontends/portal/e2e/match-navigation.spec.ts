@@ -19,7 +19,8 @@ test('fullscreen fits the board in both orientations and enables pinch zoom for 
   const match=await created.json();
   const joined=await request.post(`/matches/${match.id}/join`,{headers:{'X-User-Id':opponent.id,'X-User-Password':opponent.password},data:{}});
   expect(joined.ok()).toBeTruthy();
-  await page.route(url=>url.pathname===`/games/${gameId}`||url.pathname.startsWith(`/games/${gameId}/versions/`),async route=>{
+  await page.route(url=>[`/matches/${match.id}/game`,`/games/${gameId}`,
+    `/games/${gameId}/versions/${match.game_version}`].includes(url.pathname),async route=>{
     const response=await route.fetch();
     const game=await response.json();
     game.declarative_ui.viewport.camera_enabled=false;
@@ -82,7 +83,8 @@ test('match display fits a fixed board and shows only the held piece’s destina
   }});
   expect(update.status(),await update.text()).toBe(200);
 
-  await page.route(url=>url.pathname===`/games/${gameId}`||url.pathname.startsWith(`/games/${gameId}/versions/`),async route=>{
+  await page.route(url=>[`/matches/${match.id}/game`,`/games/${gameId}`,
+    `/games/${gameId}/versions/${match.game_version}`].includes(url.pathname),async route=>{
     const response=await route.fetch();
     const game=await response.json();
     game.declarative_ui.viewport.camera_enabled=false;
