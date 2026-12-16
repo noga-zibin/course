@@ -256,7 +256,7 @@ jobs:
           app="$GITHUB_WORKSPACE/ios-portal-build/Build/Products/Release-iphonesimulator/BuildPlay.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" = BuildPlay
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = edu.columbia.gameportal.starter
-          if grep -aFq FIRAnalytics "$app/BuildPlay"; then exit 1; fi
+          python3 scripts/check-ios-analytics.py ios/Podfile.lock "$app/BuildPlay"
           grep -aFq 'PortalGoogleSignInSubscriber' "$app/BuildPlay"
           test -f "$app/main.jsbundle"
           python3 scripts/sign-ios-simulator.py "$app"
@@ -411,7 +411,7 @@ jobs:
             CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$APPLE_TEAM_ID" archive
           archive_app="$GITHUB_WORKSPACE/BuildPlay.xcarchive/Products/Applications/BuildPlay.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$archive_app/Info.plist")" = "$IOS_PORTAL_BUNDLE_ID"
-          if grep -aFq FIRAnalytics "$archive_app/BuildPlay"; then exit 1; fi
+          python3 scripts/check-ios-analytics.py ios/Podfile.lock "$archive_app/BuildPlay"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$archive_app/Info.plist")" = "${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
           python3 - "$archive_app/Info.plist" <<'PYTHON'
           import os, plistlib, sys
