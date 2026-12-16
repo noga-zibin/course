@@ -1,0 +1,9 @@
+{
+  "name": "buildplay-store-art",
+  "private": true,
+  "dependencies": {
+    "@fontsource/plus-jakarta-sans": "5.3.1",
+    "fontkit": "3.1.1",
+    "sharp": "0.35.6"
+  }
+}

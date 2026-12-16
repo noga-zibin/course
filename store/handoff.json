@@ -1,0 +1,325 @@
+{
+  "status": "Prepared for review only. Resolve review/RELEASE.md before submitting.",
+  "locale": "en-US",
+  "privacyPolicyUrl": "https://buildplay.fun/privacy",
+  "website": "https://buildplay.fun/",
+  "apple": {
+    "bundleId": "fun.buildplay.sample",
+    "name": "BuildPlay: Board Games",
+    "subtitle": "Video chat while you play",
+    "keywords": "chess,checkers,backgammon,multiplayer,friends,voice,call,online,offline,strategy,turn based,local",
+    "promotionalText": "Catch up over a game of chess. Start a video call, pick a game together and see your friend’s face when they spot the move you’ve been planning.",
+    "description": "Call a friend, tap Play a game and keep talking as you make your moves. BuildPlay puts your video call and the board on the same screen. Drag the video tiles out of the way, or start an audio call if you’d rather just talk.\n\nMAKE A PLAN IN CHAT\nSend a message to a friend or get the group together. Share a game invitation right in the conversation. Already know what you want to play? Send a match link instead.\n\nPICK YOUR PACE\nPlay chess, checkers, backgammon and more. Set a clock for a quick match or leave it off and take turns when you have time. Turn on notifications to hear when it’s your move.\n\nTRY SOMETHING NEW\nSave favorites, follow a walkthrough on the board and practice against the computer. Go back through a match move by move to see where the game turned.\n\nSHARE ONE SCREEN\nSitting together? Pick pass and play and hand the device back and forth. Download supported games while you’re online to keep playing against the computer or on one device offline. Saved moves sync when you reconnect.\n\nCOME BACK FOR THE REMATCH\nTake on daily missions, build a streak and see how you stack up on the leaderboards. Or just ask your friend for one more game.\n\nStart as a guest or sign in. Calls, chats and online matches need an internet connection. Calls take place inside BuildPlay. Allow microphone access for voice and camera access for video.",
+    "supportUrl": null,
+    "copyright": null,
+    "suggestedCategory": "Games / Board",
+    "iconReferenceOnly": {
+      "file": "apple/icon-reference.png",
+      "bytes": 48245,
+      "sha256": "d97418872a212faeeda3f9b71f6eb241ca15b504d00afa69c5b2ba6bed806805",
+      "width": 1024,
+      "height": 1024
+    },
+    "iPhone": [
+      {
+        "file": "apple/iphone/01-call.png",
+        "bytes": 808049,
+        "sha256": "7627b74572d84abe54e844a24954ed08508d06f8393239b39edbbdb8f6f4ce27",
+        "width": 1320,
+        "height": 2868
+      },
+      {
+        "file": "apple/iphone/02-checkers.png",
+        "bytes": 363432,
+        "sha256": "393aab5b247aa82013c88af2229d1a3f6f5e5d8e8b0439d4a49662d51a8915d6",
+        "width": 1320,
+        "height": 2868
+      },
+      {
+        "file": "apple/iphone/03-four.png",
+        "bytes": 1242407,
+        "sha256": "663a19aa2644c4fb697d15c8d055524d4a1e5fdaa99f669eb57cd071ec4dc040",
+        "width": 1320,
+        "height": 2868
+      },
+      {
+        "file": "apple/iphone/04-friends.png",
+        "bytes": 410631,
+        "sha256": "dca26c1e89bdef3cc3107149c3de1a3151da38be14f8ea9875291cd0c7bfa2b9",
+        "width": 1320,
+        "height": 2868
+      },
+      {
+        "file": "apple/iphone/05-backgammon.png",
+        "bytes": 779003,
+        "sha256": "ec1447e3d9992526a627e76580d31fc9c5d5587ad6ec7c9511ca262ab9517726",
+        "width": 1320,
+        "height": 2868
+      },
+      {
+        "file": "apple/iphone/06-library.png",
+        "bytes": 651071,
+        "sha256": "698a430a1c2b6f633a7d3a1c84fe4516e414c5b2a0067e641463f62e0846dbab",
+        "width": 1320,
+        "height": 2868
+      }
+    ],
+    "iPad": [
+      {
+        "file": "apple/ipad/01-call.png",
+        "bytes": 2098733,
+        "sha256": "3baa246078790c886af5e4fc2aa029b20eb492674155b63ff9e409ff5c5b9383",
+        "width": 2064,
+        "height": 2752
+      },
+      {
+        "file": "apple/ipad/02-chess.png",
+        "bytes": 798085,
+        "sha256": "26aa0959dbd12b3d0a8508d493c1491bc8033212e4f377b36adaed679bdaea4d",
+        "width": 2064,
+        "height": 2752
+      },
+      {
+        "file": "apple/ipad/03-checkers.png",
+        "bytes": 507048,
+        "sha256": "09f5cc348f4f595a56c708fca12863515aa2d21974681b7121a8b6ed0fc2fa59",
+        "width": 2064,
+        "height": 2752
+      },
+      {
+        "file": "apple/ipad/04-friends.png",
+        "bytes": 336871,
+        "sha256": "dde91880c9f77b721e96bb423a166cd6f29c12866a7a1f7e5a239a9a90558031",
+        "width": 2064,
+        "height": 2752
+      },
+      {
+        "file": "apple/ipad/05-face.png",
+        "bytes": 2231804,
+        "sha256": "3aca5e162ab5c86c75503c1f6d8a031e2166918e5e1bfec3978bff4edb6e02a2",
+        "width": 2064,
+        "height": 2752
+      },
+      {
+        "file": "apple/ipad/06-backgammon.png",
+        "bytes": 1360109,
+        "sha256": "9b180b73bd315a09bdbed67c769805ad654f5da07ba1a9f64ad1b5b675d8aced",
+        "width": 2064,
+        "height": 2752
+      },
+      {
+        "file": "apple/ipad/07-library.png",
+        "bytes": 1200014,
+        "sha256": "1c8f09409a6719174cd94ba8ede98583d8fc31984e8b303097608d4394407456",
+        "width": 2064,
+        "height": 2752
+      }
+    ],
+    "optionalPreviews": [
+      {
+        "file": "apple/iphone-preview.mp4",
+        "bytes": 26521535,
+        "sha256": "2b34cd64eae4c034ae4f54e94ae3ff34156b03919a063abc714f2ddb5768cff9"
+      },
+      {
+        "file": "apple/ipad-preview.mp4",
+        "bytes": 26521462,
+        "sha256": "2349636e53173823901c6e15843385b47659bea0ff6d1f1abae9dc783a0ec939"
+      }
+    ],
+    "posterSeconds": {
+      "iphone": 1.5,
+      "ipad": 0.5
+    },
+    "catalogDraft": "review/games.html",
+    "reviewNotesDraft": "review/apple-notes.txt"
+  },
+  "googlePlay": {
+    "packageName": "fun.buildplay",
+    "title": "BuildPlay: Board Games",
+    "shortDescription": "Play board games with friends while you talk on a voice or video call",
+    "fullDescription": "The best part of a close game is seeing your friend realize what you just did. In BuildPlay, you can see their reaction and the board at the same time.\n\nStart a voice or video call from chat. Once your friend joins, tap Play a game and choose a board together. Move the video tiles away from the action and keep the conversation going.\n\nBring your group together\n• Send messages and game invitations in a one-to-one or group chat.\n• Share a match link with a friend or join with a code.\n• Choose a time limit per move or play without a clock. Turn notifications can let you know when to come back.\n\nFind your next game\n• Play chess, checkers, backgammon and more. Save your favorites for next time.\n• Follow a guided example on the board, then try a match against the computer.\n• Replay a match one move at a time. See the opening you missed and ask for a rematch.\n\nPlay on the same device\n• Take turns on one phone or tablet with pass and play.\n• Download supported games online first. Computer and pass-and-play matches can continue offline and sync when you reconnect.\n\nMake it a daily habit\n• Complete missions, keep a streak going and check your place on the leaderboards.\n\nYou can start as a guest. Online matches, chat and calls require an internet connection. Calls are between BuildPlay players. Voice uses the microphone and video also uses the camera.",
+    "releaseNotes": "Welcome to BuildPlay. Start a voice or video call with a friend, choose a board game and play while you catch up. You can also send invites in chat, practice with the computer or pass one device back and forth.",
+    "suggestedContactEmail": "admin@buildplay.fun",
+    "deletionUrl": "https://buildplay.fun/delete-account",
+    "suggestedCategory": "Game / Board",
+    "icon": {
+      "file": "google-play/icon.png",
+      "bytes": 24507,
+      "sha256": "58095babaa6a5f943d3ff3cb039c1c65ac45c6e1d68d14caba0a2c3a720895f7",
+      "width": 512,
+      "height": 512
+    },
+    "featureGraphic": {
+      "file": "google-play/feature-graphic.png",
+      "bytes": 224613,
+      "sha256": "924a35de49a299a0c7d9435279b2aadbee5a6a0b7add6e6e7658c0153857adb9",
+      "width": 1024,
+      "height": 500
+    },
+    "phone": [
+      {
+        "file": "google-play/phone/01-call.png",
+        "bytes": 442367,
+        "sha256": "d15eb43ddae90d12912e5cc32c7f7d641fee8d2801c660cf620cfddbfa5bdc53",
+        "width": 1080,
+        "height": 1920
+      },
+      {
+        "file": "google-play/phone/02-checkers.png",
+        "bytes": 181613,
+        "sha256": "68acb82e9ceb5317ba626409da496a771f13c1834a15a8af287da6cde29ab0fb",
+        "width": 1080,
+        "height": 1920
+      },
+      {
+        "file": "google-play/phone/03-four.png",
+        "bytes": 593331,
+        "sha256": "e54e2af0ac644f375565cd9745b399bba98eacf8ebce9eb98edba407b9341b25",
+        "width": 1080,
+        "height": 1920
+      },
+      {
+        "file": "google-play/phone/04-friends.png",
+        "bytes": 215285,
+        "sha256": "fb28399ce5eb0214ad7cd27f84c6da18196e0e7635cc12e623387d7522c3236d",
+        "width": 1080,
+        "height": 1920
+      },
+      {
+        "file": "google-play/phone/05-face.png",
+        "bytes": 762915,
+        "sha256": "4a1961bb59c7d556876fc7a5a35ede9d65bf37b00da9cc33c8221964497207fd",
+        "width": 1080,
+        "height": 1920
+      },
+      {
+        "file": "google-play/phone/06-backgammon.png",
+        "bytes": 440136,
+        "sha256": "ad012509d40fede34bc109c464a44f5f069dcfcd7d13ba9bf344b40d483d43a5",
+        "width": 1080,
+        "height": 1920
+      },
+      {
+        "file": "google-play/phone/07-library.png",
+        "bytes": 329262,
+        "sha256": "de077fe09ea9dec07088298a0e25db9e7ff49fd940c4fb6228280c331e3e9f1f",
+        "width": 1080,
+        "height": 1920
+      }
+    ],
+    "sevenInch": [
+      {
+        "file": "google-play/tablet-7/01-call.png",
+        "bytes": 338335,
+        "sha256": "10710fd3c9c912317dcf270038d084f95822729cfa8d5948e5ee206c3593c6df",
+        "width": 1224,
+        "height": 2176
+      },
+      {
+        "file": "google-play/tablet-7/02-checkers.png",
+        "bytes": 111605,
+        "sha256": "a532ff01315900c5827f4c2bbaddfe8ea41d42efd55aec6237dd975a053e2e27",
+        "width": 1224,
+        "height": 2176
+      },
+      {
+        "file": "google-play/tablet-7/03-four.png",
+        "bytes": 232216,
+        "sha256": "365c5b1e11a13aea19f9dbab352007f0c42fab87c339b8448d85e8f0a5c771cd",
+        "width": 1224,
+        "height": 2176
+      },
+      {
+        "file": "google-play/tablet-7/04-friends.png",
+        "bytes": 111603,
+        "sha256": "e94f481d9516e67b2051c2996f07fb0811b23e9b20f34ad821ee308e1a00afab",
+        "width": 1224,
+        "height": 2176
+      },
+      {
+        "file": "google-play/tablet-7/05-face.png",
+        "bytes": 1226269,
+        "sha256": "1868d9f6a85d85be066fe00ec4d1bbf412e54576a5d47e76016827908396bcc0",
+        "width": 1224,
+        "height": 2176
+      },
+      {
+        "file": "google-play/tablet-7/06-backgammon.png",
+        "bytes": 425043,
+        "sha256": "f0d2eca0d2808c432d800656e0e8ffd929b49234a0f39f058e58deaf5d63d39c",
+        "width": 1224,
+        "height": 2176
+      },
+      {
+        "file": "google-play/tablet-7/07-library.png",
+        "bytes": 219923,
+        "sha256": "ca36c71987e1c34d2b315888ad2cc5175ce8d6b1a0569fceaacfb249b5188406",
+        "width": 1224,
+        "height": 2176
+      }
+    ],
+    "tenInch": [
+      {
+        "file": "google-play/tablet-10/01-call.png",
+        "bytes": 408313,
+        "sha256": "002ee744a7f3947fc1c3fae257db08d915f3c5f5018e49ee464b46058af248a2",
+        "width": 1530,
+        "height": 2720
+      },
+      {
+        "file": "google-play/tablet-10/02-checkers.png",
+        "bytes": 189727,
+        "sha256": "bc4dba54325ea25251ff2170a28484eb0bdb8c9d8d2af4353bd0d585a1c09991",
+        "width": 1530,
+        "height": 2720
+      },
+      {
+        "file": "google-play/tablet-10/03-four.png",
+        "bytes": 486513,
+        "sha256": "0da1ed8c85d2ff2531b69f4d4591222ed41de16e659ce9f8379e656b9fa5de75",
+        "width": 1530,
+        "height": 2720
+      },
+      {
+        "file": "google-play/tablet-10/04-friends.png",
+        "bytes": 125794,
+        "sha256": "4f0ed633a962f273548a6c514110e087d166ea7363273290038b156c7d6c28aa",
+        "width": 1530,
+        "height": 2720
+      },
+      {
+        "file": "google-play/tablet-10/05-face.png",
+        "bytes": 1854038,
+        "sha256": "e276ddb171359a293f69b1575a523978cde4e17064bc73071b4a9aafc0fe887a",
+        "width": 1530,
+        "height": 2720
+      },
+      {
+        "file": "google-play/tablet-10/06-backgammon.png",
+        "bytes": 551390,
+        "sha256": "b88aa5364cf1672501616ce41a5a8e3562d5fd6bd0e164fe2ed7b187524f957c",
+        "width": 1530,
+        "height": 2720
+      },
+      {
+        "file": "google-play/tablet-10/07-library.png",
+        "bytes": 415695,
+        "sha256": "37fe63a2ab612bb168bd718bc45d1f6f176b92c1096237dc7de9d6295ff4e8fb",
+        "width": 1530,
+        "height": 2720
+      }
+    ],
+    "optionalVideoSource": {
+      "file": "google-play/youtube.mp4",
+      "bytes": 2669102,
+      "sha256": "210e05010d32204f75915fc499ab6d93934b12942548047460ba2d2828c24295"
+    },
+    "videoUrl": null,
+    "videoTitle": "BuildPlay | A board game and a video call, together",
+    "videoDescription": "Make a move and see your friend’s reaction on the same screen. Here’s what it looks like to chat, call and play board games together in BuildPlay on Android.\n\nRecorded in the app with fictional players and simulated camera feeds.\nhttps://buildplay.fun/",
+    "videoCaptions": "google-play/en-US/youtube-captions.srt",
+    "altText": "google-play/en-US/alt-text.csv",
+    "accessDraft": "review/play-access.txt"
+  }
+}

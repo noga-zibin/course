@@ -1,0 +1,94 @@
+"""Compile the local store assets into a portable inventory, without store credentials."""
+import hashlib
+import json
+import struct
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+
+
+def field(platform, name, limit, *, bytes_limit=False):
+    path = root / platform / 'en-US' / f'{name}.txt'
+    value = path.read_text(encoding='utf-8').strip()
+    size = len(value.encode('utf-8')) if bytes_limit else len(value)
+    if not value or size > limit:
+        raise ValueError(f'{path} length {size} outside 1..{limit}')
+    return value
+
+
+def asset(path):
+    data = path.read_bytes()
+    return dict(file=path.relative_to(root).as_posix(), bytes=len(data),
+                sha256=hashlib.sha256(data).hexdigest())
+
+
+def png(path, expected, alpha=False, limit=8*1024*1024):
+    data = path.read_bytes()
+    width, height, bits, mode = struct.unpack('>IIBB', data[16:26])
+    if (data[:8] != b'\x89PNG\r\n\x1a\n' or (width, height) != expected or bits != 8
+            or mode != (6 if alpha else 2) or len(data) > limit):
+        raise ValueError(f'{path} unexpected PNG format or size')
+    return dict(**asset(path), width=width, height=height)
+
+
+def gallery(directory, expected, minimum, maximum):
+    files = sorted((root / directory).glob('*.png'))
+    if not minimum <= len(files) <= maximum:
+        raise ValueError(f'Check image count in {directory}')
+    return [png(path, expected) for path in files]
+
+
+def main():
+    apple = root / 'apple'
+    play = root / 'google-play'
+    result = {
+        'status': 'Prepared for review only. Resolve review/RELEASE.md before submitting.',
+        'locale': 'en-US',
+        'privacyPolicyUrl': 'https://buildplay.fun/privacy',
+        'website': 'https://buildplay.fun/',
+        'apple': {
+            'bundleId': 'fun.buildplay.sample',
+            'name': field('apple', 'name', 30),
+            'subtitle': field('apple', 'subtitle', 30),
+            'keywords': field('apple', 'keywords', 100, bytes_limit=True),
+            'promotionalText': field('apple', 'promotional-text', 170),
+            'description': field('apple', 'description', 4000),
+            'supportUrl': None,
+            'copyright': None,
+            'suggestedCategory': 'Games / Board',
+            'iconReferenceOnly': png(apple/'icon-reference.png', (1024, 1024)),
+            'iPhone': gallery('apple/iphone', (1320, 2868), 1, 10),
+            'iPad': gallery('apple/ipad', (2064, 2752), 1, 10),
+            'optionalPreviews': [asset(apple / f'{device}-preview.mp4') for device in ('iphone','ipad')],
+            'posterSeconds': {'iphone': 1.5, 'ipad': 0.5},
+            'catalogDraft': 'review/games.html',
+            'reviewNotesDraft': 'review/apple-notes.txt',
+        },
+        'googlePlay': {
+            'packageName': 'fun.buildplay',
+            'title': field('google-play', 'title', 30),
+            'shortDescription': field('google-play', 'short-description', 80),
+            'fullDescription': field('google-play', 'full-description', 4000),
+            'releaseNotes': field('google-play', 'release-notes', 500),
+            'suggestedContactEmail': 'admin@buildplay.fun',
+            'deletionUrl': 'https://buildplay.fun/delete-account',
+            'suggestedCategory': 'Game / Board',
+            'icon': png(play/'icon.png', (512, 512), True, 1024*1024),
+            'featureGraphic': png(play/'feature-graphic.png', (1024, 500)),
+            'phone': gallery('google-play/phone', (1080, 1920), 3, 8),
+            'sevenInch': gallery('google-play/tablet-7', (1224, 2176), 4, 8),
+            'tenInch': gallery('google-play/tablet-10', (1530, 2720), 4, 8),
+            'optionalVideoSource': asset(play/'youtube.mp4'),
+            'videoUrl': None,
+            'videoTitle': field('google-play', 'youtube-title', 100),
+            'videoDescription': field('google-play', 'youtube-description', 5000),
+            'videoCaptions': 'google-play/en-US/youtube-captions.srt',
+            'altText': 'google-play/en-US/alt-text.csv',
+            'accessDraft': 'review/play-access.txt',
+        },
+    }
+    (root / 'handoff.json').write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+
+
+if __name__ == '__main__':
+    main()

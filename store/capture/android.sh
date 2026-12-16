@@ -8,8 +8,10 @@ if [[ $1 == pack ]]; then
   zip -qd host.apk 'META-INF/*.RSA' 'META-INF/*.SF' 'META-INF/MANIFEST.MF' || true
   zip -0q host.apk assets/index.android.bundle
   "$build" -f -P 16 4 host.apk aligned.apk
-  keytool -genkeypair -keystore ephemeral.jks -storepass android -keypass android -alias temp -keyalg RSA -dname CN=Emulator
-  "$(dirname "$build")/apksigner" sign --ks ephemeral.jks --ks-pass pass:android --out demo.apk aligned.apk
+  STORE_DEMO_PASS=$(openssl rand -hex 24)
+  export STORE_DEMO_PASS
+  keytool -genkeypair -keystore ephemeral.jks -storepass:env STORE_DEMO_PASS -keypass:env STORE_DEMO_PASS -alias temp -keyalg RSA -dname CN=Emulator
+  "$(dirname "$build")/apksigner" sign --ks ephemeral.jks --ks-pass env:STORE_DEMO_PASS --out demo.apk aligned.apk
   exit
 fi
 adb install demo.apk

@@ -1,0 +1,9 @@
+BuildPlay is a board game catalog with multiplayer matches, chat and internet calls between players. Please review with an internet connection. Contact import is optional.
+
+1. Open the account menu, choose Guest, enter a name and tap Continue as guest. Alternatively, use the dedicated sign-in details in App Review Information for verified-account features.
+2. In Games, choose Chess. Try Walkthrough or Play against the computer. The board controls let you step through past moves.
+3. To try multiplayer, choose Invite your friends to play, leave the token amount at Free and share the invitation with a second player on another device. Join from the second device. Use a different account for each player.
+4. Open Chats and the conversation with the other player. Tap the phone or camera, allow microphone access and, for video, camera access. Accept on the other device. Once both players are connected, tap Play a game and select a game. The board opens with the call still active. Move the camera tiles by dragging them. Tap End call to hang up.
+5. Tap the conversation name for participant controls including Block. Open the account profile to request account deletion. The request has a 24-hour undo window.
+
+The catalog is served online. Game packages include rules and presentation logic. The accompanying catalog index lists game metadata and individual universal links. Some multiplayer games offer optional token stakes. The in-app store uses game tokens for cosmetic items. Please see the access information for any additional review instructions.
