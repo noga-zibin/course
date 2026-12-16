@@ -198,3 +198,6 @@ substitute(
   'useState<Record<string,Point>>({})',
   "useState<Record<string,Point>>({maya:{x:require('react-native').Dimensions.get('window').width-240,y:4},eli:{x:require('react-native').Dimensions.get('window').width-124,y:4}})",
 );
+
+substitute('App.tsx', "[buildId,setBuildId]=useState('')", "[buildId,setBuildId]=useState((globalThis as any).demoScreen==='build'?'demo':'')");
+substitute('ui/Build.tsx', "await api.request<Thread>('GET', endpoint, undefined, account)", '(globalThis as any).demoThread');
