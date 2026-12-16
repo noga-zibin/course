@@ -54,6 +54,6 @@ function Studio(){
     });
     return ()=>timers.forEach(clearTimeout);
   },[]);
-  return <App key={position}/>;
+  return React.createElement(App,{key:position});
 }
 registerRootComponent(Studio);
