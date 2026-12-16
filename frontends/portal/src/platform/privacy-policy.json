@@ -7,7 +7,7 @@
     },
     {
       "kind": "paragraph",
-      "text": "Last updated: December 10, 2026."
+      "text": "Last updated: December 16, 2026."
     },
     {
       "kind": "paragraph",
@@ -34,7 +34,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Contact matching. When you import contacts from your phone or Google, BuildPlay saves their names, email addresses and phone numbers in your account, including contacts who have not joined. We check for matches on later logins and notify you when we find a new match. You choose whether to send invitations. Deleting your account removes the contacts you imported."
+      "text": "Contact matching. When you import contacts from your phone or Google, BuildPlay saves their names, email addresses and phone numbers in your account, including contacts who have not joined. We check for matches on later logins and notify you when we find a new match. You choose whether to send invitations. Deleting your account removes the contacts you imported. Import is optional. Select individual contacts or all available contacts before uploading. To delete imported contacts at any time, open Chats, then New chat, and choose Delete imported contacts."
     },
     {
       "kind": "bullet",

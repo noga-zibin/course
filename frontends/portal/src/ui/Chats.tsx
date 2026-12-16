@@ -15,6 +15,7 @@ import {randomUUID} from 'expo-crypto';
 import {getItem,setItem} from '../platform/storage';
 import {readContacts,type PhoneContact} from '../platform/contact-book';
 import {RecipientPicker, type Recipients} from './RecipientPicker';
+import {ContactSelection} from './ContactSelection';
 import GoogleContactsButton from './GoogleContactsButton';
 import {shareInvite} from '../platform/share';
 import {Button,Copy,Dialog,Field,Notice,Row,Title,colors,usePendingAction} from './components';
@@ -845,11 +846,14 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
     return()=>{live=false;};
   },[initialMembers,initialRoom,friend,friendCode,me,open,api,acceptChatInvite,run]);
   const [importing, setImporting] = useState(false);
+  const [contacts,setContacts]=useState<PhoneContact[]|null>(null);
+  const [confirmDelete,setConfirmDelete]=useState(false);
+  const [contactsDeleted,setContactsDeleted]=useState(false);
   const importContacts = (read: () => Promise<PhoneContact[]>) => run(async () => {
     setImporting(true);
     try {
-      await p.actions.importAddressBook(read);
-      setCompose(true);
+      setContactsDeleted(false);
+      setContacts(await read());
     } finally {setImporting(false);}
   });
   const rosters=new Set(inbox.page.items.map(i=>Object.keys(i.room.members).sort().join(',')));
@@ -869,14 +873,16 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
   const conversationList=<>
       {!matchNavigation&&<Row>{menu&&!activeRoom&&<ChatMenuButton menu={menu}/>}<Title>Chats</Title></Row>}
       {!!shared?.length&&<Row><Copy>Choose a conversation for your shared items.</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>Discard share</Button></Row>}
-      <Copy small muted>Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.</Copy>
+      <Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>
       {!compose && <Copy small muted>Open New chat to find your saved contacts.</Copy>}
       <Row><Button compact onPress={()=>{setCompose(!compose);setRoom(null);}}>{compose?'Inbox':'New chat'}</Button>
         {Platform.OS==='web'
           ? <GoogleContactsButton googleId={p.authConfig?.google_client_id} onImport={importContacts} busy={importing}/>
-          : <Button compact secondary disabled={importing} onPress={()=>importContacts(readContacts)}>Import contacts</Button>}
+          : <Button compact secondary disabled={importing} onPress={()=>importContacts(readContacts)}>{copyText('Import contacts')}</Button>}
         <Button compact secondary disabled={!inviteUrl} onPress={()=>inviteUrl ? run(()=>shareInvite(inviteUrl)) : undefined}>Invite friends</Button>
         {!!ownCode&&<Copy small muted>Your user code · {ownCode}</Copy>}</Row>
+      {compose&&<Button compact secondary disabled={importing} onPress={()=>setConfirmDelete(true)}>{copyText('Delete imported contacts')}</Button>}
+      {contactsDeleted&&<Notice role="status">{copyText('Imported contacts deleted.')}</Notice>}
       {compose&&<FriendCode open={open}/>}
       {compose?<RecipientPicker actions={(recipients,disabled)=><>
         {recipients.members.length>1&&<Field label="Group name" value={title} maxLength={80} onChangeText={setTitle}/>}
@@ -915,6 +921,29 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
     {(wide||!room||compose)&&<View style={[s.panel,fill&&s.fill,fill&&s.fullList,wide&&{width:330,flexGrow:0,flexBasis:'auto'}]}>
       {fill?<ScrollView style={s.fill} contentContainerStyle={s.listContent} keyboardShouldPersistTaps="handled">{conversationList}</ScrollView>:conversationList}
     </View>}
+    {contacts&&<ContactSelection rows={contacts} busy={importing} close={()=>setContacts(null)}
+      save={book=>run(async()=>{
+        setImporting(true);
+        try{
+          await p.actions.importAddressBook(book);
+          setContacts(null);
+          setCompose(true);
+        }finally{setImporting(false);}
+      })}/>}
+    {confirmDelete&&<Dialog visible title={copyText('Delete imported contacts')} onClose={importing?undefined:()=>setConfirmDelete(false)}>
+      <Copy>{copyText('Remove all imported contacts from your BuildPlay account? Your phone, Google contacts and chats will stay unchanged.')}</Copy>
+      <Row>
+        <Button secondary disabled={importing} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
+        <Button danger disabled={importing} onPress={()=>run(async()=>{
+          setImporting(true);
+          try{
+            await p.actions.deleteAddressBook();
+            setConfirmDelete(false);
+            setContactsDeleted(true);
+          }finally{setImporting(false);}
+        })}>{copyText('Delete all imported contacts')}</Button>
+      </Row>
+    </Dialog>}
     {options&&<Dialog visible title={name(currentRoom(options),me)} onClose={()=>setOptions(null)}>
       <Button secondary icon={<NavigationGlyph kind="bellOff"/>} disabled={muteAction.pending} onPress={()=>muteAction.perform(()=>run(async()=>{
         await changeMute(options,!inbox.page.summaries?.[options.id]?.muted);setOptions(null);

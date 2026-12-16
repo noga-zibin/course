@@ -4643,15 +4643,6 @@
     "hi": "चैट और कॉल। सही खातों तक सामग्री पहुँचाने के लिए BuildPlay आपके संदेश, बातचीत के सदस्य, साझा किए गए खेल और ब्लॉक सेटिंग सहेजता है। सदस्य अपनी प्रतियाँ रख सकते हैं। कॉल में शामिल होने पर सदस्य BuildPlay के ज़रिए कनेक्शन की जानकारी साझा करते हैं। ऑडियो और वीडियो सीधे सदस्यों के बीच या हमारे रिले सर्वर से जाते हैं। हम कॉल रिकॉर्ड नहीं करते।",
     "ar": "المحادثات والمكالمات. يحفظ BuildPlay رسائلك وعضوية المحادثات والألعاب المشتركة وإعدادات الحظر لإيصال المحتوى إلى الحسابات المقصودة. يمكن للمشاركين الاحتفاظ بنسخهم. عند الانضمام إلى مكالمة، يتبادل المشاركون معلومات الاتصال عبر BuildPlay. ينتقل الصوت والفيديو مباشرة بين المشاركين أو عبر خادم الترحيل لدينا. لا نسجّل المكالمات."
   },
-  "Last updated: December 10, 2026.": {
-    "es": "Última actualización: 10 de diciembre de 2026.",
-    "fr": "Dernière mise à jour : 10 décembre 2026.",
-    "de": "Zuletzt aktualisiert: 10. Dezember 2026.",
-    "pt": "Última atualização: 10 de dezembro de 2026.",
-    "zh": "最后更新：2026年12月10日。",
-    "hi": "अंतिम अपडेट: 10 दिसंबर 2026।",
-    "ar": "آخر تحديث: 10 ديسمبر 2026."
-  },
   "Data protection": {
     "es": "Protección de datos",
     "fr": "Protection des données",
@@ -4696,15 +4687,6 @@
     "zh": "导入 Google 联系人",
     "hi": "Google संपर्क आयात करें",
     "ar": "استيراد جهات اتصال Google"
-  },
-  "Contact matching. When you import contacts from your phone or Google, BuildPlay saves their names, email addresses and phone numbers in your account, including contacts who have not joined. We check for matches on later logins and notify you when we find a new match. You choose whether to send invitations. Deleting your account removes the contacts you imported.": {
-    "es": "Búsqueda de contactos. Al importar contactos de tu teléfono o de Google, BuildPlay guarda en tu cuenta sus nombres, correos y números de teléfono, incluso si aún no se han registrado. En los siguientes inicios de sesión buscamos coincidencias y te avisamos cuando encontramos una nueva. Tú decides si envías invitaciones. Al eliminar tu cuenta se borran los contactos importados.",
-    "fr": "Recherche de contacts. Lorsque vous importez des contacts depuis votre téléphone ou Google, BuildPlay enregistre leurs noms, adresses e-mail et numéros de téléphone dans votre compte, même pour les personnes non inscrites. Lors de vos prochaines connexions, nous recherchons des correspondances et vous signalons les nouvelles. Vous choisissez d’envoyer ou non des invitations. La suppression de votre compte efface vos contacts importés.",
-    "de": "Kontaktabgleich. Wenn Sie Kontakte von Ihrem Telefon oder von Google importieren, speichert BuildPlay deren Namen, E-Mail-Adressen und Telefonnummern in Ihrem Konto, auch für Personen, die noch nicht registriert sind. Bei späteren Anmeldungen prüfen wir die Kontakte und benachrichtigen Sie bei neuen Treffern. Sie entscheiden, ob Sie Einladungen senden. Beim Löschen Ihres Kontos werden Ihre importierten Kontakte entfernt.",
-    "pt": "Busca de contatos. Ao importar contatos do seu telefone ou do Google, o BuildPlay salva os nomes, e-mails e números de telefone na sua conta, inclusive de pessoas que ainda não se cadastraram. Nos próximos acessos, procuramos correspondências e avisamos quando encontramos uma nova. Você escolhe se deseja enviar convites. A exclusão da sua conta remove os contatos importados.",
-    "zh": "联系人匹配。您从手机或 Google 导入联系人时，BuildPlay 会将其姓名、电子邮件地址和电话号码保存到您的帐户，包括尚未注册的联系人。您以后登录时，我们会再次匹配，并在发现新的匹配时通知您。您可以自行决定是否发送邀请。删除帐户也会删除您导入的联系人。",
-    "hi": "संपर्क मिलान। जब आप अपने फ़ोन या Google से संपर्क आयात करते हैं, तो BuildPlay उनके नाम, ईमेल पते और फ़ोन नंबर आपके खाते में सहेजता है, भले ही वे अभी शामिल न हुए हों। बाद में लॉग इन करने पर हम फिर मिलान करते हैं और नया मिलान मिलने पर आपको सूचित करते हैं। निमंत्रण भेजने का निर्णय आपका है। आपका खाता मिटाने पर आयात किए गए संपर्क भी मिट जाते हैं।",
-    "ar": "مطابقة جهات الاتصال. عند استيراد جهات الاتصال من هاتفك أو Google، يحفظ BuildPlay أسماءها وعناوين بريدها الإلكتروني وأرقام هواتفها في حسابك، بما فيها جهات الاتصال التي لم تنضم بعد. نتحقق من التطابقات عند تسجيل الدخول لاحقًا ونبلغك عند العثور على تطابق جديد. أنت تختار ما إذا كنت تريد إرسال دعوات. يؤدي حذف حسابك إلى إزالة جهات الاتصال التي استوردتها."
   },
   "Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.": {
     "es": "Al importar, se guardan los nombres, correos y teléfonos en tu cuenta de BuildPlay. Te avisaremos cuando encontremos un contacto en BuildPlay.",
@@ -6937,5 +6919,131 @@
     "zh": "重试",
     "hi": "फिर कोशिश करें",
     "ar": "إعادة المحاولة"
+  },
+  "Choose contacts": {
+    "es": "Elegir contactos",
+    "fr": "Choisir des contacts",
+    "de": "Kontakte auswählen",
+    "pt": "Escolher contatos",
+    "zh": "选择联系人",
+    "hi": "संपर्क चुनें",
+    "ar": "اختيار جهات الاتصال"
+  },
+  "Only selected contacts will be saved. No invitations will be sent.": {
+    "es": "Solo se guardarán los contactos seleccionados. No se enviarán invitaciones.",
+    "fr": "Seuls les contacts sélectionnés seront enregistrés. Aucune invitation ne sera envoyée.",
+    "de": "Nur ausgewählte Kontakte werden gespeichert. Es werden keine Einladungen verschickt.",
+    "pt": "Apenas os contatos selecionados serão salvos. Nenhum convite será enviado.",
+    "zh": "仅保存所选联系人，不会发送邀请。",
+    "hi": "केवल चुने हुए संपर्क सहेजे जाएंगे। कोई निमंत्रण नहीं भेजा जाएगा।",
+    "ar": "سيتم حفظ جهات الاتصال المحددة فقط. لن تُرسل أي دعوات."
+  },
+  "No contacts with an email or phone number found.": {
+    "es": "No hay contactos con correo o teléfono.",
+    "fr": "Aucun contact avec e-mail ou numéro de téléphone.",
+    "de": "Keine Kontakte mit E-Mail oder Telefonnummer gefunden.",
+    "pt": "Nenhum contato com e-mail ou telefone encontrado.",
+    "zh": "未找到有电子邮件或电话号码的联系人。",
+    "hi": "ईमेल या फ़ोन नंबर वाले संपर्क नहीं मिले।",
+    "ar": "لا توجد جهات اتصال لها بريد إلكتروني أو رقم هاتف."
+  },
+  "Search contacts": {
+    "es": "Buscar contactos",
+    "fr": "Rechercher des contacts",
+    "de": "Kontakte suchen",
+    "pt": "Buscar contatos",
+    "zh": "搜索联系人",
+    "hi": "संपर्क खोजें",
+    "ar": "البحث في جهات الاتصال"
+  },
+  "Select all ({count})": {
+    "es": "Seleccionar todos ({count})",
+    "fr": "Tout sélectionner ({count})",
+    "de": "Alle auswählen ({count})",
+    "pt": "Selecionar todos ({count})",
+    "zh": "全选（{count}）",
+    "hi": "सभी चुनें ({count})",
+    "ar": "تحديد الكل ({count})"
+  },
+  "Clear selection": {
+    "es": "Quitar selección",
+    "fr": "Désélectionner tout",
+    "de": "Auswahl aufheben",
+    "pt": "Limpar seleção",
+    "zh": "取消全选",
+    "hi": "चयन हटाएं",
+    "ar": "إلغاء التحديد"
+  },
+  "Import selected ({count})": {
+    "es": "Importar seleccionados ({count})",
+    "fr": "Importer la sélection ({count})",
+    "de": "Auswahl importieren ({count})",
+    "pt": "Importar selecionados ({count})",
+    "zh": "导入所选联系人（{count}）",
+    "hi": "चुने हुए आयात करें ({count})",
+    "ar": "استيراد المحدد ({count})"
+  },
+  "Delete imported contacts": {
+    "es": "Eliminar contactos importados",
+    "fr": "Supprimer les contacts importés",
+    "de": "Importierte Kontakte löschen",
+    "pt": "Excluir contatos importados",
+    "zh": "删除已导入的联系人",
+    "hi": "आयात किए गए संपर्क मिटाएं",
+    "ar": "حذف جهات الاتصال المستوردة"
+  },
+  "Imported contacts deleted.": {
+    "es": "Contactos importados eliminados.",
+    "fr": "Contacts importés supprimés.",
+    "de": "Importierte Kontakte gelöscht.",
+    "pt": "Contatos importados excluídos.",
+    "zh": "已删除导入的联系人。",
+    "hi": "आयात किए गए संपर्क मिटा दिए गए।",
+    "ar": "تم حذف جهات الاتصال المستوردة."
+  },
+  "Remove all imported contacts from your BuildPlay account? Your phone, Google contacts and chats will stay unchanged.": {
+    "es": "¿Eliminar todos los contactos importados de tu cuenta de BuildPlay? Tus contactos del teléfono y de Google y tus chats se conservarán.",
+    "fr": "Supprimer tous les contacts importés de votre compte BuildPlay ? Vos contacts téléphoniques et Google et vos discussions resteront intacts.",
+    "de": "Alle importierten Kontakte aus deinem BuildPlay-Konto löschen? Telefonkontakte, Google-Kontakte und Chats bleiben unverändert.",
+    "pt": "Excluir todos os contatos importados da sua conta BuildPlay? Seus contatos do telefone e do Google e suas conversas permanecerão intactos.",
+    "zh": "从 BuildPlay 账号删除所有已导入的联系人？手机和 Google 联系人以及聊天记录将保持不变。",
+    "hi": "अपने BuildPlay खाते से सभी आयात किए गए संपर्क मिटाएं? फ़ोन और Google के संपर्क और चैट नहीं बदलेंगे।",
+    "ar": "حذف كل جهات الاتصال المستوردة من حساب BuildPlay؟ لن تتغير جهات اتصال الهاتف وGoogle أو المحادثات."
+  },
+  "Delete all imported contacts": {
+    "es": "Eliminar todos los contactos importados",
+    "fr": "Supprimer tous les contacts importés",
+    "de": "Alle importierten Kontakte löschen",
+    "pt": "Excluir todos os contatos importados",
+    "zh": "删除所有已导入的联系人",
+    "hi": "सभी आयात किए गए संपर्क मिटाएं",
+    "ar": "حذف كل جهات الاتصال المستوردة"
+  },
+  "Import contacts": {
+    "es": "Importar contactos",
+    "fr": "Importer des contacts",
+    "de": "Kontakte importieren",
+    "pt": "Importar contatos",
+    "zh": "导入联系人",
+    "hi": "संपर्क आयात करें",
+    "ar": "استيراد جهات الاتصال"
+  },
+  "Contact matching. When you import contacts from your phone or Google, BuildPlay saves their names, email addresses and phone numbers in your account, including contacts who have not joined. We check for matches on later logins and notify you when we find a new match. You choose whether to send invitations. Deleting your account removes the contacts you imported. Import is optional. Select individual contacts or all available contacts before uploading. To delete imported contacts at any time, open Chats, then New chat, and choose Delete imported contacts.": {
+    "es": "Búsqueda de contactos. Al importar contactos de tu teléfono o de Google, BuildPlay guarda en tu cuenta sus nombres, correos y números de teléfono, incluso si aún no se han registrado. En los siguientes inicios de sesión buscamos coincidencias y te avisamos cuando encontramos una nueva. Tú decides si envías invitaciones. Al eliminar tu cuenta se borran los contactos importados. La importación es opcional. Selecciona algunos contactos o todos los disponibles antes de subirlos. Para eliminarlos en cualquier momento, abre Chats, luego Nuevo chat y elige Eliminar contactos importados.",
+    "fr": "Recherche de contacts. Lorsque vous importez des contacts depuis votre téléphone ou Google, BuildPlay enregistre leurs noms, adresses e-mail et numéros de téléphone dans votre compte, même pour les personnes non inscrites. Lors de vos prochaines connexions, nous recherchons des correspondances et vous signalons les nouvelles. Vous choisissez d’envoyer ou non des invitations. La suppression de votre compte efface vos contacts importés. L’importation est facultative. Sélectionnez certains contacts ou tous les contacts disponibles avant l’envoi. Pour les supprimer à tout moment, ouvrez Discussions, puis Nouvelle discussion et choisissez Supprimer les contacts importés.",
+    "de": "Kontaktabgleich. Wenn Sie Kontakte von Ihrem Telefon oder von Google importieren, speichert BuildPlay deren Namen, E-Mail-Adressen und Telefonnummern in Ihrem Konto, auch für Personen, die noch nicht registriert sind. Bei späteren Anmeldungen prüfen wir die Kontakte und benachrichtigen Sie bei neuen Treffern. Sie entscheiden, ob Sie Einladungen senden. Beim Löschen Ihres Kontos werden Ihre importierten Kontakte entfernt. Der Import ist freiwillig. Wähle vor dem Hochladen einzelne oder alle verfügbaren Kontakte aus. Zum Löschen öffne Chats, dann Neuer Chat und wähle Importierte Kontakte löschen.",
+    "pt": "Busca de contatos. Ao importar contatos do seu telefone ou do Google, o BuildPlay salva os nomes, e-mails e números de telefone na sua conta, inclusive de pessoas que ainda não se cadastraram. Nos próximos acessos, procuramos correspondências e avisamos quando encontramos uma nova. Você escolhe se deseja enviar convites. A exclusão da sua conta remove os contatos importados. A importação é opcional. Selecione alguns ou todos os contatos disponíveis antes do envio. Para excluí-los a qualquer momento, abra Conversas, depois Nova conversa e escolha Excluir contatos importados.",
+    "zh": "联系人匹配。您从手机或 Google 导入联系人时，BuildPlay 会将其姓名、电子邮件地址和电话号码保存到您的帐户，包括尚未注册的联系人。您以后登录时，我们会再次匹配，并在发现新的匹配时通知您。您可以自行决定是否发送邀请。删除帐户也会删除您导入的联系人。 导入是可选的。上传前可选择部分或全部可用联系人。你可以随时打开聊天，选择新聊天，然后选择删除已导入的联系人。",
+    "hi": "संपर्क मिलान। जब आप अपने फ़ोन या Google से संपर्क आयात करते हैं, तो BuildPlay उनके नाम, ईमेल पते और फ़ोन नंबर आपके खाते में सहेजता है, भले ही वे अभी शामिल न हुए हों। बाद में लॉग इन करने पर हम फिर मिलान करते हैं और नया मिलान मिलने पर आपको सूचित करते हैं। निमंत्रण भेजने का निर्णय आपका है। आपका खाता मिटाने पर आयात किए गए संपर्क भी मिट जाते हैं। आयात वैकल्पिक है। अपलोड करने से पहले कुछ या सभी उपलब्ध संपर्क चुनें। इन्हें कभी भी मिटाने के लिए चैट खोलें, फिर नई चैट में आयात किए गए संपर्क मिटाएं चुनें।",
+    "ar": "مطابقة جهات الاتصال. عند استيراد جهات الاتصال من هاتفك أو Google، يحفظ BuildPlay أسماءها وعناوين بريدها الإلكتروني وأرقام هواتفها في حسابك، بما فيها جهات الاتصال التي لم تنضم بعد. نتحقق من التطابقات عند تسجيل الدخول لاحقًا ونبلغك عند العثور على تطابق جديد. أنت تختار ما إذا كنت تريد إرسال دعوات. يؤدي حذف حسابك إلى إزالة جهات الاتصال التي استوردتها. الاستيراد اختياري. اختر بعض جهات الاتصال المتاحة أو كلها قبل الرفع. لحذفها في أي وقت افتح المحادثات ثم محادثة جديدة واختر حذف جهات الاتصال المستوردة."
+  },
+  "Last updated: December 16, 2026.": {
+    "es": "Última actualización: 16 de diciembre de 2026.",
+    "fr": "Dernière mise à jour : 16 décembre 2026.",
+    "de": "Zuletzt aktualisiert: 16. Dezember 2026.",
+    "pt": "Última atualização: 16 de dezembro de 2026.",
+    "zh": "最后更新：2026年12月16日。",
+    "hi": "अंतिम अपडेट: 16 दिसंबर 2026।",
+    "ar": "آخر تحديث: 16 ديسمبر 2026."
   }
 }

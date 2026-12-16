@@ -1,3 +1,4 @@
+import {copyText} from '../platform/i18n';
 import React, {useEffect, useState} from 'react';
 import {loadGoogleIdentity} from '../platform/google-identity';
 import {readGoogleContacts} from '../platform/google-contacts';
@@ -35,7 +36,7 @@ export default function GoogleContactsButton({googleId, onImport, busy}: GoogleC
 
   return <>
     {googleId && <Button compact secondary disabled={busy || !googleReady} onPress={() => onImport(async () =>
-      readGoogleContacts(await googleToken(googleId)))}>Import Google contacts</Button>}
+      readGoogleContacts(await googleToken(googleId)))}>{copyText('Import Google contacts')}</Button>}
     {failed && <><Notice error>Could not load contact import.</Notice><Button compact secondary onPress={() => setAttempt(n => n + 1)}>Retry</Button></>}
   </>;
 }

@@ -138,6 +138,24 @@ def test_saved_contacts_are_private_and_notify_once_when_a_contact_joins():
     notices = [n for n in items if n["event"] == "contact_on_buildplay"]
     assert [n["body"] for n in notices] == ["Player"]
     assert all(n["event"] != "contact_on_buildplay" for n in api.ok("GET", "/users/me/notifications", as_user=friend.id)["items"])
+    assert api.ok("DELETE", "/messenger/contacts", as_user=owner) == {"more": False}
+    assert api.ok("POST", refresh, as_user=owner) == {"contacts": [], "matches": [], "next": None}
+    assert not api.platform._store._query("contact_notices", [("owner", "==", owner)])
+
+
+def test_clear_imported_contacts_is_bounded_repeatable_and_account_scoped():
+    api = Api(store=query_store("clear_book"))
+    owner, other = [api.new_user(name) for name in ("Owner", "Other")]
+    path = "/messenger/contacts"
+    contacts = [{"name": str(i), "identifiers": [f"user{i}@example.test"]} for i in range(101)]
+    for offset in range(0, len(contacts), 25):
+        api.ok("PUT", path, as_user=owner, json={"contacts": contacts[offset:offset+25]})
+    api.ok("PUT", path, as_user=other, json={"contacts": contacts[:1]})
+    assert api.ok("DELETE", path, as_user=owner) == {"more": True}
+    assert api.ok("DELETE", path, as_user=owner) == {"more": False}
+    assert api.ok("DELETE", path, as_user=owner) == {"more": False}
+    assert api.ok("POST", path + "/refresh", as_user=owner)["contacts"] == []
+    assert api.ok("POST", path + "/refresh", as_user=other)["contacts"] == contacts[:1]
 
 
 def test_group_picker_combines_selected_people_and_user_codes():

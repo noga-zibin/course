@@ -112,12 +112,18 @@ test('Google contact import retries an interrupted upload and shows matched cont
       hasGrantedAllScopes:()=>true,
     }}};
   });
-  let reads=0, uploads=0, saved=false;
+  let reads=0, uploads=0, deletes=0, saved=false;
   await page.route('https://people.googleapis.com/**',route=>{
     reads++;
-    return route.fulfill({json:{connections:[{names:[{displayName:'Private contact name'}],emailAddresses:[{value:'Friend@Example.org'}]}]}});
+    return route.fulfill({json:{connections:[{names:[{displayName:'Private contact name'}],emailAddresses:[{value:'Friend@Example.org'}]},
+      {names:[{displayName:'Unselected'}],emailAddresses:[{value:'other@example.org'}]}]}});
   });
   await page.route('**/messenger/contacts',route=>{
+    if(route.request().method()==='DELETE'){
+      deletes++;
+      saved=false;
+      return route.fulfill({json:{more:deletes===1}});
+    }
     uploads++;
     expect(route.request().method()).toBe('PUT');
     expect(route.request().postDataJSON()).toEqual({contacts:[{name:'Private contact name',identifiers:['friend@example.org']}]});
@@ -134,9 +140,25 @@ test('Google contact import retries an interrupted upload and shows matched cont
   await expect(button).toBeEnabled();
   expect([reads,uploads]).toEqual([0,0]);
   await button.click();
+  const first=page.getByRole('checkbox',{name:/Private contact name/});
+  await expect(first).not.toBeChecked();
+  await page.getByRole('button',{name:'Select all (2)',exact:true}).click();
+  await expect(first).toBeChecked();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(uploads).toBe(0);
+  await button.click();
+  await expect(first).not.toBeChecked();
+  await first.click();
+  await page.getByRole('button',{name:'Import selected (1)',exact:true}).click();
   await expect(page.getByText('BuildPlay friend',{exact:true})).toBeVisible();
   await expect(page.getByText('1 on BuildPlay · 0 to invite')).toBeVisible();
-  expect([reads,uploads]).toEqual([1,2]);
+  expect([reads,uploads]).toEqual([2,2]);
+  await page.getByRole('button',{name:'Delete imported contacts',exact:true}).click();
+  expect(deletes).toBe(0);
+  await page.getByRole('button',{name:'Delete all imported contacts',exact:true}).click();
+  await expect(page.getByText('Imported contacts deleted.',{exact:true})).toBeVisible();
+  await expect(page.getByText('BuildPlay friend',{exact:true})).toHaveCount(0);
+  expect(deletes).toBe(2);
 });
 
 test('a shared user link adds a friend and opens their conversation', async ({page,request})=>{

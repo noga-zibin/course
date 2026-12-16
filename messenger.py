@@ -457,6 +457,19 @@ def install(app):
                                   {"owner": owner.id, "name": contact.name, "identifiers": identifiers})
         return {"saved": True}
 
+    @app.delete("/messenger/contacts")
+    def delete_contacts(platform: Platform, caller_id: CallerId):
+        # Bound each transaction. Retrying after a lost response is safe.
+        store = ensure_store(platform)
+        with platform._lock:
+            owner = platform._require_user(caller_id)
+            pages = [store._query(kind, [("owner", "==", owner.id)], limit=101)
+                     for kind in ("address_book", "contact_notices")]
+            for page in pages:
+                for doc in page[:100]:
+                    store.raw_put(doc.reference, None)
+            return {"more": any(len(page) > 100 for page in pages)}
+
     @app.post("/messenger/contacts/refresh")
     def refresh_contacts(platform: Platform, caller_id: CallerId, after: str | None = None):
         if after is not None and (len(after) != 64 or any(c not in "0123456789abcdef" for c in after)):

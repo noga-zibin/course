@@ -46,6 +46,15 @@ def main():
         'status': 'Prepared for review only. Resolve review/RELEASE.md before submitting.',
         'locale': 'en-US',
         'appCopyrightNotice': '© ' + app_copyright,
+        'contactDiscovery': {
+            'appleDataType': 'Contacts',
+            'playDataType': 'Contacts',
+            'purpose': 'App functionality',
+            'optional': True,
+            'linkedToAccount': True,
+            'deletion': 'Chats → New chat → Delete imported contacts',
+            'verification': 'Review signed builds and processor disclosures against review/PRIVACY.md before attesting.',
+        },
         'privacyPolicyUrl': 'https://buildplay.fun/privacy',
         'website': 'https://buildplay.fun/',
         'distribution': {

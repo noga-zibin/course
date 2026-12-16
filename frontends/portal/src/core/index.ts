@@ -2277,11 +2277,20 @@ export class PortalStore {
     loadSavedContacts: async () => {
       if (this.state.account && this.state.supportsSavedContacts && !this.state.savedAddressBook && this.state.network) await this.loadAddressBook();
     },
-    importAddressBook: async (read: () => Promise<PhoneContact[]>) => {
+    importAddressBook: async (book: PhoneContact[]) => {
+      await this.saveAddressBook(book, this.capture());
+    },
+    deleteAddressBook: async () => {
       const guard = this.capture();
-      const book = await read();
-      guard();
-      await this.saveAddressBook(book, guard);
+      let more: boolean;
+      do {
+        const result = await this.request('DELETE', '/messenger/contacts');
+        guard();
+        if (typeof result?.more !== 'boolean') throw new Error('Could not confirm contact deletion.');
+        more = result.more;
+      } while (more);
+      ++this.addressBookRevision;
+      this.patch({savedAddressBook: {found: [], unmatched: []}});
     },
     dailyPanel:()=>this.read('/me/daily-panel'),
     queueChat:(room:string,id:string,text:string,file?:Blob)=>this.queueChat(room,id,text,file),
