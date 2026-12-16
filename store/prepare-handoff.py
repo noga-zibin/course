@@ -46,6 +46,12 @@ def main():
         'locale': 'en-US',
         'privacyPolicyUrl': 'https://buildplay.fun/privacy',
         'website': 'https://buildplay.fun/',
+        'launchPricing': {
+            'appleDownload': 'Free',
+            'googlePlayDownload': 'Free',
+            'newSubscriptionsOrPaidFeatures': False,
+            'tokenMechanics': 'Keep unchanged. Review compliance before submission.',
+        },
         'positioning': 'Social gaming platform with AI creation',
         'campaign': 'Build. Play. Fun.',
         'communityRules': 'https://buildplay.fun/terms',
