@@ -190,7 +190,7 @@ def finish(state, job, delivery=None, *, event="review completed"):
 
 def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=()):
     if row.get("automatic") or not row.get("reporter_user_id"):
-        return agent.invoke(repo, prompt, agent.REPORT, thread_file=thread)
+        return agent.invoke(repo, prompt, agent.REPORT, thread_file=thread, run=job["run"], images=images)
     path = repo.parent / "public-analysis.txt"
     if live_updates:
         prompt += (f" Before lengthy work, write one short player-facing initial assessment to {path}. "

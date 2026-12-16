@@ -329,6 +329,26 @@ def test_report_deletion_retires_only_its_queued_work(worker, tmp_path, monkeypa
             assert worker.queue.cursor(db, "arrivals") == "next"
 
 
+@pytest.mark.parametrize("row", [
+    {"reporter_user_id": "reporter", "automatic": True},
+    {"reporter_user_id": None, "automatic": False},
+])
+def test_private_review_unit_uses_ledger_run(worker, tmp_path, monkeypatch, row):
+    invoke = Mock(return_value={"state": "pending"})
+    monkeypatch.setattr(worker.agent, "invoke", invoke)
+    repo = tmp_path / "repo"
+    thread = tmp_path / "thread"
+    run = "12345678-1234-5678-1234-567812345678"
+    images = (tmp_path / "evidence.png",)
+    api = Mock()
+
+    result = worker.conversation_turn(repo, "prompt", thread, row, {"run": run}, api, False, images=images)
+
+    assert result == {"state": "pending"}
+    invoke.assert_called_once_with(repo, "prompt", worker.agent.REPORT, thread_file=thread, run=run, images=images)
+    api.request.assert_not_called()
+
+
 def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monkeypatch):
     import threading
     import uuid
