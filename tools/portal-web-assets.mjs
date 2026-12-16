@@ -6,9 +6,9 @@ import path from 'node:path';
 // manual capture loader in static/site-bug-report.js.
 const reportingAssets=[
   '/static/shared/device-storage.js?v=1',
-  '/static/shared/bug-report-outbox.js?v=3',
-  '/static/site-bug-report.js?v=14',
-  '/static/site-bug-report.css?v=14',
+  '/static/shared/bug-report-outbox.js?v=4',
+  '/static/site-bug-report.js?v=15',
+  '/static/site-bug-report.css?v=15',
   '/static/app/site-bug-capture.js?v=2',
 ];
 const filesIn=directory=>readdirSync(directory,{withFileTypes:true}).flatMap(item=>item.isDirectory()

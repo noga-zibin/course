@@ -46,7 +46,7 @@ export function ContactSelection({rows,busy,close,save}:Props) {
       </Button>
       {/* Contact details must never become diagnostic button labels or translation keys. */}
       {matches.slice(0,limit).map(({row,index})=>
-        <Pressable key={index} accessibilityRole="checkbox" accessibilityState={{checked:selected.has(index)}}
+        <Pressable key={index} accessibilityRole="checkbox" aria-checked={selected.has(index)} accessibilityState={{checked:selected.has(index)}}
           disabled={busy} onPress={()=>toggle(index)} style={{flexDirection:'row',paddingVertical:12,gap:12}}>
           <Text style={{color:colors.accent,fontSize:20}}>{selected.has(index)?'☑':'☐'}</Text>
           <View style={{flex:1}}>

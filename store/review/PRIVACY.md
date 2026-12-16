@@ -19,7 +19,7 @@ Apple asks about retained collection, use, identity linkage and cross-company tr
 
 - [ ] Verify that declining the first builder send leaves the draft and attachments on the device. Test a new build and a reply, account switching, withdrawal under Account, and the next send after withdrawal. Existing submissions and in-progress processing cannot be recalled.
 - [ ] Review manual reports, screenshots, file attachments, replies and offline delivery. Confirm that cancellation sends nothing and that a removed screenshot stays out of the payload.
-- [ ] Audit unattended diagnostic reports separately. They can include identity and logs and currently bypass the manual consent screen. Check downstream OpenAI access before signing either form. Verify operator access, retention, third-party processing and the consent behavior of older builds.
+- [ ] Verify no prompt on onboarding and no diagnostic upload before approval at the first error. Test refusal, relaunch and withdrawal in Account with an offline queue. Check that automatic reports contain only technical data and signed-in account identity, excluding screenshots and free-form logs. Check downstream OpenAI access before signing either form. Verify operator access, retention, third-party processing and the consent behavior of older builds.
 
 ## Required reconciliation before signing
 

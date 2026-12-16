@@ -50,7 +50,7 @@ def main():
             'provider': 'OpenAI',
             'builder': 'Ask before first send per account and device. Withdraw under Account for future messages.',
             'manualFeedback': 'Confirm each submission or reply. Screenshots can be removed.',
-            'pending': 'Review automatic error reporting separately before submission.',
+            'automaticReports': 'Ask at the first reportable error. Remember permission or refusal per account and device. Turning off in Account clears queued automatic reports.',
         },
         'contactDiscovery': {
             'appleDataType': 'Contacts',

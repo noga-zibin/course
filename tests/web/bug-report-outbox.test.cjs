@@ -65,7 +65,7 @@ test('one queue holds at most five reports across accounts and report types', as
   const {outbox, entries, goOnline} = fixture({online: false});
   const noSend = () => assert.fail('Offline network request');
   for (let n = 0; n < 5; n++) {
-    await outbox.submit(n % 2 ? 'account' : 'visitor', {...body, automatic: n === 0}, noSend);
+    await outbox.submit(n % 2 ? 'account' : 'visitor', body, noSend);
   }
   await assert.rejects(outbox.submit('another account', body, noSend), /queue is full/);
   goOnline();
@@ -99,4 +99,67 @@ test('reconnecting after sign-in drains reports using their original scope', asy
   ]);
   assert.deepEqual([...entries.values()].map(raw => JSON.parse(raw).scope),
     ['unavailable account', 'current account']);
+});
+
+const automatic = {
+  text: 'secret', automatic: true, screenshot: 'secret',
+  diagnostics: {
+    automatic_error: {kind: 'script_error', message: 'secret', stack: 'TypeError: secret\n at /secret.js:15:8'},
+    logs: ['secret'], events: ['secret'], apiCalls: [{url: '/secret', status: 500}],
+  },
+};
+const review = {ask: async () => true, current: () => true};
+const unexpected = () => assert.fail('Unexpected request');
+
+test('concurrent errors wait in memory for one decision and remember a refusal', async () => {
+  const {outbox, entries} = fixture();
+  let answer, asks = 0;
+  const pending = new Promise(resolve => { answer = resolve; });
+  const submit = () => outbox.submit('a', automatic, unexpected, {
+    ...review, telemetry: unexpected, ask: () => { asks++; return pending; },
+  });
+  const reports = [submit(), submit()];
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(entries.size, 0);
+  assert.equal(asks, 1);
+  answer(false);
+  await Promise.all(reports);
+  await submit();
+  assert.equal(asks, 1);
+  assert.deepEqual([...entries.values()], ['deny']);
+  assert.equal(await outbox.decision('b'), null);
+});
+
+test('withdrawal removes only this account’s automatic reports before reconnection', async () => {
+  const {outbox, entries, goOnline} = fixture({online: false});
+  await outbox.submit('a', automatic, unexpected, review);
+  await outbox.submit('a', body, unexpected);
+  await outbox.submit('b', automatic, unexpected, review);
+  assert.ok(!JSON.stringify([...entries.values()]).includes('secret'));
+  await outbox.setDecision('a', false);
+  await outbox.setDecision('a', true);
+  goOnline();
+  const sent = [];
+  await outbox.flush(scope => async report => { sent.push([scope, report]); });
+  assert.deepEqual(sent[0], ['a', body]);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1][0], 'b');
+  assert.deepEqual(sent[1][1].diagnostics.automatic_error,
+    {kind: 'script_error', message: 'TypeError', stack: '15:8'});
+});
+
+test('reports cannot use a replacement grant, an abandoned prompt or an unsaved choice', async () => {
+  const {outbox, entries, goOnline} = fixture({online: false});
+  let active = true;
+  await outbox.submit('a', automatic, unexpected, {
+    ask: async () => { active = false; return true; }, current: () => active, telemetry: unexpected,
+  });
+  assert.equal(entries.size, 0);
+  await outbox.submit('a', automatic, unexpected, review);
+  await outbox.setDecision('a', true);
+  goOnline();
+  await outbox.flush(unexpected);
+  assert.equal(entries.size, 1);
+  const full = fixture({writeError: quotaError()});
+  await assert.rejects(full.outbox.submit('a', automatic, unexpected, {...review, telemetry: unexpected}), /full/);
 });

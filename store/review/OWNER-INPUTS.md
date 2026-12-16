@@ -14,7 +14,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 ## Decisions recorded
 
-- The publisher approved asking before the first builder send and allowing withdrawal in Account. Builder consent is scoped to the current account and device. Gameplay and social features remain available without it. Ask separately before each manual report, feedback submission or reply, with the option to review the draft and omit a captured screenshot. Automatic error reports require a separate privacy decision.
+- The publisher approved asking before the first builder send and allowing withdrawal in Account. Builder consent is scoped to the current account and device. Gameplay and social features remain available without it. Ask separately before each manual report, feedback submission or reply, with the option to review the draft and omit a captured screenshot. Ask about automatic reports only at the first reportable error. Remember either answer per account on this device. Show the setting in Account after that decision. Withdrawal deletes pending automatic reports for that account on the device.
 
 - Contact discovery is optional. Explain the upload before requesting access. Preselect all available contacts for matching only. Show the count and allow clearing or changing the selection before the user confirms the upload. Require a separate individual action for invitations. Allow deletion of imported contacts at any time. Disclose Contacts in both store forms and verify the signed apps against the [privacy worksheet](PRIVACY.md).
 

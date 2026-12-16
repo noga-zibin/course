@@ -1,0 +1,65 @@
+import React,{useCallback,useEffect,useRef,useState} from 'react';
+import {View} from 'react-native';
+import {automaticChoice,changeAutomaticChoice,observeAutomaticChoice,reportScope} from '../core/bug-report-outbox';
+import {copyText} from '../platform/i18n';
+import {Button,Copy,Dialog,Notice,Row,Title} from './components';
+
+type Request={scope:string;resolve:(answer:boolean|null)=>void};
+export function useAutomaticPrompt(scope:string){
+  const [request,setRequest]=useState<Request|null>(null);
+  const pending=useRef<Request|null>(null);
+  useEffect(()=>{
+    setRequest(previous=>previous?.scope===scope?previous:null);
+    return ()=>{pending.current?.resolve(null);pending.current=null;};
+  },[scope]);
+  const askForReports=useCallback(()=>new Promise<boolean|null>(resolve=>{
+    pending.current={scope,resolve};
+    setRequest(pending.current);
+  }),[scope]);
+  const answer=(allow:boolean)=>{
+    if(request!==pending.current)return;
+    pending.current=null;
+    setRequest(null);
+    request?.resolve(allow);
+  };
+  const reportPrompt=request?.scope===scope&&
+    <Dialog visible title={copyText('Send automatic error reports?')} onClose={()=>answer(false)}>
+      <Copy>{copyText('An error occurred. Allow BuildPlay to share this and future technical reports with OpenAI for debugging? Reports include error details and your account ID when signed in. They exclude screenshots, chats and contacts.')}</Copy>
+      <Copy small>{copyText('Your choice applies on this device. Change it in Account.')}</Copy>
+      <Row>
+        <Button secondary onPress={()=>answer(false)}>{copyText('Don’t send')}</Button>
+        <Button onPress={()=>answer(true)}>{copyText('Allow automatic reports')}</Button>
+      </Row>
+    </Dialog>;
+  return {askForReports,reportPrompt};
+}
+
+export function AutomaticSettings({base,id}:{base:string;id?:string}){
+  const scope=reportScope(base,id);
+  const [choice,setChoice]=useState<{scope:string;allowed:boolean}|null>(null);
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    const unsubscribe=observeAutomaticChoice((changed,allowed)=>{
+      if(changed!==scope)return;
+      active=false; // Ignore an older storage read that is still pending.
+      setChoice({scope,allowed});
+    });
+    void automaticChoice(scope).then(allowed=>{
+      if(active&&allowed!==null)setChoice({scope,allowed});
+    }).catch(()=>{});
+    return ()=>{active=false;unsubscribe();};
+  },[scope]);
+  if(!choice||choice.scope!==scope)return null;
+  return <View style={{gap:8}}>
+    <Title small>{copyText('Automatic error reports')}</Title>
+    <Copy small>{copyText('Share technical errors with OpenAI for debugging on this device. Turning this off also clears queued automatic reports.')}</Copy>
+    {failed&&<Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>}
+    <Button compact secondary onPress={async()=>{
+      try{
+        await changeAutomaticChoice(scope,!choice.allowed);
+        setFailed(false);
+      }catch{setFailed(true);}
+    }}>{copyText(choice.allowed?'Turn off automatic reports':'Allow automatic reports')}</Button>
+  </View>;
+}

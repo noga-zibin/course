@@ -2,11 +2,11 @@ import type {BugReportBody} from './bug-report-outbox';
 import {diagnosticPath,diagnosticSnapshot,recordDiagnosticLog,redactDiagnostic} from './diagnostics';
 type Transport=(url:string,options:RequestInit)=>Promise<unknown>;
 type AutomaticContext={
-  submit:(body:BugReportBody)=>Promise<unknown>;
+  submit:(body:BugReportBody,telemetry:(issue:{kind:string;message:string})=>void)=>Promise<unknown>;
   context?:()=>Record<string,unknown>;
 };
 const unexpectedKinds=new Set(['script_error','unhandled_rejection','render_error','game_error','resource_error','unexpected_error','http_error']);
-export function createReporter(base:string,passwords:()=>Iterable<string>,transport:Transport=fetch,automatic?:AutomaticContext){
+export function createReporter(base:string,passwords:()=>Iterable<string>,transport:Transport,automatic:AutomaticContext){
   const sent=new Set<string>();
   return (kind:string,error:unknown)=>{
     try{
@@ -16,14 +16,16 @@ export function createReporter(base:string,passwords:()=>Iterable<string>,transp
       message=redactDiagnostic(message).slice(0,500);
       const key=kind+':'+message;if(sent.has(key)||sent.size>=5)return;sent.add(key);
       const request=transport;
-      void Promise.resolve().then(()=>request(base+'/client-errors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,message,page:'/portal'}),keepalive:true})).catch(()=>{});
-      if(automatic&&unexpectedKinds.has(kind)){
+      const telemetry=({kind,message}:{kind:string;message:string})=>{
+        void Promise.resolve().then(()=>request(base+'/client-errors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,message,page:'/portal'}),keepalive:true})).catch(()=>{});
+      };
+      if(unexpectedKinds.has(kind)){
         let stack=error instanceof Error?`${error.name}: ${error.message}\n${error.stack||''}`:String(error??'');
         for(const value of passwords())if(value)stack=stack.split(value).join('<redacted>');
         stack=redactDiagnostic(stack);
         const diagnostics=diagnosticSnapshot(automatic.context?.(),{kind,message,stack,
           url:typeof location==='undefined'?'/portal':diagnosticPath(location.href)});
-        void automatic.submit({automatic:true,text:`Automatic client error (${kind}): ${message}`,screenshot:null,diagnostics}).catch(()=>{});
+        void automatic.submit({automatic:true,text:`Automatic client error (${kind}): ${message}`,screenshot:null,diagnostics},telemetry).catch(()=>{});
       }
     }catch{/* Error reporting must never interfere with gameplay. */}
   };

@@ -26,8 +26,8 @@ ADMIN_FILES = frozenset({
     "feedback.html", "bug-reports.html", "console.html",
 })
 PUBLIC_PAGES = frozenset({"/", "/portal", "/auth/admin-login"})
-REPORTING_VERSION = "14"
-OUTBOX_SCRIPT = b'<script src="/static/shared/bug-report-outbox.js?v=3"></script>'
+REPORTING_VERSION = "15"
+OUTBOX_SCRIPT = b'<script src="/static/shared/bug-report-outbox.js?v=4"></script>'
 STORAGE_SCRIPT = b'<script src="/static/shared/device-storage.js?v=1"></script>'
 _HEAD = re.compile(br"<head(?:\s[^>]*)?>", re.I)
 _DOCTYPE = re.compile(br"<!doctype[^>]*>", re.I)

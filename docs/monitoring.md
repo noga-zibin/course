@@ -92,14 +92,11 @@ say *requests are waiting on I/O or a blocked event loop*, and `event_loop_block
 `blocking_frame: "api.py:1840 _choose_locale"` (the `async` middleware reading Firestore on the loop) and
 `store_calls_on_event_loop` > 0.
 
-**Browser errors.** Pages report script errors, unhandled promise rejections and "device storage is
-full" (the offline cache) to the public `POST /client-errors`
-(`static/common.js`, `reportClientError(kind, message)`). The body is small JSON, at most 4 KB:
-`{"kind": "script_error", "message": "...", "page": "/static/portal.html", "user_agent": "..."}`
-(`kind` is lower-case snake_case: `script_error`, `unhandled_rejection`, `storage_full`). The server logs a
-`client_error` event (no alert). Each client may send 10 a minute (`429` after); passwords, tokens and
-codes are cut out of the text, and only the page's path is kept, not its query. Filter with
-`jsonPayload.event="client_error"`.
+**Browser errors.** After permission for automatic reports, clients send a
+limited error summary to `POST /client-errors`. The reporting outbox gates
+both this request and the corresponding automatic bug report. There is no
+direct fallback when the outbox is unavailable. Counts cover consenting
+clients only. Filter with `jsonPayload.event="client_error"`.
 
 ## Thresholds added for this
 

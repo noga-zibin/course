@@ -31,7 +31,8 @@ import {installWebApp,updatePortalAnalytics} from './ui/webApp';
 import {fillsMatchLandscape} from './game/matchBoardLayout';
 import {getDirection} from './platform/i18n';
 import {configureReporter,createReporter,reportBrowserError,reportClientIssue,reportHttpError} from './core/reporting';
-import {portalBugReports} from './core/bug-report-outbox';
+import {useAutomaticPrompt} from './ui/AutomaticReports';
+import {portalBugReports,reportScope} from './core/bug-report-outbox';
 import {ErrorBoundary} from './ui/ErrorBoundary';
 import {readLocalUiTest} from './platform/legacy';
 import {chatReceipt,notificationIsForMatch,notificationTarget} from './core/notifications';
@@ -161,7 +162,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const [pendingInvite,setPendingInvite]=useState(''),[invitePreview,setInvitePreview]=useState<any>(null);
   const navigation = useRef(0), acceptingInvite = useRef('');
   const knownPasswords=useRef(new Set<string>());
-  const reportingAccount=useRef(p.account);reportingAccount.current=p.account;
+
   const reportingContext=useRef<Record<string,unknown>>({});
   reportingContext.current={platform:Platform.OS,locale:p.locale,screen,gameId:p.selectedGameId,
     gameVersion:p.game?.version,matchId:p.selectedMatch?.id,network:p.network};
@@ -173,6 +174,8 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const t = (key: string, fallback: string) => text(p,key,fallback);
   const run = useCallback(async (task: () => Promise<unknown>) => {try { await task(); } catch (error) {const message=visibleErrorMessage(error);if(message!==null)setNotice(message);}}, []);
   const routeBase = Platform.OS === 'web' ? window.location.origin : process.env.EXPO_PUBLIC_API_URL || 'https://buildplay.fun';
+  const errorScope=reportScope(p.baseUrl||routeBase,p.account?.id);
+  const {askForReports,reportPrompt}=useAutomaticPrompt(errorScope);
   const writeRoute = (fragment: string) => { if (Platform.OS === 'web') {const url = new URL(window.location.href); if(url.pathname==='/portal'&&!url.search&&url.hash.slice(1)===fragment)return; url.pathname = '/portal'; url.search = ''; url.hash = fragment; window.history.pushState(null, '', url);}};
   const replaceMatchRoute = (match: Match) => {
     if(Platform.OS!=='web')return;
@@ -508,8 +511,10 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       return;
     }
     const base=p.baseUrl||routeBase;
+    let active=true;
+    const reports=portalBugReports(base,p.account,p.locale);
     configureReporter(createReporter(base,()=>knownPasswords.current,fetch,{
-      submit:body=>portalBugReports(base,reportingAccount.current,p.locale).submit(body),
+      submit:(body,telemetry)=>reports.submit(body,{ask:askForReports,current:()=>active,telemetry}),
       context:()=>reportingContext.current,
     }));
     if(Platform.OS==='web'){
@@ -517,12 +522,12 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       document.documentElement.lang=p.locale;document.documentElement.dir=getDirection();
       const rejection=(event:PromiseRejectionEvent)=>reportClientIssue('unhandled_rejection',event.reason);
       window.addEventListener('error',reportBrowserError);window.addEventListener('unhandledrejection',rejection);
-      return()=>{window.removeEventListener('error',reportBrowserError);window.removeEventListener('unhandledrejection',rejection);};
+      return()=>{active=false;window.removeEventListener('error',reportBrowserError);window.removeEventListener('unhandledrejection',rejection);};
     }
     const errors=(globalThis as any).ErrorUtils,previous=errors?.getGlobalHandler?.();
     if(previous)errors.setGlobalHandler((error:Error,fatal:boolean)=>{reportClientIssue('script_error',error);previous(error,fatal);});
-    return()=>{if(previous)errors.setGlobalHandler(previous);};
-  },[p.baseUrl,p.locale,p.account?.id]);
+    return()=>{active=false;if(previous)errors.setGlobalHandler(previous);};
+  },[p.baseUrl,p.locale,p.account?.id,p.account?.password,askForReports]);
   useEffect(()=>{if(p.storageError)reportClientIssue('storage_error',p.storageError);},[p.storageError]);
 
   const gameVisible = p.selectedMatch !== null;
@@ -728,6 +733,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       {AccountDialog&&<AccountDialog visible={loginRequired?p.ready:!!account} required={loginRequired}
         onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}>{account&&reader}</AccountDialog>}
       {!account&&reader}
+      {p.ready&&reportPrompt}
     </SafeAreaView>
   </Context.Provider>;
 }

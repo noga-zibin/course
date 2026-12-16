@@ -11,9 +11,10 @@
   const entryOrder = new WeakMap();
   let nextEntry = 0;
   const MAX_DIAGNOSTIC_BYTES = 100_000;
-  const secrets = new Set(), automaticSent = new Set(), telemetrySent = new Set(), drafts = new Map();
+  const secrets = new Set(), automaticSent = new Set(), drafts = new Map();
   let scope = null, sessionId = "", claimed = false, capture = null, capturePromise = null, portalHttpError;
   let overlay = null, control = null, dialog = null, captureBusy = false, opened = 0;
+  let dismissConsent = null;
   let tabCaptureHandle;
   let position = {x: 1, y: 1};
   const topLevel = window.parent === window;
@@ -45,6 +46,7 @@
   function syncScope() {
     const user = identity(), next = adminPage ? "admin-session" : user?.id || "visitor";
     if (scope !== next) {
+      dismissConsent?.();
       scope = next; sessionId = `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       for (const list of [logs, apiCalls, events, pages]) list.length = 0;
       if (dialog) closeDialog();
@@ -194,11 +196,38 @@
   });
   function telemetry(kind, message, source) {
     if (!nativeFetch) return;
-    const key = `${kind}:${message}`;
-    if (telemetrySent.has(key) || telemetrySent.size >= 5) return;
-    telemetrySent.add(key);
+    // reportIssue has already deduplicated and capped errors before redaction.
     try {void nativeFetch("/client-errors", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, keepalive: true,
       body: JSON.stringify({kind, message: message.slice(0, 500), page: path(source || location.href), user_agent: navigator.userAgent})}).catch(() => {});} catch { /* Reporting failures stay silent. */ }
+  }
+  function askForReports() {
+    return new Promise(resolve => {
+      const heading = t("ui.auto.title", "Send automatic error reports?");
+      const prompt = element("dialog", {class:"site-bug-dialog", "aria-label":heading, "data-bug-overlay":"true"});
+      const decline = element("button", {type:"button", textContent:t("ui.auto.decline", "Don’t send")});
+      const accept = element("button", {type:"button", class:"site-bug-send", textContent:t("ui.auto.allow", "Allow automatic reports")});
+      prompt.append(element("div", {class:"site-bug-content"},
+        element("h2", {textContent:heading}),
+        element("p", {textContent:t("ui.auto.details", "An error occurred. Allow BuildPlay to share this and future technical reports with OpenAI for debugging? Reports include error details and your account ID when signed in. They exclude screenshots, chats and contacts.")}),
+        element("p", {textContent:t("ui.auto.device", "Your choice applies on this device. Change it in Account.")}),
+        decline, accept));
+      const finish = answer => {
+        dismissConsent = null;
+        prompt.remove();
+        resolve(answer);
+      };
+      dismissConsent = () => finish(null);
+      decline.onclick = () => finish(false);
+      accept.onclick = () => finish(true);
+      prompt.oncancel = event => {event.preventDefault();finish(false);};
+      const show = () => {
+        if (!dismissConsent || claimed) return;
+        document.body.append(prompt);
+        prompt.showModal();
+      };
+      if (document.body) show();
+      else document.addEventListener("DOMContentLoaded",show,{once:true});
+    });
   }
   function reportIssue(kind, error, context = {}) {
     try {
@@ -214,18 +243,22 @@
         window.parent.postMessage({type: "buildplay-site-client-error-v1", error: detail, diagnostics}, location.origin);
         return;
       }
-      telemetry(kind, detail.message, detail.url);
-      if (!nativeFetch) return;
+      if (!nativeFetch || !outbox) return;
+      const {reportScope, send} = delivery(syncScope());
+      const current = () => !claimed && delivery(syncScope()).reportScope === reportScope;
       const text = `Automatic client error (${kind}): ${detail.message}`;
-      void submitReport({text, automatic: true, screenshot: null, diagnostics}).catch(() => {});
-    } catch { /* Never display reporting UI for an unexpected exception. */ }
+      void outbox.submit(reportScope, {text, automatic:true, screenshot:null, diagnostics}, send, {
+        ask: askForReports, current,
+        telemetry: issue => telemetry(issue.kind, issue.message, "/"),
+      }).catch(() => {});
+    } catch { /* Reporting failures must not interrupt the page. */ }
   }
 
   // Expose the handshake before other scripts execute. Portal's React reporter
   // takes over its own control and automatic reports after it mounts.
   window.SiteBugReporter = {active: true, recordLog, recordEvent, snapshot, reportIssue,
     rememberSecrets(values) {try {for (const value of values) if (typeof value === "string" && value) secrets.add(value);} catch { /* Redaction remains best effort. */ }},
-    claimPortal(httpError) {claimed = true; portalHttpError = httpError; if (overlay) overlay.remove(); if (dialog) closeDialog();},
+    claimPortal(httpError) {claimed = true; dismissConsent?.(); portalHttpError = httpError; if (overlay) overlay.remove(); if (dialog) closeDialog();},
     registerCapture(next) {capture = next;}, captureTab, open: openReport};
 
   for (const level of ["debug", "log", "info", "warn", "error"]) {
@@ -468,6 +501,27 @@
     }
     if (captureFailed) content.append(element("p", {class: "site-bug-capture-note", textContent: t("ui.site_bug.capture_unavailable", "Screenshot unavailable. You can still send the report.")}));
     content.append(element("label", {htmlFor: text.id, textContent: t("ui.site_bug.field", "Bug or feature request")}), text, failure, send);
+    // Standalone and admin pages may have no profile menu.
+    if (outbox) {
+      const {reportScope} = delivery(syncScope());
+      const preference = element("button", {type:"button", hidden:true});
+      content.append(preference);
+      void outbox.decision(reportScope).then(value => {
+        if (!value) return;
+        const display = allowed => {
+          preference.textContent = allowed ? t("ui.auto.off", "Turn off automatic reports") : t("ui.auto.allow", "Allow automatic reports");
+          preference.hidden = false;
+          preference.onclick = async () => {
+            if (delivery(syncScope()).reportScope !== reportScope) return;
+            preference.disabled = true;
+            try {await outbox.setDecision(reportScope, !allowed);display(!allowed);}
+            catch {failure.hidden = false;failure.textContent = t("ui.auto.error", "Could not access AI preferences. Please try again.");}
+            finally {preference.disabled = false;}
+          };
+        };
+        display(value !== "deny");
+      }).catch(() => {});
+    }
     const form = Array.from(content.childNodes);
     const approve = element("button", {type: "button", class: "site-bug-send", textContent: t("ui.site_bug.allow", "Allow and send")});
     const cancel = element("button", {type: "button", textContent: t("ui.action.cancel", "Cancel")});

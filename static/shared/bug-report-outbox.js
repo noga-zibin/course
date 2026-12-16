@@ -7,8 +7,72 @@
     return error?.name === "QuotaExceededError" || error?.name === "NS_ERROR_DOM_QUOTA_REACHED";
   }
 
-  function createOutbox(storage, exclusive, makeId, isOnline) {
+  const consentKey = scope => "buildplay.automatic-consent.v1." + scope;
+  // Do not persist console text, arbitrary error messages, URLs, UI labels,
+  // chat/contact content, headers or screenshots in automatic reports.
+  function technicalReport(body) {
+    const {automatic_error: error, context = {}, apiCalls = [], events = []} = body.diagnostics;
+    const kind = /^[a-z][a-z0-9_]{0,31}$/.test(error.kind) ? error.kind : "unexpected_error";
+    const http = /^HTTP ([45]\d\d) (GET|PUT|POST|DELETE|PATCH|HEAD|OPTIONS) (\/[^?#\s]*)/.exec(error.message);
+    const message = http ? "HTTP " + http[1] + " " + http[2] + (http[3] === "/health" ? " /health" : "")
+      : (String(error.stack || "").match(/^(TypeError|RangeError|ReferenceError|SyntaxError|URIError)\b/)?.[1] || kind);
+    // Preserve source offsets for debugging without including filenames or thrown values.
+    const locations = Array.from(String(error.stack || "").matchAll(/:(\d{1,9}):(\d{1,9})\)?$/gm),
+      match => match[1] + ":" + match[2]).slice(0, 12);
+    const diagnostics = {
+      version: 1, capturedAt: new Date().toISOString(),
+      automatic_error: {kind, message, stack: locations.join("\n")},
+      context: {platform: ["web","android","ios"].includes(context.platform) ? context.platform : "unknown",
+        online: (context.online ?? context.network) === true, embedded: !!context.frame},
+      apiCalls: apiCalls.slice(-30).map(call => ({status: Number.isInteger(call.status) ? call.status : 0,
+        durationMs: Number.isFinite(call.durationMs) ? call.durationMs : undefined})),
+      eventCount: events.length, logs: [], events: [], pages: [],
+    };
+    return {automatic:true, screenshot:null, text:"Automatic client error (" + kind + "): " + message, diagnostics};
+  }
+
+  function createOutbox(storage, exclusive, makeId, isOnline, onDecision) {
     const inFlight = new Map();
+
+    const prompts = new Map();
+    async function decision(scope) {
+      const value = await storage.getItem(consentKey(scope));
+      return value?.startsWith("allow:") ? value : value === "deny" ? value : null;
+    }
+    async function setDecision(scope, allow) {
+      return exclusive(async () => {
+        const value = allow ? "allow:" + makeId() : "deny";
+        await storage.setItem(consentKey(scope), value);
+        onDecision?.(scope, allow);
+        if (!allow) {
+          for (const key of await storage.keys()) {
+            if (!key.startsWith(prefix + "auto.")) continue;
+            let entry;
+            try { entry = await read(key); }
+            catch (error) {
+              if (error instanceof SyntaxError) continue;
+              throw error;
+            }
+            if (entry?.scope === scope) await storage.removeItem(key);
+          }
+        }
+        return value;
+      });
+    }
+    async function authorize(scope, ask, current) {
+      const saved = await decision(scope);
+      if (saved || !current()) return saved;
+      if (!prompts.has(scope)) {
+        const prompt = Promise.resolve().then(async () => {
+          if (!current()) return null;
+          const answer = await ask();
+          if (!current() || typeof answer !== "boolean") return null;
+          return await decision(scope) || setDecision(scope, answer);
+        }).finally(() => prompts.delete(scope));
+        prompts.set(scope, prompt);
+      }
+      return prompts.get(scope);
+    }
 
     async function read(key) {
       const raw = await storage.getItem(key);
@@ -20,6 +84,11 @@
       const pending = (async () => {
         const entry = await read(key);
         if (!entry || !isCurrent() || !isOnline()) return null;
+        if (entry.body.automatic && (!entry.grant?.startsWith("allow:") || entry.grant !== await decision(entry.scope))) {
+          await exclusive(() => storage.removeItem(key));
+          return null;
+        }
+        if (!isCurrent()) return null;
         const send = senderFor(entry.scope);
         if (!send) return null;
         if (entry.retryAt > Date.now() && !(immediate && entry.networkFailure)) return null;
@@ -52,21 +121,32 @@
       return pending;
     }
 
-    async function submit(scope, body, send) {
+    async function submit(scope, body, send, consent) {
+      let grant;
+      if (body.automatic) {
+        if (!consent) return null;
+        body = technicalReport(body);
+        grant = await authorize(scope, consent.ask, consent.current);
+        if (!grant?.startsWith("allow:") || grant !== await decision(scope) || !consent.current()) return null;
+        consent.telemetry?.(body.diagnostics.automatic_error);
+      }
       const id = makeId();
       const key = prefix + (body.automatic ? "auto." : "manual.") + id;
       const saved = await exclusive(async () => {
+        if (grant && (grant !== await decision(scope) || !consent.current())) return "cancel";
         const keys = (await storage.keys()).filter(item => item.startsWith(prefix));
         if (keys.length >= 5) return "queue";
         try {
-          await storage.setItem(key, JSON.stringify({id, scope, body}));
+          await storage.setItem(key, JSON.stringify({id, scope, body, grant}));
           return "saved";
         } catch (error) {
           if (!storageIsFull(error)) throw error;
           return "storage";
         }
       });
+      if (saved === "cancel") return null;
       if (saved !== "saved") {
+        if (grant && (grant !== await decision(scope) || !consent.current())) return null;
         // The caller retains the draft on error. A queued result would clear it
         // and claim that an entry which could not be written will send later.
         if (!isOnline()) throw new Error(saved === "queue"
@@ -85,7 +165,7 @@
       }
     }
 
-    return {submit, flush};
+    return {submit, flush, decision, setDecision};
   }
   if (typeof module !== "undefined" && module.exports) module.exports = {createOutbox};
   else root.BuildPlayBugReportOutbox = {createOutbox};

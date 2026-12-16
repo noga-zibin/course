@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {createUser,loginAs,uniqueName} from './helpers';
 
 const label='Report a bug or request a feature';
-const fixture=(admin=true,extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=3"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js" data-admin="${admin}"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><h1>Standalone page</h1><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
+const fixture=(admin=true,extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=4"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js" data-admin="${admin}"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><h1>Standalone page</h1><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
 
 test.beforeEach(async({page,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Requires a disposable loopback server.');
@@ -111,7 +111,7 @@ for(const scenario of ['standalone tab','Portal tab','permission denied','differ
   });
 }
 
-test('unexpected errors submit silent bounded automatic reports with no screenshot or reporting recursion',async({page})=>{
+test('unexpected errors require consent before bounded automatic reports with no screenshot or reporting recursion',async({page})=>{
   const sent:any[]=[],telemetry:any[]=[];
   await page.route('**/bug-reports',route=>{sent.push(route.request().postDataJSON());return route.fulfill({status:503,json:{detail:'Unavailable'}});});
   await page.route('**/client-errors',route=>{telemetry.push(route.request().postDataJSON());return route.fulfill({json:{}});});
@@ -123,11 +123,16 @@ test('unexpected errors submit silent bounded automatic reports with no screensh
     emit('Automatic marker password=private-auto-password');emit('Automatic marker password=private-auto-password');
   });
   await page.evaluate(()=>{void Promise.reject(new Error('Rejected promise automatic marker'));});
+  const allow=page.getByRole('button',{name:'Allow automatic reports',exact:true});
+  await expect(allow).toBeVisible();
+  expect(telemetry).toHaveLength(0);
+  expect(sent).toHaveLength(0);
+  await allow.click();
   await expect.poll(()=>sent.length).toBe(2);
   await page.evaluate(()=>{for(let i=0;i<8;i++)window.dispatchEvent(new ErrorEvent('error',{message:`Distinct automatic marker ${i}`}));});
   await expect.poll(()=>sent.length).toBe(5);await expect.poll(()=>telemetry.length).toBe(5);
   expect(sent.every(row=>row.automatic===true&&row.screenshot===null)).toBe(true);
-  expect(sent.filter(row=>row.text.includes('Automatic marker'))).toHaveLength(1);
+  expect(sent.some(row=>row.text.includes('Automatic marker'))).toBe(false);
   expect(sent[0].diagnostics.automatic_error.kind).toBe('script_error');
   expect(sent.some(row=>row.diagnostics.automatic_error.kind==='unhandled_rejection')).toBe(true);
   expect(JSON.stringify(sent)).not.toContain('private-auto-password');expect(JSON.stringify(sent)).not.toContain('private-resource-token');
@@ -137,7 +142,7 @@ test('unexpected errors submit silent bounded automatic reports with no screensh
   await page.waitForTimeout(200);expect(sent).toHaveLength(5);
 });
 
-test('standalone automatic diagnostics retain recent traces within 100 KB', async ({page}) => {
+test('standalone automatic diagnostics omit free-form logs and event payloads', async ({page}) => {
   await page.route('**/bug-reports', route => route.fulfill({status: 201, json: {id: 'bounded-report'}}));
   await page.goto('/site-bug-fixture');
   const posted = page.waitForRequest(request =>
@@ -148,11 +153,12 @@ test('standalone automatic diagnostics retain recent traces within 100 KB', asyn
     for (let i = 0; i < 70; i++) reporter.recordEvent('drag_performance', {i, marker: '\u0001'.repeat(700)});
     reporter.reportIssue('script_error', new Error('Latest automatic error'));
   });
+  await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
   const {diagnostics} = (await posted).postDataJSON();
   expect(Buffer.byteLength(JSON.stringify(diagnostics))).toBeLessThanOrEqual(100_000);
-  expect(diagnostics.automatic_error.message).toBe('Latest automatic error');
+  expect(diagnostics.automatic_error.message).toBe('script_error');
   expect(diagnostics.logs.map((entry: {message: string}) => entry.message)).not.toContain('old marker');
-  expect(diagnostics.events.at(-1).details.i).toBe(69);
+  expect(diagnostics.events).toEqual([]);expect(diagnostics.eventCount).toBeGreaterThan(0);
 });
 
 test('same-origin embedded pages forward their errors and show one parent icon; a Portal handoff stops standalone reports',async({page})=>{
@@ -161,8 +167,9 @@ test('same-origin embedded pages forward their errors and show one parent icon; 
   await page.route('**/site-bug-child',route=>route.fulfill({contentType:'text/html',body:fixture(true,'<script>throw new Error("Embedded page exception marker")</script>')}));
   await page.goto('/site-bug-fixture');
   await page.evaluate(()=>{const frame=document.createElement('iframe');frame.src='/site-bug-child';document.body.append(frame);});
+  await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
   await expect.poll(()=>sent.length).toBe(1);
-  expect(sent[0].automatic).toBe(true);expect(sent[0].diagnostics.context.frame.context.path).toBe('/site-bug-child');
+  expect(sent[0].automatic).toBe(true);expect(sent[0].diagnostics.context.embedded).toBe(true);
   expect(await page.frameLocator('iframe').getByTestId('bug-report-button').count()).toBe(0);
   await expect(page.getByTestId('bug-report-button')).toHaveCount(1);
   await page.evaluate(()=>{
@@ -245,6 +252,7 @@ test('offline manual and automatic reports survive closing the page and send on 
   await page.getByRole('textbox',{name:'Bug or feature request',exact:true}).fill(text);
   await context.setOffline(true);
   await page.evaluate(message=>(window as any).SiteBugReporter.reportIssue('script_error',new Error(message)),automatic);
+  await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
   await page.getByRole('button',{name:'Send report',exact:true}).click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect(page.getByText('Report saved on this device. It will send when you reconnect.')).toBeVisible();
@@ -254,7 +262,7 @@ test('offline manual and automatic reports survive closing the page and send on 
   const next=await context.newPage();
   await next.goto('/site-bug-fixture');
   await expect.poll(()=>sent.some(report=>report.text===text && report.screenshot?.startsWith('data:image/jpeg;base64,'))).toBe(true);
-  await expect.poll(()=>sent.some(report=>report.automatic && report.screenshot===null && report.text.includes(automatic))).toBe(true);
+  await expect.poll(()=>sent.some(report=>report.automatic && report.screenshot===null && report.diagnostics.automatic_error.kind==='script_error')).toBe(true);
 });
 
 test('the bug button stays clickable above a later popover',async({page})=>{

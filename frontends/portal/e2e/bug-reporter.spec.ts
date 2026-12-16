@@ -59,6 +59,7 @@ test.describe('HTTP error reporting with an active service worker',()=>{
     expect(result).toEqual([404,404]);
     expect((await workerResponse).status()).toBe(404);
     expect(await page.evaluate(()=>fetch('/health?private=fixture-query-value',{method:'POST'}).then(response=>response.status))).toBe(405);
+    await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
     await expect.poll(()=>sent.filter(body=>body.diagnostics.automatic_error.kind==='http_error').map(body=>body.text).sort()).toEqual([
       'Automatic client error (http_error): HTTP 405 POST /health',
     ]);
@@ -72,7 +73,7 @@ test.describe('HTTP error reporting with an active service worker',()=>{
   });
 });
 
-test('Portal unexpected errors silently upload automatic diagnostics with the active account',async({page,request})=>{
+test('Portal waits for consent, remembers it and removes queued reports on withdrawal',async({page,request})=>{
   const user=await createUser(request,uniqueName('Automatic report account'));
   await loginAs(page,user);
   const sent:any[]=[];
@@ -85,19 +86,31 @@ test('Portal unexpected errors silently upload automatic diagnostics with the ac
   await expect(page.getByTestId('bug-report-button')).toHaveCount(1);
   await expect(page.locator('#site-bug-button')).toHaveCount(0);
   await page.evaluate(()=>{
-    // A full non-ASCII history exceeds fetch's keepalive body limit. The
-    // automatic upload must still reach the network, including on a second error.
+    // Even a large console history must not be included in automatic reports.
     for(let index=0;index<100;index++)console.warn('界'.repeat(1000)+index);
     const message='Portal automatic marker password=private-automatic-value';
     for(let index=0;index<2;index++)window.dispatchEvent(new ErrorEvent('error',{message,error:new Error(message)}));
     void Promise.reject(new Error('Portal rejected-promise automatic marker'));
   });
+  const allow=page.getByRole('button',{name:'Allow automatic reports',exact:true});
+  await expect(allow).toBeVisible();
+  expect(sent).toHaveLength(0);
+  await allow.click();
   await expect.poll(()=>sent.length).toBe(2);
-  expect(Buffer.byteLength(JSON.stringify(sent[0].body),'utf8')).toBeGreaterThan(65536);
+  expect(JSON.stringify(sent)).not.toContain('界');
   expect(sent.every(row=>row.body.automatic===true&&row.body.screenshot===null)).toBe(true);
   expect(sent.every(row=>row.headers['x-user-id']===user.id)).toBe(true);
   expect(sent.map(row=>row.body.diagnostics.automatic_error.kind).sort()).toEqual(['script_error','unhandled_rejection']);
   expect(JSON.stringify(sent.map(row=>row.body))).not.toContain('private-automatic-value');
+  await page.evaluate(()=>window.dispatchEvent(new ErrorEvent('error',{message:'Another issue'})));
+  await expect.poll(()=>sent.length).toBe(3);
+  await selectDrawerItem(page,'account');
+  await page.getByRole('button',{name:'Turn off automatic reports',exact:true}).click();
+  await expect(allow).toBeVisible();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.evaluate(()=>window.dispatchEvent(new ErrorEvent('error',{message:'After withdrawal'})));
+  await expect(allow).toHaveCount(0);
+  expect(sent.length).toBe(3);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(page.locator('#page-error')).toHaveCount(0);
   await expect(page.getByRole('button',{name:label,exact:true})).toBeVisible();

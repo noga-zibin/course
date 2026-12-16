@@ -6,14 +6,14 @@ import type {BugReportBody} from '../src/core/bug-report-outbox';
 import {diagnosticSnapshot} from '../src/core/diagnostics';
 import {observeHttpResponses} from '../src/platform/http-diagnostics';
 test('diagnostic reports redact remembered credentials and URL secrets and carry no auth headers',async()=>{
-  const requests:any[]=[];const report=createReporter('https://example.test',()=>['old-password','current-password'],async(...args)=>{requests.push(args);});
+  const requests:any[]=[];const report=createReporter('https://example.test',()=>['old-password','current-password'],async(...args)=>{requests.push(args);},{submit:async(body,send)=>send(body.diagnostics.automatic_error as {kind:string;message:string})});
   report('script_error',new Error('old-password current-password token=provider-token https://example.test/path?code=proof#password=hidden'));
   await new Promise(resolve=>setImmediate(resolve));
   const [url,request]=requests[0];assert.equal(url,'https://example.test/client-errors');assert.deepEqual(request.headers,{'Content-Type':'application/json'});
   const body=JSON.parse(request.body);for(const secret of ['old-password','current-password','provider-token','proof','hidden'])assert.ok(!body.message.includes(secret));assert.equal(body.page,'/portal');
 });
 test('diagnostics deduplicate and cap requests and never throw on network failure',async()=>{
-  let calls=0;const report=createReporter('',()=>[],async()=>{calls++;throw new Error('offline');});
+  let calls=0;const report=createReporter('',()=>[],async()=>{calls++;throw new Error('offline');},{submit:async(_,send)=>send({kind:'script_error',message:'script_error'})});
   for(let index=0;index<10;index++){report('script_error','failure '+index);report('script_error','failure '+index);}
   report('invalid-kind','failure');await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,5);
 });
@@ -45,10 +45,10 @@ test('automatic queue failures are swallowed without opening a user flow',async(
   const report=createReporter('',()=>[],async()=>{calls++;throw new Error('offline');},{submit:async()=>{calls++;throw new Error('storage unavailable');}});
   for(let index=0;index<10;index++)report('unhandled_rejection',`failure ${index}`);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(calls,10,'at most five telemetry events and five automatic reports');
+  assert.equal(calls,5,'the five failed reports must not trigger separate telemetry');
 });
 
-test('global ResizeObserver notifications keep telemetry without filing automatic bug reports',async()=>{
+test('global ResizeObserver notifications remain local without filing automatic bug reports',async()=>{
   const reports:BugReportBody[]=[];
   const telemetry:string[]=[];
   configureReporter(createReporter('',()=>[],async(_url,options)=>{telemetry.push(JSON.parse(String(options.body)).kind);},{
@@ -64,7 +64,7 @@ test('global ResizeObserver notifications keep telemetry without filing automati
     reportBrowserError({...event,filename:'https://example.test/app.js',lineno:12});
     reportBrowserError({...event,message:'Unexpected layout error'});
     await new Promise(resolve=>setImmediate(resolve));
-    assert.deepEqual(telemetry,['resize_observer_notification','resize_observer_notification','script_error','script_error','script_error']);
+    assert.deepEqual(telemetry,[]);
     assert.deepEqual(reports.map(body=>body.text),[
       `Automatic client error (script_error): ${message}`,
       `Automatic client error (script_error): ${message} (/app.js:12:0)`,
@@ -101,7 +101,7 @@ test('native fetch reports HTTP failures other than 404 without consuming the re
     assert.equal(await notFound.text(),'missing');
     await assert.rejects(observed('https://example.test/offline'),/offline/);
     assert.deepEqual(reports.map(body=>body.text),['Automatic client error (http_error): HTTP 503 POST /missing']);
-    assert.deepEqual(telemetry,['HTTP 503 POST /missing']);
+    assert.deepEqual(telemetry,[]);
   }finally{configureReporter(()=>{});}
 });
 
@@ -204,7 +204,7 @@ test('friend preview keeps self-code validation visible without filing an automa
     body = 'Bad request from the gateway';
     await assert.rejects(api.request('GET', path), /Invalid server response/);
     assert.deepEqual(reports.map(report => report.text), [`Automatic client error (http_error): ${message}`]);
-    assert.deepEqual(telemetry, [message]);
+    assert.deepEqual(telemetry, []);
   } finally {
     configureReporter(() => {});
   }

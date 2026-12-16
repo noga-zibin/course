@@ -49,7 +49,6 @@ function showPageError(text) {
 }
 
 const clientErrorsSent = new Set();
-const automaticClientErrorsSent = new Set();
 
 function redactClientError(message) {
   let text = String(message ?? "");
@@ -65,52 +64,23 @@ function redactClientError(message) {
     .replace(/https?:\/\/[^\s"'<>]+/g, raw => { try { const url = new URL(raw); return url.origin + url.pathname; } catch { return "<url>"; } });
 }
 
-/** Tells the server about an error that happened in this page (POST /client-errors), so it
- * reaches the server's log instead of only this browser's console. Best effort: never
- * throws, sends each message once, and at most 5 per page load. [kind] is a short
- * snake_case name; never put a password or token in [message]. */
-function reportClientError(kind, message) {
+// Only the consent-aware reporter may transmit error details. A failed
+// recorder load must never fall back to an unconfirmed network request.
+function reportClientError(kind, message, stack) {
   try {
     const text = redactClientError(message).slice(0, 500);
-    const key = `${kind}:${text}`;
+    const key = JSON.stringify([kind, text]);
     if (clientErrorsSent.has(key) || clientErrorsSent.size >= 5) return;
     clientErrorsSent.add(key);
-    fetch("/client-errors", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      keepalive: true,
-      body: JSON.stringify({
-        kind,
-        message: text,
-        page: location.pathname,
-        user_agent: navigator.userAgent,
-      }),
-    }).catch(() => {});
-  } catch {
-    // Reporting must never cause an error of its own.
-  }
+    globalThis.SiteBugReporter?.reportIssue?.(kind, {
+      message: text, stack: redactClientError(stack || "").slice(0, 1000)
+    });
+  } catch { /* Reporting must never cause a second error. */ }
 }
 globalThis.reportClientError = reportClientError;
 
-// This fallback also reports a failure to load the early shared recorder. The
-// recorder owns global events when it loaded successfully; neither path opens
-// a dialog or displays an error-report banner to the visitor.
 function reportUnexpectedClientError(kind, error, stack) {
-  const message = redactClientError(error?.message ?? error).slice(0, 500);
-  reportClientError(kind, message);
-  if (automaticClientErrorsSent.has(`${kind}:${message}`) || automaticClientErrorsSent.size >= 5) return;
-  automaticClientErrorsSent.add(`${kind}:${message}`);
-  try {
-    const text = `Automatic client error (${kind}): ${message}`;
-    fetch("/bug-reports", {
-      method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true,
-      body: JSON.stringify({automatic: true, text,
-        screenshot: null, diagnostics: {version: 1,
-          automatic_error: {kind, message, stack: redactClientError(stack || error?.stack || "").slice(0, 1000), url: location.pathname},
-          logs: Array.from(clientErrorsSent, text => ({level: "error", message: text})).slice(-5),
-          context: {page: location.pathname, userAgent: navigator.userAgent}}}),
-    }).catch(() => {});
-  } catch { /* An unavailable reporting transport must stay silent. */ }
+  reportClientError(kind, error?.message ?? error, stack || error?.stack);
 }
 if (!globalThis.SiteBugReporter?.active) {
   window.addEventListener("error", event => {
