@@ -4,11 +4,11 @@ import type {Game} from '../src/core/types';
 import {matchGameName,matchHandoffNotice} from '../src/ui/match-game';
 
 const game = (id: string, name: string, version = 1): Game => ({id, name, version, description: '', allowed_player_counts: [2]});
-const match = {game_id: '5f5293c3-2a3a-4eec-b631-9debf59be0ca', game_version: 1};
+const match = {game_id: 'fixture-match-game', game_version: 1};
 const empty = () => ({matchGames: {}, selectedGame: null, games: [], savedGames: [], recentGames: [], popularGames: []});
 
 test('downloaded match name survives a catalog search or a missing catalog page', () => {
-  const sources = {...empty(), matchGames: {[`${match.game_id}@1`]: game(match.game_id, 'Example')}, games: [game('different', 'Chess')]};
+  const sources = {...empty(), matchGames: {[`${match.game_id}@1`]: game(match.game_id, 'Example')}, games: [game('different', 'Other')]};
   assert.equal(matchGameName(match, sources), 'Example');
   sources.games = [];
   assert.equal(matchGameName(match, sources), 'Example');

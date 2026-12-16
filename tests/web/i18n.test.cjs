@@ -276,7 +276,7 @@ test('game names and descriptions are translated once they arrive, and fall back
   const t=setup({stored:{'game-platform.locale.v1':'es'}});await t.settle();
   assert.equal(t.run('I18n.gameName("chess","Chess")'),'Ajedrez');
   assert.equal(t.run('I18n.gameDescription("chess","A classic")'),'Un clásico');
-  assert.equal(t.run('I18n.gameName("checkers","Checkers")'),'Checkers'); // not translated yet
+  assert.equal(t.run('I18n.gameName("other","Other")'),'Other'); // not translated yet
   const before=t.run('I18n.revision()');
   await t.run('I18n.choose("en")');
   assert.equal(t.run('I18n.gameName("chess","Chess")'),'Chess'); // English shows the original

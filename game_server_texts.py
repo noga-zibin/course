@@ -380,7 +380,7 @@ def extract(code: str) -> Result:
         if expr.strip():
             add("InvalidMove", m.start(), expr, report_variables=True, code_filter=False)
     if re.search(r"new\s+InvalidMove\(\s*\w+\.message\s*\)", code):
-        # The game turns the errors of its own rule code into InvalidMove (poker's `act`).
+        # The game turns the errors of its own rule code into InvalidMove.
         for m in re.finditer(r"throw\s+new\s+Error\(", code):
             expr, _ = read_expression(code, m.end())
             add("InvalidMove", m.start(), expr, report_variables=True, code_filter=False)

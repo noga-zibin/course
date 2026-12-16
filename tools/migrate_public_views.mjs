@@ -88,29 +88,13 @@ const VIEW_ADAPTER = `
   };
 `;
 
-function repairZammaAnimation(code) {
-  const transform = '      return anims;\n    };';
-  if (!code.includes('WAVE20 LAYOUT FIX') || !code.includes(transform)) return code;
-  return code.replace(transform, `      // The final pose may also have been clamped by the layout transform.
-      for (const animation of anims) {
-        const piece = (scene.pieces || []).find(item => item.id === animation.piece_id);
-        if (piece && animation.path?.length) {
-          animation.path[animation.path.length - 1] = {board: piece.board, position: piece.position};
-        }
-      }
-${transform}`);
-}
-
 export function migratePackage(pkg) {
   if (!pkg.all_state_public || pkg.server_code.endsWith(IDENTITY_VIEW)) return pkg;
   const tests = structuredClone(pkg.unit_tests);
   const server = stripMethods(pkg.server_code, new Set(['viewFor'])).trimEnd() + '\n' + IDENTITY_VIEW;
   let ui = pkg.declarative_ui;
-  if (pkg.name === 'Zamma') ui = {...ui, ui_code: repairZammaAnimation(ui.ui_code)};
-
   if (!/\bviewFor\s*\(\s*(\w+)\s*\)\s*\{\s*return\s+\1\s*;?\s*\}/.test(pkg.server_code)) {
-    const clientRules = /backgammon/i.test(pkg.name) ? pkg.server_code :
-      stripMethods(pkg.server_code, new Set([
+    const clientRules = stripMethods(pkg.server_code, new Set([
         'newMatch', 'applyMove', 'playerJoined', 'playerLeft', 'computerMove', 'randomMove',
       ]));
     const projection = transformSync(`

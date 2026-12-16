@@ -165,7 +165,7 @@ def test_same_public_fixture_is_seeded_once_without_account_credentials_or_onlin
     data = audit.read_data(app)
     fixture = audit.load_fixture()
     assert data == fixture["accountData"] and data["selectedId"] is None
-    assert len(data["local"]) == 3 and not data["queues"] and not data["conflicts"]
+    assert set(data["local"]) == {"local-parity-tictactoe"} and not data["queues"] and not data["conflicts"]
     assert all(match["localMode"] == "computer" for match in data["local"].values())
     assert len(list((app / "Library/Application Support/BuildPlayShared").iterdir())) == 1
     assert not json.loads((output / "seed-proof.json").read_text())["credentialsSeeded"]

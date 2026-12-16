@@ -8,11 +8,11 @@ import {setLocale} from '../src/platform/i18n';
 
 const base = 'https://offline-matches.test';
 const account = (id: string): Account => ({id, password: `${id}-synthetic-secret`, display_name: id, is_verified: false});
-const game = (id: string, version = 7): Game => ({id, version, name: id === 'backgammon' ? 'Backgammon' : `Game ${id}`,
+const game = (id: string, version = 7): Game => ({id, version, name: id === 'sample-board' ? 'Sample Board' : `Game ${id}`,
   description: 'Synthetic offline game', allowed_player_counts: [2], all_state_public: true,
   server_code: 'const game={applyMove(s){return {state:s,turn:null};}};',
   declarative_ui: {format: 'buildplay-ui', version: 1, ui_code: 'const gameUI={reduce(){return {scene:{}};}};'}});
-const match = (id: string, status = 'ongoing', ownTurn = true, owner = 'alice'): Match => ({id, game_id: id === 'mine' ? 'backgammon' : `game-${id}`, game_version: 7,
+const match = (id: string, status = 'ongoing', ownTurn = true, owner = 'alice'): Match => ({id, game_id: id === 'mine' ? 'sample-board' : `game-${id}`, game_version: 7,
   owner_user_id: owner, status, players: [{id: `${owner}-seat`, player_index: 0, kind: 'human', user_id: owner},
     {id: 'opponent-seat', player_index: 1, kind: 'human', user_id: 'opponent'}],
   turn_of_player_indices: status === 'ongoing' ? [ownTurn ? 0 : 1] : null, move_count: id === 'mine' ? 2 : 0,
@@ -96,11 +96,11 @@ test('all pages download in turn priority and a never-opened match restores and 
     assert.equal(f.store.getSnapshot().cursors.myMatches, null);
     assert.deepEqual(f.store.getSnapshot().myMatches.map(item => item.id), ['mine', 'other', 'waiting', 'finished']);
     const saved = await f.repo.read('alice');
-    assert.deepEqual(saved.responses['/games/backgammon/versions/7'], game('backgammon'));
+    assert.deepEqual(saved.responses['/games/sample-board/versions/7'], game('sample-board'));
     assert.deepEqual(saved.responses['/matches/mine'].state, mine.state);
     assert.equal(saved.responses['/v2/matches/mine/history?start=0&limit=2'].items.length, 2);
     assert.equal(saved.responses['/users/opponent'].display_name, 'Player opponent');
-    assert.equal(matchGameName(mine, f.store.getSnapshot()), 'Backgammon');
+    assert.equal(matchGameName(mine, f.store.getSnapshot()), 'Sample Board');
     assert.ok(!f.store.getSnapshot().games.some(item => item.id === mine.game_id));
     await f.store.actions.refresh(); await downloaded(f.store);
     assert.deepEqual(f.store.getSnapshot().myMatches.map(item => item.id), ['mine', 'other', 'waiting', 'finished'],
@@ -109,7 +109,7 @@ test('all pages download in turn priority and a never-opened match restores and 
     f.network.onLine = false;
     const offline = new PortalStore(); await offline.bootstrap(base, true);
     assert.equal(offline.getSnapshot().myMatches.length, 4);
-    assert.equal(matchGameName(mine, offline.getSnapshot()), 'Backgammon');
+    assert.equal(matchGameName(mine, offline.getSnapshot()), 'Sample Board');
     await offline.actions.selectMatch(mine.id);
     assert.deepEqual(offline.getSnapshot().selectedMatch!.state, mine.state);
     assert.equal(offline.getSnapshot().game!.version, 7);
@@ -117,7 +117,7 @@ test('all pages download in turn priority and a never-opened match restores and 
     const queued = await f.repo.read('alice');
     assert.deepEqual(queued.queues.mine[0].body, {move: {cell: 2}, expected_move_count: 2});
     assert.deepEqual(queued.queues.mine[0].baseState, mine.state);
-    assert.deepEqual(queued.responses['/games/backgammon/versions/7'], game('backgammon'));
+    assert.deepEqual(queued.responses['/games/sample-board/versions/7'], game('sample-board'));
   } finally {await downloaded(f.store); f.restore();}
 });
 
@@ -167,17 +167,17 @@ for (const kind of ['incomplete', 'wrong-version'] as const) test(`${kind} cache
 
 test('downloaded match names follow locale changes even after the full package is evicted', async () => {
   const own = match('mine');
-  const f = fixture({matches: {alice: [own]}, respond: ({url}) => url.pathname === '/games/backgammon/versions/7'
-    ? {...game('backgammon'), translations: {fr: {name: 'Backgammon français'}}} : undefined});
+  const f = fixture({matches: {alice: [own]}, respond: ({url}) => url.pathname === '/games/sample-board/versions/7'
+    ? {...game('sample-board'), translations: {fr: {name: 'Sample Board français'}}} : undefined});
   try {
     await f.store.bootstrap(base); await downloaded(f.store);
-    await f.repo.mutate('alice', data => {delete data.responses['/games/backgammon/versions/7'];});
+    await f.repo.mutate('alice', data => {delete data.responses['/games/sample-board/versions/7'];});
     await (f.store as any).reloadData();
-    assert.equal(matchGameName(own, f.store.getSnapshot()), 'Backgammon');
+    assert.equal(matchGameName(own, f.store.getSnapshot()), 'Sample Board');
     await setLocale('fr');
-    assert.equal(matchGameName(own, f.store.getSnapshot()), 'Backgammon français');
+    assert.equal(matchGameName(own, f.store.getSnapshot()), 'Sample Board français');
     await setLocale('en');
-    assert.equal(matchGameName(own, f.store.getSnapshot()), 'Backgammon');
+    assert.equal(matchGameName(own, f.store.getSnapshot()), 'Sample Board');
   } finally {await downloaded(f.store); await setLocale('en'); f.restore();}
 });
 

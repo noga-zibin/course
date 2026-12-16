@@ -13,8 +13,7 @@ PAGES = ("catalog", "matches", "local", "preferences", "account")
 MATCH_FIELDS = ("game_id", "game_version", "status", "localMode", "practiceSeed", "created_at",
                 "players", "logicState", "state", "turn_of_player_indices", "move_count",
                 "moves", "initialState", "initialTurn", "last_move_player_index", "awaitingHandoff")
-PROOF_FILES = ("summary.json", "manifest.json", "visual-findings.json", "connect4-centers.json",
-               "connect4-pixel-alignment.json", "board-crops.json", "audit-metadata.json",
+PROOF_FILES = ("summary.json", "manifest.json", "visual-findings.json", "board-crops.json", "audit-metadata.json",
                "provenance.json", "page-refresh.json", "responsive-findings.json", "seed-proof.json")
 
 
