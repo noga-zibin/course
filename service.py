@@ -450,11 +450,8 @@ def _normalize_identifier(*, kind: str, identifier: str) -> str:
 
 
 def _clean_display_name(name: str) -> str:
-    """A provider-supplied name, made safe for a new account."""
-    name = name.strip()
-    if len(name) > 200:
-        name = name[:200].rstrip()
-    return name or "Player"
+    """An absent provider name stays empty until account creation."""
+    return name.strip()[:200].rstrip()
 
 
 def _refresh_profile_from_provider(
@@ -1723,6 +1720,7 @@ class GamePlatform:
         *,
         kind: LinkedAccountKind,
         apple_grant: str = "",
+        provider_fields: dict[str, JsonValue] | None = None,
         identifier: str,
         display_name: str,
         email: str = "",
@@ -1740,20 +1738,41 @@ class GamePlatform:
         use. With [as_user_id] set (the caller is logged in as that user) the
         credential is linked to that account instead; if it already belongs to a
         different user, the two accounts merge, and the one with the stronger
-        login method survives (google > phone > email > guest). Apple logins
-        preserve the account name and only fill a missing email with a relay
-        address. The assigned animal avatar persists across logins. A shared
-        match can recruit either a new account or an existing account without an inviter.
+        login method survives (google > phone > email > guest). Each social
+        login keeps its own provider profile, independent of the player's
+        chosen name and avatar. A shared match can recruit either a new account
+        or an existing account without an inviter.
         The first verified day credits 10 tokens; later login days credit 10,
         up to 100 tokens issued across the account's lifetime.
         Returns (user, merged_from_user_id).
         """
+        social = kind in ("apple", "google", "github", "discord")
+        profile = dict(provider_fields or {}) if social else {}
+        supplied_name = _clean_display_name(display_name)
+        if social:
+            if supplied_name:
+                profile["display_name"] = supplied_name
+            if email.strip():
+                profile["email"] = email.strip()
+            if picture_url.strip():
+                profile["picture_url"] = picture_url.strip()
+
+        def update_link(link: LinkedAccount) -> LinkedAccount:
+            if not social or link.kind != kind or link.identifier != identifier:
+                return link
+            # Sign-ins may omit previously supplied fields, especially Apple's
+            # one-time name. Keep that data on the matching subject after merges.
+            saved = link.provider_profile.copy()
+            if profile.get("email") and profile["email"] != saved.get("email"):
+                for flag in ("email_verified", "is_private_email", "verified"):
+                    saved.pop(flag, None)
+            return replace(link, provider_profile={**saved, **profile},
+                           apple_grant=apple_grant if kind == "apple" and apple_grant else link.apple_grant)
+
         def finish_login(account: User) -> User:
-            if kind == "apple" and apple_grant:
-                account = replace(account, linked_accounts=tuple(
-                    replace(link, apple_grant=apple_grant)
-                    if link.kind == kind and link.identifier == identifier else link
-                    for link in account.linked_accounts))
+            links = tuple(update_link(link) for link in account.linked_accounts)
+            if links != account.linked_accounts:
+                account = replace(account, linked_accounts=links)
                 self._store.put_user(account)
             account = self._accept_chat_invite_on_login(account, invite_user_code)
             # Google supplies email only after validating the email_verified claim.
@@ -1775,12 +1794,12 @@ class GamePlatform:
             if user is not None:
                 user = self._resolve_replaced(user)
             if user is None:
-                linked = LinkedAccount(
+                linked = update_link(LinkedAccount(
                     kind=kind, identifier=identifier, linked_at=self._clock()
-                )
+                ))
                 if as_user_id is None:
                     user = self.create_user(
-                        display_name=_clean_display_name(display_name),
+                        display_name=supplied_name or "Player",
                         email=email.strip(),
                         picture_url=picture_url.strip(),
                         linked_accounts=(linked,),
@@ -1801,14 +1820,23 @@ class GamePlatform:
                 owner = self._attribute_recruitment(owner, invite_token=invite_token, invite_match_id=invite_match_id, visitor_id=visitor_id)
                 return finish_login(owner), None
             if as_user_id is None or as_user_id == user.id:
-                # Apple ID tokens supply no name. The signup default and a
-                # Hide My Email address must not replace saved profile details.
+                # Refresh names that still follow this provider. Linking a new
+                # identity and editing a name must both survive the next login.
+                refresh_name = supplied_name
+                if social and user.display_name != "Player":
+                    previous = next(link.provider_profile for link in user.linked_accounts
+                                    if link.kind == kind and link.identifier == identifier)
+                    if kind == "apple" or user.display_name != previous.get("display_name"):
+                        refresh_name = ""
                 refresh_email = email.strip()
-                if kind == "apple" and user.email and refresh_email.lower().endswith("@privaterelay.appleid.com"):
+                if kind == "apple" and user.email and (
+                    profile.get("is_private_email") in (True, "true")
+                    or refresh_email.lower().endswith(("@privaterelay.appleid.com", "@private.icloud.com"))
+                ):
                     refresh_email = ""
                 refreshed = _refresh_profile_from_provider(
                     user,
-                    display_name="" if kind == "apple" else _clean_display_name(display_name),
+                    display_name=refresh_name,
                     email=refresh_email,
                     picture_url=picture_url.strip(),
                 )

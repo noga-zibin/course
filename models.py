@@ -216,6 +216,9 @@ class LinkedAccount:
     identifier: str
     linked_at: dt.datetime
     apple_grant: str = field(default="", repr=False)
+    # Private profile fields from this identity only. Never include credentials
+    # or serialize this map into LinkedAccountOut.
+    provider_profile: dict[str, JsonValue] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)

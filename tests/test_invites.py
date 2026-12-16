@@ -7,6 +7,7 @@ import pytest
 import game_platform.api as api_module
 from game_platform.config import AuthConfig, EmailAuthConfig, GoogleAuthConfig
 from game_platform.service import GamePlatform
+from game_platform.oauth import ProviderProfile
 from game_platform.tests.helpers import Api
 
 
@@ -66,7 +67,7 @@ def test_google_login_records_the_inviter_only_for_a_new_account(
     monkeypatch.setattr(
         api_module,
         "verify_google_id_token",
-        lambda token, client_id: ("sub-" + token, "Gina " + token, "", ""),
+        lambda token, client_id: ProviderProfile("sub-" + token, "Gina " + token, "", ""),
     )
     ann = api.new_user("ann")
     cy = api.new_user("cy")

@@ -9,6 +9,7 @@ from game_platform.scaling_service import ScalablePlatform
 from game_platform.query_store import QueryStore
 from game_platform.service import ConflictError, InvalidRequestError, NotFoundError, VERIFICATION_MAX_ATTEMPTS
 from game_platform.tests.fake_firestore import query_store
+from game_platform.oauth import ProviderProfile
 from game_platform.tests.helpers import Api
 from game_platform.tests.test_auth import RecordingSender
 
@@ -35,7 +36,7 @@ def invite_for(api, inviter):
 
 def assert_invited_signup(api, sender, provider, monkeypatch):
     monkeypatch.setattr(api_module, "verify_google_id_token",
-                        lambda token, client: ("fake-local-subject", "New player", "", ""))
+                        lambda token, client: ProviderProfile("fake-local-subject", "New player", "", ""))
     inviter = api.new_user("Inviter")
     token = invite_for(api, inviter)
 

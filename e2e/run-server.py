@@ -22,17 +22,17 @@ if (config.server.host != "127.0.0.1" or config.firestore.enabled
     raise RuntimeError("Google provider fixtures require the disposable loopback configuration")
 
 from game_platform import admin_auth
-from game_platform.oauth import ProviderError
+from game_platform.oauth import ProviderError, ProviderProfile
 
 
 def fixture_google(id_token, client_id):
     if client_id != "loopback-admin-google-client":
         raise ProviderError("Invalid disposable Google fixture")
     if id_token == "loopback-outsider-google-fixture":
-        return "loopback-outsider-google-subject", "Not in course", "outsider@loopback.example.test", ""
+        return ProviderProfile("loopback-outsider-google-subject", "Not in course", "outsider@loopback.example.test")
     if id_token != "loopback-admin-google-fixture":
         raise ProviderError("Invalid disposable Google fixture")
-    return "loopback-admin-google-subject", "E2E administrator", "admin@loopback.example.test", ""
+    return ProviderProfile("loopback-admin-google-subject", "E2E administrator", "admin@loopback.example.test")
 
 
 # Keep /auth/config and ordinary player Google login unchanged. These replacements

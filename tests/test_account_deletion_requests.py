@@ -10,6 +10,7 @@ from game_platform.config import AuthConfig, GoogleAuthConfig
 from game_platform.json_file_store import JsonFileStore
 from game_platform.service import AccountDeletionInProgressError, ConflictError, GamePlatform
 from game_platform.store import InMemoryStore
+from game_platform.oauth import ProviderProfile
 from game_platform.tests.helpers import Api
 
 
@@ -201,7 +202,7 @@ def test_google_login_cannot_treat_a_frozen_authenticated_caller_as_anonymous(mo
     user = api.new_user("Frozen caller")
     row = api.platform._store.get_user(user)
     api.platform._store._users[user] = replace(row, deletion_started_at=NOW)
-    monkeypatch.setattr(api_module, "verify_google_id_token", lambda *_: ("new-subject", "New name", "new@example.test", ""))
+    monkeypatch.setattr(api_module, "verify_google_id_token", lambda *_: ProviderProfile("new-subject", "New name", "new@example.test", ""))
     response = api.request("POST", "/auth/google", as_user=user, json={"id_token": "test-token"})
     assert response.status_code == 401
     assert len(api.platform._store.list_users()) == 1

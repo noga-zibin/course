@@ -7,11 +7,29 @@ downloaded: credentials never enter outbound URLs or HTTP request logs.
 import re
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 import requests
 from google.auth.exceptions import GoogleAuthError, TransportError
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token as google_id_token
+from pydantic import JsonValue
+
+
+@dataclass(frozen=True)
+class ProviderProfile:
+    identifier: str
+    display_name: str = ""
+    email: str = ""
+    picture_url: str = ""
+    apple_grant: str = field(default="", repr=False)
+    fields: dict[str, JsonValue] = field(default_factory=dict, repr=False)
+
+
+def profile_fields(source: Mapping, *keys: str) -> dict[str, JsonValue]:
+    """Only persist explicitly selected profile data, never the token or its full claims."""
+    return {key: source[key] for key in keys
+            if isinstance(source.get(key), (str, int, bool)) and source[key] != ""}
 
 
 class ProviderError(Exception):
@@ -58,12 +76,7 @@ def _verified_google_claims(id_token: str, client_id: str):
     return claims
 
 
-def _profile(claims) -> tuple[str, str, str, str]:
-    return (claims["sub"], str(claims.get("name") or ""), str(claims.get("email") or "").strip(),
-            str(claims.get("picture") or ""))
-
-
-def verify_google_admin_token(id_token: str, client_id: str) -> tuple[str, str, str, str]:
+def verify_google_admin_token(id_token: str, client_id: str) -> ProviderProfile:
     """Require fresh Google proof and a verified email for an admin browser."""
     claims = _verified_google_claims(id_token, client_id)
     try:
@@ -78,28 +91,36 @@ def verify_google_admin_token(id_token: str, client_id: str) -> tuple[str, str, 
         valid = False
     if not valid:
         raise ProviderError("A fresh Google sign-in with a verified email is required.")
-    return _profile(claims)
+    return _google_profile(claims)
 
 
-def verify_google_id_token(id_token: str, client_id: str) -> tuple[str, str, str, str]:
-    """Return (subject, name, email, picture) for the ordinary portal login.
+def verify_google_id_token(id_token: str, client_id: str) -> ProviderProfile:
+    """Return the verified identity and profile for the ordinary portal login.
 
     Existing portal profiles may omit email; the additional fresh-email policy
     belongs to admin sign-in. Both paths verify the signed Google identity.
     """
     claims = _verified_google_claims(id_token, client_id)
-    return _portal_profile(claims)
+    return _google_profile(claims)
 
 
-def verify_google_redirect_token(id_token: str, client_id: str) -> tuple[tuple[str, str, str, str], str]:
+def verify_google_redirect_token(id_token: str, client_id: str) -> tuple[ProviderProfile, str]:
     claims = _verified_google_claims(id_token, client_id)
     nonce = claims.get("nonce")
     if not isinstance(nonce, str) or not re.fullmatch(r"[a-f0-9]{32}", nonce):
         raise ProviderError("Google returned no valid sign-in proof. Try again.")
-    return _portal_profile(claims), nonce
+    return _google_profile(claims), nonce
 
 
-def _portal_profile(claims) -> tuple[str, str, str, str]:
-    subject, name, email, picture = _profile(claims)
+def _google_profile(claims) -> ProviderProfile:
+    name = str(claims.get("name") or "").strip() or " ".join(
+        part.strip() for part in (claims.get("given_name"), claims.get("family_name"))
+        if isinstance(part, str) and part.strip()
+    )
+    email = str(claims.get("email") or "").strip()
     verified = claims.get("email_verified") in (True, "true")
-    return subject, name, email if verified else "", picture
+    return ProviderProfile(
+        claims["sub"], name, email if verified else "", str(claims.get("picture") or ""),
+        fields=profile_fields(claims, "given_name", "family_name", "locale", "hd", "profile",
+                              "email", "email_verified"),
+    )

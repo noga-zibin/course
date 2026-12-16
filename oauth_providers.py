@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 import httpx
 
-from game_platform.oauth import ProviderError
+from game_platform.oauth import ProviderError, ProviderProfile, profile_fields
 
 
 def _b64url(data: bytes) -> str:
@@ -56,15 +56,6 @@ def decode_jwt_claims(token: str) -> dict[str, Any]:
     if not isinstance(claims, dict):
         raise ProviderError("The provider returned a malformed identity token.")
     return claims
-
-
-@dataclass(frozen=True)
-class ProviderProfile:
-    identifier: str
-    display_name: str = ""
-    email: str = ""
-    picture_url: str = ""
-    apple_grant: str = field(default="", repr=False)
 
 
 def _text(value: Any) -> str:
@@ -118,10 +109,52 @@ class OAuthProvider:
 def _github_profile(payload: dict) -> ProviderProfile:
     return ProviderProfile(
         identifier=str(payload.get("id") or ""),
-        display_name=_text(payload.get("name")) or _text(payload.get("login")),
+        display_name=_text(payload.get("name")).strip() or _text(payload.get("login")).strip(),
         email=_text(payload.get("email")),
         picture_url=_text(payload.get("avatar_url")),
+        fields=profile_fields(payload, "login", "name", "node_id", "html_url", "type", "company", "gravatar_id",
+                              "blog", "location", "hireable", "bio", "twitter_username", "created_at",
+                              "updated_at", "public_repos", "public_gists", "followers", "following"),
     )
+
+
+def _discord_profile(payload: dict) -> ProviderProfile:
+    fields = profile_fields(payload, "global_name", "username", "discriminator", "avatar", "banner",
+                            "accent_color", "banner_color", "locale", "public_flags", "email", "verified")
+    for key, attributes in (
+        ("avatar_decoration_data", ("asset", "sku_id")),
+        ("primary_guild", ("identity_guild_id", "identity_enabled", "tag", "badge")),
+    ):
+        if isinstance(payload.get(key), dict):
+            fields[key] = profile_fields(payload[key], *attributes)
+    return ProviderProfile(
+        identifier=str(payload.get("id") or ""),
+        display_name=_text(payload.get("global_name")).strip() or _text(payload.get("username")).strip(),
+        email=_text(payload.get("email")) if payload.get("verified") is True else "",
+        picture_url=_discord_picture(payload),
+        fields=fields,
+    )
+
+
+def with_apple_name(profile: ProviderProfile, raw_user: str) -> ProviderProfile:
+    """Only the optional name is browser-supplied. Never trust a posted email or subject."""
+    try:
+        user = json.loads(raw_user)
+    except (ValueError, RecursionError):
+        return profile
+
+    def part(key: str) -> str:
+        value = " ".join(_nested_text(user, "name", key).split())
+        if not value.isprintable() or "<" in value or ">" in value:
+            return ""
+        return value[:200].rstrip()
+
+    names = {key: value for key, value in (
+        ("first_name", part("firstName")), ("last_name", part("lastName")),
+    ) if value}
+    if not names:
+        return profile
+    return replace(profile, display_name=" ".join(names.values()), fields={**profile.fields, **names})
 
 
 def _x_profile(payload: dict) -> ProviderProfile:
@@ -182,7 +215,7 @@ PROVIDERS: dict[str, OAuthProvider] = {
         token_url="https://appleid.apple.com/auth/token",
         scopes=("name", "email"),
         use_id_token=True,
-        extractor=_standard_extractor("sub", ("name",), lambda p: ""),
+        extractor=_standard_extractor("sub", (), lambda p: ""),
     ),
     "microsoft": OAuthProvider(
         name="microsoft",
@@ -217,7 +250,7 @@ PROVIDERS: dict[str, OAuthProvider] = {
         token_url="https://discord.com/api/oauth2/token",
         userinfo_url="https://discord.com/api/users/@me",
         scopes=("identify", "email"),
-        extractor=_standard_extractor("id", ("global_name", "username"), _discord_picture),
+        extractor=_discord_profile,
     ),
     "tiktok": OAuthProvider(
         name="tiktok",
@@ -543,9 +576,6 @@ def exchange_code(
                         or not isinstance(claims.get("exp"), int) or claims["exp"] <= time.time()
                         or not _text(claims.get("sub"))):
                     raise ProviderError("Apple returned an invalid sign-in response.")
-                claims["name"] = "Player"
-                if claims.get("email_verified") not in (True, "true"):
-                    claims.pop("email", None)
             if provider.name == "microsoft" and not claims.get("sub"):
                 # Microsoft v2 tokens carry the stable user id as "oid" in some
                 # tenants; "sub" is pairwise. Prefer sub, fall back to oid.
@@ -561,7 +591,11 @@ def exchange_code(
                     raise ProviderError("Apple did not provide a usable grant.")
                 payload = json.dumps({"sub": result.identifier, "client_id": client_id, "token": refresh})
                 encrypted = Fernet(apple_grant_key.encode()).encrypt(payload.encode()).decode()
-                result = replace(result, apple_grant=encrypted)
+                result = replace(
+                    result, apple_grant=encrypted,
+                    email=result.email if claims.get("email_verified") in (True, "true") else "",
+                    fields=profile_fields(claims, "email", "email_verified", "is_private_email"),
+                )
         elif provider.name == "tiktok":
             access_token = _text(token.get("access_token"))
             if not access_token:
@@ -585,7 +619,8 @@ def exchange_code(
             if provider.name == "x":
                 params = {"user.fields": "id,name,username,profile_image_url"}
             profile = _http_get_json(url, params=params, headers={"Authorization": f"Bearer {access_token}"})
-            if provider.name == "github" and not profile.get("email"):
+            result = provider.extractor(profile)
+            if provider.name == "github" and not result.email:
                 emails = None
                 try:
                     emails_response = httpx.get(
@@ -602,9 +637,10 @@ def exchange_code(
                         (e for e in emails if isinstance(e, dict) and e.get("primary") and e.get("verified")),
                         None,
                     ) or next((e for e in emails if isinstance(e, dict) and e.get("verified")), None)
-                    if primary:
-                        profile = {**profile, "email": _text(primary.get("email"))}
-            result = provider.extractor(profile)
+                    contacts = [profile_fields(e, "email", "verified", "primary", "visibility")
+                                for e in emails if isinstance(e, dict) and _text(e.get("email"))]
+                    result = replace(result, email=_text(primary.get("email")) if primary else "",
+                                     fields={**result.fields, "emails": contacts})
     if not result.identifier:
         raise ProviderError("The login provider did not return a user identifier.")
     return result

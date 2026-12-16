@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from fastapi.testclient import TestClient
 
+from game_platform.oauth import ProviderProfile
 from game_platform.api import create_app
 from game_platform.config import AuthConfig, BugReportConfig, PushConfig
 from game_platform.models import GameRules, Match, Seat
@@ -37,7 +38,7 @@ def login_google_admin(client: TestClient) -> str:
     client.app.state.auth_config = previous.model_copy(update={"google": GoogleAuthConfig(client_id="fixture-admin-client")})
     try:
         client.app.state.admin_google_emails = frozenset((*client.app.state.admin_google_emails, "admin-fixture@example.test"))
-        with patch("game_platform.admin_auth.verify_google_admin_token", return_value=(
+        with patch("game_platform.admin_auth.verify_google_admin_token", return_value=ProviderProfile(
             "fixture-admin-subject", "Admin fixture", "admin-fixture@example.test", "")):
             response = client.post("/auth/admin-session", json={"id_token": "fixture-admin-token"})
         assert response.status_code == 200

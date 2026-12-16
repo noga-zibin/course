@@ -1036,6 +1036,7 @@ def _login_or_link(
     *,
     kind: LinkedAccountKind,
     apple_grant: str = "",
+    provider_fields: dict[str, JsonValue] | None = None,
     identifier: str,
     display_name: str,
     email: str = "",
@@ -1050,6 +1051,7 @@ def _login_or_link(
     user, merged_from = platform.login_with_linked_account(
         kind=kind,
         apple_grant=apple_grant,
+        provider_fields=provider_fields,
         identifier=identifier,
         display_name=display_name,
         email=email,
@@ -1084,12 +1086,9 @@ def auth_google(
             HTTPStatus.NOT_IMPLEMENTED, "Google login is not configured"
         )
     try:
-        subject, name, email, picture_url = verify_google_id_token(
-            body.id_token, client_id
-        )
+        profile = verify_google_id_token(body.id_token, client_id)
     except ProviderError as error:
         raise HTTPException(HTTPStatus.BAD_GATEWAY, str(error)) from error
-    profile = oauth_providers.ProviderProfile(subject, name, email, picture_url)
     return _google_login(platform, profile, caller_id, body, x_campaign_code, x_visitor_id)
 
 
@@ -1101,6 +1100,7 @@ def _google_login(
         platform,
         kind="google",
         identifier=profile.identifier,
+        provider_fields=profile.fields,
         display_name=profile.display_name,
         email=profile.email,
         picture_url=profile.picture_url,
@@ -1169,7 +1169,7 @@ async def google_redirect(request: Request) -> HTMLResponse:
     try:
         profile, nonce = await run_in_threadpool(verify_google_redirect_token, credentials[0], config.client_id)
         ticket = request.app.state.oauth_state_store.issue(
-            "google-redirect", "", None, profile=oauth_providers.ProviderProfile(*profile), nonce=nonce,
+            "google-redirect", "", None, profile=profile, nonce=nonce,
         )
     except ProviderError:
         return rejected("credential_verification_failed")
@@ -1510,8 +1510,7 @@ def native_provider_exchange(request: Request, platform: Platform, provider: str
 
 @auth_router.post("/oauth/apple/callback", include_in_schema=False)
 async def apple_form_callback(request: Request, platform: Platform) -> Response:
-    # Apple requires form_post when requesting profile scopes. Only trust the
-    # result of the server's code exchange, never posted profile or token fields.
+    # Apple sends the optional first-consent name separately from the signed token.
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/x-www-form-urlencoded":
         raise HTTPException(415, "Expected a sign-in form")
     data = bytearray()
@@ -1525,7 +1524,11 @@ async def apple_form_callback(request: Request, platform: Platform) -> Response:
         raise HTTPException(400, "Invalid sign-in form") from None
     if any(len(fields.get(key, [])) != 1 for key in ("code", "state")):
         raise HTTPException(400, "Sign-in cancelled or incomplete")
-    return await run_in_threadpool(oauth_callback, platform, request, "apple", fields["code"][0], fields["state"][0])
+    users = fields.get("user", [])
+    return await run_in_threadpool(
+        _complete_oauth, platform, request, "apple", fields["code"][0], fields["state"][0],
+        apple_user=users[0] if len(users) == 1 else "",
+    )
 
 
 @auth_router.get("/oauth/{provider}/callback")
@@ -1536,6 +1539,11 @@ def oauth_callback(
     code: str = "",
     state: str = "",
 ) -> Response:
+    return _complete_oauth(platform, request, provider, code, state)
+
+
+def _complete_oauth(platform: Platform, request: Request, provider: str, code: str, state: str,
+                    *, apple_user: str = "") -> Response:
     provider_def, config = _oauth_config(request, provider)
     if not code or not state:
         raise HTTPException(HTTPStatus.BAD_REQUEST, "missing code or state")
@@ -1564,6 +1572,8 @@ def oauth_callback(
         )
     except ProviderError as error:
         raise HTTPException(HTTPStatus.BAD_GATEWAY, str(error)) from error
+    if provider == "apple" and apple_user:
+        profile = oauth_providers.with_apple_name(profile, apple_user)
     if pending.native and pending.app_challenge and pending.link_user_id is None:
         ticket = request.app.state.oauth_state_store.issue(
             "app-login:" + provider, "", None, profile=profile, nonce=pending.app_challenge,
@@ -1585,12 +1595,16 @@ def oauth_callback(
 
 
 def _oauth_profile_login(platform: Platform, provider: str, profile: oauth_providers.ProviderProfile, caller_id: str | None) -> AuthResponse:
+    name = profile.display_name
+    if not name and provider not in ("apple", "github", "discord"):
+        name = profile.identifier
     return _login_or_link(
         platform,
         kind=provider,  # type: ignore[arg-type]
         identifier=profile.identifier,
         apple_grant=profile.apple_grant,
-        display_name=profile.display_name or profile.identifier,
+        provider_fields=profile.fields,
+        display_name=name,
         email=profile.email,
         picture_url=profile.picture_url,
         as_user_id=caller_id,

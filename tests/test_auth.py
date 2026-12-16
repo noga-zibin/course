@@ -1,4 +1,5 @@
 """Tests for third-party login, login codes, and account merging."""
+from game_platform.oauth import ProviderProfile
 from game_platform.tests.helpers import TEST_DECLARATIVE_UI
 
 import datetime as dt
@@ -58,7 +59,7 @@ def _google_api(
     monkeypatch.setattr(
         api_module,
         "verify_google_id_token",
-        lambda token, client_id: (
+        lambda token, client_id: ProviderProfile(
             subject,
             name,
             "gina@example.com",
@@ -130,7 +131,7 @@ def test_google_redirect_returns_a_one_time_tab_bound_login(monkeypatch, link):
 
     def verify(token, client_id):
         verifier_calls.append((token, client_id))
-        return ("google-subject", "Google Player", "player@example.com", ""), nonce
+        return ProviderProfile("google-subject", "Google Player", "player@example.com", ""), nonce
 
     monkeypatch.setattr(api_module, "verify_google_redirect_token", verify)
     headers = {"Cookie": "g_csrf_token=fixture-csrf"}
@@ -196,6 +197,30 @@ def test_google_login_saves_profile_details(monkeypatch: pytest.MonkeyPatch) -> 
     assert "email" not in profile
 
 
+def test_google_keeps_private_profile_and_falls_back_to_given_and_family_names(monkeypatch):
+    api = Api(auth_config=AuthConfig(google=GoogleAuthConfig(client_id="g-client")))
+    claims = {"sub": "google-id", "given_name": "Ana", "family_name": "Díaz", "picture": "https://pic/ana",
+              "email": "ana@example.test", "email_verified": True, "locale": "es", "nonce": "private"}
+    monkeypatch.setattr("game_platform.oauth._verified_google_claims", lambda *a: claims)
+    first = api.ok("POST", "/auth/google", json={"id_token": "token"})
+    assert first["display_name"] == "Ana Díaz"
+    uid = first["user_id"]
+    link = api.platform.get_user(uid).linked_accounts[0]
+    assert link.identifier == "google-id"
+    assert link.provider_profile == {
+        "display_name": "Ana Díaz", "given_name": "Ana", "family_name": "Díaz", "locale": "es",
+        "picture_url": "https://pic/ana", "email": "ana@example.test", "email_verified": True,
+    }
+    claims.clear()
+    claims["sub"] = "google-id"
+    assert api.ok("POST", "/auth/google", json={"id_token": "token"})["display_name"] == "Ana Díaz"
+    assert api.platform.get_user(uid).linked_accounts[0].provider_profile == link.provider_profile
+    api.platform.update_user(caller_id=uid, user_id=uid, display_name="Chosen")
+    claims["name"] = "Updated"
+    assert api.ok("POST", "/auth/google", json={"id_token": "token"})["display_name"] == "Chosen"
+    assert api.platform.get_user(uid).linked_accounts[0].provider_profile["display_name"] == "Updated"
+
+
 def test_google_login_refreshes_changed_profile_details(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -204,7 +229,7 @@ def test_google_login_refreshes_changed_profile_details(
     monkeypatch.setattr(
         api_module,
         "verify_google_id_token",
-        lambda token, client_id: (
+        lambda token, client_id: ProviderProfile(
             "sub-1",
             "Gina Smith",
             "gina.smith@example.com",
@@ -649,7 +674,7 @@ def test_merge_does_not_duplicate_an_already_linked_login(
     monkeypatch.setattr(
         api_module,
         "verify_google_id_token",
-        lambda token, cid: ("sub-2", "Bea", "bea@example.com", ""),
+        lambda token, cid: ProviderProfile("sub-2", "Bea", "bea@example.com", ""),
     )
     api.ok("POST", "/auth/google", json={"id_token": "token"}, as_user=bob)
     # Merge Ann into Bob: Bob keeps both logins, no duplicates; Ann is replaced.

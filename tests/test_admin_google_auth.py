@@ -40,7 +40,7 @@ def client_for(platform=None):
 
 
 def google_login(client, *, headers=None):
-    with patch.object(admin_auth, "verify_google_admin_token", return_value=(
+    with patch.object(admin_auth, "verify_google_admin_token", return_value=oauth.ProviderProfile(
         "fixture-google-subject", "Alice Example", "alice@example.test", "")):
         response = client.post("/auth/admin-session", json={"id_token": "fixture-id-token"},
                                headers=headers or {})
@@ -94,7 +94,7 @@ def test_known_account_password_or_master_password_cannot_forge_google_cookie():
 @pytest.mark.parametrize("email", ["alice@university.example.test", "alice@example.test", "ALICE@EXAMPLE.TEST", "OPERATOR@EXAMPLE.TEST"])
 def test_configured_admin_emails_are_exactly_allowed(email):
     client = client_for()
-    with patch.object(admin_auth, "verify_google_admin_token", return_value=("subject", "Person", email, "")):
+    with patch.object(admin_auth, "verify_google_admin_token", return_value=oauth.ProviderProfile("subject", "Person", email, "")):
         response = client.post("/auth/admin-session", json={"id_token": "fresh-proof"})
     assert response.status_code == 200
     assert "authorization" not in response.request.headers
@@ -104,7 +104,7 @@ def test_configured_admin_emails_are_exactly_allowed(email):
 @pytest.mark.parametrize("email", ["outsider@example.test", "alice+extra@example.test", "a.lice@example.test"])
 def test_name_matches_and_email_variations_cannot_authorize_or_create_an_account(email):
     client = client_for()
-    with patch.object(admin_auth, "verify_google_admin_token", return_value=("subject", "Teacher Example", email, "")):
+    with patch.object(admin_auth, "verify_google_admin_token", return_value=oauth.ProviderProfile("subject", "Teacher Example", email, "")):
         response = client.post("/auth/admin-session", json={"id_token": "fresh-proof"})
     assert response.status_code == 403
     assert "set-cookie" not in response.headers
@@ -115,7 +115,7 @@ def test_name_matches_and_email_variations_cannot_authorize_or_create_an_account
 def test_empty_config_denies_access():
     empty = client_for()
     empty.app.state.admin_google_emails = frozenset()
-    with patch.object(admin_auth, "verify_google_admin_token", return_value=("subject", "Alice", "alice@example.test", "")):
+    with patch.object(admin_auth, "verify_google_admin_token", return_value=oauth.ProviderProfile("subject", "Alice", "alice@example.test", "")):
         response = empty.post("/auth/admin-session", json={"id_token": "fresh-proof"})
     assert response.status_code == 403
     assert empty.app.state.platform._store.list_users() == []
@@ -245,7 +245,8 @@ def test_google_admin_token_checks_issuer_audience_freshness_and_verified_email(
 
 def test_google_admin_token_accepts_verified_profile_and_sanitizes_provider_errors():
     with patch.object(oauth.google_id_token, "verify_oauth2_token", return_value=claims()):
-        assert oauth.verify_google_admin_token("opaque-token", "fixture-client") == (
+        result = oauth.verify_google_admin_token("opaque-token", "fixture-client")
+        assert (result.identifier, result.display_name, result.email, result.picture_url) == (
             "fixture-subject", "Alice", "alice@example.test", "")
     with patch.object(oauth.google_id_token, "verify_oauth2_token", side_effect=ValueError("private-token-in-url")):
         with pytest.raises(oauth.ProviderError) as failure:
@@ -281,7 +282,8 @@ def test_google_verifies_a_real_signature_using_public_certificates_without_toke
         return SimpleNamespace(status=200, data=json.dumps({"fixture-key": certificate}).encode())
 
     with patch.object(oauth, "GoogleRequest", return_value=certificate_request):
-        assert oauth.verify_google_admin_token(token, "fixture-client")[:3] == (
+        result = oauth.verify_google_admin_token(token, "fixture-client")
+        assert (result.identifier, result.display_name, result.email) == (
             "fixture-subject", "Alice", "alice@example.test")
         with pytest.raises(oauth.ProviderError):
             oauth.verify_google_admin_token(token.rsplit(".", 1)[0] + ".AAAA", "fixture-client")
@@ -293,7 +295,8 @@ def test_google_verifies_a_real_signature_using_public_certificates_without_toke
 def test_ordinary_google_login_keeps_optional_email_profile_contract():
     profile = claims(email="", email_verified=False, iat=int(time.time()) - 1200)
     with patch.object(oauth.google_id_token, "verify_oauth2_token", return_value=profile):
-        assert oauth.verify_google_id_token("fixture-token", "fixture-client") == (
+        result = oauth.verify_google_id_token("fixture-token", "fixture-client")
+        assert (result.identifier, result.display_name, result.email, result.picture_url) == (
             "fixture-subject", "Alice", "", "")
         with pytest.raises(oauth.ProviderError):
             oauth.verify_google_admin_token("fixture-token", "fixture-client")
@@ -309,7 +312,7 @@ def test_google_login_retries_a_temporary_public_certificate_failure(temporary_f
           patch.object(oauth.google_id_token, "verify_oauth2_token", side_effect=verify) as verifier):
         transport.return_value.side_effect = [temporary_failure, SimpleNamespace(status=200)]
         profile, nonce = oauth.verify_google_redirect_token("fixture-token", "fixture-client")
-    assert profile[0] == "fixture-subject"
+    assert profile.identifier == "fixture-subject"
     assert nonce == "a" * 32
     assert transport.return_value.call_count == 2
     assert verifier.call_count == 1

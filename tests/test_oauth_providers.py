@@ -267,6 +267,8 @@ def test_exchange_code_github_uses_numeric_id(monkeypatch: pytest.MonkeyPatch) -
     assert profile.identifier == "4242"
     assert profile.display_name == "gina"
     assert profile.email == "gina@example.com"
+    assert profile.fields["login"] == "gina"
+    assert profile.fields["emails"] == [{"email": "gina@example.com", "primary": True, "verified": True}]
     assert posts[0][1]["client_secret"] == "gh-secret"
 
 
@@ -317,6 +319,41 @@ def test_callback_creates_a_linked_account(monkeypatch: pytest.MonkeyPatch) -> N
     assert replay.status_code == 400
 
 
+@pytest.mark.parametrize("provider,full_name,handle", [
+    ("github", "name", "login"), ("discord", "global_name", "username"),
+])
+def test_provider_profile_saved_privately_and_custom_name_survives(monkeypatch, provider, full_name, handle):
+    api = _oauth_api(**{provider: GITHUB})
+    payload = {"id": "777", full_name: "  Taylor Smith ", handle: "tsmith", "email": "t@example.test",
+               "verified": True, "avatar": "abc", "avatar_url": "https://example.test/pic",
+               "access_token": "never-save", "two_factor_authentication": True}
+    monkeypatch.setattr(oauth_providers, "_http_post_form", lambda *a, **kw: {"access_token": "private-token"})
+    monkeypatch.setattr(oauth_providers, "_http_get_json", lambda *a, **kw: payload)
+
+    def login():
+        start = api.client.get(f"/auth/oauth/{provider}/start", follow_redirects=False)
+        state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+        return api.client.get(f"/auth/oauth/{provider}/callback", params={"code": "code", "state": state},
+                              headers={"Accept": "application/json"}).json()
+
+    first = login()
+    uid = first["user_id"]
+    assert first["display_name"] == "Taylor Smith"
+    link = api.platform.get_user(uid).linked_accounts[0]
+    assert link.identifier == "777"
+    assert link.provider_profile[handle] == "tsmith"
+    assert link.provider_profile["email"] == "t@example.test"
+    assert link.provider_profile["picture_url"].startswith("https://")
+    assert "provider_profile" not in first["linked_accounts"][0]
+    assert not {"access_token", "two_factor_authentication"} & link.provider_profile.keys()
+    api.platform.update_user(caller_id=uid, user_id=uid, display_name="Chosen")
+    payload[full_name] = " "
+    assert login()["display_name"] == "Chosen"
+    assert api.platform.get_user(uid).linked_accounts[0].provider_profile["display_name"] == "tsmith"
+    payload["id"] = "778"
+    assert login()["display_name"] == "tsmith"
+
+
 @pytest.mark.parametrize("provider", ["github", "discord"])
 @pytest.mark.parametrize("already_registered", [False, True])
 def test_oauth_link_preserves_verified_account(monkeypatch, already_registered, provider):
@@ -350,6 +387,8 @@ def test_oauth_link_preserves_verified_account(monkeypatch, already_registered, 
     assert auth["display_name"] == "Original player"
     assert {a["kind"] for a in auth["linked_accounts"]} == {"google", "email", provider}
     assert auth["merged_from_user_id"] == (separate.id if already_registered else None)
+    link = next(a for a in api.platform.get_user(owner).linked_accounts if a.kind == provider)
+    assert link.provider_profile["display_name"] == "Provider player"
     assert api.request("POST", path + "/complete", as_user=owner, json=proof).status_code == 400
 
 
@@ -385,6 +424,7 @@ def test_github_link_retries_aborted_commit_with_one_ticket(monkeypatch):
         auth = api.ok("POST", path, as_user=owner, json={"ticket": ticket})
         assert auth["user_id"] == owner
         assert [account["kind"] for account in auth["linked_accounts"]] == ["github"]
+        assert store.get_user(owner).linked_accounts[0].provider_profile["display_name"] == "Player"
         assert attempts == 2
         assert api.request("POST", path, as_user=owner, json={"ticket": ticket}).status_code == 400
     finally:
@@ -605,9 +645,10 @@ def test_apple_native_return_is_bound_to_the_app_and_single_use(monkeypatch, wro
     assert params["response_mode"] == ["form_post"]
     state = params["state"][0]
     monkeypatch.setattr(oauth_providers, "exchange_code", lambda provider, **kwargs:
-                        oauth_providers.ProviderProfile("apple-test", "Taylor"))
+                        oauth_providers.ProviderProfile("apple-test"))
     callback = api.client.post("/auth/oauth/apple/callback",
-                               data={"code": "fixture", "state": state, "user": "ignored"},
+                               data={"code": "fixture", "state": state,
+                                     "user": json.dumps({"name": {"firstName": "Taylor"}})},
                                follow_redirects=False)
     assert callback.status_code == 303
     redirect = urlparse(callback.headers["location"])
@@ -620,6 +661,8 @@ def test_apple_native_return_is_bound_to_the_app_and_single_use(monkeypatch, wro
         assert result.status_code == 400
     else:
         assert result.status_code == 200 and result.json()["display_name"] == "Taylor"
+        user = api.platform.get_user(result.json()["user_id"])
+        assert user.linked_accounts[0].provider_profile["first_name"] == "Taylor"
     assert api.client.post(path + "/exchange", json=body).status_code == 400
 
 
@@ -633,6 +676,68 @@ def test_apple_partial_config_never_offers_login():
     api = _oauth_api(apple=OAuthProviderConfig(client_id="example-service"), github=GITHUB)
     assert api.ok("GET", "/auth/config")["oauth_providers"] == ["github"]
     assert api.client.get("/auth/oauth/apple/start", follow_redirects=False).status_code == 501
+
+
+@pytest.mark.parametrize("raw", ["invalid", "[]", '{"name": 3}', '{"name":{"firstName":"<script>"}}'])
+def test_malformed_apple_name_is_optional(raw):
+    profile = oauth_providers.ProviderProfile("subject")
+    assert oauth_providers.with_apple_name(profile, raw) == profile
+
+
+@pytest.mark.parametrize("link", [False, True])
+def test_apple_consent_persists_names_and_signed_contact_across_logins(monkeypatch, link):
+    cfg = _apple_config()
+    api = _oauth_api(apple=cfg)
+    email = "relay@icloud.com"
+    claims = {"sub": "real-subject", "aud": cfg.client_id, "iss": "https://appleid.apple.com",
+              "exp": int(time.time()) + 600, "email": email, "email_verified": "true",
+              "is_private_email": "true", "nonce": "do-not-keep"}
+    monkeypatch.setattr(oauth_providers, "_apple_claims", lambda *a: claims)
+    monkeypatch.setattr(oauth_providers, "_http_post_form", lambda *a, **kw:
+                        {"id_token": "fixture", "refresh_token": "refresh-fixture"})
+    path = "/auth/oauth/apple"
+    if link:
+        guest = api.platform.create_user(display_name="Guest name", email="saved@example.test")
+        api.passwords_by_user_id[guest.id] = guest.password
+        url = api.ok("POST", path + "/link", as_user=guest.id)["url"]
+    else:
+        url = api.client.get(path + "/start", follow_redirects=False).headers["location"]
+
+    def callback(url, **extra):
+        state = parse_qs(urlparse(url).query)["state"][0]
+        return api.client.post(path + "/callback", data={"state": state, "code": "code", **extra},
+                               headers={"Accept": "application/json"}, follow_redirects=False)
+
+    response = callback(url, user=json.dumps({"name": {"firstName": "  Jo  Ann ", "lastName": "O’Neill"},
+                                              "email": "untrusted@example.test", "sub": "bogus"}))
+    if link:
+        ticket = parse_qs(urlparse(response.headers["location"]).fragment)["ticket"][0]
+        first = api.ok("POST", path + "/link/complete", as_user=guest.id, json={"ticket": ticket})
+        assert first["user_id"] == guest.id
+        assert first["display_name"] == "Guest name"
+    else:
+        first = response.json()
+        assert first["display_name"] == "Jo Ann O’Neill"
+    uid = first["user_id"]
+    assert first["email"] == ("saved@example.test" if link else email)
+    account = api.platform.get_user(uid).linked_accounts[0]
+    assert account.identifier == "real-subject"
+    assert account.provider_profile == {
+        "first_name": "Jo Ann", "last_name": "O’Neill", "display_name": "Jo Ann O’Neill",
+        "email": email, "email_verified": "true", "is_private_email": "true",
+    }
+    assert "provider_profile" not in first["linked_accounts"][0]
+    if not link:
+        api.platform.update_user(caller_id=uid, user_id=uid, display_name="Chosen")
+    for omit_email in (False, True):
+        if omit_email:
+            for key in ("email", "email_verified", "is_private_email"):
+                claims.pop(key)
+        again = callback(api.client.get(path + "/start", follow_redirects=False).headers["location"]).json()
+        assert again["user_id"] == uid
+        assert again["display_name"] == ("Guest name" if link else "Chosen")
+        assert again["email"] == first["email"]
+        assert api.platform.get_user(uid).linked_accounts[0].provider_profile == account.provider_profile
 
 
 def test_apple_signed_exchange_encrypts_grant_and_rejects_wrong_signature(monkeypatch):

@@ -185,20 +185,21 @@ def install(app, *, platform_dependency, write_origin_check):
         if not client_id:
             raise HTTPException(503, "Google admin sign-in is not configured.")
         try:
-            subject, name, email, picture = verify_google_admin_token(body.id_token, client_id)
+            profile = verify_google_admin_token(body.id_token, client_id)
         except ProviderError:
             raise HTTPException(401, "A fresh Google sign-in with a verified email is required.") from None
+        email = profile.email
         if not admin_email_allowed(request, email):
             raise HTTPException(403, "This Google account is not authorized for admin access.",
                                 headers={"Cache-Control": "no-store"})
         # Select the operator using only the verified Google subject. Never
         # link/merge with an X-User-Id/password supplied by this request.
         user, _ = platform.login_with_linked_account(
-            kind="google", identifier=subject, display_name=name, email=email,
-            picture_url=picture, as_user_id=None,
+            kind="google", identifier=profile.identifier, display_name=profile.display_name, email=email,
+            picture_url=profile.picture_url, provider_fields=profile.fields, as_user_id=None,
         )
         sessions.revoke(request.cookies.get(ADMIN_COOKIE))
-        token = sessions.start(user_id=user.id, google_subject=subject, email=email)
+        token = sessions.start(user_id=user.id, google_subject=profile.identifier, email=email)
         response.set_cookie(value=token, max_age=SESSION_SECONDS, **_cookie_options(request))
         response.headers["Cache-Control"] = "no-store"
         return {"signed_in": True, "user": {"id": user.id, "display_name": user.display_name, "email": email},
