@@ -26,7 +26,8 @@ jobs:
   candidate:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    # A candidate can wait behind the active tester build before its own simulator and signing jobs.
+    timeout-minutes: 350
     steps:
       - name: Wait for the approved production run and verify its origin
         env:
