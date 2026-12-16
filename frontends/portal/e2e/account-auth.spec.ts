@@ -80,15 +80,21 @@ test('login providers keep a common icon column and centered labels when resized
       expect(box).toMatchObject({x: first.x, width: first.width, height: first.height});
       expect(box.y - bottom).toBe(10);
       bottom = box.y + box.height;
-      const centers = await button.getByText(label, {exact: true}).evaluate(text => {
+      const layout = await button.getByText(label, {exact: true}).evaluate(text => {
         const icon = text.previousElementSibling!.firstElementChild!.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(text);
         const caption = range.getBoundingClientRect();
-        return {icon: icon.x + icon.width / 2, caption: caption.x + caption.width / 2};
+        return {iconCenter: icon.x + icon.width / 2, captionCenter: caption.x + caption.width / 2,
+          iconTop: icon.top, iconBottom: icon.bottom};
       });
-      expect(centers.icon).toBeCloseTo(first.x + 20, 0);
-      expect(centers.caption).toBeCloseTo(first.x + first.width / 2 + 19, 0);
+      expect(layout.iconCenter).toBeCloseTo(first.x + 20, 0);
+      expect(layout.captionCenter).toBeCloseTo(first.x + first.width / 2 + 19, 0);
+      expect(layout.iconTop).toBeGreaterThanOrEqual(box.y + 1);
+      expect(layout.iconBottom).toBeLessThanOrEqual(bottom - 1);
+    }
+    if (width === 390) {
+      await test.info().attach('Apple login border', {body: await apple.screenshot(), contentType: 'image/png'});
     }
   }
 });

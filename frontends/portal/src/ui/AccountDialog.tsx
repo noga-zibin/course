@@ -53,9 +53,10 @@ function OAuthProviderButton({provider, label, onPress}: {provider: string; labe
     }, pressed && {opacity: 0.8}, focused && {outlineColor: colors.blue, outlineStyle: 'solid', outlineWidth: 2}]}>
     {/* Match the icon column and centered caption of Google's large filled button. */}
     {(apple || OAUTH_BRAND_ICONS[provider]) && <View style={{width: 38, alignItems: 'center'}}>
+      {/* Crop the PNG's black padding and center the mark without painting over the border. */}
       {apple
         ? <Image accessible={false} source={require('../../assets/apple-sign-in-white.png')}
-            style={{width: 27, height: 38, transform: [{translateY: 1.5}]}}/>
+            resizeMode="cover" style={{width: 27, height: 31, marginTop: 3}}/>
         : <OAuthBrandIcon provider={provider}/>}
     </View>}
     <Text style={{flex: 1, paddingHorizontal: 8, paddingVertical: 6, textAlign: 'center',
