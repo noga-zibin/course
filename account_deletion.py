@@ -27,6 +27,8 @@ def request(platform, caller_id, *, confirmed):
     store = platform._store
     with platform._lock:
         user = platform._require_user(caller_id)
+        if any(a.kind == "review" for a in user.linked_accounts):
+            raise ConflictError("Shared review players cannot be deleted here")
         if user.deletion_started_at is not None:
             raise ConflictError("account deletion has already started")
         if user.deletion_requested_at is not None:

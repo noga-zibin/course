@@ -21,7 +21,7 @@ SeatKind = Literal["human", "computer"]
 EndReason = Literal["finished", "player_left", "timed_out", "solo_computers_only", "rematch_declined"]
 
 
-LinkedAccountKind = Literal["google", "phone", "email", "instagram", "facebook", "apple", "microsoft", "github", "x", "discord", "tiktok", "linkedin", "wechat"]
+LinkedAccountKind = Literal["review", "google", "phone", "email", "instagram", "facebook", "apple", "microsoft", "github", "x", "discord", "tiktok", "linkedin", "wechat"]
 TokenMovementReason = Literal[
     "sign_in_bonus", "daily_login", "started_match", "left_match", "match_ended",
     "match_payout", "account_merged", "account_deleted", "cosmetic_purchase",

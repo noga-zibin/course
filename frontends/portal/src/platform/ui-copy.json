@@ -7225,5 +7225,14 @@
     "hi": "हम इस जानकारी का उपयोग केवल BuildPlay चलाने के लिए करते हैं: आपको लॉग इन रखने, उपलब्ध गेम और आपके मैच दिखाने तथा दूसरों के साथ खेलने देने के लिए। हम आपकी व्यक्तिगत जानकारी नहीं बेचते और इसे तीसरे पक्ष से साझा नहीं करते, सिवाय आपकी पुष्टि के लिए आवश्यक लॉगिन और संदेश प्रदाताओं (Google, Twilio या हमारे ईमेल प्रदाता) और गेम बनाने, फ़ीडबैक का जवाब देने और भेजी गई बग रिपोर्ट की समीक्षा तथा सुधार के लिए OpenAI Codex के साथ, और केवल इन्हीं उद्देश्यों के लिए। बग रिपोर्ट प्लेटफ़ॉर्म प्रशासकों और अधिकृत सुधार प्रक्रिया के लिए उपलब्ध होती हैं, अन्य खिलाड़ियों के लिए नहीं।",
     "fr": "Nous utilisons ces informations uniquement pour faire fonctionner BuildPlay : maintenir votre connexion, afficher les jeux disponibles et vos parties et vous permettre de jouer avec d’autres personnes. Nous ne vendons pas vos informations personnelles et ne les partageons pas avec des tiers, sauf avec les fournisseurs de connexion et de messagerie nécessaires à votre vérification (Google, Twilio ou notre fournisseur de messagerie) et OpenAI Codex pour créer des jeux, traiter les retours et examiner les rapports de bugs soumis et y apporter des correctifs, uniquement à ces fins. Les rapports de bugs sont accessibles aux administrateurs de la plateforme et au processus de réparation autorisé, et non aux autres joueurs.",
     "zh": "我们仅将这些信息用于运营 BuildPlay：保持你的登录状态、向你显示可玩的游戏和你的对局，以及让你与他人一起游玩。我们不会出售你的个人信息，也不会与第三方共享，以下情况除外：为验证你身份所需的登录和消息服务提供商（Google、Twilio 或我们的电子邮件提供商），以及用于创建游戏、处理反馈、审查和修复已提交错误报告的 OpenAI Codex；共享仅限上述用途。错误报告仅供平台管理员和获授权的修复流程访问，不向其他玩家开放。"
+  },
+  "Shared review account. Use test data only.": {
+    "es": "Cuenta de revisión compartida. Usa solo datos de prueba.",
+    "fr": "Compte de test partagé. Utilisez uniquement des données fictives.",
+    "pt": "Conta de avaliação compartilhada. Use apenas dados de teste.",
+    "de": "Gemeinsames Prüfkonto. Verwende nur Testdaten.",
+    "zh": "共享审核账号。请只使用测试数据。",
+    "ar": "حساب مراجعة مشترك. استخدم بيانات اختبار فقط.",
+    "hi": "साझा समीक्षा खाता। केवल परीक्षण डेटा का उपयोग करें।"
   }
 }

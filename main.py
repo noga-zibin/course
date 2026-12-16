@@ -372,6 +372,11 @@ def main() -> None:
                 except Exception:
                     logger.exception("Could not prewarm the game catalog")
                 logger.info("Preloaded %d language bundles", preload_language_bundles(platform))
+        # Only provision after the new process owns the database writer.
+        if args.slot_port or config.server.public_base_url.rstrip("/") == "https://buildplay.fun":
+            from game_platform.review_accounts import NAMES
+            for store_key in NAMES:
+                platform.review_player(store_key)
         # Finish seeding public responses before workers can invalidate them.
         if config.monitoring.cloud_metrics_enabled:
             reporter.start()

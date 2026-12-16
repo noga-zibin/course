@@ -8,11 +8,13 @@ Record the answers in the private launch record or store consoles. Keep identity
 | Legal identity | Confirm seller and legal contact details in both consoles | Rights/licensing record for the catalog, call portraits, icon, text and music |
 | Age, safety and commerce | Review all available titles, creator access, chats, token economy and purchase paths | Completed ratings, effective age restrictions, moderation ownership, safety contacts and incident response |
 | Privacy | Confirm the actual data inventory and consent flows with the release operator | Dated policy, SDK review, deletion results and final disclosure exports |
-| Reviewer access | Two isolated players with normal user permissions. One should have access to verification-only features. | Working, reusable sign-in instructions and a named person reachable during review |
+| Reviewer access | One shared demo player per store. Test with a guest on a second device. | Working, reusable sign-in instructions and a named person reachable during review |
 | Build selection | Public iOS channel and production-signed Android package | Source revisions, archive and bundle identifiers, version numbers, device rehearsal and console diagnostics |
 | Release timing | Coordinate the two stores after approvals and maintain server compatibility with older clients | Authorized release date, rollout owner and support coverage |
 
 ## Decisions recorded
+
+- Each store has a dedicated review player with a one-time grant of 1,000 tokens. The private review address serves as the entire login credential. Enter only the matching address in each store’s private review fields. Keep the address out of public listings, logs and Git. Use synthetic content. Reviewers share account history. Verify sign-in, balance, calls, free matches and the builder before submission.
 
 - The publisher approved asking before the first builder send and allowing withdrawal in Account. Builder consent is scoped to the current account and device. Gameplay and social features remain available without it. Ask separately before each manual report, feedback submission or reply, with the option to review the draft and omit a captured screenshot. Ask about automatic reports only at the first reportable error. Remember either answer per account on this device. Show the setting in Account after that decision. Withdrawal deletes pending automatic reports for that account on the device.
 

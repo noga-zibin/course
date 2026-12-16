@@ -684,6 +684,10 @@ class ScalablePlatform(GamePlatform):
         accept = super().accept_chat_invite
         return self._retry_transaction(lambda: accept(caller_id, code))
 
+    def review_player(self, store: str) -> User:
+        review = super().review_player
+        return self._retry_transaction(lambda: review(store))
+
     def login_with_linked_account(self, **kwargs) -> tuple[User, str | None]:
         login = super().login_with_linked_account
         return self._retry_transaction(lambda: login(**kwargs))

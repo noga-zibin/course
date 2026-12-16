@@ -1433,6 +1433,8 @@ class GamePlatform:
 
     @staticmethod
     def _check_merge_deletion(source: User, into: User) -> None:
+        if any(a.kind == "review" for user in (source, into) for a in user.linked_accounts):
+            raise ConflictError("Shared review players cannot be merged")
         if any(user.deletion_requested_at is not None or user.deletion_scheduled_at is not None
                or user.deletion_started_at is not None for user in (source, into)):
             raise ConflictError("cancel the account deletion request before merging accounts")
@@ -1691,6 +1693,28 @@ class GamePlatform:
                 visitor_id=visitor_id,
             )
 
+    def review_player(self, store: str) -> User:
+        """Resolve a dedicated demo identity, seeding its wallet exactly once."""
+        from game_platform.review_accounts import NAMES
+
+        if store not in NAMES:
+            raise InvalidRequestError("Unknown review player")
+        with self._lock:
+            user = self._find_by_linked_account("review", store)
+            if user is not None:
+                if (user.replaced_by_user_id or len(user.linked_accounts) != 1
+                        or user.linked_accounts[0].kind != "review"
+                        or user.linked_accounts[0].identifier != store):
+                    raise ConflictError("Review player unavailable")
+                return user
+            linked = LinkedAccount(kind="review", identifier=store, linked_at=self._clock())
+            user = self.create_user(display_name=NAMES[store], linked_accounts=(linked,))
+            self._record_token_movement(user, 1000, reason="sign_in_bonus", source="review-start")
+            user = replace(user, token_balance=1000, verified_login_bonus_granted=True,
+                           free_tokens_granted=1000)
+            self._store.put_user(user)
+            return user
+
     def login_with_linked_account(
         self,
         *,
@@ -1732,6 +1756,10 @@ class GamePlatform:
         with self._lock:
             if as_user_id is not None:
                 as_user_id = self._resolve_replaced(self._require_user(as_user_id)).id
+                if any(a.kind == "review" for a in self._require_user(as_user_id).linked_accounts):
+                    raise InvalidRequestError("Cannot link personal logins to shared review players")
+            if kind == "review":
+                raise InvalidRequestError("Review identities cannot be linked")
             user = self._find_by_linked_account(kind, identifier)
             if user is not None:
                 user = self._resolve_replaced(user)

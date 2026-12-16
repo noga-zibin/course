@@ -1318,9 +1318,16 @@ def phone_verify(
 
 @auth_router.post("/email/start")
 def email_start(
-    platform: Platform, request: Request, body: EmailStart
-) -> VerificationStarted:
-    """Emails a login code to [body.email]."""
+    platform: Platform, request: Request, body: EmailStart, caller_id: LoginCaller
+) -> VerificationStarted | AuthResponse:
+    """Start email verification, or redeem a dedicated store review alias."""
+    from game_platform import review_accounts
+
+    if body.email.lower().endswith(review_accounts.DOMAIN):
+        store = review_accounts.identify(body.email)
+        if not store or caller_id:
+            raise InvalidRequestError("Use a valid review address while signed out")
+        return AuthResponse.of(platform.review_player(store))
     if _auth_config_of(request).email.provider == "log":
         raise HTTPException(
             HTTPStatus.NOT_IMPLEMENTED, "email login is not configured"
@@ -1588,6 +1595,9 @@ def magic_link_start(
     request: Request, body: MagicLinkStart, caller_id: LoginCaller
 ) -> MagicLinkStarted:
     """Emails a signed, single-use sign-in link (15 minute TTL) to [body.email]."""
+    from game_platform.review_accounts import DOMAIN
+    if body.email.lower().endswith(DOMAIN):
+        raise InvalidRequestError("Use the email sign-in button for review accounts")
     if _auth_config_of(request).email.provider == "log":
         raise HTTPException(
             HTTPStatus.NOT_IMPLEMENTED, "email login is not configured"

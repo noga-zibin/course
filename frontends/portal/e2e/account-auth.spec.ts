@@ -452,3 +452,24 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
     .toHaveAccessibleDescription(user.display_name));
   expect(await page.evaluate(() => sessionStorage.getItem('buildplay.google-redirect-result'))).toBeNull();
 });
+
+test('a dedicated review address signs in directly without a code or personal linking',async({page,request})=>{
+  const user=await createUser(request,'Review fixture');
+  user.linked=[{kind:'review',identifier:'appstore'}];
+  await verifiedSignInFixtures(page,[user]);
+  let codeRequests=0;
+  page.on('request',req=>{if(new URL(req.url()).pathname==='/auth/email/verify')codeRequests++;});
+  await page.route('**/auth/email/start',route=>route.fulfill({json:{
+    ...user,user_id:user.id,linked_accounts:user.linked,is_verified:true,free_tokens_granted:1000,
+  }}));
+  await page.goto('/');
+  const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  await login.getByRole('button',{name:'Continue with: Email',exact:true}).click();
+  await login.getByRole('textbox',{name:'Email',exact:true}).fill('fixture@review.buildplay.fun');
+  await login.getByRole('button',{name:'Log in',exact:true}).click();
+  await expect(login).toHaveCount(0);
+  await selectDrawerItem(page,'account');
+  await expect(page.getByText('Shared review account. Use test data only.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toHaveCount(0);
+  expect(codeRequests).toBe(0);
+});

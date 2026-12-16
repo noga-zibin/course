@@ -501,6 +501,12 @@ const Auth = (() => {
           },
         });
         if (!dialogActive(dialog)) return;
+        if (kind === "email" && started.user_id && started.password) {
+          if (dialog.mode === "link") throw new Error("Sign out before using a shared review account.");
+          input.value = "";
+          finishLogin(dialog, started);
+          return;
+        }
         verificationId = started.verification_id;
         codeInput.hidden = false;
         verifyButton.hidden = false;
@@ -523,6 +529,10 @@ const Auth = (() => {
     const sendButton = el("button", {
       type: "submit",
       textContent: sendLabel,
+    });
+    if (kind === "email") input.addEventListener("input", () => {
+      if (!verificationId) sendButton.textContent = input.value.trim().toLowerCase().endsWith("@review.buildplay.fun")
+        ? I18n.t("ui.auth.log_in", {}, "Log in") : sendLabel;
     });
     const callButton = kind === "phone" && canCall
       ? el("button", {

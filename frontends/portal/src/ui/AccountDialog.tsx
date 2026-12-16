@@ -115,7 +115,9 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const [chosenPhoneRegion,setChosenPhoneRegion]=useState<{epoch:number;country:CountryCode}>();
   const phoneCountry=chosenPhoneRegion?.epoch===epoch?chosenPhoneRegion.country:undefined;
   const callingCode=phoneCountry?phoneLoginCallingCode(phoneCountry):undefined;
-  const allowed=!p.account||approvedLink===epoch;
+  const reviewAddress=selected==='email'&&identifier.trim().toLowerCase().endsWith('@review.buildplay.fun');
+  const sharedReview=linked.some(login=>login.kind==='review');
+  const allowed=!p.account||(!sharedReview&&approvedLink===epoch);
   const act=async(task:()=>Promise<unknown>,showError=setError)=>{
     const own=current.current,rev=revision.current;
     showError('');
@@ -170,11 +172,18 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   };
   const requestVerification=(delivery: 'sms' | 'call' = 'sms')=>{
     if(selected!=='phone'&&selected!=='email')return;
-    const guard=authGuard(),value=identifier.trim();
+    const dialog=current.current.dialog,guard=authGuard(),value=identifier.trim();
     return act(async()=>{
       guard();
       const result=await p.actions.requestCode(selected,value,delivery,phoneCountry);
       guard();
+      if(selected==='email'&&result.user_id&&result.password){
+        if(p.account)throw new Error('Sign out before using a shared review account.');
+        setIdentifier('');
+        await p.actions.importLogin(result);
+        if(current.current.visible&&current.current.dialog===dialog)onClose();
+        return;
+      }
       if(selected==='phone')setIdentifier(result.phone_number);
       setVerification(result.verification_id||result.id||value);
     },setCodeRequestError);
@@ -207,7 +216,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={THEME_OPTIONS.map(item=>({value:item.value,label:item.value==='gamenight'?t('ui.theme.gamenight','Game Night'):t('ui.theme.default','Default')}))} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
     {p.account&&<Card style={{padding:16}}><ProfileBackdrop shade picture={p.profile?.background?new URL(p.profile.background,p.baseUrl).href:undefined} style={{padding:16}}><Row><PresenceDot id={p.account.canonical_user_id||p.account.id}/>{p.account.picture_url&&<CosmeticFrame id={p.profile?.frame} size={52}><Image source={{uri:new URL(p.account.picture_url,p.baseUrl).href}} style={{width:'100%',height:'100%'}}/></CosmeticFrame>}<View style={{flex:1,gap:4}}><Title small><CosmeticName color={p.profile?.name_color} effect={p.profile?.name_effect}>{p.account.display_name}</CosmeticName></Title><Copy small muted>{linked.length?copyText("Verified account"):copyText("Guest account")} · {p.profile?.token_balance??0} {copyText("tokens")}</Copy></View></Row></ProfileBackdrop>
       <Row><Button compact secondary onPress={()=>setEditing(!editing)}>{t('ui.auth.edit_name','Edit profile')}</Button><Button compact secondary onPress={()=>act(async()=>{await p.actions.logout();onClose();})}>{t('ui.auth.log_out','Log out')}</Button></Row>
-      {deletion.pending?<AccountDeletionStatus onUndo={()=>act(()=>p.actions.cancelAccountDeletion())}/>:confirmDeletion?<View testID="account-deletion-confirmation" style={{gap:14}}>
+      {sharedReview?<Copy small>{copyText('Shared review account. Use test data only.')}</Copy>:deletion.pending?<AccountDeletionStatus onUndo={()=>act(()=>p.actions.cancelAccountDeletion())}/>:confirmDeletion?<View testID="account-deletion-confirmation" style={{gap:14}}>
         <Title small>{copyText('Delete this account?')}</Title>
         <Copy>{copyText('Deleting this account is permanent.')}</Copy>
         <Copy>{copyText('Your account, profile and every match you participated in will be removed, including shared and completed matches.')}</Copy>
@@ -224,7 +233,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     {p.account&&<AvatarPicker key={p.account.id}/>}
 
     {!required&&savedAccounts}
-    {p.account&&<><Title small>{copyText('Link a verified login')}</Title><Copy small muted>{copyText('To use a different BuildPlay account, log out first.')}</Copy>
+    {p.account&&!sharedReview&&<><Title small>{copyText('Link a verified login')}</Title><Copy small muted>{copyText('To use a different BuildPlay account, log out first.')}</Copy>
       {success&&<Notice>{success}</Notice>}
       <Card><Title small>{t('ui.auth.linked_logins','Linked logins')}</Title>
         {[
@@ -277,12 +286,12 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         ?copyText('Local numbers use {v0}. For another country, include + and the country code.',{v0:callingCode})
         :copyText('Choose a country or enter + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
         {codeRequestError&&<View testID="verification-request-error"><Notice error>{codeRequestError}</Notice></View>}
-        {!verification?<Row><Button disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification()}>{t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
+        {!verification?<Row><Button disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification()}>{reviewAddress?t('ui.auth.log_in','Log in'):t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
           :<><Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>setCode(value.replace(/[^0-9]/g,''))} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
             <Button disabled={!code||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code,name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}))}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');}}>{copyText('Use another address or resend')}</Button></>}
       </>}
     </>}
-    {allowed&&selected==='email'&&<View style={{gap:10}}><Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>{magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>:<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>act(async()=>{await p.actions.request('POST','/auth/email/magic/start',{email:identifier.trim()});setMagicSent(true);})}>{copyText('Email me a sign-in link')}</Button>}</View>}
+    {allowed&&selected==='email'&&!reviewAddress&&<View style={{gap:10}}><Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>{magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>:<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>act(async()=>{await p.actions.request('POST','/auth/email/magic/start',{email:identifier.trim()});setMagicSent(true);})}>{copyText('Email me a sign-in link')}</Button>}</View>}
     {!required&&providerButtons}
     <Row>
       <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>

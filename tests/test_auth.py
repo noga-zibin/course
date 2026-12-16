@@ -831,3 +831,49 @@ def test_login_with_an_invalid_kind_is_rejected() -> None:
     platform = GamePlatform(store=InMemoryStore(), clock=Clock())
     with pytest.raises(InvalidRequestError):
         platform.start_verification(kind="oauth", identifier="x")  # type: ignore[arg-type]
+
+
+def test_store_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
+    import hashlib
+    from game_platform import review_accounts
+
+    aliases = {name: name + "-fixture" + review_accounts.DOMAIN for name in review_accounts.NAMES}
+    monkeypatch.setattr(review_accounts, "DIGESTS", {
+        name: hashlib.sha256(address.encode()).hexdigest() for name, address in aliases.items()
+    })
+    sender = RecordingSender()
+    api = Api(auth_config=AuthConfig(email=EmailAuthConfig(provider="smtp")), email_sender=sender)
+    platform = api.platform
+    logins = []
+    for key, address in aliases.items():
+        seeded = platform.review_player(key)
+        response = api.ok("POST", "/auth/email/start", json={"email": " " + address.upper() + " "})
+        assert response["is_verified"] and response["user_id"] == seeded.id
+        assert response["password"] == seeded.password
+        assert address not in str(response)
+        assert seeded.token_balance == 1000
+        logins.append(seeded)
+        platform._store.put_user(replace(seeded, token_balance=723))
+        again = api.ok("POST", "/auth/email/start", json={"email": address})
+        assert again["user_id"] == seeded.id
+        assert platform.claim_daily_login(caller_id=seeded.id).token_balance == 723
+    assert logins[0].id != logins[1].id
+    assert len(platform._store.list_token_movements(limit=10)) == 2
+    player = platform.create_user(display_name="Personal player")
+    alias = aliases["playstore"]
+    assert api.request("POST", "/auth/email/start", json={"email": alias},
+                       as_user=player.id, password=player.password).status_code == 400
+    assert api.request("POST", "/auth/email/start", json={"email": "other" + review_accounts.DOMAIN}).status_code == 400
+    assert api.request("POST", "/auth/email/magic/start", json={"email": alias}).status_code == 400
+    assert sender.sent == []
+    shared = logins[0]
+    with pytest.raises(InvalidRequestError):
+        platform.login_with_linked_account(kind="email", identifier="person@example.org",
+                                           display_name="Person", as_user_id=shared.id)
+    with pytest.raises(ConflictError):
+        platform.merge_users(caller_id=player.id, from_user_id=player.id,
+                             into_user_id=shared.id, into_password=shared.password)
+    with pytest.raises(ConflictError):
+        platform.request_account_deletion(caller_id=shared.id, confirmed=True)
+    normal = api.ok("POST", "/auth/email/start", json={"email": "person@example.org"})
+    assert normal["verification_id"] and "password" not in normal and len(sender.sent) == 1
