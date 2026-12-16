@@ -181,8 +181,8 @@ class SavingStore:
                 self._set_dirty()
             return created
 
-    def feedback_attachment(self, report_id, message, index, user_id):
-        return self._inner.feedback_attachment(report_id, message, index, user_id)
+    def feedback_attachment(self, report_id, message, index, user_id, *, approval=False):
+        return self._inner.feedback_attachment(report_id, message, index, user_id, approval=approval)
 
     def get_bug_report(self, report_id):
         with self._lock:
@@ -192,9 +192,9 @@ class SavingStore:
         with self._lock:
             return self._inner.user_feedback(user_id)
 
-    def feedback_events(self, report_id, after, user_id):
+    def feedback_events(self, report_id, after, user_id, *, approval=False):
         with self._lock:
-            return self._inner.feedback_events(report_id, after, user_id)
+            return self._inner.feedback_events(report_id, after, user_id, approval=approval)
 
     def list_bug_reports(self, *, status, limit, after=None, mail_stage=None):
         with self._lock:

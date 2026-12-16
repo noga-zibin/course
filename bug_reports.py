@@ -730,11 +730,13 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
         if not scope:
             raise HTTPException(503, "Feedback approvals are not configured")
         now = utc_now()
-        platform._store.set_bug_report_status(identifier, {"decision": choice.decision,
+        updated = platform._store.set_bug_report_status(identifier, {"decision": choice.decision,
             "reporter_user_id": row.get("reporter_user_id"), "decided_at": now, "expected_status": "escalated",
             "scope": {"repository": "yoav-zibin/course", "branch": "main", "thread_id": str(scope),
                       "api_origin": ["https", "buildplay.fun", 443]}, "expected_updated_at": choice.version},
             changed_by="portal-approver:" + user.id, now=now)
+        if updated is None:
+            raise HTTPException(409, "This proposal is no longer pending")
         wake(identifier)
         return {"decision": choice.decision}
 
