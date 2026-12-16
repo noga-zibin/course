@@ -1,6 +1,7 @@
 """Regression coverage for the portal's private authoring conversations."""
 import base64
 import json
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -75,6 +76,7 @@ def test_build_receipt_and_history_read_turns_without_an_entries_index(monkeypat
 def test_builder_screenshot_reaches_the_model_as_an_image(monkeypatch):
     store = query_store("builder-media")
     platform = ScalablePlatform(store=store)
+    store.seed_game_catalog(GameCatalog({}, {}))
     owner = credentials(platform.create_user(display_name="Builder"))
     other = credentials(platform.create_user(display_name="Other"))
     client = TestClient(create_app(
@@ -123,7 +125,8 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     conversations = Conversations(store)
     user_id = owner["X-User-Id"]
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
-    game = SimpleNamespace(id="existing", name="Square Game", alternative_names=(),
+    game = SimpleNamespace(id="existing", name="Square Game", category="board", popularity_score=42,
+                           alternative_names=(),
                            hidden_alternative_names=("Three-Squares",), description="Claim squares.")
     store.seed_game_catalog(GameCatalog({game.id: game}, {}))
     monkeypatch.setattr(platform, "find_game_by_addition_request_id", lambda _: pytest.fail("recovery scan"))
@@ -309,20 +312,18 @@ def test_stalled_request_alerts_once_and_leaves_build_recoverable(monkeypatch, c
     assert list(store.take_stalled_alerts()) == []
 
 
-def test_review_searches_large_local_catalog_in_one_session(monkeypatch, tmp_path):
+def test_review_searches_large_local_catalog_in_one_session(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     games = {str(i): SimpleNamespace(id=str(i), name=f"Square {i}", alternative_names=(),
+                                     category=None, popularity_score=None,
                                      hidden_alternative_names=(), description="Claim squares.")
              for i in range(250)}
     games["tiles"] = SimpleNamespace(id="tiles", name="Tile Game", alternative_names=("Chassé",),
-                                    hidden_alternative_names=("Tile Chase",),
+                                    category="board", popularity_score=51.5, hidden_alternative_names=("Tile Chase",),
                                     description="Trade pieces.\n" + "a" * 400, code="private code")
     history = [{"role": "user", "text": "Look online for ideas which aren't in the BuildPlay catalog."}]
     calls = []
     reply = "Try trading spaces. Source: https://example.com/variants"
-    original_tempdir = game_builder.TemporaryDirectory
-    monkeypatch.setattr(game_builder, "TemporaryDirectory",
-                        lambda **kwargs: original_tempdir(dir=tmp_path, **kwargs))
 
     def respond(instructions, prompt, *, schema, web_search, tools, call_tool, **options):
         calls.append(web_search)
@@ -332,14 +333,17 @@ def test_review_searches_large_local_catalog_in_one_session(monkeypatch, tmp_pat
         assert context["catalog_size"] == 251 and not context["catalog_mentions"]["items"]
         assert "Tile Game" not in prompt and "Square 1" not in prompt
         assert [tool["name"] for tool in tools] == ["search_catalog"]
-        path, = tmp_path.glob("*/catalog.jsonl")
+        path = agent.catalog.path
+        assert path.stat().st_mode & 0o777 == 0o400
         lines = path.read_text(encoding="utf-8").splitlines()
-        assert len(lines) == 251 and "private code" not in lines[-1]
+        assert json.loads(lines[0])["categories"] == context["categories"]
+        assert len(lines) == 252 and "private code" not in lines[-1]
         assert json.loads(lines[-1])["hidden_aliases"] == ["Tile Chase"]
         for query in ["CHASSE\u0301", "tile-chase", "trade pieces"]:
             item, = call_tool("search_catalog", {"queries": [query]})["items"]
             assert item["name"] == "Tile Game" and item["aliases"] == ["Chassé"]
             assert len(item["description"]) == 350 and "hidden_aliases" not in item
+        assert item["category"] == "board" and item["popularity_score"] == 51.5
         page = call_tool("search_catalog", {"queries": ["squares", "Tile Chase"]})
         assert page["items"][0]["name"] == "Tile Game"
         assert page["total"] == 251 and page["next_offset"] == len(page["items"])
@@ -353,8 +357,47 @@ def test_review_searches_large_local_catalog_in_one_session(monkeypatch, tmp_pat
     monkeypatch.setattr(agent, "respond", respond)
     result = agent.review(history, games, lambda: None)
 
-    assert calls == [True] and not list(tmp_path.iterdir())
+    assert calls == [True]
     assert result == {"name": "", "outcome": "answered", "message": reply, "matches": ["tiles"]}
+
+
+def test_builder_reuses_catalog_until_visible_metadata_changes_without_remote_reads():
+    from game_platform.tests.helpers import Api
+
+    store = query_store("builder")
+    api = Api(store=store)
+    try:
+        owner = api.new_user("Builder")
+        game_id = api.new_game(owner=owner)
+        store.game_catalog()
+        catalog = game_builder.CatalogFile()
+
+        def snapshot():
+            before = store.client.reads, store.client.queries
+            catalog.update(store.builder_games())
+            assert before == (store.client.reads, store.client.queries)
+            return catalog.path.stat().st_ino
+
+        original = snapshot()
+        assert snapshot() == original
+        game = store.get_game(game_id)
+        store.put_game_version(replace(game, description="New summary", category="board", popularity_score=75))
+        changed = snapshot()
+        assert changed != original
+        item, = catalog.search({"queries": ["New summary"]})["items"]
+        assert item["category"] == "board" and item["popularity_score"] == 75
+        store.put_game_version(replace(store.get_game(game_id), code="unrelated change"))
+        assert snapshot() == changed
+        store.set_game_published(game_id, False)
+        assert snapshot() != changed and not catalog.search({"queries": []})["items"]
+        store.set_game_published(game_id, True)
+        snapshot()
+        assert catalog.search({"queries": []})["total"] == 1
+        store.delete_game(game_id)
+        snapshot()
+        assert not catalog.search({"queries": []})["items"]
+    finally:
+        store.close()
 
 
 def test_interrupted_play_tests_still_recover_a_published_game(monkeypatch):
@@ -605,12 +648,17 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     calls = []
     published = []
     catalog_review = {"game": "Example", "findings": "No match.", "games_checked": 5, "related_games": []}
-    categories = [{"id": "abstract-strategy", "title": "Abstract Strategy"}]
+    core = SimpleNamespace(commit="pinned", read_file=lambda *args: {"text": "read only"})
+    agent.core_repository = SimpleNamespace(refresh=lambda: core)
+
+    def game(name, score):
+        return SimpleNamespace(id=name, name=name, category="abstract-strategy", popularity_score=score,
+                               description="Claim squares.", alternative_names=(), hidden_alternative_names=())
+
+    agent.catalog.update({name: game(name, score) for name, score in [("A", None), ("B", 0), ("C", 87)]})
     package = {"name": "Example"}
 
     def api(path, *, body=None, secret=None):
-        if path == "/v2/games/carousels":
-            return categories
         assert path == "/game-test/play" and secret == "private"
         assert body["submission_id"] == "staged"
         calls.append(body)
@@ -622,10 +670,21 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort, advance=None):
         context = json.loads(prompt)
         assert context["catalog_review"] == catalog_review
-        assert context["categories"] == categories
+        categories = {category["id"]: category["assignable"] for category in context["categories"]}
+        assert categories["abstract-strategy"] and not categories["new"] and not categories["popular"]
+        assert call_tool("read_contract", {"document": "categories"}) == context["categories"]
+        assert "error" in call_tool("write_scratch_file", {"filename": "core/file", "text": "no"})
+        assert call_tool("read_core_file", {"path": "core/file"}) == {"text": "read only"}
+        assert "error" in call_tool("write_scratch_file", {"filename": "../catalog.jsonl", "text": "no"})
+        assert "error" in call_tool("search_catalog", {"queries": [], "category": "new"})
+        page = call_tool("search_catalog", {"queries": [], "category": "abstract-strategy"})
+        assert [row["popularity_score"] for row in page["items"]] == [87, 0, None]
         assert schema is game_builder.PLAN_STAGE and callable(advance)
         names = {item["name"] for item in tools}
-        assert names >= {"test_game", "play_game", "read_scratch_file", "write_scratch_file"}
+        assert names >= {"test_game", "play_game", "read_scratch_file", "write_scratch_file", "search_catalog"}
+        assert {name for name in names if "core" in name or "catalog" in name} == {
+            "list_core_directory", "read_core_file", "search_catalog",
+        }
         assert not any("playwright" in name for name in names)
         action = {"revision": 0, "events": [{"type": "tap", "id": "start"}], "restart": False}
         assert "error" in call_tool("play_game", action)

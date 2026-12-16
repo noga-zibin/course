@@ -1414,11 +1414,19 @@ use medium reasoning and authoring uses high reasoning. Put the existing feedbac
 to apply that setting. Game creation requires the configured account's existing
 Codex login. Existing conversations remain readable while the runner is disabled.
 
-For each new-game review, the worker writes a private temporary `catalog.jsonl` from
-the Portal’s in-memory catalog. It checks the latest message for titles and aliases
-and gives the reviewer a read-only `search_catalog` tool for names, hidden aliases
-and short descriptions. Matches show the public title. The file is removed when
-the review ends. New games and edits follow the Portal’s catalog refresh schedule.
+The worker keeps a read-only `catalog.jsonl` in a private directory. Startup seeds
+the in-memory game list, and committed changes update it without another database
+read. The worker replaces the file only when the exported metadata changes.
+The first line lists Portal categories and marks which ones a game can use.
+Each subsequent line contains a title, public and hidden aliases, a short
+description, category and popularity score. An absent score is stored as null.
+
+The reviewer gets direct name and alias matches up front. Both review and
+authoring can use `search_catalog` to look up titles or mechanics and compare
+scores within a category. Results omit hidden aliases. The agent reads pinned
+Git objects through `list_core_directory` and `read_core_file`. Only the worker
+refreshes the mirror and catalog. The agent's writable scratch files live in a
+separate per-build directory.
 
 Each turn runs in a separate restricted systemd unit. The builder reads the
 authoring contracts, validates its draft and plays the returned declarative

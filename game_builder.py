@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from game_platform import agent_attachments as media
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
-from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, ReviewCatalog
+from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories
 from game_platform.game_builder_codex import CodexError, CodexInterrupted, ReviewTurn, run_codex
 from game_platform.game_builder_javascript import MAX_SOURCE_BYTES
 from game_platform.game_builder_preview import review_input
@@ -214,10 +214,10 @@ unstructured authoring turn or when the worker requests them.
 In unstructured authoring, define const game and const gameUI in their respective
 source files and save complete artifacts with save_game_draft. For a
 revision, read the current game and save only changed content, including affected
-translations. For a new game, choose its best matching category from the import schema
-and supply a popularity_score between 0 and 100 based on the game's expected relative
-appeal in that category. Write JavaScript inside the draft. Omit game_id, client_code and any
-credentials.
+translations. For a new game, use the read-only search_catalog tool to compare similar
+games. Choose its best matching assignable category and supply a popularity_score between
+0 and 100 based on the game's expected relative appeal in that category. Write JavaScript
+inside the draft. Omit game_id, client_code and any credentials.
 
 Use test_game_draft to validate the exact saved candidate and start its play tests.
 Read the scene and player view. Choose tap, drop, rotate, flip, or change events.
@@ -572,10 +572,12 @@ def tool(name, description, properties=None, *, optional=()):
 
 CATALOG_TOOL = tool(
     "search_catalog", "Search catalog.jsonl for any case-insensitive phrase in a title, visible or hidden alias, "
-    "or short description. Exact names rank first. Use [] to browse. Repeat queries with next_offset to continue.",
+    "or short description. Exact names rank first. Filter by category ID and use [] to browse by descending "
+    "popularity_score. Repeat queries with next_offset to continue.",
     {"queries": {"type": "array", "maxItems": MAX_QUERIES,
                  "items": {"type": "string", "maxLength": MAX_QUERY_LENGTH}},
-     "offset": {"type": "integer", "minimum": 0}}, optional=("offset",),
+     "category": {"type": "string", "enum": list(get_args(GameCategoryId))},
+     "offset": {"type": "integer", "minimum": 0}}, optional=("offset", "category"),
 )
 
 TOOLS = [
@@ -666,6 +668,7 @@ class BuildAgent:
         self.codex_user = codex_user
         self.origin = origin
         self.core_repository = None
+        self.catalog = CatalogFile()
 
     def respond(self, instructions, prompt, **options):
         try:
@@ -711,40 +714,45 @@ class BuildAgent:
         context = turn_context(history)
         inputs = attachment_inputs(history)
         instructions = REVIEW + ("\n\n" + ATTACHMENT_GUIDANCE if inputs else "")
-        with TemporaryDirectory(prefix="buildplay-review-") as directory:
-            catalog = ReviewCatalog(directory, games.values(), context["latest_player_message"])
-            context.update(catalog_size=len(games), catalog_mentions=catalog.mentions)
-            data = json.dumps(context, ensure_ascii=False)
+        self.catalog.update(games)
+        mentions = self.catalog.mentions(context["latest_player_message"])
+        context.update(catalog_size=len(games), catalog_mentions=mentions, categories=categories())
+        data = json.dumps(context, ensure_ascii=False)
 
-            # A search normally only touches the file. Renew long reviews before
-            # another uninterrupted generation could outlive the worker lease.
-            last_refresh = time.monotonic()
+        # Renew long reviews before another generation could outlive the lease.
+        last_refresh = time.monotonic()
 
-            def search(name, args):
-                nonlocal last_refresh
-                if time.monotonic() - last_refresh >= 60:
-                    refresh()
-                    last_refresh = time.monotonic()
-                return catalog.search(name, args)
+        def search(name, args):
+            nonlocal last_refresh
+            if name != "search_catalog":
+                return {"error": "Use search_catalog."}
+            if time.monotonic() - last_refresh >= 60:
+                refresh()
+                last_refresh = time.monotonic()
+            page = self.catalog.search(args)
+            shown.update(item["ref"] for item in page.get("items", []))
+            return page
 
-            for delay in (RETRY_DELAYS[0], None):
-                try:
-                    result = json.loads(self.respond(
-                        instructions, data, schema=REVIEW_SCHEMA, web_search=True,
-                        tools=[CATALOG_TOOL], call_tool=search, inputs=inputs))
-                    break
-                except (TransientBuildError, json.JSONDecodeError):
-                    if delay is None:
-                        raise
-                    time.sleep(delay)
-                    refresh()
-                    last_refresh = time.monotonic()
+        for delay in (RETRY_DELAYS[0], None):
+            shown = {item["ref"] for item in mentions["items"]}
+            try:
+                result = json.loads(self.respond(
+                    instructions, data, schema=REVIEW_SCHEMA, web_search=True,
+                    tools=[CATALOG_TOOL], call_tool=search, inputs=inputs))
+                break
+            except (TransientBuildError, json.JSONDecodeError):
+                if delay is None:
+                    raise
+                time.sleep(delay)
+                refresh()
+                last_refresh = time.monotonic()
 
-        related = [catalog.shown[ref] for ref in result["matches"] if ref in catalog.shown]
+        candidates = {ref: self.catalog.ordered[ref - 1] for ref in sorted(shown)}
+        related = [candidates[ref] for ref in result["matches"] if ref in candidates]
         if not related and result["outcome"] == "clarification":
             # A clarification sometimes names an existing game in prose while omitting its ref.
             question = result["message"].casefold()
-            related = [game for game in catalog.shown.values()
+            related = [game for game in candidates.values()
                        if len(game.name) > 4 and game.name.casefold() in question]
         return {**result, "matches": [game.id for game in related]}
 
@@ -752,7 +760,7 @@ class BuildAgent:
         if document == "import_schema":
             return self.game_api("/games/schema")
         if document == "categories":
-            return self.game_api("/v2/games/carousels")
+            return categories()
         if document in DOCS:
             return (DOC_ROOT / DOCS[document]).read_text()
         raise BuildError("Unknown authoring document.")
@@ -902,6 +910,8 @@ class BuildAgent:
         rehearsals = 0
         if not game_id:
             context["categories"] = self.read_contract("categories")
+            if self.catalog.games is not None:
+                author_tools.append(CATALOG_TOOL)
         core = None
         if self.core_repository is not None:
             try:
@@ -920,6 +930,8 @@ class BuildAgent:
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
             stage("refining" if attempts else "designing")
             try:
+                if name == "search_catalog" and not game_id and self.catalog.games is not None:
+                    return self.catalog.search(args)
                 if name == "read_contract":
                     return self.read_contract(args["document"])
                 if name in CORE_TOOLS and core is not None:
@@ -1107,8 +1119,10 @@ class BuildAgent:
                     phase = 0
                     return (
                         "Stage 2: Implement the complete original rules you just researched. Return the requested "
-                        "metadata, schema fields and original JavaScript in this response. Choose a category and "
-                        "score its expected relative popularity from 0 through 100. For each rules field supply "
+                        "metadata, schema fields and original JavaScript in this response. Use search_catalog "
+                        "to compare similar games and browse their category with queries=[]. Choose an assignable "
+                        "category and a popularity_score from 0 through 100 relative to those games. A null score "
+                        "means unrated. For each rules field supply "
                         "its name, and its short Draft 2020-12 definition as a string containing only a JSON "
                         "object, for example {\"type\":\"integer\",\"minimum\":0}. Set required on the field entry, "
                         "outside that JSON string. Use no comments, markdown, or explanatory text in definitions. "
@@ -1976,7 +1990,7 @@ def run_turn(agent, platform, store, row, *, alert=None):
                 store.update(row, stage="ready", message="Your game is ready. Keep chatting here to revise it.")
                 return
             stage("checking_catalog")
-            games = platform.game_catalog().games
+            games = platform._store.builder_games()
             review = agent.review(conversation(messages), games, lambda: stage("checking_catalog"))
             related = list(dict.fromkeys(id for id in review["matches"] if id in games))[:5]
             if review["outcome"] != "build":

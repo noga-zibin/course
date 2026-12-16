@@ -301,6 +301,9 @@ class QueryStore:
             copy_value=lambda value: value,
         )
         self._game_catalog_lock = threading.Lock()
+        # Seeded at startup. Builder reads never refresh weekly activity or query Firestore.
+        self._builder_games = None
+        self._builder_changes = {}
         self.translation_memory = TranslationMemory(_BundleBackend(self))
         marker = self.collection("meta").document("schema").get()
         if not marker.exists or marker.to_dict().get("version") != SCHEMA:
@@ -450,6 +453,8 @@ class QueryStore:
     def _invalidate_game_catalog(self):
         with self._game_catalog_lock:
             self._game_catalog_cache.clear()
+            self._builder_games = None
+            self._builder_changes.clear()
 
     def _remove_game_from_catalog(self, document_id):
         def remove(catalog):
@@ -472,6 +477,10 @@ class QueryStore:
         # Visibility removals patch only that game out of the warm catalog.
         # Keep every other game available, even while a refresh is in flight.
         game_header = kind == "games" and path.split("/")[-2] == self.namespace + "_games"
+        if game_header:
+            with self._game_catalog_lock:
+                if self._builder_games is not None:
+                    self._builder_changes[path.rsplit("/", 1)[-1]] = data
         visibility_removed = game_header and (
             data is None or data.get("tombstone") or data.get("deleted")
             or not data.get("published", False)
@@ -511,7 +520,28 @@ class QueryStore:
         return self._public_game_payloads.get_or_fetch(key, fetch)
 
     def seed_game_catalog(self, catalog):
-        self._game_catalog_cache.put("catalog", catalog)
+        with self._game_catalog_lock:
+            self._game_catalog_cache.put("catalog", catalog)
+            self._builder_games = catalog.games
+            self._builder_changes.clear()
+
+    def builder_games(self):
+        """Apply committed header changes to the warm snapshot, without any database reads."""
+        from game_platform.game_catalog import GameCatalog
+
+        with self._game_catalog_lock:
+            if self._builder_games is None:
+                raise RuntimeError("The public game catalog has not been warmed.")
+            if self._builder_changes:
+                # Drop the old entry even on a hard delete, which has only a hashed key.
+                games = {id: game for id, game in self._builder_games.items()
+                         if key(id) not in self._builder_changes}
+                changed = (self._decode("games", data, None, detail=False)
+                           for data in self._builder_changes.values() if data and not data.get("tombstone"))
+                games.update(GameCatalog.build(changed).games)
+                self._builder_games = games
+                self._builder_changes.clear()
+            return self._builder_games
 
     def seed_legacy_catalog(self, payload):
         self._public_game_payloads.put(("catalog-list", ()), payload)
@@ -1848,7 +1878,10 @@ class QueryStore:
 
         # Coalesce simultaneous first-page requests on a cold process.
         with self._game_catalog_lock:
-            return self._game_catalog_cache.get_or_fetch("catalog", build)
+            catalog = self._game_catalog_cache.get_or_fetch("catalog", build)
+            if self._builder_games is None:
+                self._builder_games = catalog.games
+            return catalog
 
     def list_all_game_versions(self):
         return self._list("game_versions")
