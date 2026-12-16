@@ -14,6 +14,8 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 ## Decisions recorded
 
+- On December 16, 2026, the publisher approved Apple’s standard end-user license agreement for all App Store territories. Keep BuildPlay’s existing Terms of Service for platform use.
+
 - The publisher approved the Apple review contact. Muse will enter the details privately using the [release checklist](RELEASE.md). Keep them out of public listings and Git.
 
 - Each store has a dedicated review player with a one-time grant of 1,000 tokens. The private review address serves as the entire login credential. Enter only the matching address in each store’s private review fields. Keep the address out of public listings, logs and Git. Use synthetic content. Reviewers share account history. Verify sign-in, balance, calls, free matches and the builder before submission.
