@@ -40,8 +40,8 @@ export function Copy({children, muted, small, style, ...props}: {children?: Reac
   return <Text {...props} style={[styles.copy, muted && styles.muted, small && styles.small, style]}>{playerCopy(children)}</Text>;
 }
 
-export function Title({children, small = false}: {children: ReactNode; small?: boolean}) {
-  return <Text accessibilityRole="header" style={[styles.title, small && {fontSize: 21}]}>{playerCopy(children)}</Text>;
+export function Title({children, small = false, numberOfLines}: {children: ReactNode; small?: boolean; numberOfLines?: number}) {
+  return <Text accessibilityRole="header" numberOfLines={numberOfLines} style={[styles.title, small && {fontSize: 21}]}>{playerCopy(children)}</Text>;
 }
 
 export function usePendingAction() {

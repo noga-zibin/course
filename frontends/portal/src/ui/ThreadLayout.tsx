@@ -16,27 +16,30 @@ type ThreadReply = {
   attachments: AttachmentDraft;
 };
 
-/** Let the history scroll independently while keeping the composer in view. */
-export function ThreadLayout({children, reply, overlay}: {
+/** Let the history scroll independently while keeping the header and composer in view. */
+export function ThreadLayout({children, renderHeader, reply, overlay}: {
   children: React.ReactNode;
+  renderHeader?: (compact: boolean) => React.ReactNode;
   reply?: ThreadReply;
   overlay?: React.ReactNode;
 }) {
   const viewport = useRef<React.ComponentRef<typeof View>>(null);
   const historyScroll = useScrollAtEnd();
-  const [keyboardHeight, setKeyboardHeight] = useState<number | null>(null);
+  const [keyboardFrame, setKeyboardFrame] = useState<{top: number; height: number} | null>(null);
   const webHeightBeforeFocus = useRef(0);
 
   useEffect(() => {
     let version = 0;
-    const resize = (bottom: number | null) => {
+    const resize = (bottom: number | null, visibleTop = 0) => {
       const revision = ++version;
       if (bottom === null) {
-        setKeyboardHeight(null);
+        setKeyboardFrame(null);
         return;
       }
       viewport.current?.measureInWindow((_x, y, _width, height) => {
-        if (version === revision) setKeyboardHeight(Math.max(0, Math.min(height, bottom - y)));
+        if (version !== revision) return;
+        const top = Math.max(0, visibleTop - y);
+        setKeyboardFrame({top, height: Math.max(0, Math.min(height, bottom - y) - top)});
       });
     };
     if (Platform.OS === 'web') {
@@ -44,7 +47,8 @@ export function ThreadLayout({children, reply, overlay}: {
       const change = () => {
         const height = visual?.height ?? window.innerHeight;
         const reduced = webHeightBeforeFocus.current > height + 60;
-        resize(reduced ? height + (visual?.offsetTop ?? 0) : null);
+        const top = visual?.offsetTop ?? 0;
+        resize(reduced ? height + top : null, top);
       };
       visual?.addEventListener('resize', change);
       visual?.addEventListener('scroll', change);
@@ -69,12 +73,17 @@ export function ThreadLayout({children, reply, overlay}: {
       webHeightBeforeFocus.current = Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
     }
   };
-  const inputHeight = keyboardHeight === null ? 96 : Math.max(44, Math.min(120, keyboardHeight - 96));
+  const keyboardHeight = keyboardFrame?.height;
+  // With little space above the keyboard, keep room for the status, latest message and Send.
+  const compact = keyboardHeight !== undefined && keyboardHeight < 380;
+  const inputHeight = keyboardHeight === undefined ? 96
+    : Math.max(44, Math.min(120, keyboardHeight - (renderHeader ? 320 : 96)));
   const replyDisabled = reply?.busy || reply?.disabled;
 
   return <View ref={viewport} collapsable={false} style={{flex:1,minHeight:0,width:'100%',maxWidth:800,alignSelf:'center'}}>
     {/* The browser can pan as well as shrink the visible viewport. Keep the reply at its lower edge. */}
-    <View style={{flex:1,minHeight:0,maxHeight:keyboardHeight??undefined,gap:10}}>
+    <View style={{flex:1,minHeight:0,marginTop:keyboardFrame?.top,maxHeight:keyboardHeight,gap:10}}>
+      {renderHeader?.(compact)}
       <ScrollView {...historyScroll} testID="conversation-history" style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:4}}>
         {children}
       </ScrollView>

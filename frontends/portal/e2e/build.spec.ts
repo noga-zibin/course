@@ -95,12 +95,12 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   await expect(remove).toHaveCount(0);
 });
 
-test('the Build reply field and Send stay above the keyboard in a long conversation', async ({page, request}) => {
+test('Build keeps progress and the reply visible while only the messages scroll', async ({page, request}) => {
   const user = await createUser(request, uniqueName('Build reply'));
   await loginAs(page, user);
   const id = 'builder-keyboard-01';
   const path = '/me/game-builds/' + id;
-  const thread = {
+  let thread = {
     id, title: 'Chess variant discussion', game_id: null, updated_at: 1,
     stage: 'awaiting_reply', active: false, before: null,
     messages: Array.from({length: 12}, (_, sequence) => ({
@@ -108,7 +108,12 @@ test('the Build reply field and Send stay above the keyboard in a long conversat
     })),
   };
   await page.route('**' + path, route => route.fulfill({json: thread}));
-  await page.route('**' + path + '/messages', route => route.fulfill({json: thread}));
+  await page.route('**' + path + '/messages', route => {
+    thread = {...thread, stage: 'designing', active: true, messages: [
+      ...thread.messages, {sequence: 12, role: 'user', text: route.request().postDataJSON().text},
+    ]};
+    return route.fulfill({json: thread});
+  });
   await page.setViewportSize({width: 390, height: 844});
   await page.goto('/portal#build=' + id);
 
@@ -119,10 +124,28 @@ test('the Build reply field and Send stay above the keyboard in a long conversat
   await expect.poll(() => history.evaluate(node =>
     node.scrollTop > 0 && node.scrollHeight - node.clientHeight - node.scrollTop <= 2,
   )).toBe(true);
+  const stage = page.getByTestId('build-stage');
+  const title = page.getByRole('heading', {name: thread.title});
+  await expect(title).toBeInViewport({ratio: 1});
+  await expect(stage).toBeInViewport({ratio: 1});
+  const stagePosition = await stage.boundingBox();
+  await history.evaluate(node => node.scrollTo(0, 0));
+  await expect(history.getByText(/^Draft update 0\./)).toBeInViewport();
+  await expect(stage).toHaveText('Waiting for your reply');
+  expect(await stage.boundingBox()).toEqual(stagePosition);
+  await history.evaluate(node => node.scrollTo(0, node.scrollHeight));
+  await expect(history.getByText(/^Draft update 11\./)).toBeInViewport();
   await input.fill('Keep the opening rules.');
   await expectReplyAboveKeyboard(page, input, send);
 
   const sent = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === path + '/messages');
   await send.click();
   expect((await sent).postDataJSON().text).toBe('Keep the opening rules.');
+  await expect(stage).toHaveText('Building the game');
+  await expect.poll(() => stage.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    const view = window.visualViewport!;
+    return rect.top >= view.offsetTop && rect.bottom <= view.offsetTop + view.height;
+  })).toBe(true);
+  await expect(history.getByText('Keep the opening rules.')).toBeInViewport();
 });

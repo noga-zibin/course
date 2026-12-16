@@ -213,16 +213,20 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   };
 
   const turns = [...(older?.messages || []), ...(thread?.messages || [])];
-  if (selected) return <ThreadLayout reply={thread ? {
+  if (selected) return <ThreadLayout renderHeader={compact => <View style={{gap: compact ? 4 : 14}}>
+    {!compact && <Row>
+      <Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button>
+      {thread && <SafetyReport reference={selected}/>}
+    </Row>}
+    <Title small={compact} numberOfLines={compact ? 1 : 2}>{thread?.title || copyText('Build')}</Title>
+    {thread && <Copy muted accessibilityLiveRegion="polite" testID="build-stage">{stageLabel(thread.stage)}</Copy>}
+    {!!error && <Notice error>{error}</Notice>}
+  </View>} reply={thread ? {
     label: copyText(thread.game_id ? 'What would you like to change?' : 'Reply to the builder'),
     sendLabel: copyText('Send'), value: draft, maxLength: 6000, onChangeText: setDraft, onSend: send,
     busy, disabled: thread.active, attachments,
   } : undefined}>
-    <Row><Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button>{thread&&<SafetyReport reference={selected}/>}</Row>
-    <Title>{thread?.title || copyText('Build')}</Title>
-    {!!error && <Notice error>{error}</Notice>}
     {thread ? <>
-      <Copy muted accessibilityLiveRegion="polite" testID="build-stage">{stageLabel(thread.stage)}</Copy>
       {!!(older ? older.before : thread.before) && <Row>
         <Button compact secondary onPress={loadOlder} disabled={busy}>{copyText('Show earlier messages')}</Button>
       </Row>}
