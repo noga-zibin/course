@@ -96,4 +96,5 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
     await expect(spectator.getByTestId('game-stage')).toBeVisible();
     await expect(spectator.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
   }finally{await spectator.close();}
+  await expect(page.getByRole('status').filter({hasText:'Invite link copied.'})).toHaveCount(0,{timeout:8000});
 });

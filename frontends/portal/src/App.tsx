@@ -149,6 +149,11 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const revealSharedDraft=useCallback(()=>content.current?.scrollToEnd({animated:false}),[]);
   const [notice, setNotice] = useState('');
   const [statusMessage, notifyStatus] = useState('');
+  useEffect(()=>{
+    if (!statusMessage) return;
+    const timer=setTimeout(()=>notifyStatus(''),5000);
+    return ()=>clearTimeout(timer);
+  },[statusMessage]);
   const [inbox,setInbox] = useState<boolean|null>(null), [notificationBanner,setNotificationBanner] = useState<InAppNotification|null>(null);
   const observedNotifications = useRef<{scope:string; ids:Set<string>; initialized:boolean}>({scope:'',ids:new Set(),initialized:false});
   const [appSession,setAppSession] = useState('');
@@ -716,7 +721,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
             <Button danger onPress={()=>respondToCall(false)}>{copyText('Decline call')}</Button></Row>
         </Dialog>}
         {CallOverlay&&call?.owner===chatScope&&<CallOverlay key={call.id} call={call} hangup={finishCall}
-          readyToPlay={readyToPlay} onControlsHeight={setCallControlsHeight}
+          readyToPlay={readyToPlay} headerClearance={headerHeight+insets.top} onControlsHeight={setCallControlsHeight}
           onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
             ? {...current,participants:count}:current)}
           play={()=>{setPickGame(v=>v+1);navigate('chats');setFriendCode('');setFriend('');setChat(call.room);}}/>}

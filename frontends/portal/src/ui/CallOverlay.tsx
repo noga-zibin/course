@@ -8,14 +8,14 @@ import {Button,Copy,Title,Row,colors} from './components';
 import {copyText} from '../platform/i18n';
 
 export type Call = {room:string;id:string;video:boolean;members:Record<string,string>};
-export type CallOverlayProps = {call:Call; readyToPlay:boolean; onParticipants:(count:number)=>void;
+export type CallOverlayProps = {call:Call; headerClearance:number; readyToPlay:boolean; onParticipants:(count:number)=>void;
   hangup:(invitationEnded?:boolean)=>void;play:()=>void;onControlsHeight:(height:number)=>void};
-function Tile({stream,label,local,index}:{stream:any;label:string;local:boolean;index:number}) {
+function Tile({stream,label,local,index,headerClearance}:{stream:any;label:string;local:boolean;index:number;headerClearance:number}) {
   const {width,height}=useWindowDimensions();
   const pos=useRef(new Animated.ValueXY()).current;
   const origin=useRef({x:0,y:0});
   const startX=(index%Math.max(1,Math.floor(width/116)))*116+4;
-  const startY=76+Math.floor(index/Math.max(1,Math.floor(width/116)))*100;
+  const startY=Math.max(76,headerClearance+4)+Math.floor(index/Math.max(1,Math.floor(width/116)))*100;
   const drag=React.useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponder:()=>true,
     onPanResponderMove:(_,g)=>pos.setValue({x:origin.current.x+g.dx,y:origin.current.y+g.dy}),
@@ -31,7 +31,7 @@ function Tile({stream,label,local,index}:{stream:any;label:string;local:boolean;
   </Animated.View>;
 }
 
-export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onControlsHeight}:CallOverlayProps) {
+export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,hangup,play,onControlsHeight}:CallOverlayProps) {
   const {p,notify}=useApp();
   const me=p.account?.canonical_user_id||p.account!.id;
   const [minimized,setMinimized]=useState(false);
@@ -77,7 +77,7 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
         <Row><PresenceDot id={id}/><Copy style={{paddingHorizontal:10,paddingVertical:4}}>{id===me?'You':call.members[id]}</Copy></Row></View>)}
       </View></>}
 
-    {compact&&entries.map(([id,stream],i)=><Tile key={id} stream={stream} local={id===me} label={id===me?'You':call.members[id]||'Participant'} index={i}/>)}
+    {compact&&entries.map(([id,stream],i)=><Tile key={id} stream={stream} local={id===me} label={id===me?'You':call.members[id]||'Participant'} index={i} headerClearance={headerClearance}/>)}
     <View onLayout={({nativeEvent:{layout}})=>onControlsHeight(layout.height+8)}
       style={{position:'absolute',bottom:8,alignSelf:'center',padding:6,borderRadius:14,backgroundColor:colors.surface}}>
       <Row><Button compact secondary onPress={()=>{session.current?.mute(!muted);setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
