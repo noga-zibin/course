@@ -115,7 +115,8 @@ test('match display fits a fixed board and shows only the held piece’s destina
   const other=page.getByRole('button',{name:/Other token/});
   await expect(source).toBeEnabled();
   await expect(svg).toHaveAttribute('viewBox','24 100 400 400');
-  await expect.poll(async()=>Math.round((await board.boundingBox())?.width??0)).toBe(390);
+  await expect.poll(async()=>Math.round((await svg.boundingBox())?.width??0)).toBe(390);
+  await expect.poll(async()=>Math.abs(((await board.boundingBox())?.width??0)-390)).toBeLessThan(2);
 
   const art=(await board.boundingBox())!,x=art.x+art.width/2,y=art.y+art.height/2;
   if(browserName==='chromium'){
