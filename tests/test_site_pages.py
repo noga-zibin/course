@@ -92,3 +92,17 @@ def test_google_html_gate_does_not_redirect_private_api_automation():
     queue = client.get("/game-server-bugs", auth=("admin", "fixture-master"),
                        headers={"Accept": "application/json"})
     assert queue.status_code == 404
+
+
+def test_player_resources_are_public_localized_and_linked():
+    client = TestClient(create_app())
+    for path in ("/support", "/terms", "/child-safety", "/game-index"):
+        response = client.get(path, headers={"Accept": "text/html"}, follow_redirects=False)
+        assert response.status_code == 200
+        assert 'href="/privacy?' in response.text and 'href="/delete-account?' in response.text
+        assert "ui.public." not in response.text
+        if path != "/game-index":
+            assert 'mailto:admin@buildplay.fun' in response.text
+    safety = client.get("/child-safety?lang=ar")
+    assert safety.headers["content-language"] == "ar"
+    assert 'dir="rtl"' in safety.text and "سلامة الأطفال" in safety.text

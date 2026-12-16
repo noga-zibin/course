@@ -260,10 +260,12 @@ export function AccountDialog({visible,onClose,required=false,loginError}: {visi
       </>}
     </>}
     {allowed&&selected==='email'&&<View style={{gap:10}}><Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>{magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>:<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>act(async()=>{await p.actions.request('POST','/auth/email/magic/start',{email:identifier.trim()});setMagicSent(true);})}>{copyText('Email me a sign-in link')}</Button>}</View>}
-    {!required&&<>
-      {providerButtons}
+    {!required&&providerButtons}
+    <Row>
       <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>
-      <PrivacyDialog visible={visible&&privacy} onClose={()=>setPrivacy(false)} />
-    </>}
+      <Button secondary compact onPress={()=>act(()=>Linking.openURL('https://buildplay.fun/support'))}>{copyText('Support')}</Button>
+      <Button secondary compact onPress={()=>act(()=>Linking.openURL('https://buildplay.fun/terms'))}>{copyText('Community rules')}</Button>
+    </Row>
+    <PrivacyDialog visible={visible&&privacy} onClose={()=>setPrivacy(false)} />
   </Dialog>;
 }

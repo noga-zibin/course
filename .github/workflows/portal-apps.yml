@@ -2,6 +2,10 @@ name: Portal apps
 on:
   workflow_dispatch:
     inputs:
+      public_candidate:
+        description: Export signed public IPA without tester updates or store upload
+        type: boolean
+        default: false
       ios_runner:
         description: Simulator runner (distribution uses the Xcode 27 runner)
         type: choice
@@ -358,7 +362,7 @@ jobs:
           overwrite: true
 
   ios-testflight:
-    name: BuildPlay iOS (TestFlight upload)
+    name: BuildPlay iOS (${{ inputs.public_candidate && 'public IPA' || 'TestFlight upload' }})
     if: vars.TESTFLIGHT_ENABLED == 'true' && vars.IOS_PORTAL_BUNDLE_ID != '' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: ios-smoke
     # Expo SDK 58's recommended Xcode 27.1 toolchain satisfies Apple's
@@ -396,6 +400,7 @@ jobs:
           python3 scripts/configure-ios-analytics.py
       - run: npm ci
       - name: Set the TestFlight update runtime
+        if: ${{ !inputs.public_candidate }}
         run: |
           runtime=$(python3 scripts/testflight-runtime.py)
           printf 'BUILDPLAY_TESTFLIGHT_RUNTIME=%s\n' "$runtime" >> "$GITHUB_ENV"
@@ -440,6 +445,11 @@ jobs:
 
           with open(sys.argv[1], "rb") as plist:
               updates = plistlib.load(plist)
+          if "${{ inputs.public_candidate }}" == "true":
+              assert not os.environ.get("BUILDPLAY_TESTFLIGHT_RUNTIME")
+              assert updates["EXUpdatesEnabled"] is False
+              assert not updates.get("EXUpdatesRequestHeaders", {}).get("expo-channel-name")
+              sys.exit(0)
           assert updates["EXUpdatesEnabled"] is True
           assert updates["EXUpdatesRuntimeVersion"] == os.environ["BUILDPLAY_TESTFLIGHT_RUNTIME"]
           assert updates["EXUpdatesURL"] == "https://u.expo.dev/" + os.environ["EXPO_PUBLIC_EAS_PROJECT_ID"]
@@ -495,7 +505,16 @@ jobs:
               "applinks:buildplay.fun", "applinks:www.buildplay.fun",
           }, "The signed app is missing its Universal Link domains."
           PYTHON
+      - name: Save public candidate for private release review
+        if: inputs.public_candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: BuildPlay-public-ios-${{ github.run_number }}.${{ github.run_attempt }}
+          path: export/*.ipa
+          retention-days: 7
+          if-no-files-found: error
       - name: Upload to TestFlight
+        if: ${{ !inputs.public_candidate }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -505,8 +524,10 @@ jobs:
           xcrun altool --upload-app --type ios --file "$ipa" \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
       - name: Record the uploaded TestFlight runtime
+        if: ${{ !inputs.public_candidate }}
         run: printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/testflight-source.txt"
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.public_candidate }}
         with:
           name: ${{ env.BUILDPLAY_TESTFLIGHT_RUNTIME }}
           path: ${{ runner.temp }}/testflight-source.txt

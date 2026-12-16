@@ -1,4 +1,31 @@
 {
+  "Support": {
+    "es": "Ayuda",
+    "fr": "Assistance",
+    "de": "Hilfe",
+    "pt": "Suporte",
+    "zh": "帮助",
+    "hi": "सहायता",
+    "ar": "الدعم"
+  },
+  "Community rules": {
+    "es": "Normas de la comunidad",
+    "fr": "Règles de la communauté",
+    "de": "Community-Regeln",
+    "pt": "Regras da comunidade",
+    "zh": "社区规则",
+    "hi": "समुदाय के नियम",
+    "ar": "قواعد المجتمع"
+  },
+  "Report abuse": {
+    "es": "Denunciar abuso",
+    "fr": "Signaler un abus",
+    "de": "Missbrauch melden",
+    "pt": "Denunciar abuso",
+    "zh": "举报违规",
+    "hi": "दुर्व्यवहार की रिपोर्ट करें",
+    "ar": "الإبلاغ عن إساءة"
+  },
   "Clear all": {
     "es": "Borrar todo",
     "fr": "Tout effacer",

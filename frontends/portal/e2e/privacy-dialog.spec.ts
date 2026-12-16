@@ -68,3 +68,11 @@ test('players can read Privacy offline from the translated account dialog',async
   await page.getByRole('button',{name:copy['Close dialog'].fr,exact:true}).click();
   await expect(page.getByRole('button',{name:copy.Privacy.fr,exact:true})).toHaveCount(0);
 });
+
+test('privacy and help are available before sign-in',async({page})=>{
+  await page.goto('/portal');
+  await expect(page.getByRole('button',{name:'Support',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Community rules',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Privacy',exact:true}).click();
+  await expect(page.getByTestId('privacy-policy-content')).toBeVisible();
+});

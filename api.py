@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Final, Literal
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -2834,6 +2834,59 @@ def feedback_page() -> FileResponse:
 @debug_router.get("/bug-reports", dependencies=[MasterPassword])
 def bug_reports_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "bug-reports.html")
+
+
+_PUBLIC_PAGES = {
+    "support": ("support", "help", "call"),
+    "terms": ("terms", "rules", "protect"),
+    "child-safety": ("safety", "protect"),
+    "game-index": ("index",),
+}
+
+
+@router.get("/support", include_in_schema=False)
+@router.get("/terms", include_in_schema=False)
+@router.get("/child-safety", include_in_schema=False)
+@router.get("/game-index", include_in_schema=False)
+def player_information(request: Request, platform: Platform) -> HTMLResponse:
+    """Public, sign-in independent resources for players and store reviewers."""
+    locale = _page_locale(request)
+    direction = i18n.get_locale(locale).direction
+    page = request.url.path.rsplit("/", 1)[-1]
+    heading, *paragraphs = _PUBLIC_PAGES[page]
+
+    def text(key: str) -> str:
+        return html.escape(i18n.translate("ui.public." + key, locale))
+
+    title = text(heading)
+    body = "".join(f"<p>{text(key)}</p>" for key in paragraphs)
+    if page == "game-index":
+        catalog = platform.game_catalog()
+        for game in sorted(catalog.games.values(), key=lambda item: item.name.casefold()):
+            link = "https://buildplay.fun/game/" + quote(game.id, safe="")
+            body += (f'<article dir="auto"><h2><a href="{link}">{html.escape(game.name)}</a></h2>'
+                     f'<p>{html.escape(game.description)}</p><small>v{game.version}</small></article>')
+    else:
+        body += (f'<h2>{text("report")}</h2><p>{text("instructions")}</p>'
+                 '<a dir="ltr" href="mailto:admin@buildplay.fun">admin@buildplay.fun</a>')
+    links = {path: values[0] for path, values in _PUBLIC_PAGES.items()}
+    links.update({"privacy": "privacy", "delete-account": "delete"})
+    nav = "".join(f'<a href="/{path}?lang={locale}">{text(key)}</a>'
+                  for path, key in links.items() if path != page)
+    return HTMLResponse(f"""<!doctype html>
+<html lang="{locale}" dir="{direction}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BuildPlay · {title}</title>
+<style>
+body{{margin:3rem auto;padding:0 1.2rem;max-width:42rem;font:18px/1.6 system-ui;
+background:#10141f;color:#eef0f5;overflow-wrap:anywhere}}
+a{{color:#c6f432;text-underline-offset:.2em}}h1,h2{{line-height:1.2}}h2{{font-size:1.25rem}}
+nav,article{{border-top:1px solid #43506a;padding:1rem 0;margin-top:2rem}}
+nav{{display:flex;flex-wrap:wrap;gap:1rem}}nav a{{color:#95daff}}
+</style></head><body><a href="/">BuildPlay</a><main><h1>{title}</h1>{body}</main>
+<nav>{nav}</nav></body></html>""", headers={
+        "Content-Language": locale, "Vary": "Accept-Language, X-User-Id", "Cache-Control": "no-cache",
+    })
 
 
 @debug_router.get("/privacy")
