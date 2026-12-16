@@ -11,6 +11,11 @@ worker reload in the [operator instructions](README.md#production-configuration-
 A direct service restart closes the upstream listener and can return HTTP 502
 to players while the replacement starts.
 
+# BuildPlay store submissions by Muse
+
+Follow the [Muse handoff](store/README.md#handoff-for-the-publisher-or-muse)
+for the private VM location of both store reviewer logins and how to use them.
+
 # BuildPlay TestFlight delivery
 
 Push compatible JavaScript or UI changes to `main`. GitHub Actions automatically
