@@ -126,7 +126,7 @@ function pinchCamera(gesture:Gesture,bounds:BoardRect,a:Point,b:Point):BoardCame
 }
 
 export function useBoardInput(props:BoardInputProps):BoardInput {
-  const {spec,scene,order,revision,presentedRevision,moveCount,lastMoveWasOwn,active,selected,selectionRequired,width,height,view,bounds,camera,fill}=props;
+  const {spec,scene,order,revision,presentedRevision,moveCount,lastMoveWasOwn,active,selected,selectionRequired,width,height,view,bounds,camera,fill,cameraEnabled}=props;
   const latest=useRef(props);
   latest.current=props;
   const play=useMemo(()=>({geometry:boardInputGeometry(spec,scene,order,android),selectionRequired}),
@@ -254,7 +254,6 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
     if(held?.claimsTouch)scheduleOnRN(finish,held.epoch,held.token,{kind:'clear'},trace.value,Date.now());
   }
 
-  const cameraEnabled=spec.viewport.camera_enabled!==false;
   const cameraControls=spec.viewport.camera_controls===true;
   function beginContact(first:Point,touch:boolean,tag:number,down:number,continued:boolean){
     'worklet';
@@ -423,8 +422,8 @@ export function useBoardInput(props:BoardInputProps):BoardInput {
   const selectedTargets=active&&selectionRequired&&!held&&selected!==null&&directSources.includes(selected)
     ?play.geometry.pieces[selected].targets:undefined;
   return {
-    heldId:spriteOnly?undefined:held?.id,
-    drawsSelectedTargets:!!selectedTargets,
+    heldId:spriteOnly&&!selectionRequired?undefined:held?.id,
+    drawsSelectedTargets:!!selectedTargets||Boolean(spriteOnly&&selectionRequired),
     // Reveal the already drawn art on contact. Once selection commits, expose
     // those same nodes as accessible buttons without mounting another SVG tree.
     // Android SVG groups skip display:none children before allocating a draw layer.

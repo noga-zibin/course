@@ -191,11 +191,15 @@ loads its package online. Use `GET /games/{game_id}/match-display` to read
 the settings without downloading the game’s executable package.
 
 - Use `compact_landscape`, `fixed_frame`, and `landscape_max_aspect` for
-  match framing. Use `controls_below_board` to place the controls underneath.
+  match framing. Use `fit_board` to fit the visible boards and playable
+  objects within the match frame. Use `camera_enabled` to override the game’s
+  camera setting in matches, including existing matches. Use
+  `controls_below_board` to place the controls underneath.
 - Use `animate_own_paths` to play the scene’s authored paths on your own moves.
   Use `move_pulse` to mark newly added or changed piece types on specified boards.
 - Use `show_destinations` to expose the selected piece’s available destinations,
-  or `instructions_piece` to suppress a redundant help piece when the match
+  with piece outlines hidden during a drag. Use `instructions_piece` to
+  suppress a redundant help piece when the match
   menu already provides instructions.
 - Scene filters and style overrides refer to the game’s declared IDs and string
   keys. `conditional_labels` tests your audience’s projected view.

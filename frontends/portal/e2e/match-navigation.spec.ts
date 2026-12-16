@@ -1,5 +1,5 @@
 import {test,expect,type Locator,type Page} from '@playwright/test';
-import {createGame,createUser,loginAs,uniqueName} from './helpers';
+import {createGame,createUser,E2E_ADMIN_CREDENTIALS,loginAs,uniqueName} from './helpers';
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Match navigation checks require a disposable loopback server.');
@@ -63,6 +63,85 @@ test('fullscreen fits the board in both orientations and enables pinch zoom for 
   const current=await request.get(`/matches/${match.id}`,{headers});
   expect(current.ok()).toBeTruthy();
   expect((await current.json()).move_count).toBe(0);
+});
+
+test('match display fits a fixed board and shows only the held piece’s destinations',async({page,request,browserName},info)=>{
+  const gameId=await createGame(request,uniqueName('Fit board'));
+  const host=await createUser(request,'Board host'),opponent=await createUser(request,'Board opponent');
+  const headers={'X-User-Id':host.id,'X-User-Password':host.password};
+  const created=await request.post('/matches',{headers,data:{game_id:gameId}});
+  expect(created.ok()).toBeTruthy();
+  const match=await created.json();
+  const joined=await request.post(`/matches/${match.id}/join`,{headers:{'X-User-Id':opponent.id,'X-User-Password':opponent.password},data:{}});
+  expect(joined.ok()).toBeTruthy();
+  const started=await joined.json();
+  const activePlayer=started.players.find(player=>player.player_index===started.turn_of_player_indices[0]);
+  const update=await request.patch(`/games/${gameId}`,{data:{
+    game_addition_request_id_and_secret:E2E_ADMIN_CREDENTIALS.password,
+    match_display:{fit_board:true,camera_enabled:true,show_destinations:true,hide_labels:true},
+  }});
+  expect(update.status(),await update.text()).toBe(200);
+
+  await page.route(url=>url.pathname===`/games/${gameId}`||url.pathname.startsWith(`/games/${gameId}/versions/`),async route=>{
+    const response=await route.fetch();
+    const game=await response.json();
+    game.declarative_ui.viewport.camera_enabled=false;
+    // Give two draggable tokens distinct Tic-tac-toe placements.
+    game.declarative_ui.ui_code+=`
+      {
+        const reduce=gameUI.reduce;
+        gameUI.reduce=function(input,local){
+          const result=reduce.call(this,input,local);
+          const targets=result.scene.targets;
+          if(targets.length===9)result.scene.pieces.push(
+            {id:'source',type:'p0',board:'main',position:{cell:'0'},actions:['move'],move_targets:[targets[4].id],aria_label:'Source token'},
+            {id:'other',type:'p1',board:'main',position:{cell:'8'},actions:['move'],move_targets:[targets[6].id],aria_label:'Other token'},
+          );
+          return result;
+        };
+      }`;
+    await route.fulfill({response,json:game});
+  });
+  await loginAs(page,activePlayer.user_id===host.id?host:opponent);
+  await page.setViewportSize({width:390,height:667});
+  await page.goto(`/portal#match=${match.id}`);
+  await expect(page.getByTestId('match-focus-button')).toHaveAccessibleName('Full screen');
+  const svg=page.getByLabel('Game board. Use pieces and highlighted destinations.').locator('svg').first();
+  const board=svg.locator('g').first().locator('rect').first();
+  const source=page.getByRole('button',{name:/Source token/});
+  const other=page.getByRole('button',{name:/Other token/});
+  await expect(source).toBeEnabled();
+  await expect(svg).toHaveAttribute('viewBox','24 100 400 400');
+  await expect.poll(async()=>Math.round((await board.boundingBox())?.width??0)).toBe(390);
+
+  const art=(await board.boundingBox())!,x=art.x+art.width/2,y=art.y+art.height/2;
+  if(browserName==='chromium'){
+    const cdp=await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+    for(const [type,distance] of [['touchStart',30],['touchMove',70],['touchMove',85]] as const)
+      await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:[{x:x-distance,y,id:1},{x:x+distance,y,id:2}]});
+    await expect.poll(async()=>Number((await svg.getAttribute('viewBox'))?.split(' ')[2])).toBeLessThan(250);
+    await page.screenshot({path:info.outputPath('docked-board-pinch.png')});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-30,y,id:1},{x:x+30,y,id:2}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    await cdp.detach();
+  }
+  await expect(svg).toHaveAttribute('viewBox','24 100 400 400');
+  expect((await (await request.get(`/matches/${match.id}`,{headers})).json()).move_count).toBe(0);
+
+  const cell=await source.boundingBox();
+  expect(cell).toBeTruthy();
+  await expect(other.locator('[stroke="#39ef58"]')).toHaveCount(1);
+  await page.mouse.move(cell!.x+cell!.width/2,cell!.y+cell!.height/2);
+  await page.mouse.down();
+  await page.mouse.move(x,y,{steps:8});
+  await expect(page.getByTestId('dragged-piece')).toBeVisible();
+  await expect(other.locator('[stroke="#39ef58"]')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cell 7',exact:true})).toHaveCount(0);
+  await page.mouse.up();
+  await expect.poll(async()=>(await (await request.get(`/matches/${match.id}`,{headers})).json()).move_count).toBe(1);
 });
 
 test('online matches use the shared navigation and retain their public game through the match menu and browser Back',async({page,request,isMobile},info)=>{

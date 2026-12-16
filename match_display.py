@@ -62,6 +62,8 @@ class MatchDisplay(DisplayOptions):
 
     compact_landscape: bool = False
     fixed_frame: bool = False
+    fit_board: bool = False
+    camera_enabled: bool | None = None
     landscape_max_aspect: float | None = Field(default=None, ge=1, le=8)
     reveal_boards_in_landscape: bool = False
     active_outline_width: float | None = Field(default=None, ge=0, le=20)

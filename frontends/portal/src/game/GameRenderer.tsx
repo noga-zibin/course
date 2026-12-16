@@ -45,6 +45,8 @@ export type GameRendererProps = {
     pieceTypeOverrides?: Record<string, Partial<PieceType>>;
     activeOutlineWidth?: number;
     controlsBelowBoard?: boolean;
+    fitBoard?: boolean;
+    cameraEnabled?: boolean;
     animateOwnPaths?: boolean;
     motion?: Partial<Motion>;
   };
@@ -124,6 +126,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   const paintOrder=useRef(new Map<string,number>());
   const selectedRef = useRef<string | null>(null), previewRef = useRef<string | null>(null);
   const gesture = useRef<Gesture | null>(null), motionUntil = useRef(0);
+  const webPinching=useRef(false);
   const endGesture=(outcome:'released'|'cancelled'='cancelled')=>{
     dragFrames.finish(outcome);gesture.current=null;setGestureTick(value=>value+1);
   };
@@ -131,9 +134,9 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   const canvas = useRef<React.ComponentRef<typeof View>>(null), surface=useRef<React.ComponentRef<typeof View>>(null), origin = useRef({x:0,y:0});
   const fittedGeometry=useRef('');
   const visibleBoards = useMemo(()=>boardPresentation?.visibleBoard ? spec.boards.filter(boardPresentation.visibleBoard) : undefined,[spec,boardPresentation]);
-  const cameraEnabled=fullscreen||spec.viewport.camera_enabled!==false;
-  // Fullscreen fits the board and playable objects without the authored viewport margin.
-  const fitBoards=visibleBoards??(fullscreen&&!fillFrame?spec.boards:undefined);
+  const cameraEnabled=fullscreen||(boardPresentation?.cameraEnabled??(spec.viewport.camera_enabled!==false));
+  const fitBoard=boardPresentation?.fitBoard||(fullscreen&&!fillFrame);
+  const fitBoards=visibleBoards??(fitBoard?spec.boards:undefined);
   const bounds = useMemo(()=>contentBounds(spec,display.scene,fitBoards),[spec,display.scene,fitBoards]);
   const widthFittedHeight=width*bounds.height/bounds.width;
   // A measured frame fits the board below its controls in the actual safe-area
@@ -170,7 +173,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   const select = (id: string | null) => {selectedRef.current=id;setSelected(id);};
   const showPreview = (id: string | null) => {previewRef.current=id;setPreview(id);};
 
-  useLayoutEffect(()=>{fitGeometry();},[width,frameHeight,dimensions.width,dimensions.height,fill,fullscreen]);
+  useLayoutEffect(()=>{fitGeometry();},[width,frameHeight,dimensions.width,dimensions.height,fill,fullscreen,fitBoard]);
 
   const report = useCallback((reason: unknown) => {
     if (!alive.current || reason instanceof AccountScopeChangedError) return;
@@ -484,7 +487,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   function fitGeometry() {
     const c=current.current;
     const rect=(surface.current as unknown as {getBoundingClientRect?:()=>{width:number;height:number}})?.getBoundingClientRect?.();
-    const key=`${rect?.width||c.width}:${c.framed?rect?.height||c.frameHeight:Platform.OS==='web'?window.innerHeight:c.windowHeight}:${c.framed}:${c.fill}:${fullscreen}`;
+    const key=`${rect?.width||c.width}:${c.framed?rect?.height||c.frameHeight:Platform.OS==='web'?window.innerHeight:c.windowHeight}:${c.framed}:${c.fill}:${fullscreen}:${fitBoard}`;
     if(fittedGeometry.current===key)return;
     fittedGeometry.current=key;
     // Compare the physical frame, not delayed layout notifications. A stale
@@ -517,13 +520,16 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
     setCamera({zoom,x:clamp(next.x,l.minX-box.x-(box.width-l.width)/2,l.maxX-box.x-(box.width-l.width)/2),
       y:clamp(next.y,l.minY-box.y-(box.height-l.height)/2,l.maxY-box.y-(box.height-l.height)/2)});
   }
-  function zoomTo(zoom: number, at?: Point) {
-    if(!cameraEnabled)return;
-    const c=current.current, point=at||{x:c.width/2,y:c.height/2}, anchor=boardPoint(point), nextZoom=clamp(zoom,.25,6);
+  function zoomAt(zoom:number, point:Point, anchor:Point) {
+    const c=current.current,nextZoom=clamp(zoom,.25,6);
     const nextLimits=cameraLimits(c.bounds,nextZoom);
     const projected=scenePoint(projectCanvas(c.width,c.height,{x:0,y:0,...nextLimits},c.fill),point);
     const x=anchor.x-projected.x,y=anchor.y-projected.y;
     setSafeCamera({zoom:nextZoom,x:x-c.bounds.x-(c.bounds.width-nextLimits.width)/2,y:y-c.bounds.y-(c.bounds.height-nextLimits.height)/2});
+  }
+  function zoomTo(zoom:number, at?:Point) {
+    const c=current.current,point=at??{x:c.width/2,y:c.height/2};
+    zoomAt(zoom,point,boardPoint(point));
   }
   function transform(event: UIEvent) { const piece=sceneRef.current.pieces?.find(p=>p.id===selectedRef.current);if(piece)dispatch({...event,id:piece.id}); }
 
@@ -547,8 +553,52 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
     else dispatch({type:'tap',id:target.id});
   }
 
-  const actions = useRef({boardPoint,setSafeCamera,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview});
-  actions.current={boardPoint,setSafeCamera,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview};
+  const actions = useRef({boardPoint,setSafeCamera,zoomAt,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview});
+  actions.current={boardPoint,setSafeCamera,zoomAt,zoomTo,activatePiece,activateTarget,dispatch,transform,select,showPreview};
+  useEffect(()=>{
+    if(Platform.OS!=='web'||!cameraEnabled)return;
+    const node=canvas.current as unknown as HTMLElement | null;
+    if(!node)return;
+    let pinch:{distance:number;zoom:number;anchor:Point;ids:number[]}|undefined;
+    const trackPinch=(event:TouchEvent)=>{
+      const touches=Array.from(event.touches).filter(touch=>node.contains(touch.target as Node));
+      if(!touches.length){pinch=undefined;webPinching.current=false;return;}
+      if(touches.length<2){pinch=undefined;return;}
+      if(event.cancelable)event.preventDefault();
+      const [a,b]=touches;
+      const rect=node.getBoundingClientRect();
+      const center={x:(a.clientX+b.clientX)/2-rect.left,y:(a.clientY+b.clientY)/2-rect.top};
+      const distance=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+      if(!webPinching.current){
+        webPinching.current=true;
+        autoAdvance.userInteraction();
+        dragFrames.finish('cancelled');gesture.current=null;setGestureTick(value=>value+1);
+        setDrag(null);actions.current.select(null);actions.current.showPreview(null);
+      }
+      if(!pinch||pinch.ids[0]!==a.identifier||pinch.ids[1]!==b.identifier){
+        pinch={distance,zoom:current.current.camera.zoom,anchor:actions.current.boardPoint(center),ids:[a.identifier,b.identifier]};
+        return;
+      }
+      actions.current.zoomAt(pinch.zoom*distance/Math.max(1,pinch.distance),center,pinch.anchor);
+    };
+    // Track both fingers on the canvas even when neither hit a movable piece
+    // and RN Web declined the responder for the first contact.
+    const events=['touchstart','touchmove','touchend','touchcancel'] as const;
+    for(const name of events)node.addEventListener(name,trackPinch,{capture:true,passive:false});
+    const wheel=(event:WheelEvent)=>{
+      if(!event.ctrlKey&&!event.metaKey)return;
+      event.preventDefault();
+      const rect=node.getBoundingClientRect();
+      actions.current.zoomTo(current.current.camera.zoom*(event.deltaY<0?1.15:1/1.15),
+        {x:event.clientX-rect.left,y:event.clientY-rect.top});
+    };
+    node.addEventListener('wheel',wheel,{passive:false});
+    return()=>{
+      node.removeEventListener('wheel',wheel);
+      for(const name of events)node.removeEventListener(name,trackPinch,true);
+      webPinching.current=false;
+    };
+  },[cameraEnabled,dragFrames,autoAdvance]);
   const pressPiece=useCallback((piece:Piece)=>actions.current.activatePiece(piece),[]);
   const pressTarget=useCallback((target:Target)=>actions.current.activateTarget(target,Platform.OS!=='web'),[]);
   function projectDrag(at:Point,g:Gesture,piece:Piece){
@@ -561,6 +611,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
   const hitVisibleTarget=(scene:Scene,point:Point,piece?:Piece)=>
     showDestinationsAfterSelection&&!piece?.move_targets?.length ? undefined : hitTarget(spec,scene,point,piece);
   const claimGesture=(event:GestureResponderEvent)=>{
+    if(webPinching.current)return false;
     measureOrigin();
     const e=event.nativeEvent,c=current.current;
     if((e.touches?.length||0)>1||c.camera.zoom>1)return true;
@@ -576,9 +627,10 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
     // before the board can distinguish a drag from a two-finger camera gesture.
     onStartShouldSetPanResponderCapture:claimGesture,
     onStartShouldSetPanResponder:claimGesture,
-    onMoveShouldSetPanResponder:event=>(event.nativeEvent.touches?.length||0)>1||current.current.camera.zoom>1,
+    onMoveShouldSetPanResponder:event=>!webPinching.current&&((event.nativeEvent.touches?.length||0)>1||current.current.camera.zoom>1),
     onPanResponderTerminationRequest:()=>false,
     onPanResponderGrant:event=>{
+      if(webPinching.current)return;
       autoAdvance.userInteraction();
       measureOrigin();
       const e=event.nativeEvent, at={x:e.pageX-origin.current.x,y:e.pageY-origin.current.y};
@@ -608,6 +660,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
       if(piece?.move_targets?.length&&!selectedDestination)actions.current.select(piece.id);
     },
     onPanResponderStart:event=>{
+      if(Platform.OS==='web'&&cameraEnabled)return;
       const touches=event.nativeEvent.touches||[],g=gesture.current;
       if(touches.length<2||!g||g.kind==='pinch')return;
       const a={x:touches[0].pageX-origin.current.x,y:touches[0].pageY-origin.current.y};
@@ -626,12 +679,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
         const b={x:touches[1].pageX-origin.current.x,y:touches[1].pageY-origin.current.y};
         const center={x:(a.x+b.x)/2,y:(a.y+b.y)/2},distance=Math.hypot(a.x-b.x,a.y-b.y);
         if(g.kind!=='pinch'){g.kind='pinch';g.distance=distance;g.camera=current.current.camera;g.anchor=actions.current.boardPoint(center);}
-        if(cameraEnabled){
-          const c=current.current,zoom=clamp(g.camera.zoom*distance/Math.max(1,g.distance!),.25,6),l=cameraLimits(c.bounds,zoom);
-          const projected=scenePoint(projectCanvas(c.width,c.height,{x:0,y:0,...l},c.fill),center);
-          actions.current.setSafeCamera({zoom,x:g.anchor!.x-projected.x-c.bounds.x-(c.bounds.width-l.width)/2,
-            y:g.anchor!.y-projected.y-c.bounds.y-(c.bounds.height-l.height)/2});
-        }
+        if(cameraEnabled&&Platform.OS!=='web')actions.current.zoomAt(g.camera.zoom*distance/Math.max(1,g.distance!),center,g.anchor!);
         g.moved=true;return;
       }
       if(g.kind==='pinch')return;
@@ -746,17 +794,20 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
       {!!cell.text&&<SvgText fontFamily={fontOf(spec)} textAnchor="middle" alignmentBaseline="central" fontSize={Math.min(size.width,size.height)*.42} fill="#102330">{playerText(cell.text)}</SvgText>}
     </G>;
   });
+  const outlineHeldPiece=!showDestinationsAfterSelection;
   const renderHeld=(id:string)=>painting.paint.filter(item=>!item.ghost&&(item.piece.parent??item.piece.id)===id)
     .map(({piece})=><PieceGraphic key={piece.id} piece={piece} spec={spec} animate={false}
-      serial={display.serial} enabled={false} selected dragged/>);
+      serial={display.serial} enabled={false} selected={outlineHeldPiece} dragged/>);
   const boardInput=useBoardInput({
     spec,scene:display.scene,order:painting.order,revision:revision.current,presentedRevision:renderedRevision.current,moveCount:lastPaint.current?.move_count,active,selected,
     lastMoveWasOwn:lastPaint.current?.my_player_index!=null&&lastPaint.current.my_player_index===lastPaint.current.last_move_player_index,
-    selectionRequired:showDestinationsAfterSelection,width,height,view,bounds,camera,fill,
+    selectionRequired:showDestinationsAfterSelection,width,height,view,bounds,camera,fill,cameraEnabled,
     onResult:finishBoardInput,onCamera:setSafeCamera,renderHeld,renderPreview,
     renderDestination:(target,accessible)=><TargetGraphic target={target} spec={spec} enabled selected={preview===target.id} onPress={accessible?pressTarget:undefined}/>,
   });
-  const targetSource=boardInput.heldId?display.scene.pieces?.find(piece=>piece.id===boardInput.heldId):selectedPiece;
+  const heldId=drag?.id??boardInput.heldId;
+  const targetSource=heldId?display.scene.pieces?.find(piece=>piece.id===heldId):selectedPiece;
+  const hidePieceOutlines=!!heldId&&!outlineHeldPiece;
   const visibleTargets=boardInput.drawsSelectedTargets?[]:(display.scene.targets||[]).filter(target=>
     !showDestinationsAfterSelection || (active && targetSource?.move_targets?.includes(target.id)));
   const draggedId=drag?.id;
@@ -799,13 +850,13 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
       const rootId=item.piece.parent??item.piece.id;
       const graphic=<PieceGraphic key={`${item.ghost?'ghost':'piece'}:${item.piece.id}`} piece={item.piece} previous={item.previous}
         spec={spec} {...item.options} serial={display.serial} enabled={active&&!item.ghost} selected={item.piece.selected||rootId===selected}
-        started={display.started} concealed={rootId===draggedId} onPress={pressPiece}
+        started={display.started} concealed={rootId===draggedId} onPress={pressPiece} hideOutline={hidePieceOutlines}
         artworkRef={templates.ids.get(item.piece)} outlineWidth={boardPresentation?.activeOutlineWidth}/>;
       (item.z<=STATIC_PIECE_Z_MAX?lower:upper).push(!item.ghost&&pieceActions(item.piece).length&&boardInput.wrapPiece?
         boardInput.wrapPiece(graphic,rootId):graphic);
     }
     return {lower,upper};
-  },[painting,spec,display.serial,display.started,active,selected,draggedId,boardInput.wrapPiece,pressPiece,templates,boardPresentation]);
+  },[painting,spec,display.serial,display.started,active,selected,draggedId,hidePieceOutlines,boardInput.wrapPiece,pressPiece,templates,boardPresentation]);
   function draggedPosition(piece:Piece): Point {
     const root=display.scene.pieces!.find(p=>p.id===drag!.id)!;
     const center=position(spec,root), at=position(spec,piece);
@@ -824,10 +875,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
       else if(key.startsWith('arrow')){event.preventDefault();setSafeCamera({...camera,x:camera.x+(key==='arrowleft'?-view.width*.1:key==='arrowright'?view.width*.1:0),y:camera.y+(key==='arrowup'?-view.height*.1:key==='arrowdown'?view.height*.1:0)});}
     }
   };
-  const webProps: Record<string, unknown>=Platform.OS==='web'?{onKeyDown:keyboard,onWheel:(event:{deltaY:number;clientX:number;clientY:number;ctrlKey:boolean;metaKey:boolean;preventDefault():void})=>{
-    if(!cameraEnabled||!event.ctrlKey&&!event.metaKey)return;
-    event.preventDefault();measureOrigin();zoomTo(camera.zoom*(event.deltaY<0?1.15:1/1.15),{x:event.clientX-origin.current.x,y:event.clientY-origin.current.y});
-  }}:{};
+  const webProps: Record<string, unknown>=Platform.OS==='web'?{onKeyDown:keyboard}:{};
 
   const canvasWebStyle=Platform.OS==='web'&&(fullscreen||framed||camera.zoom>1)?{...styles.canvas,touchAction:'none'}:undefined;
   const svgFrame={width:'100%' as const,height:'100%' as const,preserveAspectRatio:fill?'none':undefined,
@@ -853,7 +901,7 @@ function Renderer({spec, message, presentationHistory, onMove, onError, delivery
       ? <CountdownLabel key={`label:${label.id}`} label={label} deadline={label.clock_deadline_ms} fontFamily={fontOf(spec)}/>
       : sceneLabel(label,playerText(label.text),fontOf(spec))),
     ...pieceLayers.upper,
-    ...(drag?display.scene.pieces?.filter(piece=>!piece.hidden && (piece.parent??piece.id)===drag.id)||[]:[]).map(piece=><PieceGraphic key={`drag:${piece.id}`} piece={{...piece,hand:undefined,position:draggedPosition(piece)}} spec={spec} animate={false} serial={display.serial} enabled={false} selected={true} dragged/>),
+    ...(drag?display.scene.pieces?.filter(piece=>!piece.hidden && (piece.parent??piece.id)===drag.id)||[]:[]).map(piece=><PieceGraphic key={`drag:${piece.id}`} piece={{...piece,hand:undefined,position:draggedPosition(piece)}} spec={spec} animate={false} serial={display.serial} enabled={false} selected={outlineHeldPiece} dragged/>),
   ];
   const boardCanvas=<View ref={canvas} collapsable={false} focusable style={[styles.canvas,framed?{flex:1,minHeight:0}:{height},canvasWebStyle]} {...webProps} {...(!boardInput.wrapCanvas&&responders.panHandlers)}
       onLayout={event=>{setWidth(event.nativeEvent.layout.width);setCanvasHeight(event.nativeEvent.layout.height);measureOrigin();}}
@@ -945,7 +993,7 @@ const BoardGraphic=memo(function BoardGraphic({board,spec}:{board:Board;spec:Gam
   </G>;
 });
 
-const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedback=false,serial,enabled,selected,onPress,effect,inferMovement=true,moveTrack,sceneTrack,started,pulseEnabled=false,concealed=false,dragged=false,artworkRef,outlineWidth=2}:{piece:Piece;previous?:Piece;spec:GameSpec;animate:boolean;feedback?:boolean;serial:number;enabled:boolean;selected?:boolean;onPress?:(piece:Piece)=>void;effect?:'enter'|'change'|'exit';inferMovement?:boolean;moveTrack?:MoveTrack;sceneTrack?:SceneTrack;started?:number;pulseEnabled?:boolean;concealed?:boolean;dragged?:boolean;artworkRef?:string;outlineWidth?:number}) {
+const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedback=false,serial,enabled,selected,onPress,effect,inferMovement=true,moveTrack,sceneTrack,started,pulseEnabled=false,concealed=false,dragged=false,hideOutline=false,artworkRef,outlineWidth=2}:{piece:Piece;previous?:Piece;spec:GameSpec;animate:boolean;feedback?:boolean;serial:number;enabled:boolean;selected?:boolean;onPress?:(piece:Piece)=>void;effect?:'enter'|'change'|'exit';inferMovement?:boolean;moveTrack?:MoveTrack;sceneTrack?:SceneTrack;started?:number;pulseEnabled?:boolean;concealed?:boolean;dragged?:boolean;hideOutline?:boolean;artworkRef?:string;outlineWidth?:number}) {
   const [frameState,setFrameState]=useState({serial:-1,phase:1});
   const animation=pieceAnimation(spec,piece,previous,
     {animate,effect,inferMovement,moveTrack,sceneTrack,pulseEnabled});
@@ -979,7 +1027,7 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
   const visualScale=pulseScale*impactScale*missScale*travelLift*exitScale;
   const actions=pieceActions(piece);
   const movable=enabled&&actions.includes('move');
-  const outline=selected?'#b8ff67':movable?'#39ef58':enabled&&actions.length?'#79d5ff':'transparent';
+  const outline=hideOutline?'transparent':selected?'#b8ff67':movable?'#39ef58':enabled&&actions.length?'#79d5ff':'transparent';
   const strokeWidth=movable?Math.max(6,outlineWidth):selected?4:outlineWidth;
   const roll=!sceneTrack&&needsAnimation&&newEffect&&piece.animation?.kind==='roll'?(1-p)*360:0;
   const notice=!sceneTrack&&piece.animation?.kind==='notice'?(animate&&newEffect&&p>.02&&p<.96?1:0):1;

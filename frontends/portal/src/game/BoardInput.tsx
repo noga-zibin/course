@@ -24,6 +24,7 @@ export type BoardInputProps = {
   view:BoardRect;
   bounds:BoardRect;
   camera:BoardCamera;
+  cameraEnabled:boolean;
   onResult:(result:BoardInputResult)=>void|Promise<boolean|void>;
   onCamera:(camera:BoardCamera)=>void;
   renderHeld:(id:string)=>ReactNode;

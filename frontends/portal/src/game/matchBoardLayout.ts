@@ -11,6 +11,8 @@ export type MovePulse = {piece_types: string[]; boards: string[]; duration_ms: n
 export type MatchDisplay = {
   compact_landscape?: boolean;
   fixed_frame?: boolean;
+  fit_board?: boolean;
+  camera_enabled?: boolean;
   landscape_max_aspect?: number;
   reveal_boards_in_landscape?: boolean;
   active_outline_width?: number;
@@ -111,6 +113,8 @@ export function matchBoardPresentation(display: MatchDisplay | null | undefined,
     },
     pieceTypeOverrides: display.piece_styles,
     activeOutlineWidth: display.active_outline_width,
+    fitBoard: display.fit_board,
+    cameraEnabled: display.camera_enabled,
     controlsBelowBoard: display.controls_below_board,
     animateOwnPaths: display.animate_own_paths,
     motion: roll === undefined && pause === undefined ? undefined : {
