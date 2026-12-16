@@ -379,22 +379,32 @@ def test_large_linked_identity_set_schedules_claims_and_purges_with_bounded_writ
 
 @pytest.mark.parametrize("query", [True, False])
 def test_apple_grants_survive_merge_and_revoke_only_after_grace_period(query, monkeypatch):
-    api, store, _ = setup(query)
-    first, _ = api.platform.login_with_linked_account(kind="apple", identifier="first", display_name="First",
-                                                      apple_grant="old")
-    api.platform.login_with_linked_account(kind="apple", identifier="first", display_name="First",
-                                           apple_grant="renewed")
-    second, _ = api.platform.login_with_linked_account(kind="apple", identifier="second", display_name="Second",
-                                                       apple_grant="second-grant")
-    merged = api.platform.merge_users(caller_id=first.id, from_user_id=first.id, into_user_id=second.id,
-                                      into_password=second.password)
+    from game_platform.scaling_service import ScalablePlatform
+
+    if query:
+        store = query_store("apple_deletion")
+        with store.atomic():
+            store.raw_put(store.collection("meta").document("account_lookups"), {"ready": True})
+        platform = ScalablePlatform(store=store, clock=lambda: NOW)
+    else:
+        store = InMemoryStore()
+        platform = GamePlatform(store=store, clock=lambda: NOW)
+
+    first, _ = platform.login_with_linked_account(
+        kind="apple", identifier="first", display_name="First", apple_grant="old")
+    platform.login_with_linked_account(
+        kind="apple", identifier="first", display_name="First", apple_grant="renewed")
+    second, _ = platform.login_with_linked_account(
+        kind="apple", identifier="second", display_name="Second", apple_grant="second-grant")
+    merged = platform.merge_users(caller_id=first.id, from_user_id=first.id, into_user_id=second.id,
+                                  into_password=second.password)
     calls = []
     monkeypatch.setattr("game_platform.oauth_providers.revoke_apple_grant",
                         lambda config, account: calls.append(account.apple_grant))
-    due = api.platform.request_account_deletion(caller_id=merged.id, confirmed=True).deletion_scheduled_at
-    run_due_account_deletions(api.platform, now=due - dt.timedelta(seconds=1))
+    due = platform.request_account_deletion(caller_id=merged.id, confirmed=True).deletion_scheduled_at
+    run_due_account_deletions(platform, now=due - dt.timedelta(seconds=1))
     assert calls == []
-    drain(api.platform, due)
+    drain(platform, due)
     assert sorted(calls) == ["renewed", "second-grant"]
     assert store.get_user(merged.id) is None
 

@@ -4616,6 +4616,15 @@
     "hi": "क्या आप पुश सूचनाएँ चालू करना चाहते हैं? जब कोई प्रतिद्वंद्वी मैच में शामिल होगा, अपनी चाल चलेगा या मैच खत्म होगा, तो आपको सूचना मिलेगी।",
     "ar": "هل تريد تفعيل الإشعارات؟ ستعرف متى ينضم منافس إلى المباراة أو يلعب دوره أو تنتهي المباراة."
   },
+  "Game searches. We use your search terms to find games. Server logs can retain these terms with your account ID to help us diagnose problems.": {
+    "es": "Búsquedas de juegos. Usamos tus términos de búsqueda para encontrar juegos. Los registros del servidor pueden conservarlos junto con tu identificador de cuenta para diagnosticar problemas.",
+    "fr": "Recherche de jeux. Nous utilisons vos termes de recherche pour trouver des jeux. Les journaux du serveur peuvent les conserver avec votre identifiant de compte pour diagnostiquer des problèmes.",
+    "de": "Spielsuche. Wir nutzen deine Suchbegriffe, um Spiele zu finden. Zur Fehlerdiagnose können die Serverprotokolle diese Begriffe zusammen mit deiner Konto-ID speichern.",
+    "pt": "Busca de jogos. Usamos seus termos de busca para encontrar jogos. Os registros do servidor podem guardar esses termos com o identificador da sua conta para diagnosticar problemas.",
+    "zh": "游戏搜索。我们使用您的搜索词来查找游戏。服务器日志可能会保留这些搜索词和您的账户标识符，以帮助我们排查问题。",
+    "hi": "गेम की खोज। हम आपके खोज शब्दों से गेम ढूँढते हैं। समस्याओं का पता लगाने के लिए सर्वर लॉग में ये शब्द आपके खाते की आईडी के साथ सहेजे जा सकते हैं।",
+    "ar": "البحث عن الألعاب. نستخدم كلمات البحث للعثور على الألعاب. قد تحتفظ سجلات الخادم بهذه الكلمات مع معرّف حسابك لمساعدتنا في تشخيص المشكلات."
+  },
   "Chats and calls. BuildPlay stores your messages, conversation membership, shared games and block settings to deliver them to the intended accounts. Participants can retain their copies. When you join a call, participants exchange connection information through BuildPlay. Audio and video travel between participants directly or through our relay. We do not record calls.": {
     "es": "Chats y llamadas. BuildPlay guarda los mensajes, los participantes de cada conversación, las partidas compartidas y los bloqueos para entregar el contenido a las cuentas correspondientes. Los participantes pueden conservar sus copias. Al entrar en una llamada, los participantes intercambian datos de conexión a través de BuildPlay. El audio y el vídeo se transmiten directamente entre ellos o a través de nuestro servidor de retransmisión. No grabamos las llamadas.",
     "fr": "Discussions et appels. BuildPlay conserve vos messages, les membres des conversations, les parties partagées et les blocages pour transmettre le contenu aux comptes concernés. Les participants peuvent garder leur copie. Lors d’un appel, ils échangent des informations de connexion via BuildPlay. Le son et la vidéo circulent directement entre eux ou via notre relais. Nous n’enregistrons pas les appels.",

@@ -22,6 +22,7 @@ def test_create_and_get_a_guest_user(api: Api) -> None:
         "picture_url": user["picture_url"],
         "locale": "",
         "notifications_enabled": True,
+        "message_previews_enabled": True,
         "notification_prompt_seen": False,
         "notification_reminder_after_ms": 0,
         "deletion_requested_at": None,
@@ -58,6 +59,7 @@ def test_create_and_get_a_guest_user(api: Api) -> None:
         "original_picture_url": None,
         "token_balance": None, "last_token_grant_day": None,
         "free_tokens_granted": None, "is_verified": None,
+        "message_previews_enabled": None,
         "notifications_enabled": None, "notification_prompt_seen": None, "notification_reminder_after_ms": None,
     }
 

@@ -19,6 +19,8 @@ on:
 concurrency:
   group: workflow-portal-apps:${{ github.ref }}
   cancel-in-progress: false
+  # Keep an approved public IPA in the queue when another portal change lands.
+  queue: max
 
 jobs:
   shared-client:

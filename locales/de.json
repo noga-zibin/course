@@ -992,6 +992,7 @@
   "ui.bug_reports.handle": "Als bearbeitet markieren",
   "ui.bug_reports.reason_required": "Gib die Lösung oder den Grund an, warum die Entscheidung des Eigentümers nötig ist.",
   "ui.bug_reports.empty": "Keine Berichte mit diesem Status.",
+  "ui.privacy.search": "Spielsuche. Wir nutzen deine Suchbegriffe, um Spiele zu finden. Zur Fehlerdiagnose können die Serverprotokolle diese Begriffe zusammen mit deiner Konto-ID speichern.",
   "ui.privacy.calls": "Chats und Anrufe. BuildPlay speichert Nachrichten, Gesprächsteilnehmer, geteilte Spiele und Sperreinstellungen, um Inhalte an die vorgesehenen Konten zuzustellen. Teilnehmer können ihre Kopien behalten. Beim Beitritt zu einem Anruf tauschen sie Verbindungsinformationen über BuildPlay aus. Audio und Video werden direkt oder über unseren Relay-Server übertragen. Wir zeichnen Anrufe nicht auf.",
   "ui.privacy.contacts": "Kontaktabgleich. Wenn Sie Kontakte von Ihrem Telefon oder von Google importieren, speichert BuildPlay deren Namen, E-Mail-Adressen und Telefonnummern in Ihrem Konto, auch für Personen, die noch nicht registriert sind. Bei späteren Anmeldungen prüfen wir die Kontakte und benachrichtigen Sie bei neuen Treffern. Sie entscheiden, ob Sie Einladungen senden. Beim Löschen Ihres Kontos werden Ihre importierten Kontakte entfernt. Der Import ist freiwillig. Wähle vor dem Hochladen einzelne oder alle verfügbaren Kontakte aus. Zum Löschen öffne Chats, dann Neuer Chat und wähle Importierte Kontakte löschen.",
   "ui.privacy.updated": "Zuletzt aktualisiert: 16. Dezember 2026.",

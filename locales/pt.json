@@ -992,6 +992,7 @@
   "ui.bug_reports.handle": "Marcar como resolvido",
   "ui.bug_reports.reason_required": "Informe a resolução ou o motivo pelo qual é necessária a decisão do proprietário.",
   "ui.bug_reports.empty": "Nenhum relato com este status.",
+  "ui.privacy.search": "Busca de jogos. Usamos seus termos de busca para encontrar jogos. Os registros do servidor podem guardar esses termos com o identificador da sua conta para diagnosticar problemas.",
   "ui.privacy.calls": "Conversas e chamadas. O BuildPlay armazena mensagens, participantes das conversas, partidas compartilhadas e bloqueios para entregar o conteúdo às contas correspondentes. Os participantes podem manter suas cópias. Ao entrar em uma chamada, eles trocam informações de conexão pelo BuildPlay. O áudio e o vídeo são transmitidos diretamente entre os participantes ou pelo nosso servidor de retransmissão. Não gravamos chamadas.",
   "ui.privacy.contacts": "Busca de contatos. Ao importar contatos do seu telefone ou do Google, o BuildPlay salva os nomes, e-mails e números de telefone na sua conta, inclusive de pessoas que ainda não se cadastraram. Nos próximos acessos, procuramos correspondências e avisamos quando encontramos uma nova. Você escolhe se deseja enviar convites. A exclusão da sua conta remove os contatos importados. A importação é opcional. Selecione alguns ou todos os contatos disponíveis antes do envio. Para excluí-los a qualquer momento, abra Conversas, depois Nova conversa e escolha Excluir contatos importados.",
   "ui.privacy.updated": "Última atualização: 16 de dezembro de 2026.",

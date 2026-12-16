@@ -992,6 +992,7 @@
   "ui.bug_reports.handle": "Mark handled",
   "ui.bug_reports.reason_required": "Enter the resolution or the reason this needs the owner's decision.",
   "ui.bug_reports.empty": "No reports with this status.",
+  "ui.privacy.search": "Game searches. We use your search terms to find games. Server logs can retain these terms with your account ID to help us diagnose problems.",
   "ui.privacy.calls": "Chats and calls. BuildPlay stores your messages, conversation membership, shared games and block settings to deliver them to the intended accounts. Participants can retain their copies. When you join a call, participants exchange connection information through BuildPlay. Audio and video travel between participants directly or through our relay. We do not record calls.",
   "ui.privacy.contacts": "Contact matching. When you import contacts from your phone or Google, BuildPlay saves their names, email addresses and phone numbers in your account, including contacts who have not joined. We check for matches on later logins and notify you when we find a new match. You choose whether to send invitations. Deleting your account removes the contacts you imported. Import is optional. Select individual contacts or all available contacts before uploading. To delete imported contacts at any time, open Chats, then New chat, and choose Delete imported contacts.",
   "ui.privacy.updated": "Last updated: December 16, 2026.",

@@ -2,7 +2,7 @@
 
 Open BuildPlay in App Store Connect and verify bundle ID `fun.buildplay.sample`. Open **App Privacy** and compare the existing answers with this draft. Save edits for review only. Leave Publish and Submit untouched. Put [the reviewer explanation](apple-notes.txt) in App Review Information on the version page. The privacy label covers data types and purposes. The notes and [public policy](https://buildplay.fun/privacy) name the providers.
 
-Use **https://buildplay.fun/privacy** as the Privacy Policy URL. Answer **Yes** to collection. Include guests and data retained by partners. For each type below, select **App Functionality** and **Linked to the User**. Account, guest and device identifiers can connect these records to a user. Add the purposes listed in the last column where indicated.
+App Store Connect confirmed **https://buildplay.fun/privacy** for en-US on December 16, 2026. The publisher approved entering the disclosures. The questionnaire still needs entry and verification in the signed-in console. Answer **Yes** to collection. Include guests and data retained by partners. For each type below, select **App Functionality** and **Linked to the User**. Account, guest and device identifiers can connect these records to a user. Add the purposes listed in the last column where indicated.
 
 | Apple data types | What BuildPlay retains | Additional purposes |
 |---|---|---|
@@ -10,6 +10,7 @@ Use **https://buildplay.fun/privacy** as the Privacy Policy URL. Answer **Yes** 
 | Contacts | Selected phone or Google contacts and social connections | None |
 | Emails or Text Messages | Private and group chat, feedback and builder conversations | None |
 | Photos or Videos, Audio Data | Profile images, uploaded media, report screenshots and audio attachments | None |
+| Search History | Game search terms in server request logs | None |
 | Gameplay Content | Matches, moves and user-created games | None |
 | Customer Support, Other User Content | Reports, support requests, game prompts, feedback and other uploaded files | None |
 | User ID | Account, guest, sign-in and player identifiers | Analytics and Developer’s Advertising or Marketing for first-party campaign attribution |
@@ -20,7 +21,7 @@ Use **https://buildplay.fun/privacy** as the Privacy Policy URL. Answer **Yes** 
 
 **Tracking** — Proposed answer is No for each type. Before saving that answer, confirm that neither BuildPlay nor its partners link app data with other companies’ data for targeted advertising or ad measurement, or provide it to data brokers. First-party campaign reporting and sending a prompt to OpenAI do not establish tracking by themselves.
 
-**Retention checks** — Inspect logs and partner retention for game queries. Select Search History for App Functionality if queries persist beyond the live request. Check call and relay logs separately. Live calls are unrecorded. Audio Data and Photos or Videos above cover stored uploads. Check for additional types or purposes in the signed archive, production SDK settings and partner terms before publication.
+**Retention checks** — The [client](../../frontends/portal/src/core/index.ts) sends game searches as `q`. The [server](../../observability.py) includes this parameter in API logs and can associate it with the requester. Include Search History while this logging is active. Check call and relay logs separately. Live calls are unrecorded. Audio Data and Photos or Videos above cover stored uploads. Check for additional types or purposes in the signed archive, production SDK settings and partner terms before publication.
 
 **Permission checks** — Follow [the provider and consent worksheet](PRIVACY.md). Include retained inputs and reports even when the player opts in or Google allows a sharing exception. Recheck the public notice, the signed iOS consent prompts and the App Privacy preview together. Return any mismatches for review.
 
