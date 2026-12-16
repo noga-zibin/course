@@ -41,9 +41,11 @@ def gallery(directory, expected, minimum, maximum):
 def main():
     apple = root / 'apple'
     play = root / 'google-play'
+    app_copyright = '2026 Yoav Zibin'
     result = {
         'status': 'Prepared for review only. Resolve review/RELEASE.md before submitting.',
         'locale': 'en-US',
+        'appCopyrightNotice': '© ' + app_copyright,
         'privacyPolicyUrl': 'https://buildplay.fun/privacy',
         'website': 'https://buildplay.fun/',
         'distribution': {
@@ -68,7 +70,7 @@ def main():
             'promotionalText': field('apple', 'promotional-text', 170),
             'description': field('apple', 'description', 4000),
             'supportUrl': 'https://buildplay.fun/support',
-            'copyright': None,
+            'copyright': app_copyright,
             'targetAgeRating': '18+',
             'ratingInstructions': 'Complete the full questionnaire. Use the higher rating override where needed and available. Verify regional ratings.',
             'category': 'Games',

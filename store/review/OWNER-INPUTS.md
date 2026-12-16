@@ -5,7 +5,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 | Needed from the owner | Suggested starting point | Evidence to retain |
 |---|---|---|
 | Regional eligibility | Document exclusions separately for each store | Availability, rights, licenses, trader status, developer verification, agreements and tax details |
-| Legal identity | Name of actual rights holder, original year, customer support contact and legal contact details | Rights/licensing record for the catalog, call portraits, icon, text and music |
+| Legal identity | Confirm seller and legal contact details in both consoles | Rights/licensing record for the catalog, call portraits, icon, text and music |
 | Age, safety and commerce | Review all available titles, creator access, chats, token economy and purchase paths | Completed ratings, effective age restrictions, moderation ownership, safety contacts and incident response |
 | Privacy | Confirm the actual data inventory and consent flows with the release operator | Dated policy, SDK review, deletion results and final disclosure exports |
 | Reviewer access | Two isolated players with normal user permissions. One should have access to verification-only features. | Working, reusable sign-in instructions and a named person reachable during review |
@@ -14,6 +14,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 ## Decisions recorded
 
+- The publisher approved **© 2026 Yoav Zibin** for the BuildPlay app on both platforms. Enter `2026 Yoav Zibin` in App Store Connect. Review catalog and media rights separately.
 - Distribute worldwide wherever eligible on both stores. Exclude territories with unresolved licensing, regulatory, game content, token or other requirements until cleared.
 - Offer free downloads on both stores. Launch without new subscriptions or paid features. Keep the current token economy, stakes, rewards and cosmetics unchanged. The publisher confirmed that tokens have no cash value and cannot be exchanged for money, physical prizes or other real-world value at launch. Verify store eligibility separately before submission.
 - Position BuildPlay as a **Social gaming platform with AI creation**. Use Games on Apple with Board and Strategy as subcategories. On Google Play, select Game and the Board category.
