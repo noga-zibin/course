@@ -106,6 +106,7 @@ def main():
             'posterSeconds': {'iphone': 1.5, 'ipad': 0.5},
             'catalogUrl': 'https://buildplay.fun/game-index',
             'appPrivacyDraft': 'review/APPLE-PRIVACY.md',
+            'privateReviewContactInstructionsPath': '/home/yoav_zibin/.config/buildplay/apple-review-contact.json',
             'reviewNotesDraft': 'review/apple-notes.txt',
         },
         'googlePlay': {
