@@ -42,8 +42,9 @@
   "childSafety": "https://buildplay.fun/child-safety",
   "apple": {
     "bundleId": "fun.buildplay.sample",
+    "versionString": "2.0.0",
     "releaseType": "AFTER_APPROVAL",
-    "releaseInstructions": "For iOS 1.0, obtain submission authorization first. Release automatically after Apple approval without a scheduled date.",
+    "releaseInstructions": "For iOS 2.0.0, obtain submission authorization first. Release automatically after Apple approval without a scheduled date.",
     "name": "BuildPlay: Make & Play Games",
     "subtitle": "Create with AI, play together",
     "keywords": "board,chess,checkers,backgammon,create,design,friends,voice,call,multiplayer,online,offline,strategy",

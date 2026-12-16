@@ -86,8 +86,9 @@ def main():
         'childSafety': 'https://buildplay.fun/child-safety',
         'apple': {
             'bundleId': 'fun.buildplay.sample',
+            'versionString': '2.0.0',
             'releaseType': 'AFTER_APPROVAL',
-            'releaseInstructions': 'For iOS 1.0, obtain submission authorization first. Release automatically after Apple approval without a scheduled date.',
+            'releaseInstructions': 'For iOS 2.0.0, obtain submission authorization first. Release automatically after Apple approval without a scheduled date.',
             'name': field('apple', 'name', 30),
             'subtitle': field('apple', 'subtitle', 30),
             'keywords': field('apple', 'keywords', 100, bytes_limit=True),

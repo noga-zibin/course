@@ -10,7 +10,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 | Privacy | Confirm the actual data inventory and consent flows with the release operator | Dated policy, SDK review, deletion results and final disclosure exports |
 | Reviewer access | One shared demo player per store. Test with a guest on a second device. | Working, reusable sign-in instructions and a named person reachable during review |
 | Build selection | Public iOS channel and production-signed Android package | Source revisions, archive and bundle identifiers, version numbers, device rehearsal and console diagnostics |
-| Release timing | Release iOS 1.0 automatically after Apple approval, independently of Google Play | Confirm submission authorization and support coverage before sending to Apple |
+| Release timing | Release iOS 2.0.0 automatically after Apple approval, independently of Google Play | Confirm submission authorization and support coverage before sending to Apple |
 
 ## Decisions recorded
 
