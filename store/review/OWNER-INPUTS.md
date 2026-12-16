@@ -14,6 +14,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 ## Decisions recorded
 
+- The publisher approved retaining the full catalog subject to final rights review. Use distinct public titles and keep former names as hidden search aliases. Require original artwork, code and written instructions for future games. Investigate rights complaints promptly and disable affected games when necessary. Withhold games with unresolved rights concerns from store distribution. Individual game clearances remain open.
 - The publisher approved **© 2026 Yoav Zibin** for the BuildPlay app on both platforms. Enter `2026 Yoav Zibin` in App Store Connect. Review catalog and media rights separately.
 - Distribute worldwide wherever eligible on both stores. Exclude territories with unresolved licensing, regulatory, game content, token or other requirements until cleared.
 - Offer free downloads on both stores. Launch without new subscriptions or paid features. Keep the current token economy, stakes, rewards and cosmetics unchanged. The publisher confirmed that tokens have no cash value and cannot be exchanged for money, physical prizes or other real-world value at launch. Verify store eligibility separately before submission.

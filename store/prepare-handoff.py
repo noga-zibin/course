@@ -52,6 +52,12 @@ def main():
             'scope': 'All eligible countries and territories on both stores',
             'eligibilityReview': 'Check each store separately. Exclude territories with unresolved licensing, regulatory, game content, token or other requirements until cleared.',
         },
+        'catalogRights': {
+            'policy': 'Keep the full catalog subject to rights review. Use distinct public titles and keep former names as hidden search aliases.',
+            'futureGames': 'Require original artwork, code and written instructions.',
+            'complaints': 'Investigate rights complaints promptly and disable affected games when necessary.',
+            'releaseCheck': 'Individual clearances remain unverified. Withhold games with unresolved rights concerns from store distribution.',
+        },
         'launchPricing': {
             'appleDownload': 'Free',
             'googlePlayDownload': 'Free',
