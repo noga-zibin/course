@@ -14,6 +14,8 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 ## Decisions recorded
 
+- Muse may publish [Apple App Privacy](APPLE-PRIVACY.md#publication-authorization) after verification. Escalate material discrepancies first. App Review submission requires separate approval.
+
 - On December 16, 2026, the publisher approved Apple’s standard end-user license agreement for all App Store territories. Keep BuildPlay’s existing Terms of Service for platform use.
 
 - The publisher approved the Apple review contact. Muse will enter the details privately using the [release checklist](RELEASE.md). Keep them out of public listings and Git.

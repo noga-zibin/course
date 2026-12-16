@@ -1,8 +1,8 @@
 # Apple App Privacy draft for Muse
 
-Open BuildPlay in App Store Connect and verify bundle ID `fun.buildplay.sample`. Open **App Privacy** and compare the existing answers with this draft. Save edits for review only. Leave Publish and Submit untouched. Put [the reviewer explanation](apple-notes.txt) in App Review Information on the version page. The privacy label covers data types and purposes. The notes and [public policy](https://buildplay.fun/privacy) name the providers.
+Open BuildPlay in App Store Connect and verify bundle ID `fun.buildplay.sample`. Open **App Privacy** and compare the existing answers with this draft. Save edits as a draft until the checks below pass. Put [the reviewer explanation](apple-notes.txt) in App Review Information on the version page. The privacy label covers data types and purposes. The notes and [public policy](https://buildplay.fun/privacy) name the providers.
 
-App Store Connect confirmed **https://buildplay.fun/privacy** for en-US on December 16, 2026. The publisher approved entering the disclosures. The questionnaire still needs entry and verification in the signed-in console. Answer **Yes** to collection. Include guests and data retained by partners. For each type below, select **App Functionality** and **Linked to the User**. Account, guest and device identifiers can connect these records to a user. Add the purposes listed in the last column where indicated.
+App Store Connect confirmed **https://buildplay.fun/privacy** for en-US on December 16, 2026. The questionnaire still needs verification in the signed-in console. Answer **Yes** to collection. Include guests and data retained by partners. For each type below, select **App Functionality** and **Linked to the User**. Account, guest and device identifiers can connect these records to a user. Add the purposes listed in the last column where indicated.
 
 | Apple data types | What BuildPlay retains | Additional purposes |
 |---|---|---|
@@ -24,5 +24,11 @@ App Store Connect confirmed **https://buildplay.fun/privacy** for en-US on Decem
 **Retention checks** — The [client](../../frontends/portal/src/core/index.ts) sends game searches as `q`. The [server](../../observability.py) includes this parameter in API logs and can associate it with the requester. Include Search History while this logging is active. Check call and relay logs separately. Live calls are unrecorded. Audio Data and Photos or Videos above cover stored uploads. Check for additional types or purposes in the signed archive, production SDK settings and partner terms before publication.
 
 **Permission checks** — Follow [the provider and consent worksheet](PRIVACY.md). Include retained inputs and reports even when the player opts in or Google allows a sharing exception. Recheck the public notice, the signed iOS consent prompts and the App Privacy preview together. Return any mismatches for review.
+
+## Publication authorization
+
+On December 16, 2026, the publisher authorized Muse to publish **App Privacy only** once the preview matches production behavior, the signed iOS build, partner practices and the public policy. If evidence is missing, keep the draft. Escalate material discrepancies to the publisher before publication.
+
+After publishing, reopen App Privacy and verify the published answers. Record the date and outcome in the release checklist. Keep private evidence outside Git. Do not submit the app for review.
 
 See [Apple’s data type, purpose and tracking definitions](https://developer.apple.com/app-store/app-privacy-details/) and [App Review Guideline 5.1.2](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing).
