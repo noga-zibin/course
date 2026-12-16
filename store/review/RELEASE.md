@@ -4,6 +4,12 @@ Prepared December 15, 2026 ET for the existing BuildPlay records. This folder is
 
 The publisher approved worldwide availability wherever eligible. For each store, document the eligible territories and exclusions before selecting availability. Hold any territory with unresolved rights, regulatory, game content, token or other requirements until cleared.
 
+## Adult audience for both native apps
+
+- [ ] Complete both questionnaires for all accessible content and features. On [Apple](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating/), target 18+ and raise the calculated rating where needed and available. Confirm regional results.
+- [ ] On [Google Play](https://support.google.com/googleplay/android-developer/answer/9867159?hl=en), select only 18 and over and enable Restrict Minor Access. Verify the saved settings.
+- [ ] Check any additional age controls needed for each territory and test access through invite links. Keep token and catalog eligibility checks separate.
+
 ## Stop before submission until these items are resolved
 
 1. **Public iOS build.** Use the manual [Portal apps](../../.github/workflows/portal-apps.yml) workflow on main with `public_candidate` enabled. The distribution job checks that Expo updates are disabled and exports a signed IPA for seven days. That mode skips the TestFlight upload and runtime marker. Normal pushes remain on the tester path. The public mode has not yet been exercised. Verify the archive, version, distribution and artifact access before dispatch. GitHub Actions artifacts in this repository can be downloaded by signed-in users. Test the exact candidate and upload to App Store Connect only with release authorization.

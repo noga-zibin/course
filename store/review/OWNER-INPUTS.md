@@ -23,7 +23,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 - Open player links from both `buildplay.fun` and `www.buildplay.fun` in the installed app, including public information and account deletion instructions. Leave authentication callbacks, APIs, verification and administration on the server. Before release, test both domains from Messages with the app closed and open, signed out and signed in, on a signed iPhone and a Play-installed Android phone. Check Privacy offline, follow a game directory link, and verify the browser fallback with the app removed.
 - The publisher monitors admin@buildplay.fun for support, abuse and child safety concerns.
 - Keep the existing sign-in choices and prepare [Sign in with Apple](APPLE-LOGIN.md).
-- Retain the games catalog and token mechanics. An adults-only store setting is acceptable. Answer both age questionnaires from the complete accessible content and enforce any necessary age or country restrictions. An audience choice alone does not clear game rights or token stakes.
+- Retain the games catalog and token mechanics. Launch both native apps for adults 18 and over. On Apple, use the higher rating override where needed and available. On Google Play, select only 18 and over and enable Restrict Minor Access. Answer both age questionnaires from the complete accessible content and enforce any necessary age or country restrictions. An audience choice alone does not clear game rights or token stakes.
 - Lead with **Build. Play. Fun.** Show the agent conversation, then playing with friends over voice or video.
 
 ## Handling reports
