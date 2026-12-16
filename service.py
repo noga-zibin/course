@@ -1163,6 +1163,7 @@ class GamePlatform:
         theme: str | None = None,
         picture_url: str | None = None,
         notifications_enabled: bool | None = None,
+        message_previews_enabled: bool | None = None,
         notification_prompt_seen: bool | None = None,
         snooze_notification_reminder: bool | None = None,
     ) -> User:
@@ -1184,6 +1185,8 @@ class GamePlatform:
                 if picture_url not in core_rewards.CATALOG_AVATARS:
                     raise InvalidRequestError("picture_url is not a catalog avatar")
                 changes["picture_url"] = picture_url
+            if message_previews_enabled is not None:
+                changes["message_previews_enabled"] = message_previews_enabled
             if notifications_enabled is not None:
                 changes["notifications_enabled"] = notifications_enabled
             if notification_prompt_seen is not None:
@@ -2048,6 +2051,7 @@ class GamePlatform:
             into,
             blocked_user_ids=into.blocked_user_ids | source.blocked_user_ids,
             notifications_enabled=into.notifications_enabled and source.notifications_enabled,
+            message_previews_enabled=into.message_previews_enabled and source.message_previews_enabled,
             notification_prompt_seen=into.notification_prompt_seen or source.notification_prompt_seen,
             notification_reminder_after_ms=max(into.notification_reminder_after_ms, source.notification_reminder_after_ms),
             notifications=tuple(sorted(

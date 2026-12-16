@@ -292,7 +292,7 @@ def test_notification_preferences_inbox_and_native_subscription_survive_disk_and
     match = api.new_match(owner=alice, game_id=game)
     legacy_directed_invite(api, match, sender=alice, recipient=bob)
     api.ok("PATCH", f"/users/{bob}", as_user=bob,
-           json={"notifications_enabled": False, "notification_prompt_seen": True})
+           json={"notifications_enabled": False, "notification_prompt_seen": True, "message_previews_enabled": False})
     _native(api, bob)
     store.close()
     restored = JsonFileStore(path, min_write_interval_seconds=0)
@@ -306,6 +306,7 @@ def test_notification_preferences_inbox_and_native_subscription_survive_disk_and
         merged = api.ok("POST", f"/users/{bob}/merge", as_user=bob,
                         json={"into_user_id": alice, "into_password": api.passwords_by_user_id[alice]})
         assert merged["notifications_enabled"] is False
+        assert merged["message_previews_enabled"] is False
         assert merged["notification_prompt_seen"] is True
         assert _feed(api, alice)["items"][0]["event"] == "invite_request"
         assert restored.get_user(bob).notifications == ()

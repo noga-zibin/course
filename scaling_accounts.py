@@ -479,6 +479,7 @@ def _merge_finalize(store, job, *, today=None):
     into = replace(
         into,
         notifications_enabled=into.notifications_enabled and source.notifications_enabled,
+        message_previews_enabled=into.message_previews_enabled and source.message_previews_enabled,
         notification_prompt_seen=into.notification_prompt_seen or source.notification_prompt_seen,
         notification_reminder_after_ms=max(into.notification_reminder_after_ms, source.notification_reminder_after_ms),
         notifications=tuple(sorted(

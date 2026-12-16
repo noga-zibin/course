@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from game_platform import messenger_feed as feed, messenger_inbox as previews
 from game_platform.models import UserNotification
-from game_platform.push import PushMessage
+from game_platform.push import PushMessage, private_chat_alert
 from game_platform.query_store import retry_transaction
 
 
@@ -238,7 +238,9 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
             if any(sub.delivery != "expo" for sub in subscriptions):
                 proof = secrets.token_urlsafe(32)
                 push_proofs[user.id] = hashlib.sha256(proof.encode()).hexdigest()
-            pushes.extend(PushMessage(subscription=sub, title=entry.title, body=entry.body,
+            # Keep the signed-in inbox intact. Redact before writing to the outbox.
+            push_title, push_body = (entry.title, entry.body) if user.message_previews_enabled else private_chat_alert(user, kind)
+            pushes.extend(PushMessage(subscription=sub, title=push_title, body=push_body,
                           url=entry.url, tag=f"chat-{entry.id}", notification_id=entry.id,
                           delivery_proof=proof if sub.delivery != "expo" else "")
                           for sub in subscriptions)

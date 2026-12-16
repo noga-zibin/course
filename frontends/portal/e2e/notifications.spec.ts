@@ -284,10 +284,17 @@ test('first confirmed turn handoff asks once and profile controls register and d
   await expect(page.getByRole('heading',{name:'Know when it’s your turn',exact:true})).toHaveCount(0);
   await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'account');
+  const previews=page.getByRole('switch',{name:'Show message previews',exact:true});
+  await expect(previews).toBeChecked();
+  await previews.click();
+  await expect(previews).not.toBeChecked();
   const toggle=page.getByRole('switch',{name:'Push notifications',exact:true});await expect(toggle).toBeChecked();
   await toggle.click();await expect(toggle).not.toBeChecked();
   await expect.poll(async()=>(await (await request.get(`/users/${alice.id}`,{headers:headers(alice)})).json()).notifications_enabled).toBe(false);
   await toggle.click();await expect(toggle).toBeChecked();await expect(page.getByText('Enabled on this device',{exact:true})).toBeVisible();
+  await expect(previews).not.toBeChecked();
+  await previews.click();
+  await expect(previews).toBeChecked();
   expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(1);
   const subscriptions=await request.get('/push/subscriptions',{headers:headers(alice)});expect((await subscriptions.json()).length).toBe(1);
   await toggle.click();await expect(toggle).not.toBeChecked();

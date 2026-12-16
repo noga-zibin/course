@@ -953,6 +953,7 @@ def update_user(
         theme=body.theme,
         picture_url=body.picture_url,
         notifications_enabled=body.notifications_enabled,
+        message_previews_enabled=body.message_previews_enabled,
         notification_prompt_seen=body.notification_prompt_seen,
         snooze_notification_reminder=body.snooze_notification_reminder,
     )

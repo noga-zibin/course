@@ -423,12 +423,20 @@ def test_list_previews_keep_private_unread_counts_and_mute_calls():
         api.ok("POST", "/messenger/acknowledge", as_user=uid, json={"state": "read", "messages": [msg]})
     def summary(uid):
         return snapshot(uid)["summaries"]["rooms"][room]
+    api.ok("PATCH", f"/users/{second}", as_user=second, json={"message_previews_enabled": False})
+    assert api.ok("GET", f"/users/{second}", as_user=first).get("message_previews_enabled") is None
     first_message = send("text")
+    pushes = {msg.subscription.user_id: msg for msg in notifier.messages}
+    assert pushes[first].body == "Hello"
+    assert (pushes[second].title, pushes[second].body) == ("BuildPlay", "New message")
+    assert pushes[second].url == pushes[first].url
     assert api.request("PUT", path + "/mute?muted=true", as_user=other).status_code == 404
     api.ok("PUT", path + "/mute?muted=true", as_user=first)
     second_message = send("video")
     saved = snapshot(sender)
     assert len(notifier.messages) == 3 and notifier.messages[-1].subscription.user_id == second
+    assert notifier.messages[-1].title == "BuildPlay"
+    assert notifier.messages[-1].body == "Incoming video call"
     assert summary(first)["muted"] and summary(first)["unread"] == summary(second)["unread"] == 2
     assert summary(sender)["unread"] == 0
     read(second, second_message)

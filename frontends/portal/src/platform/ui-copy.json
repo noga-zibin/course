@@ -2996,6 +2996,24 @@
     "hi": "स्थानीय खिलाड़ियों की मान्य संख्या और मानव खिलाड़ी की सीट चुनें।",
     "ar": "اختر أعدادًا صالحة للاعبين المحليين ومقعدًا للاعب البشري."
   },
+  "Show message previews": {
+    "es": "Mostrar vistas previas",
+    "pt": "Mostrar prévias das mensagens",
+    "fr": "Afficher les aperçus des messages",
+    "de": "Nachrichtenvorschau anzeigen",
+    "hi": "संदेश की झलक दिखाएँ",
+    "ar": "عرض معاينات الرسائل",
+    "zh": "显示消息预览"
+  },
+  "Turn off to hide sender names, group names and message content in chat notifications on all your devices.": {
+    "es": "Desactiva esta opción para ocultar los nombres de remitentes y grupos y el contenido de los mensajes en las notificaciones de chat de todos tus dispositivos.",
+    "pt": "Desative para ocultar nomes de remetentes e grupos e o conteúdo das mensagens nas notificações de chat em todos os seus dispositivos.",
+    "fr": "Désactivez cette option pour masquer les noms des expéditeurs et des groupes et le contenu des messages dans les notifications de discussion sur tous vos appareils.",
+    "de": "Deaktiviere diese Option, um Absender, Gruppennamen und Nachrichteninhalte in Chat-Benachrichtigungen auf allen Geräten auszublenden.",
+    "hi": "अपने सभी डिवाइस पर चैट सूचनाओं में भेजने वाले का नाम, समूह का नाम और संदेश छिपाने के लिए इसे बंद करें।",
+    "ar": "أوقف هذا الخيار لإخفاء أسماء المرسلين والمجموعات ومحتوى الرسائل في إشعارات الدردشة على جميع أجهزتك.",
+    "zh": "关闭后，所有设备的聊天通知都会隐藏发件人姓名、群组名称和消息内容。"
+  },
   "Push notifications": {
     "es": "Notificaciones push",
     "fr": "Notifications push",

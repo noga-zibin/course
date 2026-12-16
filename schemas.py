@@ -161,6 +161,7 @@ class UserUpdate(_Request):
     theme: str | None = None
     picture_url: str | None = None
     notifications_enabled: StrictBool | None = None
+    message_previews_enabled: StrictBool | None = None
     notification_prompt_seen: StrictBool | None = None
     snooze_notification_reminder: StrictBool | None = None
 
@@ -206,6 +207,7 @@ class UserOut(BaseModel):
     free_tokens_granted: int | None = None
     is_verified: bool | None = None
     notifications_enabled: bool | None = None
+    message_previews_enabled: bool | None = None
     notification_prompt_seen: bool | None = None
     notification_reminder_after_ms: int | None = None
     # Deletion lifecycle is private, like the wallet and notification settings.
@@ -219,6 +221,7 @@ class UserOut(BaseModel):
             id=user.id,
             user_code=user.user_code,
             notifications_enabled=user.notifications_enabled if own else None,
+            message_previews_enabled=user.message_previews_enabled if own else None,
             notification_prompt_seen=user.notification_prompt_seen if own else None,
             notification_reminder_after_ms=user.notification_reminder_after_ms if own else None,
             deletion_requested_at=user.deletion_requested_at if own else None,

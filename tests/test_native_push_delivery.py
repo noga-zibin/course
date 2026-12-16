@@ -178,8 +178,14 @@ def test_queued_push_rechecks_subscription_and_profile(monkeypatch, change):
     assert sent == []
 
 
-def test_router_delivers_to_native_and_browser(monkeypatch):
+@pytest.mark.parametrize("hide_queued_preview", [False, True])
+def test_router_delivers_to_native_and_browser(monkeypatch, hide_queued_preview):
     store, message = setup_message()
+    expected = message
+    if hide_queued_preview:
+        message = replace(message, title="Sender · Friends", body="Private", url="/portal#chat=123&sender=abc")
+        store.put_user(replace(store.get_user("alice"), message_previews_enabled=False))
+        expected = replace(message, title="BuildPlay", body="New message")
     native, browser = [], []
 
     class Browser:
@@ -199,8 +205,8 @@ def test_router_delivers_to_native_and_browser(monkeypatch):
         notifier.deliver(web_message)
     finally:
         notifier.close()
-    assert native == [message]
-    assert browser == [web_message]
+    assert native == [expected]
+    assert browser == [replace(expected, subscription=web)]
 
 
 def test_disabled_native_receipts_do_not_reschedule_the_durable_worker(monkeypatch):

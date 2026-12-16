@@ -33,8 +33,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from pywebpush import WebPushException, webpush
 
+from game_platform import i18n
 from game_platform.config import PushConfig
-from game_platform.models import WebPushSubscription
+from game_platform.models import User, WebPushSubscription
 from game_platform.store import Store
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,12 @@ class PushMessage:
     tag: str
     notification_id: str = ""
     delivery_proof: str = ""
+
+
+def private_chat_alert(user: User, call: str | None) -> tuple[str, str]:
+    key = {"audio": "notify.audio_call", "video": "notify.video_call"}.get(call, "notify.new_message")
+    locale = i18n.normalize_locale(user.locale) or i18n.DEFAULT_LOCALE
+    return "BuildPlay", i18n.translate(key, locale)
 
 
 @dataclass(frozen=True)
@@ -415,7 +422,12 @@ class RoutedPushNotifier:
             user = self.store.get_user(subscription.user_id)
             if user is None or not user.notifications_enabled:
                 return
-            room = parse_qs(urlsplit(message.url).fragment).get("chat")
+            params = parse_qs(urlsplit(message.url).fragment)
+            room = params.get("chat")
+            # A player can turn previews off while a notification is queued.
+            if room and not user.message_previews_enabled:
+                title, body = private_chat_alert(user, params.get("call", [None])[0])
+                message = replace(message, title=title, body=body)
             if room and getattr(self.store, "scalable", False):
                 from game_platform.messenger_inbox import reference
                 summary = self.store.raw_get(reference(self.store, user.id, room[0]))

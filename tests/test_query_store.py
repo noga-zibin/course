@@ -101,10 +101,11 @@ def test_notification_opt_out_history_and_directed_invites_survive_query_merge(s
     invite = legacy_directed_invite(api, match, sender=alice, recipient=bob)
     assert invite.recipient_user_id == bob
     api.ok("PATCH", f"/users/{bob}", as_user=bob,
-           json={"notifications_enabled": False, "notification_prompt_seen": True})
+           json={"notifications_enabled": False, "notification_prompt_seen": True, "message_previews_enabled": False})
     merged = api.ok("POST", f"/users/{bob}/merge", as_user=bob,
                     json={"into_user_id": alice, "into_password": api.passwords_by_user_id[alice]})
     assert merged["notifications_enabled"] is False
+    assert merged["message_previews_enabled"] is False
     assert merged["notification_prompt_seen"] is True
     cold = QueryStore(store.client, namespace=store.namespace)
     assert cold.get_user(alice).notifications[0].event == "invite_request"

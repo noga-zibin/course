@@ -251,6 +251,7 @@ class User:
     blocked_user_ids: frozenset[str] = frozenset()
     trusted_reporter: bool | None = None
     notifications_enabled: bool = True
+    message_previews_enabled: bool = True
     notification_prompt_seen: bool = False
     notification_reminder_after_ms: int = 0
     deletion_requested_at: dt.datetime | None = None
