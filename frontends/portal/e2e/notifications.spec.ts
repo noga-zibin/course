@@ -415,6 +415,8 @@ test('feedback updates light the bell quietly and can be cleared together',async
   await expect(page.getByTestId('notification-older')).toHaveCount(0);
   await page.getByRole('button',{name:'Clear all',exact:true}).click();
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(bell).toBeVisible();
   await expect(bell).not.toContainText('Unread notifications:');
   await expect(bell.locator('svg')).not.toHaveCSS('stroke','rgb(255, 104, 104)');
 });

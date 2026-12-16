@@ -286,7 +286,7 @@ def build_authorize_url(
         params.pop("response_type")
         params["response_type"] = "code"
     if provider.name == "apple":
-        params["response_mode"] = "query"
+        params["response_mode"] = "form_post"
     if code_challenge is not None:
         params["code_challenge"] = code_challenge
         params["code_challenge_method"] = "S256"
@@ -347,6 +347,7 @@ class OAuthState:
     profile: ProviderProfile | None = None
     portal_origin: str = ""
     nonce: str | None = None
+    app_challenge: str = ""
 
 
 class OAuthStateStore:
@@ -363,7 +364,7 @@ class OAuthStateStore:
 
     def issue(self, provider: str, redirect_uri: str, code_verifier: str | None,
               *, link_user_id: str | None = None, native: bool = False, portal_origin: str = "",
-              profile: ProviderProfile | None = None, nonce: str | None = None) -> str:
+              profile: ProviderProfile | None = None, nonce: str | None = None, app_challenge: str = "") -> str:
         with self._lock:
             now = self._clock()
             self._states = {k: v for k, v in self._states.items() if v.deadline > now}
@@ -372,7 +373,7 @@ class OAuthStateStore:
             token = secrets.token_urlsafe(32)
             self._states[token] = OAuthState(
                 provider, redirect_uri, code_verifier, now + self.TTL_SECONDS,
-                link_user_id, native, profile=profile, portal_origin=portal_origin, nonce=nonce,
+                link_user_id, native, profile=profile, portal_origin=portal_origin, nonce=nonce, app_challenge=app_challenge,
             )
             return token
 
@@ -489,6 +490,14 @@ def exchange_code(
             if not id_token:
                 raise ProviderError("The login provider returned no identity token.")
             claims = decode_jwt_claims(id_token)
+            if provider.name == "apple":
+                if (claims.get("iss") != "https://appleid.apple.com" or claims.get("aud") != client_id
+                        or not isinstance(claims.get("exp"), int) or claims["exp"] <= time.time()
+                        or not _text(claims.get("sub"))):
+                    raise ProviderError("Apple returned an invalid sign-in response.")
+                claims["name"] = "Player"
+                if claims.get("email_verified") not in (True, "true"):
+                    claims.pop("email", None)
             if provider.name == "microsoft" and not claims.get("sub"):
                 # Microsoft v2 tokens carry the stable user id as "oid" in some
                 # tenants; "sub" is pairwise. Prefer sub, fall back to oid.

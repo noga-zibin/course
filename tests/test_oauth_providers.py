@@ -591,3 +591,33 @@ def test_new_provider_kinds_rank_for_merges() -> None:
     assert _account_rank(user_with("wechat")) == 2
     assert _account_rank(user_with("phone")) == 2
     assert _account_rank(user_with("email")) == 1
+
+
+@pytest.mark.parametrize("wrong_verifier", [True, False])
+def test_apple_native_return_is_bound_to_the_app_and_single_use(monkeypatch, wrong_verifier):
+    import hashlib
+
+    api = _oauth_api(apple=OAuthProviderConfig(client_id="example-service"))
+    path = "/auth/oauth/apple/native"
+    verifier = "a" * 64
+    start = api.client.post(path, json={"challenge": hashlib.sha256(verifier.encode()).hexdigest()})
+    params = parse_qs(urlparse(start.json()["url"]).query)
+    assert params["response_mode"] == ["form_post"]
+    state = params["state"][0]
+    monkeypatch.setattr(oauth_providers, "exchange_code", lambda provider, **kwargs:
+                        oauth_providers.ProviderProfile("apple-test", "Taylor"))
+    callback = api.client.post("/auth/oauth/apple/callback",
+                               data={"code": "fixture", "state": state, "user": "ignored"},
+                               follow_redirects=False)
+    assert callback.status_code == 303
+    redirect = urlparse(callback.headers["location"])
+    assert (redirect.scheme, redirect.netloc) == ("buildplay", "oauth-login")
+    query = parse_qs(redirect.query)
+    assert set(query) == {"state", "provider", "ticket"} and query["state"] == [state]
+    body = {"ticket": query["ticket"][0], "verifier": "b" * 64 if wrong_verifier else verifier}
+    result = api.client.post(path + "/exchange", json=body)
+    if wrong_verifier:
+        assert result.status_code == 400
+    else:
+        assert result.status_code == 200 and result.json()["display_name"] == "Taylor"
+    assert api.client.post(path + "/exchange", json=body).status_code == 400

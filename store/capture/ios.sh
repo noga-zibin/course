@@ -39,7 +39,8 @@ def listen():
         if 'Recording started' in line:
             ready.set()
 
-threading.Thread(target=listen, daemon=True).start()
+listener = threading.Thread(target=listen)
+listener.start()
 try:
     if not ready.wait(40) and video.poll() is not None:
         raise RuntimeError('Simulator did not start recording')
@@ -47,7 +48,14 @@ try:
     time.sleep(88)
 finally:
     video.send_signal(signal.SIGINT)
-    video.wait(120)
+    try:
+        video.wait(120)
+    except subprocess.TimeoutExpired:
+        video.kill()
+        video.wait()
+        raise
+    finally:
+        listener.join()
 PY
   xcrun simctl shutdown "$sim"
 done

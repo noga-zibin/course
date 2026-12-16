@@ -3,6 +3,7 @@ import {CosmeticFrame} from './CosmeticFrame';
 import {CosmeticName} from './CosmeticName';
 import {PresenceDot} from './Presence';
 import {visibleErrorMessage} from '../core/account-scope';
+import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import {copyText} from '../platform/i18n';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
@@ -122,7 +123,24 @@ export function AccountDialog({visible,onClose,required=false,loginError}: {visi
     if(!p.account){
       const url=oauthStartUrl(p.baseUrl,provider);
       if(Platform.OS==='web')window.open(url,'buildplay-auth','width=520,height=640');
-      else void Linking.openURL(url);
+      else void authenticate(async guard=>{
+        const verifier=Array.from(await Crypto.getRandomBytesAsync(32)).map(b=>b.toString(16).padStart(2,'0')).join('');
+        const challenge=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,verifier);
+        const path='/auth/oauth/'+encodeURIComponent(provider)+'/native';
+        guard();
+        const start=await p.actions.request('POST',path,{challenge});
+        guard();
+        const state=new URL(start.url).searchParams.get('state');
+        if(!state)throw new Error('Invalid provider authorization URL.');
+        const result=await WebBrowser.openAuthSessionAsync(start.url,'buildplay://oauth-login');
+        guard();
+        if(result.type!=='success')return false;
+        const callback=new URL(result.url),ticket=callback.searchParams.get('ticket');
+        if(callback.protocol!=='buildplay:'||callback.hostname!=='oauth-login'||callback.searchParams.get('state')!==state||callback.searchParams.get('provider')!==provider||!ticket)throw new Error('Unexpected sign-in response.');
+        const auth=await p.actions.request('POST',path+'/exchange',{ticket,verifier});
+        guard();
+        await p.actions.importLogin(auth);
+      });
       return;
     }
     const guard=authGuard();

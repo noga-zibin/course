@@ -1409,7 +1409,7 @@ def _oauth_config(request: Request, provider: str):
     return provider_def, config
 
 
-def _oauth_start_url(request: Request, provider: str, link_user_id: str | None = None, native: bool = False) -> str:
+def _oauth_start_url(request: Request, provider: str, link_user_id: str | None = None, native: bool = False, app_challenge: str = "") -> str:
     provider_def, config = _oauth_config(request, provider)
     redirect_uri = config.redirect_uri or f"{_public_base(request)}/auth/oauth/{provider}/callback"
     verifier = challenge = None
@@ -1423,7 +1423,7 @@ def _oauth_start_url(request: Request, provider: str, link_user_id: str | None =
     portal_origin = origin if (link_user_id and not native and origin in production_origins
                                and f"{callback.scheme}://{callback.netloc}" in production_origins) else ""
     state = request.app.state.oauth_state_store.issue(
-        provider, redirect_uri, verifier, link_user_id=link_user_id, native=native, portal_origin=portal_origin
+        provider, redirect_uri, verifier, link_user_id=link_user_id, native=native, portal_origin=portal_origin, app_challenge=app_challenge
     )
     return oauth_providers.build_authorize_url(
         provider_def,
@@ -1461,6 +1461,61 @@ def oauth_link_complete(platform: Platform, request: Request, provider: str, cal
     return JSONResponse(auth.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
 
 
+class NativeProviderStart(BaseModel):
+    challenge: str
+
+
+class NativeProviderExchange(BaseModel):
+    ticket: str
+    verifier: str
+
+
+@auth_router.post("/oauth/{provider}/native", include_in_schema=False)
+def native_provider_start(request: Request, provider: str, body: NativeProviderStart) -> JSONResponse:
+    if not re.fullmatch("[0-9a-f]{64}", body.challenge):
+        raise HTTPException(400, "Invalid sign-in challenge")
+    url = _oauth_start_url(request, provider, native=True, app_challenge=body.challenge)
+    return JSONResponse({"url": url}, headers={"Cache-Control": "no-store"})
+
+
+@auth_router.post("/oauth/{provider}/native/exchange", include_in_schema=False)
+def native_provider_exchange(request: Request, platform: Platform, provider: str,
+                             body: NativeProviderExchange) -> JSONResponse:
+    _oauth_config(request, provider)
+    if not re.fullmatch("[0-9a-f]{64}", body.verifier):
+        raise HTTPException(400, "Invalid sign-in verifier")
+    try:
+        pending = request.app.state.oauth_state_store.consume(
+            body.ticket, "app-login:" + provider,
+            nonce=hashlib.sha256(body.verifier.encode()).hexdigest(),
+        )
+    except ProviderError as error:
+        raise HTTPException(400, str(error)) from error
+    assert pending.profile is not None
+    auth = _oauth_profile_login(platform, provider, pending.profile, None)
+    return JSONResponse(auth.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+
+
+@auth_router.post("/oauth/apple/callback", include_in_schema=False)
+async def apple_form_callback(request: Request, platform: Platform) -> Response:
+    # Apple requires form_post when requesting profile scopes. Only trust the
+    # result of the server's code exchange, never posted profile or token fields.
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/x-www-form-urlencoded":
+        raise HTTPException(415, "Expected a sign-in form")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > 32768:
+            raise HTTPException(413, "Sign-in response too large")
+        data.extend(chunk)
+    try:
+        fields = parse_qs(data.decode(), max_num_fields=16)
+    except ValueError:
+        raise HTTPException(400, "Invalid sign-in form") from None
+    if any(len(fields.get(key, [])) != 1 for key in ("code", "state")):
+        raise HTTPException(400, "Sign-in cancelled or incomplete")
+    return await run_in_threadpool(oauth_callback, platform, request, "apple", fields["code"][0], fields["state"][0])
+
+
 @auth_router.get("/oauth/{provider}/callback")
 def oauth_callback(
     platform: Platform,
@@ -1496,6 +1551,13 @@ def oauth_callback(
         )
     except ProviderError as error:
         raise HTTPException(HTTPStatus.BAD_GATEWAY, str(error)) from error
+    if pending.native and pending.app_challenge and pending.link_user_id is None:
+        ticket = request.app.state.oauth_state_store.issue(
+            "app-login:" + provider, "", None, profile=profile, nonce=pending.app_challenge,
+        )
+        query = urlencode({"state": state, "provider": provider, "ticket": ticket})
+        return RedirectResponse("buildplay://oauth-login?" + query, status_code=303,
+                                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     if pending.link_user_id is not None:
         ticket = request.app.state.oauth_state_store.verified_link(pending, profile)
         result = {"state": state, "provider": provider, "ticket": ticket}
