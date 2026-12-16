@@ -4,6 +4,8 @@
 
 **BuildPlay: Make & Play Games** · English (United States) · Name approved for both stores
 
+**Social gaming platform with AI creation**
+
 Approved Apple subtitle — **Create with AI, play together**
 
 **Build. Play. Fun.** Ask the AI agent for a two-player race to the moon. Give the rockets a way to steal fuel. When the game is ready, invite a friend and see their reaction over a video call. The first screen shows an illustrative build conversation. The next screens feature games from the catalog.

@@ -4,7 +4,6 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 | Needed from the owner | Suggested starting point | Evidence to retain |
 |---|---|---|
-| Classification | Apple Games → Board, consider Strategy as a second game subcategory. Play Game → Board. Select only accurate tags offered by the console. | Confirm primary use, social features and any chat-specific declarations |
 | Price and countries | Decide before launch, including any excluded regions | Availability, rights, licenses, trader status, developer verification, agreements and tax details |
 | Legal identity | Name of actual rights holder, original year, customer support contact and legal contact details | Rights/licensing record for the catalog, call portraits, icon, text and music |
 | Age, safety and commerce | Review all available titles, creator access, chats, token economy and purchase paths | Completed ratings, effective age restrictions, moderation ownership, safety contacts and incident response |
@@ -15,6 +14,7 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 ## Decisions recorded
 
+- Position BuildPlay as a **Social gaming platform with AI creation**. Use Games on Apple with Board and Strategy as subcategories. On Google Play, select Game and the Board category.
 - Use **BuildPlay: Make & Play Games** for both en-US store listings and **Create with AI, play together** for the Apple subtitle. Confirm availability in the consoles before submission. If unavailable, return the name for review.
 
 - Keep the existing iOS app record and permanent bundle identifier `fun.buildplay.sample`.
