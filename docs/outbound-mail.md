@@ -1,6 +1,6 @@
 # BuildPlay outbound email
 
-Server sign-in codes, magic links, verification-cap alerts, and the daily owner feedback approval digest enqueue through `outbound_mail.OutboundMail`. The private Unix socket acknowledges a request after its database transaction commits. The system worker logs into Gmail using the existing private app password. Player feedback conversations and their notifications stay in the Portal.
+Server sign-in codes, magic links, verification-cap alerts, and reminders for feedback proposals still awaiting approval after three days enqueue through `outbound_mail.OutboundMail`. The private Unix socket acknowledges a request after its database transaction commits. The system worker logs into Gmail using the existing private app password. Player feedback conversations and their notifications stay in the Portal.
 
 The worker budgets 10 attempts per rolling 60 seconds and 450 per rolling 24 hours for the sending account. A message can have up to 450 envelope recipients including copies. Every delivery attempt, retry and capacity warning uses the budget. On startup and every minute the worker checks Gmail Sent for other use of the account. Capacity warnings go to the owner's personal Gmail when observed usage plus ready demand reaches 9 in a minute or 405 in a day. Warnings have priority, are coalesced by limit, and wait for capacity if the budget is already exhausted. A Google quota refusal pauses the account for 24 hours. Google documents the consumer thresholds in [Gmail Help](https://support.google.com/mail/answer/22839?hl=en).
 

@@ -1,4 +1,4 @@
-export type AnalyticsScreen = 'games' | 'matches' | 'local' | 'game' | 'match' | 'account' | 'inbox' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback';
+export type AnalyticsScreen = 'games' | 'matches' | 'local' | 'game' | 'match' | 'account' | 'inbox' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals';
 
 /** Defer first use until idle. A sign-out or account switch can overtake that
  * first callback. Once started, publish changes in order and skip rerenders. */
