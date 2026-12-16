@@ -26,6 +26,20 @@ Saved as a draft and checked by exporting again after reload. No submission was 
 - Purchase history covers the permanent ledger of in-game credits and spending. Collection is required for app functionality because the system credits rewards automatically and players cannot turn off the ledger. BuildPlay tokens have no monetary value. You cannot buy them with money or exchange them for money, physical prizes or anything else of real-world value.
 - Before submission, confirm the sharing exceptions for user-directed transfers and service providers. Verify the live notice, including contact deletion, and check every active release. The draft preserves the existing encryption and sharing answers pending that review.
 
+## Provider disclosures for both stores
+
+The publisher approved disclosure in both stores. Use [Apple’s field-by-field draft](APPLE-PRIVACY.md) and [reviewer notes](apple-notes.txt). Keep the provider names and examples in the public policy even when a Play sharing exception applies.
+
+| Transfer | Play Data safety review |
+|---|---|
+| OpenAI Codex receives game prompts, conversation history and files. Feedback and manual reports can also contain account details, screenshots and diagnostics. | Check [the send prompts](../../frontends/portal/src/ui/AIConsent.tsx) against each release, including replies and retries. Apply the expected user action or prominent disclosure and consent exception only to covered transfers. |
+| OpenAI can receive automatic technical reports including errors and signed-in account ID. | Verify [first-error consent](../../frontends/portal/src/ui/AutomaticReports.tsx), prior versions and queued delivery. An error alone is not a user action. If no exception applies, mark affected IDs, crash logs and diagnostics shared for debugging (Analytics). |
+| Players receive chats, files, invitations and call connection details. Login can use Google, GitHub, Discord or another enabled provider. | Check the chosen recipients and expected sign-in or sending action. Review background or additional uses separately. |
+| Firebase storage, Google Cloud Translation for game text, Twilio and email delivery for verification | Confirm processing only on BuildPlay’s behalf for the configured services. Verify any independent use before applying the service provider exception. |
+| [Native notifications](../../push.py) pass push tokens, user IDs, event links and notification content through Expo and Apple or Google. [Chat previews](../../messenger.py) can include a display name, group title and up to 180 characters of a message. | Check [Expo delivery](https://docs.expo.dev/push-notifications/faq/) and downstream terms. If no exception applies, include the affected identifiers, names, messages, group content and activity as shared for App functionality. |
+
+The Play export currently has 20 collected types and no shared flags. For each transfer outside [Google’s exceptions](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en), select Shared alongside Collected for the affected types and specify the actual sharing purpose. Preserve collection even for exempt sharing. Resolve outstanding provider evidence before signing.
+
 ## AI data sharing
 
 - [ ] Verify that declining the first builder send leaves the draft and attachments on the device. Test a new build and a reply, account switching, withdrawal under Account, and the next send after withdrawal. Existing submissions and in-progress processing cannot be recalled.

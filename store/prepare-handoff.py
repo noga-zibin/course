@@ -103,6 +103,7 @@ def main():
             'optionalPreviews': [asset(apple / f'{device}-preview.mp4') for device in ('iphone','ipad')],
             'posterSeconds': {'iphone': 1.5, 'ipad': 0.5},
             'catalogUrl': 'https://buildplay.fun/game-index',
+            'appPrivacyDraft': 'review/APPLE-PRIVACY.md',
             'reviewNotesDraft': 'review/apple-notes.txt',
         },
         'googlePlay': {
@@ -129,6 +130,7 @@ def main():
             'videoDescription': field('google-play', 'youtube-description', 5000),
             'videoCaptions': 'google-play/en-US/youtube-captions.srt',
             'altText': 'google-play/en-US/alt-text.csv',
+            'dataSafetyWorksheet': 'review/PRIVACY.md',
             'accessDraft': 'review/play-access.txt',
         },
     }

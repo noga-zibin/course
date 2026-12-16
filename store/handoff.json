@@ -189,6 +189,7 @@
       "ipad": 0.5
     },
     "catalogUrl": "https://buildplay.fun/game-index",
+    "appPrivacyDraft": "review/APPLE-PRIVACY.md",
     "reviewNotesDraft": "review/apple-notes.txt"
   },
   "googlePlay": {
@@ -404,6 +405,7 @@
     "videoDescription": "Build. Play. Fun.\n\nTell the AI agent your game idea. Change the rules in chat. Then invite a friend and play while you catch up on a voice or video call.\n\nSee a sample Build conversation and a few games from the catalog on Android. Players, camera feeds and the Orbit Race conversation are illustrative.\nhttps://buildplay.fun/",
     "videoCaptions": "google-play/en-US/youtube-captions.srt",
     "altText": "google-play/en-US/alt-text.csv",
+    "dataSafetyWorksheet": "review/PRIVACY.md",
     "accessDraft": "review/play-access.txt"
   }
 }

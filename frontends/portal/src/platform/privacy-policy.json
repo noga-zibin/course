@@ -26,7 +26,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Account information. When you log in, we receive a unique identifier from the login method you choose (Google, phone number, or email address), plus the profile details your provider shares — currently your name and, for Google logins, your email address and profile picture. If you log in with a phone number or email address, we store that number or address so we can send you login codes."
+      "text": "Account information. When you log in, we receive a unique identifier from the login method you choose (such as Google, GitHub, Discord, phone number or email address), plus the profile details your provider shares — currently your name and, for Google logins, your email address and profile picture. If you log in with a phone number or email address, we store that number or address so we can send you login codes."
     },
     {
       "kind": "bullet",
@@ -58,7 +58,7 @@
     },
     {
       "kind": "paragraph",
-      "text": "We use this information only to operate BuildPlay: to keep you logged in, to show you available games and your matches, and to let you play with others. We do not sell your personal information, and we do not share it with third parties except the login and messaging providers needed to verify you (Google, Twilio, or our email provider), and OpenAI Codex for game creation, feedback and reviewing and repairing submitted bug reports, and only for those purposes. Bug reports are available to platform administrators and the authorized repair workflow, rather than other players."
+      "text": "We do not sell personal information. We use Firebase to store data, Google Cloud Translation to translate game text, and your chosen sign-in provider (such as Google, GitHub or Discord), Twilio or email services to verify your identity. For mobile notifications, Expo and Apple or Google receive a push token, identifiers and notification content that can include display names, group titles and message previews. Platform administrators and the authorized repair team can access bug reports. With your permission, OpenAI Codex processes game requests, feedback and bug reports."
     },
     {
       "kind": "paragraph",
