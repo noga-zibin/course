@@ -57,9 +57,15 @@ export function gameTexts(game: any): any {
   const pinned = game?.translations?.[locale];
   const aliases:string[] = game?.hidden_alternative_names ?? [];
   const hidden = (name:string) => aliases.some(alias=>titleKey(alias)===titleKey(name));
-  const current = translated && translated.version===game?.version && !(translated.name && hidden(translated.name));
-  const texts = current ? translated : pinned && typeof pinned==='object'
+  const bundleName=translated?.name || translated?.display_name;
+  const current = translated && translated.version===game?.version && !(bundleName && hidden(bundleName));
+  // A stale localized title should not displace a current public name.
+  // Keep using the locale's instructions and client strings.
+  const entry = current ? translated : pinned && typeof pinned==='object'
     ? {...pinned,strings:pinned.client_strings ?? pinned.strings ?? {}} : null;
+  const candidate=entry?.name || entry?.display_name;
+  const texts=candidate && hidden(candidate)
+    ? {...entry,name:game.name,display_name:game.name} : entry;
   const source = game?.declarative_ui?.strings;
   const name = texts?.name || texts?.display_name || game?.name;
   if(!source || !name)return texts;

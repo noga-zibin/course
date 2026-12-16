@@ -10,8 +10,7 @@ errors or HTTP 5xx responses. The game logic and iframe code are unchanged copie
 of the shipped catalog; no model API is called.
 
 This is a small functional workload. It does not demonstrate 10 million users,
-one billion matches or 100,000 games. The shipped poker game was copied into the
-catalog but was not played; the current browser adapter plays tic-tac-toe. The
+one billion matches or 100,000 games. The browser adapter plays tic-tac-toe. The
 earlier counter-game `activity` command remains a separate historical fixture.
 
 ## Run it

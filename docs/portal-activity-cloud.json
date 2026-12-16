@@ -308,7 +308,7 @@
   },
   "limitations": [
     "Small functional cloud demonstration, not target-scale capacity proof",
-    "Tic-tac-toe portal adapter; poker catalog copies were not played",
+    "Tic-tac-toe portal adapter",
     "UI moves are counted per player click; database move delta also includes computer moves",
     "No model API or AI generation calls"
   ]

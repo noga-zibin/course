@@ -50,7 +50,7 @@ handle at a table, using touch or a pointer.
 
 | Physical action | Expected interaction |
 | --- | --- |
-| Move a checker or chess piece | Pick up/select the piece and drag it to a legal location; also offer tap-select, then tap-destination. |
+| Move a board piece | Pick up/select the piece and drag it to a legal location; also offer tap-select, then tap-destination. |
 | Play a card from a hand | Select or drag that card to the appropriate table, pile or recipient zone. |
 | Roll dice | Clearly identify the dice and offer an obvious roll action; the authoritative rules determine the result. |
 | Rotate a tile or reposition a domino | Manipulate the actual object, showing valid orientations and placements. |

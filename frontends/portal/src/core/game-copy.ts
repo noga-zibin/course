@@ -45,7 +45,10 @@ export function sceneCopy(scene:Scene,copy:GameCopy):Scene {
     return result;
   }
   return {...scene,labels:scene.labels?.map(label),pieces:scene.pieces?.map(label),
-    targets:scene.targets?.map(label),controls:scene.controls?.map(control=>{
+    targets:scene.targets?.map(target=>{
+      const next=label(target);
+      return target.preview ? {...next,preview:target.preview.map(label)} : next;
+    }),controls:scene.controls?.map(control=>{
       const next=label(control);
       return control.options ? {...next,options:control.options.map(label)} : next;
     })};

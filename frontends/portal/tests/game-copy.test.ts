@@ -28,3 +28,9 @@ test('board, accessibility and choice labels hide search aliases without changin
   assert.deepEqual(displayed.controls![0],{...scene.controls![0],label:'New Title',options:[{label:'New Title',value:'Old Name'}]});
   assert.equal(scene.labels![0].text,'Old Name');
 });
+
+test('a stale translation cannot restore an alias as the title',()=>{
+  const result=localizeGame({...game,translations:{en:{display_name:'Old Name',short_description:'Play Old Name.'}}});
+  assert.equal(result.name,'New Title');
+  assert.equal(result.description,'Play New Title.');
+});

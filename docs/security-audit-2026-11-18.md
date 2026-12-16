@@ -114,11 +114,7 @@ number. Tests include independent standard vectors and cross-block checks.
 Rekeying protects future legacy calls; it cannot revoke previously disclosed
 draws or make an already dealt legacy deck secret again.
 
-Reviewed all eleven bundled declarative server packages. Ten use the shared
-engine with a different game kind; memory masks unrevealed cards. Backgammon
-and its combined-move, roll-history and undo extensions expose current/public
-state and obtain future dice from authoritative server randomness. Published
-community versions outside Git remain a separate operational inventory.
+The review covered eleven packages available at the time, including hidden information and server randomness. Published community versions require separate review.
 
 Browser review includes sandbox origins, worker messaging and execution
 limits, renderer DOM writes, account-scoped offline state, service-worker
@@ -186,7 +182,7 @@ were triaged: no high-severity findings; XML sites reject declarations and
 use inert SVG restrictions, URL-opening findings are operator CLI tools,
 and lower findings include assertions and fixed-input subprocess helpers.
 
-Fresh runtime isolation has a measurable cost: a local 100-view Backgammon
+Fresh runtime isolation has a measurable cost: a local 100-view
 sample took about 1.74 seconds versus 0.11 seconds with a shared context,
 roughly 16 ms extra per uncached call. Repeated identical views retain the
 platform's existing result cache. This review prioritizes state isolation;

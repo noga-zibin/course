@@ -195,8 +195,7 @@ Adjacent history snapshots animate read-only changes, including recorded own
 moves. Nonadjacent jumps settle immediately. A scene is
 still a complete snapshot; animation timing and transforms belong to the host.
 For games whose server stores counts rather than individual pieces,
-presentation `local_state` can reconcile identities, as Backgammon does for
-moves, captures, bar entry and bearing off.
+presentation `local_state` can reconcile identities between moves.
 
 ### Shared game pieces
 
@@ -453,7 +452,7 @@ Targets may declare `hit_area:{x,y,width,height}` in logical units relative to
 their center. Both offsets and positive dimensions are required; coordinates
 use the same ±100000 bounds as positions and dimensions are at most 100000.
 The rectangle changes tap and legal-drop hit testing while the target's visible
-marker stays at its declared position. This lets a Backgammon point accept a
+marker stays at its declared position. This lets a triangular space accept a
 checker anywhere along its triangle. It does not make an unavailable target
 legal or change a piece's movement permissions. Omit it for the default marker
 hit area; it is not a piece property.
@@ -910,14 +909,6 @@ substitute the latest presentation for a match pinned to older rules. The
 portal selects its declarative renderer automatically when the full game
 contains the package; ordinary online play and the existing move APIs are
 shared with other games.
-
-The portal also has a narrowly reviewed visual repair for the original
-Backgammon presentation. It requires the exact published game ID, original
-package fingerprint and authoritative rules fingerprint before loading the
-corrected dice presentation. The stored game/version, rules, move schemas,
-history and cached game package stay unchanged. A missing or invalid repair
-asset leaves the original presentation in place. New publications use the
-complete updated package through the ordinary import flow below.
 
 Update game content only through `PATCH /games/{id}`. Include the game secret
 or configured master password in `game_addition_request_id_and_secret`; user

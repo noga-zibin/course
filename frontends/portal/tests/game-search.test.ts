@@ -146,3 +146,10 @@ test('only the exact unsupported-prefix validation falls back and diagnostics om
     }
   }finally{f.restore();}
 });
+
+test('a visible alias overlapping a hidden title cannot leak it in suggestions',()=>{
+  const entry={...game('example','Current Name'),alternative_names:['Former Name Deluxe'],hidden_alternative_names:['Former Name']};
+  const matches=gameSuggestionMatches([entry],'former name deluxe');
+  assert.equal(matches[0].game.name,'Current Name');
+  assert.equal(matches[0].alternativeName,undefined);
+});

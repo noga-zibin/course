@@ -437,43 +437,13 @@ each accepted turn and synchronize their complete snapshot/history on reconnect.
 They have no invite or join API. Multiplayer remains server-authoritative and
 never includes computer opponents.
 
-## Updating the existing games (Phase 7 — landed)
-
-The three games in `games/` are split into client + server code
-(`tictactoe.html` + `tictactoe.server.js`, and likewise for poker and
-debug); each game's pure `Logic` object became most of its server code,
-and the clients now only render their view and send moves. The example
-data's matches were re-scripted as real moves played by that server
-code. Two things the migration surfaced: the random-walk tester now
-models a leave the way the platform does (the seat stays at its
-original index, marked inactive, never taken over by a computer) — removing
-the seat broke seat-indexed games — and tic-tac-toe's minimax is memoized, because unmemoized it
-overruns the 100 ms per-call limit on an empty board. Acting on behalf
-does not exist anywhere in the API: a player only ever moves for their
-own seat, and the server moves the computers.
-
-- **Tic-tac-toe:** `newMatch` empty board; move `{cell}`; `computerMove`
-  minimax (memoized, ties broken by `ctx.random`); payouts: pot to a human
-  winner, split among humans on a draw or if a computer won. No join/leave.
-- **Poker:** `newMatch` 1000 chips each, blinds, first deal shuffled with
-  `ctx.random`; `viewFor` hides the deck and other players' hole cards until
-  showdown (it does publish `dealt_in` — which seats were dealt into the
-  hand is public, and the client labels seats from it, never from the
-  hidden cards); `playerJoined` plays from the next hand. `playerLeft` closes
-  the table and pays all active humans in proportion to chip share, including
-  committed chips, with integer remainder tokens assigned in seat order.
-- **Debug:** applies any move `{new_state, next_turn, payouts?}` as-is with
-  validation; `computerMove`/`randomMove` pass the turn, and the passes
-  are counted in `state.passes` — at 20 the match ends, so all-computer
-  walks terminate.
-
 ## Determinism, verified end to end (Phase 8 — landed)
 
 Determinism is checked at three levels: per call, the QuickJS runner
 and the random-walk tester run selected calls twice with identical
 arguments and seed and compare the JSON; per match,
 `tests/test_determinism.py` plays scripted matches (tic-tac-toe
-against a server computer, a poker hand) on a fresh platform with the
+against a server computer) on a fresh platform with the
 same ids — hence the same match seed — and asserts every intermediate
 state is identical, and failed test seeds stored for a game are replayed
 first when the game is next submitted, so a fix is verified against the

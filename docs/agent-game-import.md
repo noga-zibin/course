@@ -108,7 +108,7 @@ on creation, the catalog uses its curated placement or Miscellaneous.
 Optional: `language` (default `en`), `allows_join_mid_match` and
 `allows_leave_mid_match` (both default false). Do not enable unsupported handlers.
 `all_state_public` is a Boolean, default false. Set it to true only when every
-player can see all game state, as in chess or backgammon. Games with private
+player can see all game state. Games with private
 hands, boards or identities must keep it false. Public-state games skip the
 device handoff between turns in local pass-and-play. Hidden-state games can set
 `pass_and_play_handoff: false` when everyone can see the same board and the

@@ -1,3 +1,4 @@
+import {gameCopy} from './game-copy';
 import type {Game} from './types';
 
 // Upper/lower expansion handles caseless word prefixes (including ß and final
@@ -26,12 +27,13 @@ export function gameSuggestionMatches(games: Game[], query: string, limit = 6) {
     const sourceName=game._sourceText?.name;
     let rank=Math.min(score(game.name),typeof sourceName==='string'?score(sourceName):Infinity);
     let alternativeName:string|undefined;
+    const copy=gameCopy(game);
     for(const name of game.alternative_names??[]){
       if(typeof name!=='string')continue;
       const alternativeRank=score(name);
       if(alternativeRank<rank){
         rank=alternativeRank;
-        alternativeName=name;
+        alternativeName=copy(name)===name?name:undefined;
       }
     }
     for(const name of game.hidden_alternative_names??[]){

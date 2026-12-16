@@ -37,7 +37,6 @@ Declarative games use the regular catalog and match APIs and are labeled
 **(Declarative)** in the portal. Their board supports pinch zoom and panning;
 multiplayer matches animate opponent moves between server updates.
 Your own moves update immediately.
-Backgammon shares the regular game's authoritative rules JavaScript.
 
 - **Game**: a playable rules package with authoritative QuickJS `server_code`
   and a declarative UI package.

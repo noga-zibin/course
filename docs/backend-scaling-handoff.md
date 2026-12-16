@@ -253,7 +253,7 @@ See these files on the backend branch:
 - `docs/portal-http-benchmark.json`: your actual benchmark's output.
 - `docs/portal-live-generator-emulator.json`: workload generator compatibility run.
 
-The month fixture currently plays tic-tac-toe; poker was copied but not played.
+The month fixture currently plays tic-tac-toe.
 It is a deterministic backend fixture, not a replacement for the
 `tools/fake_users` control/health tool. The workload generator passed 24 tests;
 a two-minute browser rehearsal recorded 4 accounts, 6 created matches, 23 moves,

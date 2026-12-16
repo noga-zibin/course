@@ -302,7 +302,7 @@ to their pages as `<id>.original.server.js`, only when the record's version is t
 from. Without `--write` it is a dry run.
 
 Limits: the reader sees only what is written as text. A message from a variable (`new InvalidMove(err)`), text
-assembled in a helper function, hand names built from several tables (poker's `showdown, won with {p1}` takes the
+assembled in a helper function, hand names built from several tables (such as `showdown, won with {p1}` takes the
 hand's own name as a value, which stays English) and a log line built from several statements cannot be
 matched whole.
 
