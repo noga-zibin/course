@@ -4,7 +4,6 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 | Needed from the owner | Suggested starting point | Evidence to retain |
 |---|---|---|
-| Existing app records and display name | BuildPlay: Make & Play Games in en-US, preserve the current record if a rename is unavailable | Actual listing name, available territories and supported languages |
 | Classification | Apple Games → Board, consider Strategy as a second game subcategory. Play Game → Board. Select only accurate tags offered by the console. | Confirm primary use, social features and any chat-specific declarations |
 | Price and countries | Decide before launch, including any excluded regions | Availability, rights, licenses, trader status, developer verification, agreements and tax details |
 | Legal identity | Name of actual rights holder, original year, customer support contact and legal contact details | Rights/licensing record for the catalog, call portraits, icon, text and music |
@@ -16,9 +15,10 @@ Record the answers in the private launch record or store consoles. Keep identity
 
 ## Decisions recorded
 
+- Use **BuildPlay: Make & Play Games** for both en-US store listings and **Create with AI, play together** for the Apple subtitle. Confirm availability in the consoles before submission. If unavailable, return the name for review.
+
 - Keep the existing iOS app record and permanent bundle identifier `fun.buildplay.sample`.
 - Open player links from both `buildplay.fun` and `www.buildplay.fun` in the installed app, including public information and account deletion instructions. Leave authentication callbacks, APIs, verification and administration on the server. Before release, test both domains from Messages with the app closed and open, signed out and signed in, on a signed iPhone and a Play-installed Android phone. Check Privacy offline, follow a game directory link, and verify the browser fallback with the app removed.
-
 - The publisher monitors admin@buildplay.fun for support, abuse and child safety concerns.
 - Keep the existing sign-in choices and prepare [Sign in with Apple](APPLE-LOGIN.md).
 - Retain the games catalog and token mechanics. An adults-only store setting is acceptable. Answer both age questionnaires from the complete accessible content and enforce any necessary age or country restrictions. An audience choice alone does not clear game rights or token stakes.
