@@ -250,8 +250,38 @@ def public_summary(row):
 
 def awaiting_decision(row):
     decision = row.get("authorization") or {}
+    requested_at = row.get("approval_requested_at")
     return row["status"] == "escalated" and (
-        not decision or decision["decided_at"] < (row.get("approval_requested_at") or ""))
+        not decision or bool(requested_at and
+            dt.datetime.fromisoformat(decision["decided_at"]) < dt.datetime.fromisoformat(requested_at)))
+
+
+def pending_approvals(store):
+    after = None
+    while True:
+        rows, after = store.list_bug_reports(status="escalated", limit=100, after=after)
+        yield from (row for row in rows if awaiting_decision(row))
+        if not after:
+            return
+
+
+def is_feedback_owner(user, settings):
+    return user.id == str(settings.feedback_owner_id) and any(a.kind == "google" for a in user.linked_accounts)
+
+
+def can_review_feedback(user, settings):
+    return bool(user and not user.replaced_by_user_id and
+                (user.trusted_reporter is True or is_feedback_owner(user, settings)))
+
+
+def feedback_view(row):
+    return {**public_summary(row), "text": row["text"], "screenshot": row.get("screenshot"),
+            "milestones": legacy_milestones(row), "attachments": row.get("attachments", [])}
+
+
+def approval_summary(row):
+    return {**public_summary(row), "proposal": row.get("approval_question") or row["text"][:500],
+            "requested_at": row.get("approval_requested_at") or row["updated_at"]}
 
 
 def legacy_milestones(row):
@@ -591,9 +621,6 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
             raise HTTPException(401, "Sign in to see your feedback")
         return user
 
-    def is_owner(user, settings):
-        return user.id == str(settings.feedback_owner_id) and any(a.kind == "google" for a in user.linked_accounts)
-
     def own_report(platform, caller, identifier):
         user = identity(platform, caller)
         row = platform._store.get_bug_report(identifier)
@@ -605,15 +632,13 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
     def feedback_list(request: Request, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
         user = identity(platform, caller)
         settings = request.app.state.bug_report_config
-        owner = is_owner(user, settings)
-        trusted = owner or user.trusted_reporter is True
+        owner = is_feedback_owner(user, settings)
+        trusted = can_review_feedback(user, settings)
         return {"trusted": trusted, "owner": owner, "items": platform._store.user_feedback(user.id)}
 
     @router.get("/me/feedback/{identifier}")
     def feedback_detail(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
-        row = own_report(platform, caller, identifier)
-        return {**public_summary(row), "text": row["text"], "screenshot": row.get("screenshot"),
-                "milestones": legacy_milestones(row), "attachments": row.get("attachments", [])}
+        return feedback_view(own_report(platform, caller, identifier))
 
     @router.delete("/me/feedback/{identifier}")
     def delete_feedback(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
@@ -658,38 +683,58 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
 
         return await run_in_threadpool(save)
 
-    def owner_only(request, platform, caller):
-        if not is_owner(identity(platform, caller), request.app.state.bug_report_config):
-            raise HTTPException(403, "Owner access required")
+    def approver(request, platform, caller):
+        user = identity(platform, caller)
+        if not can_review_feedback(user, request.app.state.bug_report_config):
+            raise HTTPException(403, "Trusted reporter access required")
+        return user
 
     @router.get("/me/feedback-approvals")
     def approvals(request: Request, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
-        owner_only(request, platform, caller)
-        after = None
-        items = []
-        while True:
-            rows, after = platform._store.list_bug_reports(status="escalated", limit=100, after=after)
-            items.extend({**public_summary(r), "proposal": r.get("approval_question") or r["text"]} for r in rows
-                         if awaiting_decision(r))
-            if not after:
-                return {"items": items}
+        approver(request, platform, caller)
+        items = [approval_summary(row) for row in pending_approvals(platform._store)]
+        return {"items": sorted(items, key=lambda row: (row["requested_at"], row["id"]))}
+
+    @router.get("/me/feedback-approvals/{identifier}")
+    def approval_detail(request: Request, identifier: str, platform=Depends(platform_dependency),
+                        caller=Depends(caller_dependency)):
+        approver(request, platform, caller)
+        row = platform._store.get_bug_report(identifier)
+        if not row or not awaiting_decision(row):
+            raise HTTPException(404, "Pending approval not found")
+        return {**feedback_view(row), **approval_summary(row)}
+
+    @router.get("/me/feedback-approvals/{identifier}/events")
+    def approval_events(request: Request, identifier: str, after: int = Query(0, ge=0),
+                        platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
+        approver(request, platform, caller)
+        result = platform._store.feedback_events(identifier, after, None, approval=True)
+        if result is None:
+            raise HTTPException(404, "Pending approval not found")
+        return result
+
+    @router.get("/me/feedback-approvals/{identifier}/attachments/{message}/{index}", include_in_schema=False)
+    def approval_media(request: Request, identifier: str, message: str, index: int,
+                       platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
+        approver(request, platform, caller)
+        return media.download(platform._store.feedback_attachment(identifier, message, index, None, approval=True))
 
     @router.post("/me/feedback-approvals/{identifier}")
     def approval(request: Request, identifier: str, choice: FeedbackDecision,
                  platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
-        owner_only(request, platform, caller)
+        user = approver(request, platform, caller)
         row = platform._store.get_bug_report(identifier)
         if not row or not awaiting_decision(row):
             raise HTTPException(409, "This proposal is no longer pending")
         scope = request.app.state.bug_report_config.feedback_approval_thread
         if not scope:
-            raise HTTPException(503, "Owner decisions are not configured")
+            raise HTTPException(503, "Feedback approvals are not configured")
         now = utc_now()
         platform._store.set_bug_report_status(identifier, {"decision": choice.decision,
             "reporter_user_id": row.get("reporter_user_id"), "decided_at": now, "expected_status": "escalated",
             "scope": {"repository": "yoav-zibin/course", "branch": "main", "thread_id": str(scope),
                       "api_origin": ["https", "buildplay.fun", 443]}, "expected_updated_at": choice.version},
-            changed_by="portal-owner", now=now)
+            changed_by="portal-approver:" + user.id, now=now)
         wake(identifier)
         return {"decision": choice.decision}
 

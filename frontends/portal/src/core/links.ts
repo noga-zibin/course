@@ -1,6 +1,6 @@
 export type PlayerLink = {kind: 'match'; id: string}
-  | {kind: 'game' | 'invite' | 'rematch' | 'chat' | 'friend' | 'build' | 'feedback' | 'user' | 'app-login'; id: string}
-  | {kind: 'screen'; id: 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback'};
+  | {kind: 'game' | 'invite' | 'rematch' | 'chat' | 'friend' | 'build' | 'feedback' | 'approvals' | 'user' | 'app-login'; id: string}
+  | {kind: 'screen'; id: 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals'};
 
 const productionOrigins = ['https://buildplay.fun', 'https://www.buildplay.fun'];
 
@@ -37,12 +37,14 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
   if(build&&/^[A-Za-z0-9_-]{16,80}$/.test(build))return {kind:'build',id:build};
   const feedback=fragment.get('feedback');
   if(feedback&&/^[a-f0-9]{32}$/.test(feedback))return {kind:'feedback',id:feedback};
+  const approval=fragment.get('approvals');
+  if(approval&&/^[A-Za-z0-9_-]{1,200}$/.test(approval))return {kind:'approvals',id:approval};
   for (const kind of ['app-login', 'rematch', 'invite', 'match', 'game', 'chat', 'friend'] as const) {
     const id = fragment.get(kind) || (kind !== 'app-login' ? url.searchParams.get(kind) : null);
     if (id && /^[A-Za-z0-9_-]{1,128}$/.test(id)) return {kind, id};
   }
   const screen = url.hash.slice(1);
-  if (['games', 'matches', 'local', 'chats', 'calls', 'store', 'daily-seed', 'streak', 'leaderboard', 'record', 'build', 'feedback'].includes(screen)) return {kind: 'screen', id: screen as 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback'};
+  if (['games', 'matches', 'local', 'chats', 'calls', 'store', 'daily-seed', 'streak', 'leaderboard', 'record', 'build', 'feedback', 'approvals'].includes(screen)) return {kind: 'screen', id: screen as 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals'};
   // A bare web Portal address and retired destinations open the catalog.
   return screen || url.protocol !== 'buildplay:' ? {kind: 'screen', id: 'games'} : null;
 }

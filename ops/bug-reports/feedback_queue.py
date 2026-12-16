@@ -47,3 +47,21 @@ def cursor(db, name):
 
 def checkpoint(db, name, value):
     db.execute("INSERT OR REPLACE INTO cursors VALUES(?,?)", (name, json.dumps(value)))
+
+
+
+def release_daily_jobs(state):
+    with database(state) as db:
+        migration = "immediate-feedback-v1"
+        if cursor(db, migration):
+            return
+        db.execute("""UPDATE jobs SET due=min(due, ?), priority=0
+                      WHERE finished IS NULL AND attempts=0
+                        AND source IN ('submission', 'reply', 'recovery')""", (time.time(),))
+        db.execute("""UPDATE jobs SET due=min(due, (SELECT min(created) FROM activity
+                          WHERE job=jobs.seq AND kind='queued')
+                          + coalesce(json_extract(input, '$.verification_delay'),
+                                     json_extract(input, '$.pending_delay'), 600))
+                      WHERE finished IS NULL AND attempts=0 AND source='followup'
+                        AND EXISTS (SELECT 1 FROM activity WHERE job=jobs.seq AND kind='queued')""")
+        checkpoint(db, migration, True)

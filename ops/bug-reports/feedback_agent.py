@@ -22,7 +22,7 @@ STATES = {"pending": "handling", "pending_user": "open", "pending_owner": "escal
           "pending_verification": "handling", "closed": "handled", "verified": "handled"}
 STRING = {"type": "string"}
 REPORT = schema({"state": {"type": "string", "enum": [*STATES, "acknowledged"]}, "investigation": STRING,
-                 "scope": {"type": "string", "enum": ["routine", "substantial", "player_experience_concern", "no_change"]},
+                 "scope": {"type": "string", "enum": ["routine", "game_change", "substantial", "player_experience_concern", "no_change"]},
                  "next_steps": STRING, "changes_summary": STRING, "score": {"type": ["integer", "null"]},
                  "rationale": STRING, "commit": STRING, "message": STRING, "reproduced": {"type": "boolean"}, "analysis_summary": STRING})
 AUDIT = schema({"findings": STRING, "changes": STRING, "reviews": {"type": "array", "items": schema({

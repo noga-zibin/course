@@ -96,9 +96,9 @@ class Store(Protocol):
 
     def user_feedback(self, user_id: str) -> list[dict]: ...
 
-    def feedback_events(self, report_id: str, after: int, user_id: str | None) -> dict | None: ...
+    def feedback_events(self, report_id: str, after: int, user_id: str | None, *, approval: bool = False) -> dict | None: ...
 
-    def feedback_attachment(self, report_id: str, message: str, index: int, user_id: str | None) -> dict | None: ...
+    def feedback_attachment(self, report_id: str, message: str, index: int, user_id: str | None, *, approval: bool = False) -> dict | None: ...
 
     def list_bug_reports(self, *, status: str | None, limit: int, after: str | None = None, mail_stage: str | None = None) -> tuple[list[dict[str, Any]], str | None]: ...
 
@@ -1018,22 +1018,25 @@ class InMemoryStore:
                     if row.get("reporter_user_id") == user_id and not row.get("automatic") and row["status"] != "deleted"]
             return sorted(rows, key=lambda r: (r["created_at"], r["id"]), reverse=True)
 
-    def feedback_events(self, report_id, after, user_id):
+    def feedback_events(self, report_id, after, user_id, *, approval=False):
+        from game_platform.bug_reports import awaiting_decision
+
         with self._bug_report_lock:
             row = self._bug_reports.get(report_id)
-            if not row or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic") or row["status"] == "deleted")):
+            if not row or (approval and not awaiting_decision(row)) or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic") or row["status"] == "deleted")):
                 return None
             events = row.get("conversation", [])
             return {"items": copy.deepcopy(events[after:after + 16]), "total": len(events), "state": row.get("feedback_state") or row["status"]}
 
-    def feedback_attachment(self, report_id, message, index, user_id):
+    def feedback_attachment(self, report_id, message, index, user_id, *, approval=False):
+        from game_platform.bug_reports import awaiting_decision
         from game_platform.agent_attachments import valid_media_key
         if not valid_media_key(message, index):
             return None
         with self._bug_report_lock:
             row = self._bug_reports.get(report_id)
             if (not row or row["status"] == "deleted" or row.get("automatic")
-                    or (user_id and row.get("reporter_user_id") != user_id)):
+                    or (approval and not awaiting_decision(row)) or (user_id and row.get("reporter_user_id") != user_id)):
                 return None
             files = row.get("initial_media", []) if message == "initial" else row.get("reply_media", {}).get(message, [])
             return copy.deepcopy(files[index]) if index < len(files) else None

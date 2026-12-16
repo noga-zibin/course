@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test';
-import {createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
+import {checkDrawer,createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
 test('feedback conversation can be reopened from its notification',async({baseURL,page,request})=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
@@ -111,4 +111,53 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   const saved=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path+'/messages');
   await send.click();
   expect((await saved).postDataJSON().text).toBe('It worked.');
+});
+
+test('trusted reviewers can decide from the approvals list or a report',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Approval reviewer'));
+  const prefix='/me/feedback-approvals';
+  const timestamp='2026-12-12T18:00:00+00:00';
+  const proposals=[{id:'a'.repeat(32),title:'Portal navigation suggestion',proposal:'Place match settings under the main menu.'},
+    {id:'b'.repeat(32),title:'Portal sign-in suggestion',proposal:'Show account choices before the sign-in form.'}]
+    .map(item=>({...item,state:'pending_owner',created_at:timestamp,updated_at:timestamp,requested_at:timestamp}));
+  let trusted=false;
+  const choices:unknown[]=[];
+  await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,build:0,feedback:0,
+    ...(trusted?{approvals:proposals.length}:{})}}));
+  await page.route('**'+prefix,route=>route.fulfill({json:{items:proposals}}));
+  await page.route('**'+prefix+'/*',route=>{
+    const id=new URL(route.request().url()).pathname.split('/').pop();
+    const index=proposals.findIndex(item=>item.id===id);
+    if(index<0)return route.fulfill({status:404});
+    if(route.request().method()==='POST'){
+      choices.push(route.request().postDataJSON());
+      proposals.splice(index,1);
+      return route.fulfill({json:{status:'accepted'}});
+    }
+    return route.fulfill({json:{...proposals[index],text:'Full report about sign-in.',screenshot:null,milestones:[]}});
+  });
+  await page.route('**'+prefix+'/*/events?*',route=>route.fulfill({json:{total:1,state:'pending_owner',
+    items:[{id:'turn-1',at:timestamp,role:'reporter',state:'open',text:'The first screen is confusing.'}]}}));
+  await loginAs(page,user);
+  await page.goto('/portal');
+  const attention=page.waitForResponse('**/users/me/attention');
+  await checkDrawer(page,async()=>{
+    await attention;
+    await expect(page.getByTestId('header-approvals')).toHaveCount(0);
+  });
+  trusted=true;
+  await checkDrawer(page,async()=>{
+    await expect(page.getByTestId('header-approvals').getByText('2',{exact:true})).toBeVisible();
+  });
+  await selectDrawerItem(page,'approvals');
+  await page.getByRole('button',{name:'Approve',exact:true}).first().click();
+  await expect(page.getByRole('heading',{name:'Portal navigation suggestion'})).toHaveCount(0);
+  await page.getByRole('link',{name:'View report'}).click();
+  await expect(page).toHaveURL(new RegExp('#approvals='+proposals[0].id+'$'));
+  await expect(page.getByText('Full report about sign-in.')).toBeVisible();
+  await expect(page.getByText('The first screen is confusing.')).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Reply to this report'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Decline',exact:true}).click();
+  await expect(page.getByText('No feedback awaiting approval.')).toBeVisible();
+  expect(choices).toEqual([{decision:'approved',version:timestamp},{decision:'declined',version:timestamp}]);
 });

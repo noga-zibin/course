@@ -156,10 +156,13 @@ def test_background_feedback_checks_are_silent_until_the_phase_changes(api):
     assert len([entry for entry in notifications if entry.event == "feedback"]) == 5
 
 
-def test_only_google_linked_owner_decides_the_current_proposal(api):
+def test_trusted_reviewer_decides_the_current_proposal(api):
     from game_platform.config import BugReportConfig
     owner = verified_user(api, "Owner", "google")
     reporter = api.new_user("Player")
+    reviewer = verified_user(api, "Trusted reviewer", "email")
+    trust = f"/admin/report-trust/{reviewer}"
+    assert api.client.put(trust + "?trusted=true", auth=AUTH).is_success
     api.client.app.state.bug_report_config = BugReportConfig(feedback_owner_id=owner,
                                                              feedback_approval_thread=uuid.uuid4())
     identifier = api.request("POST", "/bug-reports", as_user=reporter, json=payload()).json()["id"]
@@ -176,9 +179,25 @@ def test_only_google_linked_owner_decides_the_current_proposal(api):
     assert api.request("GET", "/me/feedback", as_user=owner).json()["trusted"] is True
     choice = {"decision": "approved", "version": item["updated_at"]}
     assert api.request("POST", proposals + "/" + identifier, as_user=reporter, json=choice).status_code == 403
-    assert api.request("POST", proposals + "/" + identifier, as_user=owner, json=choice).is_success
-    assert api.request("POST", proposals + "/" + identifier, as_user=owner, json=choice).status_code == 409
-    assert api.request("GET", proposals, as_user=owner).json()["items"] == []
+    detail = proposals + "/" + identifier
+    attention = "/users/me/attention"
+    assert "approvals" not in api.ok("GET", attention, as_user=reporter)
+    assert api.ok("GET", attention, as_user=reviewer)["approvals"] == 1
+    for suffix in ("", "/events", "/attachments/initial/0"):
+        assert api.request("GET", detail + suffix, as_user=reporter).status_code == 403
+    assert api.request("GET", "/me/feedback/" + identifier, as_user=reviewer).status_code == 404
+    assert api.ok("GET", detail, as_user=reviewer)["screenshot"] == payload()["screenshot"]
+    assert api.ok("GET", detail + "/events", as_user=reviewer)["items"][0]["text"] == "Waiting for a decision."
+    assert api.request("POST", detail, as_user=reviewer, json={**choice, "version": "stale"}).status_code == 409
+    assert api.request("POST", detail, as_user=reviewer, json=choice).is_success
+    assert api.client.get(path, auth=AUTH).json()["authorization"]["recorded_by"] == "portal-approver:" + reviewer
+    assert api.request("POST", detail, as_user=owner, json=choice).status_code == 409
+    assert api.request("GET", detail + "/events", as_user=reviewer).status_code == 404
+    assert api.ok("GET", proposals, as_user=owner)["items"] == []
+    assert api.ok("GET", attention, as_user=reviewer)["approvals"] == 0
+    assert api.client.put(trust + "?trusted=false", auth=AUTH).is_success
+    assert api.request("GET", proposals, as_user=reviewer).status_code == 403
+
 
 def test_delete_stops_writes_and_preserves_private_evidence(api):
     reporter, other = api.new_user("Reporter"), api.new_user("Other")

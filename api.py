@@ -629,20 +629,25 @@ def cancel_account_deletion(platform: Platform, caller_id: CallerId) -> UserOut:
 
 
 @router.get("/users/me/attention")
-def attention_counts(platform: Platform, caller_id: CallerId, response: Response) -> dict[str, int]:
+def attention_counts(platform: Platform, caller: Annotated[User, Depends(_get_authenticated_user)],
+                     request: Request, response: Response) -> dict[str, int]:
+    from game_platform.bug_reports import can_review_feedback, pending_approvals
     from game_platform.game_builder import Conversations
 
     store = platform._store
     builds = Conversations.for_store(store)
     response.headers["Cache-Control"] = "private, no-store"
-    return {
-        "matches": platform.count_matches_on_turn(caller_id),
-        "build": builds.replies_pending(caller_id) if builds is not None else 0,
+    counts = {
+        "matches": platform.count_matches_on_turn(caller.id),
+        "build": builds.replies_pending(caller.id) if builds is not None else 0,
         "feedback": sum(
-            1 for report in store.user_feedback(caller_id)
+            1 for report in store.user_feedback(caller.id)
             if report["state"] == "pending_user" and not report["verification_requested"]
         ),
     }
+    if can_review_feedback(caller, request.app.state.bug_report_config):
+        counts["approvals"] = sum(1 for _ in pending_approvals(store))
+    return counts
 
 
 @router.get("/users/me/notifications")

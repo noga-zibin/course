@@ -2026,10 +2026,12 @@ class QueryStore:
         rows = [public_summary(row) for doc in query.stream() if not (row := doc.to_dict()).get("automatic") and row.get("status") != "deleted"]
         return sorted(rows, key=lambda r: (r["created_at"], r["id"]), reverse=True)
 
-    def feedback_events(self, report_id, after, user_id):
+    def feedback_events(self, report_id, after, user_id, *, approval=False):
+        from game_platform.bug_reports import awaiting_decision
+
         ref = self.ref("bug_reports", report_id)
         row = self._read_doc(ref)
-        if not row or row.get("tombstone") or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic") or row["status"] == "deleted")):
+        if not row or row.get("tombstone") or (approval and not awaiting_decision(row)) or (user_id and (row.get("reporter_user_id") != user_id or row.get("automatic") or row["status"] == "deleted")):
             return None
         total = row.get("turn_count", 0)
         items = []
@@ -2038,14 +2040,15 @@ class QueryStore:
             items = page["items"][after % 16:min(16, total - after // 16 * 16)]
         return {"items": items, "total": total, "state": row.get("feedback_state") or row["status"]}
 
-    def feedback_attachment(self, report_id, message, index, user_id):
+    def feedback_attachment(self, report_id, message, index, user_id, *, approval=False):
+        from game_platform.bug_reports import awaiting_decision
         from game_platform.agent_attachments import get_media, valid_media_key
         if not valid_media_key(message, index):
             return None
         ref = self.ref("bug_reports", report_id)
         row = self._read_doc(ref)
         if (not row or row.get("tombstone") or row["status"] == "deleted" or row.get("automatic")
-                or (user_id and row.get("reporter_user_id") != user_id)):
+                or (approval and not awaiting_decision(row)) or (user_id and row.get("reporter_user_id") != user_id)):
             return None
         return get_media(self, ref.collection("body"), message, index)
 

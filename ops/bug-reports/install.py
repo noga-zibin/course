@@ -114,19 +114,14 @@ def main():
                           "[Slice]\nMemoryMax=3G\nMemorySwapMax=0\nCPUQuota=150%\nTasksMax=400\n")
     subprocess.run(["systemd-analyze", "--user", "verify", str(service), str(audit), str(timer),
                     str(slice_unit)], check=True)
-    (directory / "buildplay-feedback-approvals.service").write_text(
-        "[Unit]\nDescription=Send the daily feedback approvals\n[Service]\nType=oneshot\nUMask=0077\n"
-        + command + " approvals\nRestart=on-failure\nRestartSec=60\n")
-    (directory / "buildplay-feedback-approvals.timer").write_text(
-        "[Unit]\nDescription=Daily owner approval digest\n[Timer]\nOnCalendar=*-*-* 18:00:00 America/New_York\n"
-        "AccuracySec=1s\nPersistent=true\n[Install]\nWantedBy=timers.target\n")
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-    for retired in ("buildplay-bug-reports.timer", "buildplay-mail-backlog.timer", "buildplay-report-receipts.timer"):
+    for retired in ("buildplay-bug-reports.timer", "buildplay-mail-backlog.timer",
+                    "buildplay-report-receipts.timer", "buildplay-feedback-approvals.timer",
+                    "buildplay-feedback-approvals.service"):
         if (directory / retired).exists():
             subprocess.run(["systemctl", "--user", "disable", "--now", retired], check=True)
     subprocess.run(["systemctl", "--user", "enable", UNIT + ".service", AUDIT + ".timer"], check=True)
     subprocess.run(["systemctl", "--user", "restart", UNIT + ".service", AUDIT + ".timer"], check=True)
-    subprocess.run(["systemctl", "--user", "enable", "--now", "buildplay-feedback-approvals.timer"], check=True)
 
 
 if __name__ == "__main__":

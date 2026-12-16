@@ -103,7 +103,7 @@ The screenshot retains its original capture timestamp; diagnostics refresh on
 submission, so retrying a failed send includes its API failure and visible error.
 
 The screenshot and the description are the user's submitted evidence and can
-contain private information. Reports are private admin data. Their bodies do
+contain private information. Reports are private to their reporters and the review service. Trusted reviewers can see the original submission and conversation while a proposal awaits their decision. Their bodies do
 not enter ordinary HTTP request/response logs, and the feedback worker logs
 counts and delivery status only. Private automation snapshots are written with
 mode 600 inside a mode-700 state directory. Do not commit them, copy them into
@@ -233,6 +233,8 @@ Open **Feedback** at the bottom of the Portal menu to submit a bug, suggestion o
 
 Each report has a dedicated Sol conversation with medium reasoning on the review VM. The worker resumes the saved session for that report in a fresh checkout, with a ten-minute turn deadline and a 1,200 MiB memory limit. Reporter content is untrusted. Store private investigation in the administrative report and player-facing text in the timeline. The API checks account ownership on every list, detail and reply request. Acknowledged receipts and questions are handled in the Portal.
 
-Trusted reporters receive priority as reports and replies arrive. The daily review for other reporters begins at 3 p.m. New York time. Substantial changes still need owner approval. At 6 p.m. New York time a single email lists outstanding decisions and links to the owner's Feedback page. The owner can approve or decline each current proposal there. The hourly evaluator audits the report timeline.
+Reports and replies enter the same review queue as soon as they arrive. The agent can fix confirmed defects and implement changes confined to games. Substantial Portal changes, including new flows and significant interface changes, require approval before implementation.
 
-Manage explicit account trust with `python3 ops/bug-reports/reporter_trust.py USER_UUID on` or `off`. The private backend settings `bug_reports.feedback_owner_id` and `feedback_approval_thread` mirror the existing review service's verified pins and authorization scope. Only a Google-linked canonical owner account can decide proposals. Open the portal at `/portal#feedback` or one report at `/portal#feedback=REPORT_ID`.
+Trusted accounts see **Approvals** in the Portal menu, with a red count of pending proposals. Each proposal includes a summary and a link to its report, screenshot, attachments and conversation. Reviewers can approve or decline from either view. A decision resumes the report's agent and removes the proposal from the queue. The review worker sends Yoav one email per proposal still pending after 72 hours. The hourly evaluator audits the report timeline.
+
+Manage account trust with `python3 ops/bug-reports/reporter_trust.py USER_UUID on` or `off`. The private backend settings `bug_reports.feedback_owner_id` and `feedback_approval_thread` still identify the verified owner account and the worker's authorization scope. Open the queue at `/portal#approvals` or a pending proposal at `/portal#approvals=REPORT_ID`.

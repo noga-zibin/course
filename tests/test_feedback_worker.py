@@ -103,7 +103,7 @@ def test_stale_reply_uses_the_current_arrival_version(worker, tmp_path, monkeypa
     api.get.return_value = current
     monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
     if already_queued:
-        worker.schedule_report(tmp_path, {}, current)
+        worker.schedule_report(tmp_path, current)
     worker.process(tmp_path, {}, job)
     api.request.assert_not_called()
     with worker.queue.database(tmp_path) as db:
@@ -155,14 +155,16 @@ def test_retry_records_only_safe_validation_details(worker, tmp_path, capsys):
     assert "private report text" not in log
 
 
-def test_substantial_changes_require_owner_approval(worker):
+def test_substantial_portal_changes_require_explicit_approval(worker):
     result = {"scope": "substantial", "state": "verified", "commit": "a" * 40, "changes_summary": "Changed behavior"}
     policy = {"authorization_required": True, "explicitly_authorized": False,
               "authorization_pending": False, "authorization_declined": False}
-    with pytest.raises(ValueError, match="owner decision"):
+    with pytest.raises(ValueError, match="trusted approver decision"):
         worker.verify_authority(result, policy)
     worker.verify_authority({**result, "state": "pending_owner", "changes_summary": "", "commit": ""}, policy)
     worker.verify_authority({**result, "scope": "routine"}, policy)
+    worker.verify_authority({**result, "scope": "game_change"}, policy)
+    worker.verify_authority(result, {**policy, "explicitly_authorized": True})
 
 
 def test_confirmation_finishes_reply_without_reclosing_report(worker, tmp_path, monkeypatch):
@@ -241,31 +243,58 @@ def test_audit_preserves_verification_backoff_for_the_same_fix(
     assert replacement["priority"] == (10 if keep_schedule else 5)
 
 
-def test_daily_routing_uses_new_york_time_and_leaves_trusted_reports_ready(worker, tmp_path, monkeypatch):
-    from datetime import datetime
-    stamp = datetime.fromisoformat("2026-07-07T20:00:00+00:00").timestamp()
+def test_submissions_and_replies_share_the_immediate_queue(worker, tmp_path, monkeypatch):
+    stamp = 1_783_454_400
     monkeypatch.setattr(worker.time, "time", lambda: stamp)
-    monkeypatch.setattr(worker.review, "with_review_policy", lambda _, row: {"_review_policy": {"preauthorized": row["trust"]}})
-    for trusted in (True, False):
-        worker.schedule_report(tmp_path, {}, {"id": str(trusted), "trust": trusted, "status": "open",
-            "updated_at": "2026-07-07T20:00:00+00:00"})
+    submitted = {"status": "open", "updated_at": "2026-07-07T20:00:00+00:00"}
+    worker.schedule_report(tmp_path, {**submitted, "id": "new"})
+    worker.schedule_report(tmp_path, {**submitted, "id": "reply", "changed_by": "reporter"})
+    worker.schedule_report(tmp_path, {**submitted, "id": "pending", "status": "escalated"})
     with worker.queue.database(tmp_path) as db:
-        due = {row["report"]: row["due"] for row in db.execute("SELECT report,due FROM jobs")}
-    assert due["True"] == stamp
-    assert due["False"] == datetime.fromisoformat("2026-07-08T19:00:00+00:00").timestamp()
+        jobs = [(row["report"], row["source"], row["due"], row["priority"])
+                for row in db.execute("SELECT * FROM jobs ORDER BY seq")]
+    assert jobs == [("new", "submission", stamp, 0), ("reply", "reply", stamp, 0)]
 
-    # A follow-up queued under an earlier schedule can reach dispatch before its daily slot.
+
+def test_release_jobs_deferred_by_the_daily_schedule(worker, tmp_path, monkeypatch):
+    monkeypatch.setattr(worker.time, "time", lambda: 1000)
     with worker.queue.database(tmp_path) as db:
-        worker.queue.enqueue(db, "False", "early-followup", "followup")
-        job = db.execute("SELECT * FROM jobs WHERE event='early-followup'").fetchone()
-    api = Mock()
-    api.get.return_value = {"trust": False}
-    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
-    worker.process(tmp_path, {}, job)
+        for source in ("submission", "reply", "followup", "retry"):
+            worker.queue.enqueue(db, source, source, "submission" if source == "retry" else source,
+                                 {"verification_delay": 600} if source == "followup" else {}, priority=5, delay=86400)
+        db.execute("UPDATE jobs SET attempts=1 WHERE event='retry'")
+    monkeypatch.setattr(worker.time, "time", lambda: 1100)
+    worker.queue.release_daily_jobs(tmp_path)
     with worker.queue.database(tmp_path) as db:
-        assert db.execute("SELECT due FROM jobs WHERE seq=?", (job["seq"],)).fetchone()[0] == due["False"]
-        events = db.execute("SELECT kind FROM activity WHERE job=? ORDER BY id", (job["seq"],))
-        assert [row["kind"] for row in events] == ["queued", "deferred to daily review"]
+        assert [(row["due"], row["priority"]) for row in db.execute("SELECT * FROM jobs ORDER BY seq")] == [
+            (1100, 0), (1100, 0), (1600, 5), (87400, 5)]
+
+
+def test_reminds_once_per_proposal_after_three_days(worker, tmp_path):
+    from datetime import datetime
+
+    version = "2026-12-12T18:00:00+00:00"
+    pending = {"id": "a" * 32, "status": "escalated", "approval_requested_at": version}
+    decided = {**pending, "id": "b" * 32, "authorization": {"decision": "declined", "decided_at": version}}
+    changed = {**pending, "id": "c" * 32}
+    api, mail = Mock(), Mock()
+    api.pages.return_value = [[pending, decided, changed]]
+    api.get.side_effect = lambda identifier, **_: pending if identifier == pending["id"] else {
+        **changed, "status": "open"}
+    config = {"api_base": "https://buildplay.fun"}
+
+    worker.overdue_approvals(tmp_path, config, api, mail, "owner@example.org",
+                             now=datetime.fromisoformat("2026-12-15T17:59:59+00:00"))
+    api.get.assert_not_called()
+    mail.enqueue.assert_not_called()
+    for _ in range(2):
+        worker.overdue_approvals(tmp_path, config, api, mail, "owner@example.org",
+                                 now=datetime.fromisoformat("2026-12-15T18:00:00+00:00"))
+    mail.enqueue.assert_called_once()
+    payload = mail.enqueue.call_args.args[1]
+    assert payload["to"] == ["owner@example.org"]
+    assert "/portal#approvals=" + pending["id"] in payload["text"]
+    assert not any(call.args[0] == decided["id"] for call in api.get.call_args_list)
 
 
 @pytest.mark.parametrize("via_arrivals", [False, True])
