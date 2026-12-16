@@ -1,5 +1,6 @@
 """Exercise signed Play builds, versioning and stale-run guards without credentials."""
 import base64
+import zipfile
 import json
 import os
 from pathlib import Path
@@ -33,7 +34,7 @@ def build(tmp_path):
         directory.mkdir()
     capture = tmp_path / "gradle-inputs.json"
     fake = tmp_path / "fake-gradle.py"
-    fake.write_text("""import json, os, pathlib, sys
+    fake.write_text("""import json, os, pathlib, sys, zipfile
 pathlib.Path(os.environ['CAPTURE']).write_text(json.dumps({
     'args': sys.argv[1:],
     'properties': {key.removeprefix('ORG_GRADLE_PROJECT_'): value
@@ -42,7 +43,8 @@ pathlib.Path(os.environ['CAPTURE']).write_text(json.dumps({
 if os.environ.get('FAIL_GRADLE'): sys.exit(23)
 bundle=pathlib.Path('android/app/build/outputs/bundle/release/app-release.aab')
 bundle.parent.mkdir(parents=True,exist_ok=True)
-bundle.write_bytes(b'synthetic bundle fixture')
+with zipfile.ZipFile(bundle, "w") as archive:
+    archive.writestr("base/dex/classes.dex", b"synthetic bundle fixture")
 print('Synthetic Gradle finished')
 """)
     (app / "android/gradlew").write_text('exec python3 "$FAKE_GRADLE" "$@"\n')
@@ -75,7 +77,8 @@ def test_configured_password_reaches_gradle_without_command_line_or_log_exposure
         assert inputs["properties"][f"android.injected.signing.{kind}.password"] == PASSWORD
     assert PASSWORD not in " ".join(inputs["args"])
     assert PASSWORD not in result.stdout + result.stderr + (workspace / "buildplay-aab-build.log").read_text()
-    assert (workspace / "BuildPlay.aab").read_bytes() == b"synthetic bundle fixture"
+    with zipfile.ZipFile(workspace / "BuildPlay.aab") as archive:
+        assert archive.read("base/dex/classes.dex") == b"synthetic bundle fixture"
 
 
 def test_upload_keystore_is_private_and_byte_identical(build):

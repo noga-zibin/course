@@ -502,7 +502,7 @@ const Auth = (() => {
         });
         if (!dialogActive(dialog)) return;
         if (kind === "email" && started.user_id && started.password) {
-          if (dialog.mode === "link") throw new Error("Sign out before using a shared review account.");
+          if (dialog.mode === "link") throw new Error(I18n.t("ui.auth.review_sign_out", {}, "Sign out before using a shared review account."));
           input.value = "";
           finishLogin(dialog, started);
           return;

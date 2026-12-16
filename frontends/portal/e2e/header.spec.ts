@@ -1,3 +1,4 @@
+import {stubEmptyInbox} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 import {createGame,createUser,loginAs,uniqueName} from './helpers';
@@ -239,6 +240,7 @@ test('header icons open inbox, account and the bug form from the match menu with
 });
 
 test('game details and browsing share the left drawer without a full-screen button',async({page,request})=>{
+  await stubEmptyInbox(page);
   const name=uniqueName('Navigation game'),id=await createGame(request,name);
   await loginAs(page,await createUser(request,uniqueName('Navigation player')));
   for(const width of [320,390,1440]){

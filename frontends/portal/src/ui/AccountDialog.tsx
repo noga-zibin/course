@@ -178,7 +178,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       const result=await p.actions.requestCode(selected,value,delivery,phoneCountry);
       guard();
       if(selected==='email'&&result.user_id&&result.password){
-        if(p.account)throw new Error('Sign out before using a shared review account.');
+        if(p.account)throw new Error(t('ui.auth.review_sign_out','Sign out before using a shared review account.'));
         setIdentifier('');
         await p.actions.importLogin(result);
         if(current.current.visible&&current.current.dialog===dialog)onClose();

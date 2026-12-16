@@ -1,3 +1,4 @@
+import {stubEmptyInbox} from './helpers';
 import {currentMatchId,createGame,createUser,loginAs,submitGameFixture,uniqueName} from './helpers';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +25,7 @@ async function rememberBoard(page:Page){
 }
 
 for(const width of [390,1440])test(`match keeps its fitted board unchanged beneath a closable menu and floating remote at ${width}px`,async({page,request},info)=>{
+  await stubEmptyInbox(page);
   const owner=await createUser(request,uniqueName('Menu owner'));
   const gameId=await createGame(request,uniqueName('Match menu game'));
   const response=await request.get(`/games/${gameId}`);expect(response.ok(),await response.text()).toBeTruthy();
@@ -308,6 +310,7 @@ async function leavingGame(request:APIRequestContext){
 }
 
 test('a multiplayer lobby starts on the final join and exposes names, navigation and leaving in a closable menu',async({page,browser,request,baseURL},info)=>{
+  await stubEmptyInbox(page);
   const gameId=await leavingGame(request);
   const host=await createUser(request,uniqueName('Menu lobby host')),guest=await createUser(request,uniqueName('Menu lobby guest'));
   await loginAs(page,host);await page.goto(`/portal#game=${gameId}`);

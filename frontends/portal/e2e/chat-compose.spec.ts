@@ -1,3 +1,4 @@
+import {stubEmptyInbox} from './helpers';
 import {expect,test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createGame,createUser,loginAs,selectDrawerItem,uniqueName} from './helpers';
@@ -100,6 +101,7 @@ test('chat creation requires another player and sends each recipient once',async
 });
 
 test('Google contact import retries an interrupted upload and shows matched contacts',async({page,request})=>{
+  await stubEmptyInbox(page);
   const account=await createUser(request,uniqueName('Contact importer'));
   await loginAs(page,account);
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture-client'}}));
@@ -370,6 +372,7 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
 });
 
 test('a single friend code previews the player before opening a direct chat',async({page,request})=>{
+  await stubEmptyInbox(page);
   const me=await createUser(request,uniqueName('Code recipient'));
   const friend=await createUser(request,uniqueName('Code sender'));
   await loginAs(page,me);
@@ -575,6 +578,7 @@ test('pasting a photo sends it immediately and keeps the message text',async({pa
 });
 
 test('a chat message sent offline survives navigation and is delivered once on reconnect',async({page,context,request})=>{
+  await stubEmptyInbox(page);
   const account=await createUser(request,uniqueName('Offline sender'));
   await loginAs(page,account);
   const room={id:'e'.repeat(64),members:{[account.id]:account.display_name,peer:'Ada'},title:''};

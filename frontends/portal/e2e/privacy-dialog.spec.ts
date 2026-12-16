@@ -24,7 +24,8 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   await expect(content).toBeVisible();
   await expect(page.getByRole('heading',{name:'Privacy Policy for BuildPlay',exact:true})).toBeVisible();
   await expect(content).toContainText(updated);
-  await expect(content).toContainText('Unexpected client errors automatically send recent diagnostics and your account identity when available, without a screenshot, dialog or action from you.');
+  await expect(content).toContainText('BuildPlay asks for permission at the first reportable error.');
+  await expect(content).toContainText('Turning reports off deletes pending automatic reports.');
   await expect(content).toContainText('Automatic reports have rate limits and duplicate suppression.');
   await expect(content).toContainText('OpenAI Codex');
   await expect(content).toContainText('are removed when account deletion completes.');

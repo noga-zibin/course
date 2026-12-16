@@ -72,6 +72,7 @@ test('admin sign-in remains usable when the translation script fails',async({pag
   await googleWidget(page,'invalid-loopback-google-credential');
   await page.goto('/auth/admin-login');
   await expect(page.getByRole('button',{name:'Synthetic Google sign-in'})).toBeVisible();
+  await page.getByRole('button',{name:'Don’t send',exact:true}).click();
   await page.getByRole('button',{name:'Synthetic Google sign-in'}).click();
   await expect(page.getByRole('alert')).toHaveText('Google sign-in could not be verified. Sign in again.');
 });

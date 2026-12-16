@@ -16,6 +16,15 @@ Apple asks about retained collection, use, identity linkage and cross-company tr
 | Error reports, support and screenshots | Crash, performance and other diagnostics, customer support, photos/screenshots, user ID | Crash logs, diagnostics, other performance data, photos, messages, IDs | Automatic diagnostics can include identity. Manual reports can contain visible private content. Inspect queues, support records, retention, third-party processing and whether opt-out is available. |
 | [Safety reports](../../safety_reports.py) | User ID, customer support, other user content | User IDs, other user-generated content | A user chooses a category. Internal account and conversation IDs go to the monitored safety inbox. Message text and files are excluded. Check mailbox and queue retention and handling of requested deletions. |
 
+## Play Console draft on December 16, 2026
+
+Saved as a draft and checked by exporting again after reload. No submission was made. The draft covers 19 collected types. See [Google’s definitions](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en).
+
+- Contacts cover optional imports and social features. Messages include private chats, groups and builder conversations. Optional attachment uploads cover photos, videos, documents, recordings, music and other audio. These answers do not imply that calls are recorded.
+- Game searches can reach the server. Error reports can include crash information and diagnostics. Visitors have a persistent client ID even without push notifications. Email and phone sign-in are optional because guests can play.
+- First-party campaign measurement links account creation and match activity to campaign links. The draft includes marketing as a purpose for account IDs, interactions and other actions. It does not declare ad delivery.
+- Before submission, resolve the token ledger classification and confirm the sharing exceptions for user-directed transfers and service providers. Verify the live notice, including contact deletion, and check every active release. The draft preserves the existing encryption and sharing answers pending that review.
+
 ## AI data sharing
 
 - [ ] Verify that declining the first builder send leaves the draft and attachments on the device. Test a new build and a reply, account switching, withdrawal under Account, and the next send after withdrawal. Existing submissions and in-progress processing cannot be recalled.

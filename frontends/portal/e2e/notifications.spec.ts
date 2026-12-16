@@ -74,6 +74,7 @@ test('a current account still sees a failed notification enrollment',async({page
   await page.goto('/portal');await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Enable on this device',exact:true}).click();
   await expect(page.getByText('Not enabled on this device',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Don’t send',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByText('Current device enrollment failed.',{exact:true})).toBeVisible();
 });
@@ -98,6 +99,7 @@ test('a rejected enrollment from the previous account stays out of the next acco
   await logoutAndSignIn(page,bob);
   const failed=page.waitForResponse(response=>response.url().endsWith('/push/subscriptions')&&response.request().method()==='POST'&&response.status()===403);
   release();await failed;
+  await page.getByRole('button',{name:'Don’t send',exact:true}).click();
   // A completed current-account enrollment proves that the old operation has
   // finished and the controller queue advanced, without a timing-only wait.
   await selectDrawerItem(page,'account');
@@ -244,6 +246,7 @@ test('the inbox updates automatically, keeps one named opponent update per match
   });
   await notification.click();await expect(notification).toContainText('Please try opening this notification again.');
   expect((await inbox(request,bob)).items.map((item:any)=>item.id)).toEqual([latest.id]);
+  await page.getByRole('button',{name:'Don’t send',exact:true}).click();
   await notification.click();await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
   expect((await inbox(request,bob)).items).toEqual([]);

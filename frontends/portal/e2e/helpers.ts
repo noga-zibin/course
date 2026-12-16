@@ -91,3 +91,9 @@ export async function currentMatchId(page:Page):Promise<string>{
   expect(preview.ok()).toBeTruthy();
   return (await preview.json()).match.id;
 }
+
+// The loopback server uses memory storage. Its query-only messenger inbox
+// otherwise returns 503 when a fixture opens the chats panel.
+export async function stubEmptyInbox(page:Page){
+  await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:[],older:null}}));
+}
