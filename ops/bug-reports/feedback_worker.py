@@ -509,7 +509,13 @@ def evaluate(state, config):
             for review_item in reviews:
                 run = review_item["run"]
                 item = known[run]
-                if review_item["revisit"] and item["finished"]:
+                if not review_item["revisit"]:
+                    continue
+                # The review can finish while the audit is reading the live ledger.
+                completed = db.execute(
+                    "SELECT 1 FROM jobs WHERE run=? AND finished IS NOT NULL", (run,)
+                ).fetchone()
+                if completed:
                     queue.enqueue(db, item["report"], "audit:" + run, "audit",
                                   {"findings": review_item["finding"]}, priority=5)
             db.execute("INSERT INTO audits VALUES(?,?)", (time.time(), json.dumps(result)))

@@ -1,4 +1,5 @@
 """Recovery tests for the boundary between Codex, report writes and email delivery."""
+from contextlib import nullcontext
 import importlib
 import json
 from pathlib import Path
@@ -14,6 +15,35 @@ def worker(monkeypatch, tmp_path):
     monkeypatch.setattr(mod.review, "with_review_policy", lambda *args: {"_review_policy": {"preauthorized": True}})
     mod.queue.initialize(tmp_path)
     return mod
+
+
+def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
+        worker, tmp_path, monkeypatch):
+    identifier = "a" * 32
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "submission", "submission")
+        job = db.execute("SELECT * FROM jobs").fetchone()
+
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+
+    def audit(*_):
+        packet = json.loads((tmp_path / "activity.json").read_text())
+        assert packet[0]["finished"] is None
+        worker.finish(tmp_path, job)
+        return {"findings": "The saved review missed a check.", "changes": "", "reviews": [
+            {"run": job["run"], "finding": "Carry forward the missing check.", "revisit": True},
+        ]}
+
+    monkeypatch.setattr(worker.agent, "invoke", audit)
+    worker.evaluate(tmp_path, {})
+
+    with worker.queue.database(tmp_path) as db:
+        correction = db.execute("SELECT * FROM jobs WHERE source='audit'").fetchone()
+        assert correction["event"] == "audit:" + job["run"]
+        assert correction["report"] == identifier
+        assert json.loads(correction["input"]) == {"findings": "Carry forward the missing check."}
 
 
 def test_restart_after_report_write_finishes_outbox_without_another_agent(worker, tmp_path, monkeypatch):
