@@ -12,7 +12,7 @@ from xml.etree import ElementTree
 import av
 import numpy as np
 
-from connect4 import reserve_motion
+from disc_drop import reserve_motion
 from tracking import checker_segments, full_sweeps
 
 BOARD = 'Game board. Use pieces and highlighted destinations.'
@@ -187,7 +187,7 @@ def benchmark(args):
                     round((top+bottom)/2 + (point['y']-bounds['y']-bounds['height']/2)*scale))
         src = project(pose['source'])
         target = project(pose['destination'])
-        if args.scenario == 'report' or pose.get('game') == 'connect4':
+        if args.scenario == 'report' or pose.get('game') == 'disc_drop':
             if args.scenario == 'report':
                 bug = center(device.bounds(REPORT))
                 times, frames, bracket = device.record(result, 'report', f'tap {bug[0]} {bug[1]}')
@@ -201,7 +201,7 @@ def benchmark(args):
                 if saved_match(device, dest, pose)['move_count'] != pose['moveCount']:
                     raise RuntimeError('Tracking along the reserve unexpectedly placed a disc')
             else:
-                raise ValueError('Use tracking or report with the Connect Four fixture')
+                raise ValueError('Use tracking or report with the Disc Drop fixture')
             (result/'metrics.json').write_text(json.dumps(row, indent=2)+'\n')
             print(sample+1, json.dumps(row), flush=True)
             continue

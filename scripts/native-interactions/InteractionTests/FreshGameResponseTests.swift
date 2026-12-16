@@ -34,7 +34,7 @@ final class FreshGameResponseTests: XCTestCase {
         let submit=app.buttons["Continue as guest"]
         tap(submit,"guest","create-guest")
         XCTAssertTrue(submit.waitForNonExistence(timeout:20))
-        for (slug,id) in [("connect4","e299b14e-480d-44f3-8132-74282a46cebc"),("backgammon","5f5293c3-2a3a-4eec-b631-9debf59be0ca")] {
+        for (slug,id) in [("disc_drop","e299b14e-480d-44f3-8132-74282a46cebc"),("backgammon","5f5293c3-2a3a-4eec-b631-9debf59be0ca")] {
             for (mode,label) in [("pass_and_play","Pass and play"),("computer","Play against the computer")] {
                 let scenario=slug+"-"+mode
                 // Open the real game detail route. The catalog and search are also

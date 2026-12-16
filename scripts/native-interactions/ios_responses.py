@@ -79,7 +79,7 @@ def run(app,fixtures,output,device,profile,fresh=False,checker_pair=False,rapid=
             if envelope['key'].startswith('buildplay.shared.v1.'):
                 matches.update(json.loads(envelope['value']).get('local',{}))
         results={'guest':{'verified':bool(matches)}}
-        for slug,game_id in [('connect4','e299b14e-480d-44f3-8132-74282a46cebc'),('backgammon','5f5293c3-2a3a-4eec-b631-9debf59be0ca')]:
+        for slug,game_id in [('disc_drop','e299b14e-480d-44f3-8132-74282a46cebc'),('backgammon','5f5293c3-2a3a-4eec-b631-9debf59be0ca')]:
             for mode in ('pass_and_play','computer'):
                 m=next((m for m in matches.values() if m['game_id']==game_id and m['match_kind']==mode),None)
                 results[slug+'-'+mode]={'verified':m is not None,'mode':mode,'version':m and m['game_version']}

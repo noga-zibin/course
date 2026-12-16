@@ -12,18 +12,26 @@ const key='buildplay.shared.v1.visitor',filename=createHash('sha256').update(key
 const date='2026-01-01T00:00:00.000Z';
 type Point={x:number;y:number};
 type Action={id:string; label?:string; at?:Point; to?:Point; lift?:number; until?:string; absent?:string; spentDie?:Point};
-async function published(slug:string,id:string) {
+const pins=JSON.parse(readFileSync(path.join(__dirname,'../../store/capture/games.json'),'utf8'));
+const digest=(code:string)=>createHash('sha256').update(code).digest('hex');
+async function published(slug:string) {
+  const {id,version,hashes}=pins[slug];
   let raw;
   if(packages)raw=JSON.parse(readFileSync(path.join(packages,slug+'-public.json'),'utf8'));
   else {
-    const response=await fetch('https://buildplay.fun/games/'+id);
+    const response=await fetch('https://buildplay.fun/games/'+id+'/versions/'+version);
     if(!response.ok)throw Error('Could not read the published package for '+slug);
     raw=await response.json();
   }
   if(raw.id!==id||!Number.isSafeInteger(raw.version)||raw.deleted||raw.published===false||
     !raw.server_code||!raw.declarative_ui||!raw.supports_local_practice)throw Error('Incomplete published game '+slug);
+  if(raw.version!==version || digest(raw.server_code)!==hashes.server_code ||
+    digest(raw.declarative_ui.ui_code)!==hashes.ui_code)throw Error('Unreviewed benchmark package: '+slug);
+  // The benchmark's direct reducer call bypasses the portal's title localization.
+  const strings=raw.declarative_ui.strings;
+  if(strings?.title && raw.hidden_alternative_names?.includes(strings.title))strings.title=raw.name;
   // Store only the fields read by the local player and rules runtime.
-  return Object.fromEntries(['id','version','name','description','server_code','declarative_ui','game_schemas','renderer_type',
+  return Object.fromEntries(['id','version','name','hidden_alternative_names','description','server_code','declarative_ui','game_schemas','renderer_type',
     'allowed_player_counts','all_state_public','public_rules_state','supports_local_practice','match_display','game_ui_rules','game_logic_rules','tutorial_text'].map(k=>[k,raw[k]]));
 }
 function makeCase(slug:string,game:any,mode:string,level:number,setup=false,midgame=false){
@@ -138,12 +146,20 @@ function makeCase(slug:string,game:any,mode:string,level:number,setup=false,midg
   const data={version:1,responses:{['/games/'+game.id+'/versions/'+game.version]:game},queues:{},conflicts:{},local:{[match.id]:match},archives:[],archivedMatches:[],selectedId:match.id};
   writeFileSync(path.join(dir,filename),JSON.stringify({key,value:JSON.stringify(data)}));
   const scenario={id,game:slug,version:game.version,mode,level,setup,filename,match:match.id,moveCount:ctx.move_count,bounds,actions,expected,expectedMoves};
+  // Android tracks a horizontal drag over the reserve without submitting a move.
+  if(slug==='disc_drop' && mode==='pass'){
+    const source=actions.find(action=>action.id==='drag-disc')?.at;
+    if(!source || ctx.move_count!==6)throw Error('Missing six-move reserve position');
+    const pose={game:slug,id:match.id,moveCount:ctx.move_count,filename,bounds,
+      checker:'Player 1 reserve disc: Move',source,destination:{x:325,y:source.y}};
+    writeFileSync(path.join(dir,'pose.json'),JSON.stringify(pose,null,2));
+  }
   writeFileSync(path.join(dir,'scenario.json'),JSON.stringify(scenario,null,2));return scenario;
 }
 async function main(){
-  const bg=await published('backgammon','5f5293c3-2a3a-4eec-b631-9debf59be0ca');
-  const four=await published('connect4','e299b14e-480d-44f3-8132-74282a46cebc');
-  const cases=[makeCase('connect4',four,'pass',0),makeCase('connect4',four,'computer',0),makeCase('backgammon',bg,'pass',1),
+  const bg=await published('backgammon');
+  const disc=await published('disc_drop');
+  const cases=[makeCase('disc_drop',disc,'pass',0),makeCase('disc_drop',disc,'computer',0),makeCase('backgammon',bg,'pass',1),
     ...[0,1,2,3].map(i=>makeCase('backgammon',bg,'computer',i)),makeCase('backgammon',bg,'computer',1,true),
     makeCase('backgammon',bg,'pass',1,false,true)];
   writeFileSync(path.join(directory,'scenarios.json'),JSON.stringify(cases,null,2));

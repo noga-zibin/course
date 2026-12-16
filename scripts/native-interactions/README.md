@@ -1,6 +1,6 @@
 # Native board interaction measurements
 
-The fixture plays Backgammon's checked-in rules through setup and both opening rolls. It chooses a legal single-die move, derives the touch coordinates from the renderer, and calculates the expected checker counts and owners by applying that move. Both platforms use the same saved position and run the release app in local UI test mode.
+The fixture plays the pinned Backgammon rules from the live API through setup and both opening rolls. It chooses a legal single-die move, derives the touch coordinates from the renderer, and calculates the expected checker counts and owners by applying that move. Both platforms use the same saved position and run the release app in local UI test mode.
 
 ## Android
 
@@ -17,12 +17,12 @@ The default package is `fun.buildplay.debug`. Each sample starts a fresh app pro
 
 Each sample directory contains the video, input bracket, frame timestamps and metrics. Tap latency starts immediately before input injection and includes the recorded injection overhead. The checker selection metric detects the first frame with the legal point visibly highlighted. The report metric detects the transition to the visible dialog. During free dragging, the recorder separately measures when the checker first uncovers the wood beneath it and the intervals between distinct checker positions. On a verified legal drop, it measures the time from the end of input injection until the spent die visibly dims and stays dim. Emulator load, density, GPU and screen recording affect the absolute numbers. Use the same device configuration for comparisons.
 
-For Connect Four, export the six-move native fixture and use a disposable emulator with an empty visitor store or this fixture already installed. Each report trial starts on the same board. The tracking trial follows the yellow reserve disc across the screen and checks that the saved move count stays at six.
+For Disc Drop, export the six-move native fixture and use a disposable emulator with an empty visitor store or this fixture already installed. Each report trial starts on the same board. The tracking trial follows the yellow reserve disc across the screen and checks that the saved move count stays at six.
 
 ```sh
-python3 scripts/native-interactions/connect4.py /tmp/connect-four-fixture
-python3 scripts/native-interactions/android.py --serial emulator-5554 --fixture /tmp/connect-four-fixture --output /tmp/connect-four-drag --scenario tracking
-python3 scripts/native-interactions/android.py --serial emulator-5554 --fixture /tmp/connect-four-fixture --output /tmp/connect-four-report --scenario report
+frontends/portal/node_modules/.bin/tsx scripts/native-interactions/response-fixtures.ts /tmp/response-fixtures
+python3 scripts/native-interactions/android.py --serial emulator-5554 --fixture /tmp/response-fixtures/disc_drop-pass --output /tmp/disc-drop-drag --scenario tracking
+python3 scripts/native-interactions/android.py --serial emulator-5554 --fixture /tmp/response-fixtures/disc_drop-pass --output /tmp/disc-drop-report --scenario report
 ```
 
 ## iOS

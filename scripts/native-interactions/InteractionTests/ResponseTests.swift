@@ -121,8 +121,8 @@ final class ResponseTests: XCTestCase {
         }
         Thread.sleep(forTimeInterval:1.3)
     }
-    func testConnectPass() throws { try runCase("connect4-pass") }
-    func testConnectComputer() throws { try runCase("connect4-computer") }
+    func testDiscDropPass() throws { try runCase("disc_drop-pass") }
+    func testDiscDropComputer() throws { try runCase("disc_drop-computer") }
     func testBackgammonPass() throws { try runCase("backgammon-pass") }
     func testEasy() throws { try runCase("backgammon-computer-easy") }
     func testMedium() throws { try runCase("backgammon-computer-medium") }

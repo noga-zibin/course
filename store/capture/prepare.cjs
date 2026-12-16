@@ -28,6 +28,7 @@ function releaseGame(slug) {
       'version',
       'id',
       'name',
+      'hidden_alternative_names',
       'all_state_public',
       'public_rules_state',
       'match_display',
@@ -48,7 +49,7 @@ function releaseGame(slug) {
 const assets = {},
   covers = {},
   boards = {};
-const games = ['chess', 'checkers', 'connect4', 'backgammon', 'mancala', 'reversi', 'hex'];
+const games = ['chess', 'checkers', 'disc_drop', 'backgammon', 'mancala', 'reversi', 'hex'];
 for (const id of games) {
   const raw = releaseGame(id);
   const coverPath = '/games/' + raw.id + '/versions/' + raw.version + '/cover';
@@ -85,7 +86,7 @@ for (const id of games) {
   };
   let result = rules.newMatch(ctx);
   const moves =
-    id === 'connect4'
+    id === 'disc_drop'
       ? [3, 2, 4, 3, 1, 5, 2, 1, 2, 3, 3, 2, 5, 4, 6, 0, 4, 5, 1, 4, 0, 6].map((column) => ({ column }))
       : id === 'chess'
         ? [

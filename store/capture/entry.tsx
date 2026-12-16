@@ -83,15 +83,15 @@ const scenes = [
   'backgammon',
   'build',
   'four',
-  'connect4',
+  'disc_drop',
 ];
 function stage(scene) {
-  const id = scene === 'four' ? 'connect4' : scene === 'chessCall' ? 'chess' : scene;
+  const id = scene === 'four' ? 'disc_drop' : scene === 'chessCall' ? 'chess' : scene;
   const frames = boards[id],
     detail = scene === 'detail';
   globalThis.demoScreen = scene === 'build' ? 'build' : scene === 'chat' ? 'chats' : 'games';
   globalThis.demoRoom = scene === 'chat' ? room.id : '';
-  globalThis.demoCall = ['call', 'connect4', 'chessCall'].includes(scene)
+  globalThis.demoCall = ['call', 'disc_drop', 'chessCall'].includes(scene)
     ? {
         owner: JSON.stringify([base.baseUrl, account.id]),
         room: room.id,
