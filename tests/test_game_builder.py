@@ -1038,6 +1038,12 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
     assert calls == ["rehearse"] + ["complete"] * (3 if last_edit else 2)
 
 
+def test_incomplete_rule_result_trace_identifies_only_the_callback():
+    assert game_builder.diagnostic_fields("game.newMatch must return state and turn") == {
+        "reason": "missing_state_or_turn", "callback": "newMatch",
+    }
+
+
 def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     traces = []

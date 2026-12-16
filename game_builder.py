@@ -186,7 +186,8 @@ unstructured authoring turn or when the worker requests them.
    ctx.pot and pay only active humans. Throw new InvalidMove('Illegal move') on invalid moves.
    For public state, omit viewFor and use the same state and view schemas.
 2. The declarative UI uses format 'buildplay-ui', version 1, viewport, boards,
-   piece_types, strings, and ui_code. gameUI.reduce returns {scene,local_state,make_move}.
+   piece_types, strings, and ui_code. gameUI.reduce always returns {scene} with optional
+   local_state for selections. Include make_move only when submitting a move.
    Read state from message.view or message.state. A ui_event supplies state_changed
    and event. Offer legal piece taps and drops only for the acting seat. A
    button in scene.controls has id, kind:'button', label. It can implement a single
@@ -352,7 +353,10 @@ LOCALIZATION_STAGE = output_object({
     for locale in LOCALE_CODES if locale != "en"
 })
 RULE_BODY_BINDINGS = (
-    "In structured rules new_match has only ctx. The apply_move body has state, playerSeat, move, ctx "
+    "In structured rules new_match has only ctx. After building the initial state, explicitly "
+    "return {state: initialState, turn: [firstSeat]} with the actual starting seat. Both new_match and "
+    "apply_move must wrap the state and turn in one result object. The state schema describes only "
+    "the inner state. The apply_move body has state, playerSeat, move, ctx "
     "and id. The computer_move, random_move and view_for bodies have state, playerSeat, ctx and id. "
     "For a player, id is the string ctx.players[playerSeat].id. Use playerSeat for zero-based roster "
     "indexes and id for player identity, including winner_ids. For a spectator view, id is null and "
@@ -680,6 +684,8 @@ def diagnostic_fields(error):
         fields.update(reason="missing_reducer_result", input_type=missing[1])
     elif large := re.search(r"Reducer response for (state_changed|ui_event) is ([0-9]{1,9}) UTF-8 bytes", error):
         fields.update(reason="oversized_reducer_result", input_type=large[1], result_bytes=int(large[2]))
+    elif callback := re.search(r"game\.(newMatch|applyMove) must return state and turn", error):
+        fields.update(reason="missing_state_or_turn", callback=callback[1])
     elif "no offered UI action emits" in error:
         fields["reason"] = "unreachable_move"
     elif "timed out" in error or "exceeded its time limit" in error:
