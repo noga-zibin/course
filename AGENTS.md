@@ -158,10 +158,11 @@ Use explicit failure events to identify recorded retry causes. A
 but the same exception also records a lost session. A delivery timestamp
 records worker bookkeeping.
 
-Check the snapshot's finish time even when the packet contains only a start
-event for that run. The finish time establishes that the job ended by the
-snapshot, while the event describing its disposition may be outside the
-packet. A superseded event records that the worker retired a stale job. It
+Check the snapshot's finish time even when the packet contains only a queue
+or start event for that run. For a finished job, a queue event records its
+earlier state and the finish time establishes that it ended by the snapshot.
+Leave its disposition open if the terminal event is absent. A superseded
+event records that the worker retired a stale job. It
 does not establish that a replacement completed or that the player received
 a reply.
 
@@ -169,11 +170,16 @@ Use scheduling evidence to assess dispatch order and lateness. A poll can
 advance the saved due time without incrementing attempts. If a snapshot due
 time falls after the recorded start, report the two observations and leave
 original dispatch timing and the reason for the reschedule open unless the
-packet establishes them. Use a queued follow-up's due time and the snapshot
-time to distinguish scheduled waiting from overdue work. The worker can
+packet establishes them. Use an unfinished follow-up's due time and the
+snapshot time to distinguish scheduled waiting from overdue work. For a
+finished job, the interval from saved due time to finish can include both
+waiting and processing. The worker can
 enqueue a successor before recording its predecessor's completion. If the
 packet omits report identity, neighboring events alone cannot establish a
-predecessor-successor relationship. If it lacks the eligible job set, report
-the observed event order and qualify what can be concluded about dispatch.
+predecessor-successor relationship. Dispatch orders eligible jobs by
+priority and then queue sequence, excludes reports with active work and
+reserves a slot for live arrivals while historical work is active. If the
+packet lacks the eligible job set and active slots at dispatch, report the
+observed event order and leave dispatch compliance open.
 Request a revisit only when evidence identifies a completed outcome that
 needs correction.
