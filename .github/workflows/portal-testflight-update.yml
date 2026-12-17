@@ -45,6 +45,31 @@ jobs:
           runtime=$(python3 scripts/testflight-runtime.py)
           uploaded=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
             -f name="$runtime" --jq '[.artifacts[] | select(.expired == false)] | length')
+          # Existing binaries include playwright.config.ts in their runtime hash.
+          # A browser test change alone must not strand those TestFlight users.
+          if [ "$uploaded" -eq 0 ]; then
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main"
+                and (.name | test("^buildplay-ios-[0-9a-f]{64}$")))][0] | [.workflow_run.head_sha, .name] | @tsv')
+            read -r source_sha recorded_runtime <<< "$latest"
+            if [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              git fetch --no-tags --depth=1 origin "$source_sha"
+              # Check every native input, including the hash script itself,
+              # then recompute the uploaded key with today's build settings.
+              if git diff --quiet "$source_sha" HEAD -- . ../../.github/workflows/portal-apps.yml \
+                  ':!src' ':!e2e' ':!tests' ':!index.ts' ':!README.md' ':!playwright.config.ts'; then
+                git worktree add --detach --no-checkout "$RUNNER_TEMP/uploaded" "$source_sha"
+                mkdir -p "$RUNNER_TEMP/uploaded/frontends/portal/scripts"
+                cp scripts/testflight-runtime.py "$RUNNER_TEMP/uploaded/frontends/portal/scripts/"
+                candidate=$(python3 "$RUNNER_TEMP/uploaded/frontends/portal/scripts/testflight-runtime.py")
+                if [ "$candidate" = "$recorded_runtime" ]; then
+                  runtime=$candidate
+                  uploaded=1
+                  echo "Compatible with TestFlight upload from $source_sha" >> "$GITHUB_STEP_SUMMARY"
+                fi
+              fi
+            fi
+          fi
           if [ "$uploaded" -eq 0 ]; then
             message="This runtime needs a successful Portal apps TestFlight upload before it can receive updates."
             echo "$message" >> "$GITHUB_STEP_SUMMARY"
