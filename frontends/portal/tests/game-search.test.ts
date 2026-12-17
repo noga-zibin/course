@@ -102,6 +102,20 @@ test('suggestions examine bounded subsequent pages for title matches and retain 
   }finally{f.restore();}
 });
 
+test('a catalog search gateway timeout preserves local suggestions and allows the next search',async()=>{
+  const f=fixture();
+  try{
+    const store=new PortalStore();await store.bootstrap('https://catalog-recovery.test');
+    f.reply(()=>new Response(JSON.stringify({detail:'Gateway timeout'}),{status:504}));
+    assert.equal((await store.actions.suggestGames('chess'))[0].id,'popular');
+    assert.equal(store.getSnapshot().network,true);
+    assert.equal(store.getSnapshot().error,null);
+    f.reply(()=>({items:[game('found','Connect Forks')],next_cursor:null}));
+    assert.equal((await store.actions.suggestGames('connect'))[0].id,'found');
+    assert.deepEqual(f.queries,['chess','connect']);
+  }finally{f.restore();}
+});
+
 test('broad or repeating search cursors cannot trigger an unbounded catalog scan',async()=>{
   const f=fixture();
   try{

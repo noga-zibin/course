@@ -346,7 +346,7 @@ export class PortalStore {
       // A public catalog or sign-in configuration timeout does not establish
       // loss of connectivity for other independent reads.
       const publicGatewayTimeout = error instanceof ApiError && error.status === 504 &&
-        /^\/(?:auth\/config|(?:v2\/)?games\/(?:popular|carousels(?:\/[^/?]+)?))(?:\?|$)/.test(path);
+        /^\/(?:auth\/config|(?:v2\/)?games(?:\/(?:popular|carousels(?:\/[^/?]+)?))?)(?:\?|$)/.test(path);
       if (!publicGatewayTimeout) {
         if (Date.now() >= this.retryAfter) this.retryAfter = Date.now() + 10000;
         this.patch({network: false});
@@ -504,8 +504,9 @@ export class PortalStore {
         recordDiagnosticEvent('game_search_prefix_fallback',{reason:'unsupported_index_prefix'});
         return gameSuggestions(games,query);
       }
-      if(error instanceof ApiError&&error.status<500||this.state.network)throw error;
-      // Offline typing can still find downloaded/recent games. Suggestions
+      if (!(error instanceof ApiError && error.status === 504) &&
+        (error instanceof ApiError && error.status < 500 || this.state.network)) throw error;
+      // During an outage, typing can still find downloaded/recent games. Suggestions
       // never replace the stable catalog or saved-library cache aliases.
     }
     return gameSuggestions(games,query);

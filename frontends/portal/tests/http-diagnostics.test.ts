@@ -30,6 +30,7 @@ test('Android retries a 504 once for affected public reads',async()=>{
     '/storage/capabilities','/games','/games?q=chess','/games/popular?limit=8',
     '/games/ratings?ids=00000000-0000-0000-0000-000000000001',
     '/v2/games/carousels','/v2/games/carousels/paper-and-pencil','/v2/games/carousels/trick-taking?cursor=next',
+    '/v2/games?limit=50&q=chess','/v2/games/popular?limit=8&cursor=next',
   ]){
     let attempts=0;
     const fetcher=observeHttpResponses(async()=>new Response(null,{status:++attempts===1?504:200}),true);
@@ -57,7 +58,8 @@ test('Android keeps the error after a second origin-marked 504 and leaves other 
   abort.abort();
   await fetcher(config,{signal:abort.signal});
   await fetcher('https://buildplay.fun/v2/games/carousels/trick-taking/extra');
-  assert.equal(attempts,10);
+  await fetcher('https://buildplay.fun/v2/users/me/recent-games');
+  assert.equal(attempts,11);
 });
 
 test('Android revalidates a public read once after two unmarked 504s',async()=>{

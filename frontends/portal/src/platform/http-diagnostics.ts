@@ -1,7 +1,7 @@
 import {reportHttpError} from '../core/reporting';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 
-const publicRead=/^https:\/\/buildplay\.fun\/(?:auth\/config|storage\/capabilities|i18n\/(?:locales|bundle\/[a-z0-9-]+)|v2\/games\/carousels(?:\/[a-z0-9-]+)?|games(?:\/(?:popular|ratings)|\/[a-f0-9-]{36}\/versions\/\d+\/cover)?)(?:[?#]|$)/i;
+const publicRead=/^https:\/\/buildplay\.fun\/(?:auth\/config|storage\/capabilities|i18n\/(?:locales|bundle\/[a-z0-9-]+)|v2\/games(?:\/(?:popular|carousels(?:\/[a-z0-9-]+)?))?|games(?:\/(?:popular|ratings)|\/[a-f0-9-]{36}\/versions\/\d+\/cover)?)(?:[?#]|$)/i;
 
 function gatewayResponse(response:Response){
   const requestId=response.headers.get('x-request-id');
