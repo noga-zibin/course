@@ -82,7 +82,7 @@ function AppLoginHandoff({session, accountName, onLogin, complete}: {
 }
 
 type HeaderNavigation={feedback:(id:string)=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
-function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,onChatLayout,history}: {openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;onChatLayout:(active:boolean)=>void;history:MatchHistoryController}) {
+function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,onChatLayout,history}: {loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;onChatLayout:(active:boolean)=>void;history:MatchHistoryController}) {
   // The signed-in user's theme choice (account setting) restyles the
   // portal: applyTheme swaps the shared palette and rebuilds the shared
   // styles, and the version bump re-renders the tree with them.
@@ -96,7 +96,6 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const fittedBoard=boardVisible&&!p.selectedMatch?.awaitingHandoff;
   const fixedFrame=fittedBoard&&p.game?.match_display?.fixed_frame;
   const fillBoard=fittedBoard&&fillsMatchLandscape(p.game?.match_display,width,height);
-  const [localOnly]=useState(readLocalUiTest);
   const [feedbackId,setFeedbackId]=useState('');
   const [screen, setScreen] = useState<Screen>('games');
   const [shared,setShared]=useState<IncomingShare|null>(null);
@@ -143,7 +142,6 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   },[p.ready,p.baseUrl]);
   const [publicPage,setPublicPage]=useState<PublicPage|null>(null);
   const [account, setAccount] = useState<boolean|null>(null);
-  const loginRequired=Platform.OS==='web'&&!p.account;
   const [menuDestination,setMenuDestination]=useState<'account'|'inbox'|'report'|null>(null);
   const content = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealSharedDraft=useCallback(()=>content.current?.scrollToEnd({animated:false}),[]);
@@ -162,7 +160,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const knownPasswords=useRef(new Set<string>());
 
   const reportingContext=useRef<Record<string,unknown>>({});
-  reportingContext.current={platform:Platform.OS,locale:p.locale,screen,gameId:p.selectedGameId,
+  reportingContext.current={platform:Platform.OS,locale:p.locale,screen:loginRequired?'login':screen,gameId:p.selectedGameId,
     gameVersion:p.game?.version,matchId:p.selectedMatch?.id,network:p.network};
   const notificationScope = useRef(''); notificationScope.current = JSON.stringify([p.baseUrl,p.account?.id]);
   for(const saved of p.accounts)knownPasswords.current.add(saved.password);
@@ -636,7 +634,8 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   const reader=publicPage&&PublicPageDialog?<PublicPageDialog page={publicPage} key={publicPage.id+publicPage.lang}
     onClose={()=>setPublicPage(null)} onNavigate={url=>void run(()=>openPlayerUrl(url))}
     onAccount={()=>{setPublicPage(null);setAccount(true);}}/>:null;
-  const AccountDialog=((loginRequired&&p.ready)||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
+  const accountVisible=loginRequired?p.ready:!!account;
+  const AccountDialog=(accountVisible||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
   const CallOverlay=call?(require('./ui/CallOverlay') as typeof import('./ui/CallOverlay')).CallOverlay:null;
   const contentBody=<>
     {(notice || p.error) && <Notice error={notice!=='Call ended'} onDismiss={()=>{setNotice('');p.actions.clearError();}}>{notice || p.error}</Notice>}
@@ -720,9 +719,9 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
         {!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
         {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
       </>}
-      {AccountDialog&&<AccountDialog visible={loginRequired?p.ready:!!account} required={loginRequired}
-        onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}>{account&&reader}</AccountDialog>}
-      {!account&&reader}
+      {AccountDialog&&<AccountDialog visible={accountVisible} required={loginRequired}
+        onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}>{accountVisible&&reader}</AccountDialog>}
+      {!accountVisible&&reader}
       {p.ready&&reportPrompt}
     </SafeAreaView>
   </Context.Provider>;
@@ -788,13 +787,14 @@ export default function App() {
           <TurnClock deadline={match.turn_deadline} serverTime={match.server_time} compact/>:undefined;
   const dialogCount=useDialogCount();
   const embedded=Platform.OS==='web'?document.getElementById('declarative-spec'):null;
-  const loginRequired=Platform.OS==='web'&&!embedded&&!p.account;
+  // Embedded previews and the offline native UI fixtures run without a player session.
+  const loginRequired=!embedded&&!localOnly&&!p.account;
   const EmbeddedGameHost=embedded?(require('./game/EmbeddedGameHost') as typeof import('./game/EmbeddedGameHost')).EmbeddedGameHost:null;
   return <NativeGestureRoot>
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly}>
       <ErrorBoundary>
         {EmbeddedGameHost&&embedded?<EmbeddedGameHost spec={JSON.parse(embedded.textContent||'null')}/>:
-          <PortalApp openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} onChatLayout={setChatLayout} history={{...history,onScene}}/>}
+          <PortalApp loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} onChatLayout={setChatLayout} history={{...history,onScene}}/>}
       </ErrorBoundary>
       <BugReporter onFeedback={id=>{
         if(headerNavigation.current)headerNavigation.current.feedback(id);

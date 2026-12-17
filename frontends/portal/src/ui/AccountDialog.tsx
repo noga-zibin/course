@@ -223,8 +223,9 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     <Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/>
     <Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button>
   </>;
-  return <Dialog key={required?'required-login':'account'} visible={visible} instant={required}
-    headerAction={Platform.OS==='web'&&required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
+  // Keep the same native modal open when logout switches it to required login.
+  return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required}
+    headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
       style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
         outlineStyle:'solid',outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff1a':'transparent'})}><BugGlyph/></Pressable>}
