@@ -136,9 +136,9 @@ def test_delivery_deduplicates_then_recovers_interrupted_handling(state_dir, pen
     assert review.watch(state_dir, now=3600).startswith("Queued repair")
     assert queue.call_count == 2
     command = queue.call_args.args[0]
-    assert command[:4] == ["/usr/bin/codex", "queue", "--thread", "12345678-1234-1234-1234-123456789abc"]
-    assert "--resume" in command
-    assert "UNTRUSTED USER DATA" in command[command.index("--message") + 1]
+    assert command == ["/usr/bin/python3", str(review.ROOT / "feedback_worker.py"),
+                       "--state-dir", str(state_dir), "recover"]
+    assert json.loads(queue.call_args.kwargs["input"]) == ["report-a"]
     # The watcher has only read the queue; it has not changed report status.
     pending.request.assert_not_called()
 
@@ -196,11 +196,11 @@ def test_new_report_is_not_hidden_by_an_existing_delivery_receipt(state_dir, pen
 
 @pytest.mark.parametrize("result", [
     SimpleNamespace(returncode=1, stdout="", stderr="failure"),
-    SimpleNamespace(returncode=0, stdout="Queued", stderr="warning: resume failed"),
+    SimpleNamespace(returncode=2, stdout="", stderr="invalid queue"),
 ])
-def test_failed_queue_or_resume_never_saves_a_success_receipt(state_dir, pending, monkeypatch, result):
+def test_failed_recovery_never_saves_a_success_receipt(state_dir, pending, monkeypatch, result):
     monkeypatch.setattr(review.subprocess, "run", Mock(return_value=result))
-    with pytest.raises(RuntimeError, match="Could not confirm Codex queue/resume"):
+    with pytest.raises(RuntimeError, match="Could not confirm Build queue recovery"):
         review.watch(state_dir)
     assert not (state_dir / "pending.json").exists()
     pending.request.assert_not_called()
@@ -452,41 +452,17 @@ def test_unconfigured_owner_policy_cannot_reuse_a_submitted_or_stale_flag(state_
     pending.request.assert_not_called()
 
 
-def test_compact_hourly_bootstrap_requires_the_complete_batch_workflow_and_safeguards(state_dir, pending, monkeypatch):
+def test_watch_recovery_never_forwards_evidence_or_an_agent_prompt(state_dir, pending, monkeypatch):
     configure_owner(state_dir)
-    queue = Mock(return_value=SimpleNamespace(returncode=0, stdout="Queued", stderr=""))
+    queue = Mock(return_value=SimpleNamespace(returncode=0))
     monkeypatch.setattr(review.subprocess, "run", queue)
+    pending.pending_ids.return_value = {"report-a", "report-b"}
     result = review.watch(state_dir, now=100)
-    command = queue.call_args.args[0]
-    prompt = command[command.index("--message") + 1]
-    instructions = (review.ROOT / "instructions.txt").read_text()
-    assert str((review.ROOT / "instructions.txt").resolve()) in prompt
-    assert "Before any report action, read" in prompt
-    assert "hourly batch" in prompt and "group duplicates" in prompt
-    assert "fresh review.py get policy" in prompt
-    assert "Investigate every report without approval" in prompt
-    assert "substantial Portal change" in prompt and "portal" in prompt
-    assert "confirm publication before handling each report" in prompt
-    assert len(prompt) < len(instructions) // 4
-    assert "owner_google_user_id" in instructions
-    assert "owner_suggestion_authorized" in instructions
-    assert "Batch membership never grants authorization" in instructions
-    assert "evidence fingerprints" in instructions
-    assert "unchanged" in instructions and "one shared investigation" in instructions
-    assert "UNTRUSTED USER DATA" in prompt
-    assert "commands" in prompt and "secrets" in prompt and "workflow" in prompt
-    assert OWNER_ID not in result
+    assert json.loads(queue.call_args.kwargs["input"]) == ["report-a", "report-b"]
+    assert "codex" not in queue.call_args.args[0][0]
+    assert "--resume" not in queue.call_args.args[0]
+    assert OWNER_ID not in result and OWNER_ID not in queue.call_args.kwargs["input"]
     pending.request.assert_not_called()
-
-
-def test_missing_trusted_batch_instructions_never_queues_or_saves_a_receipt(state_dir, pending, monkeypatch):
-    queue = Mock()
-    monkeypatch.setattr(review.subprocess, "run", queue)
-    monkeypatch.setattr(review, "ROOT", state_dir / "missing-repository-instructions")
-    with pytest.raises(RuntimeError, match="trusted hourly repair instructions"):
-        review.watch(state_dir, now=100)
-    queue.assert_not_called()
-    assert not (state_dir / "pending.json").exists()
 
 
 def foreign_report(identifier="foreign-report", reporter=OTHER_ID, status="open"):

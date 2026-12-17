@@ -49,10 +49,17 @@ _DIAGNOSTIC_SECRET = re.compile(
 
 class BugReportCreate(media.WithAttachments):
     model_config = ConfigDict(extra="forbid")
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=10_000)]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000)]
+    build: Annotated[bool, Field(strict=True)] = False
     screenshot: str | None = Field(default=None, max_length=MAX_SCREENSHOT_CHARS)
     diagnostics: dict[str, JsonValue] = Field(default_factory=dict)
     automatic: Annotated[bool, Field(strict=True)] = False
+
+    @model_validator(mode="after")
+    def minimum_report_length(self):
+        if len(self.text) < 5 and (not self.build or self.automatic):
+            raise ValueError("Describe the issue in at least five characters.")
+        return self
 
     @field_validator("screenshot")
     @classmethod
@@ -305,7 +312,12 @@ def feedback_view(row):
 
 
 def approval_summary(row):
-    return {**public_summary(row), "proposal": row.get("approval_question") or row["text"][:500],
+    question = row.get("approval_question") or row["text"][:500]
+    if proposal := row.get("platform_proposal"):
+        # An approval must show the entire file, even for summaries over 500 characters.
+        summary = proposal["summary"]
+        question = summary if summary.startswith(question) else question + "\n\n" + summary
+    return {**public_summary(row), "proposal": question,
             "requested_at": row.get("approval_requested_at") or row["updated_at"]}
 
 
@@ -600,6 +612,8 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
             raise HTTPException(422, "invalid bug report: check text, screenshot and diagnostic size") from None
         if not report.attachments and len(body) > MAX_REPORT_BYTES:
             raise HTTPException(413, "bug report too large")
+        if report.build and not caller_id:
+            raise HTTPException(401, "Sign in to start a Build conversation")
         if report.attachments and (not caller_id or report.automatic):
             raise HTTPException(403, "Sign in to attach files to feedback")
         # ASGI's client is resolved by the server's trusted-proxy policy. The
@@ -637,6 +651,8 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
                        "reporter_user_id": caller_id, "status": "open", "created_at": now,
                        "updated_at": now, "resolution": "", "commit": None, "changed_by": None,
                        "score": None, "score_rationale": "", "changes_summary": ""}
+                if report.build:
+                    row["build"] = True
                 if report.attachments:
                     row.update(attachments=media.metadata(report.media()), initial_media=report.media())
                 created = platform._store.create_bug_report(row, rate_keys=rate_keys, idempotent=key is not None)
@@ -880,9 +896,7 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
 
     def update_review(report_id, payload, request, platform):
         if isinstance(payload, BugReportStatusChange) and payload.feedback and payload.feedback.game:
-            game = platform.find_game_by_id(payload.feedback.game.id)
-            if game is None:
-                raise HTTPException(422, "Unknown game")
+            game = platform.get_game(payload.feedback.game.id, include_code=False)
             payload.feedback.game.name = game.name
         row = platform._store.set_bug_report_status(report_id, payload.model_dump(), changed_by=reviewer_name(request),
                                                    now=dt.datetime.now(dt.timezone.utc).isoformat())

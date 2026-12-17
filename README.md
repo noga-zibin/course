@@ -1382,7 +1382,10 @@ Players can choose a country for local phone numbers or enter a number with
 
 ## Portal game builder
 
-**Build** uses the VM's authenticated Codex CLI with GPT-6 Luna. Catalog checks
+**Build** handles bug reports, platform suggestions and game work in one
+conversation list. [Report routing and approvals](docs/bug-reports.md#feedback-handling-on-the-review-vm)
+cover the trusted worker and proposal handoff. The isolated Build worker
+uses the VM's authenticated Codex CLI with GPT-6 Luna. Catalog checks
 use medium reasoning and authoring uses high reasoning. Put the existing feedback job's Linux username in a
 `builder-codex-user` file beside the server config. Use the staged reload above
 to apply that setting. Game creation requires the configured account's existing
@@ -1411,10 +1414,10 @@ mediates a fixed set of game API calls. The runner cannot access the login
 owner's home, the VM config or the review credentials. The builder reads the
 authoring contracts, validates its draft and plays the returned declarative
 scenes through the game API. The server publishes when the scenarios pass.
-Any signed-in player can request a small edit to any published game in
-the same chat. Each turn checks the catalog, including the current game
-for follow-ups. For substantial rule changes the builder proposes a
-separate game and agrees on a distinct name with the player. The worker
+Each conversation is bound to at most one game. Check the catalog for
+duplicates. A clearly beneficial client-side change can proceed, while
+other edits and uncertain requests go to Approvals. A substantially
+different game needs a separate conversation. Keep shared APIs general. The worker
 uses the VM listener and stores the published game ID in the conversation.
 
 To diagnose a build, filter the backend journal for `game_build_trace` and

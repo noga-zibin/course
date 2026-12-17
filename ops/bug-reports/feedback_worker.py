@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import uuid
 import threading
 import time
@@ -61,7 +62,6 @@ def overdue_approvals(state, config, api, mail, owner, *, now=None):
 
 
 def send_approval_reminders(state, config):
-    import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from outbound_mail import OutboundMail, OWNER
 
@@ -336,10 +336,19 @@ def restricted_turn(state, config, job, row, api, policy):
             "pending_owner", "pending", "pending_verification"):
         return platform_review(state, config, job, row, api, policy, row["platform_proposal"],
                                row.get("resume_game", False))
-    reply = api.request("/admin/bug-reports/" + review.report_id(row["id"]) + "/build",
-                        method="POST", body={"version": row["updated_at"],
-                                             "approve_game": bool(policy["explicitly_authorized"]
-                                                                  and row.get("game_approval"))})
+    try:
+        reply = api.request("/admin/bug-reports/" + review.report_id(row["id"]) + "/build",
+                            method="POST", body={"version": row["updated_at"],
+                                                 "approve_game": bool(policy["explicitly_authorized"]
+                                                                      and row.get("game_approval"))})
+    except RuntimeError as exc:
+        # A rolling deploy can put the dispatcher ahead of the loopback server.
+        # Leave the job queued. Never fall back to direct review.
+        if str(exc) != "Bug-report API returned HTTP 404" or job["attempts"] >= 40:
+            raise
+        with queue.database(state) as db:
+            db.execute("UPDATE jobs SET due=?,attempts=attempts+1 WHERE seq=?", (time.time()+30, job["seq"]))
+        return None
     stage = reply["stage"]
     if stage == "running":
         # Release the dispatch slot while the existing builder handles its lease.
@@ -631,15 +640,14 @@ def evaluate(state, config):
         with queue.database(state) as db:
             for review_item in reviews:
                 run = review_item["run"]
-                item = known[run]
                 if not review_item["revisit"]:
                     continue
                 # The review can finish while the audit is reading the live ledger.
                 completed = db.execute(
-                    "SELECT 1 FROM jobs WHERE run=? AND finished IS NOT NULL", (run,)
+                    "SELECT report FROM jobs WHERE run=? AND finished IS NOT NULL", (run,)
                 ).fetchone()
                 if completed:
-                    queue.enqueue(db, item["report"], "audit:" + run, "audit",
+                    queue.enqueue(db, completed["report"], "audit:" + run, "audit",
                                   {"findings": review_item["finding"]}, priority=5)
             db.execute("INSERT INTO audits VALUES(?,?)", (time.time(), json.dumps(result)))
             after = packet[-1]["event_id"]
@@ -651,11 +659,16 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path, default=review.DEFAULT_STATE)
-    parser.add_argument("command", choices=["serve", "evaluate"])
+    parser.add_argument("command", choices=["serve", "evaluate", "recover"])
     args = parser.parse_args()
     state = args.state_dir
     config = review.configuration(state)
     queue.initialize(state)
+    if args.command == "recover":
+        api = review.BugAPI(config)
+        for identifier in json.load(sys.stdin):
+            schedule_report(state, api.get(review.report_id(identifier), include_deleted=True))
+        return
     with (state / ("feedback-" + args.command + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.command == "evaluate":

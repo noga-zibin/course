@@ -1197,10 +1197,13 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             raise BuildError("The build reached its test limit. Continue in this chat.")
                         attempts += 1
                         body, payload, changed = self.prepare_candidate(args, game_id, platform)
-                        if game_id and not row.get("approved_game_change") and changed - UI_CHANGES:
-                            fields = ", ".join(sorted(changed - UI_CHANGES))
+                        restricted = (set(payload) | changed) - UI_CHANGES
+                        if game_id and not row.get("approved_game_change") and restricted:
+                            fields = ", ".join(sorted(restricted))
                             raise GameApproval(f"Approve the requested changes to {row['title'][:100]} ({fields})?")
                         if not game_id and self.catalog.games is not None:
+                            if row.get("report_version") and normalized(payload["name"]) != normalized(row["title"]):
+                                raise BuildError("Use the game name checked in the catalog review.")
                             if any(normalized(payload["name"]) == normalized(label)
                                    for item in self.catalog.entries
                                    for label in (item["name"], *item["aliases"], *item["hidden_aliases"])):
@@ -2172,7 +2175,7 @@ def run_turn(agent, platform, store, row, *, alert=None):
             trace_build(row, "stage", stage=name)
 
     def published(game_id, name):
-        stage("ready", game_id=game_id, title=name)
+        stage("ready", game_id=game_id, title=name, draft_name=None)
 
     def failed(message):
         previous_stage = store.update(row, stage="failed", message=message)
@@ -2185,9 +2188,15 @@ def run_turn(agent, platform, store, row, *, alert=None):
             # The game committed before an interrupted worker saved the reply.
             stage("ready", message="Your game is ready. Keep chatting here to revise it.")
             return
-        if row.get("message_count", 0) > MESSAGE_PAGE:
-            raise ConversationLimit()
-        messages = store.messages(owner, row)["messages"]
+        page = store.messages(owner, row)
+        messages = page["messages"]
+        while page.get("before"):
+            if len(messages) > 128:
+                raise ConversationLimit()
+            page = store.messages(owner, row, page["before"])
+            messages = page["messages"] + messages
+        if row.get("draft_name"):
+            messages[0]["draft_name"] = row["draft_name"]
         store.hydrate_attachments(owner, id, messages)
         catalog_review = None
         if not row["game_id"]:
@@ -2215,6 +2224,8 @@ def run_turn(agent, platform, store, row, *, alert=None):
                 stage("answered", message=ONE_GAME)
                 return
         if outcome == "approval":
+            if not 5 <= len(review["message"].strip()) <= 500:
+                raise BuildError("Could not prepare a concise approval question. Please try again.")
             target, = related
             stage("designing", game_id=target, title=games[target].name)
             raise GameApproval(review["message"])

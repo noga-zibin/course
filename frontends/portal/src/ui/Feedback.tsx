@@ -107,7 +107,7 @@ export function Feedback({selected,onSelect,readable,onGame,onLegacy}:{onGame:(i
     try{
       const text=draft.trim()||copyText('Please review the attached files.');
       const files=await attachments.read();
-      const body={text,screenshot:null,diagnostics:{}};
+      const body={text,screenshot:null,diagnostics:{},...(text.length<5?{build:true}:{})};
       const key=JSON.stringify([text,attachments.items.map(item=>item.id)]);
       if(initialAttempt.current.key!==key)initialAttempt.current={key,id:requestId()};
       const receipt=files.length
@@ -124,7 +124,7 @@ export function Feedback({selected,onSelect,readable,onGame,onLegacy}:{onGame:(i
     setIndex(current=>current&&{...current,items:current.items.filter(item=>item.id!==selected)});
     onSelect('');
   };
-  if(selected)return <Thread onGame={onGame} onRemoved={removed} key={selected} id={selected} api={api} readable={readable} back={()=>onSelect('')}/>;
+  if(selected)return <Thread onNew={onSelect} onGame={onGame} onRemoved={removed} key={selected} id={selected} api={api} readable={readable} back={()=>onSelect('')}/>;
   return <View style={{gap:16,width:'100%',maxWidth:800,alignSelf:'center'}}>
     <Title>{copyText('Build')}</Title>
     <Copy muted>{copyText('Submit a bug report, build or modify a game, or suggest another way to improve BuildPlay.')}</Copy>
@@ -133,7 +133,7 @@ export function Feedback({selected,onSelect,readable,onGame,onLegacy}:{onGame:(i
     <Row>
       <AgentAttachmentButton draft={attachments} disabled={busy}/>
       {review&&<AIConfirmation busy={busy} cancel={()=>setReview(false)} confirm={async()=>{setReview(false);await submit();}}/>}
-      <Button onPress={()=>setReview(true)} busy={busy} disabled={busy||(draft.trim().length<5&&(!!draft.trim()||!attachments.items.length))}>{copyText('Start conversation')}</Button>
+      <Button onPress={()=>setReview(true)} busy={busy} disabled={busy||(!draft.trim()&&!attachments.items.length)}>{copyText('Start conversation')}</Button>
     </Row>
     {!!error&&<Notice error>{error}</Notice>}{!!notice&&<Notice>{notice}</Notice>}
     {!index?<Copy muted>{copyText('Loading…')}</Copy>:!index.items.length?<Copy muted>{copyText('No conversations yet.')}</Copy>:
@@ -222,7 +222,8 @@ export function Approvals({selected,onSelect}:{selected:string;onSelect:(id:stri
   </View>;
 }
 
-function Thread({id,api,back,readable,onRemoved,approval,onGame}:{
+function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
+  onNew?:(id:string)=>void;
   onGame?:(id:string)=>void;
   id:string;api:PortalApi;back:()=>void;readable:boolean;onRemoved:()=>void;
   approval?:{busy:boolean;error:string;onDecide:(item:Proposal,decision:Decision)=>void};
@@ -280,6 +281,12 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame}:{
     if(attempt.current.key!==key)attempt.current={key,id:requestId()};
     try{
       const files=await attachments.read();
+      if(ended&&onNew){
+        const receipt=await api.request<{id:string}>('POST','/bug-reports',
+          {text,screenshot:null,diagnostics:{},build:true,attachments:files},p.account,attempt.current.id);
+        onNew(receipt.id);
+        return;
+      }
       await api.request('POST',path+'/messages',{text,id:attempt.current.id,...(files.length?{attachments:files}:{})},p.account);
       setDraft('');attachments.clear();attempt.current={key:'',id:''};setRefresh(v=>v+1);
     }catch(e){setError(problem(e));}finally{sending.current=false;setBusy(false);}
@@ -301,9 +308,9 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame}:{
     {!compact&&<Row><Button secondary compact onPress={back}>{copyText(approval?'Approvals':'Back to Build')}</Button>
       {detail&&!approval&&<SafetyReport reference={id}/>}</Row>}
     {!!gameId&&onGame&&<PlayLink game={{id:gameId,name:copyText('Play {v0}',{v0:progress.game_name||detail?.game_name||gameId})}} onGame={onGame}/>}
-    {detail&&<Copy small muted testID="build-stage" accessibilityLiveRegion="polite">{progress.build_stage?stageLabel(progress.build_stage):label(state||detail.state)}</Copy>}
-  </View>} reply={detail&&!approval&&!ended?{
-    label: copyText('Reply'), sendLabel: copyText('Send reply'), value: draft, maxLength: 4000,
+    {detail&&<Copy small muted testID="build-stage" accessibilityLiveRegion="polite">{ended?copyText('Conversation ended'):progress.build_stage?stageLabel(progress.build_stage):label(state||detail.state)}</Copy>}
+  </View>} reply={detail&&!approval?{
+    label: copyText(ended?'What would you like to do?':'Reply'), sendLabel: copyText(ended?'Start conversation':'Send reply'), value: draft, maxLength: 4000,
     onChangeText: setDraft, onSend: async()=>setReview(true), busy, attachments,
   }:undefined} overlay={review?<AIConfirmation busy={busy} cancel={()=>setReview(false)} confirm={async()=>{setReview(false);await reply();}}/>:confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
     <Copy>{copyText('This removes the conversation from Build and asks BuildPlay to stop any work in progress.')}</Copy>
@@ -328,7 +335,6 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame}:{
         {!!item.id&&<AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/'+encodeURIComponent(item.id)} files={item.attachments}/>}
       </Card>)}
       {!approval&&<Row>
-        {ended&&<Button compact onPress={back}>{copyText('Start conversation')}</Button>}
         <Button secondary compact disabled={busy} onPress={()=>setConfirmDelete(true)}>{copyText('Delete conversation')}</Button>
       </Row>}
       </>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}

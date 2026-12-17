@@ -10,6 +10,7 @@ export type BugReportBody = {
   screenshot: string | null;
   diagnostics: Record<string, unknown>;
   automatic?: boolean;
+  build?: boolean;
 };
 type Receipt = {id?: string; status: string};
 type SendReport = (body: BugReportBody, id: string) => Promise<Receipt>;

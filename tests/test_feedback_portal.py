@@ -222,3 +222,23 @@ def test_delete_stops_writes_and_preserves_private_evidence(api):
     turns = api.local.get(admin + "/events", headers={"X-Automation-Name": "codex-reviewer"}).json()["items"]
     assert [event["state"] for event in turns] == ["handling", "deleted"]
     assert all(n.read_at for n in api.platform._store.get_user(reporter).notifications if n.event == "feedback")
+
+
+def test_ended_build_rejects_replies_but_keeps_history_and_allows_a_fresh_request(api):
+    reporter = api.new_user("Reporter")
+    body = {"build": True, "text": "Help"}
+    identifier = api.request("POST", "/bug-reports", as_user=reporter, json=body).json()["id"]
+    row = api.platform._store.get_bug_report(identifier)
+    status = api.local.post("/admin/bug-reports/" + identifier + "/status",
+        headers={"X-Automation-Name": "codex-reviewer"}, json={
+            "status": "handled", "expected_status": "open", "expected_updated_at": row["updated_at"],
+            "resolution": "Context limit reached",
+            "feedback": {"run": str(uuid.uuid4()), "state": "closed", "score": 0, "rationale": "Limit",
+                         "too_long": True, "message": "This conversation is too long."}})
+    assert status.is_success
+    path = "/me/feedback/" + identifier
+    assert api.ok("GET", path, as_user=reporter)["too_long"]
+    assert api.ok("GET", path + "/events", as_user=reporter)["too_long"]
+    assert api.request("POST", path + "/messages", as_user=reporter,
+                       json={"id": str(uuid.uuid4()), "text": "Another"}).status_code == 409
+    assert api.request("POST", "/bug-reports", as_user=reporter, json=body).json()["id"] != identifier

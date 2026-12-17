@@ -52,6 +52,8 @@ class ReportBuild(Conversations):
                  "attachments": report.get("attachments", []),
                  "report": {key: report.get(key) for key in (
                      "automatic", "created_at", "diagnostics", "user", "status", "changes_summary", "commit")}}
+        if not report.get("diagnostics") and not report.get("screenshot"):
+            first["report"] = {}
         if row.get("approved_game_change"):
             first["approved_game_change"] = report["approval_question"]
         if row.get("draft_name"):
@@ -63,6 +65,7 @@ class ReportBuild(Conversations):
         while len(messages) <= report.get("turn_count", 0):
             page = self.store.feedback_events(identifier, len(messages) - 1, None)
             if not page or not page["items"]:
+                self.update(row, stage="superseded", message="")
                 raise BuildDeleted()
             for turn in page["items"]:
                 messages.append({"id": turn["id"], "attachments": turn.get("attachments", []),

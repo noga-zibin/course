@@ -27,6 +27,8 @@ const stages: Record<string, string> = {
   ready: 'Ready to play',
   failed: 'Build interrupted',
   too_long: 'Conversation ended',
+  proposal: 'In progress',
+  approval: 'Awaiting approval',
 };
 type GameLink = {id: string; name: string};
 type Summary = {id: string; title: string; game_id: string | null; stage: string; updated_at: number | null};

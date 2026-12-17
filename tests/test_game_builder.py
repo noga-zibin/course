@@ -1184,6 +1184,7 @@ def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
     from game_platform.report_build import ReportBuild
     from game_platform.tests.test_bug_reports import payload
     store = query_store("report_build")
+    store.seed_game_catalog(GameCatalog({}, {}))
     platform = ScalablePlatform(store=store)
     headers = credentials(platform.create_user(display_name="Builder"))
     client = TestClient(create_app(platform, game_builder_codex_user="fixture",
