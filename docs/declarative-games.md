@@ -877,14 +877,13 @@ to play and publish the exact candidate. The submission package has this shape:
   "tutorial": {"text":"...", "html":"..."},
   "images": [...],
   "unit_tests": {...},
-  "translations": {...},
-  "game_addition_request_id_and_secret": "<your private submission secret>"
+  "translations": {...}
 }
 ```
 
 Omit `client_code`: the platform derives it. `/games/declarative` requires the
 declarative package; `/games` accepts the same declarative form; HTML submissions
-are rejected. Platform ownership, secret authorization, translations in all
+are rejected. Platform ownership, loopback authorization, translations in all
 supported languages,
 tutorials, cover/supporting images, JSON schemas, approved examples,
 determinism/random-walk checks and recorded test gates are the same as for
@@ -910,15 +909,14 @@ portal selects its declarative renderer automatically when the full game
 contains the package; ordinary online play and the existing move APIs are
 shared with other games.
 
-Update game content only through `PATCH /games/{id}`. Include the game secret
-or configured master password in `game_addition_request_id_and_secret`; user
-account credentials do not authorize game changes. All content fields are
+Update game content through `PATCH /games/{id}` on the VM’s direct
+`http://127.0.0.1:8003` listener. All content fields are
 optional, and omitted fields retain their current values. Presentation changes require recorded tests
 for the complete resulting package; server-code, unit-test and mechanical-rule
 changes run server checks and random walks. Text, images and other metadata
 edits use the relevant lightweight checks. The resulting presentation, tests
 and runtime schemas are stored together as a new version when content changes.
-The two POST publication routes create games only and reject existing secrets.
+The two POST publication routes create games only.
 See [the partial-update contract](agent-game-import.md#updating-a-game).
 
 ## Guided walkthroughs

@@ -27,7 +27,7 @@ remembered locally until a new account is created. Signups and later match
 starts are attributed only when the user has a recorded campaign signup.
 Existing accounts that click a campaign link do not become campaign signups.
 
-The related admin APIs, all protected by the master password, are:
+The related admin APIs, available to admins and local automation, are:
 
 - `GET /admin/experiments` — campaign dashboard metrics.
 - `POST /admin/experiments/campaign-links` — create a campaign link and set its

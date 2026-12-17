@@ -206,9 +206,8 @@ images. Supply the cover artwork as `cover_svg` when you call
 
 ## Updating an existing game
 
-Update an existing game only through `PATCH /games/{game_id}`, including its
-submission secret or the configured master password in
-`game_addition_request_id_and_secret`. Send only the content fields that should
+On the VM use `http://127.0.0.1:8003` for authoring and testing.
+Use `PATCH /games/{game_id}` for updates. Send only the content fields that should
 change; omit unchanged fields instead of sending `null`. Both visibility flags
 are accepted on creation and edits. Only hidden-state games accept
 `pass_and_play_handoff`, and publishing as public clears that option.

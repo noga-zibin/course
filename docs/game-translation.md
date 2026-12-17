@@ -210,7 +210,7 @@ characters and its monthly free allowance before raising the limit. For trying i
 ## Checking and correcting translations
 
 Machine translations are remembered in the data (the translation bundles above) with their source text.
-An administrator (master password) can review and fix them:
+An administrator or VM automation can review and fix them:
 
 ```bash
 curl -u :MASTER 'https://HOST/admin/translations?locale=es'

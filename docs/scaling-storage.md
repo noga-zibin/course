@@ -88,7 +88,7 @@ integration tests must pass before upgrading that SDK.
 * `/v2/matches`: authenticated membership; optional status/game filters.
 * `/v2/matches/{id}/history`: authorized, per-player views; `start` and `limit`,
   with `next_start`, `total` and the player's view of the initial state.
-* `/v2/admin/{kind}`: master-password-protected administrative pages when debug
+* `/v2/admin/{kind}`: admin and loopback-only pages when debug
   tools are enabled; credentials and game source are not included in summaries.
 
 Cursors are opaque query-bound positions ordered by scattered document ID, not

@@ -169,14 +169,14 @@ contract for tests and local development. Existing feedback records and legacy
 feedback endpoints remain available for historical compatibility.
 
 Production disables browser admin sign-in. The app still submits reports
-with `POST /bug-reports`. Review automation uses the configured master password
-through HTTP Basic to access the private API.
+with `POST /bug-reports`. Review automation connects directly to
+`http://127.0.0.1:8003` on the VM.
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /admin/bug-reports?status=open&limit=50&cursor=...` | Headers and `next_cursor`; maximum limit 100. Status defaults to `open`; use `all` for every status. |
 | `GET /admin/bug-reports/{id}` | Complete private report and evidence. |
-| `POST /admin/bug-reports/{id}/authorization` | Record Yoav's per-report decision from trusted automation. Requires the master password through HTTP Basic and both optimistic guards. |
+| `POST /admin/bug-reports/{id}/authorization` | Record Yoav's per-report decision from trusted automation. Requires direct loopback and both optimistic guards. |
 | `POST /admin/bug-reports/{id}/assessment` | Save an investigated report's score and rationale without changing its status. |
 | `POST /admin/bug-reports/{id}/status` | Update review status, notes and fixing commit. |
 

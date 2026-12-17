@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
-// Public credentials for the disposable loopback server in e2e/start-server.py.
-// Only administrator requests receive them; player contexts stay unprivileged.
+// Privileged fixture calls use the standalone server directly on loopback.
 export const E2E_ADMIN_HEADERS={Accept:'application/json'};
 export async function loginAdmin(page:Page){
   const health=await page.context().request.get('/health');

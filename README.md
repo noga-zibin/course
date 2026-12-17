@@ -355,16 +355,16 @@ without). On iOS, push works only when the portal is installed to the home scree
 | `GET /i18n/locales` |  | The supported languages (see [Languages](#languages)) |
 | `GET /i18n/{locale}` |  | Every text in one language: UI labels, status labels, error messages |
 | `POST /users/{id}/merge` | yes | Merge this account into `into_user_id` (authenticate as this user and send `into_password`, the target's password) |
-| `POST /games` | | Create and publish a complete game; existing secrets are rejected (see GAME_DEVELOPMENT_GUIDE.md) |
-| `POST /games/declarative` | | Alias for creating a complete native-ready game with `declarative_ui` |
+| `POST /games` | loopback | Create and publish a complete game (see GAME_DEVELOPMENT_GUIDE.md) |
+| `POST /games/declarative` | loopback | Alias for creating a complete native-ready game with `declarative_ui` |
 | `GET /games/declarative/schema` | | Declarative package and scene JSON Schema |
 | `POST /games/declarative/validate` | optional | Execute one presentation message in bounded QuickJS, validate its scene, and return JSON without storing a game |
 | `GET /games?q=` |  | List platform-owned published games that aren't deleted. `q` searches names and descriptions (every word must match, ignoring case). The list never includes code, which is most of each game; load one game in full from `GET /games/{id}` |
 | `GET /games/{id}` |  | Get the latest version of a game |
 | `GET /games/{id}/versions/{version}` |  | Get a specific version of a game |
-| `PATCH /games/{id}` | game secret/master in body | Single game-content update API; include `game_addition_request_id_and_secret`. Content fields are optional; only changed fields and their dependencies are validated |
-| `DELETE /games/{id}` | game secret/master | Delete a game |
-| `POST /games/{id}/unpublish` | game secret/master | Hide a game from the public catalog |
+| `PATCH /games/{id}` | loopback | Single game-content update API. Content fields are optional; only changed fields and their dependencies are validated |
+| `DELETE /games/{id}` | loopback | Delete a game |
+| `POST /games/{id}/unpublish` | loopback | Hide a game from the public catalog |
 | `POST /bug-reports` | optional | Send a screenshot, bug or feature description and recent app diagnostics; see [Bug reports](#bug-reports) |
 | `POST /feedback` | yes | Legacy feedback API `{kind, target_type, target_id?, text, page?}`; see [Feedback](#feedback) |
 | `POST /matches` | yes | Create a human-only multiplayer match `{game_id, match_kind?: "multiplayer", client_match_id?, max_loss?, turn_seconds?}` (`turn_seconds`: 60, 180 or 600 for a [speed match](#speed-matches)); the caller is player 0 |
@@ -670,7 +670,7 @@ stop the server at startup with an error naming the field.
 | `firestore.namespace`             | `""`                                     | The query schema's namespace inside the database; required when Firestore is enabled |
 | `firestore.allow_default_database_query` | `false`                             | Explicit opt-in to run the query schema in the `(default)` database |
 | `debug_tools` | `true` | Serve the portal, static assets and operational tools (see [Pages](#pages)) |
-| `master_password` | `""` | Shared credential for unattended admin API access and existing game updates, unpublishing and deletion (see [Master password](#master-password)) |
+
 | `admin_google_emails` | `[]` | Optional Google email allowlist for browser administration. Production keeps it empty. |
 | `log_level`                       | `"INFO"`                                 | `"DEBUG"`, `"INFO"`, `"WARNING"` or `"ERROR"` |
 | `translation.*`                   | `"provider": "off"`                      | Translate games' own texts with Google Translate, on first use (see [docs/game-translation.md](docs/game-translation.md)); `google_api_key`, `daily_character_limit` |
@@ -900,7 +900,7 @@ pages have been removed. The app still sends reports to `POST /bug-reports`.
 ### Administration
 
 Backoffice endpoints are hidden from `/openapi.json`. Production automation
-uses the [master password](#master-password) over HTTP Basic.
+uses the [VM loopback listener](#vm-loopback-listener).
 
 | Endpoint | Description |
 |----------|-------------|
@@ -921,9 +921,9 @@ uses the [master password](#master-password) over HTTP Basic.
   `python -m game_platform.main --config config.json --purge-example-data`: it deletes
   those users (passwords equal to ids; real users' are random) with their games and
   matches, and exits. At startup the server warns when such users exist or when the
-  debug tools lack both Google sign-in and a master password.
+  debug tools lack Google sign-in.
 - **Restrict admin access.** Keep `admin_google_emails` empty in production.
-  Set `master_password` privately for unattended tools.
+  Restrict shell access and never forward the automation listener.
 - **CORS behind a proxy.** If Caddy adds `Access-Control-Allow-Origin`, set
   `"server": {"cors_allow_origins": []}`; otherwise remove the proxy's header. Check with
   `curl -si -H 'Origin: https://x.github.io' https://<host>/games | grep -i allow-origin`:
@@ -965,36 +965,21 @@ protected HTML, including static copies. The server ignores the retired
 On a development server with an explicit allowlist, Google sign-in can grant
 access to `/console`, `/stats` and `/feedback`.
 
-### Master password
+### VM loopback listener
 
-Unattended admin API clients use `master_password` as the HTTP Basic password
-with any username. Keep the production configuration private and outside Git.
-To rotate the password, change it in the root-only server configuration and
-follow [Production configuration changes](#production-configuration-changes).
-The VM refreshes a private runtime copy for review workers on service start
-and reload. Verify the new credential with a read-only maintenance request
-and confirm that the previous credential is rejected.
+The active production slot binds `127.0.0.1:8003` for VM automation. Caddy
+forwards public traffic and the legacy port 8000 only to the active public
+slot (8001 or 8002). Keep port 8003 out of reverse proxies and tunnels.
+Any process able to connect directly on this VM can perform privileged
+operations, including changing games and reading private reports.
 
-The master password also authorizes platform-wide game-content changes.
-
-Changing game content uses `PATCH /games/{id}` with the JSON body field
-`game_addition_request_id_and_secret`, containing that game's secret or the
-configured master password. Deleting or unpublishing a game requires
-`X-Game-Secret: <the game_addition_request_id_and_secret>` or HTTP Basic
-authentication with the configured master password. A user password alone does
-not authorize these operations. All games belong to the platform. A valid game
-secret authorizes only its own game. Complete imports create games through POST
-and must pass the publication tests; PATCH validates the changed fields and
-their dependencies as described in [the update contract](docs/agent-game-import.md#updating-a-game).
-
-Browser writes authenticated by the HTTP Basic master password must come from
-the server's own origin or the configured `public_base_url` origin. Cross-site forms and untrusted origins
-are rejected because HTTP Basic credentials can be sent automatically by a browser.
-Command-line requests without browser origin metadata remain supported.
-
-An empty master password disables unattended admin access and the shared
-game-content capability. Per-game secrets still work. Use HTTPS for credentials; HTTP Basic sends its
-credential with each authenticated request.
+Use `curl --noproxy '*' http://127.0.0.1:8003/admin/maintenance` for a read-only
+check. Direct requests need a loopback peer, local destination and local Host.
+Browser and proxy headers disqualify a request from automation access. In
+standalone development, connect directly to the configured server port on
+loopback. Browser administration, when enabled, uses Google sign-in and the
+configured email allowlist. Game authoring and maintenance require direct
+local access even for a signed-in admin.
 
 ## Game API
 
@@ -1409,8 +1394,11 @@ separate per-build directory.
 Each turn runs in a separate restricted systemd unit. The builder reads the
 authoring contracts, validates its draft and plays the returned declarative
 scenes through the game API. The server publishes when the scenarios pass.
-BuildPlay keeps the write credential in the private conversation record and
-supplies it for testing and future updates.
+Any signed-in player can request a small edit to any published game in
+the same chat. Each turn checks the catalog, including the current game
+for follow-ups. For substantial rule changes the builder proposes a
+separate game and agrees on a distinct name with the player. The worker
+uses the VM listener and stores the published game ID in the conversation.
 
 To diagnose a build, filter the backend journal for `game_build_trace` and
 the `build_id` from the Portal URL fragment. Group events by `turn`. They
@@ -1423,11 +1411,9 @@ affected fields. The worker validates the entire result again before review.
 
 ## Agent game imports
 
-Agents submit a complete game through `POST /games` (credentials optional).
+Agents submit a complete game through `POST /games` on loopback.
 Both `POST /games` and its `POST /games/declarative` alias create games only.
-To update a game, use `PATCH /games/{id}` with its
-`game_addition_request_id_and_secret` or the configured master password in that
-field. All content fields are optional; omitted fields are retained. Changes to
+To update a game, use `PATCH /games/{id}`. All content fields are optional; omitted fields are retained. Changes to
 server logic, unit tests or mechanical rules run server checks and random walks;
 presentation changes require recorded test-flow evidence for the merged payload.
 Name, rules text, images and other metadata changes use relevant lightweight

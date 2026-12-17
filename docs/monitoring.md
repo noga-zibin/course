@@ -260,11 +260,11 @@ Phone calls come through PagerDuty too (Cloud Monitoring itself cannot call).
 
 Do this once after setup, and whenever you change thresholds. Tell the people who get the pages first.
 
-1. **A test alert** (needs the master password; nothing real happens):
+1. **A test alert** (run on the VM):
 
    ```bash
-   python3 tools/alert_drill/alert_drill.py test-alert --target https://buildplay.fun --tier minor --password MASTER
-   python3 tools/alert_drill/alert_drill.py test-alert --target https://buildplay.fun --tier major --password MASTER
+   python3 tools/alert_drill/alert_drill.py test-alert --target http://127.0.0.1:8003 --tier minor
+   python3 tools/alert_drill/alert_drill.py test-alert --target http://127.0.0.1:8003 --tier major
    ```
 
    The minor one should email within a few minutes; the major one should email and page. In Logs
@@ -277,8 +277,8 @@ Do this once after setup, and whenever you change thresholds. Tell the people wh
 3. **A sign-up ramp**, which makes the situation instead of faking the log line:
 
    ```bash
-   python3 tools/alert_drill/alert_drill.py ramp --target http://127.0.0.1:8000
-   python3 tools/alert_drill/alert_drill.py cleanup --target http://127.0.0.1:8000 --password MASTER
+   python3 tools/alert_drill/alert_drill.py ramp --target http://127.0.0.1:8003
+   python3 tools/alert_drill/alert_drill.py cleanup --target http://127.0.0.1:8003
    ```
 
    The default stages are 10, then 45, then 150 sign-ups a minute: quiet, then a surge (`signup_surge`:

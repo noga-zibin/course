@@ -270,7 +270,7 @@ viewer's seat as seat indices (`turn_of_player_indices`, `my_player_index`,
 | Endpoint | Behavior |
 |---|---|
 | `POST /games` | Creates and publishes a complete game: `declarative_ui`, `server_code`, schemas (in `unit_tests`), translations and images are supplied; all creation gates must pass. `/games/declarative` is a creation alias. |
-| `PATCH /games/{id}` | The single content update API. Include the game secret or master password in `game_addition_request_id_and_secret`; all content fields are optional. Server-code, unit-test or mechanical-rule changes run server checks; presentation changes require recorded tests for the merged payload; metadata changes use lightweight checks. |
+| `PATCH /games/{id}` | The single content update API. Use the direct loopback listener. All content fields are optional. Server-code, unit-test or mechanical-rule changes run server checks; presentation changes require recorded tests for the merged payload; metadata changes use lightweight checks. |
 | `POST /matches` | `{game_id, match_kind?: "multiplayer", client_match_id?, max_loss?, turn_seconds?}` — creates a human-only multiplayer lobby; repeated client IDs preserve one match |
 | `POST /matches/single-player-sync` | `{match, expected_revision}` — owner-only computer/pass-and-play full snapshot upload; returns `match_kind`, `cloud_revision`, `single_player_state`; 409 preserves another device’s revision |
 | `POST /matches/{id}/join`, `POST /invites/{token}/accept` | Take a seat and deduct the stake (409 if the balance is too low); mid-match the server calls `playerJoined` |
@@ -329,8 +329,7 @@ the random-walk test report identifies the failing function and seed.
 
 Invalid game-defined inputs emit a warning log with the game id/version,
 function, input name, and validation message. Process-local counters are
-available at `GET /admin/game-input-metrics` (protected by the master
-password when configured); counters are grouped by game version, function,
+available at `GET /admin/game-input-metrics` (admin or loopback); counters are grouped by game version, function,
 and input and reset when the process restarts. They are not aggregated across
 workers.
 

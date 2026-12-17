@@ -19,7 +19,7 @@ def install(app, *, debug_tools):
         Platform,
         CallerId,
         OptionalCallerId,
-        MasterPassword,
+        AdminAccess,
         _match_out,
     )
 
@@ -350,7 +350,7 @@ def install(app, *, debug_tools):
     if debug_tools:
 
         @app.get(
-            "/v2/admin/{kind}", dependencies=[MasterPassword], include_in_schema=False
+            "/v2/admin/{kind}", dependencies=[AdminAccess], include_in_schema=False
         )
         def browse(
             platform: Platform,

@@ -8,8 +8,7 @@ The final passing `POST /game-test/play` publishes the staged package.
 `POST /games` and its alias `POST /games/declarative` remain available for
 complete packages that already satisfy the recorded verification requirements.
 Both POST routes create games only. Use `PATCH /games/{game_id}` to update an
-existing game; reusing an existing submission secret in a POST is rejected with
-guidance to use PATCH. The API does not call a paid model or claim human approval.
+existing game. The API does not call a paid model or claim human approval.
 Imported source is checked but not visually reviewed by this API. Retain the
 original payload for comparison.
 
@@ -27,21 +26,16 @@ automatic rows. Either field can be edited later through the games PATCH API.
 
 ## Platform games and authorization
 
-All games belong to the platform. Creating a game requires no user ID or account
-credentials, and no creator or owner user ID is stored or returned. Each new
-game requires a private submission secret. Keep that secret to authorize future
-updates. Deletion and unpublishing require `X-Game-Secret` with that secret, or
-HTTP Basic authentication with the configured master password. Game-content
-updates require the game secret or master password in the PATCH JSON body, as
-described below. User account credentials do not authorize game changes.
+All games belong to the platform. On the VM use `http://127.0.0.1:8003` for
+game authoring, validation, play tests, deletion and unpublishing. Connect
+directly without a proxy, browser session, authorization header or password
+field. Public clients can read the catalog and schemas. Signed-in players
+request changes in Build chat. The worker selects the game from the catalog
+and calls the local API. The conversation remains private.
 
-Production disables browser admin sign-in. Unattended admin APIs accept
-the configured master password through HTTP Basic. PATCH still requires
-the game secret or master password in the JSON body.
-
-Use HTTPS except on loopback. Never put passwords in URLs, payload files or
-source control. Unknown fields, including `id`, owner, publication and approval
-flags, are rejected. Updates name their target in the PATCH URL.
+Make small changes to the requested game. If the request substantially changes
+its rules, suggest a separate game and agree on a distinct name with the player
+before building it. Preserve the original game and its version history.
 
 ## Request
 
@@ -116,13 +110,8 @@ games. Omit it for public-state games. Both flags are versioned and exposed in
 catalog summaries and game details. New public-state packages and
 changed public server code may omit `viewFor` or return the rules state
 directly. See the [shared state contract](server-side-game-api.md#public-rules-state-and-private-projections).
-`game_addition_request_id_and_secret` (required, 16–200 characters) is a long
-random secret the agent picks when creating the game. Keep it for future PATCH
-updates. Only its SHA-256 hash is stored on the game; API responses never return
-the secret. Reusing a secret in either POST route is rejected, so a retry cannot
-silently create a duplicate or change an existing game. The configured master
-password authorizes updates only; it cannot be used to create a game. Do not
-send `game_id` in a creation request.
+
+Do not send `game_id` in a creation request.
 
 See [the server API](server-side-game-api.md), [translation contract](game-translation.md)
 and `game_artifacts.validate_artifact` for the authoritative detailed contracts.
@@ -132,13 +121,8 @@ Its test images are schematic illustrations, not captured gameplay screenshots.
 ## Updating a game
 
 `PATCH /games/{game_id}` is the single API for changing game content. The URL
-must identify an existing game. The JSON body must include
-`game_addition_request_id_and_secret`, containing either that game's original
-submission secret or the configured master password. A different game's
-secret is rejected. An optional body `game_id` must match the URL; it is useful
-when sending an already tested complete payload. User account credentials do
-not authorize a patch; use the game secret or master password.
-A master-password update preserves the game's original secret.
+must identify an existing game. If supplied, the body’s `game_id` must match
+the URL. Omit unchanged fields.
 
 Every content field accepted by the complete import is optional in PATCH:
 `name`, `description`, `alternative_names`, `hidden_alternative_names`, `category`,
@@ -209,10 +193,9 @@ the settings without downloading the game’s executable package.
 
 
 For a presentation update, construct the complete resulting import payload,
-record the full test flow for it under the credential used by PATCH, and then
-send the changed fields to PATCH. Trace matching uses that merged payload,
-not the small patch body. When using the master password, record the flow under
-the master password; the target game ID is excluded from trace identity.
+including the target game ID, and record the full test flow for it before
+sending the changed fields to PATCH. Trace matching checks the target ID and
+the exact merged package.
 If PATCH reports that the merged payload differs from a recorded test, compare
 the listed fields against the complete tested package. PATCH retains the latest
 published value for every omitted field. Include the tested values for those
@@ -222,10 +205,10 @@ the current version. A successful test status applies to that submission.
 For example, renaming a game requires no gameplay validation:
 
 ```python
+base = 'http://127.0.0.1:8003'
 response = httpx.patch(
     base + '/games/' + published['id'],
     json={
-        'game_addition_request_id_and_secret': os.environ['BUILDPLAY_GAME_SECRET'],
         'name': 'A clearer game name',
     },
     timeout=35,
@@ -237,10 +220,7 @@ updated = response.json()
 A successful PATCH returns 200 with `GameOut`. Metadata-only changes update the
 latest version in place. Changes to the playable package (code, presentation,
 test contract, runtime rules, or state visibility) create a new version, so
-matches and offline clients can keep their pinned gameplay behavior. Before this change, both POST routes could update by secret and
-PATCH accepted owner credentials. Migrate existing update clients to PATCH,
-retain the published game ID, and include the game secret or master password
-in every update.
+matches and offline clients can keep their pinned gameplay behavior.
 
 To edit search names, send `alternative_names` or `hidden_alternative_names` with
 the complete replacement array for each changed field. Send `[]` to clear a
@@ -257,8 +237,7 @@ is inserted. The checks, in order:
 2. **Payload schema.** Strict pydantic model (`extra='forbid'`): `name`
    1–200 chars, `description` 1–2000, `rules`/`ui_instructions` 1–20000,
    `language` one of the 8 supported locales, `allowed_player_counts`
-   unique integers 1–10, each code field 1–200,000 chars, 4–6 images,
-   `game_addition_request_id_and_secret` 16–200 chars, required.
+   unique integers 1–10, each code field 1–200,000 chars, 4–6 images.
 2a. **Recorded test flow.** Stage the exact candidate with
    `POST /game-test/submissions`, run the server check, and complete the
    [declarative play tests](#declarative-play-tests). New games cannot be imported before completing their declarative scenarios.
@@ -375,38 +354,34 @@ published game with its import package (including translations), and seeds the
 portal bundle with the supplied translations.
 
 If a creation response is lost, inspect the published games and compare name
-and source before retrying. Reusing the same submission secret will be rejected
-if the first request succeeded. Save the game ID and use PATCH for subsequent
+and source before retrying. Save the game ID and use PATCH for subsequent
 changes. Validation concurrency is bounded per server process; there are no
 distributed user quotas.
 
 ## Declarative play tests
 
 Before submission, `POST /game-test/javascript` can evaluate a standalone
-QuickJS snippet. Send `secret`, `source`, and optionally `profile` (`scratch`,
-`server`, or `ui`). This uses the same game credential format as the other
-test calls and does not require a submission ID. The final expression must be
+QuickJS snippet. Send `source` and optionally `profile` (`scratch`, `server` or
+`ui`). No submission ID is needed. The final expression must be
 JSON-compatible. A successful run returns `{"ok":true,"result":...}`. A
 JavaScript failure returns `{"ok":false,"error":"..."}`. Source and serialized
 result are bounded to 64 KiB each. See the
 [development guide](../GAME_DEVELOPMENT_GUIDE.md) for the sandbox limits.
 
 1. Read `GET /games/schema` and `GET /v2/games/carousels`. Prepare the game
-   package and generate a private game secret. For a gameplay edit, stage the
+   package. For a gameplay edit, stage the
    complete merged package with its existing `game_id`.
-2. Send `POST /game-test/submissions` with `secret`, `game_name` and `body`.
-   The body's `game_addition_request_id_and_secret` must match `secret`. Keep
+2. Send `POST /game-test/submissions` with `game_name` and `body`. Keep
    the returned `submission_id`.
-3. Send `POST /game-test/server-check` with `secret` and `submission_id`.
+3. Send `POST /game-test/server-check` with `submission_id`.
    Continue once it returns `passed: true`.
-4. Send `POST /game-test/play` with those same two fields. Read the returned
+4. Send `POST /game-test/play` with `submission_id`. Read the returned
    `scene`, `view`, `player_index`, `configuration`, `goal` and `revision`.
    Repeat the endpoint with the current revision and up to 16 UI events from
    the scene. Each event is applied in order. For example:
 
    ```json
    {
-     "secret": "<private credential>",
      "submission_id": "<submission ID>",
      "revision": 0,
      "events": [
@@ -441,7 +416,7 @@ platform coverage.
 
 When the outcome misses a goal, the response is `restart_required`. Send the
 current revision and `"restart": true` to retry that scenario with a fresh seed.
-Sending only the secret and submission ID reads the current scene. A stale
+Sending only the submission ID reads the current scene. A stale
 revision returns the current state with `stale_revision: true`, so a retry
 cannot play the same event twice. If you change the candidate, stage it and
 run the server check again.
@@ -476,23 +451,18 @@ and production settings outside the task's scope.
 
 For an authorized existing-game edit:
 
-1. Read the current game and identify its exact game ID. Read its submission secret
-   or the configured master password privately; never paste it into prompts, logs,
-   source control or saved payload artifacts.
-2. Prepare only the changed content fields for `PATCH /games/{game_id}`. Inject
-   `game_addition_request_id_and_secret` when sending the request. Omit unchanged
-   fields instead of sending `null`; schemas are part of `unit_tests`, not a
-   separate `game_schemas` field. Account credentials or HTTP Basic alone do not
-   authorize this endpoint.
+1. Read the current game and identify its exact game ID.
+2. Send only changed content fields to `PATCH /games/{game_id}`. Omit unchanged
+   fields and supply schemas inside `unit_tests`.
 3. For server code, unit tests or mechanical rules, run their relevant correctness,
    schema, example, determinism and random-walk checks. For declarative presentation
    changes, test the complete merged package and record the required REST flow
-   with the same update credential. For names, descriptions, textual rules, images
+   for that game ID. For names, descriptions, textual rules, images
    and other metadata, use the relevant artifact/translation checks. Keep any
    broader audit coverage explicitly required by the task; the API does not require
    random walks or test-page evidence for every metadata patch.
 4. Send the PATCH, expect HTTP 200, and verify the returned game ID/version and
-   requested changes. Preserve its original secret and historical versions. If the
+   requested changes. Preserve its historical versions. If the
    response is lost, inspect that same game before retrying. Both POST game routes
    create new games only and must not be used to update an existing game.
 

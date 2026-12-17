@@ -138,8 +138,10 @@ See [the match contract](docs/match-kinds.md).
   Every game offers a Walkthrough next to its rules. It plays a legal sequence
   on the board and explains the objective and the reason for each move. Both POST creation
   routes reject updates. **PATCH /games/{game_id}** is the single content
-  update API: provide the game's secret or the master password, and only
-  the content fields to change. Only the game's secret hash is stored.
+  update API. Send only the changed fields. Game authoring, testing and publication
+  require a direct loopback request from the VM. Signed-in players can request
+  small edits to any game in Build chat. Major rule changes should become a
+  separate game once the player agrees on a name.
 - Publication is gated by the **five-step game-test flow**: store the
   exact payload, pass the server checks, play and record verified
   matches in pass-and-play, against the computer, and online multiplayer
@@ -162,7 +164,7 @@ HTML matches and their histories are removed, and new ones are rejected.
 - **Storage:** Firestore, read through bounded, paginated queries
   (production namespace `production_v3`); the API returns only what the
   calling client needs.
-- **Backoffice** (master-password protected): usage metrics, data
+- **Backoffice** (admin or direct loopback): usage metrics, data
   search, system/API health, invite attribution.
 - **Delivery:** CI/CD — tests run on every push, and a green main deploys
   itself. No long-lived branches.

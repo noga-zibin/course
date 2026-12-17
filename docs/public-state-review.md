@@ -35,13 +35,12 @@ migration, run the **Public game view migration** workflow and download its
 checks the live rules hash, converts the stored approved examples, verifies
 the resulting sources against the CI artifact, and records the authoring
 playthroughs before PATCH. Its resume file records submitted IDs and verified
-sessions. It does not store the password.
+sessions. Run on the VM using its direct loopback listener.
 
 ```sh
 python -m game_platform.tools.publish_public_views \
   --manifest /private/path/to/manifest.json \
   --traces /private/path/to/public-view-traces \
-  --secret-file /private/path/to/master-password \
   --state-file /private/path/to/public-view-progress.json
 ```
 

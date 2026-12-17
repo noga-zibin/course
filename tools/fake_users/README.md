@@ -22,7 +22,7 @@ tests.
   using at most 60% of RAM). `max_browsers` in the config can only lower it.
 - **Stop closes every browser within seconds.** So does stopping the program.
 - **Every fake account is written down** in `fake_users.jsonl` (id and name), so
-  they can be deleted later, for example with `DELETE /admin/users/{id}` and the master password.
+  they can be deleted later, for example with `DELETE /admin/users/{id}` on the VM loopback listener.
 - The control and health pages need the password from the config, and listen on `127.0.0.1`
   only, unless `control_host` says otherwise.
 

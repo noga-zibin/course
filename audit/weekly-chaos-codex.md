@@ -36,7 +36,7 @@ scope of routine CI and do not add dedicated tests for other games.
    normal shared CI, using the exact corrected candidate, before publishing.
 6. Game repairs are authorized for publication through `PATCH /games/{game_id}`.
    Follow the partial-update contract and required logic/schema or recorded
-   presentation checks; preserve the game ID, secret, history, and player data.
+   presentation checks; preserve the game ID, history, and player data.
    Load credentials privately from the existing deployment configuration using
    a publication helper that injects them into the request. Never print or save
    credentials in prompts, reports, logs, source or payload artifacts. Do not
