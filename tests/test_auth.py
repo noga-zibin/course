@@ -395,7 +395,7 @@ def test_email_login_needs_configuration() -> None:
 @pytest.mark.parametrize("route", ["/auth/email/start", "/auth/email/magic/start"])
 def test_email_requests_enqueue_before_returning(route) -> None:
     sender = QueuedEmailSender()
-    api = Api(auth_config=AuthConfig(email=EmailAuthConfig(provider="gmail")), email_sender=sender)
+    api = Api(auth_config=AuthConfig(email=EmailAuthConfig(provider="resend")), email_sender=sender)
     with patch.object(sender.outbox, "enqueue", return_value={"id": "mail", "status": "queued"}) as enqueue:
         response = api.request("POST", route, json={"email": "player@example.test"})
     assert response.status_code == 200

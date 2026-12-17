@@ -1,19 +1,38 @@
 # BuildPlay outbound email
 
-Server sign-in codes, magic links, verification-cap alerts, and reminders for feedback proposals still awaiting approval after three days enqueue through `outbound_mail.OutboundMail`. The private Unix socket acknowledges a request after its database transaction commits. The system worker logs into Gmail using the existing private app password. Player feedback conversations and their notifications stay in the Portal.
+Server sign-in codes, magic links, verification-cap alerts and feedback approval reminders use one private queue. Player feedback conversations stay in the Portal. The Unix socket acknowledges a request after the SQLite transaction commits.
 
-The worker budgets 10 attempts per rolling 60 seconds and 450 per rolling 24 hours for the sending account. A message can have up to 450 envelope recipients including copies. Every delivery attempt, retry and capacity warning uses the budget. On startup and every minute the worker checks Gmail Sent for other use of the account. Capacity warnings go to the owner's personal Gmail when observed usage plus ready demand reaches 9 in a minute or 405 in a day. Warnings have priority, are coalesced by limit, and wait for capacity if the budget is already exhausted. A Google quota refusal pauses the account for 24 hours. Google documents the consumer thresholds in [Gmail Help](https://support.google.com/mail/answer/22839?hl=en).
+The worker sends every message through [Resend SMTP](https://resend.com/docs/send-with-smtp) using verified STARTTLS on port 587. The envelope sender and Reply-To are `admin@buildplay.fun`. The From header is `BuildPlay <admin@buildplay.fun>`. There is no Gmail transport. The client requires Resend so an old Gmail worker rejects a new request before enqueueing it.
 
-The private SQLite database is `/var/lib/buildplay-mail/outbox.sqlite3`. Inspect it on the VM using the installed module:
+## Production setup
+
+Install the worker first. Provision the sending key in the root-only file `/etc/buildplay/resend-key` with mode 0600. The service reads a private copy through systemd. Keep the key out of the app config. Check that no message is in flight before replacing the mail worker.
 
 ```sh
-python3 ~/.local/share/buildplay-feedback-runtime/outbound_mail.py status
-python3 ~/.local/share/buildplay-feedback-runtime/outbound_mail.py recent
-python3 ~/.local/share/buildplay-feedback-runtime/outbound_mail.py show MAIL_UUID
+sudo install -D -m 0644 outbound_mail.py /usr/local/lib/buildplay/outbound_mail.py
+sudo install -m 0644 deploy/buildplay-outbound-mail.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable buildplay-outbound-mail.service
+sudo systemctl restart buildplay-outbound-mail.service
+sudo systemctl is-active buildplay-outbound-mail.service
 ```
 
-The `mail_history` view includes reason, recipient lists, subject, body, enqueue time, time to first attempt, elapsed time, completion status and result. The `attempts` table records each SMTP attempt, its envelope recipients, accepted/refused addresses, response classification, Message-ID and times. Authentication messages expire at their challenge lifetime and the worker redacts the code or token from completed audit bodies. Other message contents and attachments stay private in the ledger.
+After deploying the matching server, set `auth.email.provider` to `resend` using the [staged configuration reload](../README.md#production-configuration-changes). Legacy `gmail` and `smtp` values select the Resend queue during upgrades. Development can use `log`.
 
-Known transient failures retry with backoff. A disconnect during SMTP DATA leaves an uncertain result. The worker checks Gmail Sent for that attempt's exact Message-ID before confirming it. The ledger retains unresolved cases for inspection and avoids duplicate sends after an ambiguous acknowledgement. Gmail acceptance is recorded separately from any subsequent recipient-side bounce.
+Verify with a login code requested through `POST /auth/email/start` for a controlled direct mailbox and an active Apple private relay address. Check inbox arrival and the receiving server's Authentication-Results for DKIM and DMARC aligned with `buildplay.fun`. For Apple forwarding inspect the original iCloud checks, since the final mailbox also authenticates the relay.
 
-On the production VM install `deploy/buildplay-outbound-mail.service` in `/etc/systemd/system`, reload systemd, and enable and start the unit. The service owns the private socket and database directories. Use `auth.email.provider = "gmail"` for production. Historical SMTP configuration is accepted during upgrades and routes through the queue. `log` remains available for development.
+## Operations
+
+The private ledger is `/var/lib/buildplay-mail/outbox.sqlite3`. Run as the service user.
+
+```sh
+python3 /usr/local/lib/buildplay/outbound_mail.py status
+python3 /usr/local/lib/buildplay/outbound_mail.py recent
+python3 /usr/local/lib/buildplay/outbound_mail.py show MAIL_UUID
+```
+
+The `mail_history` view includes queue delay, attempt count and outcome. The `attempts` table records each SMTP attempt, provider, recipients, response classification, Message-ID and times. Authentication messages expire with their challenge. The worker redacts codes and tokens on completion, expiry or uncertain delivery. Treat recipient lists, message bodies and attachments as private.
+
+The worker allows 10 attempts per rolling minute and 450 per rolling day. Warnings to the owner count against those budgets. A separate warning fires when recipients accepted today plus ready recipients reach 90 of the [Resend Free daily allowance](https://resend.com/docs/knowledge-base/account-quotas-and-limits). This estimate resets at midnight UTC and excludes other clients and inbound mail. Check the Resend dashboard for actual plan usage.
+
+Transient failures retry with backoff through Resend only. Quota responses pause sending and appear in the service journal. If SMTP disconnects during DATA, the ledger marks delivery uncertain to avoid duplicate sends. Check Resend before acting on those entries. SMTP acceptance alone cannot confirm inbox delivery.

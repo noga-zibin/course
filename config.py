@@ -74,7 +74,7 @@ class SmsAuthConfig(_Section):
 
 
 class EmailAuthConfig(_Section):
-    provider: Literal["log", "gmail"] = "log"
+    provider: Literal["log", "resend"] = "log"
 
     @model_validator(mode="before")
     @classmethod
@@ -83,8 +83,8 @@ class EmailAuthConfig(_Section):
         if isinstance(value, dict):
             value = {k: v for k, v in value.items() if k not in {
                 "smtp_host", "smtp_port", "smtp_username", "smtp_password", "smtp_from_address", "smtp_use_tls"}}
-            if value.get("provider") == "smtp":
-                value["provider"] = "gmail"
+            if value.get("provider") in ("smtp", "gmail"):
+                value["provider"] = "resend"
         return value
 
 

@@ -1,7 +1,7 @@
 """Sends login codes by text message and email.
 
 The "log" provider writes codes to the server log: fine for development, useless for
-real users. Real sending needs credentials: Twilio for SMS, the private Gmail outbox for
+real users. Real sending needs credentials: Twilio for SMS, the private Resend outbox for
 email. See config.example.json.
 """
 
@@ -202,7 +202,7 @@ def make_verify_client(config: SmsAuthConfig) -> TwilioVerifyClient | None:
 
 
 class QueuedEmailSender:
-    """Queue authentication and operational emails without waiting on Google."""
+    """Queue authentication and operational emails without waiting on SMTP."""
 
     def __init__(self):
         self.outbox = OutboundMail()
@@ -238,7 +238,7 @@ def make_sms_sender(config: SmsAuthConfig) -> CodeSender:
 
 
 def make_email_sender(config: EmailAuthConfig) -> CodeSender:
-    if config.provider == "gmail":
+    if config.provider == "resend":
         return QueuedEmailSender()
     return LogSender()
 

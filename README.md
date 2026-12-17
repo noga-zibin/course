@@ -232,7 +232,7 @@ re-requested at most 5 times an hour per phone number or address. One client (IP
 address) may request at most 10 codes an hour in all, and the server sends at most
 1000 an hour, so a script can't loop over numbers to run up a texting bill
 (over a limit: 409 `too many codes requested; try again later`). Sending needs a
-provider: Twilio for texts, the shared Gmail outbox for email, configured under `auth` in the
+provider: Twilio for texts, the shared Resend outbox for email, configured under `auth` in the
 config file. With the default `log` provider the code is only written to the server log,
 which is fine for development and useless for real users.
 
@@ -680,7 +680,7 @@ stop the server at startup with an error naming the field.
 | `auth.sms.twilio_account_sid`     | `""`                                     | Twilio account SID |
 | `auth.sms.twilio_auth_token`      | `""`                                     | Twilio auth token |
 | `auth.sms.twilio_from_number`     | `""`                                     | Twilio number texts come from, E.164 (e.g. `"+15551234567"`) |
-| `auth.email.provider`             | `"log"`                                  | `"log"` writes codes to the server log; `"gmail"` queues mail in the [shared outbox](docs/outbound-mail.md) |
+| `auth.email.provider`             | `"log"`                                  | `"log"` writes codes to the server log; `"resend"` queues mail in the [shared outbox](docs/outbound-mail.md) |
 | `push.provider`                   | `"log"`                                  | `"log"` writes browser notifications to the server log; `"webpush"` delivers real Web Push messages (see [Notifications](#notifications)) |
 | `push.native_enabled`             | `true`                                   | Deliver registered native tokens through Expo; app builds also need FCM/APNs credentials |
 | `push.expo_access_token`           | `""`                                     | Optional Expo gateway token; prefer `GAME_PLATFORM_EXPO_ACCESS_TOKEN` |
@@ -929,7 +929,7 @@ uses the [VM loopback listener](#vm-loopback-listener) with the master password.
   `curl -si -H 'Origin: https://x.github.io' https://<host>/games | grep -i allow-origin`:
   it must print exactly one line.
 - **Email login.** `/auth/config` reports `email_login_enabled` only when
-  `auth.email.provider` is `gmail`; with `log`, codes only reach the server log.
+  `auth.email.provider` is `resend`; with `log`, codes only reach the server log.
 - **Backups.** The data file is copied hourly to `<path>.backups/` (see the config
   table). To restore, stop the server and copy a backup over the data file. Also copy
   that directory off the VM (e.g. `gsutil rsync` to a bucket) in case the disk is lost.

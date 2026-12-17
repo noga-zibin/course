@@ -1,11 +1,12 @@
 [Unit]
-Description=BuildPlay private Gmail outbox
+Description=BuildPlay private Resend outbox
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=yoav_zibin
-ExecStart=/usr/bin/python3 /home/yoav_zibin/.local/share/buildplay-feedback-runtime/outbound_mail.py serve --credentials /home/yoav_zibin/.local/share/buildplay-bug-reports/mailbox.json
+LoadCredential=resend-key:/etc/buildplay/resend-key
+ExecStart=/usr/bin/python3 -I /usr/local/lib/buildplay/outbound_mail.py serve
 RuntimeDirectory=buildplay-mail
 RuntimeDirectoryMode=0700
 StateDirectory=buildplay-mail
@@ -13,7 +14,7 @@ StateDirectoryMode=0700
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
-ProtectHome=read-only
+ProtectHome=true
 PrivateTmp=true
 MemoryMax=384M
 Restart=always
