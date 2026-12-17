@@ -1,6 +1,6 @@
 """Translating games' texts: the string table, Google Translate, the memory, the endpoints."""
 
-from game_platform.tests.helpers import local_client
+from game_platform.tests.helpers import TEST_MASTER, local_client
 import datetime as dt
 import io
 import json
@@ -507,7 +507,7 @@ def test_the_translation_admin_needs_admin_access() -> None:
     from game_platform.api import create_app
     from game_platform.service import GamePlatform
 
-    client = TestClient(create_app(GamePlatform()))
+    client = TestClient(create_app(GamePlatform(), master_password=TEST_MASTER))
     assert client.get("/admin/translations").status_code == 401
     assert client.put("/admin/translations", json={}).status_code == 401
     assert client.delete("/admin/translations/es/abc").status_code == 401

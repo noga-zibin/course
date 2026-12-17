@@ -20,7 +20,7 @@ def test_builder_stages_over_loopback_without_credentials(monkeypatch):
 
     def send(origin, path, *, body, method, timeout):
         requests.append((path, body))
-        result = api.local.request(method or "POST", path, json=body)
+        result = api.builder.request(method or "POST", path, json=body)
         assert result.is_success, result.text
         return result.json()
 
@@ -34,7 +34,7 @@ def test_builder_stages_over_loopback_without_credentials(monkeypatch):
         assert game_traces.load_submission_body(store, row) == body.model_dump()
         assert set(common) == {"submission_id"}
         assert api.client.get("/game-test/submission", params=common).status_code == 401
-        response = api.local.get("/game-test/submission", params=common)
+        response = api.builder.get("/game-test/submission", params=common)
         assert response.json()["body"] == body.model_dump()
         recorded = json.dumps([requests, store.client.docs, response.json()], ensure_ascii=False, default=str)
         assert "game_addition_request_id_and_secret" not in recorded
@@ -65,10 +65,23 @@ def test_invalid_authoring_payload_is_rejected(stored):
     try:
         if stored:
             row = game_traces.record_submission(store, game_name="Invalid", body_dict={})
-            response = api.local.post("/game-test/server-check", json={"submission_id": row["id"]})
+            response = api.builder.post("/game-test/server-check", json={"submission_id": row["id"]})
         else:
-            response = api.local.post("/game-test/submissions", json={"game_name": "Invalid", "body": {}})
+            response = api.builder.post("/game-test/submissions", json={"game_name": "Invalid", "body": {}})
         assert response.status_code == 422
     finally:
         api.client.close()
         store.close()
+
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", "/admin/maintenance"), ("GET", "/game-proposals"), ("DELETE", "/games/a"),
+    ("POST", "/games/a/unpublish"), ("PATCH", "/games/../admin/users"),
+    ("PATCH", "/games/%2e%2e%2fadmin"), ("GET", "//example.test/games/schema"),
+])
+def test_builder_transport_rejects_unrelated_requests(monkeypatch, method, path):
+    monkeypatch.setattr(game_builder.HTTP, "open", lambda *a, **kw: pytest.fail("unexpected network call"))
+    with pytest.raises(game_builder.BuildError):
+        game_builder.request_json("http://127.0.0.1:8003", path, method=method)
+    with pytest.raises(game_builder.BuildError):
+        game_builder.request_json("https://example.test", "/games/schema")

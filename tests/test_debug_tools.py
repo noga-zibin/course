@@ -1,4 +1,4 @@
-from game_platform.tests.helpers import local_client
+from game_platform.tests.helpers import TEST_MASTER, local_client
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
@@ -266,7 +266,7 @@ def test_unconfigured_admin_access_is_disabled() -> None:
 
 
 def test_google_protects_html_while_loopback_still_protects_api() -> None:
-    client = TestClient(create_app(admin_google_emails=["admin@example.test"]))
+    client = TestClient(create_app(admin_google_emails=["admin@example.test"], master_password=TEST_MASTER))
 
     def status(path: str, auth: tuple[str, str] | None = None) -> int:
         if auth is None:

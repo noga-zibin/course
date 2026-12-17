@@ -1,6 +1,7 @@
 """Run BuildPlay's game agent through the VM's authenticated Codex CLI."""
 from __future__ import annotations
 
+import base64
 import contextlib
 from dataclasses import dataclass
 import json
@@ -32,23 +33,23 @@ class CodexInterrupted(CodexError):
     """The runner can start a fresh session for the same request."""
 
 
-def command(account, unit, *, web_search=False):
-    home = Path(account.pw_dir)
-    codex_home = home / ".codex"
-    # The CLI can refresh the same ChatGPT login used by the feedback job. Its
-    # model session has no execution environment, shell, local skills or MCP.
+def command(unit, *, web_search=False):
+    # No shared home, user identity, VM configuration or automation credentials.
+    # The host mediates local API calls. The CLI needs DNS and the model provider.
     properties = [
         "CPUQuota=50%", "MemoryMax=800M", "MemorySwapMax=0", "TasksMax=64",
         "Nice=10", "UMask=0077", "RuntimeMaxSec=2700", "TimeoutStopSec=3",
         "KillMode=control-group", "NoNewPrivileges=yes", "ProtectSystem=strict",
-        "ProtectHome=tmpfs", f"BindPaths={codex_home}", "PrivateTmp=yes", "PrivateDevices=yes",
-        "ProtectProc=invisible", "ProtectKernelTunables=yes",
-        "InaccessiblePaths=-/opt/game-platform -/etc/game-platform -/run/user -/var/lib/buildplay-chat-media",
+        "DynamicUser=yes", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
+        "ProtectProc=invisible", "ProtectKernelTunables=yes", "CapabilityBoundingSet=",
+        "IPAddressDeny=127.0.0.1/32 ::1/128 link-local",
+        "InaccessiblePaths=-/opt/game-platform -/etc/game-platform -/run/user -/run/buildplay-review "
+        "-/var/lib/buildplay-chat-media -/run/credentials",
     ]
     arguments = [
         "/usr/bin/systemd-run", "--quiet", "--pipe", "--wait", "--collect",
-        "--unit=" + unit, "--uid=" + account.pw_name, "--working-directory=/tmp",
-        f"--setenv=HOME={home}", f"--setenv=CODEX_HOME={codex_home}", "--setenv=NODE_OPTIONS=",
+        "--unit=" + unit, "--working-directory=/tmp",
+        "--setenv=HOME=/tmp", "--setenv=NODE_OPTIONS=",
     ]
     for item in properties:
         arguments.extend(["--property", item])
@@ -115,13 +116,18 @@ class Session:
     def deny(self, event):
         self.send({"id": event["id"], "error": {"code": -32601, "message": "Unavailable in the game builder."}})
 
-    def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
-            web_search=False, effort="medium", advance=None, inputs=()):
+    def initialize(self):
         self.request(1, "initialize", {
             "clientInfo": {"name": "buildplay-builder", "version": "1.0"},
             "capabilities": {"experimentalApi": True},
         })
         self.send({"method": "initialized"})
+
+    def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
+            web_search=False, effort="medium", advance=None, inputs=(), login=None):
+        self.initialize()
+        if login:
+            self.request(0, "account/login/start", {"type": "chatgptAuthTokens", **login})
         thread = self.request(2, "thread/start", {
             "model": MODEL, "allowProviderModelFallback": False,
             "approvalPolicy": "never", "sandbox": "read-only",
@@ -196,6 +202,34 @@ class Session:
                 return text
 
 
+def builder_login(account):
+    # Only the trusted host manages refresh tokens. Never mount ~/.codex in a
+    # build, even read-only: it contains other sessions and operator settings.
+    home = Path(account.pw_dir)
+    path = home / ".codex" / "auth.json"
+    tokens = json.loads(path.read_bytes())["tokens"]
+    payload = tokens["access_token"].split(".")[1]
+    expires = json.loads(base64.urlsafe_b64decode(payload + "==="))["exp"]
+    if expires < time.time() + 3600:
+        # Use the CLI's normal refresh/locking under the login owner, with
+        # fixed RPCs only. This process never receives any player input.
+        with subprocess.Popen(
+            ["/usr/bin/codex", "app-server", "--listen", "stdio://"],
+            user=account.pw_uid, group=account.pw_gid, extra_groups=[], cwd="/",
+            env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        ) as process:
+            session = Session(process)
+            try:
+                session.initialize()
+                session.request(2, "account/read", {"refreshToken": True})
+            finally:
+                session.selector.close()
+                process.kill()
+        tokens = json.loads(path.read_bytes())["tokens"]
+    return {"accessToken": tokens["access_token"], "chatgptAccountId": tokens["account_id"]}
+
+
 def run_codex(user, instructions, prompt, *, web_search=False, **options):
     import pwd
     account = pwd.getpwnam(user)
@@ -203,11 +237,12 @@ def run_codex(user, instructions, prompt, *, web_search=False, **options):
         raise CodexError("The game builder must use an unprivileged Codex account.")
     unit = "buildplay-builder-" + uuid.uuid4().hex + ".service"
     try:
-        with subprocess.Popen(command(account, unit, web_search=web_search), stdin=subprocess.PIPE,
+        login = builder_login(account)
+        with subprocess.Popen(command(unit, web_search=web_search), stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
             session = Session(process)
             try:
-                return session.run(instructions, prompt, web_search=web_search, **options)
+                return session.run(instructions, prompt, login=login, web_search=web_search, **options)
             finally:
                 session.selector.close()
                 # The system unit owns the subprocess group. Stop it even
@@ -217,5 +252,5 @@ def run_codex(user, instructions, prompt, *, web_search=False, **options):
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if process.poll() is None:
                     process.terminate()
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
         raise CodexError("The VM's Codex runner is unavailable. Try again in this chat.") from exc

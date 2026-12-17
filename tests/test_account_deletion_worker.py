@@ -1,6 +1,6 @@
 """The hourly entrypoint drains durable batches without spawning app workers."""
 
-from game_platform.tests.helpers import local_client
+from game_platform.tests.helpers import TEST_MASTER, local_client
 import configparser
 import sys
 from pathlib import Path
@@ -85,7 +85,7 @@ def test_maintenance_routes_share_the_serving_store_and_require_automation_auth(
     computer = with_store.get_match(missing)
     with_store.delete_invite(computer.invite_code)
     with_store.put_match(replace(computer, invite_code=None))
-    client = TestClient(create_app(platform, debug_tools=False))
+    client = TestClient(create_app(platform, debug_tools=False, master_password=TEST_MASTER))
     calls = []
     monkeypatch.setattr(worker, "sweep", lambda platform, **kw: (
         calls.append((platform._store, kw)) or {"processed": 1}))

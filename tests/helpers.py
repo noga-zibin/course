@@ -21,9 +21,14 @@ from game_platform.game_logic import GameLogic
 
 TEST_GAME_SCHEMAS = {"state": True, "move": True, "view": True}
 
-def local_client(app):
+TEST_MASTER = "fixture-master"
+
+
+def local_client(app, *, admin=True):
     """Simulate a direct connection to the VM automation listener."""
-    return TestClient(app, base_url=f"http://127.0.0.1:{app.state.automation_port or 8003}", client=("127.0.0.1", 55001))
+    headers = {"Authorization": f"Bearer {TEST_MASTER}"} if admin else {}
+    return TestClient(app, base_url=f"http://127.0.0.1:{app.state.automation_port or 8003}",
+                      client=("127.0.0.1", 55001), headers=headers)
 
 
 def login_google_admin(client: TestClient) -> str:
@@ -176,6 +181,7 @@ class Api:
         self.client = TestClient(
             create_app(
                 platform,
+                master_password=TEST_MASTER,
                 auth_config=auth_config,
                 bug_report_config=bug_report_config,
                 sms_sender=sms_sender,
@@ -189,6 +195,7 @@ class Api:
         # Test-only fixture administrators; production games have no user owner.
         self._game_fixture_admins: dict[str, str] = {}
         self.local = local_client(self.client.app)
+        self.builder = local_client(self.client.app, admin=False)
 
     def request(
         self,
@@ -216,18 +223,17 @@ class Api:
             and "game_schemas" not in json
         ):
             json = {**json, "game_schemas": TEST_GAME_SCHEMAS}
-        # Exercise privileged fixture operations through the local listener.
-        use_local = path.startswith(("/admin/", "/v2/admin/", "/game-test/")) or (
-            method == "GET" and path in ("/admin", "/stats", "/feedback")
-        )
         parts = path.split("/")
-        if method == "POST" and path in ("/games", "/games/declarative"):
-            use_local = True
-        elif len(parts) >= 3 and parts[1] == "games" and method in ("PATCH", "DELETE", "POST"):
-            use_local = method == "PATCH" or (
-                as_user is not None and self._game_fixture_admins.get(parts[2]) == as_user
-            )
-        response = (self.local if use_local else self.client).request(
+        client = self.client
+        if (path.startswith("/game-test/") or (method == "POST" and path in ("/games", "/games/declarative"))
+                or (method == "PATCH" and path.startswith("/games/"))):
+            client = self.builder
+        elif (path.startswith(("/admin/", "/v2/admin/"))
+              or (method == "GET" and path in ("/admin", "/stats", "/feedback"))
+              or (len(parts) >= 3 and parts[1] == "games" and method in ("DELETE", "POST")
+                  and as_user is not None and self._game_fixture_admins.get(parts[2]) == as_user)):
+            client = self.local
+        response = client.request(
             method, path, headers=headers, json=json, params=params
         )
         if (

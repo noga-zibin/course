@@ -34,6 +34,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+ADMIN_ORIGIN = "http://127.0.0.1:8003"
+SERVER_CONFIG = Path("/opt/game-platform/config.json")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 USERS_FILE = Path("alert_drill_users.jsonl")
 DEFAULT_STAGES = "10x60,45x90,150x90"  # quiet, a surge (email), a flood (page)
@@ -68,8 +70,13 @@ def check_target(target: str, allow_remote: bool) -> None:
 def call(method: str, url: str, *, body: dict | None = None) -> tuple[int, str]:
     request = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None)
     request.add_header("Content-Type", "application/json")
-    if "/admin/" in url and urllib.parse.urlparse(url).hostname not in LOCAL_HOSTS:
-        sys.exit("Use the VM loopback listener for admin operations.")
+    if "/admin/" in url:
+        if not url.startswith(ADMIN_ORIGIN + "/admin/"):
+            sys.exit("Use the VM loopback listener for admin operations.")
+        password = json.loads(SERVER_CONFIG.read_text()).get("master_password")
+        if not password:
+            sys.exit("Missing VM administrator credentials.")
+        request.add_unredirected_header("Authorization", f"Bearer {password}")
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as response:
             return response.status, response.read().decode()

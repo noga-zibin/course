@@ -307,7 +307,6 @@ def _is_local_automation(request: Request) -> bool:
         return False
     if "text/html" in request.headers.get("accept", "").lower():
         return False
-    request.state.automation_name = request.headers.get("x-automation-name", "")[:200]
     return True
 
 
@@ -316,7 +315,22 @@ def _require_local(request: Request) -> None:
         raise HTTPException(HTTPStatus.UNAUTHORIZED, "Direct loopback access is required.")
 
 
-LocalAutomation = Annotated[None, Depends(_require_local)]
+def _require_admin_automation(request: Request) -> None:
+    _require_local(request)
+    _check_automation_password(request)
+
+
+def _check_automation_password(request: Request) -> None:
+    expected = request.app.state.automation_digest
+    values = request.headers.getlist("authorization")
+    if not expected or len(values) != 1 or not secrets.compare_digest(
+        hashlib.sha256(values[0].encode()).digest(), expected
+    ):
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, "Administrator credentials required.")
+    request.state.automation_name = request.headers.get("x-automation-name", "")[:200]
+
+
+AdminAutomation = Annotated[None, Depends(_require_admin_automation)]
 
 router = APIRouter()
 
@@ -1882,7 +1896,7 @@ def list_game_versions(
 
 
 @router.post("/games/{game_id}/unpublish")
-def unpublish_game(platform: Platform, automation: LocalAutomation, game_id: str) -> GameOut:
+def unpublish_game(platform: Platform, automation: AdminAutomation, game_id: str) -> GameOut:
     return GameOut.of(platform.unpublish_game(game_id=game_id))
 
 
@@ -2008,7 +2022,7 @@ def _encode_cover(image) -> tuple[bytes, str]:
 
 
 @router.delete("/games/{game_id}", status_code=HTTPStatus.NO_CONTENT)
-def delete_game(platform: Platform, automation: LocalAutomation, game_id: str) -> None:
+def delete_game(platform: Platform, automation: AdminAutomation, game_id: str) -> None:
     platform.delete_game(game_id=game_id)
 
 
@@ -2671,16 +2685,16 @@ debug_router = APIRouter(include_in_schema=False)
 def _check_admin_access(request: Request) -> None:
     from game_platform.admin_auth import admin_session_user_id
 
-    if _is_local_automation(request):
-        return
     if admin_session_user_id(request) is not None:
         _check_write_origin(request)
         return
-    raise HTTPException(HTTPStatus.UNAUTHORIZED, "Google sign-in with an authorized admin account is required.")
+    if not _is_local_automation(request):
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, "Google sign-in with an authorized admin account is required.")
+    _check_automation_password(request)
 
 
 AdminAccess = Depends(_check_admin_access)
-MaintenanceAutomation = Depends(_require_local)
+MaintenanceAutomation = Depends(_require_admin_automation)
 
 
 def _maintenance_store(platform: Platform):
@@ -3574,6 +3588,7 @@ def create_app(
     *,
     debug_tools: bool = True,
     automation_port: int | None = None,
+    master_password: str = "",
     admin_google_emails: Sequence[str] = (),
     auth_config: AuthConfig | None = None,
     bug_report_config: BugReportConfig | None = None,
@@ -3593,7 +3608,8 @@ def create_app(
     and the backoffice's /stats and /admin/* endpoints; the admin user pages
     expose private operational data. Admin HTML and browser API requests need
     a verified Google session from the fixed email allowlist. Non-browser
-    operational clients and game authors use direct loopback connections.
+    operational clients require both direct loopback and the master password.
+    Game authoring only requires direct loopback.
 
     [cors_allow_origins] are the origins whose pages may call the API from a browser;
     empty adds no CORS headers, for when a reverse proxy already adds them (two
@@ -3624,6 +3640,9 @@ def create_app(
     app.state.import_slots = threading.BoundedSemaphore(2)
     app.state.platform = platform if platform is not None else GamePlatform()
     app.state.automation_port = automation_port
+    app.state.automation_digest = (
+        hashlib.sha256(f"Bearer {master_password}".encode()).digest() if master_password.strip() else None
+    )
     app.state.browser_audit_enabled = browser_audit_enabled
     app.state.admin_google_emails = frozenset(email.strip().casefold() for email in admin_google_emails if email.strip())
     monitor = monitor if monitor is not None else observability.Monitor()
@@ -3653,7 +3672,7 @@ def create_app(
     app.include_router(make_proposals_router(_get_platform, _check_admin_access))
     from game_platform.bug_reports import make_router as make_bug_reports_router
     app.include_router(make_bug_reports_router(
-        _get_platform, _check_admin_access, _get_caller_id_or_anonymous, _require_local))
+        _get_platform, _check_admin_access, _get_caller_id_or_anonymous, _require_admin_automation))
     from game_platform.safety_reports import install as install_safety_reports
     install_safety_reports(app)
     from game_platform.game_builder import install as install_game_builder

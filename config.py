@@ -301,7 +301,7 @@ class Config(_Section):
     def _ignore_retired_settings(cls, value: object) -> object:
         # Old private configs must still start during a rolling upgrade.
         if isinstance(value, dict):
-            return {key: item for key, item in value.items() if key not in {"model_api", "master_password"}}
+            return {key: item for key, item in value.items() if key != "model_api"}
         return value
 
     server: ServerConfig = ServerConfig()
@@ -309,6 +309,8 @@ class Config(_Section):
     firestore: FirestoreConfig = FirestoreConfig()
     # Serve the portal, static assets and operational tools.
     debug_tools: bool = True
+    # Empty disables privileged automation independently of game authoring.
+    master_password: str = Field(default="", repr=False)
     admin_google_emails: Annotated[tuple[str, ...], Field(max_length=64)] = ()
 
     @field_validator("admin_google_emails")

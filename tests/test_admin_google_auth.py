@@ -1,4 +1,4 @@
-from game_platform.tests.helpers import local_client
+from game_platform.tests.helpers import TEST_MASTER, local_client
 import datetime as dt
 import hashlib
 import json
@@ -132,7 +132,7 @@ def test_configured_emails_are_normalized_and_validated():
 
 
 def test_loopback_authorizes_automation_and_browser_requires_google():
-    app = create_app(admin_google_emails=["alice@example.test"],
+    app = create_app(master_password=TEST_MASTER, admin_google_emails=["alice@example.test"],
                      auth_config=AuthConfig(google=GoogleAuthConfig(client_id="fixture-google-client")))
     client = TestClient(app, base_url="https://testserver", follow_redirects=False)
     assert client.get("/admin/stats", auth=("machine", "retired-api-key-fixture")).status_code == 401

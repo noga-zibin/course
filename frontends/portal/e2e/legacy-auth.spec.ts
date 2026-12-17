@@ -1,12 +1,11 @@
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
-import {createUser,E2E_ADMIN_HEADERS,loginAdmin,uniqueName} from './helpers';
+import {createUser,loginAdmin,uniqueName} from './helpers';
 
 declare const Auth:any;
 const currentKey='game-platform.current-account.v1',accountsKey='game-platform.accounts.v1';
 async function fixture(page:Page,request:APIRequestContext){
   const alice={...await createUser(request,uniqueName('Legacy Alice')),linked:[]};
   const bob={...await createUser(request,uniqueName('Legacy Bob')),linked:[]};
-  await page.setExtraHTTPHeaders(E2E_ADMIN_HEADERS);
   await loginAdmin(page);
   await page.addInitScript(({alice,bob,currentKey,accountsKey})=>{
     if(!sessionStorage.getItem('legacy-auth-fixture-seeded')){

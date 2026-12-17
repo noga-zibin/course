@@ -1,6 +1,6 @@
 """Monitoring: structured logs, request tracing, and the alerts the server raises."""
 
-from game_platform.tests.helpers import local_client
+from game_platform.tests.helpers import TEST_MASTER, local_client
 import json
 import logging
 import time
@@ -55,7 +55,7 @@ def _capture_everything(caplog: pytest.LogCaptureFixture) -> None:
 def client_for(config: MonitoringConfig | None = None, **routes: Any) -> tuple[TestClient, Monitor]:
     """A test app with extra routes, e.g. `boom=lambda: 1 / 0`."""
     monitor = Monitor(config or MonitoringConfig())
-    app = create_app(GamePlatform(), monitor=monitor)
+    app = create_app(GamePlatform(), monitor=monitor, master_password=TEST_MASTER)
     for name, handler in routes.items():
         app.add_api_route(f"/__{name}", handler, methods=["GET", "POST"])
     return TestClient(app, raise_server_exceptions=False), monitor
@@ -256,7 +256,7 @@ def test_a_surge_of_signups_is_a_minor_alert_and_a_flood_a_major_one(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monitor = Monitor(MonitoringConfig(signup_surge_per_minute=3, signup_flood_per_minute=5, alert_cooldown_seconds=0))
-    client = TestClient(create_app(GamePlatform(), monitor=monitor))
+    client = TestClient(create_app(GamePlatform(), monitor=monitor, master_password=TEST_MASTER))
     for index in range(2):
         client.post("/users", json={"display_name": f"bot{index}"})
     assert events(caplog, "signup_surge") == []
@@ -543,7 +543,7 @@ def test_a_test_alert_can_be_sent_to_check_that_it_reaches_people(caplog: pytest
 
 
 def test_the_test_alert_and_snapshot_need_admin_access() -> None:
-    app = create_app(GamePlatform(), monitor=Monitor())
+    app = create_app(GamePlatform(), monitor=Monitor(), master_password=TEST_MASTER)
     client = TestClient(app)
     assert client.post("/admin/alerts/test").status_code == 401
     assert client.get("/admin/monitoring").status_code == 401

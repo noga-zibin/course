@@ -448,6 +448,7 @@ class BugAPI:
     local_origin = "http://127.0.0.1:8003"
 
     def __init__(self, config):
+        self.server_config = Path(config.get("server_config", "/run/buildplay-review/admin.json"))
         self.base = config["api_base"].rstrip("/")
         parsed = urllib.parse.urlsplit(self.base)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or
@@ -455,7 +456,16 @@ class BugAPI:
             raise ValueError("api_base must be an HTTPS origin")
 
     def request(self, path, *, method="GET", body=None):
-        headers = {"Accept": "application/json", "X-Automation-Name": "bug-report-review"}
+        if not path.startswith("/admin/"):
+            raise ValueError("Expected an admin API path")
+        with self.server_config.open() as source:
+            if os.fstat(source.fileno()).st_mode & 0o077:
+                raise ValueError("The review service configuration must be private")
+            password = json.load(source).get("master_password")
+        if not isinstance(password, str) or not password.strip():
+            raise ValueError("Missing review service credentials")
+        headers = {"Accept": "application/json", "X-Automation-Name": "bug-report-review",
+                   "Authorization": f"Bearer {password}"}
         data = None
         if body is not None:
             data = json.dumps(body).encode()

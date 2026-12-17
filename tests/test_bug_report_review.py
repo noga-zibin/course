@@ -216,16 +216,24 @@ def test_overlapping_checks_do_not_queue_duplicate_turns(state_dir, pending, mon
     pending.pending_ids.assert_not_called()
 
 
-def test_worker_uses_direct_loopback_and_retains_the_public_release_origin(monkeypatch):
+def test_worker_uses_direct_loopback_and_retains_the_public_release_origin(monkeypatch, tmp_path):
     import io
-    api = review.BugAPI({"api_base": "https://buildplay.fun"})
+    source = tmp_path / "service.json"
+    source.write_text(json.dumps({"master_password": "fixture-master"}))
+    source.chmod(0o600)
+    api = review.BugAPI({"api_base": "https://buildplay.fun", "server_config": source})
     opener = Mock()
     opener.open.return_value = io.BytesIO(b'{"items":[]}')
     monkeypatch.setattr(review.urllib.request, "build_opener", lambda *handlers: opener)
     assert api.request("/admin/bug-reports") == {"items": []}
     request = opener.open.call_args.args[0]
     assert request.full_url == "http://127.0.0.1:8003/admin/bug-reports"
-    assert not request.has_header("Authorization")
+    assert request.get_header("Authorization") == "Bearer fixture-master"
+    source.chmod(0o644)
+    with pytest.raises(ValueError, match="private"):
+        api.request("/admin/bug-reports")
+    with pytest.raises(ValueError, match="admin API"):
+        api.request("//example.test")
     assert api.base == "https://buildplay.fun"
 
 

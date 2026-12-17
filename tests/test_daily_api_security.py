@@ -1,6 +1,6 @@
 """Regression tests for the daily API security review, with explicit credentials."""
 
-from game_platform.tests.helpers import local_client
+from game_platform.tests.helpers import TEST_MASTER, local_client
 from dataclasses import replace
 import hashlib
 
@@ -55,7 +55,7 @@ def test_game_changes_require_direct_loopback(method, suffix, body, expected):
 def test_local_worker_can_edit_but_legacy_game_password_cannot():
     api, _, _, game_id = game_fixture()
     path = f"/games/{game_id}"
-    response = api.local.patch(path, json={"name": "Changed locally"})
+    response = api.builder.patch(path, json={"name": "Changed locally"})
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "private, no-store"
     assert api.client.patch(path, auth=("builder", SECRET), json={"name": "Rejected"}).status_code == 401
@@ -181,10 +181,32 @@ def test_browser_or_proxy_cannot_inherit_local_privileges(headers):
 
 
 def test_only_the_private_listener_and_loopback_peer_can_author_games():
-    app = create_app(automation_port=8003)
+    app = create_app(automation_port=8003, master_password=TEST_MASTER)
     for port, peer in [(8001, "127.0.0.1"), (8002, "127.0.0.1"), (8003, "203.0.113.1")]:
         client = TestClient(app, base_url=f"http://127.0.0.1:{port}", client=(peer, 55001))
-        headers = {"Host": "127.0.0.1:8003"}
+        headers = {"Host": "127.0.0.1:8003", "Authorization": f"Bearer {TEST_MASTER}"}
         assert client.post("/games", headers=headers, json={}).status_code == 401
         assert client.get("/admin/stats", headers=headers).status_code == 401
     assert local_client(app).get("/admin/stats").status_code == 200
+
+
+@pytest.mark.parametrize("method,path", [
+    ("DELETE", "/games/fixture"), ("POST", "/games/fixture/unpublish"),
+    ("GET", "/admin/maintenance"), ("POST", "/admin/maintenance/account-deletions"),
+    ("POST", "/admin/maintenance/match-codes"), ("DELETE", "/admin/users/fixture"),
+    ("DELETE", "/admin/games/fixture"), ("GET", "/admin/bug-reports"),
+    ("GET", "/admin/stats"), ("GET", "/v2/admin/users"),
+    ("GET", "/game-proposals"), ("DELETE", "/game-proposals/fixture"),
+])
+def test_local_builder_cannot_administer_the_platform(method, path):
+    api = Api()
+    for headers in ({}, {"X-Automation-Name": "maintenance"}, {"Authorization": "Bearer wrong"},
+                    {"X-Game-Secret": TEST_MASTER}):
+        assert api.builder.request(method, path, headers=headers).status_code == 401
+    assert api.client.request(method, path, headers={"Authorization": f"Bearer {TEST_MASTER}"}).status_code == 401
+
+
+def test_admin_automation_fails_closed_without_configuration():
+    client = local_client(create_app())
+    assert client.get("/admin/stats").status_code == 401
+    assert client.get("/admin/maintenance").status_code == 401

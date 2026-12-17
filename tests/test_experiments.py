@@ -1,4 +1,4 @@
-from game_platform.tests.helpers import local_client
+from game_platform.tests.helpers import TEST_MASTER, local_client
 from game_platform.tests.helpers import TEST_DECLARATIVE_UI
 import datetime as dt
 
@@ -292,7 +292,7 @@ def test_deleting_a_user_removes_user_level_experiment_data() -> None:
 
 
 def test_experiment_admin_endpoints_require_admin_access() -> None:
-    client = TestClient(create_app(GamePlatform()))
+    client = TestClient(create_app(GamePlatform(), master_password=TEST_MASTER))
     assert client.get("/admin/experiments").status_code == 401
     assert local_client(client.app).get(
         "/admin/experiments"

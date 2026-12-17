@@ -281,7 +281,8 @@ jobs:
               asset=$(python3 -c 'import json; print(json.load(open("/tmp/buildplay-live-entry.json"))["scripts"][0])')
               case "$asset" in /static/app/_expo/static/js/web/*.js) ;; *) exit 1 ;; esac
               curl --fail --silent --show-error --max-time 30 "https://buildplay.fun$asset" -o /dev/null
-              ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'curl --noproxy "*" -fsS --max-time 10 http://127.0.0.1:8003/admin/maintenance >/dev/null'
+              ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'cd /opt/game-platform && sudo .venv/bin/python -m game_platform.account_deletion_worker --config /opt/game-platform/config.json --check-config >/dev/null'
+              ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'test "$(curl --noproxy "*" -sS --max-time 10 -o /dev/null -w "%{http_code}" http://127.0.0.1:8003/admin/maintenance)" = 401'
               test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://buildplay.fun/admin/maintenance)" = 401
               exit 0
             fi

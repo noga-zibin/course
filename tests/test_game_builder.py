@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from game_platform.api import create_app
 from game_platform import game_builder, game_builder_materials
 from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, BuildDeleted, Conversations, run_turn
-from game_platform.game_builder_codex import MODEL, CodexError, ReviewTurn, Session, command
+from game_platform.game_builder_codex import MODEL, CodexError, ReviewTurn, Session, builder_login, command
 from game_platform.game_catalog import GameCatalog
 from game_platform.game_contract import verify_examples
 from game_platform.game_logic import InvalidMoveError
@@ -515,8 +515,12 @@ def test_interrupted_play_tests_still_recover_a_published_game(monkeypatch):
     (True, "commandExecution", "live", False),
 ])
 def test_codex_runner_allows_only_opted_in_web_search(monkeypatch, web_search, item_type, mode, allowed):
-    account = SimpleNamespace(pw_dir="/home/test-builder", pw_name="test-builder")
-    assert f'web_search="{mode}"' in command(account, "test.service", web_search=web_search)
+    args = command("test.service", web_search=web_search)
+    assert f'web_search="{mode}"' in args
+    assert {"DynamicUser=yes", "ProtectHome=yes", "PrivateTmp=yes", "NoNewPrivileges=yes"} <= set(args)
+    assert not any("BindPaths" in arg or "--uid=" in arg for arg in args)
+    for path in ("/opt/game-platform", "/run/buildplay-review"):
+        assert any(arg.startswith("InaccessiblePaths=") and path in arg for arg in args)
 
     session = Session.__new__(Session)
     thread = {"thread": {"id": "thread"}, "model": MODEL, "approvalPolicy": "never",
@@ -535,6 +539,16 @@ def test_codex_runner_allows_only_opted_in_web_search(monkeypatch, web_search, i
     else:
         with pytest.raises(CodexError, match="outside the BuildPlay authoring scope"):
             session.run("Instructions", "Research prompt", web_search=web_search)
+
+
+def test_builder_login_only_shares_the_current_provider_access_token(tmp_path):
+    home = tmp_path / ".codex"
+    home.mkdir()
+    token = "fixture." + base64.urlsafe_b64encode(b'{"exp": 9999999999}').decode() + ".fixture"
+    (home / "auth.json").write_text(json.dumps({"tokens": {
+        "account_id": "fixture", "access_token": token, "refresh_token": "private",
+    }}))
+    assert builder_login(SimpleNamespace(pw_dir=tmp_path)) == {"accessToken": token, "chatgptAccountId": "fixture"}
 
 
 def test_codex_authoring_stages_reuse_one_thread(monkeypatch):
@@ -565,10 +579,11 @@ def test_codex_authoring_stages_reuse_one_thread(monkeypatch):
     stages = {"rules": ("Write presentation", None),
               "presentation": ReviewTurn("Review", game_builder.VISUAL_REVIEW, [preview]),
               "reviewed": ("Translate", None)}
-    result = session.run("Instructions", "Write rules", advance=stages.get,
+    result = session.run("Instructions", "Write rules", advance=stages.get, login={"accessToken": "fixture-token"},
                          inputs=[{"type": "image", "url": "data:image/jpeg;base64,fixture"}])
     assert result == "localized"
-    assert requests == ["initialize", "thread/start"]
+    assert requests == ["initialize", "account/login/start", "thread/start"]
+    assert "fixture-token" not in json.dumps(sent)
     turns = [message for message in sent if message["method"] == "turn/start"]
     assert [turn["params"]["threadId"] for turn in turns] == ["same-thread"] * 4
     assert [turn["params"]["input"][0]["text"] for turn in turns] == [

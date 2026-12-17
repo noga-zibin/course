@@ -244,6 +244,12 @@ jobs:
                   try:
                       connection.request('GET', '/admin/maintenance')
                       reply = connection.getresponse()
+                      assert reply.status == 401
+                      reply.read()
+                      with open('/opt/game-platform/config.json') as config:
+                          password = json.load(config)['master_password']
+                      connection.request('GET', '/admin/maintenance', headers={'Authorization': 'Bearer ' + password})
+                      reply = connection.getresponse()
                       assert reply.status == 200
                       if mode != 'keep':
                           assert json.load(reply)['write_mode'] == mode

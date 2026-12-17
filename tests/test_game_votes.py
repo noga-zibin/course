@@ -1,6 +1,6 @@
 """Game votes: 👍 / 👎 after a finished match, one per account and game, changeable,
 with per-game totals kept up to date and an admin listing."""
-from game_platform.tests.helpers import local_client
+from game_platform.tests.helpers import TEST_MASTER, local_client
 import datetime as dt
 
 import pytest
@@ -168,7 +168,7 @@ def test_admin_lists_games_with_five_votes_lowest_share_first_with_newest_commen
 
 
 def test_the_admin_listings_need_admin_access() -> None:
-    client = TestClient(create_app())
+    client = TestClient(create_app(master_password=TEST_MASTER))
     for path in ("/admin/game-votes", "/admin/game-votes/g/comments"):
         assert client.get(path).status_code == 401
         assert client.get(path, auth=("", "wrong")).status_code == 401

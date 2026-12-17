@@ -164,7 +164,7 @@ HTML matches and their histories are removed, and new ones are rejected.
 - **Storage:** Firestore, read through bounded, paginated queries
   (production namespace `production_v3`); the API returns only what the
   calling client needs.
-- **Backoffice** (admin or direct loopback): usage metrics, data
+- **Backoffice** (admin session or direct loopback with the VM master password): usage metrics, data
   search, system/API health, invite attribution.
 - **Delivery:** CI/CD — tests run on every push, and a green main deploys
   itself. No long-lived branches.

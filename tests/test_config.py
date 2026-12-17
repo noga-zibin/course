@@ -58,6 +58,8 @@ def test_retired_model_api_does_not_block_restart_or_change_active_settings(tmp_
     before = json.loads(json.dumps(original))
     parsed = Config.model_validate(original)
     assert parsed == Config.model_validate(active)
+    assert parsed.master_password == active["master_password"]
+    assert active["master_password"] not in repr(parsed)
     assert original == before
     assert "model_api" not in parsed.model_dump()
     assert "retired-private-key" not in parsed.model_dump_json()
@@ -115,6 +117,6 @@ def test_admin_google_configuration_does_not_require_a_shared_game_master_on_any
         "auth": {"google": {"client_id": "fixture-client"}},
         "admin_google_emails": ["teacher@example.test"],
     }))
-    assert not hasattr(config, "master_password")
+    assert config.master_password == ""
     assert config.admin_google_emails == ("teacher@example.test",)
     assert config.server.host == host

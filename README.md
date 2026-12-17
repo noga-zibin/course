@@ -363,8 +363,8 @@ without). On iOS, push works only when the portal is installed to the home scree
 | `GET /games/{id}` |  | Get the latest version of a game |
 | `GET /games/{id}/versions/{version}` |  | Get a specific version of a game |
 | `PATCH /games/{id}` | loopback | Single game-content update API. Content fields are optional; only changed fields and their dependencies are validated |
-| `DELETE /games/{id}` | loopback | Delete a game |
-| `POST /games/{id}/unpublish` | loopback | Hide a game from the public catalog |
+| `DELETE /games/{id}` | loopback + master password | Delete a game |
+| `POST /games/{id}/unpublish` | loopback + master password | Hide a game from the public catalog |
 | `POST /bug-reports` | optional | Send a screenshot, bug or feature description and recent app diagnostics; see [Bug reports](#bug-reports) |
 | `POST /feedback` | yes | Legacy feedback API `{kind, target_type, target_id?, text, page?}`; see [Feedback](#feedback) |
 | `POST /matches` | yes | Create a human-only multiplayer match `{game_id, match_kind?: "multiplayer", client_match_id?, max_loss?, turn_seconds?}` (`turn_seconds`: 60, 180 or 600 for a [speed match](#speed-matches)); the caller is player 0 |
@@ -643,7 +643,7 @@ cp game_platform/data.example.json ~/.local/share/game-platform/data.json
 ```
 
 - Without `--config`, every setting takes its default (see [Config file](#config-file)).
-- `--print-config` prints the effective config, with the data file path resolved, and
+- `--print-config` prints the effective config with the master password blank and data file path resolved, and
   exits; use it to check what a config file means.
 - `python -m game_platform.main --help` lists the options.
 
@@ -900,7 +900,7 @@ pages have been removed. The app still sends reports to `POST /bug-reports`.
 ### Administration
 
 Backoffice endpoints are hidden from `/openapi.json`. Production automation
-uses the [VM loopback listener](#vm-loopback-listener).
+uses the [VM loopback listener](#vm-loopback-listener) with the master password.
 
 | Endpoint | Description |
 |----------|-------------|
@@ -970,11 +970,25 @@ access to `/console`, `/stats` and `/feedback`.
 The active production slot binds `127.0.0.1:8003` for VM automation. Caddy
 forwards public traffic and the legacy port 8000 only to the active public
 slot (8001 or 8002). Keep port 8003 out of reverse proxies and tunnels.
-Any process able to connect directly on this VM can perform privileged
-operations, including changing games and reading private reports.
+Game creation, content updates and testing need no password. Deleting or
+unpublishing games, maintenance, private report review, proposal review and
+other admin API operations require authenticated automation. Set a random
+`master_password` in the private VM configuration. Leaving it empty disables
+admin automation. Send it as a Bearer token in the Authorization header only
+to the direct listener. Disable proxies and redirects. Keep it out of command
+arguments, URLs, logs, player data and agent prompts.
 
-Use `curl --noproxy '*' http://127.0.0.1:8003/admin/maintenance` for a read-only
-check. Direct requests need a loopback peer, local destination and local Host.
+The maintenance worker reads the root-only configuration. The production
+reload hook gives trusted review jobs a private, temporary copy of just
+`master_password` at `/run/buildplay-review/admin.json`. The builder cannot
+read either file. For a read-only maintenance check on the VM, run
+
+```bash
+cd /opt/game-platform
+sudo .venv/bin/python -m game_platform.account_deletion_worker --config /opt/game-platform/config.json --check-config
+```
+
+Direct requests need a loopback peer, local destination and local Host.
 Browser and proxy headers disqualify a request from automation access. In
 standalone development, connect directly to the configured server port on
 loopback. Browser administration, when enabled, uses Google sign-in and the
@@ -1391,7 +1405,10 @@ Git objects through `list_core_directory` and `read_core_file`. Only the worker
 refreshes the mirror and catalog. The agent's writable scratch files live in a
 separate per-build directory.
 
-Each turn runs in a separate restricted systemd unit. The builder reads the
+Each turn runs under a temporary Linux identity in a restricted systemd
+unit with private temporary storage. The host handles the Codex login and
+mediates a fixed set of game API calls. The runner cannot access the login
+owner's home, the VM config or the review credentials. The builder reads the
 authoring contracts, validates its draft and plays the returned declarative
 scenes through the game API. The server publishes when the scenarios pass.
 Any signed-in player can request a small edit to any published game in

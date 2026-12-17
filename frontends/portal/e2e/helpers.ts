@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 // Privileged fixture calls use the standalone server directly on loopback.
-export const E2E_ADMIN_HEADERS={Accept:'application/json'};
+export const E2E_ADMIN_HEADERS={Accept:'application/json',Authorization:'Bearer e2e-test-master'};
 export async function loginAdmin(page:Page){
   const health=await page.context().request.get('/health');
   const origin=new URL(health.url()).origin;
@@ -46,10 +46,10 @@ export async function createGame(request:APIRequestContext,name:string,openSeat=
 
 export async function submitGameFixture(request:APIRequestContext,payload:object):Promise<string>{
   const data={category:'miscellaneous',popularity_score:50,...payload};
-  let response=await request.post('/games/declarative',{data,headers:E2E_ADMIN_HEADERS});
+  let response=await request.post('/games/declarative',{data});
   for(let attempt=0;response.status()===429&&attempt<10;attempt++){
     await new Promise(resolve=>setTimeout(resolve,1000));
-    response=await request.post('/games/declarative',{data,headers:E2E_ADMIN_HEADERS});
+    response=await request.post('/games/declarative',{data});
   }
   expect(response.status(),await response.text()).toBe(201);
   return (await response.json()).id;

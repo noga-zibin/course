@@ -8,7 +8,7 @@ games, drafts or matches, and nothing here touches those stores.
 - `POST /game-proposals` is public (the Portal form; field lengths are
   capped, and that is the only write a visitor gets).
 - `GET /game-proposals` and `DELETE /game-proposals/{id}` require admin
-  access or direct loopback. They
+  access or authenticated VM automation. They
   are how the reviewing agents list what is waiting and claim a proposal
   before starting work, or reject a duplicate / bad fit.
 """

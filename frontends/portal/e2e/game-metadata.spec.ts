@@ -1,5 +1,5 @@
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
-import {ensureMatchMenuOpen,createGame,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
+import {ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Game metadata checks require a disposable loopback server.');
@@ -17,9 +17,9 @@ async function cachedPackageIdentity(page:Page,gameId:string,version:number){
 
 async function updatePackage(request:APIRequestContext,gameId:string,description:string,allStatePublic:boolean){
   const data={description,all_state_public:allStatePublic};
-  let response=await request.patch(`/games/${gameId}`,{headers:E2E_ADMIN_HEADERS,data});
+  let response=await request.patch(`/games/${gameId}`,{data});
   for(let attempt=0;response.status()===429&&attempt<10;attempt++){
-    await new Promise(resolve=>setTimeout(resolve,1000));response=await request.patch(`/games/${gameId}`,{headers:E2E_ADMIN_HEADERS,data});
+    await new Promise(resolve=>setTimeout(resolve,1000));response=await request.patch(`/games/${gameId}`,{data});
   }
   expect(response.status(),await response.text()).toBe(200);return response.json();
 }

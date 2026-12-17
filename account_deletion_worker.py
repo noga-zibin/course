@@ -62,7 +62,9 @@ def bounded_int(minimum, maximum):
 
 def maintenance_request(config, task=None, **arguments):
     """Send a bounded request to the API process that owns the store."""
-    headers = {"Accept": "application/json"}
+    if not config.master_password.strip():
+        raise ValueError("Missing VM administrator credentials")
+    headers = {"Accept": "application/json", "Authorization": f"Bearer {config.master_password}"}
     path = "/admin/maintenance"
     if task:
         path = f"{path}/{task}?{urlencode(arguments)}"

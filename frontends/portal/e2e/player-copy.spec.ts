@@ -1,4 +1,4 @@
-import {selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
+import {selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 
 test.beforeEach(async({baseURL})=>{
@@ -58,7 +58,7 @@ test('legacy title tags stay hidden for cached pinned matches after the catalog 
   await expect.poll(()=>cachedName(page,gameId,1)).toEqual({id:gameId,version:1,name:rawName});
 
   // A visibility change creates a later package while the older match stays pinned.
-  const updated=await request.patch(`/games/${gameId}`,{headers:E2E_ADMIN_HEADERS,data:{name,all_state_public:!original.all_state_public}});
+  const updated=await request.patch(`/games/${gameId}`,{data:{name,all_state_public:!original.all_state_public}});
   expect(updated.status(),await updated.text()).toBe(200);expect((await updated.json()).version).toBe(2);
   await page.route(`**/games/${gameId}/versions/1`,route=>route.abort());
   await page.reload();

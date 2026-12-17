@@ -197,7 +197,7 @@ def test_the_drill_really_triggers_a_surge_then_a_flood_and_cleans_up(
     monkeypatch.setattr(drill, "USERS_FILE", users_file)
     monitor = Monitor(MonitoringConfig(signup_surge_per_minute=3, signup_flood_per_minute=8, alert_cooldown_seconds=0))
     platform = GamePlatform()
-    app = create_app(platform, monitor=monitor)
+    app = create_app(platform, monitor=monitor, master_password="drill-fixture")
     with RunningServer(app) as server:
         stages = "120x2,600x1"
         args = type("Args", (), {"target": server.url, "stages": stages, "allow_remote": False})()
@@ -209,15 +209,24 @@ def test_the_drill_really_triggers_a_surge_then_a_flood_and_cleans_up(
             user.id for user in platform.all_data().users
         }
 
+        configure_drill(monkeypatch, tmp_path, server.url)
         drill.cleanup(args)
         assert platform.all_data().users == []
         assert not users_file.exists()
 
 
-def test_the_drill_can_send_a_test_alert(caplog: pytest.LogCaptureFixture) -> None:
+def configure_drill(monkeypatch, tmp_path, origin):
+    config = tmp_path / "server.json"
+    config.write_text(json.dumps({"master_password": "drill-fixture"}))
+    monkeypatch.setattr(drill, "SERVER_CONFIG", config)
+    monkeypatch.setattr(drill, "ADMIN_ORIGIN", origin)
+
+
+def test_the_drill_can_send_a_test_alert(caplog: pytest.LogCaptureFixture, monkeypatch, tmp_path) -> None:
     caplog.set_level(logging.DEBUG)
-    app = create_app(GamePlatform(), monitor=Monitor())
+    app = create_app(GamePlatform(), monitor=Monitor(), master_password="drill-fixture")
     with RunningServer(app) as server:
+        configure_drill(monkeypatch, tmp_path, server.url)
         status, _ = drill.call("POST", f"{server.url}/admin/alerts/test?tier=major")
         with pytest.raises(SystemExit, match="loopback"):
             drill.call("POST", "https://example.test/admin/alerts/test?tier=major")

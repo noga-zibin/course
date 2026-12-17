@@ -329,7 +329,7 @@ the random-walk test report identifies the failing function and seed.
 
 Invalid game-defined inputs emit a warning log with the game id/version,
 function, input name, and validation message. Process-local counters are
-available at `GET /admin/game-input-metrics` (admin or loopback); counters are grouped by game version, function,
+available at `GET /admin/game-input-metrics` (admin or authenticated VM automation); counters are grouped by game version, function,
 and input and reset when the process restarts. They are not aggregated across
 workers.
 

@@ -556,6 +556,17 @@ class BuildDeleted(Exception):
 
 
 def request_json(base, path, *, body=None, method=None, timeout=220):
+    # The tool host never accepts an arbitrary destination, method or headers.
+    verb = method or ("POST" if body is not None else "GET")
+    if not re.fullmatch(r"http://127[.]0[.]0[.]1(?::[0-9]+)?", base) or not (
+        (verb == "GET" and path == "/games/schema")
+        or (verb == "PATCH" and path.startswith("/games/") and ID.fullmatch(path[7:]))
+        or (verb == "POST" and path in {
+            "/game-test/submissions", "/game-test/server-check", "/game-test/play",
+            "/game-test/javascript", "/games", "/games/declarative",
+        })
+    ):
+        raise BuildError("Unavailable game authoring operation.")
     request = Request(base + path, data=None if body is None else json.dumps(body).encode(),
                       method=method, headers={"Content-Type": "application/json"})
     with HTTP.open(request, timeout=timeout) as response:

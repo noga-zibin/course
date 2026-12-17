@@ -31,7 +31,7 @@ def test_creating_a_game_does_not_need_or_record_an_account(path, headers, monke
     assert schema.status_code == 200, schema.text
     assert not {"user_id", "owner_user_id", "caller_id"} & schema.json()["properties"].keys()
     body = json.loads((Path(__file__).resolve().parent.parent / "examples/agent-game.json").read_text())
-    result = api.local.post(path, headers=headers, json=body)
+    result = api.builder.post(path, headers=headers, json=body)
     assert result.status_code == 201, result.text
     game = result.json()
     assert "owner_user_id" not in game

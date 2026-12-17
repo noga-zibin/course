@@ -1,6 +1,6 @@
 """Feedback: users' bugs, suggestions and reports of problems, about users, games,
 matches or the platform."""
-from game_platform.tests.helpers import local_client
+from game_platform.tests.helpers import TEST_MASTER, local_client
 from game_platform.tests.helpers import TEST_DECLARATIVE_UI
 
 import datetime as dt
@@ -153,7 +153,7 @@ def test_at_most_20_messages_in_a_rolling_24_hours() -> None:
 def test_the_limit_is_a_429_with_a_clear_message() -> None:
     clock = ManualClock()
     platform, ann, bob, game = world(clock)
-    client = TestClient(create_app(platform))
+    client = TestClient(create_app(platform, master_password=TEST_MASTER))
     headers = {"X-User-Id": ann, "X-User-Password": platform._store.get_user(ann).password}
     for n in range(20):
         target = platform.create_user(display_name=f"u{n}").id
@@ -189,7 +189,7 @@ def test_a_repeat_of_the_same_kind_within_24_hours_updates_it() -> None:
 
 
 def test_the_admin_listing_needs_admin_access() -> None:
-    client = TestClient(create_app())
+    client = TestClient(create_app(master_password=TEST_MASTER))
     assert client.get("/admin/feedback").status_code == 401
     assert client.get("/admin/feedback", auth=("", "wrong")).status_code == 401
     assert local_client(client.app).get("/admin/feedback").status_code == 200
@@ -198,7 +198,7 @@ def test_the_admin_listing_needs_admin_access() -> None:
 
 def test_nobody_else_can_list_feedback() -> None:
     platform, ann, bob, game = world()
-    client = TestClient(create_app(platform))
+    client = TestClient(create_app(platform, master_password=TEST_MASTER))
     headers = {"X-User-Id": ann, "X-User-Password": platform._store.get_user(ann).password}
     feedback(platform, ann, "user", bob, text="bad name")
     # A logged-in user (even the sender) gets neither the admin page nor its data.
@@ -284,7 +284,7 @@ def test_feedback_without_a_kind_is_a_problem(tmp_path) -> None:
 
 
 def admin(platform):
-    return TestClient(create_app(platform))
+    return TestClient(create_app(platform, master_password=TEST_MASTER))
 
 
 def test_an_admin_marks_feedback_reviewed_dismissed_or_open_again() -> None:

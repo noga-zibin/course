@@ -3,7 +3,7 @@
 Opaque cookies are process-local.
 Restarting the server logs out admin browsers. The authorized emails are pinned
 in server configuration, with no authorization-time network lookup.
-Unattended API clients use direct loopback.
+Unattended admin clients use direct loopback and the VM master password.
 """
 
 import hashlib

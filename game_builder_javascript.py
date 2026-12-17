@@ -1,6 +1,7 @@
 """Isolated QuickJS execution for authoring diagnostics."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -21,10 +22,16 @@ def evaluate(source, profile):
         "ui": (declarative_ui.TIME_LIMIT_SECONDS, declarative_ui.MEMORY_LIMIT_BYTES),
     }[profile]
     try:
+        # The production service starts as root. Drop that identity before
+        # loading QuickJS and keep the service environment out of the worker.
+        sandbox = {}
+        if sys.platform == "linux" and os.geteuid() == 0:
+            sandbox = {"user": "nobody", "group": "nogroup", "extra_groups": []}
         process = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).resolve()),
              str(seconds), str(memory_bytes), str(game_logic.STACK_LIMIT_BYTES)],
             input=source.encode("utf-8"), capture_output=True, timeout=3, check=True,
+            env={} if sys.platform == "linux" else None, **sandbox,
         )
         return json.loads(process.stdout)
     except subprocess.TimeoutExpired:

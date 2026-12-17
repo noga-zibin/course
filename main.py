@@ -156,7 +156,7 @@ def main() -> None:
     if args.ram_write_back and args.purge_example_data:
         parser.error("The offline data purge requires synchronous mode")
     if args.print_config:
-        print(config.model_dump_json(indent=2))
+        print(config.model_copy(update={"master_password": ""}).model_dump_json(indent=2))
         return
     if args.slot_port and not config.firestore.enabled:
         parser.error("port handoff requires Firestore query storage")
@@ -257,6 +257,7 @@ def main() -> None:
             platform,
             debug_tools=config.debug_tools,
             automation_port=8003 if args.slot_port else config.server.port,
+            master_password=config.master_password,
             admin_google_emails=config.admin_google_emails,
             auth_config=config.auth,
             bug_report_config=config.bug_reports,

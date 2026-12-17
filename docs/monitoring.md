@@ -263,8 +263,8 @@ Do this once after setup, and whenever you change thresholds. Tell the people wh
 1. **A test alert** (run on the VM):
 
    ```bash
-   python3 tools/alert_drill/alert_drill.py test-alert --target http://127.0.0.1:8003 --tier minor
-   python3 tools/alert_drill/alert_drill.py test-alert --target http://127.0.0.1:8003 --tier major
+   sudo python3 tools/alert_drill/alert_drill.py test-alert --target http://127.0.0.1:8003 --tier minor
+   sudo python3 tools/alert_drill/alert_drill.py test-alert --target http://127.0.0.1:8003 --tier major
    ```
 
    The minor one should email within a few minutes; the major one should email and page. In Logs
@@ -278,7 +278,7 @@ Do this once after setup, and whenever you change thresholds. Tell the people wh
 
    ```bash
    python3 tools/alert_drill/alert_drill.py ramp --target http://127.0.0.1:8003
-   python3 tools/alert_drill/alert_drill.py cleanup --target http://127.0.0.1:8003
+   sudo python3 tools/alert_drill/alert_drill.py cleanup --target http://127.0.0.1:8003
    ```
 
    The default stages are 10, then 45, then 150 sign-ups a minute: quiet, then a surge (`signup_surge`:

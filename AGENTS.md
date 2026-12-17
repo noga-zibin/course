@@ -56,8 +56,13 @@ Keep production game content in Firebase. Do not commit game exports, catalogs,
 title or alias lists, game-specific code, or per-game reports. Use the live API.
 Keep the offline Tic-tac-toe starter, generic test fixtures and store media.
 
-Use the VM's direct listener at `http://127.0.0.1:8003` for automation,
-game testing and publication. Send no password or game secret. Use
+Use the VM's direct listener at `http://127.0.0.1:8003` for game authoring,
+testing and publication. Send no password or game secret for those calls.
+Trusted admin automation also requires the VM master password, including
+for deletion and unpublishing. Keep it out of Build, prompts, logs and Git.
+See [the operator instructions](README.md#vm-loopback-listener).
+
+Use
 `PATCH /games/{game_id}` for game updates. Send only changed content fields and omit
 unchanged fields instead of sending `null`. PATCH returns HTTP 200. Both
 `POST /games` and `POST /games/declarative` create new games only (HTTP 201).
