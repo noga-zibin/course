@@ -43,6 +43,7 @@ WATCHDOG_SECONDS = 60
 AUTHOR_SESSIONS = 3
 AUTHOR_PLAY_SESSIONS = 6
 CANDIDATE_TESTS = 4
+RULE_ATTEMPTS = 5
 VISUAL_REVISIONS = 2
 MAX_PLANNED_PLAY_EVENTS = 512
 GUIDED_PLAY_BATCHES = 2
@@ -195,6 +196,8 @@ unstructured authoring turn or when the worker requests them.
    {state,turn:null,outcome} with a win or draw. Structured rules get standard token
    payouts if omitted. Unstructured rules must supply terminal payouts that sum to
    ctx.pot and pay only active humans. Throw new InvalidMove('Illegal move') on invalid moves.
+   The game runtime already declares InvalidMove. Never define it in submitted code.
+   A standalone test_javascript snippet can supply its own temporary stub.
    For public state, omit viewFor and use the same state and view schemas.
 2. The declarative UI uses format 'buildplay-ui', version 1, viewport, boards,
    piece_types, strings, and ui_code. gameUI.reduce always returns {scene} with optional
@@ -1213,7 +1216,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     if game_id or not all(field in draft for field in
                                            ("server_code", "allowed_player_counts", "unit_tests")):
                         raise BuildError("Save original rules, player counts and unit-test schemas first.")
-                    if rehearsals >= 3:
+                    if rehearsals >= RULE_ATTEMPTS:
                         raise BuildError("The draft reached its rehearsal limit.")
                     rehearsals += 1
                     input_draft = {key: draft[key] for key in ("server_code", "allowed_player_counts", "unit_tests")}
@@ -1385,7 +1388,10 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "field list consistent with the actual return object. "
                         "Put shared helper declarations in helpers. For each callback field return only its "
                         "JavaScript function body, without a surrounding function, method or outer braces. "
-                        "The worker supplies the game object and exact parameter lists. "
+                        "The worker supplies the game object, InvalidMove class and exact parameter lists. "
+                        "Do not redeclare them. Keep validation and state changes together. When a move "
+                        "combines several objects, construct and validate a candidate result on copies "
+                        "without mutating the source. Only offer moves that pass this same transition. "
                         "Implement each rule in the research results. For independently scored rounds, "
                         "finish one complete hand or round and show the full scoring breakdown. Do not "
                         "automatically deal another unless the player asked for a series or tournament. "
@@ -1884,7 +1890,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     diagnostic = diagnostic_fields(str(exc))
                     trace_build(row, "stage_rejected", stage=stage_name, correction=corrections,
                                 error_type=type(exc).__name__, **diagnostic)
-                    if corrections > (4 if phase == 1 else 2):
+                    max_corrections = {0: RULE_ATTEMPTS - 1, 1: 4}.get(phase, 2)
+                    if corrections > max_corrections:
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
                     guidance = " " + RULE_BODY_BINDINGS if phase == 0 else ""
                     if phase == 0 and repairing is not None:

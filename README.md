@@ -1447,7 +1447,9 @@ corrections, tool errors and elapsed time. Walkthrough failures can include
 the move number, reducer input type and measured response size. These events
 omit prompts, code, tool arguments, raw errors and credentials. A rejected
 presentation stays in worker memory so the next attempt can replace just the
-affected fields. The worker validates the entire result again before review.
+affected fields. The worker validates the entire result again before review. Rules and presentation
+each allow up to five attempts per structured stage. A request has four candidate
+tests. The same context and elapsed time limits apply across repairs in a session.
 
 ## Agent game imports
 
