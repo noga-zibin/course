@@ -1,5 +1,6 @@
 """Regression coverage for the portal's private authoring conversations."""
 import base64
+from ipaddress import ip_network
 import json
 from dataclasses import replace
 from io import BytesIO
@@ -518,6 +519,11 @@ def test_codex_runner_allows_only_opted_in_web_search(monkeypatch, web_search, i
     args = command("test.service", web_search=web_search)
     assert f'web_search="{mode}"' in args
     assert {"DynamicUser=yes", "ProtectHome=yes", "PrivateTmp=yes", "NoNewPrivileges=yes"} <= set(args)
+    # systemd-run on the production VM requires literal address prefixes.
+    denied = next(arg.split("=", 1)[1] for arg in args if arg.startswith("IPAddressDeny="))
+    assert {ip_network(item) for item in denied.split()} == {
+        ip_network("127.0.0.1/32"), ip_network("::1/128"), ip_network("169.254.0.0/16"), ip_network("fe80::/10")
+    }
     assert not any("BindPaths" in arg or "--uid=" in arg for arg in args)
     for path in ("/opt/game-platform", "/run/buildplay-review"):
         assert any(arg.startswith("InaccessiblePaths=") and path in arg for arg in args)

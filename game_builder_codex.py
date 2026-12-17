@@ -47,7 +47,7 @@ def command(unit, *, web_search=False):
         "KillMode=control-group", "NoNewPrivileges=yes", "ProtectSystem=strict",
         "DynamicUser=yes", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
         "ProtectProc=invisible", "ProtectKernelTunables=yes", "CapabilityBoundingSet=",
-        "IPAddressDeny=127.0.0.1/32 ::1/128 link-local",
+        "IPAddressDeny=127.0.0.1/32 ::1/128 169.254.0.0/16 fe80::/10",
         "InaccessiblePaths=-/opt/game-platform -/etc/game-platform -/run/user -/run/buildplay-review "
         "-/var/lib/buildplay-chat-media -/run/credentials",
     ]
