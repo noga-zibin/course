@@ -773,7 +773,7 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         assert categories["abstract-strategy"] and not categories["new"] and not categories["popular"]
         assert call_tool("read_contract", {"document": "categories"}) == context["categories"]
         assert call_tool("check_json", {"source": '{"a":[1,2]}'}) == {"ok": True}
-        problem = call_tool("check_json", {"source": '{\n"a":[1,]}'})
+        problem = call_tool("check_json", {"source": '{\n"a":[1,?]}'})
         assert problem["line"] == 2 and problem["column"] == 8
         for invalid in ("NaN", "/etc/passwd", "[" * 5000, " " * 65536 + "0"):
             assert "error" in call_tool("check_json", {"source": invalid})

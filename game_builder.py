@@ -772,6 +772,7 @@ TOOLS = [
 
 def revise_fields(previous, patch, schema):
     revised = previous.copy()
+    mismatches = []
     allowed = schema["properties"]["changes"]["items"]["properties"]["field"]["enum"]
     for index, edit in enumerate(patch["changes"], 1):
         field, find, source = edit["field"], edit.get("find", ""), edit["source"]
@@ -781,10 +782,13 @@ def revise_fields(previous, patch, schema):
             old = revised.get(field, "")
             count = old.count(find)
             if count != 1:
-                raise BuildError(f"No edits applied. Edit {index} in {field} matched {count} times. "
-                                 "Resubmit the batch with a short unique exact match.")
+                mismatches.append(f"edit {index} in {field} matched {count} times")
+                continue
             source = old.replace(find, source, 1)
         revised[field] = source
+    if mismatches:
+        raise BuildError("No edits applied. " + ", ".join(mismatches[:20]) +
+                         ". Resubmit the batch with short unique exact matches.")
     return revised
 
 
@@ -1864,9 +1868,10 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                     + json.dumps(malformed), SCHEMA_REPAIR)
                         return ("Repair the JavaScript syntax in the latest assembled rules. "
                                 "The worker reported: " + str(exc)[:1500] + " " + PATCH_GUIDANCE, RULE_REPAIR)
-                    if phase == 1 and corrections >= 2 and diagnostic.get("reason") not in {
-                        "missing_reducer_result", "oversized_reducer_result"
-                    }:
+                    if (phase == 1 and corrections >= 2 and not str(exc).startswith("No edits applied.")
+                            and diagnostic.get("reason") not in {
+                                "missing_reducer_result", "oversized_reducer_result"
+                            }):
                         guidance = (" Keep the visible game objects and their tap interactions. Simplify their "
                                     "layout and omit optional paths. For each drag target, add the scene target "
                                     "and append its ID to the matching source piece in the same loop. "
