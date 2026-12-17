@@ -904,7 +904,7 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
                  lambda stage, **_: stages.append(stage), lambda id, name: published.append((id, name)))
     assert len(scratch_paths) == 1 and not scratch_paths[0].exists()
     assert published == [("three-squares", "Three Squares")]
-    assert stages.count("refining") == 2
+    assert stages[-3:] == ["play_tests", "refining", "play_tests"]
 
 
 def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
