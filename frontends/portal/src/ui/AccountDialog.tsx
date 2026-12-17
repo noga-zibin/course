@@ -115,7 +115,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const close=()=>{++revision.current;setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);onClose();};
   const openResource=(url:string)=>act(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(url):Linking.openURL(url));
   const googleClientId=p.authConfig?.google_client_id;
-  const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone')}]:[])];
+  const verifiedMethods=[...(p.authConfig?.email_login_enabled?[{value:'email',label:t('ui.auth.email','Email')}]:[]),...(p.authConfig?.phone_login_enabled?[{value:'phone',label:t('ui.auth.phone','Phone number')}]:[])];
   const methods=[...verifiedMethods,...(!p.account?[{value:'guest',label:t('ui.auth.guest','Guest')}]:[])];
   const oauthProviders=configuredOAuthProviders(p.authConfig);
   const priorityProviders=['apple','github','discord'];
