@@ -1132,7 +1132,10 @@ def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
     jobs = ReportBuild(store)
     assert jobs.poll(identifier, version)["stage"] == "running"
     assert jobs.poll(identifier, version)["stage"] == "running"
-    assert not jobs.list(headers["X-User-Id"], None)["items"]
+    # A leased job must never create another entry in the player’s history.
+    items = client.get("/me/feedback", headers=headers).json()["items"]
+    assert [item["id"] for item in items] == [identifier]
+    assert "report_version" not in items[0] and "lease_until" not in items[0]
     proposal = {"kind": "bug", "summary": "Fix the shared renderer.", "major": False}
     agent = BuildAgent("fixture", "http://127.0.0.1:8003")
 
