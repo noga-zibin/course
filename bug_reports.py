@@ -513,7 +513,7 @@ def clean_diagnostics(value):
     return strings(observability.redact(value, keep_long_strings=True))
 
 
-def make_router(platform_dependency, master_dependency, caller_dependency, automation_dependency):
+def make_router(platform_dependency, admin_dependency, caller_dependency, automation_dependency):
     router = APIRouter()
     # Fast wakeups carry identifiers only. The durable report list covers restarts,
     # a rolled-over buffer, and a submission interrupted after the store commits.
@@ -741,7 +741,7 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
         return {"decision": choice.decision}
 
     private = APIRouter(include_in_schema=False,
-                        dependencies=[Depends(master_dependency)])
+                        dependencies=[Depends(admin_dependency)])
 
     @private.post("/admin/bug-reports/{identifier}/investigation", dependencies=[Depends(automation_dependency)])
     def start_investigation(identifier: str, version: Annotated[str, Body(embed=True, min_length=1, max_length=100)],
@@ -825,15 +825,7 @@ def make_router(platform_dependency, master_dependency, caller_dependency, autom
         return {"trusted": trusted}
 
     def reviewer_name(request):
-        import binascii
-        changed_by = "admin"
-        authorization = request.headers.get("authorization", "")
-        if authorization.lower().startswith("basic "):
-            try:
-                changed_by = base64.b64decode(authorization[6:], validate=True).decode().partition(":")[0][:200] or "admin"
-            except (ValueError, binascii.Error, UnicodeError):
-                pass
-        return changed_by
+        return getattr(request.state, "automation_name", "") or "admin"
 
     def update_review(report_id, payload, request, platform):
         row = platform._store.set_bug_report_status(report_id, payload.model_dump(), changed_by=reviewer_name(request),

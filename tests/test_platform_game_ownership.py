@@ -1,7 +1,6 @@
 """Platform games have capabilities, without a creator account or user owner."""
 
 from dataclasses import asdict
-import hashlib
 import json
 from pathlib import Path
 
@@ -16,15 +15,13 @@ from game_platform.tests.helpers import (
 )
 
 
-SECRET = "platform-owned-game-secret-0123456789"
-MASTER = "platform-owned-game-master-password"
 STALE_ACCOUNT = {"X-User-Id": "deleted-user", "X-User-Password": "expired-password"}
 
 
 @pytest.mark.parametrize("path", ["/games", "/games/declarative"])
 @pytest.mark.parametrize("headers", [{}, STALE_ACCOUNT])
 def test_creating_a_game_does_not_need_or_record_an_account(path, headers, monkeypatch):
-    api = Api(master_password=MASTER)
+    api = Api()
 
     def unexpected_authentication(**kwargs):
         raise AssertionError("game publication must not look up a creator account")
@@ -34,7 +31,7 @@ def test_creating_a_game_does_not_need_or_record_an_account(path, headers, monke
     assert schema.status_code == 200, schema.text
     assert not {"user_id", "owner_user_id", "caller_id"} & schema.json()["properties"].keys()
     body = json.loads((Path(__file__).resolve().parent.parent / "examples/agent-game.json").read_text())
-    result = api.client.post(path, headers=headers, json=body)
+    result = api.local.post(path, headers=headers, json=body)
     assert result.status_code == 201, result.text
     game = result.json()
     assert "owner_user_id" not in game
@@ -54,15 +51,13 @@ def platform_game(api):
             allowed_player_counts=(2,), allows_leave_mid_match=False, allows_join_mid_match=False),
         code="<div>Platform game</div>", server_code=ECHO_SERVER_CODE,
         game_schemas=TEST_GAME_SCHEMAS,
-        import_package={"declarative_ui": TEST_DECLARATIVE_UI,
-                        "game_addition_request_secret_hash": hashlib.sha256(SECRET.encode()).hexdigest()},
+        import_package={"declarative_ui": TEST_DECLARATIVE_UI},
     )
 
 
 @pytest.mark.parametrize("method,suffix", [("PATCH", ""), ("DELETE", ""), ("POST", "/unpublish")])
-@pytest.mark.parametrize("capability", ["secret", "master"])
-def test_game_capabilities_work_with_stale_account_headers(method, suffix, capability, monkeypatch):
-    api = Api(master_password=MASTER)
+def test_loopback_works_with_stale_account_headers(method, suffix, monkeypatch):
+    api = Api()
     game = platform_game(api)
 
     def unexpected_authentication(**kwargs):
@@ -72,13 +67,8 @@ def test_game_capabilities_work_with_stale_account_headers(method, suffix, capab
     headers = dict(STALE_ACCOUNT)
     options = {}
     if method == "PATCH":
-        options["json"] = {"name": "Updated platform game",
-                           "game_addition_request_id_and_secret": SECRET if capability == "secret" else MASTER}
-    elif capability == "secret":
-        headers["X-Game-Secret"] = SECRET
-    else:
-        options["auth"] = ("admin", MASTER)
-    result = api.client.request(method, f"/games/{game.id}{suffix}", headers=headers, **options)
+        options["json"] = {"name": "Updated platform game"}
+    result = api.local.request(method, f"/games/{game.id}{suffix}", headers=headers, **options)
     assert result.status_code == (204 if method == "DELETE" else 200), result.text
     assert result.headers["cache-control"] == "private, no-store"
     assert api.platform._store.list_users() == []
@@ -86,7 +76,7 @@ def test_game_capabilities_work_with_stale_account_headers(method, suffix, capab
 
 @pytest.mark.parametrize("method,suffix", [("DELETE", ""), ("POST", "/unpublish")])
 def test_an_account_alone_has_no_authority_over_platform_games(method, suffix):
-    api = Api(master_password=MASTER)
+    api = Api()
     game = platform_game(api)
     user = api.new_user("Player")
     credentials = {"X-User-Id": user, "X-User-Password": api.passwords_by_user_id[user]}

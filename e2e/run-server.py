@@ -16,7 +16,6 @@ from game_platform.config import load_config
 
 config = load_config(config_path)
 if (config.server.host != "127.0.0.1" or config.firestore.enabled
-        or config.master_password != "e2e-test-master"
         or config.data_file.path.resolve().parent != config_path.parent
         or config.auth.google.client_id):
     raise RuntimeError("Google provider fixtures require the disposable loopback configuration")

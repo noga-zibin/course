@@ -1,5 +1,6 @@
 """Monitoring: structured logs, request tracing, and the alerts the server raises."""
 
+from game_platform.tests.helpers import local_client
 import json
 import logging
 import time
@@ -54,7 +55,7 @@ def _capture_everything(caplog: pytest.LogCaptureFixture) -> None:
 def client_for(config: MonitoringConfig | None = None, **routes: Any) -> tuple[TestClient, Monitor]:
     """A test app with extra routes, e.g. `boom=lambda: 1 / 0`."""
     monitor = Monitor(config or MonitoringConfig())
-    app = create_app(GamePlatform(), monitor=monitor, master_password="monitor-test-master")
+    app = create_app(GamePlatform(), monitor=monitor)
     for name, handler in routes.items():
         app.add_api_route(f"/__{name}", handler, methods=["GET", "POST"])
     return TestClient(app, raise_server_exceptions=False), monitor
@@ -532,27 +533,27 @@ def test_a_save_that_keeps_failing_becomes_a_major_alert_and_recovery_is_logged(
 
 def test_a_test_alert_can_be_sent_to_check_that_it_reaches_people(caplog: pytest.LogCaptureFixture) -> None:
     client, _ = client_for()
-    minor = client.post("/admin/alerts/test", auth=("test", "monitor-test-master"), params={"tier": "minor"}).json()
-    major = client.post("/admin/alerts/test", auth=("test", "monitor-test-master"), params={"tier": "major"}).json()
+    minor = local_client(client.app).post("/admin/alerts/test", params={"tier": "minor"}).json()
+    major = local_client(client.app).post("/admin/alerts/test", params={"tier": "major"}).json()
     assert (minor["alert"], major["alert"]) == ("minor", "major")
     first, second = events(caplog, "alert_test")
     assert (first["alert"], first["level"], first["test"]) == ("minor", "WARNING", True)
     assert (second["alert"], second["level"]) == ("major", "CRITICAL")
-    assert client.post("/admin/alerts/test", auth=("test", "monitor-test-master"), params={"tier": "loud"}).status_code == 422
+    assert local_client(client.app).post("/admin/alerts/test", params={"tier": "loud"}).status_code == 422
 
 
-def test_the_test_alert_and_snapshot_need_the_master_password() -> None:
-    app = create_app(GamePlatform(), master_password="s3cret", monitor=Monitor())
+def test_the_test_alert_and_snapshot_need_admin_access() -> None:
+    app = create_app(GamePlatform(), monitor=Monitor())
     client = TestClient(app)
     assert client.post("/admin/alerts/test").status_code == 401
     assert client.get("/admin/monitoring").status_code == 401
-    assert client.get("/admin/monitoring", auth=("", "s3cret")).status_code == 200
+    assert local_client(client.app).get("/admin/monitoring").status_code == 200
 
 
 def test_the_monitoring_snapshot_shows_load_and_thresholds() -> None:
     client, monitor = client_for(MonitoringConfig(signup_surge_per_minute=7, signup_flood_per_minute=9))
     client.post("/users", json={"display_name": "a"})
-    snapshot = client.get("/admin/monitoring", auth=("test", "monitor-test-master")).json()
+    snapshot = local_client(client.app).get("/admin/monitoring").json()
     assert snapshot["signups_last_minute"] == 1
     assert snapshot["thresholds"]["signup_surge_per_minute"] == 7
     assert snapshot["in_flight"] == 1  # this very request

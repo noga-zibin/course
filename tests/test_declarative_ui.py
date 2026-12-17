@@ -280,15 +280,14 @@ def test_published_declarative_packages_are_pinned_to_each_game_version(api, mon
     monkeypatch.setattr(imports, "verify_submission", lambda body, **kwargs: {
         "declarative_ui": body.declarative_ui, "tutorial": body.tutorial})
     body = declarative_payload()
-    response = api.client.post("/games/declarative", json=body)
+    response = api.request("POST", "/games/declarative", json=body)
     assert response.status_code == 201, response.text
     first = response.json()
     assert first["renderer_type"] == "declarative"
     assert first["declarative_ui"] == body["declarative_ui"]
     assert first["tutorial_text"] == body["tutorial"]["text"]
     body["declarative_ui"]["piece_types"]["token"]["color"] = "#654321"
-    second = api.client.patch(f"/games/{first['id']}", json={
-        "game_addition_request_id_and_secret": body["game_addition_request_id_and_secret"],
+    second = api.request("PATCH", f"/games/{first['id']}", json={
         "declarative_ui": body["declarative_ui"],
     })
     assert second.status_code == 200, second.text
@@ -318,14 +317,13 @@ def test_declarative_game_requires_full_query_store_trace_flow_and_retests_chang
     from game_platform import game_traces as traces
     from game_platform.service import InvalidRequestError
     from game_platform.tests.fake_firestore import FakeClient, query_store
-    from game_platform.tests.test_game_traces import SECRET, complete_run, submit
+    from game_platform.tests.test_game_traces import complete_run, submit
 
     store = query_store("declarative-traces", FakeClient())
     class Platform:
         _store = store
 
     request = declarative_payload()
-    request["game_addition_request_id_and_secret"] = SECRET
     body = GameImport.model_validate(request)
     with pytest.raises(InvalidRequestError, match="no test run"):
         traces.assert_complete(Platform(), body)
@@ -336,7 +334,7 @@ def test_declarative_game_requires_full_query_store_trace_flow_and_retests_chang
     traces.assert_complete(Platform(), body)
     # The actual storage path canonicalizes object keys. Normalization must
     # regenerate exactly the same host and hash when authors resume the flow.
-    loaded = GameImport.model_validate(traces.load_submission_body(store, row, secret=body.game_addition_request_id_and_secret))
+    loaded = GameImport.model_validate(traces.load_submission_body(store, row))
     assert loaded.client_code == body.client_code
     assert traces.inputs_hash(loaded.model_dump()) == row["inputs_hash"]
     traces.assert_complete(Platform(), loaded)

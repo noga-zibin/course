@@ -1,4 +1,4 @@
-"""An authoring capability cannot replace another author's recorded session."""
+"""Authoring sessions stay isolated across submissions."""
 
 import os
 import uuid
@@ -36,14 +36,14 @@ def test_stale_missing_session_cannot_overwrite_another_author(backend):
         ref = attacker.ref(game_traces.TRACE_KIND, common["session_id"])
         assert attacker.raw_get(ref) is None
         original = game_traces.create_session(victim,
-            secret="victim-secret-0123456789", submission_id="victim-submission",
+            submission_id="victim-submission",
             initial_state={"private": "victim-only"}, **common)
         # Another process committed the session, while this process still has a
         # valid cached miss. A transactional create must check it again.
         assert attacker.raw_get(ref) is None
         with pytest.raises(ValueError, match="already exists"):
             game_traces.create_session(attacker,
-                secret="attacker-secret-0123456789", submission_id="attacker-submission",
+                submission_id="attacker-submission",
                 initial_state={"private": "attacker"}, **common)
         victim.clear_cache()
         saved = game_traces.get_session(victim, common["session_id"])

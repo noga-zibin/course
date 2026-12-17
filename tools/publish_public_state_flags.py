@@ -1,7 +1,6 @@
 """Apply the reviewed public-state metadata to existing games through PATCH.
 
-Run without --apply to inspect the guarded plan. The secret file contains a
-password as text, a JSON string, or private JSON with a `master_password` key. No game
+Run without --apply to inspect the guarded plan. No game
 source, rules, UI or validation artifacts are sent to the update endpoint.
 """
 from __future__ import annotations
@@ -45,7 +44,7 @@ def request(base, path, body=None):
         headers={"Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=90) as response:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=90) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
         # Validation details may echo a submitted secret. Never print them.
@@ -73,22 +72,21 @@ def check_current(row, current, *, require_field=False):
     return not matching
 
 
-def publish(base, rows, *, secret=None):
+def publish(base, rows, *, apply=False):
     # Validate every reviewed source before the first mutation.
     plan = [(row, request(base, game_path(row))) for row in rows]
     for row, current in plan:
-        check_current(row, current, require_field=secret is not None)
+        check_current(row, current, require_field=apply)
     results = []
     for row, current in plan:
         pending = check_current(row, current)
         action = "would_update" if pending else "already_current"
-        if pending and secret is not None:
+        if pending and apply:
             # Recheck immediately before each metadata-only write as well.
             current = request(base, game_path(row))
             if check_current(row, current, require_field=True):
                 current = request(base, game_path(row), {
                     "all_state_public": row["all_state_public"],
-                    "game_addition_request_id_and_secret": secret,
                 })
                 if check_current(row, current, require_field=True):
                     raise ValueError(f"{row['name']}: update did not persist")
@@ -103,26 +101,15 @@ def publish(base, rows, *, secret=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-url", default="https://buildplay.fun")
+    parser.add_argument("--base-url", default="http://127.0.0.1:8003")
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--secret-file", type=Path)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
-    secret = None
-    if args.apply:
-        if args.secret_file is None:
-            parser.error("--apply requires a private --secret-file")
-        raw = args.secret_file.read_text().strip()
-        try:
-            value = json.loads(raw)
-        except ValueError:
-            value = raw
-        secret = value.get("master_password") if isinstance(value, dict) else value
-        if not isinstance(secret, str) or not secret:
-            parser.error("secret file must contain a nonempty master_password")
+    if args.apply and args.base_url.rstrip("/") != "http://127.0.0.1:8003":
+        parser.error("Apply changes through the VM loopback listener")
     rows = reviewed_games(args.manifest)
-    results = publish(args.base_url, rows, secret=secret)
+    results = publish(args.base_url, rows, apply=args.apply)
     report = {"base_url": args.base_url, "applied": args.apply, "games": results}
     if args.report:
         args.report.write_text(json.dumps(report, indent=2) + "\n")

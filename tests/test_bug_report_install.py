@@ -132,7 +132,7 @@ def test_reinstall_replaces_batch_with_worker_and_hourly_audit_and_preserves_own
     monkeypatch.setitem(sys.modules, "review", review)
     monkeypatch.setattr(install.subprocess, "run", lambda command, **kwargs: commands.append(command))
     monkeypatch.setattr(sys, "argv", ["install.py", "--thread-id", thread,
-                                     "--password-file", str(credential), "--state-dir", str(state)])
+                                     "--state-dir", str(state)])
     units = tmp_path / ".config/systemd/user"
     units.mkdir(parents=True)
     (units / "buildplay-bug-reports.timer").touch()
@@ -145,5 +145,5 @@ def test_reinstall_replaces_batch_with_worker_and_hourly_audit_and_preserves_own
     assert ["systemctl", "--user", "restart", "buildplay-feedback.service", "buildplay-feedback-evaluation.timer"] in commands
     config = review.configuration(state)
     assert config["owner_google_user_id"] == OWNER
-    assert config["thread_id"] == thread and config["password_file"] == str(credential)
+    assert config["thread_id"] == thread and "password_file" not in config
     assert not (state / "authorizations.json").exists()

@@ -784,11 +784,11 @@ class LegacyGameOut(GameOut):
 
     @classmethod
     def of(cls, game: Game) -> "LegacyGameOut":
-        from game_platform.models import with_package_secret_hash
+        from game_platform.models import without_game_credentials
 
         return cls(
             **GameOut.of(game).model_dump(),
-            import_package=(with_package_secret_hash(game.import_package, None)
+            import_package=(without_game_credentials(game.import_package)
                             if game.import_package is not None else None),
         )
 

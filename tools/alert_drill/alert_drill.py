@@ -4,13 +4,13 @@
 Run it against a server you may stress (your own laptop, or the VM with its owners' OK):
 
     # 1. The cheapest check: write a test alert. A minor one should email, a major one page.
-    python3 alert_drill.py test-alert --target https://buildplay.fun --tier minor --password MASTER
+    python3 alert_drill.py test-alert --target http://127.0.0.1:8003 --tier minor
 
     # 2. A ramp of sign-ups: quiet, then a surge (minor: email), then a flood (major: page).
-    python3 alert_drill.py ramp --target http://127.0.0.1:8000
+    python3 alert_drill.py ramp --target http://127.0.0.1:8003
 
-    # 3. Clean up the accounts it made (needs the master password).
-    python3 alert_drill.py cleanup --target http://127.0.0.1:8000 --password MASTER
+    # 3. Clean up the accounts it made.
+    python3 alert_drill.py cleanup --target http://127.0.0.1:8003
 
 It only uses the public sign-up call and the admin endpoints; it never plays games (the
 fake user generator in tools/fake_users does, with real browsers, for realistic load).
@@ -25,7 +25,6 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import sys
 import threading
@@ -66,13 +65,13 @@ def check_target(target: str, allow_remote: bool) -> None:
         )
 
 
-def call(method: str, url: str, *, body: dict | None = None, password: str = "") -> tuple[int, str]:
+def call(method: str, url: str, *, body: dict | None = None) -> tuple[int, str]:
     request = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None)
     request.add_header("Content-Type", "application/json")
-    if password:
-        request.add_header("Authorization", "Basic " + base64.b64encode(f":{password}".encode()).decode())
+    if "/admin/" in url and urllib.parse.urlparse(url).hostname not in LOCAL_HOSTS:
+        sys.exit("Use the VM loopback listener for admin operations.")
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as response:
             return response.status, response.read().decode()
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode()
@@ -81,7 +80,7 @@ def call(method: str, url: str, *, body: dict | None = None, password: str = "")
 
 
 def test_alert(args: argparse.Namespace) -> None:
-    status, text = call("POST", f"{args.target}/admin/alerts/test?tier={args.tier}", password=args.password)
+    status, text = call("POST", f"{args.target}/admin/alerts/test?tier={args.tier}")
     print(status, text)
     if status == 200:
         print(f"A {args.tier} test alert was logged. Expect "
@@ -130,7 +129,7 @@ def cleanup(args: argparse.Namespace) -> None:
     ids = [json.loads(line)["id"] for line in USERS_FILE.read_text(encoding="utf-8").splitlines() if line.strip()]
     deleted = 0
     for user_id in ids:
-        status, _ = call("DELETE", f"{args.target}/admin/users/{urllib.parse.quote(user_id)}", password=args.password)
+        status, _ = call("DELETE", f"{args.target}/admin/users/{urllib.parse.quote(user_id)}")
         deleted += status in (200, 204, 404)
     print(f"deleted {deleted} of {len(ids)} drill accounts")
     if deleted == len(ids):
@@ -141,13 +140,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, handler, help_text in (
-        ("test-alert", test_alert, "log a test alert (needs the master password)"),
+        ("test-alert", test_alert, "log a test alert"),
         ("ramp", ramp, "ramp sign-ups up through the surge and flood thresholds"),
-        ("cleanup", cleanup, "delete the accounts a ramp made (needs the master password)"),
+        ("cleanup", cleanup, "delete the accounts a ramp made"),
     ):
         sub = commands.add_parser(name, help=help_text)
-        sub.add_argument("--target", default="http://127.0.0.1:8000", help="the server's address")
-        sub.add_argument("--password", default="", help="the server's master password")
+        sub.add_argument("--target", default="http://127.0.0.1:8003", help="the server's address")
         sub.add_argument("--allow-remote", action="store_true", help="allow a server that is not this machine")
         if name == "test-alert":
             sub.add_argument("--tier", choices=["minor", "major"], default="minor")

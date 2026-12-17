@@ -233,9 +233,9 @@ def _create(api, owner, body):
     return result.json()
 
 
-def _patch(api, owner, game_id, secret, **fields):
+def _patch(api, owner, game_id, **fields):
     return api.request('PATCH', f'/games/{game_id}', as_user=owner,
-                       json={'game_addition_request_id_and_secret': secret, **fields})
+                       json=fields)
 
 
 def test_patch_adds_a_walkthrough_to_an_existing_game(api):
@@ -252,7 +252,7 @@ def test_patch_adds_a_walkthrough_to_an_existing_game(api):
         import_package=package)
     game = api.ok('GET', f'/games/{legacy.id}')
     assert 'walkthrough' not in game
-    result = _patch(api, owner, game['id'], body['game_addition_request_id_and_secret'],
+    result = _patch(api, owner, game['id'],
                     walkthrough=WALKTHROUGH, translations=payload()['translations'])
     assert result.status_code == 200, result.text
     assert result.json()['walkthrough'] == WALKTHROUGH
@@ -272,7 +272,7 @@ def test_patch_walkthrough_and_translations_together(api):
     game = _create(api, owner, body)
     covered = payload(walkthrough=None)
     covered['walkthrough'] = second
-    result = _patch(api, owner, game['id'], body['game_addition_request_id_and_secret'],
+    result = _patch(api, owner, game['id'],
                     walkthrough=second, translations=translations_for(covered))
     assert result.status_code == 200, result.text
     fetched = api.ok('GET', f"/games/{game['id']}")
@@ -286,7 +286,7 @@ def test_patch_unrelated_field_keeps_the_walkthrough(api):
     body = payload()
     game = _create(api, owner, body)
     assert game['walkthrough'] == WALKTHROUGH
-    result = _patch(api, owner, game['id'], body['game_addition_request_id_and_secret'],
+    result = _patch(api, owner, game['id'],
                     description='An updated description.')
     assert result.status_code == 200, result.text
     assert result.json()['description'] == 'An updated description.'
@@ -304,7 +304,7 @@ def test_patch_rejects_an_illegal_walkthrough_and_names_the_step(api):
     ]}
     covered = payload(walkthrough=None)
     covered['walkthrough'] = broken
-    result = _patch(api, owner, game['id'], body['game_addition_request_id_and_secret'],
+    result = _patch(api, owner, game['id'],
                     walkthrough=broken, translations=translations_for(covered))
     assert result.status_code == 422, result.text
     assert 'step 1' in result.text

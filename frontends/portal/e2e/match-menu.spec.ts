@@ -132,7 +132,6 @@ test('a focused portrait match keeps opted-in zoom controls within reach',async(
   const owner=await createUser(request,uniqueName('Zoom player'));
   const fixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8'));
   fixture.name=uniqueName('Zoom board');
-  fixture.game_addition_request_id_and_secret=uniqueName('zoom-fixture');
   fixture.declarative_ui.viewport.camera_controls=true;
   const id=await submitGameFixture(request,fixture);
   await page.setViewportSize({width:390,height:844});
@@ -303,10 +302,8 @@ test('floating history remote disables empty history, seeks frames and returns t
 
 async function leavingGame(request:APIRequestContext){
   const payload=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8'));
-  payload.name=uniqueName('Menu lobby game');payload.allows_leave_mid_match=true;payload.game_addition_request_id_and_secret=uniqueName('menu-leave-secret');
-  let response=await request.post('/games/declarative',{data:payload});
-  for(let attempt=0;response.status()===429&&attempt<10;attempt++){await new Promise(resolve=>setTimeout(resolve,1000));response=await request.post('/games/declarative',{data:payload});}
-  expect(response.ok(),await response.text()).toBeTruthy();return(await response.json()).id;
+  payload.name=uniqueName('Menu lobby game');payload.allows_leave_mid_match=true;
+  return submitGameFixture(request,payload);
 }
 
 test('a multiplayer lobby starts on the final join and exposes names, navigation and leaving in a closable menu',async({page,browser,request,baseURL},info)=>{

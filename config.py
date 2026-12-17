@@ -298,12 +298,10 @@ class MonitoringConfig(_Section):
 class Config(_Section):
     @model_validator(mode="before")
     @classmethod
-    def _ignore_retired_model_api(cls, value: object) -> object:
-        # Existing installations can retain the removed Builder's credentials.
-        # Ignore only this retired section so a restart does not require editing
-        # a private config file; every active section still forbids unknown keys.
-        if isinstance(value, dict) and "model_api" in value:
-            return {key: item for key, item in value.items() if key != "model_api"}
+    def _ignore_retired_settings(cls, value: object) -> object:
+        # Old private configs must still start during a rolling upgrade.
+        if isinstance(value, dict):
+            return {key: item for key, item in value.items() if key not in {"model_api", "master_password"}}
         return value
 
     server: ServerConfig = ServerConfig()
@@ -311,8 +309,6 @@ class Config(_Section):
     firestore: FirestoreConfig = FirestoreConfig()
     # Serve the portal, static assets and operational tools.
     debug_tools: bool = True
-    # Shared credential for unattended admin APIs and game updates.
-    master_password: str = ""
     admin_google_emails: Annotated[tuple[str, ...], Field(max_length=64)] = ()
 
     @field_validator("admin_google_emails")

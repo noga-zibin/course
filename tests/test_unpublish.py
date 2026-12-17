@@ -26,7 +26,7 @@ def test_unpublish_hides_public_routes_and_all_user_libraries(api: Api):
     assert api.client.patch(f'/games/{game}', headers={
         'X-User-Id': owner, 'X-User-Password': api.passwords_by_user_id[owner],
     }, json={'name':'private'}).status_code == 422
-    # The helper supplies the configured master capability for fixture games;
+    # The helper supplies a direct loopback connection for fixture games;
     # an authenticated metadata-only patch republishes without replacing code.
     updated = api.request('PATCH', f'/games/{game}', as_user=owner, json={'name':'private'})
     assert updated.status_code == 200, updated.text
@@ -58,14 +58,13 @@ def test_unpublish_then_resubmit_republishes_and_delete(api: Api):
     from game_platform.tests.test_agent_import import payload, translations_for
 
     owner = api.new_user('owner')
-    secret = 'unpublish-secret-0123456789'
-    body = payload(); body['game_addition_request_id_and_secret'] = secret
+    body = payload()
     first = api.ok('POST', '/games', as_user=owner, json=body)
     assert first['published'] is True
     hidden = api.ok('POST', f"/games/{first['id']}/unpublish", as_user=owner)
     assert not hidden['published']
     assert api.ok('GET', '/games') == []
-    updated = payload(); updated['game_addition_request_id_and_secret'] = secret
+    updated = payload()
     updated['description'] = 'Reach three by adding one, republished.'
     updated['translations'] = translations_for(updated)
     second = api.ok('PATCH', f"/games/{first['id']}", as_user=owner, json=updated)

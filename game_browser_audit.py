@@ -57,19 +57,11 @@ def evidence(store, row, *, game_id, version=None):
 
 def status_for(store, body, *, game_id, version=None):
     inputs_hash = game_traces.inputs_hash(body.model_dump())
-    digest = game_traces.secret_hash(body.game_addition_request_id_and_secret)
     if game_id is not None and version is not None:
         edit = store.raw_get(edit_audit_ref(store, game_id, version, inputs_hash))
         if edit is not None:
             return evidence(store, {"id": edit["submission_id"]}, game_id=game_id, version=version)
-        # Older edits and full presentation submissions lack the direct index.
-        for row in reversed(game_traces.submissions_with_ids(store, digest)):
-            if row["inputs_hash"] == inputs_hash:
-                audit = evidence(store, row, game_id=game_id, version=version)
-                if audit["state"] != "missing":
-                    return audit
-        return {"state": "missing"}
-    row = game_traces.matching_submission(store, digest, game_id, inputs_hash)
+    row = game_traces.matching_submission(store, game_id, inputs_hash)
     if row:
         return evidence(store, row, game_id=game_id, version=version)
     return {"state": "missing"}
@@ -91,7 +83,7 @@ def assert_passed(platform, body, *, game_id, version):
 def candidate(store, job):
     row = store.raw_get(store.ref(game_traces.TRACE_KIND, job["submission_id"]))
     body = game_traces.load_submission_body(
-        store, {**row, "id": job["submission_id"]}, include_credential=False,
+        store, {**row, "id": job["submission_id"]},
     )
     return {
         "submission_id": job["submission_id"], "inputs_hash": job["inputs_hash"],
@@ -157,8 +149,7 @@ def worker_identity(authorization: str = Header(default="")):
 
 
 class BrowserStatusRequest(BaseModel):
-    secret: str = Field(min_length=1, max_length=200)
-    submission_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    submission_id: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
 class BrowserRun(BaseModel):
@@ -236,7 +227,7 @@ def record_result(store, submission_id, report, run_id, *, lease_token=None):
                             "run_id": run_id, "report": payload})
 
 
-def make_router(platform_dependency):
+def make_router(platform_dependency, require_local):
     router = APIRouter(prefix="/game-test/browser-audit", include_in_schema=False)
 
     def store_of(request, platform):
@@ -244,14 +235,10 @@ def make_router(platform_dependency):
             raise HTTPException(404, "Browser audit is disabled")
         return platform._store
 
-    @router.post("/status")
+    @router.post("/status", dependencies=[Depends(require_local)])
     def status(payload: BrowserStatusRequest, request: Request, platform=Depends(platform_dependency)):
         store = store_of(request, platform)
-        digest = game_traces.secret_hash(payload.secret)
-        if payload.submission_id:
-            row = game_traces.submission_by_id(store, digest, payload.submission_id)
-        else:
-            row = game_traces.latest_submission(store, digest)
+        row = game_traces.submission_by_id(store, payload.submission_id)
         job = store.raw_get(audit_ref(store, row["id"])) if row else None
         if job is None:
             return {"state": "missing"}

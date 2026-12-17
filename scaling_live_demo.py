@@ -145,7 +145,6 @@ def app_for(config, platform, budget):
     app = create_app(
         platform,
         debug_tools=True,
-        master_password=config["password"],
         cors_allow_origins=(),
         public_base_url=config["public_url"],
     )

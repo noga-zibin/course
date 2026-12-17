@@ -1,6 +1,6 @@
 """Server-recorded traces for the /game-test flow.
 
-The submission stores the exact candidate under its credential hash. The server
+The submission stores the exact candidate under a unique submission ID. The server
 check and declarative scenario progress are durable per submission. The older
 whole-match and incremental traces remain available for diagnostics and existing
 integrations.
@@ -10,7 +10,7 @@ import datetime as dt
 import hashlib
 import json
 import re
-import secrets as secrets_module
+import secrets
 import subprocess
 import sys
 import time
@@ -60,13 +60,9 @@ def canonical_json(value) -> str:
     )
 
 
-def secret_hash(secret: str) -> str:
-    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
-
-
 def inputs_hash(body_dict) -> str:
     # game_id is a submission-time targeting hint (which existing game a
-    # master-password update applies to), never part of the game's
+    # partial update applies to), never part of the game's
     # identity: it is excluded, so a payload hashes the same with and
     # without it — including payloads stored before the field existed.
     # Catalog metadata has no effect on gameplay evidence.
@@ -108,36 +104,30 @@ def _query_all(store, filters):
         after = docs[-1].id
 
 
-def candidate_ref(store, digest, game_id, digest_of_inputs):
-    return store.ref(TRACE_KIND, "candidate:" + canonical_json([digest, game_id, digest_of_inputs]))
+def candidate_ref(store, game_id, digest_of_inputs):
+    return store.ref(TRACE_KIND, "candidate:" + canonical_json([game_id, digest_of_inputs]))
 
 
-def submission_by_id(store, digest, submission_id):
+def submission_by_id(store, submission_id):
     if not re.fullmatch(r"[0-9a-f]{32}", submission_id):
         return None
     row = store.raw_get(store.ref(TRACE_KIND, submission_id))
-    if row and row.get("kind") == "submission" and secrets_module.compare_digest(row["secret_hash"], digest):
+    if row and row.get("kind") == "submission" and "secret_hash" not in row:
         return {**row, "id": submission_id}
     return None
 
 
-def record_submission(store, *, secret, game_name, body_dict, browser_version=None, runtime_schemas=None,
+def record_submission(store, *, game_name, body_dict, browser_version=None, runtime_schemas=None,
                       public_rules_state=False, ui_required=False):
     """Step 1: store the exact import payload under test, chunked like a
     game body, and return the submission row."""
-    submission_id = secrets_module.token_hex(16)
+    submission_id = secrets.token_hex(16)
     ref = store.ref(TRACE_KIND, submission_id)
-    stored_body = dict(body_dict)
-    credential_redacted = "game_addition_request_id_and_secret" in stored_body
-    if credential_redacted:
-        if stored_body.pop("game_addition_request_id_and_secret") != secret:
-            raise ValueError("submission credential does not match its payload")
-    text = canonical_json(stored_body)
+    text = canonical_json(body_dict)
     parts = [text[i : i + CHUNK_CHARS] for i in range(0, len(text), CHUNK_CHARS)]
     row = {
         "kind": "submission",
         "submission_id": submission_id,
-        "secret_hash": secret_hash(secret),
         "game_name": game_name,
         "game_id": body_dict.get("game_id"),
         "inputs_hash": inputs_hash(body_dict),
@@ -147,8 +137,6 @@ def record_submission(store, *, secret, game_name, body_dict, browser_version=No
     }
     if public_rules_state:
         row["public_rules_state"] = True
-    if credential_redacted:
-        row["credential_redacted"] = True
     if ui_required:
         row["ui_required"] = True
     with store.atomic():
@@ -157,15 +145,17 @@ def record_submission(store, *, secret, game_name, body_dict, browser_version=No
                 ref.collection("chunks").document(f"{i:06}"), {"text": part}
             )
         store.raw_put(ref, row)
-        store.raw_put(candidate_ref(store, row["secret_hash"], row["game_id"], row["inputs_hash"]),
+        # A missing digest points to the latest draft for mismatch diagnostics.
+        store.raw_put(candidate_ref(store, row["game_id"], None), {"submission_id": submission_id})
+        store.raw_put(candidate_ref(store, row["game_id"], row["inputs_hash"]),
                       {"submission_id": submission_id})
         if browser_version is not None:
             from game_platform.game_browser_audit import enqueue
-            enqueue(store, row, body=stored_body, version=browser_version, runtime_schemas=runtime_schemas)
+            enqueue(store, row, body=body_dict, version=browser_version, runtime_schemas=runtime_schemas)
     return {"id": submission_id, **row}
 
 
-def load_submission_body(store, row, *, secret=None, include_credential=True):
+def load_submission_body(store, row):
     ref = store.ref(TRACE_KIND, row["id"])
     parts = []
     for i in range(row["chunks"]):
@@ -174,85 +164,30 @@ def load_submission_body(store, row, *, secret=None, include_credential=True):
             raise ValueError("submission body chunk is missing")
         parts.append(chunk["text"])
     body = json.loads("".join(parts))
-    if not include_credential:
-        body.pop("game_addition_request_id_and_secret", None)
-        return body
-    if row.get("credential_redacted"):
-        if secret is None or not secrets_module.compare_digest(secret_hash(secret), row["secret_hash"]):
-            raise ValueError("the matching submission credential is required")
-        # Authorizing credentials are not game content. Reconstruct the exact
-        # tested payload only for a caller that already supplied its secret.
-        body["game_addition_request_id_and_secret"] = secret
-        if inputs_hash(body) != row["inputs_hash"]:
-            raise ValueError("submission body does not match its recorded inputs")
+    # A pending browser audit may still refer to a pre-migration body.
+    body.pop("game_addition_request_id_and_secret", None)
+    if "secret_hash" not in row and inputs_hash(body) != row["inputs_hash"]:
+        raise ValueError("submission body does not match its recorded inputs")
     return body
 
 
-def submissions_with_ids(store, digest):
-    """All step-1 rows for a secret hash, oldest first, each with its id."""
-    found = []
-    after = None
-    while True:
-        docs = store._query(
-            TRACE_KIND,
-            (("secret_hash", "==", digest), ("kind", "==", "submission")),
-            limit=100,
-            after=after,
-        )
-        for doc in docs:
-            row = doc.to_dict()
-            # The document id is the store's hashed ref key; the row's own
-            # submission_id field is the identity every other row points at.
-            row["id"] = row["submission_id"]
-            found.append(row)
-        if len(docs) < 100:
-            break
-        after = docs[-1].id
-    found.sort(key=lambda r: (r.get("created_ns", 0), r["id"]))
-    return found
-
-
-def latest_submission(store, digest):
-    rows = submissions_with_ids(store, digest)
-    return rows[-1] if rows else None
-
-
-def matching_submission(store, digest, game_id, expected_hash):
-    match, _ = _find_candidate_submissions(store, digest, game_id, expected_hash)
-    return match
-
-
-def _find_candidate_submissions(store, digest, game_id, expected_hash):
-    """Find the exact test and, on a miss, the newest test in the same scope."""
-    pointer = store.raw_get(candidate_ref(store, digest, game_id, expected_hash))
+def matching_submission(store, game_id, expected_hash):
+    pointer = store.raw_get(candidate_ref(store, game_id, expected_hash))
     if pointer:
-        row = submission_by_id(store, digest, pointer["submission_id"])
-        if row and row.get("game_id") == game_id and row["inputs_hash"] == expected_hash:
-            return row, None
-    # Backward compatibility for recorded inputs predating the candidate index.
-    latest = None
-    for row in reversed(submissions_with_ids(store, digest)):
-        exact = row["inputs_hash"] == expected_hash
-        if not exact and (latest is not None or game_id is None or row.get("game_id") != game_id):
-            continue
-        target = row.get("game_id")
-        if "game_id" not in row:
-            target = load_submission_body(store, row, include_credential=False).get("game_id")
-        if target == game_id or target is None:
-            if exact:
-                return row, None
-            latest = row
-    return None, latest
+        row = submission_by_id(store, pointer["submission_id"])
+        if row and row["game_id"] == game_id and (expected_hash is None or row["inputs_hash"] == expected_hash):
+            return row
+    return None
 
 
 def _merged_edit_mismatch(store, submitted, expected):
     summary = "the merged PATCH payload differs from the recorded test"
     try:
-        tested = load_submission_body(store, submitted, include_credential=False)
+        tested = load_submission_body(store, submitted)
     except ValueError:
         return summary
     fields = sorted(
-        key for key in expected.keys() - NON_TESTED_FIELDS - {"game_addition_request_id_and_secret"}
+        key for key in expected.keys() - NON_TESTED_FIELDS
         if key not in tested or canonical_json(tested[key]) != canonical_json(expected[key])
     )
     if "declarative_ui" in fields and "client_code" in fields:
@@ -262,7 +197,7 @@ def _merged_edit_mismatch(store, submitted, expected):
 
 def record_row(store, row):
     row = {"created_at": _now(), "created_ns": time.time_ns(), **row}
-    store.raw_put(store.ref(TRACE_KIND, secrets_module.token_hex(16)), row)
+    store.raw_put(store.ref(TRACE_KIND, secrets.token_hex(16)), row)
     return row
 
 
@@ -524,7 +459,7 @@ def get_session(store, session_id):
     return row
 
 
-def create_session(store, *, secret, submission_id, session_id, mode, config, players, pot, match_seed, initial_state, initial_turn):
+def create_session(store, *, submission_id, session_id, mode, config, players, pot, match_seed, initial_state, initial_turn):
     """Open a play session for a match about to be played: store its
     header and initial state. Any other open session for the submission
     is abandoned — the page plays one match at a time, and a fresh start
@@ -552,7 +487,6 @@ def create_session(store, *, secret, submission_id, session_id, mode, config, pl
         row = {
             "kind": "session",
             "session_id": session_id,
-            "secret_hash": secret_hash(secret),
             "submission_id": submission_id,
             "mode": mode,
             "num_players": config["num_players"],
@@ -603,12 +537,11 @@ def _state_before(store, row):
     )
 
 
-def record_verified_row(store, *, secret, submission_id, session_id, mode, num_players, resolution, orientation, moves):
+def record_verified_row(store, *, submission_id, session_id, mode, num_players, resolution, orientation, moves):
     record_row(
         store,
         {
             "kind": "match_verified",
-            "secret_hash": secret_hash(secret),
             "submission_id": submission_id,
             "session_id": session_id,
             "mode": mode,
@@ -620,7 +553,7 @@ def record_verified_row(store, *, secret, submission_id, session_id, mode, num_p
     )
 
 
-def append_session_move(store, row, *, secret, body, player_index, move, view, state_after, turn_after):
+def append_session_move(store, row, *, body, player_index, move, view, state_after, turn_after):
     """Verify and record one move of an open session. The move is
     re-applied to the session's last recorded state with the submission's
     server code; only when the result matches the claimed next state is
@@ -675,7 +608,6 @@ def append_session_move(store, row, *, secret, body, player_index, move, view, s
         store,
         {
             "kind": "move",
-            "secret_hash": secret_hash(secret),
             "submission_id": row["submission_id"],
             "session_id": row["session_id"],
             "mode": row["mode"],
@@ -710,7 +642,6 @@ def append_session_move(store, row, *, secret, body, player_index, move, view, s
     if finished:
         record_verified_row(
             store,
-            secret=secret,
             submission_id=row["submission_id"],
             session_id=row["session_id"],
             mode=row["mode"],
@@ -743,7 +674,7 @@ def last_entry_matches(store, row, *, player_index, move, state_after):
     return canonical_json(recorded) == canonical_json(state_after)
 
 
-def close_session(store, row, *, secret):
+def close_session(store, row):
     """Finish a step-4 session that stopped at the move cap without a
     terminal move: its moves were each verified as they were appended,
     so closing only writes the verified row."""
@@ -757,7 +688,6 @@ def close_session(store, row, *, secret):
     store.raw_put(_session_ref(store, row["session_id"]), updated)
     record_verified_row(
         store,
-        secret=secret,
         submission_id=row["submission_id"],
         session_id=row["session_id"],
         mode=row["mode"],
@@ -883,15 +813,14 @@ def step4_required_pairs(body):
     return sorted(pairs)
 
 
-def evaluate(store, secret, body, *, submission_id=None):
+def evaluate(store, body, *, submission_id=None):
     """Return the checks for the selected submission and supplied package."""
-    digest = secret_hash(secret)
-    latest = (submission_by_id(store, digest, submission_id) if submission_id is not None
-              else latest_submission(store, digest))
+    latest = (submission_by_id(store, submission_id) if submission_id is not None
+              else matching_submission(store, body.game_id, None))
     steps = {"step1": {"done": False}, "step2": {"done": False}}
-    if latest is None:
+    if latest is None or latest["game_id"] != body.game_id:
         return steps, [
-            "no test run was recorded for this secret — start at step 1 of the "
+            "no test run was recorded for this game — start at step 1 of the "
             "/game-test flow"
         ]
     steps["step1"] = {
@@ -997,26 +926,21 @@ def assert_complete(platform, body, *, submission_id=None):
     store = getattr(platform, "_store", None)
     if store is None or not traces_supported(store):
         return
-    credential = body.game_addition_request_id_and_secret
-    alternate = None
-    if submission_id is None:
-        expected = body.model_dump()
-        row, alternate = _find_candidate_submissions(store, secret_hash(credential), body.game_id,
-                                                     inputs_hash(expected))
-        submission_id = row["id"] if row else ""
-    if alternate is not None:
+    expected = body.model_dump()
+    row = (submission_by_id(store, submission_id) if submission_id is not None
+           else matching_submission(store, body.game_id, inputs_hash(expected)))
+    if row is None and body.game_id and (alternate := matching_submission(store, body.game_id, None)):
         raise InvalidRequestError(
             "Game testing is incomplete: " + _merged_edit_mismatch(store, alternate, expected)
             + ". Include the tested values in PATCH or run the full test flow "
               "for the exact payload after merging with the current game."
         )
-    _, gaps = evaluate(store, credential, body, submission_id=submission_id)
+    _, gaps = evaluate(store, body, submission_id=row["id"] if row else "")
     if gaps:
         raise InvalidRequestError(
             "Game testing is incomplete: "
             + "; ".join(gaps)
-            + ". Run the full test flow at /game-test with this game's "
-            "game_addition_request_id_and_secret, then resubmit the identical payload."
+            + ". Run the full test flow at /game-test, then resubmit the identical payload."
         )
 
 
@@ -1029,15 +953,15 @@ def _iso(value):
 # ---------------------------------------------------------------------------
 
 
-def make_router(platform_dependency):
-    from fastapi import APIRouter, Depends, Header, HTTPException, Request
+def make_router(platform_dependency, require_local):
+    from fastapi import APIRouter, Depends, HTTPException, Request
     from pydantic import BaseModel, Field
     from starlette.concurrency import run_in_threadpool
 
     from game_platform.agent_import import GameImport, GameSubmission
     from game_platform import game_builder_javascript
 
-    router = APIRouter()
+    router = APIRouter(dependencies=[Depends(require_local)])
 
     @contextmanager
     def acquire_validation_slot(request: Request):
@@ -1057,7 +981,6 @@ def make_router(platform_dependency):
             yield
 
     class JavaScriptIn(BaseModel):
-        secret: str = Field(min_length=1, max_length=200)
         source: str = Field(max_length=game_builder_javascript.MAX_SOURCE_BYTES)
         profile: Literal["scratch", "server", "ui"] = "scratch"
 
@@ -1067,17 +990,14 @@ def make_router(platform_dependency):
         orientation: str
         human_player_index: int | None = None
 
-    class SubmissionIn(BaseModel):
-        secret: str
+    class SubmissionIn(BaseModel, extra="forbid"):
         game_name: str = Field(min_length=1, max_length=200)
         body: dict
 
     class ServerCheckIn(BaseModel):
-        secret: str
         submission_id: str
 
     class MoveIn(BaseModel):
-        secret: str
         submission_id: str
         session_id: str = Field(min_length=1, max_length=100)
         mode: str
@@ -1100,7 +1020,6 @@ def make_router(platform_dependency):
         move: object
 
     class VerifyMatchIn(BaseModel):
-        secret: str
         submission_id: str
         session_id: str = Field(min_length=1, max_length=100)
         mode: str
@@ -1118,18 +1037,6 @@ def make_router(platform_dependency):
                 501, "game test traces require the Firestore query store"
             )
         return store
-
-    def check_secret(secret, request):
-        # Master credentials authorize PATCH without creation's random-secret
-        # minimum. The same credential must work throughout its recorded test
-        # flow, including every session operation and readback.
-        password = request.app.state.master_password
-        is_master = bool(password) and secrets_module.compare_digest(
-            secret.encode(), password.encode())
-        if not 1 <= len(secret) <= 200 or (len(secret) < 16 and not is_master):
-            raise HTTPException(
-                422, "the secret must be 16 to 200 characters, or the configured master password"
-            )
 
     def check_config(config, body):
         if config.resolution not in RESOLUTION_LABELS:
@@ -1163,20 +1070,19 @@ def make_router(platform_dependency):
             raise HTTPException(422, "invalid JavaScript test request") from None
         if source_bytes > game_builder_javascript.MAX_SOURCE_BYTES:
             raise HTTPException(413, "JavaScript source exceeds 64 KiB")
-        check_secret(payload.secret, request)
         return await run_in_threadpool(evaluate_javascript, request, payload)
 
-    def owned_submission(store, secret, submission_id):
-        row = submission_by_id(store, secret_hash(secret), submission_id)
+    def require_submission(store, submission_id):
+        row = submission_by_id(store, submission_id)
         if row is None:
             raise HTTPException(
-                404, "no step 1 submission with that id for this secret"
+                404, "no step 1 submission with that id"
             )
         return row
 
-    def stored_body(store, row, secret):
+    def stored_body(store, row):
         try:
-            body = load_submission_body(store, row, secret=secret)
+            body = load_submission_body(store, row)
             body.setdefault("alternative_names", [])
             return GameImport.model_validate(body)
         except Exception:
@@ -1185,32 +1091,25 @@ def make_router(platform_dependency):
     @router.post("/game-test/submissions", status_code=201, dependencies=[Depends(validation_slot)])
     def submit_inputs(request: Request, payload: SubmissionIn, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(payload.secret, request)
         try:
             model = GameImport if payload.body.get("game_id") else GameSubmission
             body = model.model_validate(payload.body)
         except Exception:
             raise HTTPException(422, "the submission payload is invalid; check the game artifact contract") from None
-        if body.game_addition_request_id_and_secret != payload.secret:
-            raise HTTPException(
-                422,
-                "the secret must equal the payload's game_addition_request_id_and_secret",
-            )
         # The inputs are stored server-side from here on, so they must pass
         # the same verification as a final submission (translations,
         # artifacts and all the code checks) before anything is recorded.
-        from game_platform.agent_import import game_edit_target, is_master, verify_submission
+        from game_platform.agent_import import game_edit_target, verify_submission
 
         if body.game_id:
-            game_edit_target(request, platform, body.game_id, payload.secret)
+            game_edit_target(platform, body.game_id)
         verified = verify_submission(body)
         row = record_submission(
             store,
-            secret=payload.secret,
             game_name=payload.game_name,
             body_dict=body.model_dump(),
             public_rules_state=verified.get("public_rules_state", False),
-            ui_required=not body.game_id and not is_master(request, payload.secret),
+            ui_required=not body.game_id,
         )
         return {
             "submission_id": row["id"],
@@ -1219,35 +1118,24 @@ def make_router(platform_dependency):
         }
 
     @router.get("/game-test/submission")
-    def get_submission(request: Request, secret: str, submission_id: str | None = None,
-                 platform=Depends(platform_dependency)):
+    def get_submission(submission_id: str, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(secret, request)
-        row = (owned_submission(store, secret, submission_id) if submission_id is not None
-               else latest_submission(store, secret_hash(secret)))
-        if row is None:
-            raise HTTPException(
-                404,
-                "no inputs stored for this secret — store them first with "
-                "POST /game-test/submissions",
-            )
+        row = require_submission(store, submission_id)
         return {
             "submission_id": row["id"],
             "game_name": row["game_name"],
             "created_at": _iso(row["created_at"]),
-            "body": load_submission_body(store, row, secret=secret),
+            "body": load_submission_body(store, row),
         }
 
     @router.post("/game-test/server-check", dependencies=[Depends(validation_slot)])
     def server_check(request: Request, payload: ServerCheckIn, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(payload.secret, request)
-        row = owned_submission(store, payload.secret, payload.submission_id)
-        body = stored_body(store, row, payload.secret)
+        row = require_submission(store, payload.submission_id)
+        body = stored_body(store, row)
         report = run_server_checks_subprocess(body)
         record = {
             "kind": "server_check",
-            "secret_hash": secret_hash(payload.secret),
             "submission_id": payload.submission_id,
             "passed": bool(report.get("passed")),
             "duration_ms": report.get("duration_ms"),
@@ -1267,7 +1155,7 @@ def make_router(platform_dependency):
     def play_candidate(request: Request, payload: PlayIn, platform=Depends(platform_dependency)):
         from game_platform import ui_authoring
         from game_platform.agent_import import (
-            GameUpdate, game_edit_target, is_master, merge_update, publish_game_update,
+            GameUpdate, game_edit_target, merge_update, publish_game_update,
             publish_new_game, verify_submission,
         )
         from game_platform.game_logic import GameLogicError, InvalidMoveError
@@ -1275,14 +1163,11 @@ def make_router(platform_dependency):
         from game_platform.service import ConflictError, InvalidRequestError
 
         store = store_of(platform)
-        check_secret(payload.secret, request)
-        submission = owned_submission(store, payload.secret, payload.submission_id)
-        body = stored_body(store, submission, payload.secret)
+        submission = require_submission(store, payload.submission_id)
+        body = stored_body(store, submission)
         target = None
         if body.game_id:
-            target = game_edit_target(request, platform, body.game_id, payload.secret)
-        elif is_master(request, payload.secret):
-            raise HTTPException(422, "Use a new game secret to publish a game")
+            target = game_edit_target(platform, body.game_id)
         try:
             target_revision = [target.version, _iso(target.updated_at)] if target else None
             progress, response = ui_authoring.play(
@@ -1306,14 +1191,7 @@ def make_router(platform_dependency):
                 else:
                     game = GameOut.of(target)
             else:
-                existing = platform.find_game_by_addition_request_id(payload.secret)
-                if existing is not None:
-                    _, changed = merge_update(existing, candidate)
-                    if changed or not existing.published:
-                        raise ConflictError("This secret already identifies a different published game")
-                    game = GameOut.of(existing)
-                else:
-                    game = publish_new_game(platform, GameSubmission.model_validate(body.model_dump()))
+                game = publish_new_game(platform, GameSubmission.model_validate(body.model_dump()))
             ref = ui_authoring.progress_ref(store, submission["id"])
             with store.atomic():
                 row = store.raw_get(ref)
@@ -1322,22 +1200,20 @@ def make_router(platform_dependency):
         except ConflictError as exc:
             raise HTTPException(409, str(exc)) from exc
         except (InvalidRequestError, GameLogicError, InvalidMoveError, ValueError) as exc:
-            raise HTTPException(422, str(exc).replace(payload.secret, "[private credential]")) from exc
+            raise HTTPException(422, str(exc)) from exc
 
     @router.post("/game-test/moves", status_code=201)
     def record_move(request: Request, payload: MoveIn, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(payload.secret, request)
         if payload.mode not in MODES:
             raise HTTPException(422, f"unknown play mode {payload.mode!r}")
-        row = owned_submission(store, payload.secret, payload.submission_id)
-        check_config(payload.config, stored_body(store, row, payload.secret))
+        row = require_submission(store, payload.submission_id)
+        check_config(payload.config, stored_body(store, row))
         digest = move_md5(payload.state, payload.view, payload.move)
         record_row(
             store,
             {
                 "kind": "move",
-                "secret_hash": secret_hash(payload.secret),
                 "submission_id": payload.submission_id,
                 "session_id": payload.session_id,
                 "mode": payload.mode,
@@ -1355,7 +1231,6 @@ def make_router(platform_dependency):
     @router.post("/game-test/verify-match", dependencies=[Depends(validation_slot)])
     def verify_match(request: Request, payload: VerifyMatchIn, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(payload.secret, request)
         if payload.mode not in VERIFIED_MODES:
             raise HTTPException(
                 422,
@@ -1368,8 +1243,8 @@ def make_router(platform_dependency):
             )
         if len(payload.moves) > MAX_MOVES_PER_MATCH:
             raise HTTPException(422, "too many moves in one match")
-        row = owned_submission(store, payload.secret, payload.submission_id)
-        body = stored_body(store, row, payload.secret)
+        row = require_submission(store, payload.submission_id)
+        body = stored_body(store, row)
         check_config(payload.config, body)
         if payload.config.num_players != len(payload.players):
             raise HTTPException(
@@ -1393,7 +1268,6 @@ def make_router(platform_dependency):
             raise HTTPException(422, failure)
         record_verified_row(
             store,
-            secret=payload.secret,
             submission_id=payload.submission_id,
             session_id=payload.session_id,
             mode=payload.mode,
@@ -1405,7 +1279,6 @@ def make_router(platform_dependency):
         return {"verified": True, "moves_verified": len(payload.moves)}
 
     class SessionIn(BaseModel):
-        secret: str
         submission_id: str
         session_id: str = Field(min_length=1, max_length=100)
         mode: str
@@ -1417,7 +1290,6 @@ def make_router(platform_dependency):
         initial_turn: list[str] | None = None
 
     class SessionMoveIn(BaseModel):
-        secret: str
         submission_id: str
         player_index: int = Field(ge=0, le=9)
         move: object
@@ -1426,7 +1298,6 @@ def make_router(platform_dependency):
         turn_after: list[str] | None = None
 
     class SessionRefIn(BaseModel):
-        secret: str
         submission_id: str
 
     def check_turn(turn, players, field):
@@ -1438,12 +1309,11 @@ def make_router(platform_dependency):
                 422, f"{field} must be null or a list of roster player ids"
             )
 
-    def owned_session(store, secret, submission_id, session_id):
+    def owned_session(store, submission_id, session_id):
         row = get_session(store, session_id)
         if (
             row is None
             or row["submission_id"] != submission_id
-            or row["secret_hash"] != secret_hash(secret)
         ):
             raise HTTPException(404, "no session with that id for this submission")
         return row
@@ -1451,11 +1321,10 @@ def make_router(platform_dependency):
     @router.post("/game-test/sessions", status_code=201)
     def start_session(request: Request, payload: SessionIn, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(payload.secret, request)
         if payload.mode not in MODES:
             raise HTTPException(422, f"unknown play mode {payload.mode!r}")
-        row = owned_submission(store, payload.secret, payload.submission_id)
-        body = stored_body(store, row, payload.secret)
+        row = require_submission(store, payload.submission_id)
+        body = stored_body(store, row)
         check_config(payload.config, body)
         if payload.config.num_players != len(payload.players):
             raise HTTPException(
@@ -1465,7 +1334,6 @@ def make_router(platform_dependency):
         try:
             session = create_session(
                 store,
-                secret=payload.secret,
                 submission_id=payload.submission_id,
                 session_id=payload.session_id,
                 mode=payload.mode,
@@ -1483,8 +1351,7 @@ def make_router(platform_dependency):
     @router.post("/game-test/sessions/{session_id}/moves", status_code=201)
     def append_move(request: Request, session_id: str, payload: SessionMoveIn, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(payload.secret, request)
-        row = owned_session(store, payload.secret, payload.submission_id, session_id)
+        row = owned_session(store, payload.submission_id, session_id)
         if payload.player_index >= len(row["players"]):
             raise HTTPException(422, "the move names a player outside the roster")
         if row["status"] == "finished":
@@ -1507,13 +1374,12 @@ def make_router(platform_dependency):
                 "finished": False,
                 "duplicate": True,
             }
-        sub = owned_submission(store, payload.secret, payload.submission_id)
-        body = stored_body(store, sub, payload.secret)
+        sub = require_submission(store, payload.submission_id)
+        body = stored_body(store, sub)
         try:
             updated, finished = append_session_move(
                 store,
                 row,
-                secret=payload.secret,
                 body=body,
                 player_index=payload.player_index,
                 move=payload.move,
@@ -1528,14 +1394,13 @@ def make_router(platform_dependency):
     @router.post("/game-test/sessions/{session_id}/close")
     def close(request: Request, session_id: str, payload: SessionRefIn, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(payload.secret, request)
-        row = owned_session(store, payload.secret, payload.submission_id, session_id)
+        row = owned_session(store, payload.submission_id, session_id)
         if row["status"] == "finished":
             return {"finished": True, "moves_verified": row["move_count"]}
         if row["status"] != "open":
             raise HTTPException(409, "the session is not open")
         try:
-            updated = close_session(store, row, secret=payload.secret)
+            updated = close_session(store, row)
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         return {"finished": True, "moves_verified": updated["move_count"]}
@@ -1543,23 +1408,15 @@ def make_router(platform_dependency):
     @router.post("/game-test/sessions/{session_id}/abandon")
     def abandon(request: Request, session_id: str, payload: SessionRefIn, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(payload.secret, request)
-        row = owned_session(store, payload.secret, payload.submission_id, session_id)
+        row = owned_session(store, payload.submission_id, session_id)
         if row["status"] == "open":
             abandon_session(store, row)
         return {"abandoned": True}
 
     @router.get("/game-test/open-session")
-    def get_open_session(request: Request, secret: str, submission_id: str | None = None,
-                 platform=Depends(platform_dependency)):
+    def get_open_session(submission_id: str, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        check_secret(secret, request)
-        row = (owned_submission(store, secret, submission_id) if submission_id is not None
-               else latest_submission(store, secret_hash(secret)))
-        if row is None:
-            raise HTTPException(
-                404, "no inputs stored for this secret — store them first"
-            )
+        row = require_submission(store, submission_id)
         session = open_session(store, row["id"])
         return {
             "submission_id": row["id"],
@@ -1567,19 +1424,11 @@ def make_router(platform_dependency):
         }
 
     @router.get("/game-test/status")
-    def status(request: Request, secret: str | None = None, submission_id: str | None = None,
-               x_game_secret: str | None = Header(None), platform=Depends(platform_dependency)):
+    def status(submission_id: str, platform=Depends(platform_dependency)):
         store = store_of(platform)
-        secret = x_game_secret or secret or ""
-        check_secret(secret, request)
-        row = (owned_submission(store, secret, submission_id) if submission_id is not None
-               else latest_submission(store, secret_hash(secret)))
-        if row is None:
-            return {"submission": None, "steps": {"step1": {"done": False}},
-                    "gaps": ["no test run was recorded for this secret"],
-                    "complete": False}
-        body = stored_body(store, row, secret)
-        steps, gaps = evaluate(store, secret, body, submission_id=row["id"])
+        row = require_submission(store, submission_id)
+        body = stored_body(store, row)
+        steps, gaps = evaluate(store, body, submission_id=row["id"])
         return {
             "submission": {
                 "id": row["id"],

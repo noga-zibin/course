@@ -1,3 +1,4 @@
+from game_platform.tests.helpers import local_client
 from game_platform.tests.helpers import TEST_DECLARATIVE_UI
 import datetime as dt
 
@@ -290,21 +291,19 @@ def test_deleting_a_user_removes_user_level_experiment_data() -> None:
     )["signups"] == 0
 
 
-def test_experiment_admin_endpoints_require_master_password() -> None:
-    client = TestClient(create_app(GamePlatform(), master_password="secret"))
+def test_experiment_admin_endpoints_require_admin_access() -> None:
+    client = TestClient(create_app(GamePlatform()))
     assert client.get("/admin/experiments").status_code == 401
-    assert client.get(
-        "/admin/experiments", auth=("admin", "secret")
+    assert local_client(client.app).get(
+        "/admin/experiments"
     ).status_code == 200
-    assert client.post(
+    assert local_client(client.app).post(
         "/admin/experiments/campaign-links",
-        auth=("admin", "secret"),
         json={"name": "New campaign", "key": "new-campaign"},
     ).status_code == 201
     assert client.delete(
         "/admin/experiments/ad-campaigns/variants/missing"
     ).status_code == 401
-    assert client.delete(
+    assert local_client(client.app).delete(
         "/admin/experiments/ad-campaigns/variants/missing",
-        auth=("admin", "secret"),
     ).status_code == 404

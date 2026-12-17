@@ -10,15 +10,13 @@ from google.api_core.exceptions import NotFound
 from google.cloud import firestore_admin_v1 as admin
 
 
-@pytest.mark.parametrize('operation', ['latest', 'rows', 'checks', 'open_session'])
+@pytest.mark.parametrize('operation', ['rows', 'checks', 'open_session'])
 def test_game_test_queries_have_indexes_with_payload_indexing_disabled(operation):
     from game_platform import game_traces
 
     store = Mock()
     store._query.return_value = []
-    if operation == 'latest':
-        game_traces.latest_submission(store, 'test-digest')
-    elif operation == 'rows':
+    if operation == 'rows':
         game_traces.rows_for_submission(store, 'test-submission')
     elif operation == 'checks':
         game_traces.rows_for_submission(store, 'test-submission', kind='server_check')

@@ -1,5 +1,6 @@
 """Production-style configuration leaves browser administration disabled."""
 
+from game_platform.tests.helpers import local_client
 import json
 from unittest.mock import patch
 
@@ -32,5 +33,5 @@ def test_old_pending_file_cannot_restore_browser_access(tmp_path, settings):
     with patch("game_platform.admin_auth.verify_google_admin_token") as verify:
         assert client.post("/auth/admin-session", json={"id_token": "fixture"}).status_code == 404
         verify.assert_not_called()
-    assert client.get("/admin/stats", auth=("automation", "fixture-master")).status_code == 200
+    assert local_client(client.app).get("/admin/stats").status_code == 200
     assert client.get("/auth/config").status_code == 200

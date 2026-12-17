@@ -1,6 +1,5 @@
 """Public-state metadata survives imports, partial updates and old stored records."""
 
-import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -15,7 +14,7 @@ from game_platform.json_file_store import read_snapshot, write_snapshot
 from game_platform.models import GameRules
 from game_platform.public_game_state import IDENTITY_VIEW, verify_public_view
 from game_platform.tests.helpers import (
-    ECHO_SERVER_CODE, TEST_DECLARATIVE_UI, TEST_GAME_SCHEMAS, TEST_GAME_SECRET,
+    ECHO_SERVER_CODE, TEST_DECLARATIVE_UI, TEST_GAME_SCHEMAS,
 )
 from game_platform.tests.test_agent_import import payload
 
@@ -29,7 +28,6 @@ def classified_game(api):
         code=client_document(TEST_DECLARATIVE_UI), server_code=ECHO_SERVER_CODE,
         game_schemas=TEST_GAME_SCHEMAS, import_package={
             "declarative_ui": TEST_DECLARATIVE_UI,
-            "game_addition_request_secret_hash": hashlib.sha256(TEST_GAME_SECRET.encode()).hexdigest(),
         },
     )
 
@@ -47,8 +45,7 @@ def test_public_state_requires_a_boolean(value):
     with pytest.raises(ValidationError):
         GameImport.model_validate(body)
     with pytest.raises(ValidationError):
-        GameUpdate.model_validate({"game_addition_request_id_and_secret": TEST_GAME_SECRET,
-                                   "all_state_public": value})
+        GameUpdate.model_validate({"all_state_public": value})
 
 
 @pytest.mark.parametrize(("endpoint", "definition"), [
@@ -61,7 +58,7 @@ def test_public_state_import_is_exposed_by_detail_version_and_catalog(api, endpo
     body["server_code"] += (
         f"\ngame.viewFor = {definition};" if definition else "\ndelete game.viewFor;"
     )
-    created = api.client.post(endpoint, json=body)
+    created = api.request("POST", endpoint, json=body)
     assert created.status_code == 201, created.text
     game = created.json()
     assert game["all_state_public"] is True
@@ -76,19 +73,18 @@ def test_public_state_import_is_exposed_by_detail_version_and_catalog(api, endpo
 
 def test_public_state_metadata_patch_preserves_pinned_versions_and_omitted_values(api, classified_game):
     path = f"/games/{classified_game.id}"
-    secret = {"game_addition_request_id_and_secret": TEST_GAME_SECRET}
     assert api.ok("GET", path)["all_state_public"] is False
-    public = api.ok("PATCH", path, json={**secret, "all_state_public": True})
+    public = api.ok("PATCH", path, json={"all_state_public": True})
     assert public["all_state_public"] is True and public["version"] == 2
     assert public["server_code"] == classified_game.server_code
     assert api.ok("GET", path + "/versions/1")["all_state_public"] is False
     # An unrelated partial update keeps the classification, and an identical
     # flag is a no-op. The fixture deliberately has no server test artifacts.
-    renamed = api.ok("PATCH", path, json={**secret, "name": "Visible board"})
+    renamed = api.ok("PATCH", path, json={"name": "Visible board"})
     assert renamed["all_state_public"] is True and renamed["version"] == 2
-    same = api.ok("PATCH", path, json={**secret, "all_state_public": True})
+    same = api.ok("PATCH", path, json={"all_state_public": True})
     assert same["version"] == 2
-    private = api.ok("PATCH", path, json={**secret, "all_state_public": False})
+    private = api.ok("PATCH", path, json={"all_state_public": False})
     assert private["all_state_public"] is False and private["version"] == 3
     assert api.ok("GET", path + "/versions/2")["all_state_public"] is True
 
@@ -103,9 +99,8 @@ def test_explicit_handoff_requires_hidden_rules_state(api, classified_game, hand
     assert GameImport.model_validate(body).pass_and_play_handoff is handoff
 
     path = f"/games/{classified_game.id}"
-    secret = {"game_addition_request_id_and_secret": TEST_GAME_SECRET}
     assert "pass_and_play_handoff" not in api.ok("GET", path)
-    hidden = api.ok("PATCH", path, json={**secret, "pass_and_play_handoff": handoff})
+    hidden = api.ok("PATCH", path, json={"pass_and_play_handoff": handoff})
     assert hidden["version"] == 2 and hidden["pass_and_play_handoff"] is handoff
     assert hidden["all_state_public"] is False
     assert hidden["server_code"] == classified_game.server_code
@@ -113,14 +108,14 @@ def test_explicit_handoff_requires_hidden_rules_state(api, classified_game, hand
     assert api.ok("GET", path + "/versions/2")["pass_and_play_handoff"] is handoff
     item = next(item for item in api.ok("GET", "/games") if item["id"] == classified_game.id)
     assert item["pass_and_play_handoff"] is handoff
-    assert api.ok("PATCH", path, json={**secret, "name": "Renamed board"})["pass_and_play_handoff"] is handoff
-    public = api.ok("PATCH", path, json={**secret, "all_state_public": True})
+    assert api.ok("PATCH", path, json={"name": "Renamed board"})["pass_and_play_handoff"] is handoff
+    public = api.ok("PATCH", path, json={"all_state_public": True})
     assert public["version"] == 3 and "pass_and_play_handoff" not in public
-    rejected = api.client.patch(path, json={**secret, "pass_and_play_handoff": handoff})
+    rejected = api.request("PATCH", path, json={"pass_and_play_handoff": handoff})
     assert rejected.status_code == 422
     assert api.ok("GET", path + "/versions/2")["pass_and_play_handoff"] is handoff
     reclassified = api.ok("PATCH", path, json={
-        **secret, "all_state_public": False, "pass_and_play_handoff": handoff,
+        "all_state_public": False, "pass_and_play_handoff": handoff,
     })
     assert reclassified["version"] == 4
     assert reclassified["all_state_public"] is False
@@ -134,8 +129,7 @@ def test_handoff_requires_a_boolean_when_supplied(value):
     with pytest.raises(ValidationError):
         GameImport.model_validate(body)
     with pytest.raises(ValidationError):
-        GameUpdate.model_validate({"game_addition_request_id_and_secret": TEST_GAME_SECRET,
-                                   "pass_and_play_handoff": value})
+        GameUpdate.model_validate({"pass_and_play_handoff": value})
 
 
 def test_public_state_roundtrips_storage_and_old_records_default_false(api, classified_game, tmp_path):
@@ -193,8 +187,7 @@ def test_public_view_verification_checks_the_loaded_function_even_with_a_migrati
 
 
 def test_a_public_game_edit_rejects_a_nonidentity_callback(api, classified_game):
-    response = api.client.patch(f"/games/{classified_game.id}", json={
-        "game_addition_request_id_and_secret": TEST_GAME_SECRET,
+    response = api.request("PATCH", f"/games/{classified_game.id}", json={
         "all_state_public": True,
         "server_code": ECHO_SERVER_CODE + "\ngame.viewFor = state => ({});",
     })

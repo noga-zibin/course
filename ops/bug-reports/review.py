@@ -2,7 +2,6 @@
 """Check private player bug reports and queue repairs in the existing Codex thread."""
 
 import argparse
-import base64
 from contextlib import contextmanager
 import datetime as dt
 import fcntl
@@ -441,7 +440,7 @@ def report_id(value):
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None  # Never forward a master password to a redirect destination.
+        return None
 
 
 class BugAPI:
@@ -451,27 +450,17 @@ class BugAPI:
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or
                 parsed.password or parsed.query or parsed.fragment or parsed.path):
             raise ValueError("api_base must be an HTTPS origin")
-        self.server_config = Path(config["server_config"]) if "server_config" in config else None
-        self.password_file = None if self.server_config else Path(config["password_file"])
+        self.base = "http://127.0.0.1:8003"
 
     def request(self, path, *, method="GET", body=None):
-        if self.server_config is not None:
-            password = json.loads(self.server_config.read_text()).get("master_password")
-        else:
-            if self.password_file.stat().st_mode & 0o077:
-                raise RuntimeError("The master-password file must be private (mode 600)")
-            password = self.password_file.read_text().rstrip("\n")
-        if not isinstance(password, str) or not password:
-            raise RuntimeError("A master password is required for admin API requests")
-        headers = {"Accept": "application/json", "Authorization": "Basic " +
-                   base64.b64encode(("bug-report-review:" + password).encode()).decode()}
+        headers = {"Accept": "application/json", "X-Automation-Name": "bug-report-review"}
         data = None
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
-            with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(request, timeout=30) as response:
                 payload = response.read(MAX_RESPONSE_BYTES + 1)
                 if len(payload) > MAX_RESPONSE_BYTES:
                     raise RuntimeError("Bug-report API response exceeded the private download limit")
@@ -658,7 +647,7 @@ def live_web_revision(api):
         return None
     request = urllib.request.Request(api.base + "/static/app/version.json", headers={"Cache-Control": "no-cache"})
     try:
-        with urllib.request.build_opener(NoRedirect).open(request, timeout=10) as response:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(request, timeout=10) as response:
             revision = json.loads(response.read(4096))["commit"]
         return revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None
     except (OSError, ValueError, TypeError, KeyError):

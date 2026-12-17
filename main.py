@@ -78,10 +78,10 @@ def make_translator(config: Config) -> Translator | None:
 
 def warn_about_insecure_setup(config: Config, platform: GamePlatform) -> None:
     """Logs problems that are fine in development and dangerous on the internet."""
-    if config.debug_tools and not config.auth.google.client_id and not config.master_password:
+    if config.debug_tools and not config.auth.google.client_id:
         logger.warning(
-            "debug_tools is on without Google sign-in or a master password; "
-            "admin access is unavailable until one is configured"
+            "debug_tools is on without Google sign-in; "
+            "browser admin access is unavailable"
         )
     if getattr(platform._store, "scalable", False):
         return  # Full-database hygiene checks belong to offline maintenance.
@@ -256,7 +256,7 @@ def main() -> None:
         app = create_app(
             platform,
             debug_tools=config.debug_tools,
-            master_password=config.master_password,
+            automation_port=8003 if args.slot_port else config.server.port,
             admin_google_emails=config.admin_google_emails,
             auth_config=config.auth,
             bug_report_config=config.bug_reports,
@@ -268,7 +268,7 @@ def main() -> None:
             cors_allow_origins=config.server.cors_allow_origins,
             public_base_url=config.server.public_base_url,
             game_builder_codex_user=configured_game_builder_user(args.config) if config.firestore.enabled else "",
-            game_builder_origin=f"http://127.0.0.1:{args.slot_port or config.server.port}",
+            game_builder_origin=f"http://127.0.0.1:{8003 if args.slot_port else config.server.port}",
             monitor=monitor,
         )
         if config.monitoring.cloud_metrics_enabled:
@@ -369,8 +369,9 @@ def main() -> None:
             server = uvicorn.Server(uvicorn.Config(app, **options))
             if not standby:
                 listener = socket.create_server((host, port), backlog=2048)
-            with listener:
-                server.run(sockets=[listener])
+            # The outgoing slot has exited. Caddy only targets the public slot.
+            with listener, socket.create_server(("127.0.0.1", 8003), backlog=256) as automation:
+                server.run(sockets=[listener, automation])
         else:
             uvicorn.run(app, **options)
     finally:

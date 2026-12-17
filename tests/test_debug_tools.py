@@ -1,3 +1,4 @@
+from game_platform.tests.helpers import local_client
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
@@ -264,8 +265,8 @@ def test_unconfigured_admin_access_is_disabled() -> None:
     assert client.get("/admin/stats").status_code == 503
 
 
-def test_google_protects_html_while_machine_master_still_protects_api() -> None:
-    client = TestClient(create_app(master_password="s3cret", admin_google_emails=["admin@example.test"]))
+def test_google_protects_html_while_loopback_still_protects_api() -> None:
+    client = TestClient(create_app(admin_google_emails=["admin@example.test"]))
 
     def status(path: str, auth: tuple[str, str] | None = None) -> int:
         if auth is None:
@@ -283,15 +284,10 @@ def test_google_protects_html_while_machine_master_still_protects_api() -> None:
         "console, no password": 303,
         "API, no password": 200,
     }
-    # Non-browser API automation retains its explicit Basic challenge.
     response = client.get("/admin/stats")
-    assert (response.json(), response.headers["www-authenticate"]) == (
-        {
-            "detail": "An admin API credential is required.",
-            "code": "admin_api_credential_required",
-        },
-        'Basic realm="Game platform debug tools"',
-    )
+    assert response.status_code == 401
+    assert "www-authenticate" not in response.headers
+    assert local_client(client.app).get("/admin/stats").status_code == 200
 
 
 def test_browsers_revalidate_pages_and_scripts(api: Api) -> None:

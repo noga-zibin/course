@@ -1,5 +1,6 @@
 """Game votes: 👍 / 👎 after a finished match, one per account and game, changeable,
 with per-game totals kept up to date and an admin listing."""
+from game_platform.tests.helpers import local_client
 import datetime as dt
 
 import pytest
@@ -166,12 +167,12 @@ def test_admin_lists_games_with_five_votes_lowest_share_first_with_newest_commen
     assert {c["player_name"] for c in comments} == {"p0", "p1", "p2"}
 
 
-def test_the_admin_listings_need_the_master_password() -> None:
-    client = TestClient(create_app(master_password="s3cret"))
+def test_the_admin_listings_need_admin_access() -> None:
+    client = TestClient(create_app())
     for path in ("/admin/game-votes", "/admin/game-votes/g/comments"):
         assert client.get(path).status_code == 401
         assert client.get(path, auth=("", "wrong")).status_code == 401
-        assert client.get(path, auth=("", "s3cret")).status_code == 200, path
+        assert local_client(client.app).get(path).status_code == 200, path
         assert path not in client.get("/openapi.json").json()["paths"]
 
 

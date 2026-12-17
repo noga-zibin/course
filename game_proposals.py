@@ -7,8 +7,8 @@ games, drafts or matches, and nothing here touches those stores.
 
 - `POST /game-proposals` is public (the Portal form; field lengths are
   capped, and that is the only write a visitor gets).
-- `GET /game-proposals` and `DELETE /game-proposals/{id}` require the
-  master password (the same HTTP Basic check as the debug tools): they
+- `GET /game-proposals` and `DELETE /game-proposals/{id}` require admin
+  access or direct loopback. They
   are how the reviewing agents list what is waiting and claim a proposal
   before starting work, or reject a duplicate / bad fit.
 """
@@ -96,7 +96,7 @@ def _public_row(row):
 # ---------------------------------------------------------------------------
 
 
-def make_router(platform_dependency, master_dependency):
+def make_router(platform_dependency, admin_dependency):
     from fastapi import APIRouter, Depends, HTTPException
     from pydantic import AliasChoices, BaseModel, Field, field_validator
 
@@ -146,7 +146,7 @@ def make_router(platform_dependency, master_dependency):
         )
         return _public_row(row)
 
-    @router.get("/game-proposals", dependencies=[Depends(master_dependency)])
+    @router.get("/game-proposals", dependencies=[Depends(admin_dependency)])
     def get_proposals(platform=Depends(platform_dependency)):
         store = store_of(platform)
         return {"proposals": [_public_row(row) for row in list_proposals(store)]}
@@ -154,7 +154,7 @@ def make_router(platform_dependency, master_dependency):
     @router.delete(
         "/game-proposals/{proposal_id}",
         status_code=204,
-        dependencies=[Depends(master_dependency)],
+        dependencies=[Depends(admin_dependency)],
     )
     def remove_proposal(proposal_id: str, platform=Depends(platform_dependency)):
         store = store_of(platform)

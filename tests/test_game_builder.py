@@ -129,7 +129,6 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
                            alternative_names=(),
                            hidden_alternative_names=("Three-Squares",), description="Claim squares.")
     store.seed_game_catalog(GameCatalog({game.id: game}, {}))
-    monkeypatch.setattr(platform, "find_game_by_addition_request_id", lambda _: pytest.fail("recovery scan"))
     monkeypatch.setattr(agent, "game_api", lambda *args, **kwargs: pytest.fail("HTTP catalog request"))
 
     def respond(instructions, prompt, **options):
@@ -148,7 +147,7 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
 
     def author(row, messages, platform, stage, publish, *, catalog_review):
         assert (catalog_review is None) == bool(row["game_id"])
-        applied.append((row["game_id"], row["secret"]))
+        applied.append(row["game_id"])
         stage("play_tests")
         publish("three-squares", "Three Squares")
         return {"message": "Your game is ready."}
@@ -175,7 +174,7 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
         assert conversations.claim(user_id, id) is None
         run_turn(agent, platform, conversations, claimed)
         public = client.get(url, headers=owner)
-        assert claimed["secret"] not in public.text
+        assert "secret" not in claimed
         assert not list(conversations.due())
         return public.json()
 
@@ -195,9 +194,32 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
         assert result["game_id"] == "three-squares" and result["stage"] == "ready"
         assert client.post(url + "/messages", headers=owner, json=command).json() == result
 
-    assert [id for id, secret in applied] == [None, "three-squares"]
-    assert applied[0][1] == applied[1][1]
+    assert applied == [None, "three-squares"]
     assert client.get(BUILD, headers=owner).json()["items"][0]["title"] == "Three Squares"
+
+
+def test_player_can_select_and_switch_published_games_in_a_private_build(monkeypatch):
+    store = query_store("builder")
+    platform = ScalablePlatform(store=store)
+    owner = credentials(platform.create_user(display_name="Player"))
+    other = credentials(platform.create_user(display_name="Another player"))
+    client = TestClient(create_app(
+        platform, game_builder_codex_user="test-builder", game_builder_origin="http://127.0.0.1:8003"))
+    games = {key: SimpleNamespace(id=key, name=key.upper()) for key in ("first", "second")}
+    monkeypatch.setattr(platform, "get_game", lambda key, **kwargs: games[key])
+    message = {**REQUEST, "game_id": "first"}
+    assert client.post(BUILD, json=message).status_code == 401
+    created = client.post(BUILD, headers=owner, json=message)
+    assert created.status_code == 202 and created.json()["game_id"] == "first"
+    conversations = Conversations(store)
+    row = conversations.claim(owner["X-User-Id"], REQUEST["id"])
+    conversations.update(row, stage="ready", message="Done")
+    url = BUILD + "/" + REQUEST["id"] + "/messages"
+    revision = {"id": "builder-request-02", "text": "Adjust the board.", "game_id": "second"}
+    assert client.post(url, headers=other, json=revision).status_code == 404
+    edited = client.post(url, headers=owner, json=revision)
+    assert edited.status_code == 202 and edited.json()["game_id"] == "second"
+    assert conversations.claim(owner["X-User-Id"], REQUEST["id"])["game_id"] == "second"
 
 
 def test_delete_build_is_private_and_prevents_worker_and_client_retries():
@@ -282,7 +304,7 @@ def test_build_email_distinguishes_failure_from_a_normal_pause(review_outcome, a
         assert destination == game_builder.BUILD_ALERT_EMAIL
         assert subject == "BuildPlay game build failed"
         assert "#build=" + id in body and "designing" in body
-        assert row["secret"] not in body and REQUEST["text"] not in body
+        assert REQUEST["text"] not in body
     else:
         assert emails == []
 
@@ -444,12 +466,13 @@ def test_interrupted_play_tests_still_recover_a_published_game(monkeypatch):
     id = REQUEST["id"]
     store.send(owner, id, game_builder.MessageIn(**REQUEST), create=True)
     row = store.claim(owner, id)
-    store.update(row, stage="play_tests")
+    store.update(row, stage="play_tests", submission_id="staged")
     now = game_builder.time.time()
     monkeypatch.setattr(game_builder.time, "time", lambda: now + game_builder.LEASE_SECONDS + 1)
     game = SimpleNamespace(id="recovered", name="Published Game")
-    monkeypatch.setattr(platform, "find_game_by_addition_request_id",
-                        lambda secret: game if secret == row["secret"] else None)
+    from game_platform.ui_authoring import progress_ref
+    backing_store.raw_put(progress_ref(backing_store, "staged"), {"game_id": game.id})
+    monkeypatch.setattr(platform, "get_game", lambda id, **_: game if id == game.id else None)
     run_turn(SimpleNamespace(), platform, store, store.claim(owner, id))
     saved = store.get(owner, id)
     assert saved["stage"] == "ready" and saved["game_id"] == game.id
@@ -694,8 +717,8 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     agent.catalog.update({name: game(name, score) for name, score in [("A", None), ("B", 0), ("C", 87)]})
     package = {"name": "Example"}
 
-    def api(path, *, body=None, secret=None):
-        assert path == "/game-test/play" and secret == "private"
+    def api(path, *, body=None):
+        assert path == "/game-test/play" and "secret" not in body
         assert body["submission_id"] == "staged"
         calls.append(body)
         if "events" in body:
@@ -731,11 +754,11 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         pytest.fail("Publication should complete the turn")
 
     monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (object(), package, set()))
-    monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged", "secret": "private"})
+    monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged"})
     monkeypatch.setattr(agent, "game_api", api)
     monkeypatch.setattr(agent, "respond", respond)
-    agent.author({"secret": "private"}, [{"role": "user", "text": "Continue the build."}], None,
-                 lambda stage: None, lambda id, name: published.append((id, name)), catalog_review=catalog_review)
+    agent.author({}, [{"role": "user", "text": "Continue the build."}], None,
+                 lambda stage, **_: None, lambda id, name: published.append((id, name)), catalog_review=catalog_review)
     assert len(calls) == 2 and calls[-1]["events"] == [{"type": "tap", "id": "start"}]
     assert published == [("example", "Example")]
 
@@ -783,7 +806,7 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
         call_tool("play_game", {"revision": calls[0], "events": [{"type": "tap", "id": "play"}], "restart": False})
         pytest.fail("Publication should complete the original request")
 
-    def prepare(args, game_id, secret, platform):
+    def prepare(args, game_id, platform):
         assert args["package"] == {"name": "Three Squares", "server_code": "rules"}
         return body, args["package"], set()
 
@@ -791,12 +814,12 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(agent, "read_contract", lambda document: [])
     monkeypatch.setattr(game_builder, "TemporaryDirectory", temporary_directory)
-    monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged", "secret": "private"})
-    monkeypatch.setattr(agent, "game_api", lambda path, *, body, secret:
+    monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged"})
+    monkeypatch.setattr(agent, "game_api", lambda path, *, body:
                         {"status": "published", "game_id": "three-squares", "name": "Three Squares"}
                         if body.get("events") else {"status": "playing", "revision": 0})
-    agent.author({"secret": "private"}, [{"role": "user", "text": "Build Three Squares."}], None,
-                 stages.append, lambda id, name: published.append((id, name)))
+    agent.author({}, [{"role": "user", "text": "Build Three Squares."}], None,
+                 lambda stage, **_: stages.append(stage), lambda id, name: published.append((id, name)))
     assert len(scratch_paths) == 1 and not scratch_paths[0].exists()
     assert published == [("three-squares", "Three Squares")]
     assert stages.count("refining") == 2
@@ -812,7 +835,7 @@ def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
         attempts.append("server check")
         if len(attempts) == 1:
             raise game_builder.BuildError("Server checks failed.")
-        return {"submission_id": "staged", "secret": "private"}
+        return {"submission_id": "staged"}
 
     def respond(_instructions, prompt, *, call_tool, advance=None, schema, **_):
         if not attempts:
@@ -834,8 +857,8 @@ def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
         "status": "published", "game_id": "example", "name": "Example",
     })
     published = []
-    agent.author({"secret": "private"}, [{"role": "user", "text": "Build Example."}], None,
-                 lambda _stage: None, lambda *game: published.append(game), catalog_review=catalog_review)
+    agent.author({}, [{"role": "user", "text": "Build Example."}], None,
+                 lambda _stage, **_: None, lambda *game: published.append(game), catalog_review=catalog_review)
     assert published == [("example", "Example")]
     assert len(attempts) == 2
 
@@ -853,8 +876,8 @@ def test_worker_finishes_guided_play_when_the_author_session_ends(monkeypatch):
         assert call_tool("test_game_draft", {})["status"] == "playing"
         raise game_builder.TransientBuildError("The game builder timed out.")
 
-    def api(path, *, body, secret):
-        assert path == "/game-test/play" and secret == "private"
+    def api(path, *, body):
+        assert path == "/game-test/play" and "secret" not in body
         requests.append(body)
         if body.get("events"):
             assert body["events"] == [event] and body["revision"] == 0
@@ -869,8 +892,8 @@ def test_worker_finishes_guided_play_when_the_author_session_ends(monkeypatch):
     monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged"})
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(agent, "game_api", api)
-    agent.author({"secret": "private"}, [{"role": "user", "text": "Build Example."}], None,
-                 lambda _stage: None, lambda *game: published.append(game))
+    agent.author({}, [{"role": "user", "text": "Build Example."}], None,
+                 lambda _stage, **_: None, lambda *game: published.append(game))
     assert published == [("example", "Example")]
     assert len(requests) == 3
 
@@ -879,8 +902,8 @@ def test_long_play_plan_is_split_and_stops_at_a_new_scenario(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     sent = []
 
-    def api(path, *, body, secret):
-        assert path == "/game-test/play" and secret == "private"
+    def api(path, *, body):
+        assert path == "/game-test/play" and "secret" not in body
         assert body["submission_id"] == "example"
         events = body.get("events", [])
         if not events:
@@ -893,7 +916,7 @@ def test_long_play_plan_is_split_and_stops_at_a_new_scenario(monkeypatch):
 
     monkeypatch.setattr(agent, "game_api", api)
     events = [{"type": "tap", "id": f"move-{index}"} for index in range(40)]
-    result = agent.play_events({"submission_id": "example"}, "private",
+    result = agent.play_events({"submission_id": "example"},
                                {"revision": 3, "events": events})
     assert sent == [events[:16], events[16:32]]
     assert result == {"status": "playing", "revision": 5, "scenario": 1, "events_applied": 18}
@@ -963,7 +986,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
     monkeypatch.setattr(agent, "read_contract", lambda _: [])
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(agent, "draft_materials", materials)
-    agent.author({"secret": "private"}, [{"role": "user", "text": "Build."}], None,
+    agent.author({}, [{"role": "user", "text": "Build."}], None,
                  lambda *_: None, lambda *_: None, catalog_review={})
     rehearsal, = rehearsals
     last = rehearsal["turns"][-1]
@@ -1033,7 +1056,7 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
     monkeypatch.setattr(agent, "draft_materials", materials)
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(game_builder, "review_input", lambda *_: ([], preview))
-    agent.author({"secret": "private"}, [{"role": "user", "text": "Build."}], None,
+    agent.author({}, [{"role": "user", "text": "Build."}], None,
                  lambda *_: None, lambda *_: None, catalog_review={})
     assert calls == ["rehearse"] + ["complete"] * (3 if last_edit else 2)
 
@@ -1092,7 +1115,7 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
 
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(agent, "draft_materials", materials)
-    agent.author({"id": "build-id", "secret": "private-secret"}, [{"role": "user", "text": "Private prompt"}],
+    agent.author({"id": "build-id"}, [{"role": "user", "text": "Private prompt"}],
                  None, lambda *_: None, lambda *_: None, catalog_review={})
     assert len(checks) == 3 and checks[0] == checks[1] != checks[2]
     assert "private" not in json.dumps(traces).lower()

@@ -115,6 +115,6 @@ def test_admin_google_configuration_does_not_require_a_shared_game_master_on_any
         "auth": {"google": {"client_id": "fixture-client"}},
         "admin_google_emails": ["teacher@example.test"],
     }))
-    assert config.master_password == ""
+    assert not hasattr(config, "master_password")
     assert config.admin_google_emails == ("teacher@example.test",)
     assert config.server.host == host

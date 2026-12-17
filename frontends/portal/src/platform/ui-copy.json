@@ -6461,6 +6461,24 @@
     "hi": "बनाएँ",
     "ar": "إنشاء"
   },
+  "Edit an existing game": {
+    "es": "Editar un juego existente",
+    "fr": "Modifier un jeu existant",
+    "de": "Bestehendes Spiel bearbeiten",
+    "pt": "Editar um jogo existente",
+    "zh": "编辑已有游戏",
+    "hi": "मौजूदा गेम में बदलाव करें",
+    "ar": "تعديل لعبة موجودة"
+  },
+  "Changes will be published for all players.": {
+    "es": "Los cambios se publicarán para todos los jugadores.",
+    "fr": "Les modifications seront publiées pour tous les joueurs.",
+    "de": "Änderungen werden für alle Spieler veröffentlicht.",
+    "pt": "As alterações serão publicadas para todos os jogadores.",
+    "zh": "更改将向所有玩家发布。",
+    "hi": "बदलाव सभी खिलाड़ियों के लिए प्रकाशित किए जाएँगे।",
+    "ar": "سيتم نشر التغييرات لجميع اللاعبين."
+  },
   "What game do you want to build?": {
     "es": "¿Qué juego quieres crear?",
     "fr": "Quel jeu veux-tu créer ?",

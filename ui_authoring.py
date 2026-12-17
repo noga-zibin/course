@@ -16,7 +16,6 @@ MAX_PLAY_EVENTS = 16
 
 class PlayIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    secret: str = Field(max_length=200)
     submission_id: str = Field(max_length=32)
     revision: int | None = Field(default=None, ge=0)
     events: list[Action] = Field(default_factory=list, max_length=MAX_PLAY_EVENTS)

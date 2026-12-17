@@ -2,7 +2,6 @@
 import asyncio
 import copy
 import json
-import secrets
 import subprocess
 import sys
 import unicodedata
@@ -19,7 +18,7 @@ from game_platform.i18n import LOCALE_CODES as LANGUAGES
 from game_platform.game_logic import GameLogicError
 from game_platform.public_game_state import verify_public_view
 from game_platform.match_display import MatchDisplay
-from game_platform.models import GameRules, package_secret_hash, with_package_secret_hash
+from game_platform.models import GameRules, without_game_credentials
 from game_platform.schemas import GameOut, Name, PlayerCounts
 from game_platform.service import InvalidRequestError
 
@@ -150,12 +149,6 @@ class GameImport(BaseModel):
     # string table. The source language's entry is synthesized server-side, so the
     # published game is translated in all 8 languages from this one POST.
     translations: dict[str, GameTranslation]
-    # A string the agent picks when creating the game (a long random secret).
-    # Creation requires a random secret of at least 16 characters. Shorter
-    # credentials are allowed in a test payload for master-password updates;
-    # the HTTP endpoints authenticate them before recording or applying it.
-    # Updates use PATCH and the game ID, and only the hash is ever stored.
-    game_addition_request_id_and_secret: str = Field(min_length=1, max_length=200, repr=False)
     # Optional targeting hint for a test-page payload; PATCH's path identifies
     # the target. POST rejects it because POST only creates games.
     game_id: str | None = Field(default=None, min_length=1, max_length=100)
@@ -222,8 +215,7 @@ class GameSubmission(GameImport):
 
 class _PartialGame(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, json_schema_extra={
-        'examples': [{'game_addition_request_id_and_secret': 'game-secret-or-master-password',
-                      'name': 'Updated game'}]})
+        'examples': [{'name': 'Updated game'}]})
 
     @model_validator(mode='after')
     def _reject_nulls(self):
@@ -234,16 +226,13 @@ class _PartialGame(BaseModel):
 
 
 # Share the import field constraints without inheriting validators that require
-# a complete new package. A master password need not satisfy creation's minimum
-# random-secret length. The game ID comes from the PATCH path.
+# a complete new package. The game ID comes from the PATCH path.
 _update_fields = {}
 for _name, _field in GameImport.model_fields.items():
     _info = copy.deepcopy(_field)
     _info.default_factory = None
     _info.default = None
     _update_fields[_name] = (_field.annotation | None, _info)
-_update_fields['game_addition_request_id_and_secret'] = (
-    str, Field(min_length=1, max_length=200, repr=False))
 _update_fields['cover'] = (dict | None, Field(
     default=None, description='Replace just the first image. Omit images when using cover.'))
 GameUpdate = create_model('GameUpdate', __base__=_PartialGame, **_update_fields)
@@ -292,7 +281,6 @@ def merge_update(game, patch):
         translations={locale: GameTranslation.model_construct(**item)
                       for locale, item in translations.items() if locale != language},
         game_id=game.id,
-        game_addition_request_id_and_secret=patch.game_addition_request_id_and_secret,
     )
     supplied = patch.model_dump(exclude_unset=True)
     if 'match_display' in supplied and patch.match_display is not None:
@@ -309,7 +297,7 @@ def merge_update(game, patch):
     if values['walkthrough'] is not None:
         current['walkthrough'] = values['walkthrough'].model_dump()
     changed = {name for name, value in supplied.items()
-               if name not in {'game_id', 'game_addition_request_id_and_secret'}
+               if name != 'game_id'
                and value != current[name]}
     values.update(supplied)
     if values['all_state_public'] and 'pass_and_play_handoff' not in supplied:
@@ -474,14 +462,9 @@ def prepare(body, *, changed_fields=None):
                 'tutorial_strings': {s: s for s in source_vocab},
                 'client_strings': extract_strings(body.client_code) or {},
             }
-    # The import package is the game's durable metadata: translations, the
-    # resubmission secret, rules/UI text, tutorial, images and unit tests.
-    # (The service stores only the secret's hash — see import_agent_game.)
-    # There is no workflow around it anymore (no job, approvals or history).
     package = {
         'language': body.language,
         'translations': translations,
-        'game_addition_request_id_and_secret': body.game_addition_request_id_and_secret,
         'rules_text': body.rules,
         'ui_text': body.ui_instructions,
         'tutorial': body.tutorial,
@@ -573,8 +556,6 @@ def verify_submission(body, *, changed_fields=None):
 def _request_schema(model):
     """Inline model-local definitions inside a manually parsed OpenAPI body."""
     schema = model.model_json_schema()
-    if model is GameImport:
-        schema['properties']['game_addition_request_id_and_secret']['minLength'] = 16
     definitions = schema.pop('$defs', {})
 
     def inline(value):
@@ -591,20 +572,10 @@ def _request_schema(model):
     return inline(schema)
 
 
-def is_master(request, presented):
-    password = request.app.state.master_password
-    return bool(password) and secrets.compare_digest(presented.encode(), password.encode())
-
-
-def game_edit_target(request, platform, game_id, presented):
-    from game_platform.game_traces import secret_hash
-
+def game_edit_target(platform, game_id):
     target = platform.find_game_by_id(game_id)
     if target is None:
         raise HTTPException(404, 'game not found')
-    if not is_master(request, presented) and not secrets.compare_digest(
-            package_secret_hash(target.import_package) or '', secret_hash(presented)):
-        raise HTTPException(403, 'a game secret or master password is required')
     return target
 
 
@@ -620,16 +591,13 @@ def publish_new_game(platform, body):
         all_state_public=body.all_state_public,
         pass_and_play_handoff=body.pass_and_play_handoff,
         code=body.client_code, server_code=body.server_code,
-        game_schemas=body.game_schemas(), import_package=package,
-        request_id=body.game_addition_request_id_and_secret, _create_only=True)
+        game_schemas=body.game_schemas(), import_package=package)
     return GameOut.of(game)
 
 
 def publish_game_update(platform, target, body, changed, verified):
     game_id = target.id
-    # Preserve package extensions and the original secret, including when an
-    # administrator supplies the master password. Never persist that password.
-    package = copy.deepcopy(target.import_package or {})
+    package = without_game_credentials(copy.deepcopy(target.import_package or {}))
     schemas = body.game_schemas() if changed & LOGIC_FIELDS else target.game_schemas
     if verified is not None:
         if verified.get('public_rules_state'):
@@ -647,10 +615,9 @@ def publish_game_update(platform, target, body, changed, verified):
         # Older complete imports did not store their source language explicitly.
         if package.get('translations'):
             package['language'] = body.language
-        persisted_package = with_package_secret_hash(package, package_secret_hash(target.import_package))
-        if len(to_json(persisted_package)) > MAX_PACKAGE_BYTES:
+        if len(to_json(package)) > MAX_PACKAGE_BYTES:
             raise HTTPException(422, 'Combined metadata and images exceed 400000 bytes')
-        stored_content = {'import_package': persisted_package, 'game_schemas': schemas,
+        stored_content = {'import_package': package, 'game_schemas': schemas,
                           'code': body.client_code, 'server_code': body.server_code,
                           'name': body.name, 'description': body.description,
                           'alternative_names': body.alternative_names,
@@ -670,14 +637,14 @@ def publish_game_update(platform, target, body, changed, verified):
         pass_and_play_handoff=body.pass_and_play_handoff,
         rules=body.game_rules(), code=body.client_code, server_code=body.server_code,
         game_schemas=schemas, import_package=package, existing_game_id=game_id,
-        preserve_secret=True, _expected_game=target)
+        _expected_game=target)
     return GameOut.of(game)
 
 
-def make_router(platform_dependency):
+def make_router(platform_dependency, require_local):
     router = APIRouter()
 
-    def validation_slot(request: Request):
+    def validation_slot(request: Request, local=Depends(require_local)):
         slots = request.app.state.import_slots
         if not slots.acquire(blocking=False):
             raise HTTPException(429, 'Validation capacity is busy', headers={'Retry-After': '15'})
@@ -727,15 +694,8 @@ def make_router(platform_dependency):
     async def import_game(request: Request, platform=Depends(platform_dependency),
                           slot=Depends(validation_slot)):
         body = await read_upload(request, GameSubmission)
-        if body.game_id is not None or is_master(request, body.game_addition_request_id_and_secret):
-            raise HTTPException(422, 'To update an existing game, use PATCH /games/{game_id} '
-                                'with the game secret or master password')
-        if len(body.game_addition_request_id_and_secret) < 16:
-            raise HTTPException(422, 'a new game secret must be 16 to 200 characters')
-        existing = await run_in_threadpool(platform.find_game_by_addition_request_id,
-                                           body.game_addition_request_id_and_secret)
-        if existing is not None:
-            raise HTTPException(409, f'This secret already belongs to a game; use PATCH /games/{existing.id}')
+        if body.game_id is not None:
+            raise HTTPException(422, 'To update an existing game, use PATCH /games/{game_id}')
         from game_platform import game_traces
         try:
             await run_in_threadpool(game_traces.assert_complete, platform, body)
@@ -762,7 +722,7 @@ def make_router(platform_dependency):
             return {'browser_audit': current}
         verified = await run_in_threadpool(verify_submission, body, changed_fields=changed)
         row = await run_in_threadpool(game_traces.record_submission, platform._store,
-                                      secret=body.game_addition_request_id_and_secret, game_name=body.name,
+                                      game_name=body.name,
                                       body_dict=body.model_dump(), browser_version=target.version + 1,
                                       public_rules_state=verified.get('public_rules_state', False),
                                       runtime_schemas=None if changed & LOGIC_FIELDS else target.game_schemas)
@@ -772,8 +732,7 @@ def make_router(platform_dependency):
         patch = await read_upload(request, GameUpdate)
         if patch.game_id is not None and patch.game_id != game_id:
             raise HTTPException(422, 'game_id must match the PATCH path')
-        target = await run_in_threadpool(game_edit_target, request, platform, game_id,
-                                         patch.game_addition_request_id_and_secret)
+        target = await run_in_threadpool(game_edit_target, platform, game_id)
         try:
             body, changed = await run_in_threadpool(merge_update, target, patch)
         except (InvalidRequestError, ValueError) as exc:
@@ -781,7 +740,7 @@ def make_router(platform_dependency):
         return body, changed, target
 
     @router.patch('/games/{game_id}', response_model=GameOut,
-                  summary='Update only supplied game fields using its secret or the master password',
+                  summary='Update only supplied game fields over loopback',
                   openapi_extra={'requestBody': {'required': True, 'content': {
                       'application/json': {'schema': _request_schema(GameUpdate)}}}})
     async def update_game(request: Request, game_id: str, platform=Depends(platform_dependency),

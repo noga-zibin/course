@@ -225,7 +225,7 @@ jobs:
           git diff --quiet
           git diff --cached --quiet
           EXPECTED_REVISION="$sha" EXPECTED_WRITE_MODE="$write_mode" python3 - <<'PY'
-          import base64, http.client, json, os, re, time, urllib.request
+          import http.client, json, os, re, time, urllib.request
           def read(path):
               with urllib.request.urlopen('https://buildplay.fun' + path, timeout=10) as response:
                   return response.read()
@@ -240,22 +240,15 @@ jobs:
                   assert re.fullmatch(r'/static/app/_expo/static/js/web/[A-Za-z0-9._-]+\.js', asset)
                   read(asset)
                   mode = os.environ['EXPECTED_WRITE_MODE']
-                  if mode != 'keep':
-                      with open('/opt/game-platform/config.json') as stream:
-                          config = json.load(stream)
-                      port = config.get('server', {}).get('port', 8000)
-                      password = ('maintenance:' + config['master_password']).encode()
-                      connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
-                      try:
-                          connection.request('GET', '/admin/maintenance', headers={
-                              'Authorization': 'Basic ' + base64.b64encode(password).decode(),
-                              'Accept': 'application/json',
-                          })
-                          reply = connection.getresponse()
-                          assert reply.status == 200 and json.load(reply)['write_mode'] == mode
-                      finally:
-                          connection.close()
-                      print('Verified Firestore write mode:', mode)
+                  connection = http.client.HTTPConnection('127.0.0.1', 8003, timeout=10)
+                  try:
+                      connection.request('GET', '/admin/maintenance')
+                      reply = connection.getresponse()
+                      assert reply.status == 200
+                      if mode != 'keep':
+                          assert json.load(reply)['write_mode'] == mode
+                  finally:
+                      connection.close()
                   print('Verified exact deployed revision, health, portal asset and public-state API schema.')
                   break
               except Exception:

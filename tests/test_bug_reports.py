@@ -20,7 +20,6 @@ from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
 
 
-AUTH = ("codex-reviewer", "test-bug-report-master")
 SCREENSHOT = "data:image/png;base64," + base64.b64encode(
     base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z9SIAAAAASUVORK5CYII=")
 ).decode()
@@ -50,7 +49,7 @@ def store(request, tmp_path):
 
 @pytest.fixture
 def api(store):
-    return Api(store=store, master_password=AUTH[1])
+    return Api(store=store)
 
 
 def row(report_id="report-1", **changes):
@@ -66,7 +65,7 @@ def payload(**changes):
 
 
 def test_interrupted_upload_is_logged_as_client_cancellation(monkeypatch, caplog):
-    api = Api(master_password=AUTH[1])
+    api = Api()
 
     async def interrupted_stream(request):
         yield b'{"text":"private partial upload'
@@ -78,7 +77,7 @@ def test_interrupted_upload_is_logged_as_client_cancellation(monkeypatch, caplog
         response = api.client.post("/bug-reports", json=payload())
 
     assert response.status_code == 499
-    assert api.client.get("/admin/bug-reports", auth=AUTH).json()["items"] == []
+    assert api.local.get("/admin/bug-reports", headers={"X-Automation-Name": "codex-reviewer"}).json()["items"] == []
     calls = [json.loads(record.getMessage().removeprefix("API_CALL "))
              for record in caplog.records if record.getMessage().startswith("API_CALL ")]
     call = next(call for call in calls if call["route"] == "/bug-reports")
@@ -102,7 +101,7 @@ def test_retry_returns_original_receipt_without_spending_quota(api):
     })
     assert other.status_code == 201
     assert other.json()["id"] != first.json()["id"]
-    listed = api.client.get("/admin/bug-reports", auth=AUTH).json()["items"]
+    listed = api.local.get("/admin/bug-reports", headers={"X-Automation-Name": "codex-reviewer"}).json()["items"]
     assert len(listed) == 2
 
 
@@ -116,7 +115,7 @@ def test_anonymous_capture_and_authenticated_user_context_are_private(api):
     sent = api.request("POST", "/bug-reports", as_user=alice, json=payload())
     assert sent.status_code == 201, sent.text
     report_id = sent.json()["id"]
-    detail = api.client.get(f"/admin/bug-reports/{report_id}", auth=AUTH)
+    detail = api.local.get(f"/admin/bug-reports/{report_id}", headers={"X-Automation-Name": "codex-reviewer"})
     assert detail.status_code == 200
     report = detail.json()
     assert report["score"] is None
@@ -127,8 +126,8 @@ def test_anonymous_capture_and_authenticated_user_context_are_private(api):
     assert report["user"]["is_guest"] is True
     assert "password" not in report["user"]
     assert api.passwords_by_user_id[alice] not in detail.text
-    assert api.client.get(f"/admin/bug-reports/{anonymous_id}", auth=AUTH).json()["user"] is None
-    page = api.client.get("/admin/bug-reports", auth=AUTH)
+    assert api.local.get(f"/admin/bug-reports/{anonymous_id}", headers={"X-Automation-Name": "codex-reviewer"}).json()["user"] is None
+    page = api.local.get("/admin/bug-reports", headers={"X-Automation-Name": "codex-reviewer"})
     assert page.status_code == 200
     assert {item["id"] for item in page.json()["items"]} == {anonymous_id, report_id}
     assert all("screenshot" not in item and "diagnostics" not in item for item in page.json()["items"])
@@ -140,16 +139,16 @@ def test_anonymous_capture_and_authenticated_user_context_are_private(api):
     assert invalid.status_code == 401
 
 
-def test_anonymous_report_still_works_when_no_master_password_is_configured():
-    api = Api(master_password="")
+def test_anonymous_report_does_not_grant_admin_access():
+    api = Api()
     sent = api.client.post("/bug-reports", json=payload(screenshot=None))
     assert sent.status_code == 201
-    assert api.client.get("/admin/bug-reports").status_code == 503
-    assert api.client.get("/admin/bug-reports/missing").status_code == 503
+    assert api.client.get("/admin/bug-reports").status_code == 401
+    assert api.client.get("/admin/bug-reports/missing").status_code == 401
     assert api.client.post("/admin/bug-reports/missing/assessment", json={
         "score": 5, "score_rationale": "Review", "expected_status": "open",
         "expected_updated_at": WHEN,
-    }).status_code == 503
+    }).status_code == 401
 
 
 def test_diagnostics_redact_credentials_and_retain_correlating_request_ids(api):
@@ -162,7 +161,7 @@ def test_diagnostics_redact_credentials_and_retain_correlating_request_ids(api):
                             '{"password":"private-quoted-password"}']}
     response = api.client.post("/bug-reports", json=payload(diagnostics=diagnostics))
     assert response.status_code == 201
-    detail = api.client.get("/admin/bug-reports/" + response.json()["id"], auth=AUTH)
+    detail = api.local.get("/admin/bug-reports/" + response.json()["id"], headers={"X-Automation-Name": "codex-reviewer"})
     assert request_id in detail.text
     for secret in ("private-password", "private-authorization", "private-token", "private-bearer",
                    "private-basic", "private-auth-bearer", "private-quoted-password"):
@@ -199,7 +198,7 @@ def test_legacy_diagnostics_trim_to_100_kb_and_keep_newest_history(api, automati
     assert len(json.dumps(diagnostics, ensure_ascii=False).encode()) > 100_000
     sent = api.client.post("/bug-reports", json=payload(automatic=automatic, diagnostics=diagnostics))
     assert sent.status_code == 201
-    detail = api.client.get(f"/admin/bug-reports/{sent.json()['id']}", auth=AUTH).json()["diagnostics"]
+    detail = api.local.get(f"/admin/bug-reports/{sent.json()['id']}", headers={"X-Automation-Name": "codex-reviewer"}).json()["diagnostics"]
     assert len(json.dumps(detail, ensure_ascii=False, separators=(",", ":")).encode()) <= 100_000
     assert detail["events"] == diagnostics["events"][-1:]
     assert detail["logs"] == logs[-len(detail["logs"]):]
@@ -220,7 +219,7 @@ def test_report_stream_limit_and_daily_rate_limit(api):
     limited = api.client.post("/bug-reports", json=payload(screenshot=None),
                               headers={"X-Forwarded-For": "a-fresh-untrusted-client"})
     assert limited.status_code == 429
-    assert len(api.client.get("/admin/bug-reports", auth=AUTH).json()["items"]) == REPORTS_PER_DAY
+    assert len(api.local.get("/admin/bug-reports", headers={"X-Automation-Name": "codex-reviewer"}).json()["items"]) == REPORTS_PER_DAY
 
 
 def test_status_updates_support_claims_escalation_and_explicit_reopening(api):
@@ -228,24 +227,24 @@ def test_status_updates_support_claims_escalation_and_explicit_reopening(api):
     path = "/admin/bug-reports/" + sent["id"] + "/status"
     denied = api.client.post(path, json={"status": "handling"})
     assert denied.status_code == 401
-    claimed = api.client.post(path, auth=AUTH, json={"status": "handling", "expected_status": "open",
+    claimed = api.local.post(path, headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "handling", "expected_status": "open",
                                                    "expected_updated_at": sent["created_at"]})
     assert claimed.status_code == 200, claimed.text
-    assert claimed.json()["changed_by"] == AUTH[0]
-    assert api.client.post(path, auth=AUTH, json={"status": "handling", "expected_status": "open"}).status_code == 409
-    assert api.client.post(path, auth=AUTH, json={"status": "handled", "resolution": " "}).status_code == 422
-    escalated = api.client.post(path, auth=AUTH, json={"status": "escalated", "resolution": "Needs the platform owner's decision",
+    assert claimed.json()["changed_by"] == "codex-reviewer"
+    assert api.local.post(path, headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "handling", "expected_status": "open"}).status_code == 409
+    assert api.local.post(path, headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "handled", "resolution": " "}).status_code == 422
+    escalated = api.local.post(path, headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "escalated", "resolution": "Needs the platform owner's decision",
                                                      "expected_updated_at": claimed.json()["updated_at"]})
     assert escalated.status_code == 200
-    assert not api.client.get("/admin/bug-reports", auth=AUTH).json()["items"]
-    assert api.client.get("/admin/bug-reports", params={"status": "escalated"}, auth=AUTH).json()["items"][0]["id"] == sent["id"]
-    assert api.client.get("/admin/bug-reports", params={"status": "all"}, auth=AUTH).json()["items"]
-    reopened = api.client.post(path, auth=AUTH, json={"status": "open", "resolution": "Owner approved"})
+    assert not api.local.get("/admin/bug-reports", headers={"X-Automation-Name": "codex-reviewer"}).json()["items"]
+    assert api.local.get("/admin/bug-reports", params={"status": "escalated"}, headers={"X-Automation-Name": "codex-reviewer"}).json()["items"][0]["id"] == sent["id"]
+    assert api.local.get("/admin/bug-reports", params={"status": "all"}, headers={"X-Automation-Name": "codex-reviewer"}).json()["items"]
+    reopened = api.local.post(path, headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "open", "resolution": "Owner approved"})
     assert reopened.status_code == 200
-    handled = api.client.post(path, auth=AUTH, json={"status": "handled", "resolution": "Reproduced and fixed; move retry regression passes",
+    handled = api.local.post(path, headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "handled", "resolution": "Reproduced and fixed; move retry regression passes",
                                                    "commit": "123abcd", "expected_status": "open"})
     assert handled.status_code == 200 and handled.json()["commit"] == "123abcd"
-    assert api.client.post("/admin/bug-reports/missing/status", auth=AUTH, json={"status": "open"}).status_code == 404
+    assert api.local.post("/admin/bug-reports/missing/status", headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "open"}).status_code == 404
 
 
 @pytest.mark.parametrize("status", ["open", "handling", "escalated", "handled"])
@@ -255,32 +254,32 @@ def test_assessment_is_guarded_and_preserves_status_resolution_and_evidence(api,
                    changes_summary="Existing implemented changes")
     api.platform._store.create_bug_report(original, rate_keys=[])
     path = "/admin/bug-reports/report-1"
-    detail = api.client.get(path, auth=AUTH).json()
+    detail = api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()
     assert detail["score"] is None and detail["score_rationale"] == ""
-    listed = api.client.get("/admin/bug-reports", params={"status": "all"}, auth=AUTH).json()["items"][0]
+    listed = api.local.get("/admin/bug-reports", params={"status": "all"}, headers={"X-Automation-Name": "codex-reviewer"}).json()["items"][0]
     assert listed["score"] is None
     assessment = {"score": 0, "score_rationale": "  Verified the published behavior; no fix is needed.  ",
                   "expected_status": status, "expected_updated_at": WHEN}
     assert api.client.post(path + "/assessment", json=assessment).status_code == 401
-    updated = api.client.post(path + "/assessment", auth=AUTH, json=assessment)
+    updated = api.local.post(path + "/assessment", headers={"X-Automation-Name": "codex-reviewer"}, json=assessment)
     assert updated.status_code == 200, updated.text
     assert updated.json()["score"] == 0
     assert updated.json()["score_rationale"] == assessment["score_rationale"].strip()
-    assert updated.json()["changed_by"] == AUTH[0]
+    assert updated.json()["changed_by"] == "codex-reviewer"
     assert updated.json()["updated_at"] != WHEN
     assert all(updated.json()[key] == original[key] for key in ("status", "resolution", "commit", "changes_summary"))
     assert "screenshot" not in updated.json() and "diagnostics" not in updated.json()
-    persisted = api.client.get(path, auth=AUTH).json()
+    persisted = api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()
     assert persisted["screenshot"] == original["screenshot"]
     assert persisted["diagnostics"] == original["diagnostics"]
-    assert api.client.post(path + "/assessment", auth=AUTH, json=assessment).status_code == 409
+    assert api.local.post(path + "/assessment", headers={"X-Automation-Name": "codex-reviewer"}, json=assessment).status_code == 409
     # Matching the timestamp alone must not defeat the status comparison.
     wrong_status = {**assessment, "expected_updated_at": persisted["updated_at"],
                     "expected_status": "handling" if status != "handling" else "open"}
-    assert api.client.post(path + "/assessment", auth=AUTH, json=wrong_status).status_code == 409
+    assert api.local.post(path + "/assessment", headers={"X-Automation-Name": "codex-reviewer"}, json=wrong_status).status_code == 409
     fresh = {**assessment, "score": 10, "expected_updated_at": persisted["updated_at"]}
-    assert api.client.post(path + "/assessment", auth=AUTH, json=fresh).json()["score"] == 10
-    assert api.client.post("/admin/bug-reports/missing/assessment", auth=AUTH, json=assessment).status_code == 404
+    assert api.local.post(path + "/assessment", headers={"X-Automation-Name": "codex-reviewer"}, json=fresh).json()["score"] == 10
+    assert api.local.post("/admin/bug-reports/missing/assessment", headers={"X-Automation-Name": "codex-reviewer"}, json=assessment).status_code == 404
 
 
 @pytest.mark.parametrize("change", [
@@ -291,43 +290,43 @@ def test_assessment_is_guarded_and_preserves_status_resolution_and_evidence(api,
     {"status": "handled"}, {"resolution": "Overwrite notes"}, {"changes_summary": "Unrelated edit"},
 ])
 def test_assessment_rejects_invalid_ratings_and_unrelated_updates(change):
-    api = Api(master_password=AUTH[1])
+    api = Api()
     api.platform._store.create_bug_report(row(), rate_keys=[])
     assessment = {"score": 8, "score_rationale": "Fixes a reproducible broken turn.",
                   "expected_status": "open", "expected_updated_at": WHEN, **change}
-    response = api.client.post("/admin/bug-reports/report-1/assessment", auth=AUTH, json=assessment)
+    response = api.local.post("/admin/bug-reports/report-1/assessment", headers={"X-Automation-Name": "codex-reviewer"}, json=assessment)
     assert response.status_code == 422, response.text
     assert api.platform._store.get_bug_report("report-1") == row()
 
 
 @pytest.mark.parametrize("missing", ["score", "score_rationale", "expected_status", "expected_updated_at"])
 def test_assessment_requires_rationale_and_both_guards(missing):
-    api = Api(master_password=AUTH[1])
+    api = Api()
     api.platform._store.create_bug_report(row(), rate_keys=[])
     assessment = {"score": 5, "score_rationale": "Improves move feedback after a verified delay.",
                   "expected_status": "open", "expected_updated_at": WHEN}
     del assessment[missing]
-    assert api.client.post("/admin/bug-reports/report-1/assessment", auth=AUTH, json=assessment).status_code == 422
+    assert api.local.post("/admin/bug-reports/report-1/assessment", headers={"X-Automation-Name": "codex-reviewer"}, json=assessment).status_code == 422
     assert api.platform._store.get_bug_report("report-1") == row()
 
 
 def test_status_changes_store_actual_changes_separately_and_preserve_assessment(api):
     api.platform._store.create_bug_report(row(score=7, score_rationale="Fixes a repeatable match error."), rate_keys=[])
     path = "/admin/bug-reports/report-1/status"
-    first = api.client.post(path, auth=AUTH, json={"status": "handling", "resolution": "Investigating timing",
+    first = api.local.post(path, headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "handling", "resolution": "Investigating timing",
                                                  "changes_summary": "  Repaired the move deadline calculation.  "})
     assert first.status_code == 200
     assert first.json()["changes_summary"] == "Repaired the move deadline calculation."
-    handled = api.client.post(path, auth=AUTH, json={"status": "handled", "resolution": "Published and verified",
+    handled = api.local.post(path, headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "handled", "resolution": "Published and verified",
                                                    "commit": "abc123"})
     assert handled.status_code == 200
     assert handled.json()["score"] == 7
     assert handled.json()["score_rationale"] == "Fixes a repeatable match error."
     assert handled.json()["changes_summary"] == first.json()["changes_summary"]
-    invalid = api.client.post(path, auth=AUTH, json={"status": "handled", "resolution": "Validated",
+    invalid = api.local.post(path, headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "handled", "resolution": "Validated",
                                                    "changes_summary": "x" * 2001})
     assert invalid.status_code == 422
-    assert api.client.get("/admin/bug-reports/report-1", auth=AUTH).json()["changes_summary"] == first.json()["changes_summary"]
+    assert api.local.get("/admin/bug-reports/report-1", headers={"X-Automation-Name": "codex-reviewer"}).json()["changes_summary"] == first.json()["changes_summary"]
 
 
 def test_report_lifecycle_persists_approval_release_and_verified_rollout(api, monkeypatch):
@@ -347,22 +346,22 @@ def test_report_lifecycle_persists_approval_release_and_verified_rollout(api, mo
         headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json", "Sec-Fetch-Site": "same-origin"}
         assert api.client.get(path, headers=headers).status_code == 200
         assert api.client.post(path + "/authorization", headers=headers, json=decision).status_code == 401
-    assert api.client.post(path + "/authorization", auth=AUTH,
+    assert api.local.post(path + "/authorization", headers={"X-Automation-Name": "codex-reviewer"},
                            json={**decision, "reporter_user_id": "someone-else"}).status_code == 409
-    saved = api.client.post(path + "/authorization", auth=AUTH, json=decision)
+    saved = api.local.post(path + "/authorization", headers={"X-Automation-Name": "codex-reviewer"}, json=decision)
     assert saved.status_code == 200, saved.text
     approved = saved.json()
     assert approved["workflow_stage"] == "approved"
     assert approved["status"] == "escalated" and approved["resolution"] == original["resolution"]
-    assert api.client.post(path + "/authorization", auth=AUTH, json=decision).status_code == 409
-    assert api.client.post(path + "/authorization", auth=AUTH,
+    assert api.local.post(path + "/authorization", headers={"X-Automation-Name": "codex-reviewer"}, json=decision).status_code == 409
+    assert api.local.post(path + "/authorization", headers={"X-Automation-Name": "codex-reviewer"},
                            json={**decision, "import_existing": True,
                                  "expected_updated_at": approved["updated_at"]}).status_code == 409
-    claimed = api.client.post(path + "/status", auth=AUTH, json={
+    claimed = api.local.post(path + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json={
         "status": "handling", "expected_status": "escalated", "expected_updated_at": approved["updated_at"],
     }).json()
     assert claimed["workflow_stage"] == "in_progress"
-    release = api.client.post(path + "/status", auth=AUTH, json={
+    release = api.local.post(path + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json={
         "status": "handling", "commit": "published-sha", "expected_status": "handling",
         "expected_updated_at": claimed["updated_at"],
     }).json()
@@ -370,12 +369,12 @@ def test_report_lifecycle_persists_approval_release_and_verified_rollout(api, mo
     closure = {"status": "handled", "resolution": "Confirmed live in production",
                "expected_status": "handling", "expected_updated_at": release["updated_at"],
                "rollout_verified": True}
-    assert api.client.post(path + "/status", auth=AUTH, json=closure).status_code == 422
-    rolled_out = api.client.post(path + "/status", auth=AUTH,
+    assert api.local.post(path + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json=closure).status_code == 422
+    rolled_out = api.local.post(path + "/status", headers={"X-Automation-Name": "codex-reviewer"},
                                   json={**closure, "commit": "published-sha"}).json()
     assert rolled_out["workflow_stage"] == "rolled_out" and rolled_out["rolled_out_at"]
     assert rolled_out["released_at"] == release["released_at"]
-    detail = api.client.get(path, auth=AUTH).json()
+    detail = api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()
     assert detail["authorization"] == approved["authorization"]
     assert detail["screenshot"] == original["screenshot"] and detail["diagnostics"] == original["diagnostics"]
 
@@ -387,7 +386,7 @@ def test_bounded_pagination_excludes_evidence_and_scopes_cursors(api):
     rows, cursor = [], None
     while True:
         params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
-        response = api.client.get("/admin/bug-reports", params=params, auth=AUTH)
+        response = api.local.get("/admin/bug-reports", params=params, headers={"X-Automation-Name": "codex-reviewer"})
         assert response.status_code == 200, response.text
         page = response.json()
         assert len(page["items"]) <= 2
@@ -395,11 +394,11 @@ def test_bounded_pagination_excludes_evidence_and_scopes_cursors(api):
         cursor = page["next_cursor"]
         if cursor is None:
             break
-        assert api.client.get("/admin/bug-reports", params={"status": "handled", "cursor": cursor}, auth=AUTH).status_code == 400
+        assert api.local.get("/admin/bug-reports", params={"status": "handled", "cursor": cursor}, headers={"X-Automation-Name": "codex-reviewer"}).status_code == 400
     assert len({item["id"] for item in rows}) == 7
     assert all("screenshot" not in item and "diagnostics" not in item for item in rows)
     for limit in (0, 101):
-        assert api.client.get("/admin/bug-reports", params={"limit": limit}, auth=AUTH).status_code == 422
+        assert api.local.get("/admin/bug-reports", params={"limit": limit}, headers={"X-Automation-Name": "codex-reviewer"}).status_code == 422
 
 
 def test_storage_round_trip_is_immutable_and_rolls_limit_window_forward(store):
@@ -475,17 +474,17 @@ def test_query_listing_reads_only_headers_and_status_update_does_not_touch_paylo
 
 def test_report_diagnostic_bodies_do_not_enter_http_logs(caplog):
     caplog.set_level(logging.INFO)
-    api = Api(master_password=AUTH[1])
+    api = Api()
     private = "private-report-content-that-must-not-enter-server-logs"
     sent = api.client.post("/bug-reports", json=payload(text=private, diagnostics={"logs": [private]}))
     assert sent.status_code == 201
     report_id = sent.json()["id"]
-    detail = api.client.get(f"/admin/bug-reports/{report_id}", auth=AUTH)
+    detail = api.local.get(f"/admin/bug-reports/{report_id}", headers={"X-Automation-Name": "codex-reviewer"})
     assert detail.status_code == 200
-    assert api.client.post(f"/admin/bug-reports/{report_id}/assessment", auth=AUTH,
+    assert api.local.post(f"/admin/bug-reports/{report_id}/assessment", headers={"X-Automation-Name": "codex-reviewer"},
                            json={"score": 5, "score_rationale": private, "expected_status": "open",
                                  "expected_updated_at": detail.json()["updated_at"]}).status_code == 200
-    assert api.client.post(f"/admin/bug-reports/{report_id}/status", auth=AUTH,
+    assert api.local.post(f"/admin/bug-reports/{report_id}/status", headers={"X-Automation-Name": "codex-reviewer"},
                            json={"status": "escalated", "resolution": private,
                                  "changes_summary": private}).status_code == 200
     messages = "\n".join(record.getMessage() + json.dumps(getattr(record, "_fields", {}), default=str) for record in caplog.records)
@@ -524,23 +523,23 @@ def test_incomplete_report_upload_times_out_without_storing_private_evidence(mon
 
 
 def test_report_arrivals_and_guarded_feedback_outcome():
-    api = Api(master_password=AUTH[1])
-    cursor = api.client.get("/admin/report-arrivals", auth=AUTH).json()["cursor"]
+    api = Api()
+    cursor = api.local.get("/admin/report-arrivals", headers={"X-Automation-Name": "codex-reviewer"}).json()["cursor"]
     reporter = api.new_user("Reporter")
     other = api.new_user("Another player")
     report = api.ok("POST", "/bug-reports", as_user=reporter, json=payload())
-    arrivals = api.client.get("/admin/report-arrivals", params={"cursor": cursor}, auth=AUTH).json()
+    arrivals = api.local.get("/admin/report-arrivals", params={"cursor": cursor}, headers={"X-Automation-Name": "codex-reviewer"}).json()
     assert arrivals["ids"] == [report["id"]] and not arrivals["reconcile"]
     assert api.client.get("/admin/report-arrivals").status_code in (401, 403)
     path = "/admin/bug-reports/" + report["id"]
-    row = api.client.get(path, auth=AUTH).json()
+    row = api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()
     change = {"status": "open", "resolution": "Which move froze?", "expected_status": "open",
               "expected_updated_at": row["updated_at"], "feedback": {"state": "pending_user",
               "run": str(uuid.uuid4()), "score": 4, "rationale": "Needs a move sequence"}}
-    result = api.client.post(path + "/status", auth=AUTH, json=change)
+    result = api.local.post(path + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json=change)
     assert result.json()["feedback_state"] == "pending_user"
     assert result.json()["feedback_run"] == change["feedback"]["run"]
-    assert api.client.post(path + "/status", auth=AUTH, json=change).status_code == 409
+    assert api.local.post(path + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json=change).status_code == 409
 
     attention = "/users/me/attention"
     assert api.ok("GET", attention, as_user=reporter)["feedback"] == 1

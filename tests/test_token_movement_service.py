@@ -20,7 +20,7 @@ def assert_wallet_chain(api, user_id, opening_balance):
 
 
 def test_stakes_and_result_reconcile_each_wallet_without_duplicate_settlement():
-    api = Api(master_password="admin")
+    api = Api()
     match_id, alice, bob = paid_match(api)
     assert [(row.user_id, row.amount, row.balance_before, row.reason, row.match_id)
             for row in movements(api)] == [
@@ -36,13 +36,13 @@ def test_stakes_and_result_reconcile_each_wallet_without_duplicate_settlement():
     assert_wallet_chain(api, alice, 10)
     assert_wallet_chain(api, bob, 10)
     recorded = movements(api)
-    assert api.client.delete(f"/admin/matches/{match_id}", auth=("admin", "admin")).status_code == 204
+    assert api.local.delete(f"/admin/matches/{match_id}").status_code == 204
     assert movements(api) == recorded
     assert all(row.match_id == match_id for row in recorded)
 
 
 def test_waiting_departure_and_deleted_user_keep_the_complete_history():
-    api = Api(master_password="admin")
+    api = Api()
     alice, bob = api.new_user("Alice", tokens=10), api.new_user("Bob", tokens=10)
     game = api.new_game(owner=alice)
     match = api.ok("POST", "/matches", as_user=alice,
@@ -57,7 +57,7 @@ def test_waiting_departure_and_deleted_user_keep_the_complete_history():
     assert_wallet_chain(api, alice, 10)
     assert_wallet_chain(api, bob, 10)
     history = movements(api)
-    assert api.client.delete(f"/admin/users/{alice}", auth=("admin", "admin")).status_code == 204
+    assert api.local.delete(f"/admin/users/{alice}").status_code == 204
     assert api.platform._store.get_user(alice) is None
     assert api.platform._store.get_match(match) is None
     assert movements(api)[:len(history)] == history

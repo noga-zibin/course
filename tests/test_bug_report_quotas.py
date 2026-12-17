@@ -12,15 +12,14 @@ from game_platform.models import LinkedAccount
 from game_platform.query_store import QueryStore
 from game_platform.service import TooManyRequestsError
 from game_platform.tests.helpers import Api
-from game_platform.tests.test_bug_reports import AUTH, REPORTS_PER_DAY, api, payload, row, store
+from game_platform.tests.test_bug_reports import REPORTS_PER_DAY, api, payload, row, store
 
 
 CLIENT_KEY = "client:" + hashlib.sha256(b"testclient").hexdigest()
 
 
 def configured(api, user_ids):
-    result = Api(store=api.platform._store, master_password=AUTH[1],
-                 bug_report_config=BugReportConfig(unlimited_user_ids=tuple(user_ids)))
+    result = Api(store=api.platform._store, bug_report_config=BugReportConfig(unlimited_user_ids=tuple(user_ids)))
     result.passwords_by_user_id.update(api.passwords_by_user_id)
     return result
 
@@ -208,7 +207,7 @@ def test_query_merge_during_upload_cannot_grant_exemption_from_a_stale_cached_id
     store.collection("meta").document("account_lookups").set({"ready": True})
     store._cache.close()
     store._cache = ReadCache(clock=lambda: 1000.0)
-    api = Api(store=store, master_password=AUTH[1])
+    api = Api(store=store)
     approved = verified_user(api, "Approved source", "google")
     unlisted = verified_user(api, "Unlisted survivor", "google")
     enabled = configured(api, [approved])

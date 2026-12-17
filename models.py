@@ -425,7 +425,7 @@ class Game:
     # The field stays optional so older data files load.
     server_code: str | None = None
     # The import package POST /games stored with the game (translations, the
-    # resubmission secret, rules/UI text, tutorial, images, unit tests). Games
+    # rules/UI text, tutorial, images, unit tests). Games
     # created before the Builder deletion carry the old builder workflow
     # instead; it is converted to this shape on load (see below).
     import_package: dict[str, JsonValue] | None = None
@@ -472,57 +472,19 @@ class Game:
         return None
 
 
-# The import package keys for the resubmission secret. Packages written
-# before the hash-only change carry the secret itself under
-# SECRET_PACKAGE_KEY; everything written now carries only its SHA-256 hash
-# under SECRET_HASH_PACKAGE_KEY — a resubmission check only ever compares
-# the presented secret against the stored one, so the plaintext never
-# needs to persist.
-SECRET_PACKAGE_KEY: Final = "game_addition_request_id_and_secret"
-SECRET_HASH_PACKAGE_KEY: Final = "game_addition_request_secret_hash"
-
-
-def package_secret_hash(package: dict[str, Any] | None) -> str | None:
-    """The SHA-256 hash of a package's resubmission secret, whichever form
-    the package stores, or None when it carries no secret."""
-    if not package:
-        return None
-    digest = package.get(SECRET_HASH_PACKAGE_KEY)
-    if isinstance(digest, str) and digest:
-        return digest
-    secret = package.get(SECRET_PACKAGE_KEY)
-    if isinstance(secret, str) and secret:
-        return hashlib.sha256(secret.encode("utf-8")).hexdigest()
-    return None
-
-
-def with_package_secret_hash(
-    package: dict[str, Any], digest: str | None
-) -> dict[str, Any]:
-    """A copy of [package] whose resubmission secret is stored as [digest]
-    (the secret's SHA-256 hash) only — the plaintext key never survives.
-    A digest of None drops the secret entirely."""
-    out = {key: value for key, value in package.items() if key != SECRET_PACKAGE_KEY}
-    if digest:
-        out[SECRET_HASH_PACKAGE_KEY] = digest
-    else:
-        out.pop(SECRET_HASH_PACKAGE_KEY, None)
-    return out
-
-
-def hash_package_secret(package: dict[str, Any]) -> dict[str, Any]:
-    """[package] with any plaintext resubmission secret replaced by its
-    hash (see package_secret_hash); the same dict when it carries none."""
-    if not package or SECRET_PACKAGE_KEY not in package:
+def without_game_credentials(package: dict[str, Any]) -> dict[str, Any]:
+    """Discard retired credentials when reading or rewriting old games."""
+    retired = {"game_addition_request_id_and_secret", "game_addition_request_secret_hash"}
+    if not retired.intersection(package):
         return package
-    return with_package_secret_hash(package, package_secret_hash(package))
+    return {key: value for key, value in package.items() if key not in retired}
 
 
 def import_package_from_legacy_workflow(workflow: dict[str, Any]) -> dict[str, Any]:
     """The import package for a game whose stored record still carries the old
     builder workflow (games imported before the Builder deletion). The workflow
     wrapped the same data in per-step artifacts; only the durable parts survive:
-    translations, the resubmission secret, rules/UI text, tutorial, images and
+    translations, rules/UI text, tutorial, images and
     unit tests. Job, approval, history and conversation state are dropped.
     Applied at Game materialization in QueryStore._decode; a converted record
     is serialized with import_package (and without builder_workflow) on its
@@ -538,15 +500,14 @@ def import_package_from_legacy_workflow(workflow: dict[str, Any]) -> dict[str, A
     ui = value("ui")
     tutorial = value("tutorial")
     images = value("images")
-    return hash_package_secret({
+    return {
         "translations": workflow.get("translations") or {},
-        "game_addition_request_id_and_secret": workflow.get("game_addition_request_id_and_secret"),
         "rules_text": logic.get("text", ""),
         "ui_text": ui.get("text", ""),
         "tutorial": {"text": tutorial.get("text", ""), "html": tutorial.get("html", "")},
         "images": images.get("images", []) if isinstance(images, dict) else [],
         "unit_tests": value("tests"),
-    })
+    }
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -887,8 +848,7 @@ class Feedback:
     # When it was sent: a game's version; a match's game_id, game_version and
     # move_count; and the page it came from (as the website sent it).
     context: dict[str, str | int] = field(default_factory=dict)
-    # Who last changed the status, and when (empty until an admin does). Admins share
-    # one master password, so "who" is the name typed in the admin login box.
+    # Who last changed the status, and when (empty until an admin does).
     status_changed_by: str = ""
     status_changed_at: dt.datetime | None = None
 

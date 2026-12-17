@@ -12,8 +12,6 @@ from game_platform.agent_import import GameImport
 from game_platform.service import InvalidRequestError
 from game_platform.tests.fake_firestore import FakeClient, query_store
 
-SECRET = "trace-test-secret-0123456789"
-
 EXAMPLE = json.loads(
     (
         pathlib.Path(__file__).resolve().parent.parent
@@ -31,26 +29,25 @@ def store():
 @pytest.fixture
 def body():
     payload = dict(EXAMPLE)
-    payload["game_addition_request_id_and_secret"] = SECRET
     return GameImport.model_validate(payload)
 
 
 def test_inputs_hash_ignores_the_game_id_targeting_hint():
-    base = {"name": "X", "game_addition_request_id_and_secret": SECRET}
+    base = {"name": "X"}
     assert gt.inputs_hash(base) == gt.inputs_hash({**base, "game_id": "some-game"})
     assert gt.inputs_hash(base) == gt.inputs_hash({**base, "game_id": None})
 
 
-def submit(store, body, secret=SECRET):
+def submit(store, body):
     return gt.record_submission(
-        store, secret=secret, game_name=body.name, body_dict=body.model_dump()
+        store, game_name=body.name, body_dict=body.model_dump()
     )
 
 
 def add_row(store, submission_id, **fields):
     return gt.record_row(
         store,
-        {"secret_hash": gt.secret_hash(SECRET), "submission_id": submission_id, **fields},
+        {"submission_id": submission_id, **fields},
     )
 
 
@@ -103,14 +100,13 @@ def complete_run(store, body, submission_id):
 
 def test_submission_roundtrip_and_latest(store, body):
     first = submit(store, body)
-    loaded = gt.load_submission_body(store, {**first, "id": first["id"]}, secret=SECRET)
+    loaded = gt.load_submission_body(store, {**first, "id": first["id"]})
     assert loaded == body.model_dump()
     second = submit(store, body)
-    latest = gt.latest_submission(store, gt.secret_hash(SECRET))
+    latest = gt.matching_submission(store, body.game_id, None)
     assert latest["id"] == second["id"]
     assert latest["inputs_hash"] == gt.inputs_hash(body.model_dump())
-    # Another secret sees nothing.
-    assert gt.latest_submission(store, gt.secret_hash("other-secret-012345")) is None
+    assert gt.matching_submission(store, "unrelated", None) is None
 
 
 def test_move_md5_is_over_state_view_and_move():
@@ -121,17 +117,17 @@ def test_move_md5_is_over_state_view_and_move():
 
 
 def test_evaluate_reports_each_missing_step(store, body):
-    _, gaps = gt.evaluate(store, SECRET, body)
+    _, gaps = gt.evaluate(store, body)
     assert any("no test run" in gap for gap in gaps)
     row = submit(store, body)
-    steps, gaps = gt.evaluate(store, SECRET, body)
+    steps, gaps = gt.evaluate(store, body)
     assert steps["step1"]["done"] and not steps["step2"]["done"]
     assert any("step 2" in gap for gap in gaps)
     assert any("step 3" in gap for gap in gaps)
     assert any("step 4" in gap for gap in gaps)
     assert any("step 5" in gap for gap in gaps)
     complete_run(store, body, row["id"])
-    steps, gaps = gt.evaluate(store, SECRET, body)
+    steps, gaps = gt.evaluate(store, body)
     assert gaps == []
     assert steps["complete"] is True
     assert steps["step3"]["verified"] == steps["step3"]["required"] == len(
@@ -145,7 +141,7 @@ def test_step3_needs_one_match_per_player_count(store, body):
     # screen sizes are not step 3's axis any more.
     row = submit(store, body)
     add_row(store, row["id"], kind="server_check", passed=True)
-    steps, _ = gt.evaluate(store, SECRET, body)
+    steps, _ = gt.evaluate(store, body)
     assert steps["step3"]["missing"] == ["a match with 1 players"]
     add_row(
         store,
@@ -157,7 +153,7 @@ def test_step3_needs_one_match_per_player_count(store, body):
         orientation="vertical",
         moves=3,
     )
-    steps, _ = gt.evaluate(store, SECRET, body)
+    steps, _ = gt.evaluate(store, body)
     assert steps["step3"]["done"]
 
 
@@ -191,7 +187,7 @@ def test_display_coverage_is_judged_once_across_the_flow(store, body):
             move_number=0,
             md5="0" * 32,
         )
-    steps, gaps = gt.evaluate(store, SECRET, body)
+    steps, gaps = gt.evaluate(store, body)
     assert steps["step4"]["done"]
     assert steps["step5"]["missing_resolutions"] == [
         resolution["label"] for resolution in gt.RESOLUTIONS[2:]
@@ -211,7 +207,7 @@ def test_display_coverage_is_judged_once_across_the_flow(store, body):
             orientation="vertical",
             moves=3,
         )
-    steps, _ = gt.evaluate(store, SECRET, body)
+    steps, _ = gt.evaluate(store, body)
     assert steps["step5"]["done"]
 
 
@@ -236,7 +232,7 @@ def test_step4_requires_the_seat_pairs(store, body):
         move_number=0,
         md5="0" * 32,
     )
-    steps, gaps = gt.evaluate(store, SECRET, variant)
+    steps, gaps = gt.evaluate(store, variant)
     assert not steps["step4"]["done"]
     assert steps["step4"]["missing"] == [
         "a match with 2 players played as seat 1",
@@ -248,7 +244,7 @@ def test_step4_requires_the_seat_pairs(store, body):
 def test_evaluate_rejects_changed_payload(store, body):
     submit(store, body)
     changed = body.model_copy(update={"name": "A different name"})
-    _, gaps = gt.evaluate(store, SECRET, changed)
+    _, gaps = gt.evaluate(store, changed)
     assert len(gaps) == 1 and "does not match" in gaps[0]
 
 
@@ -281,7 +277,7 @@ def test_edit_gate_reports_fields_from_another_test_of_the_same_game(store, body
     message = str(error.value)
     assert "merged PATCH payload differs from the recorded test" in message
     assert "different fields: all_state_public, ui_instructions" in message
-    assert SECRET not in message and "A different instruction" not in message
+    assert "A different instruction" not in message
 
     gt.assert_complete(FakePlatform(), tested)
     with pytest.raises(InvalidRequestError, match="no test run"):
@@ -294,12 +290,12 @@ def test_vm_lease_and_retry_do_not_delay_another_candidate(store, body):
     from game_platform import browser_audit_worker, game_browser_audit as audit
 
     payload = body.model_dump()
-    first = gt.record_submission(store, secret=SECRET, game_name=body.name,
+    first = gt.record_submission(store, game_name=body.name,
                                  body_dict={**payload, "game_id": "game-one"}, browser_version=2)
-    second = gt.record_submission(store, secret=SECRET, game_name=body.name,
+    second = gt.record_submission(store, game_name=body.name,
                                   body_dict={**payload, "game_id": "game-two"}, browser_version=2)
     another_first = gt.record_submission(
-        store, secret=SECRET, game_name=body.name,
+        store, game_name=body.name,
         body_dict={**payload, "game_id": "game-one", "description": "A newer draft"},
         browser_version=2,
     )

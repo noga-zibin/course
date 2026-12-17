@@ -10,14 +10,13 @@ from game_platform.json_file_store import JsonFileStore
 from game_platform.config import Config
 from game_platform.main import purge_example_data, warn_about_insecure_setup
 from game_platform.service import GamePlatform
-from game_platform.tests.helpers import Api, TEST_GAME_SECRET, login_google_admin
+from game_platform.tests.helpers import Api, login_google_admin
 
 
 def test_stats_count_users_games_and_matches(api: Api) -> None:
     alice, bob = api.new_user("alice"), api.new_user("bob")
     game_id = api.new_game(owner=alice)
-    api.ok("PATCH", f"/games/{game_id}", as_user=alice, json={"name": "Poker 2", "all_state_public": True,
-        "game_addition_request_id_and_secret": TEST_GAME_SECRET})
+    api.ok("PATCH", f"/games/{game_id}", as_user=alice, json={"name": "Poker 2", "all_state_public": True})
     match_id = api.new_match(owner=alice, game_id=game_id, joiners=[bob], start=True)
     api.move(match_id, as_user=alice, next_turn=1, state={"n": 1})
     api.new_match(owner=bob, game_id=game_id)
@@ -59,7 +58,7 @@ def test_stats_of_an_empty_platform(api: Api) -> None:
 
 
 def test_admin_pages_use_google_sessions_and_machine_apis_keep_their_contract() -> None:
-    client = TestClient(create_app(master_password="s3cret", admin_google_emails=["admin-fixture@example.test"]))
+    client = TestClient(create_app(admin_google_emails=["admin-fixture@example.test"]))
     assert client.get("/stats", follow_redirects=False).status_code == 303
     assert client.get("/admin/stats").status_code == 401
     assert client.delete("/admin/users/x").status_code == 401
@@ -195,4 +194,4 @@ def test_weak_passwords_and_open_debug_tools_are_warned_about(caplog) -> None:
     warn_about_insecure_setup(Config(), platform)
 
     assert "own id as password" in caplog.text
-    assert "without Google sign-in or a master password" in caplog.text
+    assert "without Google sign-in" in caplog.text

@@ -12,7 +12,6 @@ import hashlib
 import importlib.machinery
 import json
 import os
-import secrets
 import sys
 import tempfile
 from pathlib import Path
@@ -53,16 +52,14 @@ def _validation_import_path():
 
 def make_demo_app(*, report_path: Path | None = None):
     platform = GamePlatform(store=InMemoryStore(), computer_move_delay_seconds=0)
-    app = create_app(platform, debug_tools=True, master_password=secrets.token_urlsafe(32))
+    app = create_app(platform, debug_tools=True)
     report = {'environment':'disposable loopback in-memory store', 'submission_endpoint':'POST /games/declarative', 'games':[]}
     with _validation_import_path():
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 51000)) as client:
             for kind in DEMO_KINDS:
                 package=json.loads((Path(__file__).resolve().parents[1]/'games'/'declarative'/(kind+'.json')).read_text())
-                source={key:value for key,value in package.items() if key!='game_addition_request_id_and_secret'}
-                source_hash=hashlib.sha256(json.dumps(source,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-                package['game_addition_request_id_and_secret']=secrets.token_urlsafe(32)
-                response=client.post('/games/declarative',json=package)
+                source_hash=hashlib.sha256(json.dumps(package,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+                response=client.post('/games/declarative', json=package)
                 if response.status_code != 201:
                     raise RuntimeError(f'{kind} submission failed ({response.status_code}): {response.text[:6000]}')
                 game=response.json()

@@ -334,16 +334,13 @@ def test_import_identity_lookups_do_not_load_other_games_code():
     game_id = api.new_game(owner=owner)
     other = api.new_game(owner=owner)
     original = store.get_game(game_id)
-    store.put_game_version(replace(original, import_package={'game_addition_request_id_and_secret': 'known-secret'}))
     store.clear_cache()
     store.client.read_paths.clear()
-    found = api.platform.find_game_by_addition_request_id('known-secret')
-    assert found is not None and found.id == game_id and found.code == original.code
-    assert not any(store.ref('games', other).path + '/body/' in p for p in store.client.read_paths)
     with patch.object(store, 'list_games', side_effect=AssertionError('scanned all game code')):
         assert api.platform.find_game_by_id(game_id).code == original.code
         assert api.platform.find_game_by_id('missing') is None
         assert api.platform.find_game_by_id('') is None
+    assert not any(store.ref('games', other).path + '/body/' in p for p in store.client.read_paths)
     store.delete_game(game_id)
     assert api.platform.find_game_by_id(game_id) is None
 

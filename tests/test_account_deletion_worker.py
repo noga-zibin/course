@@ -1,5 +1,6 @@
 """The hourly entrypoint drains durable batches without spawning app workers."""
 
+from game_platform.tests.helpers import local_client
 import configparser
 import sys
 from pathlib import Path
@@ -84,7 +85,7 @@ def test_maintenance_routes_share_the_serving_store_and_require_automation_auth(
     computer = with_store.get_match(missing)
     with_store.delete_invite(computer.invite_code)
     with_store.put_match(replace(computer, invite_code=None))
-    client = TestClient(create_app(platform, debug_tools=False, master_password="maintenance-test"))
+    client = TestClient(create_app(platform, debug_tools=False))
     calls = []
     monkeypatch.setattr(worker, "sweep", lambda platform, **kw: (
         calls.append((platform._store, kw)) or {"processed": 1}))
@@ -92,18 +93,17 @@ def test_maintenance_routes_share_the_serving_store_and_require_automation_auth(
         assert client.post("/admin/maintenance/account-deletions").status_code == 401
         assert client.post("/admin/maintenance/match-codes").status_code == 401
         assert calls == []
-        auth = ("maintenance", client.app.state.master_password)
-        assert client.get("/admin/maintenance", auth=auth).json()["storage"] == "ok"
-        response = client.post("/admin/maintenance/account-deletions?max_steps=10", auth=auth)
+        assert local_client(client.app).get("/admin/maintenance").json()["storage"] == "ok"
+        response = local_client(client.app).post("/admin/maintenance/account-deletions?max_steps=10")
         assert response.json() == {"processed": 1}
-        response = client.post("/admin/maintenance/match-codes", auth=auth)
+        response = local_client(client.app).post("/admin/maintenance/match-codes")
         assert response.json() == {"checked": 2, "next_cursor": None}
         persisted = with_store.get_match(missing)
         assert persisted.cloud_revision == computer.cloud_revision
         assert persisted.seats == computer.seats
         assert with_store.get_invite(persisted.invite_code).match_id == missing
         assert with_store.get_invite(original.token) == replace(original, expires_at=None)
-        client.post("/admin/maintenance/match-codes", auth=auth).raise_for_status()
+        local_client(client.app).post("/admin/maintenance/match-codes").raise_for_status()
         assert with_store.get_match(missing).invite_code == persisted.invite_code
         assert calls == [
             (with_store, {"limit": 25, "max_steps": 10, "max_seconds": 1800}),

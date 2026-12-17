@@ -1,4 +1,4 @@
-"""Reviewed release tooling exercises the public authoring protocol only."""
+"""Reviewed release tooling exercises the local authoring protocol only."""
 
 import io
 import json
@@ -58,41 +58,6 @@ def test_private_state_is_atomic_and_mode_0600(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == [path]
 
 
-@pytest.mark.parametrize("in_query", [False, True])
-def test_publication_http_errors_redact_private_secrets(monkeypatch, in_query):
-    secret = "private-release-secret-0123456789"
-    path = "/game-test/status?secret=" + secret if in_query else "/games/declarative"
-    body = None if in_query else {"game_addition_request_id_and_secret": secret}
-
-    def failure(request, **kwargs):
-        raise urllib.error.HTTPError(request.full_url, 422, "rejected", {}, io.BytesIO(secret.encode()))
-
-    monkeypatch.setattr(release.urllib.request, "urlopen", failure)
-    with pytest.raises(RuntimeError) as error:
-        release.request("https://example.test", path, body)
-    assert secret not in str(error.value)
-    assert "private secret" in str(error.value)
-
-
-@pytest.mark.parametrize("prefix", ["This secret already belongs to a game", "game already exists"])
-def test_creation_conflict_retains_resource_id_for_interrupted_publication(monkeypatch, prefix):
-    attempts = []
-    monkeypatch.setattr(release.time, "sleep", lambda delay: None)
-
-    def already_created(request, **kwargs):
-        attempts.append(request)
-        detail = {"detail": prefix + "; use PATCH /games/published-game"}
-        raise urllib.error.HTTPError(request.full_url, 409, "conflict", {},
-                                     io.BytesIO(json.dumps(detail).encode()))
-
-    monkeypatch.setattr(release.urllib.request, "urlopen", already_created)
-    with pytest.raises(RuntimeError) as caught:
-        release.request("https://example.test", "/games/declarative",
-            {"game_addition_request_id_and_secret": "private-release-secret-0123456789"})
-    assert getattr(caught.value, "existing_game_id", None) == "published-game"
-    assert len(attempts) == 1
-
-
 @pytest.mark.parametrize("method,path", [(None, "/games/declarative"), ("PATCH", "/games/published-game")])
 def test_publication_retries_a_concurrent_catalog_update(monkeypatch, method, path):
     requests = []
@@ -103,10 +68,10 @@ def test_publication_retries_a_concurrent_catalog_update(monkeypatch, method, pa
             raise urllib.error.HTTPError(request.full_url, 409, "concurrent update", {}, io.BytesIO(b'{}'))
         return io.BytesIO(b'{"id":"same-publication"}')
 
-    monkeypatch.setattr(release.urllib.request, "urlopen", opening)
+    monkeypatch.setattr(release.urllib.request.OpenerDirector, "open", lambda self, req, **kw: opening(req, **kw))
     monkeypatch.setattr(release.time, "sleep", lambda _: None)
     result = release.request("https://example.test", path,
-                             {"game_addition_request_id_and_secret": "private-release-secret"},
+                             {"name": "Test"},
                              method=method)
     assert result == {"id": "same-publication"}
     assert len(requests) == 2 and requests[0] == requests[1]

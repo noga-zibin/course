@@ -1,7 +1,7 @@
 from typing import Any
 from dataclasses import replace
 
-from game_platform.tests.helpers import Api, ECHO_SERVER_CODE, TEST_GAME_SCHEMAS, TEST_DECLARATIVE_UI, TEST_GAME_SECRET, error, validation_errors
+from game_platform.tests.helpers import Api, ECHO_SERVER_CODE, TEST_GAME_SCHEMAS, TEST_DECLARATIVE_UI, error, validation_errors
 
 POKER: dict[str, Any] = {
     "name": "Poker",
@@ -83,9 +83,9 @@ def test_unknown_game_is_not_found(api: Api) -> None:
     assert error(api.request("GET", "/games/nope")) == (404, "game not found")
     assert error(
         api.request("PATCH", "/games/nope", as_user=alice,
-                    json={"name": "x", "game_addition_request_id_and_secret": TEST_GAME_SECRET})
+                    json={"name": "x"})
     ) == (404, "game not found")
-    assert error(api.client.delete("/games/nope", auth=("admin", api.client.app.state.master_password))) == (
+    assert error(api.local.delete("/games/nope")) == (
         404,
         "game not found",
     )
@@ -100,8 +100,7 @@ def test_metadata_update_keeps_the_version_changing_only_the_given_fields(
         "PATCH",
         f"/games/{before['id']}",
         as_user=alice,
-        json={"name": "Poker 2", "description": "Updated rules description",
-              "game_addition_request_id_and_secret": TEST_GAME_SECRET},
+        json={"name": "Poker 2", "description": "Updated rules description"},
     )
     changed = {
         key: (before[key], after[key]) for key in before if before[key] != after[key]
@@ -127,7 +126,7 @@ def test_an_update_that_changes_nothing_keeps_the_version(api: Api) -> None:
     before = api.create_game(POKER, alice)
     after = api.ok(
         "PATCH", f"/games/{before['id']}", as_user=alice,
-        json={"name": "Poker", "game_addition_request_id_and_secret": TEST_GAME_SECRET}
+        json={"name": "Poker"}
     )
     assert after == before
 
@@ -139,27 +138,27 @@ def test_update_validates_its_input(api: Api) -> None:
         "PATCH",
         f"/games/{game_id}",
         as_user=alice,
-        json={"allowed_player_counts": [0], "game_addition_request_id_and_secret": TEST_GAME_SECRET},
+        json={"allowed_player_counts": [0]},
     )
     assert validation_errors(response) == [
         "allowed_player_counts.0: Input should be greater than or equal to 1"
     ]
     response = api.request(
         "PATCH", f"/games/{game_id}", as_user=alice,
-        json={"name": None, "game_addition_request_id_and_secret": TEST_GAME_SECRET}
+        json={"name": None}
     )
     assert response.status_code == 422
     assert "name" in response.text
 
 
-def test_other_users_cannot_update_or_delete_without_a_game_secret(api: Api) -> None:
+def test_other_users_cannot_update_or_delete_without_admin_access(api: Api) -> None:
     alice, bob = api.new_user("alice"), api.new_user("bob")
     game_id = api.new_game(owner=alice)
-    patch = api.request("PATCH", f"/games/{game_id}", as_user=bob,
-                        json={"name": "x", "game_addition_request_id_and_secret": "incorrect-secret-0123456789"})
+    patch = api.client.patch(f"/games/{game_id}", json={"name": "x"},
+                             headers={"X-User-Id": bob, "X-User-Password": api.passwords_by_user_id[bob]})
     delete = api.request("DELETE", f"/games/{game_id}", as_user=bob)
-    assert error(patch) == (403, "a game secret or master password is required")
-    assert error(delete) == (401, "a game secret or master password is required")
+    assert error(patch) == (401, "Direct loopback access is required.")
+    assert error(delete) == (401, "Direct loopback access is required.")
     assert api.ok("GET", f"/games/{game_id}")["name"] == "Poker"
 
 
@@ -176,7 +175,7 @@ def test_a_deleted_game_is_unlisted_but_kept(api: Api) -> None:
 
     # It can no longer be changed or used for new matches.
     patch = api.request("PATCH", f"/games/{game_id}", as_user=alice,
-                        json={"name": "x", "game_addition_request_id_and_secret": TEST_GAME_SECRET})
+                        json={"name": "x"})
     delete = api.request("DELETE", f"/games/{game_id}", as_user=alice)
     new_match = api.request(
         "POST", "/matches", as_user=alice, json={"game_id": game_id}

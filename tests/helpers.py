@@ -1,7 +1,6 @@
 """Test helpers: a thin client over the HTTP API that reads like the product terminology."""
 
 import datetime as dt
-import hashlib
 from unittest.mock import patch
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -21,14 +20,17 @@ from game_platform.store import Store
 from game_platform.game_logic import GameLogic
 
 TEST_GAME_SCHEMAS = {"state": True, "move": True, "view": True}
-TEST_GAME_SECRET = "fixture-game-secret-0123456789"
+
+def local_client(app):
+    """Simulate a direct connection to the VM automation listener."""
+    return TestClient(app, base_url=f"http://127.0.0.1:{app.state.automation_port or 8003}", client=("127.0.0.1", 55001))
 
 
 def login_google_admin(client: TestClient) -> str:
     """A verified provider fixture through the real admin session endpoint.
 
     Use only when a test needs to inspect protected HTML. API/data tests retain
-    their normal Basic contract and should not add this extra fixture account.
+    the loopback listener and should not add this extra fixture account.
     HTTPS is required by the production Secure cookie shape.
     """
     from game_platform.config import GoogleAuthConfig
@@ -162,7 +164,6 @@ class Api:
         max_push_subscriptions_per_user: int = 10,
         computer_move_delay_seconds: float = 0,
         require_game_strings: bool = False,
-        master_password: str | None = "explicit-test-master-password",
     ) -> None:
         platform = GamePlatform(
             require_game_strings=require_game_strings,
@@ -180,7 +181,6 @@ class Api:
                 sms_sender=sms_sender,
                 email_sender=email_sender,
                 push_config=push_config,
-                master_password=master_password,
             )
         )
         self.platform = platform
@@ -188,6 +188,7 @@ class Api:
         self.passwords_by_user_id: dict[str, str] = {}
         # Test-only fixture administrators; production games have no user owner.
         self._game_fixture_admins: dict[str, str] = {}
+        self.local = local_client(self.client.app)
 
     def request(
         self,
@@ -215,27 +216,19 @@ class Api:
             and "game_schemas" not in json
         ):
             json = {**json, "game_schemas": TEST_GAME_SCHEMAS}
-        # Mechanics tests explicitly use the fixture's administrator credential
-        # for backoffice calls and game fixture administrators. Security
-        # tests use client directly to control every credential themselves.
-        master = self.client.app.state.master_password
-        use_master = path.startswith(("/admin/", "/v2/admin/")) or (
+        # Exercise privileged fixture operations through the local listener.
+        use_local = path.startswith(("/admin/", "/v2/admin/", "/game-test/")) or (
             method == "GET" and path in ("/admin", "/stats", "/feedback")
         )
         parts = path.split("/")
-        if len(parts) >= 3 and parts[1] == "games" and method in ("PATCH", "DELETE", "POST"):
-            game = self.platform._store.get_game(parts[2])
-            use_master = (
-                game is not None
-                and as_user is not None
-                and self._game_fixture_admins.get(game.id) == as_user
+        if method == "POST" and path in ("/games", "/games/declarative"):
+            use_local = True
+        elif len(parts) >= 3 and parts[1] == "games" and method in ("PATCH", "DELETE", "POST"):
+            use_local = method == "PATCH" or (
+                as_user is not None and self._game_fixture_admins.get(parts[2]) == as_user
             )
-            if method == "PATCH" and use_master and isinstance(json, dict):
-                json = {"game_addition_request_id_and_secret": master or TEST_GAME_SECRET, **json}
-        master_password = self.client.app.state.master_password
-        auth = ("test-admin", master_password) if use_master and master_password else None
-        response = self.client.request(
-            method, path, headers=headers, json=json, params=params, auth=auth
+        response = (self.local if use_local else self.client).request(
+            method, path, headers=headers, json=json, params=params
         )
         if (
             method == "POST"
@@ -295,8 +288,7 @@ class Api:
             code=code,
             server_code=server_code,
             game_schemas=game_schemas,
-            import_package={"declarative_ui": body.get("declarative_ui", TEST_DECLARATIVE_UI),
-                            "game_addition_request_secret_hash": hashlib.sha256(TEST_GAME_SECRET.encode()).hexdigest()},
+            import_package={"declarative_ui": body.get("declarative_ui", TEST_DECLARATIVE_UI)},
         )
         self._game_fixture_admins[game.id] = owner
         return GameOut.of(game).model_dump(mode="json")
@@ -320,8 +312,7 @@ class Api:
             code="<div>poker</div>",
             server_code=ECHO_SERVER_CODE,
             game_schemas=TEST_GAME_SCHEMAS,
-            import_package={"declarative_ui": TEST_DECLARATIVE_UI,
-                            "game_addition_request_secret_hash": hashlib.sha256(TEST_GAME_SECRET.encode()).hexdigest()},
+            import_package={"declarative_ui": TEST_DECLARATIVE_UI},
         )
         self._game_fixture_admins[game.id] = owner
         return game.id

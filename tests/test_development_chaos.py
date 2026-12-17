@@ -13,7 +13,6 @@ def test_development_chaos_candidate_excludes_submission_credential():
     repo = Path(__file__).resolve().parents[1]
     payload = json.loads((repo / 'examples/agent-game.json').read_text())
     credential = 'private-development-credential-never-in-browser'
-    payload['game_addition_request_id_and_secret'] = credential
     body = GameImport.model_validate(payload)
     builder = runpy.run_path(str(repo / 'audit/submission-browser.py'))['development_candidate']
 

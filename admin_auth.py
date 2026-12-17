@@ -1,9 +1,9 @@
 """Fresh Google proof and fixed, privately configured email authorization for admin.
 
-Opaque cookies are process-local, not signed with the shared master password.
+Opaque cookies are process-local.
 Restarting the server logs out admin browsers. The authorized emails are pinned
 in server configuration, with no authorization-time network lookup.
-Unattended API clients use the configured master password.
+Unattended API clients use direct loopback.
 """
 
 import hashlib

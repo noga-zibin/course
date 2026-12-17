@@ -10,7 +10,7 @@ from game_platform.agent_import import GameImport
 from game_platform.models import Game
 from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import query_store
-from game_platform.tests.helpers import Api, TEST_GAME_SECRET
+from game_platform.tests.helpers import Api
 from game_platform.tests.test_agent_import import payload
 
 
@@ -82,17 +82,14 @@ def test_html_games_are_archived_and_only_declarative_games_use_portal_apis(quer
     assert detail["supports_local_practice"] is False
     assert api.request("POST", "/matches", as_user=owner,
                        json={"game_id": html.id, "num_computer_opponents": 0}).status_code == 404
-    api.client.app.state.master_password = TEST_GAME_SECRET
     assert api.request("PATCH", f"/games/{html.id}", as_user=owner,
-                       json={"name": "Updated HTML",
-                             "game_addition_request_id_and_secret": TEST_GAME_SECRET}).status_code == 400
+                       json={"name": "Updated HTML"}).status_code == 400
     assert api.request("POST", "/matchmaking/quick-match", as_user=owner,
                        json={"game_id": html.id}).status_code == 404
     # Supply the independent write capability so these requests reach the
     # legacy game's read-only validation instead of failing authentication.
-    assert api.client.post(f"/games/{html.id}/unpublish", auth=("admin", TEST_GAME_SECRET)).status_code == 400
-    assert api.client.delete(f"/games/{html.id}", auth=("admin", TEST_GAME_SECRET)).status_code == 400
-    api.client.app.state.master_password = None
+    assert api.local.post(f"/games/{html.id}/unpublish").status_code == 400
+    assert api.local.delete(f"/games/{html.id}").status_code == 400
     assert api.request("PUT", f"/users/me/saved-games/{html.id}", as_user=owner).status_code == 404
     assert api.request("POST", f"/users/me/recent-games/{html.id}", as_user=owner).status_code == 404
     if query_mode:
@@ -113,8 +110,7 @@ def test_html_games_are_archived_and_only_declarative_games_use_portal_apis(quer
                    json={"move": {"add": 1}, "expected_move_count": 0})
     assert moved["state"] == {"n": 1}
 
-    api.client.app.state.master_password = TEST_GAME_SECRET
-    assert api.client.delete(f"/admin/games/{html.id}", auth=("admin", TEST_GAME_SECRET)).status_code == 204
+    assert api.local.delete(f"/admin/games/{html.id}").status_code == 204
     assert api.ok("GET", "/legacy/games")["items"] == []
     assert api.request("GET", f"/legacy/games/{html.id}").status_code == 404
 

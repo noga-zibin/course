@@ -21,7 +21,6 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
@@ -242,14 +241,10 @@ def _get_caller_id_or_anonymous(
 
             user_id = admin_session_user_id(request)
             if user_id is not None:
-                _check_master_write_origin(request)
+                _check_write_origin(request)
                 return user_id
         return None
     return platform.authenticate(user_id=x_user_id, password=x_user_password).id
-
-
-_MASTER_PASSWORD_REALM: Final = "Game platform debug tools"
-_basic_auth = HTTPBasic(auto_error=False, realm=_MASTER_PASSWORD_REALM)
 
 
 def _origin_of(url: str) -> tuple[str, str, int] | None:
@@ -264,8 +259,8 @@ def _origin_of(url: str) -> tuple[str, str, int] | None:
         return None
 
 
-def _check_master_write_origin(request: Request) -> None:
-    """Basic credentials are ambient browser authority; block cross-origin writes.
+def _check_write_origin(request: Request) -> None:
+    """Admin cookies are ambient browser authority. block cross-origin writes.
 
     CLI requests without browser origin metadata remain supported. Reverse
     proxies may expose a different scheme or host, so the configured public base
@@ -273,7 +268,7 @@ def _check_master_write_origin(request: Request) -> None:
     """
     if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
         return
-    denied = HTTPException(HTTPStatus.FORBIDDEN, "cross-origin requests cannot use the master password")
+    denied = HTTPException(HTTPStatus.FORBIDDEN, "cross-origin admin writes are forbidden")
     site = request.headers.get("sec-fetch-site", "").casefold()
     if site == "cross-site":
         raise denied
@@ -294,37 +289,32 @@ def _check_master_write_origin(request: Request) -> None:
         raise denied
 
 
-def _require_game_write_capability(
-    request: Request,
-    platform: Platform,
-    game_id: str,
-    credentials: Annotated[HTTPBasicCredentials | None, Depends(_basic_auth)],
-    x_game_secret: Annotated[str | None, Header(max_length=200)] = None,
-) -> None:
-    """A game secret or configured master password authorizes platform game writes."""
-    from game_platform.models import package_secret_hash
-
-    master = request.app.state.master_password
-    presented_master = credentials.password if credentials is not None else None
-    is_master = bool(master) and presented_master is not None and secrets.compare_digest(
-        presented_master.encode(), master.encode()
-    )
-    if credentials is None and x_game_secret is None:
-        raise UnauthorizedError("a game secret or master password is required")
-    game = platform._store.get_game(game_id)
-    if game is None:
-        raise NotFoundError("game not found")
-    expected = package_secret_hash(game.import_package)
-    is_game_secret = bool(expected) and x_game_secret is not None and secrets.compare_digest(
-        hashlib.sha256(x_game_secret.encode()).hexdigest(), expected
-    )
-    if not is_master and not is_game_secret:
-        raise ForbiddenError("a game secret or master password is required")
-    if is_master and not is_game_secret:
-        _check_master_write_origin(request)
+def _is_local_automation(request: Request) -> bool:
+    # Production binds a separate listener after slot activation. Public traffic
+    # also arrives from a local peer (Caddy), but on a different server socket.
+    server = request.scope.get("server")
+    loopback = {"127.0.0.1", "::1"}
+    if not server or server[0] not in loopback or not request.client or request.client.host not in loopback:
+        return False
+    port = request.app.state.automation_port
+    if (port is not None and server[1] != port) or not request.client.port:
+        return False
+    # Reject browser requests (including forms and DNS rebinding) and proxies.
+    if request.url.hostname not in loopback | {"localhost"}:
+        return False
+    if any(key in {"origin", "referer", "forwarded", "x-real-ip"} or
+           key.startswith(("x-forwarded-", "sec-fetch-")) for key in request.headers):
+        return False
+    return "text/html" not in request.headers.get("accept", "").lower()
 
 
-GameWriteCapability = Annotated[None, Depends(_require_game_write_capability)]
+def _require_local(request: Request) -> None:
+    if not _is_local_automation(request):
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, "Direct loopback access is required.")
+    request.state.automation_name = request.headers.get("x-automation-name", "")[:200]
+
+
+LocalAutomation = Annotated[None, Depends(_require_local)]
 
 router = APIRouter()
 
@@ -1890,7 +1880,7 @@ def list_game_versions(
 
 
 @router.post("/games/{game_id}/unpublish")
-def unpublish_game(platform: Platform, capability: GameWriteCapability, game_id: str) -> GameOut:
+def unpublish_game(platform: Platform, automation: LocalAutomation, game_id: str) -> GameOut:
     return GameOut.of(platform.unpublish_game(game_id=game_id))
 
 
@@ -2016,7 +2006,7 @@ def _encode_cover(image) -> tuple[bytes, str]:
 
 
 @router.delete("/games/{game_id}", status_code=HTTPStatus.NO_CONTENT)
-def delete_game(platform: Platform, capability: GameWriteCapability, game_id: str) -> None:
+def delete_game(platform: Platform, automation: LocalAutomation, game_id: str) -> None:
     platform.delete_game(game_id=game_id)
 
 
@@ -2676,65 +2666,20 @@ _STATIC_DIR: Final = Path(__file__).parent / "static"
 debug_router = APIRouter(include_in_schema=False)
 
 
-def _admin_browser_request(request: Request) -> bool:
-    return bool(request.headers.get("sec-fetch-mode") or request.headers.get("sec-fetch-site")
-                or "text/html" in request.headers.get("accept", "").lower())
-
-
-async def _admin_api_basic(request: Request) -> HTTPBasicCredentials | None:
-    # Ignore old/malformed browser Basic credentials entirely. Google sign-in
-    # is the only interactive admin login, including after a cookie expires.
-    if _admin_browser_request(request):
-        return None
-    return await _basic_auth(request)
-
-
-def _has_admin_master_password(request: Request, credentials: HTTPBasicCredentials | None) -> bool:
-    master = request.app.state.master_password
-    return bool(master) and credentials is not None and secrets.compare_digest(
-        credentials.password.encode(), master.encode()
-    )
-
-
-def _check_admin_automation(
-    request: Request,
-    credentials: Annotated[HTTPBasicCredentials | None, Depends(_admin_api_basic)],
-) -> None:
-    if not _has_admin_master_password(request, credentials):
-        raise HTTPException(HTTPStatus.UNAUTHORIZED, "An admin API credential is required.")
-    _check_master_write_origin(request)
-
-
-def _check_master_password(
-    request: Request,
-    credentials: Annotated[HTTPBasicCredentials | None, Depends(_admin_api_basic)],
-) -> None:
-    """Authorize Google admin sessions, or existing non-browser API automation.
-
-    Browser requests never use a remembered Basic credential as a substitute
-    for the configured Google admin allowlist, nor receive a native password prompt.
-    """
-    if _has_admin_master_password(request, credentials):
-        _check_master_write_origin(request)
-        return
+def _check_admin_access(request: Request) -> None:
     from game_platform.admin_auth import admin_session_user_id
 
-    if admin_session_user_id(request) is not None:
-        _check_master_write_origin(request)
+    if _is_local_automation(request):
+        _require_local(request)
         return
-    if _admin_browser_request(request):
-        raise HTTPException(HTTPStatus.UNAUTHORIZED, "Google sign-in with an authorized admin account is required.")
-    if not request.app.state.master_password:
-        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, "Admin API automation is not configured.")
-    raise HTTPException(
-        status_code=HTTPStatus.UNAUTHORIZED,
-        detail="An admin API credential is required.",
-        headers={"WWW-Authenticate": f'Basic realm="{_MASTER_PASSWORD_REALM}"'},
-    )
+    if admin_session_user_id(request) is not None:
+        _check_write_origin(request)
+        return
+    raise HTTPException(HTTPStatus.UNAUTHORIZED, "Google sign-in with an authorized admin account is required.")
 
 
-MasterPassword = Depends(_check_master_password)
-MaintenanceAutomation = Depends(_check_admin_automation)
+AdminAccess = Depends(_check_admin_access)
+MaintenanceAutomation = Depends(_require_local)
 
 
 def _maintenance_store(platform: Platform):
@@ -2918,12 +2863,12 @@ def legacy_portal_manifest() -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/manifest.webmanifest", media_type="application/manifest+json")
 
 
-@debug_router.get("/stats", dependencies=[MasterPassword])
+@debug_router.get("/stats", dependencies=[AdminAccess])
 def stats_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "stats.html")
 
 
-@debug_router.get("/feedback", dependencies=[MasterPassword])
+@debug_router.get("/feedback", dependencies=[AdminAccess])
 def feedback_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "feedback.html")
 
@@ -3016,25 +2961,25 @@ def delete_account() -> FileResponse:
     return FileResponse(_STATIC_DIR / "delete-account.html")
 
 
-@debug_router.get("/admin/game-input-metrics", dependencies=[MasterPassword])
+@debug_router.get("/admin/game-input-metrics", dependencies=[AdminAccess])
 def admin_game_input_metrics() -> list[dict[str, str | int]]:
     """Process-local counts of per-game JSON Schema input failures."""
     return game_input_metrics()
 
 
-@debug_router.get("/admin/stats", dependencies=[MasterPassword])
+@debug_router.get("/admin/stats", dependencies=[AdminAccess])
 def admin_stats(platform: Platform) -> dict[str, JsonValue]:
     """Counts about users, games and matches (the backoffice's statistics page)."""
     return platform.stats()
 
 
-@debug_router.get("/admin/translations", dependencies=[MasterPassword])
+@debug_router.get("/admin/translations", dependencies=[AdminAccess])
 def admin_list_translations(platform: Platform, locale: str | None = None) -> list[TranslationOut]:
     """Every remembered translation of games' texts (of one language), to review them."""
     return [TranslationOut.of(item) for item in platform.list_translations(locale)]
 
 
-@debug_router.put("/admin/translations", dependencies=[MasterPassword])
+@debug_router.put("/admin/translations", dependencies=[AdminAccess])
 def admin_set_translation(platform: Platform, body: TranslationSet) -> TranslationOut:
     """Writes the translation of a text, replacing the machine one for good."""
     return TranslationOut.of(
@@ -3044,7 +2989,7 @@ def admin_set_translation(platform: Platform, body: TranslationSet) -> Translati
 
 @debug_router.delete(
     "/admin/translations/{locale}/{source_hash}",
-    dependencies=[MasterPassword],
+    dependencies=[AdminAccess],
     status_code=HTTPStatus.NO_CONTENT,
 )
 def admin_delete_translation(platform: Platform, locale: str, source_hash: str) -> None:
@@ -3052,14 +2997,14 @@ def admin_delete_translation(platform: Platform, locale: str, source_hash: str) 
     platform.delete_translation(locale, source_hash)
 
 
-@debug_router.get("/admin/monitoring", dependencies=[MasterPassword])
+@debug_router.get("/admin/monitoring", dependencies=[AdminAccess])
 def admin_monitoring(request: Request) -> dict[str, JsonValue]:
     """What the monitor sees now: requests in flight, sign-ups in the last minute,
     memory, and the alert thresholds."""
     return request.app.state.monitor.snapshot()
 
 
-@debug_router.post("/admin/alerts/test", dependencies=[MasterPassword])
+@debug_router.post("/admin/alerts/test", dependencies=[AdminAccess])
 def admin_test_alert(
     request: Request, tier: Literal["minor", "major"] = "minor"
 ) -> dict[str, JsonValue]:
@@ -3075,14 +3020,14 @@ def admin_test_alert(
     return {"logged": "alert_test", "alert": tier, "request_id": request.state.request_id}
 
 
-@debug_router.get("/admin/experiments", dependencies=[MasterPassword])
+@debug_router.get("/admin/experiments", dependencies=[AdminAccess])
 def admin_experiment_stats(platform: Platform) -> dict[str, JsonValue]:
     return platform.experiment_stats()
 
 
 @debug_router.post(
     "/admin/experiments/campaign-links",
-    dependencies=[MasterPassword],
+    dependencies=[AdminAccess],
     status_code=HTTPStatus.CREATED,
 )
 def admin_create_campaign_link(
@@ -3109,7 +3054,7 @@ def admin_create_campaign_link(
 
 @debug_router.patch(
     "/admin/experiments/campaign-links/{variant_id}",
-    dependencies=[MasterPassword],
+    dependencies=[AdminAccess],
 )
 def admin_set_campaign_spend(
     platform: Platform, variant_id: str, body: CampaignSpendUpdate
@@ -3127,7 +3072,7 @@ def admin_set_campaign_spend(
 
 @debug_router.delete(
     "/admin/experiments/{experiment_id}/variants/{variant_id}",
-    dependencies=[MasterPassword],
+    dependencies=[AdminAccess],
     status_code=HTTPStatus.NO_CONTENT,
 )
 def admin_delete_experiment_variant(
@@ -3140,7 +3085,7 @@ def admin_delete_experiment_variant(
 
 @debug_router.patch(
     "/admin/experiments/{experiment_id}",
-    dependencies=[MasterPassword],
+    dependencies=[AdminAccess],
 )
 def admin_set_experiment_active(
     platform: Platform, experiment_id: str, body: ExperimentActiveUpdate
@@ -3156,7 +3101,7 @@ def admin_set_experiment_active(
     }
 
 
-@debug_router.get("/admin/recruitment/{user_id}", dependencies=[MasterPassword])
+@debug_router.get("/admin/recruitment/{user_id}", dependencies=[AdminAccess])
 def historical_recruitment(platform: Platform, user_id: str) -> dict:
     from game_platform.recruitment_history import record_node, inviter_chain
     with platform._lock:
@@ -3168,7 +3113,7 @@ def historical_recruitment(platform: Platform, user_id: str) -> dict:
                 "inviter_chain": inviter_chain(platform._store, user_id)}
 
 
-@debug_router.get("/admin/conversion-funnel/invites", dependencies=[MasterPassword])
+@debug_router.get("/admin/conversion-funnel/invites", dependencies=[AdminAccess])
 def historical_invite_allocations(platform: Platform, owner_user_id: str | None = None,
                                   match_id: str | None = None,
                                   limit: int = 50, cursor: str | None = None) -> dict:
@@ -3184,7 +3129,7 @@ def historical_invite_allocations(platform: Platform, owner_user_id: str | None 
     return {"items": page.items, "next_cursor": page.next_cursor}
 
 
-@debug_router.get("/admin/conversion-funnel/events", dependencies=[MasterPassword])
+@debug_router.get("/admin/conversion-funnel/events", dependencies=[AdminAccess])
 def historical_conversion_events(platform: Platform, owner_user_id: str | None = None,
                                  match_id: str | None = None,
                                  limit: int = 50, cursor: str | None = None) -> dict:
@@ -3200,7 +3145,7 @@ def historical_conversion_events(platform: Platform, owner_user_id: str | None =
     return {"items": page.items, "next_cursor": page.next_cursor}
 
 
-@debug_router.get("/admin/feedback", dependencies=[MasterPassword])
+@debug_router.get("/admin/feedback", dependencies=[AdminAccess])
 def admin_feedback(
     platform: Platform,
     kind: str | None = None,
@@ -3219,38 +3164,36 @@ def admin_feedback(
     )
 
 
-@debug_router.get("/admin/game-votes", dependencies=[MasterPassword])
+@debug_router.get("/admin/game-votes", dependencies=[AdminAccess])
 def admin_game_votes(platform: Platform) -> dict[str, JsonValue]:
     """Games with at least 5 votes, lowest share of 👍 first, with their vote counts."""
     return platform.admin_game_votes()
 
 
-@debug_router.get("/admin/game-votes/{game_id}/comments", dependencies=[MasterPassword])
+@debug_router.get("/admin/game-votes/{game_id}/comments", dependencies=[AdminAccess])
 def admin_game_vote_comments(platform: Platform, game_id: str) -> dict[str, JsonValue]:
     """A game's latest 👎 comments (up to 50), newest first, with the player's name."""
     return platform.admin_game_vote_comments(game_id=game_id)
 
 
-@debug_router.post("/admin/feedback/{feedback_id}/status", dependencies=[MasterPassword])
+@debug_router.post("/admin/feedback/{feedback_id}/status", dependencies=[AdminAccess])
 def admin_set_feedback_status(
     platform: Platform,
     feedback_id: str,
     body: FeedbackStatusChange,
-    credentials: Annotated[HTTPBasicCredentials | None, Depends(_admin_api_basic)],
+    request: Request,
 ) -> dict[str, JsonValue]:
-    """Marks one feedback "reviewed" or "dismissed", or reopens it ("open"), recording
-    who and when. API automation can provide an audit name in its credential's
-    username; otherwise the historical default is "admin". Returns the listed feedback."""
+    """Change feedback status and record the local reviewer's optional audit name."""
     return platform.admin_set_feedback_status(
         feedback_id=feedback_id,
         status=body.status,
-        changed_by=credentials.username if credentials else "",
+        changed_by=getattr(request.state, "automation_name", ""),
     )
 
 
 @debug_router.delete(
     "/admin/users/{user_id}",
-    dependencies=[MasterPassword],
+    dependencies=[AdminAccess],
     status_code=HTTPStatus.NO_CONTENT,
 )
 def admin_delete_user(platform: Platform, user_id: str) -> None:
@@ -3259,7 +3202,7 @@ def admin_delete_user(platform: Platform, user_id: str) -> None:
 
 @debug_router.delete(
     "/admin/games/{game_id}",
-    dependencies=[MasterPassword],
+    dependencies=[AdminAccess],
     status_code=HTTPStatus.NO_CONTENT,
 )
 def admin_delete_game(platform: Platform, game_id: str) -> None:
@@ -3268,7 +3211,7 @@ def admin_delete_game(platform: Platform, game_id: str) -> None:
 
 @debug_router.delete(
     "/admin/matches/{match_id}",
-    dependencies=[MasterPassword],
+    dependencies=[AdminAccess],
     status_code=HTTPStatus.NO_CONTENT,
 )
 def admin_delete_match(platform: Platform, match_id: str) -> None:
@@ -3629,7 +3572,7 @@ def create_app(
     platform: GamePlatform | None = None,
     *,
     debug_tools: bool = True,
-    master_password: str = "",
+    automation_port: int | None = None,
     admin_google_emails: Sequence[str] = (),
     auth_config: AuthConfig | None = None,
     bug_report_config: BugReportConfig | None = None,
@@ -3649,8 +3592,7 @@ def create_app(
     and the backoffice's /stats and /admin/* endpoints; the admin user pages
     expose private operational data. Admin HTML and browser API requests need
     a verified Google session from the fixed email allowlist. Non-browser
-    operational API clients use [master_password], which also authorizes
-    game-content operations.
+    operational clients and game authors use direct loopback connections.
 
     [cors_allow_origins] are the origins whose pages may call the API from a browser;
     empty adds no CORS headers, for when a reverse proxy already adds them (two
@@ -3680,7 +3622,7 @@ def create_app(
     # a third concurrent import gets 429 with Retry-After 15.
     app.state.import_slots = threading.BoundedSemaphore(2)
     app.state.platform = platform if platform is not None else GamePlatform()
-    app.state.master_password = master_password
+    app.state.automation_port = automation_port
     app.state.browser_audit_enabled = browser_audit_enabled
     app.state.admin_google_emails = frozenset(email.strip().casefold() for email in admin_google_emails if email.strip())
     monitor = monitor if monitor is not None else observability.Monitor()
@@ -3699,18 +3641,18 @@ def create_app(
     app.state.oauth_state_store = OAuthStateStore()
     app.state.magic_link_store = MagicLinkStore()
     from game_platform.agent_import import make_router as make_import_router
-    app.include_router(make_import_router(_get_platform))
+    app.include_router(make_import_router(_get_platform, _require_local))
     from game_platform.declarative_ui import make_router as make_declarative_router
     app.include_router(make_declarative_router(_get_caller_id_or_anonymous))
     from game_platform.game_traces import make_router as make_game_test_router
-    app.include_router(make_game_test_router(_get_platform))
+    app.include_router(make_game_test_router(_get_platform, _require_local))
     from game_platform.game_browser_audit import make_router as make_browser_audit_router
-    app.include_router(make_browser_audit_router(_get_platform))
+    app.include_router(make_browser_audit_router(_get_platform, _require_local))
     from game_platform.game_proposals import make_router as make_proposals_router
-    app.include_router(make_proposals_router(_get_platform, _check_master_password))
+    app.include_router(make_proposals_router(_get_platform, _check_admin_access))
     from game_platform.bug_reports import make_router as make_bug_reports_router
     app.include_router(make_bug_reports_router(
-        _get_platform, _check_master_password, _get_caller_id_or_anonymous, _check_admin_automation))
+        _get_platform, _check_admin_access, _get_caller_id_or_anonymous, _require_local))
     from game_platform.safety_reports import install as install_safety_reports
     install_safety_reports(app)
     from game_platform.game_builder import install as install_game_builder
@@ -3729,7 +3671,7 @@ def create_app(
     if debug_tools:
         from game_platform.admin_auth import install as install_admin_auth
         install_admin_auth(app, platform_dependency=_get_platform,
-                           write_origin_check=_check_master_write_origin)
+                           write_origin_check=_check_write_origin)
         app.include_router(debug_router)
         # Build environments may symlink the packaged files.
         static_files = StaticFiles(directory=_STATIC_DIR, follow_symlink=True)

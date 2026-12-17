@@ -1,5 +1,6 @@
 """Feedback: users' bugs, suggestions and reports of problems, about users, games,
 matches or the platform."""
+from game_platform.tests.helpers import local_client
 from game_platform.tests.helpers import TEST_DECLARATIVE_UI
 
 import datetime as dt
@@ -187,17 +188,17 @@ def test_a_repeat_of_the_same_kind_within_24_hours_updates_it() -> None:
 # The admin listing
 
 
-def test_the_admin_listing_needs_the_master_password() -> None:
-    client = TestClient(create_app(master_password="s3cret"))
+def test_the_admin_listing_needs_admin_access() -> None:
+    client = TestClient(create_app())
     assert client.get("/admin/feedback").status_code == 401
     assert client.get("/admin/feedback", auth=("", "wrong")).status_code == 401
-    assert client.get("/admin/feedback", auth=("", "s3cret")).status_code == 200
+    assert local_client(client.app).get("/admin/feedback").status_code == 200
     assert "/admin/feedback" not in client.get("/openapi.json").json()["paths"]
 
 
 def test_nobody_else_can_list_feedback() -> None:
     platform, ann, bob, game = world()
-    client = TestClient(create_app(platform, master_password="s3cret"))
+    client = TestClient(create_app(platform))
     headers = {"X-User-Id": ann, "X-User-Password": platform._store.get_user(ann).password}
     feedback(platform, ann, "user", bob, text="bad name")
     # A logged-in user (even the sender) gets neither the admin page nor its data.
@@ -282,8 +283,8 @@ def test_feedback_without_a_kind_is_a_problem(tmp_path) -> None:
 # Reviewing: admins mark feedback reviewed or dismissed, or reopen it
 
 
-def admin(platform, password="s3cret"):
-    return TestClient(create_app(platform, master_password=password))
+def admin(platform):
+    return TestClient(create_app(platform))
 
 
 def test_an_admin_marks_feedback_reviewed_dismissed_or_open_again() -> None:
@@ -292,21 +293,21 @@ def test_an_admin_marks_feedback_reviewed_dismissed_or_open_again() -> None:
     sent, _ = feedback(platform, ann, "game", game, text="it flickers", kind="bug")
     client = admin(platform)
     clock.advance(hours=1)
-    reviewed = client.post(f"/admin/feedback/{sent.id}/status", json={"status": "reviewed"}, auth=("Reviewer", "s3cret"))
+    reviewed = local_client(client.app).post(f"/admin/feedback/{sent.id}/status", json={"status": "reviewed"}, headers={"X-Automation-Name": "Reviewer"})
     assert reviewed.status_code == 200, reviewed.text
     row = reviewed.json()
     assert row["id"] == sent.id and row["status"] == "reviewed"
     assert row["status_changed_by"] == "Reviewer" and row["status_changed_at"] == (START + dt.timedelta(hours=1)).isoformat()
     # The listing order comes from when it was sent, not from the review.
     assert row["updated_at"] == sent.updated_at.isoformat()
-    dismissed = client.post(f"/admin/feedback/{sent.id}/status", json={"status": "dismissed"}, auth=("", "s3cret")).json()
+    dismissed = local_client(client.app).post(f"/admin/feedback/{sent.id}/status", json={"status": "dismissed"}).json()
     assert dismissed["status"] == "dismissed" and dismissed["status_changed_by"] == "admin"  # no name typed
-    reopened = client.post(f"/admin/feedback/{sent.id}/status", json={"status": "open"}, auth=("Sam", "s3cret")).json()
+    reopened = local_client(client.app).post(f"/admin/feedback/{sent.id}/status", json={"status": "open"}, headers={"X-Automation-Name": "Sam"}).json()
     assert reopened["status"] == "open" and reopened["status_changed_by"] == "Sam"
     assert platform._store.get_feedback(sent.id).status == "open"
 
 
-def test_changing_a_status_needs_the_master_password() -> None:
+def test_changing_a_status_needs_admin_access() -> None:
     platform, ann, bob, game = world()
     sent, _ = feedback(platform, ann, "user", bob)
     client = admin(platform)
@@ -324,10 +325,9 @@ def test_wrong_statuses_and_unknown_feedback_are_refused() -> None:
     platform, ann, bob, game = world()
     sent, _ = feedback(platform, ann, "user", bob)
     client = admin(platform)
-    auth = ("", "s3cret")
-    assert client.post(f"/admin/feedback/{sent.id}/status", json={"status": "deleted"}, auth=auth).status_code == 422
-    assert client.post(f"/admin/feedback/{sent.id}/status", json={}, auth=auth).status_code == 422
-    assert client.post("/admin/feedback/nope/status", json={"status": "reviewed"}, auth=auth).status_code == 404
+    assert local_client(client.app).post(f"/admin/feedback/{sent.id}/status", json={"status": "deleted"}, headers={"X-Automation-Name": "Reviewer"}).status_code == 422
+    assert local_client(client.app).post(f"/admin/feedback/{sent.id}/status", json={}, headers={"X-Automation-Name": "Reviewer"}).status_code == 422
+    assert local_client(client.app).post("/admin/feedback/nope/status", json={"status": "reviewed"}, headers={"X-Automation-Name": "Reviewer"}).status_code == 404
     with pytest.raises(Exception, match="open, reviewed or dismissed"):
         platform.admin_set_feedback_status(feedback_id=sent.id, status="closed", changed_by="x")
 
@@ -338,12 +338,11 @@ def test_the_status_filter_shows_the_right_feedback() -> None:
     two, _ = feedback(platform, ann, "game", game, text="it flickers", kind="bug")
     three, _ = feedback(platform, ann, "platform", text="the menu is slow", kind="bug")
     client = admin(platform)
-    auth = ("Reviewer", "s3cret")
-    client.post(f"/admin/feedback/{one.id}/status", json={"status": "reviewed"}, auth=auth)
-    client.post(f"/admin/feedback/{two.id}/status", json={"status": "dismissed"}, auth=auth)
+    local_client(client.app).post(f"/admin/feedback/{one.id}/status", json={"status": "reviewed"}, headers={"X-Automation-Name": "Reviewer"})
+    local_client(client.app).post(f"/admin/feedback/{two.id}/status", json={"status": "dismissed"}, headers={"X-Automation-Name": "Reviewer"})
 
     def ids(**params):
-        return {r["id"] for r in client.get("/admin/feedback", params=params, auth=auth).json()["feedback"]}
+        return {r["id"] for r in local_client(client.app).get("/admin/feedback", params=params, headers={"X-Automation-Name": "Reviewer"}).json()["feedback"]}
 
     assert ids(status="open") == {three.id}
     assert ids(status="reviewed") == {one.id}
@@ -401,12 +400,11 @@ def test_query_mode_changes_a_status_with_bounded_reads_and_under_a_second() -> 
     import time
 
     http, client, store, sent = query_mode()
-    auth = ("Reviewer", "s3cret")
     for status in ("reviewed", "dismissed", "open"):
         client.queries = client.reads = 0
         client.read_paths.clear()
         started = time.perf_counter()
-        response = http.post(f"/admin/feedback/{sent[1].id}/status", json={"status": status}, auth=auth)
+        response = local_client(http.app).post(f"/admin/feedback/{sent[1].id}/status", json={"status": status}, headers={"X-Automation-Name": "Reviewer"})
         took = time.perf_counter() - started
         assert response.status_code == 200, response.text
         assert response.json()["status"] == status and response.json()["status_changed_by"] == "Reviewer"
@@ -421,22 +419,21 @@ def test_query_mode_changes_a_status_with_bounded_reads_and_under_a_second() -> 
         assert took < 1, took
     client.queries = 0
     client.read_paths.clear()
-    assert http.post("/admin/feedback/nope/status", json={"status": "reviewed"}, auth=auth).status_code == 404
+    assert local_client(http.app).post("/admin/feedback/nope/status", json={"status": "reviewed"}, headers={"X-Automation-Name": "Reviewer"}).status_code == 404
     assert client.queries == 1 and client.read_paths == []
 
 
 def test_query_mode_status_filter_and_listing_order() -> None:
     http, client, store, sent = query_mode()
-    auth = ("Reviewer", "s3cret")
     # The fake can't sort descending, which the "most reported" query needs: stand in
     # for that one query (and count it). The emulator test covers the real one.
     most_reported_calls = []
     store.most_reported = lambda limit=20: most_reported_calls.append(limit) or []
-    listing = lambda **params: http.get("/admin/feedback", params=params, auth=auth).json()["feedback"]
+    listing = lambda **params: local_client(http.app).get("/admin/feedback", params=params, headers={"X-Automation-Name": "Reviewer"}).json()["feedback"]
     before = [r["id"] for r in listing()]
     assert before == ["f2", "f1", "f0"]  # newest first
-    http.post("/admin/feedback/f0/status", json={"status": "reviewed"}, auth=auth)
-    http.post("/admin/feedback/f1/status", json={"status": "dismissed"}, auth=auth)
+    local_client(http.app).post("/admin/feedback/f0/status", json={"status": "reviewed"}, headers={"X-Automation-Name": "Reviewer"})
+    local_client(http.app).post("/admin/feedback/f1/status", json={"status": "dismissed"}, headers={"X-Automation-Name": "Reviewer"})
     # Seen right away (the change isn't hidden behind the read cache).
     assert [r["id"] for r in listing(status="open")] == ["f2"]
     assert [r["id"] for r in listing(status="reviewed")] == ["f0"]

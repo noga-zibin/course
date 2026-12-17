@@ -14,7 +14,6 @@
     "三目並べ"
   ],
   "description": "Place X or O in an empty square. Make a line of three to win. A full board without a line is a draw.",
-  "game_addition_request_id_and_secret": "example-only-declarative-tictactoe-replace-before-publishing",
   "allowed_player_counts": [
     2
   ],

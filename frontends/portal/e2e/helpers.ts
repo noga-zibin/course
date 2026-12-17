@@ -3,8 +3,7 @@ import path from 'node:path';
 import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 // Public credentials for the disposable loopback server in e2e/start-server.py.
 // Only administrator requests receive them; player contexts stay unprivileged.
-export const E2E_ADMIN_CREDENTIALS={username:'e2e-admin',password:'e2e-test-master'};
-export const E2E_ADMIN_HEADERS={Authorization:`Basic ${Buffer.from(`${E2E_ADMIN_CREDENTIALS.username}:${E2E_ADMIN_CREDENTIALS.password}`).toString('base64')}`};
+export const E2E_ADMIN_HEADERS={Accept:'application/json'};
 export async function loginAdmin(page:Page){
   const health=await page.context().request.get('/health');
   const origin=new URL(health.url()).origin;
@@ -42,16 +41,16 @@ export async function createUser(request:APIRequestContext,name:string){const re
 export async function createGame(request:APIRequestContext,name:string,openSeat=false){
   const payload=JSON.parse(fs.readFileSync(path.resolve(__dirname,`../../../games/declarative/tictactoe.json`),'utf8'));
   if(openSeat)payload.allowed_player_counts=[2,3];
-  payload.name=name;payload.game_addition_request_id_and_secret=uniqueName('shared-game-secret');
+  payload.name=name;
   return submitGameFixture(request,payload);
 }
 
 export async function submitGameFixture(request:APIRequestContext,payload:object):Promise<string>{
   const data={category:'miscellaneous',popularity_score:50,...payload};
-  let response=await request.post('/games/declarative',{data});
+  let response=await request.post('/games/declarative',{data,headers:E2E_ADMIN_HEADERS});
   for(let attempt=0;response.status()===429&&attempt<10;attempt++){
     await new Promise(resolve=>setTimeout(resolve,1000));
-    response=await request.post('/games/declarative',{data});
+    response=await request.post('/games/declarative',{data,headers:E2E_ADMIN_HEADERS});
   }
   expect(response.status(),await response.text()).toBe(201);
   return (await response.json()).id;

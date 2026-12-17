@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request, ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,7 +32,7 @@ def request(base, path, *, payload=None, raw=False):
         method=method,
     )
     try:
-        with urlopen(req, timeout=40) as response:
+        with build_opener(ProxyHandler({})).open(req, timeout=40) as response:
             return response.read() if raw else json.load(response)
     except HTTPError as exc:
         # Validation error responses may include submitted content or credentials.
@@ -46,7 +46,7 @@ def image_for(entry):
     return {"caption": entry["caption"], "svg": source.read_text()}
 
 
-def update_cover(base, entry, *, secret):
+def update_cover(base, entry, *, apply):
     path = "/games/" + entry["id"]
     image = image_for(entry)
     digest = hashlib.sha256(image["svg"].encode()).hexdigest()
@@ -58,13 +58,10 @@ def update_cover(base, entry, *, secret):
         return "current"
     if current_digest != entry["previous_sha256"]:
         return "changed since review"
-    if secret is None:
+    if not apply:
         return "ready"
 
-    updated = request(base, path, payload={
-        "game_addition_request_id_and_secret": secret,
-        "cover": image,
-    })
+    updated = request(base, path, payload={"cover": image})
     if updated["version"] != current["version"] or updated["cover_url"] == current["cover_url"]:
         raise ValueError("Cover update did not retain the gameplay version and refresh the URL")
     published_svg = request(base, updated["cover_url"], raw=True)
@@ -73,7 +70,7 @@ def update_cover(base, entry, *, secret):
     return "updated"
 
 
-def publish(base, entries, *, secret):
+def publish(base, entries, *, apply):
     schema = request(base, "/openapi.json")
     properties = schema["paths"]["/games/{game_id}"]["patch"]["requestBody"]["content"]["application/json"]["schema"]["properties"]
     if "cover" not in properties:
@@ -84,7 +81,7 @@ def publish(base, entries, *, secret):
         name = entry["name"]
         for attempt in range(4):
             try:
-                status = update_cover(base, entry, secret=secret)
+                status = update_cover(base, entry, apply=apply)
                 break
             except RequestFailed as exc:
                 if exc.status == 404:
@@ -104,28 +101,22 @@ def publish(base, entries, *, secret):
         counts[status] = counts.get(status, 0) + 1
         print(f"{status}  {name}", flush=True)
     print(json.dumps(counts, sort_keys=True))
-    valid = {"updated", "current"} if secret else {"ready", "current"}
+    valid = {"updated", "current"} if apply else {"ready", "current"}
     return 0 if counts.keys() <= valid else 1
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
-    parser.add_argument("--base-url", default="https://buildplay.fun")
-    parser.add_argument("--config", type=Path, help="Private deployment configuration for applying covers")
+    parser.add_argument("--base-url", default="http://127.0.0.1:8003")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--game-id", action="append", help="Review or publish only these game IDs")
     args = parser.parse_args()
     address = urlsplit(args.base_url)
     if address.scheme != "https" and address.hostname not in {"127.0.0.1", "localhost", "::1"}:
         parser.error("a remote API requires HTTPS")
-    secret = None
-    if args.apply:
-        if args.config is None:
-            parser.error("--apply requires --config")
-        secret = json.loads(args.config.read_text()).get("master_password")
-        if not isinstance(secret, str) or not secret:
-            parser.error("the private configuration must contain a master password")
+    if args.apply and args.base_url.rstrip("/") != "http://127.0.0.1:8003":
+        parser.error("Apply changes through the VM loopback listener")
     entries = json.loads(args.manifest.read_text())
     for entry in entries:
         entry["source"] = str(args.manifest.resolve().parent / entry["source"])
@@ -133,7 +124,7 @@ def main():
         entries = [entry for entry in entries if entry["id"] in args.game_id]
         if len(entries) != len(set(args.game_id)):
             parser.error("game IDs must be in the review manifest")
-    raise SystemExit(publish(args.base_url.rstrip("/"), entries, secret=secret))
+    raise SystemExit(publish(args.base_url.rstrip("/"), entries, apply=args.apply))
 
 
 if __name__ == "__main__":

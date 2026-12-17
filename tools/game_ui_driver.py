@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import secrets
 import time
 import urllib.error
@@ -113,37 +112,19 @@ def save_private(path, data):
         temporary.unlink(missing_ok=True)
 
 
-class ExistingPublication(RuntimeError):
-    def __init__(self, game_id):
-        self.existing_game_id = game_id
-        super().__init__("The submission secret already identifies a published game")
-
-
 def request(base, path, data=None, *, method=None):
     raw = None if data is None else json.dumps(data, ensure_ascii=False).encode()
     for attempt in range(5):
         req = urllib.request.Request(base + path, data=raw, method=method,
                                      headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=210) as response:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=210) as response:
                 return json.load(response)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")
-            if exc.code == 409 and path == "/games/declarative":
-                try:
-                    response = json.loads(detail)
-                    message = response.get("detail") if isinstance(response, dict) else None
-                except ValueError:
-                    message = None
-                existing = re.fullmatch(
-                    r"(?:This secret already belongs to a game|game already exists); "
-                    r"use PATCH /games/([A-Za-z0-9_-]{1,100})", message,
-                ) if isinstance(message, str) else None
-                if existing:
-                    raise ExistingPublication(existing.group(1)) from None
             # A concurrent catalog/translation write may reject the transaction
             # before commit. PATCH retries retain the same target and payload;
-            # creation retries retain the same unique submission secret.
+            # creation retries match the same recorded candidate.
             publication = path == "/games/declarative" or method == "PATCH"
             read_only = (method or ("POST" if data is not None else "GET")) == "GET"
             retryable = (exc.code == 429 or (exc.code == 409 and publication)
@@ -153,14 +134,5 @@ def request(base, path, data=None, *, method=None):
                 wait = int(retry_after) if retry_after.isdigit() else 5
                 time.sleep(min(60, max(wait, 5 * 2**attempt)))
                 continue
-            private_keys = {"secret", "game_addition_request_id_and_secret"}
-            parts = urllib.parse.urlsplit(path)
-            query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-            private_values = [value for key, value in query if key in private_keys]
-            private_values += [data[key] for key in private_keys if data and data.get(key)]
-            safe_path = urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode([
-                (key, "[private secret]" if key in private_keys else value) for key, value in query
-            ])))
-            for value in private_values:
-                detail = detail.replace(value, "[private secret]")
+            safe_path = urllib.parse.urlsplit(path).path
             raise RuntimeError(f"{safe_path}: HTTP {exc.code}: {detail[:5000]}") from None

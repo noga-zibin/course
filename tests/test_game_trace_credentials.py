@@ -1,65 +1,74 @@
-"""Authoring traces retain exact inputs without persisting authorizing secrets."""
+"""Build sends no credentials and only uses local authoring routes."""
 
 import json
 
 import pytest
 
-from game_platform import game_traces
+from game_platform import game_builder, game_traces
+from game_platform.agent_import import GameSubmission
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
+from game_platform.tests.test_agent_import import payload
 
 
-@pytest.mark.parametrize("secret", ["synthetic-game-secret-0123456789", "synthetic-admin", "管理凭据"])
-def test_trace_storage_omits_credentials_and_authenticated_read_reconstructs_inputs(secret):
+def test_builder_stages_over_loopback_without_credentials(monkeypatch):
     store = query_store("private_trace_credentials")
-    body = {"name": "Example", "game_addition_request_id_and_secret": secret,
-            "server_code": "const game = {};"}
+    api = Api(store=store)
+    agent = game_builder.BuildAgent("builder", "http://127.0.0.1")
+    body = GameSubmission.model_validate(payload())
+    requests = []
+
+    def send(origin, path, *, body, method, timeout):
+        requests.append((path, body))
+        result = api.local.request(method or "POST", path, json=body)
+        assert result.is_success, result.text
+        return result.json()
+
+    monkeypatch.setattr(game_builder, "request_json", send)
+    monkeypatch.setattr("game_platform.agent_import.verify_submission", lambda body: {})
+    monkeypatch.setattr(game_traces, "run_server_checks_subprocess", lambda body: {"passed": True})
     try:
-        row = game_traces.record_submission(store, secret=secret, game_name=body["name"], body_dict=body)
-        assert secret not in json.dumps(store.client.docs, ensure_ascii=False, default=str)
-        loaded = game_traces.load_submission_body(store, row, secret=secret)
-        assert loaded == body
-        assert game_traces.inputs_hash(loaded) == row["inputs_hash"]
-        with pytest.raises(ValueError, match="credential"):
-            game_traces.load_submission_body(store, row)
-        with pytest.raises(ValueError, match="credential"):
-            game_traces.load_submission_body(store, row, secret="incorrect")
+        common = agent.stage_tests(body, lambda stage: None)
+        row = game_traces.submission_by_id(store, common["submission_id"])
+        assert row["ui_required"]
+        assert game_traces.load_submission_body(store, row) == body.model_dump()
+        assert set(common) == {"submission_id"}
+        assert api.client.get("/game-test/submission", params=common).status_code == 401
+        response = api.local.get("/game-test/submission", params=common)
+        assert response.json()["body"] == body.model_dump()
+        recorded = json.dumps([requests, store.client.docs, response.json()], ensure_ascii=False, default=str)
+        assert "game_addition_request_id_and_secret" not in recorded
     finally:
+        api.client.close()
         store.close()
 
 
-def test_existing_unredacted_trace_remains_readable_without_rewriting_storage():
+def test_old_submission_is_not_publishable_and_audit_read_strips_plaintext():
     store = query_store("legacy_trace_credentials")
-    body = {"name": "Legacy", "game_addition_request_id_and_secret": "legacy-game-secret"}
     try:
-        row = game_traces.record_submission(store, secret="legacy-game-secret", game_name=body["name"], body_dict=body)
-        ref = store.ref(game_traces.TRACE_KIND, row["id"])
-        legacy = {key: value for key, value in row.items() if key not in {"id", "credential_redacted"}}
+        submission_id = "b" * 32
+        ref = store.ref(game_traces.TRACE_KIND, submission_id)
+        legacy = {"kind": "submission", "chunks": 1, "secret_hash": "legacy"}
         store.raw_put(ref, legacy)
+        body = {"name": "Legacy", "game_addition_request_id_and_secret": "legacy-game-secret"}
         store.raw_put(ref.collection("chunks").document("000000"), {"text": game_traces.canonical_json(body)})
-        before = json.dumps(store.client.docs, sort_keys=True, ensure_ascii=False, default=str)
-        assert game_traces.load_submission_body(store, {"id": row["id"], **legacy}) == body
-        assert json.dumps(store.client.docs, sort_keys=True, ensure_ascii=False, default=str) == before
+        assert game_traces.submission_by_id(store, submission_id) is None
+        assert game_traces.load_submission_body(store, {"id": submission_id, **legacy}) == {"name": "Legacy"}
     finally:
         store.close()
 
 
 @pytest.mark.parametrize("stored", [False, True])
-def test_invalid_authoring_payload_never_echoes_master_credential(stored):
-    secret = "M4st3r!"
+def test_invalid_authoring_payload_is_rejected(stored):
     store = query_store("trace_invalid_credential")
-    api = Api(store=store, master_password=secret)
-    body = {"game_addition_request_id_and_secret": secret}
+    api = Api(store=store)
     try:
         if stored:
-            row = game_traces.record_submission(store, secret=secret, game_name="Invalid", body_dict=body)
-            response = api.client.post("/game-test/server-check",
-                json={"secret": secret, "submission_id": row["id"]})
+            row = game_traces.record_submission(store, game_name="Invalid", body_dict={})
+            response = api.local.post("/game-test/server-check", json={"submission_id": row["id"]})
         else:
-            response = api.client.post("/game-test/submissions",
-                json={"secret": secret, "game_name": "Invalid", "body": body})
+            response = api.local.post("/game-test/submissions", json={"game_name": "Invalid", "body": {}})
         assert response.status_code == 422
-        assert secret not in response.text
     finally:
         api.client.close()
         store.close()

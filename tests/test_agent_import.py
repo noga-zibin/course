@@ -55,7 +55,7 @@ def assert_no_games(api):
 def test_new_game_requires_catalog_metadata_and_aliases(api, route, field):
     body = payload()
     del body[field]
-    response = api.client.post(route, json=body)
+    response = api.local.post(route, json=body)
     assert response.status_code == 422
     assert ['body', field] in [error['loc'] for error in response.json()['detail']]
 
@@ -107,10 +107,10 @@ def test_category_assignment_and_metadata_only_move_between_carousels(api):
     assert set(category_schema['enum']) == allowed
 
     for invalid in ('new', 'popular', 'unknown'):
-        assert api.client.post('/games/declarative', json={**body, 'category': invalid}).status_code == 422
+        assert api.local.post('/games/declarative', json={**body, 'category': invalid}).status_code == 422
 
     for invalid in (-1, 100.1, '90', True, None):
-        assert api.client.post('/games/declarative', json={**body, 'popularity_score': invalid}).status_code == 422
+        assert api.local.post('/games/declarative', json={**body, 'popularity_score': invalid}).status_code == 422
 
     api.platform._clock = lambda: dt.datetime(2026, 12, 2, tzinfo=dt.UTC)
     game = api.ok('POST', '/games/declarative', json={**body, 'category': 'race'})
@@ -126,9 +126,8 @@ def test_category_assignment_and_metadata_only_move_between_carousels(api):
     assert game_id not in category_ids('miscellaneous')
 
     path = f'/games/{game_id}'
-    secret = {'game_addition_request_id_and_secret': body['game_addition_request_id_and_secret']}
-    assert api.client.patch(path, json={**secret, 'category': None}).status_code == 422
-    updated = api.ok('PATCH', path, json={**secret, 'category': 'word-puzzles', 'popularity_score': 92.5})
+    assert api.local.patch(path, json={'category': None}).status_code == 422
+    updated = api.ok('PATCH', path, json={'category': 'word-puzzles', 'popularity_score': 92.5})
     assert updated['version'] == game['version']
     assert updated['popularity_score'] == 92.5
     assert api.ok('GET', path)['category'] == 'word-puzzles'
@@ -146,10 +145,9 @@ def test_match_display_can_be_changed_on_a_pinned_package(api):
     stored = api.platform._store.get_game(game['id'])
     api.platform._store.add_game_version(replace(stored, version=stored.version + 1))
 
-    secret = {'game_addition_request_id_and_secret': body['game_addition_request_id_and_secret']}
-    rejected = api.client.patch(path, json={**secret, 'match_display': {'unsupported_option': True}})
+    rejected = api.local.patch(path, json={'match_display': {'unsupported_option': True}})
     assert rejected.status_code == 422
-    updated = api.ok('PATCH', path, json={**secret, 'match_display': {'controls_below_board': True}})
+    updated = api.ok('PATCH', path, json={'match_display': {'controls_below_board': True}})
     assert updated['version'] == game['version'] + 1
     loaded = api.ok('GET', pinned)
     assert loaded['match_display'] == {'controls_below_board': True}
@@ -160,9 +158,9 @@ def test_match_display_can_be_changed_on_a_pinned_package(api):
     assert loaded['server_code'] == game['server_code']
 
 
-def test_anonymous_import_publishes_an_ownerless_game(api):
+def test_loopback_import_publishes_an_ownerless_game(api):
     body = payload()
-    result = api.client.post('/games', json=body)
+    result = api.local.post('/games', json=body)
     assert result.status_code == 201, result.text
     g = result.json()
     assert 'owner_user_id' not in g
@@ -173,14 +171,12 @@ def test_anonymous_import_publishes_an_ownerless_game(api):
     assert api.request('POST', f"/games/{g['id']}/unpublish", as_user=owner).status_code == 401
 
 
-def test_resubmission_with_the_same_request_id_updates_the_game(api):
+def test_patch_updates_the_game(api):
     owner = api.new_user('Owner')
-    secret = 'resubmit-secret-0123456789'
-    body = payload(); body['game_addition_request_id_and_secret'] = secret
+    body = payload()
     first = api.ok('POST', '/games', as_user=owner, json=body)
     assert first['version'] == 1
     updated = payload()
-    updated['game_addition_request_id_and_secret'] = secret
     updated['description'] = 'Reach three by adding one, now with a twist.'
     updated['translations'] = translations_for(updated)
     second = api.ok('PATCH', f"/games/{first['id']}", as_user=owner, json=updated)
@@ -200,8 +196,7 @@ def test_resubmission_may_redesign_the_state_shape(api):
     contract (additionalProperties: false, requires n) could never pass
     against the redesigned code."""
     owner = api.new_user('Owner')
-    secret = 'redesign-secret-0123456789'
-    body = payload(); body['game_addition_request_id_and_secret'] = secret
+    body = payload()
     first = api.ok('POST', '/games', as_user=owner, json=body)
     assert first['version'] == 1
 
@@ -213,7 +208,6 @@ def test_resubmission_may_redesign_the_state_shape(api):
         return value
 
     updated = payload()
-    updated['game_addition_request_id_and_secret'] = secret
     updated['server_code'] = (
         updated['server_code']
         .replace('{n:0}', '{m:0}')
@@ -235,76 +229,44 @@ def test_resubmission_may_redesign_the_state_shape(api):
 
 def test_identical_resubmission_is_a_noop(api):
     owner = api.new_user('Owner')
-    body = payload(); body['game_addition_request_id_and_secret'] = 'identical-secret-0123456789'
+    body = payload()
     first = api.ok('POST', '/games', as_user=owner, json=body)
     second = api.ok('PATCH', f"/games/{first['id']}", as_user=owner, json=body)
     assert second['id'] == first['id'] and second['version'] == 1
     assert api.ok('GET', '/games') != [] and len(api.ok('GET', '/games')) == 1
 
 
-def test_a_missing_request_id_is_rejected(api):
-    owner = api.new_user('Owner')
-    body = payload(); del body['game_addition_request_id_and_secret']
-    assert api.request('POST', '/games', as_user=owner, json=body).status_code == 422
+@pytest.mark.parametrize("path", ["/games", "/games/declarative"])
+def test_external_submissions_are_rejected_even_with_a_fresh_secret(api, path):
+    owner = api.new_user("Owner")
+    legacy = "previously-valid-secret-0123456789"
+    body = {**payload(), "game_addition_request_id_and_secret": legacy}
+    for headers in ({}, {"X-User-Id": owner, "X-User-Password": api.passwords_by_user_id[owner]}):
+        response = api.client.post(path, headers=headers, json=body)
+        assert response.status_code == 401
+    assert api.client.post(path, auth=("builder", legacy), json=payload()).status_code == 401
+    assert api.local.post(path, json=body).status_code == 422
     assert_no_games(api)
 
 
-def test_a_different_secret_creates_a_new_game(api):
-    owner = api.new_user('Owner')
-    body = payload(); body['game_addition_request_id_and_secret'] = 'secret-one-0123456789'
-    first = api.ok('POST', '/games', as_user=owner, json=body)
-    body['game_addition_request_id_and_secret'] = 'secret-two-0123456789'
-    second = api.ok('POST', '/games', as_user=owner, json=body)
+def test_loopback_can_create_distinct_games_without_a_game_secret(api):
+    first = api.ok('POST', '/games', json=payload())
+    second = api.ok('POST', '/games', json=payload())
     assert second['id'] != first['id']
     assert len(api.ok('GET', '/games')) == 2
-
-
-def test_short_request_id_is_rejected(api):
-    owner = api.new_user('Owner')
-    body = payload(); body['game_addition_request_id_and_secret'] = 'too-short'
-    assert api.request('POST', '/games', as_user=owner, json=body).status_code == 422
-    assert_no_games(api)
-
-
-def test_anonymous_resubmission_updates_an_ownerless_game(api):
-    secret = 'anonymous-secret-0123456789'
-    body = payload(); body['game_addition_request_id_and_secret'] = secret
-    first = api.ok('POST', '/games', json=body)
-    assert 'owner_user_id' not in first
-    updated = payload()
-    updated['game_addition_request_id_and_secret'] = secret
-    updated['description'] = 'Reach three by adding one, anonymously updated.'
-    updated['translations'] = translations_for(updated)
-    second = api.ok('PATCH', f"/games/{first['id']}", json=updated)
-    assert second['id'] == first['id'] and second['version'] == 1
-    assert 'owner_user_id' not in second
-
-
-def test_resubmission_by_another_user_updates_via_the_secret(api):
-    first_owner = api.new_user('First'); second_owner = api.new_user('Second')
-    secret = 'shared-secret-0123456789'
-    body = payload(); body['game_addition_request_id_and_secret'] = secret
-    first = api.ok('POST', '/games', as_user=first_owner, json=body)
-    updated = payload()
-    updated['game_addition_request_id_and_secret'] = secret
-    updated['description'] = 'Reach three by adding one, updated by another account.'
-    updated['translations'] = translations_for(updated)
-    second = api.ok('PATCH', f"/games/{first['id']}", as_user=second_owner, json=updated)
-    assert second['id'] == first['id'] and second['version'] == 1
-    assert 'owner_user_id' not in second
 
 
 def test_irrelevant_account_headers_do_not_skip_upload_validation(api):
     owner = api.new_user('Owner')
     headers = {'X-User-Id': owner, 'X-User-Password': 'wrong', 'Content-Type': 'application/json'}
-    response = api.client.post('/games', content=b'not json', headers=headers)
+    response = api.local.post('/games', content=b'not json', headers=headers)
     assert response.status_code == 422
     assert_no_games(api)
 
 
-def test_anonymous_malformed_body_is_rejected_by_validation(api):
+def test_authenticated_malformed_body_is_rejected_by_validation(api):
     headers = {'Content-Type': 'application/json'}
-    response = api.client.post('/games', content=b'not json', headers=headers)
+    response = api.local.post('/games', content=b'not json', headers=headers)
     assert response.status_code == 422
     assert_no_games(api)
 
@@ -407,11 +369,11 @@ def test_reject_test_case_roster_outside_allowed_player_counts(api):
 def test_streaming_limit_and_media_types(api):
     owner = api.new_user('Owner')
     headers = {'X-User-Id': owner, 'X-User-Password': api.passwords_by_user_id[owner]}
-    assert api.client.post('/games', content='{}', headers=headers).status_code == 415
+    assert api.local.post('/games', content='{}', headers=headers).status_code == 415
     headers['Content-Type'] = 'application/json'
-    assert api.client.post('/games', content=iter([b'x' * 450001] * 2), headers=headers).status_code == 413
+    assert api.local.post('/games', content=iter([b'x' * 450001] * 2), headers=headers).status_code == 413
     headers['Content-Encoding'] = 'gzip'
-    assert api.client.post('/games', content='{}', headers=headers).status_code == 415
+    assert api.local.post('/games', content='{}', headers=headers).status_code == 415
     assert_no_games(api)
 
 
@@ -463,7 +425,7 @@ def test_openapi_documents_complete_payload(api):
     body = schema['paths']['/games']['post']['requestBody']
     required = body['content']['application/json']['schema']['required']
     assert {'unit_tests', 'translations', 'walkthrough'} <= set(required)
-    # The schema is public now: credentials are optional for the whole endpoint.
+    assert schema["paths"]["/games"]["post"]["security"]
     assert api.ok('GET', '/games/schema')['additionalProperties'] is False
     # The old /agent/games path is gone: the import lives at POST /games now.
     assert api.client.post('/agent/games', json=payload()).status_code == 404
@@ -473,7 +435,7 @@ def test_malformed_json_and_server_error_do_not_echo_source(api, monkeypatch):
     owner = api.new_user('Owner')
     headers = {'X-User-Id': owner, 'X-User-Password': api.passwords_by_user_id[owner],
                'Content-Type': 'application/json'}
-    result = api.client.post('/games', content='{"private-source":', headers=headers)
+    result = api.local.post('/games', content='{"private-source":', headers=headers)
     assert result.status_code == 422 and 'private-source' not in result.text
     def fail(*args, **kwargs):
         return subprocess.CompletedProcess(args=[], returncode=1, stdout='', stderr='secret internal path')
@@ -492,104 +454,38 @@ def test_existing_games_untouched(api):
     assert api.ok('GET', f'/games/{existing}') == before
 
 
-def test_import_stores_only_the_secret_hash(api):
+def test_import_and_update_do_not_store_credentials(api):
     import hashlib
     import json
-    secret = 'hash-storage-secret-0123456789'
-    body = payload(); body['game_addition_request_id_and_secret'] = secret
-    created = api.ok('POST', '/games', json=body)
+    created = api.ok('POST', '/games', json=payload())
+    path = f"/games/{created['id']}"
+    updated = api.ok('PATCH', path, json={'name': 'Updated'})
+    assert updated['name'] == 'Updated'
     package = api.platform.find_game_by_id(created['id']).import_package
-    assert package['game_addition_request_secret_hash'] == \
-        hashlib.sha256(secret.encode()).hexdigest()
-    assert 'game_addition_request_id_and_secret' not in package
-    assert secret not in json.dumps(package)
+    assert not {'game_addition_request_id_and_secret', 'game_addition_request_secret_hash'} & package.keys()
+    assert api.local.patch('/games/no-such-game', json={'name': 'Test'}).status_code == 404
+    assert api.local.patch(path, json={'game_id': 'wrong'}).status_code == 422
 
 
-def master_api():
-    from game_platform.tests.helpers import Api
-    return Api(master_password='the-master-password-0123')
-
-
-def test_master_password_with_game_id_updates_the_named_game():
+@pytest.mark.parametrize("plaintext", [True, False])
+def test_legacy_game_credentials_have_no_authority_and_are_removed_on_update(api, plaintext):
     import hashlib
-    api = master_api()
-    secret = 'real-secret-0123456789abcdef'
-    body = payload(); body['game_addition_request_id_and_secret'] = secret
-    first = api.ok('POST', '/games', json=body)
-    updated = payload()
-    updated['game_addition_request_id_and_secret'] = 'the-master-password-0123'
-    updated['description'] = 'Refactored without knowing the secret.'
-    updated['translations'] = translations_for(updated)
-    second = api.ok('PATCH', f"/games/{first['id']}", json=updated)
-    assert second['id'] == first['id'] and second['version'] == 1
-    assert second['description'] == updated['description']
-    # The game kept its own secret: the stored hash is unchanged, and the
-    # real secret still updates the game afterwards.
-    package = api.platform.find_game_by_id(first['id']).import_package
-    assert package['game_addition_request_secret_hash'] == \
-        hashlib.sha256(secret.encode()).hexdigest()
-    again = payload(); again['game_addition_request_id_and_secret'] = secret
-    again['description'] = 'Updated with the real secret again.'
-    again['translations'] = translations_for(again)
-    third = api.ok('PATCH', f"/games/{first['id']}", json=again)
-    assert third['id'] == first['id'] and third['version'] == 1
-
-
-def test_master_password_without_game_id_is_rejected():
-    api = master_api()
-    body = payload()
-    body['game_addition_request_id_and_secret'] = 'the-master-password-0123'
-    assert api.request('POST', '/games', json=body).status_code == 422
-    assert_no_games(api)
-
-
-def test_master_password_with_an_unknown_game_id_is_rejected():
-    api = master_api()
-    body = payload()
-    body['game_addition_request_id_and_secret'] = 'the-master-password-0123'
-    assert api.request('PATCH', '/games/no-such-game', json=body).status_code == 404
-    assert_no_games(api)
-
-
-def test_game_id_must_belong_to_the_secret(api):
-    secret = 'pinned-secret-0123456789'
-    body = payload(); body['game_addition_request_id_and_secret'] = secret
-    first = api.ok('POST', '/games', json=body)
-    wrong = payload()
-    wrong['game_addition_request_id_and_secret'] = 'other-secret-0123456789'
-    assert api.request('PATCH', f"/games/{first['id']}", json=wrong).status_code == 403
-    assert api.ok('GET', f"/games/{first['id']}")['version'] == 1
-    pinned = payload(); pinned['game_addition_request_id_and_secret'] = secret
-    pinned['description'] = 'Pinned update.'
-    pinned['translations'] = translations_for(pinned)
-    second = api.ok('PATCH', f"/games/{first['id']}", json=pinned)
-    assert second['id'] == first['id'] and second['version'] == 1
-
-
-def test_legacy_plaintext_package_still_matches_and_migrates(api):
-    import hashlib
-    from dataclasses import replace
     secret = 'legacy-secret-0123456789'
-    body = payload(); body['game_addition_request_id_and_secret'] = secret
-    first = api.ok('POST', '/games', json=body)
-    # Rewrite the stored record the way pre-hash-only records look.
+    digest = hashlib.sha256(secret.encode()).hexdigest()
+    first = api.ok('POST', '/games', json=payload())
     platform = api.platform
     game = platform.find_game_by_id(first['id'])
-    legacy_package = {k: v for k, v in game.import_package.items()
-                      if k != 'game_addition_request_secret_hash'}
-    legacy_package['game_addition_request_id_and_secret'] = secret
-    platform._store._game_versions[first['id']][0] = \
-        replace(game, import_package=legacy_package)
-    assert platform.find_game_by_addition_request_id(secret).id == first['id']
-    updated = payload(); updated['game_addition_request_id_and_secret'] = secret
-    updated['description'] = 'Migrated on resubmission.'
-    updated['translations'] = translations_for(updated)
-    second = api.ok('PATCH', f"/games/{first['id']}", json=updated)
-    assert second['id'] == first['id'] and second['version'] == 1
-    migrated = platform.find_game_by_id(first['id']).import_package
+    legacy = {'game_addition_request_id_and_secret': secret} if plaintext else {'game_addition_request_secret_hash': digest}
+    platform._store._game_versions[game.id][0] = replace(game, import_package={**game.import_package, **legacy})
+    path = f"/games/{game.id}"
+    assert api.client.patch(path, json={'game_addition_request_id_and_secret': secret, 'name': 'Rejected'}).status_code == 401
+    assert api.client.delete(path, headers={'X-Game-Secret': secret}).status_code == 401
+    assert api.client.post(path + '/unpublish', headers={'X-Game-Secret': secret}).status_code == 401
+    updated = api.ok('PATCH', path, json={'description': 'Migrated on update.'})
+    assert updated['id'] == game.id and updated['version'] == 1
+    migrated = platform.find_game_by_id(game.id).import_package
     assert 'game_addition_request_id_and_secret' not in migrated
-    assert migrated['game_addition_request_secret_hash'] == \
-        hashlib.sha256(secret.encode()).hexdigest()
+    assert 'game_addition_request_secret_hash' not in migrated
 
 
 def test_workflow_limit_rejects_before_storage(api):
@@ -610,7 +506,7 @@ def test_upload_timeout_releases_capacity(api, monkeypatch):
         await asyncio.sleep(.05)
         yield b'{}'
     monkeypatch.setattr(module.Request, 'stream', slow_stream)
-    assert api.client.post('/games', content='{}', headers=headers).status_code == 408
+    assert api.local.post('/games', content='{}', headers=headers).status_code == 408
     slots = api.client.app.state.import_slots
     assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
     slots.release(); slots.release()

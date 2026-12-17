@@ -43,8 +43,6 @@ from game_platform.models import (
     GameRules,
     GameTestSeeds,
     GameVersionError,
-    package_secret_hash,
-    with_package_secret_hash,
     Invite,
     InviteAcceptance,
     LinkedAccount,
@@ -2278,25 +2276,13 @@ class GamePlatform:
         server_code: str | None = None,
         game_schemas: dict[str, JsonValue] | None = None,
         import_package: dict[str, JsonValue] | None = None,
-        request_id: str | None = None,
         existing_game_id: str | None = None,
-        preserve_secret: bool = False,
-        _create_only: bool = False,
         _expected_game: Game | None = None,
     ) -> Game:
-        """Creates a published game, or updates the one imported with [request_id]
-        (see agent_import). The find and the create/update happen under one lock, so
-        two concurrent resubmissions with the same id — a retry while the first is
-        still running, say — cannot create a duplicate. Games belong to the
-        platform: possession of the request id is the authorization; games have no
-        user owner. A resubmission that changes nothing returns the game as is.
-        A resubmission of an unpublished game re-publishes it: the import publishes.
+        """Create once per publication or update an explicit platform game.
 
-        [existing_game_id] names the update target directly instead of finding
-        it by [request_id]: the master-password path, where the presented
-        credential authorizes any game but identifies none. [preserve_secret]
-        then keeps the target's own stored secret hash, so the game's real
-        request id keeps working after a master-password update.
+        Authorization happens at the HTTP boundary. The publication ID only
+        identifies retries, including a lost response to the last play test.
         """
         with self._lock:
             existing = None
@@ -2304,23 +2290,8 @@ class GamePlatform:
                 existing = self.find_game_by_id(existing_game_id)
                 if existing is None:
                     raise InvalidRequestError(f"no game with id {existing_game_id}")
-            elif request_id is not None:
-                existing = self.find_game_by_addition_request_id(request_id)
-            if existing is not None and _create_only:
-                raise ConflictError(f"game already exists; use PATCH /games/{existing.id}")
             if _expected_game is not None and existing != _expected_game:
                 raise ConflictError("game changed during validation; retry the PATCH against its latest content")
-            # Only the request id's hash is ever stored: a resubmission is
-            # found by comparing hashes, so the plaintext never persists,
-            # whatever the package itself carried.
-            if import_package is not None:
-                if preserve_secret and existing is not None:
-                    digest = package_secret_hash(existing.import_package)
-                elif request_id is not None:
-                    digest = hashlib.sha256(request_id.encode("utf-8")).hexdigest()
-                else:
-                    digest = package_secret_hash(import_package)
-                import_package = with_package_secret_hash(import_package, digest)
             if existing is not None:
                 game = self.update_game(
                     game_id=existing.id,
@@ -2363,25 +2334,6 @@ class GamePlatform:
                     import_package=import_package,
                 )
             return game
-
-    def find_game_by_addition_request_id(self, request_id: str) -> Game | None:
-        """The published game imported with [request_id] (see agent_import: the
-        agent's `game_addition_request_id_and_secret`), or None. Only the id's
-        SHA-256 hash is stored on the game's import package, so the lookup
-        hashes the presented id and compares hashes; packages written before
-        the hash-only change, which carry the id itself, match too (see
-        models.package_secret_hash). The lookup scans game metadata and reads
-        code only for the matching game. Unpublished
-        games are included: a resubmission of one re-publishes it (see
-        import_agent_game)."""
-        digest = hashlib.sha256(request_id.encode("utf-8")).hexdigest()
-        reader = getattr(self._store, 'list_games_without_code', self._store.list_games)
-        with self._lock:
-            for game in reader(include_unpublished=True):
-                stored = package_secret_hash(game.import_package)
-                if stored is not None and secrets.compare_digest(stored, digest):
-                    return self._store.get_game(game.id)
-        return None
 
     def find_game_by_id(self, game_id: str) -> Game | None:
         """The non-deleted game with [game_id], published or not, or None."""
@@ -3010,7 +2962,7 @@ class GamePlatform:
                 # rendering the previous spec against a different game.
                 raise InvalidRequestError(
                     "Update declarative game code, rules or schemas through "
-                    "PATCH /games/{game_id} with its secret or the master password"
+                    "PATCH /games/{game_id} over loopback"
                 )
             server_contract_changed = (
                 updated.server_code != game.server_code

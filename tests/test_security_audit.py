@@ -94,10 +94,10 @@ def test_non_loopback_google_only_admin_starts_without_shared_master_and_fails_c
     with patch("sys.argv", ["server", "--config", str(path)]), \
             patch.object(main.uvicorn, "run", side_effect=lambda app, **kwargs: apps.append(app)):
         main.main()
-    assert apps[0].state.master_password == ""
+    assert not hasattr(apps[0].state, "master_password")
     client = TestClient(apps[0], base_url="https://testserver", follow_redirects=False)
     assert client.get("/console").status_code == 303
-    assert client.get("/admin/stats").status_code == 503
+    assert client.get("/admin/stats").status_code == 401
     with patch("game_platform.admin_auth.verify_google_admin_token", return_value=ProviderProfile(
         "fixture-subject", "Teacher", "teacher@example.test", "")):
         assert client.post("/auth/admin-session", json={"id_token": "fresh-proof"}).status_code == 200
@@ -163,7 +163,7 @@ def test_expensive_test_endpoints_share_the_import_concurrency_budget(api, path)
     assert slots.acquire(blocking=False)
     assert slots.acquire(blocking=False)
     try:
-        response = api.request("POST", path, json={"secret":"isolated-test-secret", "submission_id":"test"})
+        response = api.request("POST", path, json={"submission_id":"test"})
         assert response.status_code == 429
         assert response.headers["Retry-After"] == "15"
     finally:

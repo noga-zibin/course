@@ -39,7 +39,7 @@ def test_private_manifest_preserves_both_visibility_classes(tmp_path):
     assert publisher.reviewed_games(path) == rows
 
 
-def test_publisher_only_patches_the_boolean_and_secret_then_accepts_reruns(monkeypatch):
+def test_publisher_only_patches_the_boolean_then_accepts_reruns(monkeypatch):
     row, game = row_and_current()
     writes = []
 
@@ -51,11 +51,10 @@ def test_publisher_only_patches_the_boolean_and_secret_then_accepts_reruns(monke
         return dict(game)
 
     monkeypatch.setattr(publisher, "request", request)
-    result = publisher.publish("https://example.test", [row], secret="private")
-    assert writes == [{"all_state_public": True,
-                       "game_addition_request_id_and_secret": "private"}]
+    result = publisher.publish("https://example.test", [row], apply=True)
+    assert writes == [{"all_state_public": True}]
     assert result[0]["action"] == "updated"
-    assert publisher.publish("https://example.test", [row], secret="private")[0]["action"] == "already_current"
+    assert publisher.publish("https://example.test", [row], apply=True)[0]["action"] == "already_current"
     assert len(writes) == 1
 
 
@@ -73,7 +72,7 @@ def test_whole_plan_is_guarded_before_any_writes(monkeypatch, changed):
 
     monkeypatch.setattr(publisher, "request", request)
     with pytest.raises(ValueError, match="changed since review"):
-        publisher.publish("https://example.test", [row, other], secret="private")
+        publisher.publish("https://example.test", [row, other], apply=True)
     assert writes == []
 
 
@@ -82,4 +81,4 @@ def test_publisher_refuses_applying_against_an_undeployed_api(monkeypatch):
     current.pop("all_state_public")
     monkeypatch.setattr(publisher, "request", lambda *args: current)
     with pytest.raises(ValueError, match="Deploy"):
-        publisher.publish("https://example.test", [row], secret="private")
+        publisher.publish("https://example.test", [row], apply=True)

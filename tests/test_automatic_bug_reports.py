@@ -4,7 +4,7 @@ import pytest
 
 from game_platform.bug_reports import REPORTS_PER_DAY
 from game_platform.json_file_store import JsonFileStore
-from game_platform.tests.test_bug_reports import AUTH, SCREENSHOT, api, store, payload, row
+from game_platform.tests.test_bug_reports import SCREENSHOT, api, store, payload, row
 
 
 def test_automatic_metadata_identity_and_evidence_are_server_controlled(api):
@@ -15,14 +15,14 @@ def test_automatic_metadata_identity_and_evidence_are_server_controlled(api):
                                          "stack": "at render (/portal:4:2)", "url": "/portal"},
                      "user": {"id": "somebody-else"}}))
     assert sent.status_code == 201
-    detail = api.client.get("/admin/bug-reports/" + sent.json()["id"], auth=AUTH).json()
+    detail = api.local.get("/admin/bug-reports/" + sent.json()["id"], headers={"X-Automation-Name": "codex-reviewer"}).json()
     assert detail["automatic"] is True
     assert detail["screenshot"] is None
     assert detail["reporter_user_id"] == detail["user"]["id"] == user
     assert "private-auto-password" not in detail["text"]
     assert "private-auto-token" not in str(detail["diagnostics"])
     assert detail["diagnostics"]["automatic_error"]["stack"] == "at render (/portal:4:2)"
-    header = api.client.get("/admin/bug-reports", auth=AUTH).json()["items"][0]
+    header = api.local.get("/admin/bug-reports", headers={"X-Automation-Name": "codex-reviewer"}).json()["items"][0]
     assert header["automatic"] is True
     assert "diagnostics" not in header and "screenshot" not in header
 
@@ -33,10 +33,10 @@ def test_old_and_new_manual_reports_default_to_manual(api):
     assert response.status_code == 201
     assert set(response.json()) == {"id", "status", "created_at"}
     for report_id in ["historical", response.json()["id"]]:
-        detail = api.client.get("/admin/bug-reports/" + report_id, auth=AUTH).json()
+        detail = api.local.get("/admin/bug-reports/" + report_id, headers={"X-Automation-Name": "codex-reviewer"}).json()
         assert detail["automatic"] is False
         assert detail["screenshot"] == SCREENSHOT
-    assert all(item["automatic"] is False for item in api.client.get("/admin/bug-reports", auth=AUTH).json()["items"])
+    assert all(item["automatic"] is False for item in api.local.get("/admin/bug-reports", headers={"X-Automation-Name": "codex-reviewer"}).json()["items"])
 
 
 @pytest.mark.parametrize("automatic", ["true", "false", 0, 1, None, []])
@@ -56,7 +56,7 @@ def test_repeated_automatic_error_is_suppressed_without_spending_slots(api):
         duplicate = api.client.post("/bug-reports", json=automatic)
         assert duplicate.status_code == 200
         assert duplicate.json() == {"status": "duplicate"}
-    assert len(api.client.get("/admin/bug-reports", auth=AUTH).json()["items"]) == 1
+    assert len(api.local.get("/admin/bug-reports", headers={"X-Automation-Name": "codex-reviewer"}).json()["items"]) == 1
     for index in range(REPORTS_PER_DAY):
         assert api.client.post("/bug-reports", json=payload(text=f"Manual report number {index}")).status_code == 201
     assert api.client.post("/bug-reports", json=payload()).status_code == 429
@@ -68,7 +68,7 @@ def test_automatic_and_manual_daily_quotas_are_independent(api):
             response = api.client.post("/bug-reports", json=payload(automatic=automatic, text=f"Report {automatic} number {index}"))
             assert response.status_code == 201, response.text
         assert api.client.post("/bug-reports", json=payload(automatic=automatic, text=f"Extra report {automatic}")).status_code == 429
-    assert len(api.client.get("/admin/bug-reports", params={"limit": 100}, auth=AUTH).json()["items"]) == 2 * REPORTS_PER_DAY
+    assert len(api.local.get("/admin/bug-reports", params={"limit": 100}, headers={"X-Automation-Name": "codex-reviewer"}).json()["items"]) == 2 * REPORTS_PER_DAY
 
 
 def test_manual_unlimited_policy_does_not_exempt_automatic_error_storms(api):

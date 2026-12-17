@@ -1,3 +1,4 @@
+from game_platform.tests.helpers import local_client
 import datetime as dt
 import hashlib
 import json
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 from google.auth.exceptions import TransportError
 
 from game_platform import admin_auth, oauth
-from game_platform.api import _check_master_write_origin, _get_platform, create_app
+from game_platform.api import _check_write_origin, _get_platform, create_app
 from game_platform.config import AuthConfig, GoogleAuthConfig, Config
 from game_platform.service import GamePlatform
 
@@ -21,12 +22,11 @@ MASTER = ("admin", "fixture-master")
 def client_for(platform=None):
     app = FastAPI()
     app.state.platform = platform or GamePlatform()
-    app.state.master_password = MASTER[1]
     app.state.admin_google_emails = frozenset({"alice@university.example.test", "alice@example.test", "operator@example.test"})
     app.state.public_base_url = "https://testserver"
     app.state.auth_config = AuthConfig(google=GoogleAuthConfig(client_id="fixture-google-client"))
     admin_auth.install(app, platform_dependency=_get_platform,
-                       write_origin_check=_check_master_write_origin)
+                       write_origin_check=_check_write_origin)
 
     @app.get("/console")
     def private(request: Request):
@@ -131,13 +131,12 @@ def test_configured_emails_are_normalized_and_validated():
         Config(admin_google_emails=[f"member{index}@example.test" for index in range(65)])
 
 
-def test_master_password_authorizes_automation_and_browser_requires_google():
-    app = create_app(master_password="master-password-fixture",
-                     admin_google_emails=["alice@example.test"],
+def test_loopback_authorizes_automation_and_browser_requires_google():
+    app = create_app(admin_google_emails=["alice@example.test"],
                      auth_config=AuthConfig(google=GoogleAuthConfig(client_id="fixture-google-client")))
     client = TestClient(app, base_url="https://testserver", follow_redirects=False)
     assert client.get("/admin/stats", auth=("machine", "retired-api-key-fixture")).status_code == 401
-    assert client.get("/admin/stats", auth=("machine", "master-password-fixture")).status_code == 200
+    assert local_client(app).get("/admin/stats").status_code == 200
     browser = client.get("/admin/stats", auth=("machine", "master-password-fixture"),
                          headers={"Sec-Fetch-Mode": "cors", "Accept": "application/json"})
     assert browser.status_code == 401
@@ -145,7 +144,7 @@ def test_master_password_authorizes_automation_and_browser_requires_google():
     google_login(client)
     assert client.get("/admin/stats").status_code == 200
     assert client.get("/console", follow_redirects=False).status_code == 200
-    assert app.state.master_password == "master-password-fixture"
+    assert not hasattr(app.state, "master_password")
 
     # A cached, malformed Basic header must not bring back the browser's
     # password prompt, including the legacy feedback review action.

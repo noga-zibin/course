@@ -1,7 +1,6 @@
 """The single game update endpoint authenticates and validates each actual change."""
 
 import copy
-import hashlib
 
 import pytest
 
@@ -10,8 +9,6 @@ from game_platform.service import InvalidRequestError
 from game_platform.tests.test_agent_import import payload
 
 
-SECRET = "partial-update-secret-0123456789"
-MASTER = "admin"
 
 
 @pytest.fixture
@@ -19,7 +16,6 @@ def imported_game(api, monkeypatch):
     """Seed a complete valid package while keeping validation selection observable."""
     owner = api.new_user("Author")
     raw = payload()
-    raw["game_addition_request_id_and_secret"] = SECRET
     body = agent_import.GameImport.model_validate(raw)
     with monkeypatch.context() as seed:
         seed.setattr(game_checks, "run_checks", lambda *args, **kwargs: {})
@@ -28,7 +24,7 @@ def imported_game(api, monkeypatch):
          name=body.name, description=body.description,
         rules=body.game_rules(), code=body.client_code,
         server_code=body.server_code, game_schemas=body.game_schemas(),
-        import_package=package, request_id=SECRET,
+        import_package=package,
     )
     # Exercise exactly the same preparation as the subprocess, with visible spies.
     monkeypatch.setattr(agent_import, "verify_submission", lambda body, *args, **kwargs:
@@ -46,9 +42,7 @@ def imported_game(api, monkeypatch):
 
 
 def patch_game(api, game, **fields):
-    return api.client.patch(f"/games/{game.id}", json={
-        "game_addition_request_id_and_secret": SECRET, **fields,
-    })
+    return api.local.patch(f"/games/{game.id}", json=fields)
 
 
 def fail_test_page(*args, **kwargs):
@@ -169,7 +163,7 @@ def test_presentation_change_requires_merged_payload_test_page(api, imported_gam
     assert seen[0].declarative_ui == spec
     assert seen[0].server_code == game.server_code
     assert seen[0].unit_tests == raw["unit_tests"]
-    assert seen[0].game_addition_request_id_and_secret == SECRET
+    assert seen[0].game_id == game.id
     assert checks == []
     assert api.platform.find_game_by_id(game.id).version == 1
 
@@ -223,32 +217,28 @@ def test_invalid_changed_artifact_is_rejected_before_checks(api, imported_game, 
     assert checks == []
 
 
-def test_account_owner_cannot_bypass_secret_authentication(api, imported_game):
+def test_account_owner_cannot_bypass_loopback_requirement(api, imported_game):
     owner, game, _raw, checks = imported_game
     headers = {"X-User-Id": owner, "X-User-Password": api.passwords_by_user_id[owner]}
     missing = api.client.patch(f"/games/{game.id}", headers=headers, json={"name": "Unauthorized"})
     wrong = api.client.patch(f"/games/{game.id}", headers=headers, json={
         "name": "Unauthorized", "game_addition_request_id_and_secret": "a-different-secret-012345",
     })
-    assert missing.status_code == 422, missing.text
-    assert wrong.status_code in {401, 403, 422}, wrong.text
+    assert missing.status_code == 401, missing.text
+    assert wrong.status_code == 401, wrong.text
     assert api.platform.find_game_by_id(game.id).version == 1
     assert checks == []
 
 
-def test_master_password_preserves_secret_and_owner(api, imported_game, monkeypatch):
+def test_local_updates_need_no_game_credentials(api, imported_game, monkeypatch):
     owner, game, _raw, checks = imported_game
-    api.client.app.state.master_password = MASTER
     monkeypatch.setattr(game_traces, "assert_complete", fail_test_page)
-    first = api.client.patch(f"/games/{game.id}", json={
-        "game_addition_request_id_and_secret": MASTER, "name": "Updated by master",
-    })
+    first = patch_game(api, game, name="Updated locally")
     assert first.status_code == 200, first.text
     stored = api.platform.find_game_by_id(game.id)
     assert not hasattr(stored, "owner_user_id")
-    assert stored.import_package["game_addition_request_secret_hash"] == hashlib.sha256(SECRET.encode()).hexdigest()
     assert "game_addition_request_id_and_secret" not in stored.import_package
-    second = patch_game(api, game, description="Updated with the original secret")
+    second = patch_game(api, game, description="Updated again")
     assert second.status_code == 200, second.text
     assert second.json()["version"] == game.version
     assert checks == []
@@ -258,7 +248,7 @@ def test_master_password_preserves_secret_and_owner(api, imported_game, monkeypa
 def test_creation_routes_cannot_update_existing_games(api, imported_game, path):
     _owner, game, raw, _checks = imported_game
     raw["name"] = "Attempted POST update"
-    response = api.client.post(path, json=raw)
+    response = api.local.post(path, json={**raw, "game_id": game.id})
     assert response.status_code in {409, 422}, response.text
     assert "PATCH" in response.text
     assert api.platform.find_game_by_id(game.id).version == 1
@@ -351,7 +341,9 @@ def test_openapi_exposes_optional_update_fields_and_resolvable_references(api):
     document = api.client.get("/openapi.json").json()
     patch = document["paths"]["/games/{game_id}"]["patch"]
     schema = patch["requestBody"]["content"]["application/json"]["schema"]
-    assert schema["required"] == ["game_addition_request_id_and_secret"]
+    assert not schema.get("required")
+    assert "game_addition_request_id_and_secret" not in schema["properties"]
+    assert patch["security"]
     assert {
         "name", "description", "allowed_player_counts", "allows_leave_mid_match",
         "allows_join_mid_match", "client_code", "declarative_ui", "server_code",

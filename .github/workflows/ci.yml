@@ -281,6 +281,8 @@ jobs:
               asset=$(python3 -c 'import json; print(json.load(open("/tmp/buildplay-live-entry.json"))["scripts"][0])')
               case "$asset" in /static/app/_expo/static/js/web/*.js) ;; *) exit 1 ;; esac
               curl --fail --silent --show-error --max-time 30 "https://buildplay.fun$asset" -o /dev/null
+              ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'curl --noproxy "*" -fsS --max-time 10 http://127.0.0.1:8003/admin/maintenance >/dev/null'
+              test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://buildplay.fun/admin/maintenance)" = 401
               exit 0
             fi
             sleep 5
@@ -313,42 +315,6 @@ jobs:
             sudo find /opt/game-platform -maxdepth 1 -type f -user root -name "config.json*" -exec chmod 0600 {} +
           '
 
-      - name: Verify the master password and delete the retired admin key
-        if: steps.revision.outputs.current == 'true'
-        env:
-          VM_HOST: ${{ secrets.GCP_VM_HOST }}
-          VM_USER: ${{ secrets.GCP_VM_USER }}
-        run: |
-          ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'sudo python3 -' <<'PY'
-          import base64
-          import http.client
-          import json
-          from pathlib import Path
-
-          key_file = Path("/opt/game-platform/admin-api-key")
-          if not key_file.exists():
-              raise SystemExit(0)
-
-          master = json.loads(Path("/opt/game-platform/config.json").read_text()).get("master_password")
-          if not master:
-              raise SystemExit("Production master password is missing")
-
-          def admin_status(password):
-              credential = base64.b64encode(("deployment:" + password).encode()).decode()
-              connection = http.client.HTTPSConnection("buildplay.fun", timeout=15)
-              try:
-                  connection.request("GET", "/admin/bug-reports?limit=1",
-                                     headers={"Authorization": "Basic " + credential})
-                  return connection.getresponse().status
-              finally:
-                  connection.close()
-
-          if admin_status(master) != 200:
-              raise SystemExit("Production admin API rejected the master password")
-          if admin_status(key_file.read_text().strip()) != 401:
-              raise SystemExit("Production admin API did not reject the retired key")
-          key_file.unlink()
-          PY
       - name: Sync OAuth provider config
         if: steps.revision.outputs.current == 'true'
         env:

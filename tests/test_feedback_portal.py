@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from PIL import Image
 
 from game_platform.tests.test_bug_report_quotas import verified_user
-from game_platform.tests.test_bug_reports import AUTH, api, payload, store
+from game_platform.tests.test_bug_reports import api, payload, store
 
 
 def test_manual_reports_create_no_email_and_trust_is_private(api):
@@ -20,12 +20,12 @@ def test_manual_reports_create_no_email_and_trust_is_private(api):
     identifier = result.json()["id"]
     path = "/admin/bug-reports/" + identifier
     pending = "/admin/report-mail/receipt"
-    assert api.client.get(pending, auth=AUTH).status_code == 404
+    assert api.local.get(pending, headers={"X-Automation-Name": "codex-reviewer"}).status_code == 404
     trust = f"/admin/report-trust/{verified}?trusted=true"
     assert api.client.put(trust).status_code == 401
-    assert api.client.put(trust, auth=AUTH).json() == {"trusted": True}
-    assert api.client.get(path, auth=AUTH).json()["trusted_reporter"] is True
-    assert not api.client.get(path, auth=AUTH).json().get("mail_stage")
+    assert api.local.put(trust, headers={"X-Automation-Name": "codex-reviewer"}).json() == {"trusted": True}
+    assert api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()["trusted_reporter"] is True
+    assert not api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json().get("mail_stage")
 
 def test_private_thread_replies_transitions_and_notification(api):
     reporter = api.new_user("Reporter")
@@ -41,7 +41,7 @@ def test_private_thread_replies_transitions_and_notification(api):
     initial = api.request("GET", path, as_user=reporter).json()
     assert initial["state"] == "open"
     for _ in range(2):
-        assert api.client.post(start, auth=AUTH, json={"version": initial["updated_at"]}).is_success
+        assert api.local.post(start, headers={"X-Automation-Name": "codex-reviewer"}, json={"version": initial["updated_at"]}).is_success
     assert api.request("GET", "/me/feedback", as_user=reporter).json()["items"][0]["state"] == "investigating"
     assert api.request("GET", path + "/events", as_user=reporter).json() == {
         "items": [], "total": 0, "state": "investigating"}
@@ -49,10 +49,10 @@ def test_private_thread_replies_transitions_and_notification(api):
     assert api.request("POST", path + "/messages", as_user=other, json=reply).status_code == 404
     for _ in range(2):
         assert api.request("POST", path + "/messages", as_user=reporter, json=reply).is_success
-    assert api.client.post(start, auth=AUTH, json={"version": initial["updated_at"]}).status_code == 409
+    assert api.local.post(start, headers={"X-Automation-Name": "codex-reviewer"}, json={"version": initial["updated_at"]}).status_code == 409
     assert api.request("GET", path, as_user=reporter).json()["state"] == "open"
-    row = api.client.get("/admin/bug-reports/" + identifier, auth=AUTH).json()
-    result = api.client.post("/admin/bug-reports/" + identifier + "/status", auth=AUTH, json={
+    row = api.local.get("/admin/bug-reports/" + identifier, headers={"X-Automation-Name": "codex-reviewer"}).json()
+    result = api.local.post("/admin/bug-reports/" + identifier + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json={
         "status": "handling", "resolution": "Private engineering notes.", "expected_status": row["status"],
         "expected_updated_at": row["updated_at"], "feedback": {"run": str(uuid.uuid4()), "state": "pending",
         "score": 2, "rationale": "Private assessment.", "message": "We reproduced the menu issue.",
@@ -89,7 +89,7 @@ def test_feedback_attachments_are_private_and_available_to_the_reviewer(api):
         attachment = f"/attachments/{key}/0"
         assert api.request("GET", path + attachment, as_user=reporter).content == screenshot.getvalue()
         assert api.request("GET", path + attachment, as_user=other).status_code == 404
-        result = api.client.get("/admin/bug-reports/" + identifier + attachment, auth=AUTH).json()
+        result = api.local.get("/admin/bug-reports/" + identifier + attachment, headers={"X-Automation-Name": "codex-reviewer"}).json()
         assert result["contents"][0]["url"].startswith("data:image/jpeg;base64,")
 
 
@@ -102,17 +102,17 @@ def test_background_feedback_checks_are_silent_until_the_phase_changes(api):
     commit = "a" * 40
 
     def investigate():
-        row = api.client.get(admin, auth=AUTH).json()
-        response = api.client.post(admin + "/events", auth=AUTH, json={
+        row = api.local.get(admin, headers={"X-Automation-Name": "codex-reviewer"}).json()
+        response = api.local.post(admin + "/events", headers={"X-Automation-Name": "codex-reviewer"}, json={
             "id": str(uuid.uuid4()), "state": "investigating", "text": "Checking the reported behavior.",
             "at": datetime.now(timezone.utc).isoformat(), "expected_updated_at": row["updated_at"],
         })
         assert response.is_success, response.text
 
     def review(state, status, message, *, revision=None):
-        row = api.client.get(admin, auth=AUTH).json()
+        row = api.local.get(admin, headers={"X-Automation-Name": "codex-reviewer"}).json()
         run = str(uuid.uuid4())
-        response = api.client.post(admin + "/status", auth=AUTH, json={
+        response = api.local.post(admin + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json={
             "status": status, "resolution": "Private notes for " + run,
             "expected_status": row["status"], "expected_updated_at": row["updated_at"],
             "commit": revision, "rollout_verified": state == "verified",
@@ -162,13 +162,13 @@ def test_trusted_reviewer_decides_the_current_proposal(api):
     reporter = api.new_user("Player")
     reviewer = verified_user(api, "Trusted reviewer", "email")
     trust = f"/admin/report-trust/{reviewer}"
-    assert api.client.put(trust + "?trusted=true", auth=AUTH).is_success
+    assert api.local.put(trust + "?trusted=true", headers={"X-Automation-Name": "codex-reviewer"}).is_success
     api.client.app.state.bug_report_config = BugReportConfig(feedback_owner_id=owner,
                                                              feedback_approval_thread=uuid.uuid4())
     identifier = api.request("POST", "/bug-reports", as_user=reporter, json=payload()).json()["id"]
     path = "/admin/bug-reports/" + identifier
-    row = api.client.get(path, auth=AUTH).json()
-    result = api.client.post(path + "/status", auth=AUTH, json={"status": "escalated", "resolution": "Needs a decision.",
+    row = api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()
+    result = api.local.post(path + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json={"status": "escalated", "resolution": "Needs a decision.",
         "expected_updated_at": row["updated_at"], "expected_status": row["status"],
         "feedback": {"run": str(uuid.uuid4()), "state": "pending_owner", "score": 4, "rationale": "Product change",
                      "approval_question": "Change the menu for all players?", "message": "Waiting for a decision."}})
@@ -190,12 +190,12 @@ def test_trusted_reviewer_decides_the_current_proposal(api):
     assert api.ok("GET", detail + "/events", as_user=reviewer)["items"][0]["text"] == "Waiting for a decision."
     assert api.request("POST", detail, as_user=reviewer, json={**choice, "version": "stale"}).status_code == 409
     assert api.request("POST", detail, as_user=reviewer, json=choice).is_success
-    assert api.client.get(path, auth=AUTH).json()["authorization"]["recorded_by"] == "portal-approver:" + reviewer
+    assert api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()["authorization"]["recorded_by"] == "portal-approver:" + reviewer
     assert api.request("POST", detail, as_user=owner, json=choice).status_code == 409
     assert api.request("GET", detail + "/events", as_user=reviewer).status_code == 404
     assert api.ok("GET", proposals, as_user=owner)["items"] == []
     assert api.ok("GET", attention, as_user=reviewer)["approvals"] == 0
-    assert api.client.put(trust + "?trusted=false", auth=AUTH).is_success
+    assert api.local.put(trust + "?trusted=false", headers={"X-Automation-Name": "codex-reviewer"}).is_success
     assert api.request("GET", proposals, as_user=reviewer).status_code == 403
 
 
@@ -206,7 +206,7 @@ def test_delete_stops_writes_and_preserves_private_evidence(api):
     path = "/me/feedback/" + identifier
     admin = "/admin/bug-reports/" + identifier
     status = {"status": "handling", "resolution": "Review started"}
-    assert api.client.post(admin + "/status", auth=AUTH, json=status).is_success
+    assert api.local.post(admin + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json=status).is_success
     assert api.client.delete(path).status_code == 401
     assert api.request("DELETE", path, as_user=other).status_code == 404
     for _ in range(2):
@@ -216,9 +216,9 @@ def test_delete_stops_writes_and_preserves_private_evidence(api):
     assert api.request("GET", path + "/events", as_user=reporter).status_code == 404
     assert api.request("POST", path + "/messages", as_user=reporter,
                        json={"id":str(uuid.uuid4()),"text":"Late reply"}).status_code == 404
-    assert api.client.post(admin + "/status", auth=AUTH, json=status).status_code == 409
-    record = api.client.get(admin, auth=AUTH).json()
+    assert api.local.post(admin + "/status", headers={"X-Automation-Name": "codex-reviewer"}, json=status).status_code == 409
+    record = api.local.get(admin, headers={"X-Automation-Name": "codex-reviewer"}).json()
     assert record["status"] == record["workflow_stage"] == "deleted" and record["text"] == body["text"]
-    turns = api.client.get(admin + "/events", auth=AUTH).json()["items"]
+    turns = api.local.get(admin + "/events", headers={"X-Automation-Name": "codex-reviewer"}).json()["items"]
     assert [event["state"] for event in turns] == ["handling", "deleted"]
     assert all(n.read_at for n in api.platform._store.get_user(reporter).notifications if n.event == "feedback")

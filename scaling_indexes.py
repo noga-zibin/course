@@ -28,7 +28,6 @@ def index_config(namespace):
         ],
         "invites": [(["created_by_user_id", "match_id"], None)],
         "game_test_traces": [
-            (["kind", "secret_hash"], None),
             (["kind", "submission_id"], None),
             (["kind", "status", "submission_id"], None),
         ],

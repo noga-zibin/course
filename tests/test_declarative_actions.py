@@ -143,10 +143,9 @@ def test_exact_legacy_platform_host_keeps_recorded_body_and_hash_unchanged(asset
     from game_platform.agent_import import GameImport
     from game_platform import game_traces as traces
     from game_platform.tests.fake_firestore import FakeClient, query_store
-    from game_platform.tests.test_game_traces import SECRET, complete_run, submit
+    from game_platform.tests.test_game_traces import complete_run, submit
 
     request = declarative_payload()
-    request["game_addition_request_id_and_secret"] = SECRET
     request["client_code"] = legacy_client_document(request["declarative_ui"], asset_query)
     body = GameImport.model_validate(request)
     assert body.client_code == request["client_code"]
@@ -158,7 +157,7 @@ def test_exact_legacy_platform_host_keeps_recorded_body_and_hash_unchanged(asset
     store = query_store("legacy-hint-host", FakeClient())
     row = submit(store, body)
     complete_run(store, body, row["id"])
-    loaded = GameImport.model_validate(traces.load_submission_body(store, row, secret=body.game_addition_request_id_and_secret))
+    loaded = GameImport.model_validate(traces.load_submission_body(store, row))
     assert loaded.client_code == request["client_code"]
     assert traces.inputs_hash(loaded.model_dump()) == row["inputs_hash"]
     class Platform:

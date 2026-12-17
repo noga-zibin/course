@@ -1,9 +1,7 @@
 """Run the hourly, resumable account-deletion sweep against the configured store."""
 
 import argparse
-import base64
 import http.client
-import ipaddress
 import json
 import logging
 import time
@@ -64,20 +62,14 @@ def bounded_int(minimum, maximum):
 
 def maintenance_request(config, task=None, **arguments):
     """Send a bounded request to the API process that owns the store."""
-    host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(config.server.host, config.server.host)
-    if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
-        raise ValueError("Maintenance automation requires a loopback API address")
-    if not config.master_password:
-        raise ValueError("Maintenance automation requires an admin API credential")
-    auth = base64.b64encode(f"maintenance:{config.master_password}".encode()).decode("ascii")
-    headers = {"Authorization": f"Basic {auth}", "Accept": "application/json"}
+    headers = {"Accept": "application/json"}
     path = "/admin/maintenance"
     if task:
         path = f"{path}/{task}?{urlencode(arguments)}"
     deadline = time.monotonic() + 30
     while True:
         timeout = arguments.get("max_seconds", 1800) + 20 if task else 5
-        conn = http.client.HTTPConnection(host, config.server.port, timeout=timeout)
+        conn = http.client.HTTPConnection("127.0.0.1", 8003, timeout=timeout)
         try:
             conn.request("POST" if task else "GET", path, headers=headers)
             response = conn.getresponse()

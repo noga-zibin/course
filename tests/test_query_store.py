@@ -1875,7 +1875,7 @@ def test_agent_import_roundtrips_query_store(store):
     from game_platform.tests.test_game_test_api import play_counter_candidate
     api = api_for(store)
     body = payload()
-    _, published = play_counter_candidate(api, body['game_addition_request_id_and_secret'], body)
+    _, published = play_counter_candidate(api, body)
     game = api.ok("GET", "/games/" + published["game_id"])
     assert game['published'] is True
     restarted = QueryStore(store.client, namespace=store.namespace)

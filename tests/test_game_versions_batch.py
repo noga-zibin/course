@@ -7,7 +7,7 @@ rules: a version the caller couldn't fetch on its own is skipped, never
 leaked.
 """
 
-from game_platform.tests.helpers import Api, TEST_GAME_SECRET
+from game_platform.tests.helpers import Api
 
 
 def _two_games(api: Api) -> tuple[str, str, str]:
@@ -15,8 +15,7 @@ def _two_games(api: Api) -> tuple[str, str, str]:
     owner = api.new_user("owner")
     game_a = api.new_game(owner=owner)
     game_b = api.new_game(owner=owner)
-    api.ok("PATCH", f"/games/{game_a}", as_user=owner, json={"name": "Poker 2", "all_state_public": True,
-        "game_addition_request_id_and_secret": TEST_GAME_SECRET})
+    api.ok("PATCH", f"/games/{game_a}", as_user=owner, json={"name": "Poker 2", "all_state_public": True})
     return owner, game_a, game_b
 
 
@@ -69,8 +68,7 @@ def test_batch_only_exposes_unpublished_versions_pinned_to_the_callers_matches(a
     first_match = api.new_match(owner=first_player, game_id=game_id)
     api.ok("PATCH", f"/games/{game_id}", as_user=creator, json={
         "name": "Poker 2", "all_state_public": True,
-        "game_addition_request_id_and_secret": TEST_GAME_SECRET,
-    })
+        })
     second_match = api.new_match(owner=second_player, game_id=game_id)
     assert api.ok("GET", f"/matches/{first_match}", as_user=first_player)["game_version"] == 1
     assert api.ok("GET", f"/matches/{second_match}", as_user=second_player)["game_version"] == 2

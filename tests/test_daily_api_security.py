@@ -1,5 +1,6 @@
 """Regression tests for the daily API security review, with explicit credentials."""
 
+from game_platform.tests.helpers import local_client
 from dataclasses import replace
 import hashlib
 
@@ -7,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from game_platform.api import create_app
-from game_platform.models import with_package_secret_hash
 from game_platform.tests.helpers import Api
 
 MASTER = "daily-audit-master-password"
@@ -15,12 +15,12 @@ SECRET = "daily-audit-game-secret-0123456789"
 
 
 def game_fixture():
-    api = Api(master_password=MASTER)
+    api = Api()
     owner = api.new_user("owner")
     other = api.new_user("other")
     game_id = api.new_game(owner=owner)
     stored = api.platform._store.get_game(game_id)
-    package = with_package_secret_hash(stored.import_package, hashlib.sha256(SECRET.encode()).hexdigest())
+    package = {**stored.import_package, "game_addition_request_secret_hash": hashlib.sha256(SECRET.encode()).hexdigest()}
     api.platform._store.put_game_version(replace(stored, import_package=package))
     return api, owner, other, game_id
 
@@ -35,52 +35,41 @@ def test_account_ownership_does_not_authorize_global_game_changes(method, suffix
     path = f"/games/{game_id}{suffix}"
     for user in (owner, other):
         result = api.client.request(method, path, headers=credentials(api, user), json=body)
-        assert result.status_code == (422 if method == "PATCH" else 401)
-    wrong = {**body, "game_addition_request_id_and_secret": "wrong-secret"} if method == "PATCH" else body
-    result = api.client.request(method, path, headers={"X-Game-Secret": "wrong-secret"}, json=wrong)
-    assert result.status_code == 403
+        assert result.status_code == 401
+    wrong = {**body, "game_addition_request_id_and_secret": SECRET} if method == "PATCH" else body
+    result = api.client.request(method, path, headers={"X-Game-Secret": SECRET}, json=wrong)
+    assert result.status_code == 401
     assert api.platform._store.get_game(game_id).published
     assert not api.platform._store.get_game(game_id).deleted
     assert api.platform._store.get_game(game_id).name == "Poker"
 
 
 @pytest.mark.parametrize("method,suffix,body,expected", [("PATCH", "", {"name": "Changed"}, 200), ("DELETE", "", None, 204), ("POST", "/unpublish", None, 200)])
-@pytest.mark.parametrize("capability", ["secret", "master"])
-def test_game_changes_accept_independent_game_or_master_capability(method, suffix, body, expected, capability):
+def test_game_changes_require_admin_access(method, suffix, body, expected):
     api, _, _, game_id = game_fixture()
-    if method == "PATCH":
-        body = {**body, "game_addition_request_id_and_secret": SECRET if capability == "secret" else MASTER}
-        options = {}
-    else:
-        options = {"headers": {"X-Game-Secret": SECRET}} if capability == "secret" else {"auth": ("admin", MASTER)}
-    response = api.client.request(method, f"/games/{game_id}{suffix}", json=body, **options)
+    response = api.local.request(method, f"/games/{game_id}{suffix}", json=body)
     assert response.status_code == expected, response.text
     assert response.headers["cache-control"] == "private, no-store"
 
 
-def test_unicode_body_master_preserves_the_game_secret():
+def test_local_worker_can_edit_but_legacy_game_password_cannot():
     api, _, _, game_id = game_fixture()
-    api.client.app.state.master_password = "μαстер-秘密-🔐"
-    response = api.client.patch(f"/games/{game_id}", json={
-        "name": "Changed by master", "game_addition_request_id_and_secret": api.client.app.state.master_password,
-    })
+    path = f"/games/{game_id}"
+    response = api.local.patch(path, json={"name": "Changed locally"})
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "private, no-store"
-    again = api.client.patch(f"/games/{game_id}", json={
-        "name": "Changed by original game secret", "game_addition_request_id_and_secret": SECRET,
-    })
-    assert again.status_code == 200, again.text
+    assert api.client.patch(path, auth=("builder", SECRET), json={"name": "Rejected"}).status_code == 401
 
 
 @pytest.mark.parametrize("path,method", [("/admin/stats", "GET"), ("/v2/admin/users", "GET"), ("/game-proposals", "GET"), ("/game-proposals/anything", "DELETE")])
-def test_unconfigured_master_disables_protected_operations(path, method):
+def test_remote_requests_cannot_use_protected_operations(path, method):
     client = TestClient(create_app())
     for auth in (None, ("admin", ""), ("admin", "anything")):
-        assert client.request(method, path, auth=auth).status_code == 503
+        assert client.request(method, path, auth=auth).status_code == 401
 
 
 def test_disabled_admin_page_never_accepts_basic_or_redirects_to_signin():
-    client = TestClient(create_app(master_password=MASTER))
+    client = TestClient(create_app())
     for auth in (None, ("admin", ""), ("admin", MASTER)):
         response = client.get("/console", auth=auth, follow_redirects=False)
         assert response.status_code == 404
@@ -88,8 +77,8 @@ def test_disabled_admin_page_never_accepts_basic_or_redirects_to_signin():
         assert "www-authenticate" not in response.headers
 
 
-def test_batch_cannot_access_master_password_admin_collections():
-    api = Api(master_password=MASTER)
+def test_batch_cannot_access_private_admin_collections():
+    api = Api()
     user = api.new_user("player")
     import json
     response = api.client.get("/batch", params={"requests": json.dumps(["/admin/stats", "/v2/admin/users"])}, headers=credentials(api, user))
@@ -97,7 +86,7 @@ def test_batch_cannot_access_master_password_admin_collections():
 
 
 def test_credentials_private_profiles_and_admin_errors_are_never_http_cached():
-    api = Api(master_password=MASTER)
+    api = Api()
     created = api.client.post("/users", json={"display_name": "new user"})
     assert created.headers["cache-control"] == "private, no-store"
     user = created.json()
@@ -109,7 +98,7 @@ def test_credentials_private_profiles_and_admin_errors_are_never_http_cached():
 
 
 def test_user_api_rejects_client_wallet_balances_and_cross_user_changes():
-    api = Api(master_password=MASTER)
+    api = Api()
     owner, other = api.new_user("owner"), api.new_user("other")
     assert api.client.post("/users", json={"display_name": "attacker", "token_balance": 1000000}).status_code == 422
     for field in ("token_balance", "verified_login_bonus_granted", "password", "replaced_by_user_id"):
@@ -121,12 +110,12 @@ def test_user_api_rejects_client_wallet_balances_and_cross_user_changes():
 
 
 def test_game_test_submission_cannot_bypass_expensive_validation_limit():
-    api = Api(master_password=MASTER)
+    api = Api()
     slots = api.client.app.state.import_slots
     assert slots.acquire(blocking=False)
     assert slots.acquire(blocking=False)
     try:
-        response = api.client.post("/game-test/submissions", json={"secret": SECRET, "game_name": "Bounded", "body": {}})
+        response = api.local.post("/game-test/submissions", json={"game_name": "Bounded", "body": {}})
         assert response.status_code == 429
         assert response.headers["retry-after"] == "15"
     finally:
@@ -135,14 +124,14 @@ def test_game_test_submission_cannot_bypass_expensive_validation_limit():
 
 
 @pytest.mark.parametrize("query_backend", [False, True])
-def test_new_game_secret_cannot_overwrite_another_games_translations(query_backend):
+def test_new_game_import_cannot_overwrite_another_games_translations(query_backend):
     from game_platform.tests.test_agent_import import payload
     from game_platform.translation import text_hash
     from unittest.mock import patch
 
     from game_platform.tests.fake_firestore import FakeClient, query_store
     store = query_store("translation-auth", FakeClient()) if query_backend else None
-    api = Api(master_password=MASTER, store=store)
+    api = Api(store=store)
     owner = api.new_user("victim owner")
     author = api.new_user("other author")
     body = payload()
@@ -156,20 +145,18 @@ def test_new_game_secret_cannot_overwrite_another_games_translations(query_backe
         from game_platform.agent_import import GameImport
         from game_platform.tests.test_game_traces import complete_run
         parsed = GameImport.model_validate(body)
-        submission = game_traces.record_submission(store, secret=body["game_addition_request_id_and_secret"],
+        submission = game_traces.record_submission(store,
             game_name=body["name"], body_dict=parsed.model_dump())
         complete_run(store, parsed, submission["id"])
     with patch.object(api.platform, "set_translations", side_effect=AssertionError("imports must not change global translations")):
         imported = api.ok("POST", "/games", as_user=author, json=body)
     authored = body["translations"]
     authored["es"]["client_strings"]["add"] = "Only this game's updated action"
-    updated = api.client.patch(f"/games/{imported['id']}", json={
-        "game_addition_request_id_and_secret": body["game_addition_request_id_and_secret"],
+    updated = api.local.patch(f"/games/{imported['id']}", json={
         "translations": authored,
     })
     assert updated.status_code == 200, updated.text
-    # Both games use identical source words, but their authors cannot alter each
-    # other's translation records by selecting a fresh game capability.
+    # Imports must preserve reviewed translations shared by other games.
     assert api.platform._store.get_translations("es", [text_hash(body["name"])])[text_hash(body["name"])].text == "Protected game name"
     names = api.ok("GET", "/i18n/games/es")["games"]
     assert names[victim]["name"] == "Protected game name"
@@ -182,48 +169,22 @@ def test_new_game_secret_cannot_overwrite_another_games_translations(query_backe
 
 
 @pytest.mark.parametrize("headers", [
-    {"Origin": "https://attacker.example"}, {"Origin": "null"},
-    {"Origin": "http://testserver.attacker.example"}, {"Origin": "http://testserver:81"}, {"Origin": "http://testserver:0"},
-    {"Origin": "//testserver"}, {"Origin": "http://testserver:bad"},
-    {"Origin": "http://testserver/path"}, {"Sec-Fetch-Site": "cross-site"},
-    {"Referer": "https://attacker.example/form"}, {"Sec-Fetch-Site": "same-site"},
+    {"Origin": "http://127.0.0.1:8003"}, {"Origin": "null"},
+    {"Sec-Fetch-Mode": "cors"}, {"Referer": "https://buildplay.fun"},
+    {"Forwarded": "for=127.0.0.1"}, {"X-Forwarded-For": "127.0.0.1"},
+    {"X-Real-IP": "127.0.0.1"}, {"Host": "untrusted.example"}, {"Accept": "text/html"},
 ])
-def test_ambient_master_cannot_unpublish_from_a_cross_origin_browser_request(headers):
+def test_browser_or_proxy_cannot_inherit_local_privileges(headers):
     api, _, _, game_id = game_fixture()
-    response = api.client.post(f"/games/{game_id}/unpublish", auth=("admin", MASTER), headers=headers)
-    assert response.status_code == 403
-    assert api.platform._store.get_game(game_id).published
+    assert api.local.post(f"/games/{game_id}/unpublish", headers=headers).status_code == 401
+    assert api.local.get("/admin/stats", headers=headers).status_code == 401
 
 
-@pytest.mark.parametrize("headers", [
-    {}, {"Origin": "http://testserver"}, {"Origin": "http://testserver:80"}, {"Origin": "http://TESTSERVER"},
-    {"Referer": "http://testserver/admin?tab=games"}, {"Sec-Fetch-Site": "same-origin"},
-])
-def test_master_game_writes_allow_same_origin_browsers_and_explicit_cli_auth(headers):
-    api, _, _, game_id = game_fixture()
-    response = api.client.post(f"/games/{game_id}/unpublish", auth=("admin", MASTER), headers=headers)
-    assert response.status_code == 200
-    assert not api.platform._store.get_game(game_id).published
-
-
-def test_public_base_origin_is_trusted_behind_a_proxy_without_prefix_matching():
-    api, _, _, game_id = game_fixture()
-    api.client.app.state.public_base_url = "https://play.example.com/portal"
-    path = f"/games/{game_id}/unpublish"
-    assert api.client.post(path, auth=("admin", MASTER), headers={"Origin": "https://play.example.com.attacker.example"}).status_code == 403
-    assert api.client.post(path, auth=("admin", MASTER), headers={"Origin": "https://play.example.com:443"}).status_code == 200
-
-
-def test_explicit_game_secret_is_independent_of_ambient_master_origin_checks():
-    api, _, _, game_id = game_fixture()
-    response = api.client.post(f"/games/{game_id}/unpublish", auth=("admin", MASTER),
-        headers={"Origin": "https://author.example", "Sec-Fetch-Site": "cross-site", "X-Game-Secret": SECRET})
-    assert response.status_code == 200
-
-
-def test_master_protected_admin_writes_reject_cross_origin_requests():
-    api, _, _, game_id = game_fixture()
-    path = f"/admin/games/{game_id}"
-    assert api.client.delete(path, auth=("admin", MASTER), headers={"Origin": "null"}).status_code == 403
-    assert not api.platform._store.get_game(game_id).deleted
-    assert api.client.delete(path, auth=("admin", MASTER), headers={"Origin": "http://testserver"}).status_code == 204
+def test_only_the_private_listener_and_loopback_peer_can_author_games():
+    app = create_app(automation_port=8003)
+    for port, peer in [(8001, "127.0.0.1"), (8002, "127.0.0.1"), (8003, "203.0.113.1")]:
+        client = TestClient(app, base_url=f"http://127.0.0.1:{port}", client=(peer, 55001))
+        headers = {"Host": "127.0.0.1:8003"}
+        assert client.post("/games", headers=headers, json={}).status_code == 401
+        assert client.get("/admin/stats", headers=headers).status_code == 401
+    assert local_client(app).get("/admin/stats").status_code == 200

@@ -22,7 +22,6 @@
     "allow_default_database_query": false
   },
   "debug_tools": true,
-  "master_password": "",
   "admin_google_emails": [],
   "log_level": "INFO",
   "monitoring": {

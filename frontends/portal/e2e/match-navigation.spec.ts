@@ -1,5 +1,5 @@
 import {test,expect,type Locator,type Page} from '@playwright/test';
-import {createGame,createUser,E2E_ADMIN_CREDENTIALS,loginAs,uniqueName} from './helpers';
+import {createGame,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Match navigation checks require a disposable loopback server.');
@@ -77,8 +77,7 @@ test('match display fits a fixed board and shows only the held piece’s destina
   expect(joined.ok()).toBeTruthy();
   const started=await joined.json();
   const activePlayer=started.players.find(player=>player.player_index===started.turn_of_player_indices[0]);
-  const update=await request.patch(`/games/${gameId}`,{data:{
-    game_addition_request_id_and_secret:E2E_ADMIN_CREDENTIALS.password,
+  const update=await request.patch(`/games/${gameId}`,{headers:E2E_ADMIN_HEADERS,data:{
     match_display:{fit_board:true,camera_enabled:true,show_destinations:true,hide_labels:true},
   }});
   expect(update.status(),await update.text()).toBe(200);

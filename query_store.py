@@ -32,7 +32,7 @@ from game_platform.models import (
     Game,
     GameTestSeeds,
     GameVersionError,
-    hash_package_secret,
+    without_game_credentials,
     import_package_from_legacy_workflow,
     Invite,
     Match,
@@ -1158,7 +1158,7 @@ class QueryStore:
             if legacy:
                 record = replace(record, import_package=import_package_from_legacy_workflow(legacy))
         if record.import_package:
-            normalized = hash_package_secret(record.import_package)
+            normalized = without_game_credentials(record.import_package)
             if normalized is not record.import_package:
                 record = replace(record, import_package=normalized)
         return record

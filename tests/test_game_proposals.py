@@ -1,5 +1,5 @@
 """Game proposals: the public Portal submission endpoint and the
-master-password-gated list/delete endpoints, over a fake-Firestore
+admin-only list/delete endpoints, over a fake-Firestore
 QueryStore."""
 
 import pytest
@@ -10,14 +10,12 @@ from game_platform.scaling_service import ScalablePlatform
 from game_platform.tests.fake_firestore import FakeClient, query_store
 from game_platform.tests.helpers import Api
 
-MASTER = "test-master-password"
-AUTH = ("anyone", MASTER)
 
 
 @pytest.fixture
 def api():
     store = query_store("propns", FakeClient())
-    api = Api(store=store, master_password=MASTER)
+    api = Api(store=store)
     api.client.app.state.platform = ScalablePlatform(
         store=store, computer_move_delay_seconds=0
     )
@@ -35,7 +33,7 @@ def propose(api, **overrides):
     return api.client.post("/game-proposals", json=payload)
 
 
-def test_submit_then_list_with_master_password(api):
+def test_submit_then_list_over_loopback(api):
     response = propose(api)
     assert response.status_code == 201, response.text
     created = response.json()
@@ -48,7 +46,7 @@ def test_submit_then_list_with_master_password(api):
     response = propose(api, game_name="Wingspan", description="", rules_url="")
     assert response.status_code == 201, response.text
 
-    response = api.client.get("/game-proposals", auth=AUTH)
+    response = api.local.get("/game-proposals")
     assert response.status_code == 200, response.text
     proposals = response.json()["proposals"]
     assert [p["game_name"] for p in proposals] == ["Azul", "Wingspan"]
@@ -68,7 +66,7 @@ def test_submission_with_legacy_name_is_saved_for_review(api):
     assert response.status_code == 201, response.text
     created = response.json()
 
-    review_queue = api.client.get("/game-proposals", auth=AUTH)
+    review_queue = api.local.get("/game-proposals")
     assert review_queue.status_code == 200, review_queue.text
     assert review_queue.json()["proposals"] == [
         {
@@ -82,11 +80,11 @@ def test_submission_with_legacy_name_is_saved_for_review(api):
     ]
 
 
-def test_list_and_delete_require_the_master_password(api):
+def test_list_and_delete_require_admin_access(api):
     propose(api)
     assert api.client.get("/game-proposals").status_code == 401
     assert api.client.get("/game-proposals", auth=("anyone", "wrong")).status_code == 401
-    proposal_id = api.client.get("/game-proposals", auth=AUTH).json()["proposals"][0][
+    proposal_id = api.local.get("/game-proposals").json()["proposals"][0][
         "id"
     ]
     assert api.client.delete(f"/game-proposals/{proposal_id}").status_code == 401
@@ -97,19 +95,19 @@ def test_list_and_delete_require_the_master_password(api):
         == 401
     )
     # Still there after the unauthorized attempts.
-    assert len(api.client.get("/game-proposals", auth=AUTH).json()["proposals"]) == 1
+    assert len(api.local.get("/game-proposals").json()["proposals"]) == 1
 
 
 def test_delete_removes_the_proposal(api):
     propose(api)
     propose(api, game_name="Wingspan")
-    proposals = api.client.get("/game-proposals", auth=AUTH).json()["proposals"]
-    response = api.client.delete(f"/game-proposals/{proposals[0]['id']}", auth=AUTH)
+    proposals = api.local.get("/game-proposals").json()["proposals"]
+    response = api.local.delete(f"/game-proposals/{proposals[0]['id']}")
     assert response.status_code == 204, response.text
-    remaining = api.client.get("/game-proposals", auth=AUTH).json()["proposals"]
+    remaining = api.local.get("/game-proposals").json()["proposals"]
     assert [p["game_name"] for p in remaining] == ["Wingspan"]
     # Deleting it again is a 404.
-    response = api.client.delete(f"/game-proposals/{proposals[0]['id']}", auth=AUTH)
+    response = api.local.delete(f"/game-proposals/{proposals[0]['id']}")
     assert response.status_code == 404
 
 
@@ -121,12 +119,12 @@ def test_delete_cannot_claim_a_proposal_deleted_by_another_instance(api):
     proposal_id = propose(api).json()["id"]
     other = query_store(store.namespace, store.client)
     try:
-        peer = Api(store=other, master_password=MASTER)
+        peer = Api(store=other)
         url = f"/game-proposals/{proposal_id}"
-        assert peer.client.delete(url, auth=AUTH).status_code == 204
+        assert peer.local.delete(url).status_code == 204
         assert store.raw_get(store.ref(gp.PROPOSAL_KIND, proposal_id)) is not None
         # A cached proposal must not authorize a second successful claim.
-        assert api.client.delete(url, auth=AUTH).status_code == 404
+        assert api.local.delete(url).status_code == 404
     finally:
         other.close()
         store.close()

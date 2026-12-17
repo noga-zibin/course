@@ -1,5 +1,6 @@
 """Translating games' texts: the string table, Google Translate, the memory, the endpoints."""
 
+from game_platform.tests.helpers import local_client
 import datetime as dt
 import io
 import json
@@ -500,17 +501,17 @@ def test_a_correction_must_be_for_a_translated_language_and_keep_the_placeholder
     assert api.request("PUT", "/admin/translations", json={"locale": "ja", "source": "Hi", "text": "x"}).status_code == 422
 
 
-def test_the_translation_admin_needs_the_master_password() -> None:
+def test_the_translation_admin_needs_admin_access() -> None:
     from fastapi.testclient import TestClient
 
     from game_platform.api import create_app
     from game_platform.service import GamePlatform
 
-    client = TestClient(create_app(GamePlatform(), master_password="s3cret"))
+    client = TestClient(create_app(GamePlatform()))
     assert client.get("/admin/translations").status_code == 401
     assert client.put("/admin/translations", json={}).status_code == 401
     assert client.delete("/admin/translations/es/abc").status_code == 401
-    assert client.get("/admin/translations", auth=("", "s3cret")).status_code == 200
+    assert local_client(client.app).get("/admin/translations").status_code == 200
 
 
 def test_prune_unshown_strings_removes_only_provably_dead_keys():

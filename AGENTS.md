@@ -56,10 +56,9 @@ Keep production game content in Firebase. Do not commit game exports, catalogs,
 title or alias lists, game-specific code, or per-game reports. Use the live API.
 Keep the offline Tic-tac-toe starter, generic test fixtures and store media.
 
-Use `PATCH /games/{game_id}` as the only game-content update API. Include the
-game's secret or the configured master password in the JSON field
-`game_addition_request_id_and_secret`; account credentials or HTTP Basic alone
-do not authorize this endpoint. Send only changed content fields and omit
+Use the VM's direct listener at `http://127.0.0.1:8003` for automation,
+game testing and publication. Send no password or game secret. Use
+`PATCH /games/{game_id}` for game updates. Send only changed content fields and omit
 unchanged fields instead of sending `null`. PATCH returns HTTP 200. Both
 `POST /games` and `POST /games/declarative` create new games only (HTTP 201).
 

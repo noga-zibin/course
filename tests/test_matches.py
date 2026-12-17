@@ -1,6 +1,6 @@
 import httpx
 
-from game_platform.tests.helpers import Api, ECHO_SERVER_CODE, TEST_GAME_SECRET, error
+from game_platform.tests.helpers import Api, ECHO_SERVER_CODE, error
 
 
 def test_create_a_human_match(api: Api) -> None:
@@ -110,8 +110,7 @@ def test_free_rematch_starts_with_original_roster_and_pinned_game_version(
         "PATCH",
         f"/games/{game_id}",
         as_user=alice,
-        json={"description": "Published version 2",
-              "game_addition_request_id_and_secret": TEST_GAME_SECRET},
+        json={"description": "Published version 2"},
     )
     api.move(match_id, as_user=alice, next_turn=None, state={"winner": 0})
 

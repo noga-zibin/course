@@ -40,7 +40,7 @@ def paid_match(api: Api, *, turn_seconds: int | None = None) -> tuple[str, str, 
 
 
 def admin_delete(api: Api, path: str) -> None:
-    response = api.client.delete(path, auth=("admin", ADMIN))
+    response = api.local.delete(path)
     assert response.status_code == 204, response.text
 
 
@@ -56,7 +56,7 @@ def test_a_player_cannot_refund_an_ongoing_paid_match_by_deleting_it(who: str) -
 
 
 def test_an_admin_deleting_an_ongoing_paid_match_refunds_both_stakes() -> None:
-    api = Api(master_password=ADMIN)
+    api = Api()
     match_id, alice, bob = paid_match(api)
     admin_delete(api, f"/admin/matches/{match_id}")
     assert (balance(api, alice), balance(api, bob)) == (10, 10)
@@ -64,7 +64,7 @@ def test_an_admin_deleting_an_ongoing_paid_match_refunds_both_stakes() -> None:
 
 def test_deleting_the_owners_account_refunds_the_other_players_stake() -> None:
     # The owner's matches are deleted with the account; the opponent keeps theirs.
-    api = Api(master_password=ADMIN)
+    api = Api()
     match_id, alice, bob = paid_match(api)
     admin_delete(api, f"/admin/users/{alice}")
     assert api.platform._store.get_match(match_id) is None
@@ -72,7 +72,7 @@ def test_deleting_the_owners_account_refunds_the_other_players_stake() -> None:
 
 
 def test_deleting_a_settled_match_pays_nothing_twice() -> None:
-    api = Api(master_password=ADMIN)
+    api = Api()
     match_id, alice, bob = paid_match(api)
     # The server game's move settles the pot itself: the match ends
     # with payouts for the two seats, no agreement step.

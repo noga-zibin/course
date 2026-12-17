@@ -122,7 +122,6 @@ def test_query_creation_and_rematches_are_human_only_but_old_computer_matches_co
 @pytest.mark.parametrize("query", [False, True])
 @pytest.mark.parametrize("retirement", ["unpublish", "delete"])
 def test_public_matches_keep_their_pinned_renderer_after_game_retirement(query, retirement):
-    from game_platform.tests.helpers import TEST_GAME_SECRET
 
     api = _api_for(query_store()) if query else Api()
     try:
@@ -132,8 +131,7 @@ def test_public_matches_keep_their_pinned_renderer_after_game_retirement(query, 
         api.ok("PATCH", f"/games/{game_id}", as_user=alice, json={
             "name": "Updated counter game",
             "pass_and_play_handoff": True,
-            "game_addition_request_id_and_secret": TEST_GAME_SECRET,
-        })
+            })
         api.ok("POST", f"/games/{game_id}/unpublish", as_user=alice)
         if retirement == "delete":
             api.ok("DELETE", f"/games/{game_id}", as_user=alice)
@@ -150,7 +148,6 @@ def test_public_matches_keep_their_pinned_renderer_after_game_retirement(query, 
         assert (renderer["id"], renderer["version"], renderer["name"]) == (game_id, 1, "Counter race")
         assert renderer["declarative_ui"] and renderer["server_code"]
         assert not {"seed", "pending_leave", "import_package"} & renderer.keys()
-        assert TEST_GAME_SECRET not in json.dumps(renderer)
         assert api.request("GET", "/matches/missing/game").status_code == 404
     finally:
         if query:

@@ -11,7 +11,7 @@ MARKER = '/static/site-bug-report.js?v=16'
 
 
 def test_public_pages_and_not_found_have_one_early_reporter():
-    client = TestClient(create_app(master_password="fixture-master", admin_google_emails=["admin@example.test"]))
+    client = TestClient(create_app(admin_google_emails=["admin@example.test"]))
     for path in ("/", "/portal", "/static/privacy.html", "/static/delete-account.html",
                  "/auth/admin-login", "/not-a-page"):
         response = client.get(path, headers={"Accept": "text/html"})
@@ -24,7 +24,7 @@ def test_public_pages_and_not_found_have_one_early_reporter():
 
 
 def test_search_console_verification_serves_exact_public_file():
-    client = TestClient(create_app(master_password="fixture-master", admin_google_emails=["admin@example.test"]))
+    client = TestClient(create_app(admin_google_emails=["admin@example.test"]))
     response = client.get("/google0a476c9d4d6a02ef.html", follow_redirects=False)
     assert response.status_code == 200
     assert response.content == b"google-site-verification: google0a476c9d4d6a02ef.html"
@@ -66,7 +66,7 @@ def test_stream_boundaries_and_compression_do_not_corrupt_html_or_json():
 
 
 def test_google_signin_and_unexpected_server_errors_have_the_icon_too():
-    app = create_app(master_password="fixture-master", admin_google_emails=["admin@example.test"])
+    app = create_app(admin_google_emails=["admin@example.test"])
 
     @app.get("/crash-test")
     def crash():
@@ -86,7 +86,7 @@ def test_google_signin_and_unexpected_server_errors_have_the_icon_too():
 
 
 def test_google_html_gate_does_not_redirect_private_api_automation():
-    client = TestClient(create_app(master_password="fixture-master", admin_google_emails=["admin@example.test"]))
+    client = TestClient(create_app(admin_google_emails=["admin@example.test"]))
     assert client.get("/console", auth=("admin", "fixture-master"),
                       follow_redirects=False).status_code == 303
     queue = client.get("/game-server-bugs", auth=("admin", "fixture-master"),

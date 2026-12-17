@@ -371,7 +371,7 @@ def install(app, *, debug_tools):
                 store_of(platform), kind, limit=limit, cursor=cursor, scope="admin"
             )
             if kind == "users":
-                # Master-password debug surface: like the other debug tools,
+                # Admin debug surface: like the other debug tools,
                 # it includes the password (the API credential the console
                 # needs to act as the user).
                 items = [
