@@ -7,16 +7,21 @@ test.beforeEach(async({baseURL,page})=>{
   await loginAdmin(page);
 });
 
-for(const name of ['browse','stats']){
-  test(`${name}.html loads without JavaScript errors`,async({page})=>{
-    const errors:string[]=[];
-    page.on('pageerror',error=>errors.push(error.message));
-    const response=await page.goto(`/static/${name}.html`);
-    expect(response?.status()).toBe(200);
-    await expect(page.locator('body')).toBeVisible();
-    expect(errors).toEqual([]);
-  });
-}
+test('retired admin pages stay unavailable after sign-in',async({page})=>{
+  for(const path of ['/browse','/static/browse.html','/docs','/redoc','/static/bug-reports.html']){
+    const response=await page.goto(path);
+    expect(response?.status(),path).toBe(404);
+  }
+});
+
+test('stats.html loads without JavaScript errors',async({page})=>{
+  const errors:string[]=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const response=await page.goto('/static/stats.html');
+  expect(response?.status()).toBe(200);
+  await expect(page.locator('body')).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 test('campaign dashboard explains creation and supports deleting campaign variants',async({page,request})=>{
   const name=uniqueName('Temporary campaign');
