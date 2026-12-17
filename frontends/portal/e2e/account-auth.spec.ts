@@ -520,6 +520,27 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
   expect(await page.evaluate(() => sessionStorage.getItem('buildplay.google-redirect-result'))).toBeNull();
 });
 
+test('relay delivery guidance appears only for an active Apple relay code request', async ({page}) => {
+  await verifiedSignInFixtures(page, []);
+  await page.route('**/auth/email/start', route => route.fulfill({json: {verification_id: 'fixture-verification'}}));
+  await page.goto('/');
+  const login = page.getByRole('dialog', {name: 'Log in', exact: true});
+  await login.getByRole('button', {name: 'Continue with: Email', exact: true}).click();
+  const email = login.getByRole('textbox', {name: 'Email', exact: true});
+  const send = login.getByRole('button', {name: 'Send code', exact: true});
+  const hint = login.getByText(/inbox and spam folder where Apple forwards/);
+  await email.fill('fixture@privaterelay.appleid.com');
+  await expect(hint).toHaveCount(0);
+  await send.click();
+  await expect(hint).toBeVisible();
+  await login.getByRole('button', {name: 'Use another address or resend'}).click();
+  await expect(hint).toHaveCount(0);
+  await email.fill('player@example.test');
+  await send.click();
+  await expect(login.getByRole('button', {name: 'Use another address or resend'})).toBeVisible();
+  await expect(hint).toHaveCount(0);
+});
+
 test('a dedicated review address signs in directly without a code or personal linking',async({page,request})=>{
   const user=await createUser(request,'Review fixture');
   user.linked=[{kind:'review',identifier:'appstore'}];

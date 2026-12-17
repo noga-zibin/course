@@ -5669,6 +5669,15 @@
     "hi": "स्वामित्व में",
     "ar": "مملوك"
   },
+  "Check the inbox and spam folder where Apple forwards your email. The code expires in 10 minutes.": {
+    "es": "Revisa la bandeja de entrada y la carpeta de spam de la cuenta a la que Apple reenvía tus correos. El código caduca en 10 minutos.",
+    "fr": "Vérifiez la boîte de réception et les courriers indésirables du compte auquel Apple transfère vos e-mails. Le code expire dans 10 minutes.",
+    "de": "Prüfe den Posteingang und den Spamordner des Kontos, an das Apple deine E-Mails weiterleitet. Der Code ist 10 Minuten gültig.",
+    "pt": "Confira a caixa de entrada e a pasta de spam da conta para a qual a Apple encaminha seus e-mails. O código expira em 10 minutos.",
+    "zh": "请查看接收 Apple 转发邮件的邮箱，包括收件箱和垃圾邮件文件夹。验证码将在 10 分钟后失效。",
+    "hi": "जिस खाते में Apple आपके ईमेल फ़ॉरवर्ड करता है, उसका इनबॉक्स और स्पैम फ़ोल्डर देखें। कोड 10 मिनट में अमान्य हो जाएगा।",
+    "ar": "تحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها في الحساب الذي تحوّل إليه Apple بريدك. تنتهي صلاحية الرمز بعد 10 دقائق."
+  },
   "Prefer a link instead of a code?": {
     "es": "¿Prefieres un enlace en lugar de un código?",
     "fr": "Vous préférez un lien plutôt qu’un code ?",

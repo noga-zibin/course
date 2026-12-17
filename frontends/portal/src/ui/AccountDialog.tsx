@@ -306,7 +306,10 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         :copyText('Choose a country or enter + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
         {codeRequestError&&<View testID="verification-request-error"><Notice error>{codeRequestError}</Notice></View>}
         {!verification?<Row><Button disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification()}>{reviewAddress?t('ui.auth.log_in','Log in'):t('ui.auth.send_code','Send verification code')}</Button>{selected==='phone'&&p.authConfig.phone_call_enabled&&<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>requestVerification('call')}>{copyText('Call me')}</Button>}</Row>
-          :<><Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>setCode(value.replace(/[^0-9]/g,''))} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
+          :<>
+            {selected==='email'&&identifier.trim().toLowerCase().endsWith('@privaterelay.appleid.com')&&
+              <Copy small muted>{copyText('Check the inbox and spam folder where Apple forwards your email. The code expires in 10 minutes.')}</Copy>}
+            <Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>setCode(value.replace(/[^0-9]/g,''))} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
             <Button disabled={!code||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code,name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}))}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');}}>{copyText('Use another address or resend')}</Button></>}
       </>}
     </>}
