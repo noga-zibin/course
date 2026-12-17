@@ -771,7 +771,7 @@ TOOLS = [
              "properties": {key: {"type": "array", "items": {"type": "string"}}
                             for key in ("metadata", "captions", "client")},
          }}}),
-    tool("test_game_draft", "Run test_game on the current draft without sending the package again."),
+    tool("test_game_draft", "Run test_game on the current draft and advance guided play until a decision is needed."),
 ]
 
 
@@ -1944,10 +1944,10 @@ specifies an exact additional change. If there is doubt, call request_game_appro
 
             return advance
 
-        def resume_guided_play(report=None, deadline=None):
+        def resume_guided_play(report=None):
             # Skip sending intermediate scenes back into the context while the
             # server is making progress. Every batch still uses the checked API.
-            while tested is not None and (deadline is None or time.monotonic() < deadline):
+            while tested is not None:
                 scenario = play_progress.get("scenario")
                 if scenario is None:
                     break
@@ -1974,9 +1974,19 @@ specifies an exact additional change. If there is doubt, call request_game_appro
             if name not in tool_names:
                 return {"error": "Unavailable tool."}
             report = call_tool(name, args)
-            if (name == "play_suggested" and report.get("events_applied")
-                    and report.get("status") == "playing" and not report.get("stale_revision")):
-                return resume_guided_play(report, time.monotonic() + 60)
+            # A resubmission after a failed check uses the same automatic
+            # walkthrough as the original structured candidate.
+            guided = ((name in {"test_game", "test_game_draft"} and catalog_review is not None)
+                      or (name == "play_suggested" and report.get("events_applied")))
+            if (guided and report.get("status") in {"playing", "restart_required"}
+                    and not report.get("stale_revision")):
+                report = resume_guided_play(report)
+            if name in {"test_game", "test_game_draft", "play_game", "play_suggested"}:
+                # Keep explicit reads complete. Intermediate results need only
+                # the goal, progress and usable events, not an entire rendered board.
+                if name != "play_game" or args.get("events") or args.get("restart"):
+                    report = {key: value for key, value in report.items()
+                              if key not in {"scene", "view", "completed", "suggested_events"}}
             return report
 
         try:

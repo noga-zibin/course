@@ -945,7 +945,8 @@ def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
     assert len(attempts) == 2
 
 
-def test_worker_finishes_guided_play_when_the_author_session_ends(monkeypatch):
+@pytest.mark.parametrize("structured", [False, True])
+def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatch, structured):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     draft = {"name": "Example"}
     event = {"type": "tap", "id": "play"}
@@ -956,6 +957,7 @@ def test_worker_finishes_guided_play_when_the_author_session_ends(monkeypatch):
         assert not requests
         call_tool("save_game_draft", {"fields": draft})
         assert call_tool("test_game_draft", {})["status"] == "playing"
+        assert not structured, "Automatic play should have finished in this call"
         raise game_builder.TransientBuildError("The game builder timed out.")
 
     def api(path, *, body):
@@ -975,7 +977,8 @@ def test_worker_finishes_guided_play_when_the_author_session_ends(monkeypatch):
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(agent, "game_api", api)
     agent.author({}, [{"role": "user", "text": "Build Example."}], None,
-                 lambda _stage, **_: None, lambda *game: published.append(game))
+                 lambda _stage, **_: None, lambda *game: published.append(game),
+                 catalog_review={} if structured else None)
     assert published == [("example", "Example")]
     assert len(requests) == 3
 

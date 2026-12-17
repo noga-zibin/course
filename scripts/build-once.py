@@ -194,6 +194,7 @@ def run(work, sock, args):
         return report, images
     builder.review_input = render
     operations = set()
+    scenarios = set()
     call = agent.game_api
     def game_api(path, **kwargs):
         nonlocal events
@@ -209,6 +210,9 @@ def run(work, sock, args):
         operations.add(path)
         if path == '/game-test/play':
             events += len(kwargs['body'].get('events', []))
+            if 'scenario' in result and result['scenario'] not in scenarios:
+                scenarios.add(result['scenario'])
+                note('scenario', index=result['scenario'], total=result['scenario_count'], events=events)
             if result['status'] == 'restart_required' and kwargs['body'].get('events'):
                 note('restart_needed', scenario=result['scenario'], revision=result['revision'],
                      goal=result['goal']['type'], moves=result['move_count'])
