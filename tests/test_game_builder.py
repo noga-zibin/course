@@ -1011,6 +1011,8 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
 
     def materials(operation, draft):
         assert operation == "rehearse"
+        if "incompleteBody" in draft["server_code"]:
+            raise game_builder.BuildError("Fix the incomplete body")
         rehearsals.append(game_builder_materials.rehearse(draft))
         return rehearsals[-1]
 
@@ -1020,7 +1022,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
         rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
                      all_state_public=False, state_fields=[], view_fields=view_fields, move_variants=[{"fields": []}],
                      helpers="", new_match="return {state: {legal_moves: []}, turn: [0]};",
-                     apply_move=apply_move, computer_move="return {};", random_move="return {};", view_for=view_for)
+                     apply_move=apply_move, computer_move="incompleteBody", random_move="return {};", view_for=view_for)
         prompt, schema = advance(json.dumps(rules))
         assert schema is game_builder.PRIVATE_RULES_REVIEW and game_builder.RULE_BODY_BINDINGS in prompt
         broken_view = [{**view_fields[0], "definition": '{"type":"integer"'}]
@@ -1028,6 +1030,9 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
                                                  view_for=view_for, view_fields=broken_view)))
         assert schema is game_builder.SCHEMA_REPAIR and "seat" in prompt
         prompt, schema = advance(json.dumps({"definitions": ['{"type":"integer"}']}))
+        assert schema is game_builder.RULE_REPAIR and "incomplete body" in prompt
+        edit = {"field": "computer_move", "find": "incompleteBody", "source": "return {};"}
+        prompt, schema = advance(json.dumps(dict(changes=[edit], state_fields=[], view_fields=[], move_variants=[])))
         assert schema is game_builder.PRESENTATION_STAGE, prompt
         raise game_builder.Published()
 

@@ -371,6 +371,8 @@ PRIVATE_RULES_REVIEW = output_object({
 })
 SCHEMA_REPAIR = output_object({"definitions": TEXT_LIST})
 RULE_REPAIR = output_object({
+    "state_fields": RULE_FIELDS, "view_fields": RULE_FIELDS,
+    "move_variants": RULE_STAGE["properties"]["move_variants"],
     "changes": {"type": "array", "items": output_object({
         "field": {"type": "string", "enum": [
             "helpers", "new_match", "apply_move", "computer_move", "random_move", "view_for",
@@ -1514,6 +1516,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "objects offered to the current player, including roll/pass when those are the only "
                         "choices. When a turn is active, it must never be empty; finish or offer a valid transition. "
                         "Return an empty array at the end. Validate discrete moves against this enumeration. "
+                        "Use one legality helper for offered moves, bots and apply_move. Check every action "
+                        "that consumes the last resource. Preserve any required final action. If emptying a "
+                        "hand would violate the conditions for finishing, prevent that choice before offering "
+                        "it. Handle an exhausted supply without stranding the next player. For nested arrays "
+                        "keep the same nesting depth in schemas and projections, including empty collections. "
                         "For a range, check the submitted value against its legal bounds even when it is not "
                         "one of the examples. The renderer does not run the rules. "
                         "ctx.players is an array of objects. In the structured callbacks return turn:[seatIndex] "
@@ -1540,7 +1547,14 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                 field["definition"] = definition
                             payload = previous
                         else:
-                            payload = revise_fields(previous, payload, RULE_REPAIR)
+                            patch = payload
+                            payload = revise_fields(previous, patch, RULE_REPAIR)
+                            for group in ("state_fields", "view_fields"):
+                                fields = {item["name"]: item for item in previous.get(group, [])}
+                                fields.update({item["name"]: item for item in patch[group]})
+                                payload[group] = list(fields.values())
+                            if patch["move_variants"]:
+                                payload["move_variants"] = patch["move_variants"]
                     if phase == 0 and not payload["all_state_public"] and not private_reviewed:
                         private_rules = payload
                         phase = -2
@@ -1572,7 +1586,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             "outstanding wager. Check that tied winners split correctly without a first-seat "
                             "tiebreak. Review the private and spectator projections, especially the difference "
                             "between a contested showdown and a hand ending when everyone else folds. "
-                            "Omit unchanged sections from changes. " + PATCH_GUIDANCE +
+                            "Omit unchanged sections from changes. When updating the rules text, use an empty "
+                            "find to replace that short field in full. " + PATCH_GUIDANCE +
                             "Return the complete view_for function body with its complete "
                             "matching view_fields, including nested object fields, even if either is unchanged. "
                             "The view_for body must return legal_moves for every viewer: the acting seat's moves "
@@ -1661,8 +1676,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         self.check_candidate_fields(draft)
                         review = call_tool("rehearse_game_draft", {})
                         if "error" in review:
-                            if not corrections and "SyntaxError" in review["error"]:
-                                repairing = original_rules
+                            repairing = original_rules
                             raise BuildError(review["error"])
                         following = (
                             "Stage 3 of this same build: create the complete original native presentation. "
@@ -1866,8 +1880,12 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                     "as a string for each entry in order. Keep constraints and fields unchanged. "
                                     "Check each corrected string with check_json before returning. "
                                     + json.dumps(malformed), SCHEMA_REPAIR)
-                        return ("Repair the JavaScript syntax in the latest assembled rules. "
-                                "The worker reported: " + str(exc)[:1500] + " " + PATCH_GUIDANCE, RULE_REPAIR)
+                        return ("Repair the latest rules. The worker reported: " + str(exc)[:1500] + " "
+                                + PATCH_GUIDANCE + "Read server_code and unit_tests from read_game_draft if needed. "
+                                "Edit original fields only. Return only new or changed state_fields and view_fields "
+                                "with definition as a JSON object encoded as a string. Leave move_variants empty "
+                                "unless replacing all variants. Check the correction in test_javascript. "
+                                + RULE_BODY_BINDINGS, RULE_REPAIR)
                     if (phase == 1 and corrections >= 2 and not str(exc).startswith("No edits applied.")
                             and diagnostic.get("reason") not in {
                                 "missing_reducer_result", "oversized_reducer_result"

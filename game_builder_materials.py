@@ -74,9 +74,13 @@ def rehearse(draft):
             offered = view.get("legal_moves") if isinstance(view, dict) else None
             if offered == []:
                 phase = str(view.get("phase", "unknown"))[:60]
+                lengths = {k: len(v) for k, v in view.items() if isinstance(v, list)}
+                preceding = json.dumps(turns[-1]["move"])[:300] if turns else "newMatch"
                 raise ValueError(f"An ongoing state has an empty legal_moves array after {ply} moves "
-                                 f"in phase {phase}. Check the first move of a new phase, including an "
-                                 "empty trick where the leader can play any permitted card. Offer a transition or finish.")
+                                 f"in phase {phase}, seed {seed}. Previous action: {preceding}. "
+                                 f"Visible array lengths: {json.dumps(lengths)[:350]}. "
+                                 "Check exhaustion of resources, phase transitions and legal finishes. "
+                                 "Prevent actions that would strand a player without a legal continuation.")
             move = logic.call("computerMove", state, player, ctx=ctx, seed=seed + ply + 1)
             if isinstance(offered, list) and move not in offered:
                 raise ValueError("computerMove did not return one of the actual legal_moves. Use the same "
@@ -87,7 +91,9 @@ def rehearse(draft):
                 after = logic.call("applyMove", state, player, move, ctx=ctx, seed=seed + ply + 1)
             except InvalidMoveError as exc:
                 seat = next(i for i, entry in enumerate(players) if entry["id"] == player)
-                raise ValueError(f"applyMove rejected the rehearsed move {ply + 1}, seat {seat}: {move!r}.") from exc
+                raise ValueError(f"applyMove rejected the rehearsed move {ply + 1}, seed {seed}, "
+                                 f"seat {seat}: {move!r}. {str(exc)[:250]} "
+                                 "Use a single legality check for the offered moves, bot and applyMove.") from exc
             if ply == 0:
                 wrong_player = next((p["id"] for p in players if p["id"] not in result["turn"]), None)
                 if wrong_player:
