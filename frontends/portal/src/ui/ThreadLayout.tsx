@@ -17,11 +17,12 @@ type ThreadReply = {
 };
 
 /** Let the history scroll independently while keeping the header and composer in view. */
-export function ThreadLayout({children, renderHeader, reply, overlay}: {
+export function ThreadLayout({children, renderHeader, reply, overlay, footer}: {
   children: React.ReactNode;
   renderHeader?: (compact: boolean) => React.ReactNode;
   reply?: ThreadReply;
   overlay?: React.ReactNode;
+  footer?: React.ReactNode;
 }) {
   const viewport = useRef<React.ComponentRef<typeof View>>(null);
   const historyScroll = useScrollAtEnd();
@@ -85,6 +86,7 @@ export function ThreadLayout({children, renderHeader, reply, overlay}: {
       {renderHeader?.(compact)}
       <ScrollView {...historyScroll} testID="conversation-history" style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:4}}>
         {children}
+        {!compact && footer}
       </ScrollView>
       {reply&&<View style={{gap:8,flexShrink:0}}>
         <Field label={reply.label} multiline value={reply.value} maxLength={reply.maxLength}

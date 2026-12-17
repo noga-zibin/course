@@ -254,7 +254,9 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     label: copyText(thread.game_id ? 'What would you like to change?' : 'Reply to the builder'),
     sendLabel: copyText('Send'), value: draft, maxLength: 6000, onChangeText: setDraft, onSend: send,
     busy, disabled: thread.active, attachments,
-  } : undefined}>
+  } : undefined} footer={thread && (
+      <Row><Button compact secondary onPress={()=>setDeleting(thread)}>{copyText('Delete conversation')}</Button></Row>
+  )}>
     {thread ? <>
       {!!(older ? older.before : thread.before) && <Row>
         <Button compact secondary onPress={loadOlder} disabled={busy}>{copyText('Show earlier messages')}</Button>
@@ -267,7 +269,6 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
         <AgentAttachmentHistory baseUrl={p.baseUrl} path={endpoint+'/attachments/'+turn.sequence} files={turn.attachments}/>
         {turn.links?.map(game => <PlayLink game={game} onGame={onGame} key={game.id} />)}
       </Card>)}
-      <Row><Button compact secondary onPress={()=>setDeleting(thread)}>{copyText('Delete conversation')}</Button></Row>
     </> : !error && <Copy muted>{copyText('Loading…')}</Copy>}
   </ThreadLayout>;
 

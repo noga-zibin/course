@@ -316,7 +316,9 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
     <Copy>{copyText('This removes the conversation from Build and asks BuildPlay to stop any work in progress.')}</Copy>
     <Row><Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
       <Button disabled={busy} busy={busy} onPress={deleteThread}>{copyText('Delete conversation')}</Button></Row>
-  </Dialog>}>
+  </Dialog>} footer={detail&&!approval&&<Row>
+    <Button secondary compact disabled={busy} onPress={()=>setConfirmDelete(true)}>{copyText('Delete conversation')}</Button>
+  </Row>}>
     {!!(error||approval?.error)&&<Notice error>{error||approval?.error}</Notice>}
     {detail?<>
       {approval&&detail.proposal&&detail.requested_at&&<Card>
@@ -334,9 +336,6 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
         {onGame&&item.links?.map(game=><PlayLink key={game.id} game={game} onGame={onGame}/>)}
         {!!item.id&&<AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/'+encodeURIComponent(item.id)} files={item.attachments}/>}
       </Card>)}
-      {!approval&&<Row>
-        <Button secondary compact disabled={busy} onPress={()=>setConfirmDelete(true)}>{copyText('Delete conversation')}</Button>
-      </Row>}
       </>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}
   </ThreadLayout>;
 }

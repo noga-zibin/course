@@ -84,7 +84,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
     /BuildPlay is checking the fix.*Awaiting live verification/,
   ]);
   await expect(section('Resolved').getByRole('button').filter({hasNotText:'Delete conversation'})).toHaveText([/Closed without a fix/,/Verified report/]);
-  await page.getByRole('button',{name:/Waiting on my answer/}).click();
+  await page.getByRole('button',{name:/^Waiting on my answer/}).click();
   const bug=page.getByTestId('bug-report-button'),bell=page.getByTestId('toolbar-notifications');
   await expect(bug).toBeVisible();
   await expect(page.getByTestId('match-focus-button')).toHaveCount(0);
