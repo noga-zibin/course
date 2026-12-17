@@ -101,7 +101,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
     const tasks = uris.flatMap<CoverTask>((uri,index) => {
       const x = index * (GAME_CARD_WIDTH + GAME_CARD_GAP);
       return uri ? [{key:uri, visible:visible && x < left + width && x + GAME_CARD_WIDTH > left,
-        visibleRetryDelays:Platform.OS === 'android' ? CATALOG_COVER_RETRY_DELAYS : undefined,
+        visibleRetryDelays:CATALOG_COVER_RETRY_DELAYS,
         load:(signal:AbortSignal) => covers.load(uri,signal)}] : [];
     });
     const cursor = p.cursors[kind];

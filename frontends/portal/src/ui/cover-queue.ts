@@ -27,13 +27,14 @@ export class CoverQueue {
   }
 
   schedule = () => {
-    if (!this.timer && this.rows.size && !this.controller.signal.aborted) {
+    if (!this.timer && (this.rows.size || this.activeRetries.size || this.retryTimer) && !this.controller.signal.aborted) {
       this.timer = setTimeout(() => { this.timer = undefined; this.pump(); }, 16);
     }
   };
 
   private pump() {
     clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     const now = Date.now();
     let nextRetry = Infinity;
     const jobs = Array.from(this.rows.values()).flatMap(plan => plan());
@@ -83,6 +84,7 @@ export class CoverQueue {
   close() {
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     this.controller.abort();
     for (const controller of this.activeRetries.values()) controller.abort();
     this.activeRetries.clear();
