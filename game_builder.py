@@ -1151,7 +1151,10 @@ specifies an exact additional change. If there is doubt, call request_game_appro
         def call_tool(name, args):
             nonlocal snapshots
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
-            stage("refining" if attempts else "designing")
+            # A play batch verifies the lease at play_tests below. Do not
+            # oscillate between refining and play_tests on every batch.
+            if tested is None or name not in {"play_game", "play_suggested"}:
+                stage("refining" if attempts else "designing")
             try:
                 if name == "search_catalog" and not game_id and self.catalog.games is not None:
                     return self.catalog.search(args)

@@ -170,6 +170,11 @@ class ReportBuild:
                     self.store.raw_put(header, report)
                 if message is None:
                     now = time.time()
+                    # Always check cancellation and ownership. A long match
+                    # needs only a periodic renewal for an unchanged submission.
+                    if (stage == previous == "play_tests" and active["lease_until"] > now + LEASE_SECONDS - 30
+                            and all(active.get(k) == v for k, v in changes.items())):
+                        return previous
                     self.store.raw_put(job, {**active, **changes, "stage": stage,
                                             "lease_until": now + LEASE_SECONDS, "updated_at": now})
                 else:

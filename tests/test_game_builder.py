@@ -431,6 +431,25 @@ def test_builder_reuses_catalog_until_visible_metadata_changes_without_remote_re
         store.close()
 
 
+def test_repeated_play_batches_check_ownership_without_writing_every_event(monkeypatch):
+    _, jobs, identifier, _ = queued_build()
+    row = jobs.claim(identifier)
+    jobs.update(row, stage="play_tests", submission_id="same")
+    client = jobs.store.client
+    writes = client.writes
+    jobs.update(row, stage="play_tests", submission_id="same")
+    assert client.writes == writes
+    with pytest.raises(BuildDeleted):
+        jobs.update({**row, "lease": "stale"}, stage="play_tests", submission_id="same")
+    jobs.update(row, stage="play_tests", submission_id="new")
+    assert client.writes > writes
+    writes = client.writes
+    now = game_builder.time.time()
+    monkeypatch.setattr(game_builder.time, "time", lambda: now + 31)
+    jobs.update(row, stage="play_tests", submission_id="new")
+    assert client.writes > writes
+
+
 def test_interrupted_play_tests_still_recover_a_published_game(monkeypatch):
     platform, store, id, version = queued_build()
     row = store.claim(id)
