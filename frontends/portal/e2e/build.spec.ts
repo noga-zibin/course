@@ -16,7 +16,7 @@ test('Build clears its history error after a successful retry',async({page,reque
   const error=page.getByText('History temporarily unavailable',{exact:true});
   await expect(error).toBeVisible();
   await page.clock.fastForward(30_000);
-  await expect(page.getByRole('button',{name:new RegExp(title)})).toBeVisible();
+  await expect(page.getByRole('button').filter({has:page.getByText(title,{exact:true})})).toBeVisible();
   await expect(error).toHaveCount(0);
 });
 
