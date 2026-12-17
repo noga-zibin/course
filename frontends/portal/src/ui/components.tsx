@@ -39,8 +39,12 @@ export function Copy({children, muted, small, style, ...props}: {children?: Reac
   return <Text {...props} style={[styles.copy, muted && styles.muted, small && styles.small, style]}>{playerCopy(children)}</Text>;
 }
 
-export function Title({children, small = false, numberOfLines}: {children: ReactNode; small?: boolean; numberOfLines?: number}) {
-  return <Text accessibilityRole="header" numberOfLines={numberOfLines} style={[styles.title, small && {fontSize: 21}]}>{playerCopy(children)}</Text>;
+export function Title({children, small = false, numberOfLines, initialFocus}: {children: ReactNode; small?: boolean; numberOfLines?: number; initialFocus?: boolean}) {
+  // The web modal focuses its first focusable descendant. Keep the heading
+  // out of the tab order so Tab still goes straight to the first action.
+  const focusTarget = Platform.OS === 'web' && initialFocus;
+  return <Text accessibilityRole="header" numberOfLines={numberOfLines} {...(focusTarget ? {tabIndex: -1 as const} : {})}
+    style={[styles.title, small && {fontSize: 21}, focusTarget && {outlineStyle: 'solid', outlineWidth: 0}]}>{playerCopy(children)}</Text>;
 }
 
 export function usePendingAction() {
@@ -120,7 +124,7 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
     <View testID={web&&drawer?"portal-drawer":undefined} style={[styles.modal,wide&&{maxWidth:760},fullScreenStyle,
       fullScreen&&hideHeader&&{direction:getDirection(),paddingTop:insets.top,paddingBottom:insets.bottom,paddingLeft:insets.left,paddingRight:insets.right},
       drawer&&{direction:getDirection(),width:'90%',maxWidth:360,maxHeight:'100%',height:'100%',borderRadius:0,paddingTop:Math.max(insets.top+12,48),paddingBottom:insets.bottom+12}]}>
-      {!hideHeader&&<Row style={{justifyContent:'space-between'}}><Title small>{title}</Title>{headerAction}{onClose&&<Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button>}</Row>}
+      {!hideHeader&&<Row style={{justifyContent:'space-between'}}><Title small initialFocus={!!headerAction}>{title}</Title>{headerAction}{onClose&&<Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button>}</Row>}
       {scrollBody
         ? <ScrollView testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10,paddingEnd:web?8:undefined}}>{children}</ScrollView>
         : <View style={fullScreen?{flex:1,minHeight:0}:{flexShrink:1}}>{children}</View>}

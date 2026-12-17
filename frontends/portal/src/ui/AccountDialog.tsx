@@ -227,7 +227,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     headerAction={Platform.OS==='web'&&required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
       style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
-        outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff0d':'transparent'})}><BugGlyph/></Pressable>}
+        outlineStyle:'solid',outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff1a':'transparent'})}><BugGlyph/></Pressable>}
     title={p.account?t('ui.auth.account','Your account'):t('ui.auth.log_in','Log in')} onClose={required?undefined:close}>
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
     <Choices label={t('ui.language.label','Language')} value={p.locale} options={getLocales().map(item=>({value:item.code,label:item.native_name||item.name||item.code}))} onChange={value=>act(()=>p.actions.setLocale(value))}/>

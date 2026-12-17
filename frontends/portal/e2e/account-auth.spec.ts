@@ -7,6 +7,26 @@ test.use({locale:'en-US'});
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Authentication acceptance uses only a disposable loopback server.');});
 
+test('login initially focuses the heading and leaves the bug icon unhighlighted', async ({page, browserName}, info) => {
+  await verifiedSignInFixtures(page, []);
+  await page.setViewportSize({width: 390, height: 700});
+  await page.goto('/');
+  const login = page.getByRole('dialog', {name: 'Log in', exact: true});
+  const heading = login.getByRole('heading', {name: 'Log in', exact: true});
+  const bug = login.getByTestId('bug-report-button');
+  await expect(heading).toBeFocused();
+  await expect(bug).not.toBeFocused();
+  await expect(bug).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(bug).toHaveCSS('border-top-width', '0px');
+  await expect(bug).toHaveCSS('outline-width', '0px');
+  await info.attach('Login before interaction', {body: await page.screenshot(), contentType: 'image/png'});
+  if (browserName === 'chromium') {
+    await page.keyboard.press('Tab');
+    await expect(bug).toBeFocused();
+    await expect(bug).toHaveCSS('outline-width', '0px');
+  }
+});
+
 test('the mobile login dialog can send a bug report while signed out', async ({page}) => {
   await verifiedSignInFixtures(page, []);
   await page.setViewportSize({width: 390, height: 700});
@@ -15,9 +35,6 @@ test('the mobile login dialog can send a bug report while signed out', async ({p
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const bug = login.getByRole('button', {name: 'Report a bug or request a feature', exact: true});
   await expect(page.getByTestId('bug-report-button')).toHaveCount(1);
-  await bug.focus();
-  await expect(bug).toHaveCSS('border-top-width','0px');
-  await expect(bug).toHaveCSS('outline-width','0px');
   await bug.click();
   const report = page.getByRole('dialog', {name: 'Report a bug or feature request', exact: true});
   const description = 'Google sent me back to the login dialog.';
