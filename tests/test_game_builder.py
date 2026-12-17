@@ -753,6 +753,15 @@ def test_rehearsal_reports_a_repeated_position_with_its_actor(monkeypatch):
     assert selectors == {"computerMove", "randomMove"}
 
 
+def test_move_equality_ignores_key_order_but_checks_nested_values():
+    vm = quickjs.Context()
+    vm.eval(game_builder.SAME_MOVE)
+    assert vm.eval("buildplaySameMove({a:[{x:1,y:2}],b:3},{b:3,a:[{y:2,x:1}]})")
+    assert not vm.eval("buildplaySameMove({a:[1,2]},{a:[2,1]})")
+    assert not vm.eval("buildplaySameMove([], {})")
+    assert not vm.eval("buildplaySameMove({a:null},{b:null})")
+
+
 def test_action_prefixes_preserve_maximum_continuation_and_priority():
     vm = quickjs.Context()
     vm.eval(game_builder.ACTION_PREFIXES)

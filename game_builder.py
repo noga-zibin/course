@@ -428,6 +428,16 @@ RULE_BODY_BINDINGS = (
     "indexes and id for player identity, including winner_ids. For a spectator view, id is null and "
     "playerSeat is -1. Pass any values needed by shared helpers as explicit arguments. "
 )
+SAME_MOVE = """
+function buildplaySameMove(a, b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(key =>
+        Object.prototype.hasOwnProperty.call(b, key) && buildplaySameMove(a[key], b[key]));
+}
+"""
 RULE_ADAPTERS = """
 newMatch(ctx) {
     return normalizeRosterTurn(createOriginalMatch(ctx), ctx);
@@ -1379,7 +1389,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "means unrated. For each rules field supply "
                         "its name, and its short Draft 2020-12 definition as a string containing only a JSON "
                         "object, for example {\"type\":\"integer\",\"minimum\":0}. Set required on the field entry, "
-                        "outside that JSON string. Use no comments, markdown, or explanatory text in definitions. "
+                        "outside that JSON string. Inline each field schema, including nested items. "
+                        "There is no shared definitions section. Never use $ref or $defs. For object arrays "
+                        "describe each item with explicit properties. Use no comments or markdown in definitions. "
                         "Supply one move_variants entry per distinct legal move shape. Each entry's "
                         "fields must match the exact keys your engine emits, including any required type constant. "
                         "Omit legal_moves from state_fields and view_fields. The worker adds its schema "
@@ -1410,8 +1422,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "For compound moves check the combined cost and uniqueness constraints before "
                         "offering the move. Validate the entire group with the same function for human and "
                         "bot turns. Clear legal_moves on every terminal path. "
-                        "Property order has no meaning in JSON. Compare the move's field names and values, not "
-                        "JSON.stringify(move), and reject null, arrays and malformed moves as InvalidMove. "
+                        "For enumerated discrete moves call the supplied buildplaySameMove(a,b) for recursive "
+                        "comparison ignoring JSON key order. Do not define it. Resolve the trusted move with "
+                        "choices.find(m=>buildplaySameMove(m,move)) and use that object for the transition. "
+                        "Check actor and turn first. Never compare JSON.stringify(move). Reject malformed moves "
+                        "as InvalidMove. "
                         + RULE_BODY_BINDINGS +
                         "Return an empty view_for body for public state. For hidden-state games, view_for returns "
                         "only what the viewing seat can see, with a spectator projection when playerSeat is -1. "
@@ -1687,6 +1702,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             ",\n".join([RULE_ADAPTERS, *methods]),
                             "};",
                         ])
+                        if re.search(r"\bbuildplaySameMove\s*\(", source):
+                            source = SAME_MOVE + source
                         if re.search(r"\bmaximalResourceActions\s*\(", source):
                             source = ACTION_PREFIXES + source
                         if re.search(r"\bminCostGoalAssignment\s*\(", source):
