@@ -688,6 +688,19 @@ def test_rehearsal_diagnostics_report_what_a_tap_emitted():
         scene_event(ui, {}, frame, "expected", diagnose=True)
 
 
+def test_free_play_fallback_must_be_offered_legal_and_prefer_the_exact_move():
+    ui = SimpleNamespace(reduce=lambda message, _: {"make_move": message["event"]["id"]})
+    frame = {"scene": {"controls": [{"id": "one"}, {"id": "two"}]}}
+    with pytest.raises(ValueError, match="no offered UI action"):
+        scene_event(ui, {}, frame, "absent", alternatives=["three"], return_path=True)
+    assert scene_event(ui, {}, frame, "absent", alternatives=["two"], return_path=True) == [
+        {"type": "tap", "id": "two"}]
+    assert scene_event(ui, {}, frame, "two", alternatives=["one"], return_path=True) == [
+        {"type": "tap", "id": "two"}]
+    with pytest.raises(ValueError, match="no offered UI action"):
+        scene_event(ui, {}, frame, "absent")
+
+
 def test_only_retried_win_goals_vary_offered_opening_choices():
     from game_platform.ui_authoring import retry_opening
     choices = [{"slot": i} for i in range(3)]

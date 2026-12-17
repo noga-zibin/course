@@ -250,7 +250,11 @@ def suggest_events(body, progress):
                 if move_number == 0:
                     move = exercise_opening_bid(move, choices)
             frame = {"scene": trial["scene"], "local_state": trial["locals"][seat]}
-            path = scene_event(runner.ui, trial["message"], frame, move,
+            # If the search already found another offered legal move, use
+            # that path only when a fresh batch would otherwise stall. Replay
+            # still checks every event and the original scenario goal.
+            alternatives = view.get("legal_moves") if not events and isinstance(view, dict) else None
+            path = scene_event(runner.ui, trial["message"], frame, move, alternatives=alternatives,
                                budget=180, depth=MAX_PLAY_EVENTS - len(events), return_path=True)
             if len(events) + len(path) > MAX_PLAY_EVENTS:
                 break

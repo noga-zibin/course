@@ -104,8 +104,9 @@ def _move_tokens(value):
     return {str(value).lower()}
 
 
-def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=False, diagnose=False):
-    """Find offered UI actions whose reducer emits the authoritative move."""
+def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=False,
+                diagnose=False, alternatives=None):
+    """Find an exact UI path. Only free play may offer alternate legal moves."""
     likely_ids = set()
     if isinstance(move, dict):
         likely_ids.add("_".join(f"{key}_{value}" for key, value in move.items()))
@@ -131,6 +132,8 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
         return (ident not in likely_ids, -len(id_parts(ident) & tokens), event["type"] in ("rotate", "flip"))
 
     target = canonical_json(move)
+    fallback = None
+    legal = {canonical_json(item) for item in alternatives} if return_path and isinstance(alternatives, list) else set()
     seen = {canonical_json(frame.get("local_state"))}
     order = count()
     frontier = [(0, next(order), (), frame, frozenset())]
@@ -146,8 +149,11 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
             answer = ui.reduce({"type": "ui_event", "event": event,
                                 "state_changed": message}, current.get("local_state"))
             emitted = answer.get("make_move")
-            if canonical_json(emitted) == target:
+            key = canonical_json(emitted)
+            if key == target:
                 return [*path, event] if return_path else answer
+            if emitted is not None and fallback is None and key in legal:
+                fallback = [*path, event]
             if diagnose and not path and len(samples) < 12:
                 samples.append(f"{event['type']} {event['id'][:50]} -> {str(emitted)[:70]}")
             key = canonical_json(answer.get("local_state"))
@@ -159,6 +165,8 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
                 not_likely, minus_matches, _ = relevance(event)
                 priority = (len(path) + 1) * 0.5 + not_likely + minus_matches - len(matched)
                 heappush(frontier, (priority, next(order), (*path, event), answer, matched))
+    if fallback is not None:
+        return fallback
     detail = ""
     if diagnose:
         detail = f". Tried {calls} events. First actions and emitted moves: " + (
