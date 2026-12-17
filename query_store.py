@@ -117,7 +117,6 @@ INTERNAL_COLLECTIONS = ANALYTICS_KINDS | frozenset(
         "bug_reports",
         "bug_report_limits",
         "game_builds",
-        "game_build_limits",
         "account_deletions",
         "account_deletion_fences",
         "match_deletion_fences",

@@ -110,6 +110,8 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   const input=page.getByRole('textbox',{name:'Reply',exact:true}),send=page.getByRole('button',{name:'Send reply',exact:true});
   await input.fill('It worked.');
   await expectReplyAboveKeyboard(page,input,send);
+  await expect(history.getByRole('button',{name:'Delete conversation'})).toHaveCount(0);
+  await expect(page.getByTestId('build-stage')).toBeInViewport();
   const saved=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path+'/messages');
   await send.click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();

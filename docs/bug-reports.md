@@ -217,7 +217,7 @@ change. Recording an assessment does not authorize implementation.
 
 Open **Build** at the bottom of the Portal menu to submit a bug, suggestion or game proposal. The report button links here after submission. Signed-in players and guest accounts can browse their own reports by submission date, open the original screenshot, read state changes and reply. Reviewer messages and state changes also appear in the player's notification inbox and link to the conversation. Signed-out legacy submissions have no account history.
 
-New Build conversations use the report queue and its existing ownership,
+All Build conversations use the report queue and its existing ownership,
 attachment, notification and deletion checks. The worker rechecks identity
 and trust on every turn. Only authenticated trusted manual requests go directly
 to a full-access agent. All other requests use the isolated game builder through

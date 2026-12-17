@@ -20,7 +20,6 @@ class SafetyReport(BaseModel):
 
 def install(app):
     from game_platform.api import CallerId, Platform
-    from game_platform.game_builder import Conversations
     from game_platform.messenger import ensure_store, room_for
 
     recent = deque()
@@ -37,13 +36,12 @@ def install(app):
             if not body.player or body.player == caller_id or body.player not in room["members"]:
                 raise HTTPException(400, "Choose another participant")
         else:
-            builds = Conversations.for_store(platform._store)
-            if not builds or body.player is not None:
+            if body.player is not None:
                 raise HTTPException(400, "Invalid build report")
             report = platform._store.get_bug_report(body.reference)
             if (not report or report.get("reporter_user_id") != caller_id
                     or report.get("automatic") or report["status"] == "deleted"):
-                builds.get(caller_id, body.reference)
+                raise HTTPException(404, "Build conversation not found")
 
         # Bound mail volume per worker. The contact address also works during outages.
         with lock:

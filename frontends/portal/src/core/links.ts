@@ -2,7 +2,7 @@ export const publicPages = ['/privacy','/delete-account','/support','/terms','/c
 export type PublicPage = {kind:'public'; id:typeof publicPages[number]; lang?:string};
 
 export type PlayerLink = PublicPage | {kind: 'match'; id: string}
-  | {kind: 'game' | 'invite' | 'rematch' | 'chat' | 'friend' | 'build' | 'feedback' | 'approvals' | 'user' | 'app-login'; id: string}
+  | {kind: 'game' | 'invite' | 'rematch' | 'chat' | 'friend' | 'feedback' | 'approvals' | 'user' | 'app-login'; id: string}
   | {kind: 'screen'; id: 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals'};
 
 const productionOrigins = ['https://buildplay.fun', 'https://www.buildplay.fun'];
@@ -45,8 +45,6 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
     return id && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? {kind: 'app-login', id} : null;
   }
   if (!['', '/', '/portal', '/portal/', '/static/portal.html', '/static/welcome.html', '/static/app/', '/static/app/index.html'].includes(path)) return null;
-  const build=fragment.get('build');
-  if(build&&/^[A-Za-z0-9_-]{16,80}$/.test(build))return {kind:'build',id:build};
   const feedback=fragment.get('feedback');
   if(feedback&&/^[a-f0-9]{32}$/.test(feedback))return {kind:'feedback',id:feedback};
   const approval=fragment.get('approvals');

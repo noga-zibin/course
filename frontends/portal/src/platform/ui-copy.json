@@ -6470,15 +6470,6 @@
     "hi": "आप कौन-सा खेल बनाना चाहते हैं?",
     "ar": "ما اللعبة التي تريد إنشاءها؟"
   },
-  "Log in to build a game and return to it later.": {
-    "es": "Inicia sesión para crear un juego y retomarlo más tarde.",
-    "fr": "Connecte-toi pour créer un jeu et y revenir plus tard.",
-    "de": "Melde dich an, um ein Spiel zu erstellen und später daran weiterzuarbeiten.",
-    "pt": "Inicia sessão para criares um jogo e voltares a ele mais tarde.",
-    "zh": "登录以创建游戏，稍后可继续。",
-    "hi": "खेल बनाने और बाद में उस पर लौटने के लिए लॉग इन करें।",
-    "ar": "سجّل الدخول لإنشاء لعبة والعودة إليها لاحقًا."
-  },
   "Back to Build": {
     "es": "Volver a Crear",
     "fr": "Retour à Créer",
@@ -6487,78 +6478,6 @@
     "zh": "返回创建",
     "hi": "बनाएँ पर वापस जाएँ",
     "ar": "العودة إلى الإنشاء"
-  },
-  "Describe your game and give it a name": {
-    "es": "Describe tu juego y ponle un nombre",
-    "fr": "Décris ton jeu et donne-lui un nom",
-    "de": "Beschreibe dein Spiel und gib ihm einen Namen",
-    "pt": "Descreve o teu jogo e dá-lhe um nome",
-    "zh": "描述你的游戏并为它命名",
-    "hi": "अपने खेल के बारे में बताएँ और उसका नाम दें",
-    "ar": "صِف لعبتك واختر لها اسمًا"
-  },
-  "Start building": {
-    "es": "Empezar a crear",
-    "fr": "Commencer à créer",
-    "de": "Erstellung starten",
-    "pt": "Começar a criar",
-    "zh": "开始创建",
-    "hi": "बनाना शुरू करें",
-    "ar": "ابدأ الإنشاء"
-  },
-  "Your games": {
-    "es": "Tus juegos",
-    "fr": "Tes jeux",
-    "de": "Deine Spiele",
-    "pt": "Os teus jogos",
-    "zh": "你的游戏",
-    "hi": "आपके खेल",
-    "ar": "ألعابك"
-  },
-  "Your games and build conversations will appear here.": {
-    "es": "Tus juegos y las conversaciones para crearlos aparecerán aquí.",
-    "fr": "Tes jeux et tes conversations de création apparaîtront ici.",
-    "de": "Hier erscheinen deine Spiele und die zugehörigen Unterhaltungen.",
-    "pt": "Os teus jogos e as conversas de criação aparecem aqui.",
-    "zh": "你的游戏和创建对话会显示在这里。",
-    "hi": "आपके खेल और उन्हें बनाने की बातचीत यहाँ दिखेंगी।",
-    "ar": "ستظهر هنا ألعابك ومحادثات إنشائها."
-  },
-  "Game building is currently unavailable.": {
-    "es": "La creación de juegos no está disponible en este momento.",
-    "fr": "La création de jeux est actuellement indisponible.",
-    "de": "Die Spielerstellung ist derzeit nicht verfügbar.",
-    "pt": "A criação de jogos está temporariamente indisponível.",
-    "zh": "游戏创建暂不可用。",
-    "hi": "फ़िलहाल खेल बनाना उपलब्ध नहीं है।",
-    "ar": "ميزة إنشاء الألعاب غير متاحة حاليًا."
-  },
-  "Keep chatting here to revise your game.": {
-    "es": "Sigue conversando aquí para modificar tu juego.",
-    "fr": "Poursuis la conversation ici pour modifier ton jeu.",
-    "de": "Schreibe hier weiter, um dein Spiel zu überarbeiten.",
-    "pt": "Continua a conversa aqui para reveres o teu jogo.",
-    "zh": "继续在这里聊天即可修改游戏。",
-    "hi": "अपने खेल में बदलाव करने के लिए यहाँ बातचीत जारी रखें।",
-    "ar": "تابع المحادثة هنا لتعديل لعبتك."
-  },
-  "What would you like to change?": {
-    "es": "¿Qué quieres cambiar?",
-    "fr": "Que veux-tu modifier ?",
-    "de": "Was möchtest du ändern?",
-    "pt": "O que queres alterar?",
-    "zh": "你想修改什么？",
-    "hi": "आप क्या बदलना चाहेंगे?",
-    "ar": "ما الذي ترغب في تغييره؟"
-  },
-  "Reply to the builder": {
-    "es": "Responder al asistente",
-    "fr": "Répondre à l’assistant",
-    "de": "Dem Assistenten antworten",
-    "pt": "Responder ao assistente",
-    "zh": "回复创建助手",
-    "hi": "निर्माण सहायक को जवाब दें",
-    "ar": "ردّ على مساعد الإنشاء"
   },
   "Waiting to start": {
     "es": "Esperando para empezar",
@@ -6676,15 +6595,6 @@
     "zh": "创建中断",
     "hi": "निर्माण बाधित हुआ",
     "ar": "توقف الإنشاء"
-  },
-  "Show earlier messages": {
-    "es": "Mostrar mensajes anteriores",
-    "fr": "Afficher les messages précédents",
-    "de": "Frühere Nachrichten anzeigen",
-    "pt": "Mostrar mensagens anteriores",
-    "zh": "显示更早的消息",
-    "hi": "पहले के संदेश दिखाएँ",
-    "ar": "عرض الرسائل السابقة"
   },
   "Needs your attention": {
     "es": "Requiere tu atención",
@@ -7046,15 +6956,6 @@
     "hi": "सभी आयात करें ({count})",
     "ar": "استيراد الكل ({count})"
   },
-  "AI game builder": {
-    "es": "Creador de juegos con IA",
-    "fr": "Créateur de jeux IA",
-    "de": "KI-Spieleentwickler",
-    "pt": "Criador de jogos com IA",
-    "zh": "AI 游戏创作",
-    "hi": "AI गेम निर्माता",
-    "ar": "منشئ الألعاب بالذكاء الاصطناعي"
-  },
   "Share with OpenAI?": {
     "es": "¿Compartir con OpenAI?",
     "fr": "Partager avec OpenAI ?",
@@ -7073,15 +6974,6 @@
     "hi": "अनुमति दें और भेजें",
     "ar": "السماح والإرسال"
   },
-  "Withdraw builder consent": {
-    "es": "Retirar consentimiento del creador",
-    "fr": "Retirer le consentement au créateur",
-    "de": "Einwilligung für den Builder widerrufen",
-    "pt": "Revogar consentimento do criador",
-    "zh": "撤回创作授权",
-    "hi": "गेम निर्माता की अनुमति वापस लें",
-    "ar": "سحب موافقة إنشاء الألعاب"
-  },
   "Could not access AI preferences. Please try again.": {
     "es": "No se pudo acceder a los ajustes de IA. Inténtalo de nuevo.",
     "fr": "Accès aux préférences IA impossible. Réessayez.",
@@ -7090,33 +6982,6 @@
     "zh": "无法访问 AI 偏好设置，请重试。",
     "hi": "AI सेटिंग नहीं खुली। फिर कोशिश करें।",
     "ar": "تعذر الوصول إلى إعدادات الذكاء الاصطناعي. حاول مجددًا."
-  },
-  "BuildPlay will ask before sharing your next builder message with OpenAI.": {
-    "es": "BuildPlay pedirá permiso antes de compartir tu próximo mensaje del creador con OpenAI.",
-    "fr": "BuildPlay demandera votre accord avant de partager votre prochain message de création avec OpenAI.",
-    "de": "BuildPlay fragt vor dem Teilen der nächsten Builder-Nachricht mit OpenAI nach.",
-    "pt": "O BuildPlay pedirá permissão antes de compartilhar sua próxima mensagem de criação com a OpenAI.",
-    "zh": "下次将创作消息分享给 OpenAI 前，BuildPlay 会征求你的同意。",
-    "hi": "अगला गेम निर्माण संदेश OpenAI से साझा करने से पहले BuildPlay अनुमति मांगेगा।",
-    "ar": "سيطلب BuildPlay الإذن قبل مشاركة رسالتك التالية للمنشئ مع OpenAI."
-  },
-  "Withdrawal applies to future builder messages on this device. It cannot recall data already sent.": {
-    "es": "Se aplica a mensajes futuros del creador en este dispositivo. Los datos ya enviados no se pueden recuperar.",
-    "fr": "Le retrait concerne les futurs messages de création sur cet appareil. Les données déjà envoyées ne peuvent pas être rappelées.",
-    "de": "Der Widerruf gilt für künftige Builder-Nachrichten auf diesem Gerät. Bereits gesendete Daten können nicht zurückgerufen werden.",
-    "pt": "A revogação vale para futuras mensagens de criação neste dispositivo. Não recupera dados já enviados.",
-    "zh": "撤回仅影响此设备上今后的创作消息，无法撤回已发送的数据。",
-    "hi": "वापसी इस डिवाइस के आगामी गेम निर्माण संदेशों पर लागू होगी। पहले भेजा डेटा वापस नहीं लिया जा सकता।",
-    "ar": "يسري السحب على رسائل المنشئ المستقبلية على هذا الجهاز. لا يمكن استرجاع البيانات المرسلة سابقًا."
-  },
-  "BuildPlay sends your builder messages, conversation history and files to OpenAI to create and edit games. Allow this for your account on this device? You can withdraw in Account. Playing and chatting do not require access.": {
-    "es": "BuildPlay envía tus mensajes de creación, historial de conversación y archivos a OpenAI para crear y editar juegos. ¿Lo permites para tu cuenta en este dispositivo? Puedes retirar el permiso en Cuenta. Jugar y chatear no requieren permiso.",
-    "fr": "BuildPlay envoie vos messages de création, votre historique de conversation et vos fichiers à OpenAI pour créer et modifier des jeux. Autoriser pour votre compte sur cet appareil ? Retrait possible dans Compte. Jouer et discuter restent possibles sans accord.",
-    "de": "BuildPlay sendet Builder-Nachrichten, Gesprächsverlauf und Dateien an OpenAI, um Spiele zu erstellen und zu bearbeiten. Für dein Konto auf diesem Gerät erlauben? Widerruf unter Konto. Spielen und Chatten gehen auch ohne Zustimmung.",
-    "pt": "O BuildPlay envia mensagens de criação, histórico da conversa e arquivos à OpenAI para criar e editar jogos. Permitir para sua conta neste dispositivo? Revogue em Conta. Jogar e conversar não exigem permissão.",
-    "zh": "BuildPlay 会将创作消息、对话记录和文件发送给 OpenAI，用于创建和编辑游戏。允许此设备上的账号这样做吗？可在账号中撤回。玩游戏和聊天无需授权。",
-    "hi": "गेम बनाने और बदलने के लिए BuildPlay आपके निर्माण संदेश, बातचीत का इतिहास और फ़ाइलें OpenAI को भेजता है। इस डिवाइस पर खाते के लिए अनुमति दें? खाते में अनुमति वापस ले सकते हैं। खेलने और चैट के लिए अनुमति ज़रूरी नहीं है।",
-    "ar": "يرسل BuildPlay رسائل الإنشاء وسجل المحادثة والملفات إلى OpenAI لإنشاء الألعاب وتعديلها. هل تسمح بذلك لحسابك على هذا الجهاز؟ يمكنك سحب الموافقة من الحساب. لا يحتاج اللعب والدردشة إلى إذن."
   },
   "Allow BuildPlay to share this feedback conversation and attached files with OpenAI to investigate and respond?": {
     "es": "¿Permites que BuildPlay comparta esta conversación de comentarios y los adjuntos con OpenAI para investigar y responder?",
@@ -7154,14 +7019,14 @@
     "hi": "स्क्रीनशॉट वापस लाएं",
     "ar": "استعادة لقطة الشاشة"
   },
-  "With your permission, BuildPlay sends builder messages, conversation history and files to OpenAI to create and edit games. Withdraw permission for future messages in Account on this device. You can still play and chat. Each manual report or feedback message asks separately before sharing with OpenAI. You can remove a screenshot before sending.": {
-    "es": "Con tu permiso, BuildPlay envía mensajes de creación, historial y archivos a OpenAI para crear y editar juegos. Retira el permiso para futuros mensajes en Cuenta en este dispositivo. Puedes seguir jugando y chateando. Cada informe manual o comentario pide permiso por separado antes de compartirlo con OpenAI. Puedes quitar la captura antes de enviar.",
-    "fr": "Avec votre accord, BuildPlay envoie les messages de création, l’historique de la conversation et les fichiers à OpenAI pour créer et modifier des jeux. Retirez cet accord pour les futurs messages dans Compte sur cet appareil. Jouer et discuter restent possibles. Chaque rapport manuel ou retour demande un accord distinct avant partage avec OpenAI. Vous pouvez retirer la capture avant l’envoi.",
-    "de": "Mit deiner Zustimmung sendet BuildPlay Builder-Nachrichten, Gesprächsverlauf und Dateien an OpenAI, um Spiele zu erstellen und zu bearbeiten. Widerrufe die Zustimmung für künftige Nachrichten unter Konto auf diesem Gerät. Spielen und Chatten bleiben möglich. Für jeden manuellen Bericht und jede Feedbacknachricht fragen wir vor der Weitergabe an OpenAI separat. Du kannst den Screenshot vor dem Senden entfernen.",
-    "pt": "Com sua permissão, o BuildPlay envia mensagens de criação, histórico da conversa e arquivos à OpenAI para criar e editar jogos. Revogue a permissão para mensagens futuras em Conta neste dispositivo. Você pode continuar jogando e conversando. Cada relatório manual ou comentário solicita permissão separada para compartilhar com a OpenAI. Você pode remover a captura antes do envio.",
-    "zh": "经你同意，BuildPlay 会将创作消息、对话记录和文件发送给 OpenAI，用于创建和编辑游戏。你可在此设备的账号中撤回对未来消息的授权，仍可玩游戏和聊天。手动报告和反馈消息在分享给 OpenAI 前会逐次征求同意。发送前可移除截图。",
-    "hi": "आपकी अनुमति से BuildPlay गेम बनाने और बदलने के लिए निर्माण संदेश, बातचीत का इतिहास और फ़ाइलें OpenAI को भेजता है। इस डिवाइस पर खाते में भविष्य के संदेशों की अनुमति वापस ले सकते हैं। खेलना और चैट करना जारी रहेगा। हर मैन्युअल रिपोर्ट और फ़ीडबैक संदेश को OpenAI से साझा करने के लिए अलग अनुमति मांगी जाती है। भेजने से पहले स्क्रीनशॉट हटा सकते हैं।",
-    "ar": "بإذنك يرسل BuildPlay رسائل الإنشاء وسجل المحادثة والملفات إلى OpenAI لإنشاء الألعاب وتعديلها. اسحب إذن الرسائل المستقبلية من الحساب على هذا الجهاز. يظل اللعب والدردشة متاحين. نطلب إذنًا منفصلًا لكل تقرير يدوي أو رسالة ملاحظات قبل مشاركتها مع OpenAI. يمكنك إزالة لقطة الشاشة قبل الإرسال."
+  "BuildPlay asks before each Build message or manual report. With your permission, it shares the conversation, attached files and any report diagnostics with OpenAI to create or edit games, investigate issues and respond. You can remove a screenshot before sending. You can still play and chat if you decline.": {
+    "es": "BuildPlay pide permiso antes de enviar cada mensaje de creación o informe manual. Si aceptas, comparte la conversación, los archivos adjuntos y los datos de diagnóstico del informe con OpenAI para crear o editar juegos, investigar problemas y responder. Puedes quitar la captura de pantalla antes de enviar. Si rechazas, puedes seguir jugando y chateando.",
+    "fr": "BuildPlay demande votre accord avant chaque message de création ou signalement manuel. Avec votre accord, la conversation, les fichiers joints et les éventuelles données de diagnostic du signalement sont partagés avec OpenAI pour créer ou modifier des jeux, étudier les problèmes et répondre. Vous pouvez retirer la capture d’écran avant l’envoi. En cas de refus, vous pouvez toujours jouer et discuter.",
+    "de": "BuildPlay fragt vor jeder Nachricht im Bereich „Erstellen“ und jedem manuellen Bericht um Erlaubnis. Wenn du zustimmst, teilt BuildPlay die Unterhaltung, Anhänge und etwaige Diagnosedaten des Berichts mit OpenAI, um Spiele zu erstellen oder zu bearbeiten, Probleme zu untersuchen und zu antworten. Du kannst einen Screenshot vor dem Senden entfernen. Auch wenn du ablehnst, kannst du spielen und chatten.",
+    "pt": "O BuildPlay pede sua permissão antes de cada mensagem de criação ou relatório manual. Com sua autorização, compartilha a conversa, os anexos e os dados de diagnóstico do relatório com a OpenAI para criar ou editar jogos, investigar problemas e responder. Você pode remover uma captura de tela antes de enviar. Se recusar, ainda poderá jogar e conversar.",
+    "zh": "每次发送创建消息或手动提交报告前，BuildPlay 都会征求你的同意。经你同意后，BuildPlay 会与 OpenAI 分享对话、附件和报告中的诊断数据，以创建或修改游戏、调查问题并回复。你可以在发送前移除截图。拒绝后仍可玩游戏和聊天。",
+    "hi": "BuildPlay हर निर्माण संदेश या मैन्युअल रिपोर्ट भेजने से पहले आपकी अनुमति माँगता है। आपकी सहमति से यह गेम बनाने या बदलने, समस्याओं की जाँच करने और जवाब देने के लिए बातचीत, अटैचमेंट और रिपोर्ट में मौजूद निदान संबंधी डेटा OpenAI के साथ साझा करता है। भेजने से पहले आप स्क्रीनशॉट हटा सकते हैं। मना करने पर भी आप खेल सकते हैं और चैट कर सकते हैं।",
+    "ar": "يطلب BuildPlay إذنك قبل كل رسالة إنشاء أو بلاغ يدوي. إذا وافقت، يشارك المحادثة والملفات المرفقة وأي بيانات تشخيصية في البلاغ مع OpenAI لإنشاء الألعاب أو تعديلها والتحقيق في المشكلات والرد عليك. يمكنك إزالة لقطة الشاشة قبل الإرسال. وإذا رفضت، يمكنك الاستمرار في اللعب والدردشة."
   },
   "Send automatic error reports?": {
     "es": "¿Enviar informes de errores automáticos?",

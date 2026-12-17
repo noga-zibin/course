@@ -1,9 +1,21 @@
 """Run a single report version through the existing leased, isolated Build queue."""
+import json
+import secrets
 import time
+
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from game_platform import agent_attachments as media
 from game_platform.build_policy import ConversationLimit
-from game_platform.game_builder import BuildDeleted, Conversations, LEASE_SECONDS
+
+
+LEASE_SECONDS = 480
+LEASE_ALERT_GRACE = 60
+QUEUE_ALERT_SECONDS = 3600
+
+
+class BuildDeleted(Exception):
+    """The conversation was deleted, superseded or claimed by another worker."""
 
 
 def current(report, version):
@@ -11,12 +23,60 @@ def current(report, version):
             and report["updated_at"] == version)
 
 
-class ReportBuild(Conversations):
-    # An empty owner cannot be an authenticated account. Only a lease/pointer
-    # lives in game_builds. Results follow report retention under its body.
+class ReportBuild:
+    """Only leases live in game_builds. Reports own all history and results."""
+
+    def __init__(self, store):
+        self.store = store
+
+    def ref(self, identifier):
+        # Keep the existing job key stable across rolling worker reloads.
+        return self.store.ref("game_builds", json.dumps(["", identifier]))
+
+    def due(self):
+        query = self.store.collection("game_builds").where(
+            filter=FieldFilter("lease_until", "<=", time.time())).order_by("lease_until")
+        return (job for doc in query.limit(5).stream() if (job := doc.to_dict()).get("report_version"))
+
+    def take_stalled_alerts(self):
+        now = time.time()
+        query = self.store.collection("game_builds").where(
+            filter=FieldFilter("lease_until", "<=", now - LEASE_ALERT_GRACE))
+        for doc in query.stream():
+            candidate = doc.to_dict()
+            if not self.is_stalled(candidate, now):
+                continue
+            with self.store.atomic():
+                current = self.store.raw_get(doc.reference)
+                if not current or not self.is_stalled(current, now):
+                    continue
+                current["stall_alerted"] = True
+                self.store.raw_put(doc.reference, current)
+            yield current["id"], current["stage"]
+
+    @staticmethod
+    def is_stalled(row, now):
+        if (not row.get("report_version") or row.get("stall_alerted")
+                or row.get("stage") in {"ready", "awaiting_reply", "answered", "failed"}):
+            return False
+        if row["stage"] == "queued" and not row.get("lease"):
+            return row["updated_at"] <= now - QUEUE_ALERT_SECONDS
+        return row["lease_until"] <= now - LEASE_ALERT_GRACE
+
+    def claim(self, identifier):
+        ref = self.ref(identifier)
+        with self.store.atomic():
+            row = self.store.raw_get(ref)
+            now = time.time()
+            if not row or not row.get("report_version") or row["lease_until"] > now:
+                return None
+            row = {**row, "lease": secrets.token_hex(16), "lease_until": now + LEASE_SECONDS}
+            self.store.raw_put(ref, row)
+            return row
+
     def poll(self, identifier, version, *, approve_game=False):
         header = self.store.ref("bug_reports", identifier)
-        job = self.ref("", identifier)
+        job = self.ref(identifier)
         with self.store.atomic():
             report = self.store.raw_get(header)
             if not current(report, version):
@@ -27,7 +87,8 @@ class ReportBuild(Conversations):
             active = self.store.raw_get(job)
             if not active or active.get("report_version") != version:
                 now = time.time()
-                row = {"owner": "", "id": identifier, "request_id": version, "report_version": version,
+                row = {"id": identifier, "report_version": version,
+                       "turn": report.get("turn_count", 0),
                        "lease_until": now, "updated_at": now, "stage": "queued",
                        "game_id": report.get("game_id"), "title": report.get("game_name", ""),
                        "draft_name": report.get("draft_name"),
@@ -39,7 +100,7 @@ class ReportBuild(Conversations):
                 self.store.raw_put(job, row)
             return {"stage": "running"}
 
-    def messages(self, owner, row, before=None):
+    def messages(self, row):
         identifier = row["id"]
         report = self.store.get_bug_report(identifier)
         if not current(report, row["report_version"]):
@@ -71,9 +132,10 @@ class ReportBuild(Conversations):
                 messages.append({"id": turn["id"], "attachments": turn.get("attachments", []),
                                  "role": "user" if turn["role"] == "reporter" else "assistant",
                                  "text": turn.get("text") or turn["state"]})
-        return {"messages": messages}
+        self.hydrate_attachments(identifier, messages)
+        return messages
 
-    def hydrate_attachments(self, owner, id, messages):
+    def hydrate_attachments(self, id, messages):
         remaining = media.MAX_ATTACHMENTS
         for turn in reversed(messages):
             for index, _ in enumerate(turn["attachments"][:remaining]):
@@ -81,8 +143,14 @@ class ReportBuild(Conversations):
                 turn.setdefault("media", []).append({"name": file["name"], "contents": media.model_content(file)})
                 remaining -= 1
 
+    def stage(self, row):
+        job = self.store._read_doc(self.ref(row["id"]))
+        if not job or job.get("lease") != row["lease"]:
+            raise BuildDeleted()
+        return job["stage"]
+
     def update(self, row, *, stage, message=None, links=None, **changes):
-        job = self.ref("", row["id"])
+        job = self.ref(row["id"])
         header = self.store.ref("bug_reports", row["id"])
         with self.store.atomic():
             active = self.store.raw_get(job)

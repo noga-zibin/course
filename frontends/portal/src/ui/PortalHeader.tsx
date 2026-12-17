@@ -92,7 +92,7 @@ export function PortalDrawerItems({gamesLabel,matchesLabel,onGames,onMatches,onC
     {links.map(([kind,label,open])=><DrawerItem key={kind} kind={kind} label={label} open={open}
       selected={selected===kind} count={kind==='matches'?attention?.matches:undefined}/>)}
     <AccountActions {...actions}/>
-    <DrawerItem kind="build" label={copyText('Build')} open={onBuild} selected={selected==='build'||selected==='feedback'} count={(attention?.build??0)+(attention?.feedback??0)}/>
+    <DrawerItem kind="build" label={copyText('Build')} open={onBuild} selected={selected==='build'||selected==='feedback'} count={attention?.feedback??0}/>
     {actions.account&&attention?.approvals!==undefined&&<DrawerItem kind="approvals" label={copyText('Approvals')} open={onApprovals} selected={selected==='approvals'} count={attention.approvals}/>}
   </View>;
 }

@@ -638,14 +638,13 @@ def cancel_account_deletion(platform: Platform, caller_id: CallerId) -> UserOut:
 def attention_counts(platform: Platform, caller: Annotated[User, Depends(_get_authenticated_user)],
                      request: Request, response: Response) -> dict[str, int]:
     from game_platform.bug_reports import can_review_feedback, pending_approvals
-    from game_platform.game_builder import Conversations
 
     store = platform._store
-    builds = Conversations.for_store(store)
     response.headers["Cache-Control"] = "private, no-store"
     counts = {
         "matches": platform.count_matches_on_turn(caller.id),
-        "build": builds.replies_pending(caller.id) if builds is not None else 0,
+        # Installed clients validate all three counts before displaying any badges.
+        "build": 0,
         "feedback": sum(
             1 for report in store.user_feedback(caller.id)
             if report["state"] == "pending_user" and not report["verification_requested"]
@@ -3505,7 +3504,7 @@ class _PrivateResponseCacheMiddleware:
             and scope["method"] not in ("GET", "HEAD", "OPTIONS")
             or path == "/batch"
             or any(path == prefix or path.startswith(prefix + "/")
-                   for prefix in ("/auth", "/matches", "/v2/matches", "/admin", "/v2/admin", "/stats", "/feedback", "/invites", "/game-test", "/game-server-bugs", "/bug-reports", "/me/game-builds"))
+                   for prefix in ("/auth", "/matches", "/v2/matches", "/admin", "/v2/admin", "/stats", "/feedback", "/invites", "/game-test", "/game-server-bugs", "/bug-reports"))
         )
 
         async def send_private(message: Message) -> None:
@@ -3676,7 +3675,7 @@ def create_app(
     from game_platform.safety_reports import install as install_safety_reports
     install_safety_reports(app)
     from game_platform.game_builder import install as install_game_builder
-    install_game_builder(app, _get_caller_id, codex_user=game_builder_codex_user, origin=game_builder_origin)
+    install_game_builder(app, codex_user=game_builder_codex_user, origin=game_builder_origin)
     app.include_router(router)
     from game_platform.scaling_api import install as install_scaling_api
     install_scaling_api(app, debug_tools=debug_tools)

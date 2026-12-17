@@ -65,13 +65,13 @@ const base = {
   cursors: { recentGames: null, popularGames: null },
 };
 // Illustrative conversation only. Never contact a builder or publish a game.
-globalThis.demoThread = {
-  id: 'demo', title: 'Orbit Race', active: false, stage: 'ready', game_id: 'demo',
-  before: null, updated_at: null,
-  messages: [
-    { sequence: 1, role: 'user', text: 'Build a race to the moon for two. Let us steal fuel!' },
-    { sequence: 2, role: 'assistant', text: 'Your rockets can now steal fuel when they land on the same space. Want to try a round?' },
-  ],
+globalThis.demoBuildApi = {
+  request: async (_, path) => path.includes('/events?')
+    ? {state:'closed', total:0, items:[], build_stage:'ready'}
+    : {id:'demo', game_name:'Orbit Race', game_id:'demo', state:'closed',
+       text:'Build a race to the moon for two. Let us steal fuel!', created_at:new Date().toISOString(),
+       milestones:[{role:'agent', state:'closed', at:new Date().toISOString(),
+         text:'Your rockets can now steal fuel when they land on the same space. Want to try a round?'}]},
 };
 const scenes = [
   'catalog',
@@ -89,7 +89,7 @@ function stage(scene) {
   const id = scene === 'four' ? 'disc_drop' : scene === 'chessCall' ? 'chess' : scene;
   const frames = boards[id],
     detail = scene === 'detail';
-  globalThis.demoScreen = scene === 'build' ? 'build' : scene === 'chat' ? 'chats' : 'games';
+  globalThis.demoScreen = scene === 'build' ? 'feedback' : scene === 'chat' ? 'chats' : 'games';
   globalThis.demoRoom = scene === 'chat' ? room.id : '';
   globalThis.demoCall = ['call', 'disc_drop', 'chessCall'].includes(scene)
     ? {

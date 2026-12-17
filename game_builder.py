@@ -1,12 +1,10 @@
-"""Account-scoped game conversations and the builder's scoped authoring tools."""
+"""Isolated review and game authoring for Build conversations."""
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import logging
 import re
-import secrets
 import subprocess
 import sys
 import threading
@@ -19,12 +17,8 @@ from typing import get_args
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request as APIRequest, Response
-from starlette.concurrency import run_in_threadpool
-from google.cloud.firestore_v1.base_query import FieldFilter
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
-from game_platform import agent_attachments as media
 from game_platform.build_policy import (
     ConversationLimit, GENERAL_API, ONE_GAME, PROPOSAL_FIELDS, TOO_LONG, proposal_bytes,
 )
@@ -39,15 +33,12 @@ from game_platform.game_ui_actions import offered_events
 from game_platform.i18n import LOCALE_CODES
 from game_platform.match_display import MatchDisplay
 from game_platform.observability import log_event
+from game_platform.report_build import BuildDeleted, ReportBuild
 from game_platform.service import InvalidRequestError
 from game_platform.ui_authoring import MAX_PLAY_EVENTS
 
 logger = logging.getLogger(__name__)
-MESSAGE_PAGE = 30
-LEASE_SECONDS = 480
 BUILD_ALERT_EMAIL = "yoav.zibin@gmail.com"
-LEASE_ALERT_GRACE = 60
-QUEUE_ALERT_SECONDS = 3600
 WATCHDOG_SECONDS = 60
 AUTHOR_SESSIONS = 3
 AUTHOR_PLAY_SESSIONS = 6
@@ -301,7 +292,7 @@ REVIEW_SCHEMA = {
     "required": ["name", "outcome", "message", "matches"],
     "properties": {
         "name": {"type": "string"},
-        "outcome": {"type": "string", "enum": ["build", "edit", "clarification", "answered"]},
+        "outcome": {"type": "string", "enum": ["build", "edit", "clarification", "answered", "approval"]},
         "message": {"type": "string"},
         "matches": {"type": "array", "items": {"type": "integer"}},
     },
@@ -573,10 +564,6 @@ class PublicationUnconfirmed(BuildError):
     """A revision may have committed even though the response was lost."""
 
 
-class BuildDeleted(Exception):
-    """The owner removed the conversation while a worker held its lease."""
-
-
 def request_json(base, path, *, body=None, method=None, timeout=220):
     # The tool host never accepts an arbitrary destination, method or headers.
     verb = method or ("POST" if body is not None else "GET")
@@ -734,7 +721,7 @@ class Published(Exception):
 
 
 def trace_build(row, action, **fields):
-    log_event("game_build_trace", build_id=row.get("id"), turn=row.get("message_count"),
+    log_event("game_build_trace", build_id=row.get("id"), turn=row.get("turn"),
               action=action, **fields)
 
 
@@ -812,19 +799,15 @@ class BuildAgent:
     def review(self, history, games, refresh, current_id=None):
         context = turn_context(history)
         inputs = attachment_inputs(history)
-        instructions = GENERAL_API + "\n" + REVIEW + ("\n\n" + ATTACHMENT_GUIDANCE if inputs else "")
-        review_tools = [CATALOG_TOOL]
-        schema = REVIEW_SCHEMA
+        instructions = "\n".join([REPORT_INSTRUCTIONS, GENERAL_API, REVIEW, REPORT_REVIEW])
+        if inputs:
+            instructions += "\n\n" + ATTACHMENT_GUIDANCE
+        review_tools = [CATALOG_TOOL, PROPOSE]
         core = None
-        if context.get("report") is not None:
-            instructions = REPORT_INSTRUCTIONS + "\n" + instructions + "\n" + REPORT_REVIEW
-            review_tools.append(PROPOSE)
-            schema = {**schema, "properties": {**schema["properties"], "outcome": {
-                "type": "string", "enum": [*schema["properties"]["outcome"]["enum"], "approval"]}}}
-            if self.core_repository:
-                core = self.core_repository.refresh()
-                context["core_repository"] = {"directory": "core", "commit": core.commit}
-                review_tools.extend(entry for entry in TOOLS if entry["name"] in CORE_TOOLS)
+        if self.core_repository:
+            core = self.core_repository.refresh()
+            context["core_repository"] = {"directory": "core", "commit": core.commit}
+            review_tools.extend(entry for entry in TOOLS if entry["name"] in CORE_TOOLS)
         self.catalog.update(games)
         mentions = self.catalog.mentions(context["latest_player_message"])
         context.update(catalog_size=len(games), catalog_mentions=mentions, categories=categories())
@@ -842,7 +825,7 @@ class BuildAgent:
             if time.monotonic() - last_refresh >= 60:
                 refresh()
                 last_refresh = time.monotonic()
-            if name == "propose_platform_change" and PROPOSE in review_tools:
+            if name == "propose_platform_change":
                 return propose(args)
             if core and name in CORE_TOOLS:
                 try:
@@ -861,7 +844,7 @@ class BuildAgent:
                 shown.add(current)
             try:
                 result = json.loads(self.respond(
-                    instructions, data, schema=schema, web_search=True,
+                    instructions, data, schema=REVIEW_SCHEMA, web_search=True,
                     tools=review_tools, call_tool=search, inputs=inputs))
                 break
             except (TransientBuildError, json.JSONDecodeError):
@@ -1034,14 +1017,14 @@ class BuildAgent:
             instructions += " Use the agreed name and rules from the catalog review for the new game."
         author_tools = [entry for entry in TOOLS if game_id or entry["name"] != "read_current_game"]
         instructions += "\n" + GENERAL_API + " Read the development contract before authoring."
-        if row.get("report_version"):
-            author_tools.append(PROPOSE)
-            instructions += "\n" + REPORT_INSTRUCTIONS + """
+        author_tools.append(PROPOSE)
+        instructions += "\n" + REPORT_INSTRUCTIONS
+        if game_id:
+            instructions += """
 For edits apply only clearly beneficial client UI changes unless approved_game_change
 specifies an exact additional change. If there is doubt, call request_game_approval."""
-            if game_id:
-                author_tools.append(tool("request_game_approval", "Pause for a trusted decision.",
-                                         {"summary": {"type": "string", "minLength": 5, "maxLength": 500}}))
+            author_tools.append(tool("request_game_approval", "Pause for a trusted decision.",
+                                     {"summary": {"type": "string", "minLength": 5, "maxLength": 500}}))
         attempts = 0
         tested = None
         play_progress = {}
@@ -1086,7 +1069,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     return self.read_contract(args["document"])
                 if name in CORE_TOOLS and core is not None:
                     return read_core(core, name, args)
-                if name == "propose_platform_change" and row.get("report_version"):
+                if name == "propose_platform_change":
                     return propose(args)
                 if name == "test_javascript":
                     return self.game_api("/game-test/javascript", body={
@@ -1202,7 +1185,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             fields = ", ".join(sorted(restricted))
                             raise GameApproval(f"Approve the requested changes to {row['title'][:100]} ({fields})?")
                         if not game_id and self.catalog.games is not None:
-                            if row.get("report_version") and normalized(payload["name"]) != normalized(row["title"]):
+                            if normalized(payload["name"]) != normalized(row["title"]):
                                 raise BuildError("Use the game name checked in the catalog review.")
                             if any(normalized(payload["name"]) == normalized(label)
                                    for item in self.catalog.entries
@@ -1938,225 +1921,12 @@ def turn_context(history):
     }
 
 
-def summary(row):
-    return {key: row.get(key) for key in ("id", "title", "game_id", "stage", "updated_at")}
-
-
-class MessageIn(media.WithAttachments):
-    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{16,80}$")
-    text: str = Field(min_length=1, max_length=6000)
-
-
-class Conversations:
-    def __init__(self, store):
-        self.store = store
-
-    @classmethod
-    def for_store(cls, store):
-        if getattr(store, "scalable", False) and traces_supported(store):
-            return cls(store)
-        return None
-
-    def ref(self, owner, id):
-        return self.store.ref("game_builds", json.dumps([owner, id]))
-
-    def get(self, owner, id):
-        row = self.store._read_doc(self.ref(owner, id))
-        if not row or row.get("owner") != owner or row.get("tombstone"):
-            raise HTTPException(404, "Game conversation not found.")
-        return row
-
-    def messages(self, owner, row, before=None):
-        end = min(before, row["message_count"]) if before is not None else row["message_count"]
-        start = max(0, end - MESSAGE_PAGE)
-        if start == end:
-            return {"messages": [], "before": None}
-        entries = self.ref(owner, row["id"]).collection("entries")
-        # Turns already have stable document IDs. Batch reads work with indexing
-        # disabled for entries and Firestore may return them out of order.
-        refs = [entries.document(f"turn-{sequence}") for sequence in range(start, end)]
-        turns = {doc.id: doc.to_dict() for doc in self.store.client.get_all(refs) if doc.exists}
-        return {"messages": [turns[ref.id] for ref in refs if ref.id in turns],
-                "before": start or None}
-
-    def attachment(self, owner, id, sequence, index):
-        if sequence < 0 or not media.valid_media_key(str(sequence), index):
-            return None
-        row = self.get(owner, id)
-        if sequence >= row["message_count"]:
-            return None
-        return media.get_media(self.store, self.ref(owner, id).collection("entries"), sequence, index)
-
-    def hydrate_attachments(self, owner, id, messages):
-        remaining = media.MAX_ATTACHMENTS
-        entries = self.ref(owner, id).collection("entries")
-        for turn in reversed(messages):
-            if not remaining:
-                break
-            for index, attachment in enumerate(turn.get("attachments", [])[:remaining]):
-                item = media.require_media(media.get_media(self.store, entries, turn["sequence"], index))
-                turn.setdefault("media", []).append({"name": attachment["name"], "contents": media.model_content(item)})
-                remaining -= 1
-
-    def detail(self, owner, row, before=None):
-        return {**summary(row), **self.messages(owner, row, before), "active": bool(row["request_id"])}
-
-    def add_message(self, ref, row, turn):
-        sequence = row["message_count"]
-        self.store.raw_put(ref.collection("entries").document(f"turn-{sequence}"),
-                           {**turn, "sequence": sequence})
-        row["message_count"] += 1
-
-    def owned(self, owner):
-        return self.store.collection("game_builds").where(filter=FieldFilter("owner", "==", owner))
-
-    def replies_pending(self, owner):
-        return sum(1 for doc in self.owned(owner).stream()
-                   if not (row := doc.to_dict()).get("tombstone") and row.get("stage") == "awaiting_reply")
-
-    def list(self, owner, after):
-        query = self.owned(owner).order_by("__name__")
-        if after:
-            query = query.start_after({"__name__": self.ref(owner, after)})
-        docs = list(query.limit(31).stream())
-        rows = [doc.to_dict() for doc in docs[:30]]
-        return {"items": [summary(row) for row in rows if not row.get("tombstone")],
-                "next_cursor": rows[-1]["id"] if len(docs) > 30 else None}
-
-    def delete(self, owner, id):
-        ref = self.ref(owner, id)
-        with self.store.atomic():
-            row = self.store.raw_get(ref)
-            if not row or row.get("owner") != owner:
-                raise HTTPException(404, "Game conversation not found.")
-            if row.get("tombstone"):
-                return
-            if row.get("stage") in ("publishing", "updating") and row.get("lease_until", 0) > time.time():
-                raise HTTPException(409, "Wait for the game to finish publishing, then try deleting the conversation again.")
-            self.store.assert_account_write_allowed([owner])
-            # Keep the ID reserved so a retry of the original request cannot
-            # recreate the conversation or queue another build.
-            self.store.raw_put(ref, {"id": id, "owner": owner, "tombstone": True})
-
-    def send(self, owner, id, message, *, create=False):
-        text = message.text.strip()
-        if not text:
-            raise HTTPException(422, "Describe the game or revision first.")
-        now = time.time()
-        ref = self.ref(owner, id)
-        rate_ref = self.store.ref("game_build_limits", owner)
-        with self.store.atomic():
-            row = self.store.raw_get(ref)
-            if not row:
-                if not create:
-                    raise HTTPException(404, "Game conversation not found.")
-                row = {"id": id, "owner": owner, "title": text[:100],
-                       "message_count": 0, "game_id": None, "request_id": None}
-            if row.get("owner") != owner or row.get("tombstone"):
-                raise HTTPException(404, "Game conversation not found.")
-            receipt = ref.collection("entries").document("request-" + message.id)
-            if self.store.raw_get(receipt) is not None:
-                return row
-            if row.get("stage") == "too_long":
-                raise HTTPException(409, TOO_LONG)
-            if row["request_id"]:
-                raise HTTPException(409, "The game builder is working on your last message.")
-            self.store.assert_account_write_allowed([owner])
-            quota = self.store.raw_get(rate_ref) or {}
-            timestamps = [at for at in quota.get("timestamps", []) if at > now - 86400]
-            if len(timestamps) >= 20:
-                raise HTTPException(429, "You have reached today's game builder limit. Try again tomorrow.")
-            self.store.raw_put(rate_ref, {"timestamps": [*timestamps, now]})
-            row = {**row, "request_id": message.id, "stage": "queued", "lease_until": now, "updated_at": now}
-            row.pop("stall_alerted", None)
-            files = message.media()
-            turn = {"role": "user", "text": text}
-            if files:
-                media.put_media(self.store, ref.collection("entries"), row["message_count"], files)
-                turn["attachments"] = media.metadata(files)
-            self.add_message(ref, row, turn)
-            self.store.raw_put(receipt, {"accepted": True})
-            self.store.raw_put(ref, row)
-            return row
-
-    def due(self):
-        query = self.store.collection("game_builds").where(
-            filter=FieldFilter("lease_until", "<=", time.time())).order_by("lease_until")
-        return (doc.to_dict() for doc in query.limit(5).stream())
-
-    def take_stalled_alerts(self):
-        now = time.time()
-        query = self.store.collection("game_builds").where(
-            filter=FieldFilter("lease_until", "<=", now - LEASE_ALERT_GRACE))
-        for doc in query.stream():
-            candidate = doc.to_dict()
-            if not self.is_stalled(candidate, now):
-                continue
-            with self.store.atomic():
-                current = self.store.raw_get(doc.reference)
-                if not current or not self.is_stalled(current, now):
-                    continue
-                current["stall_alerted"] = True
-                self.store.raw_put(doc.reference, current)
-            yield current["id"], current["stage"]
-
-    @staticmethod
-    def is_stalled(row, now):
-        if (not row.get("request_id") or row.get("stall_alerted")
-                or row.get("stage") in {"ready", "awaiting_reply", "answered", "failed"}):
-            return False
-        if row["stage"] == "queued" and not row.get("lease"):
-            return row["updated_at"] <= now - QUEUE_ALERT_SECONDS
-        return row["lease_until"] <= now - LEASE_ALERT_GRACE
-
-    def claim(self, owner, id):
-        ref = self.ref(owner, id)
-        with self.store.atomic():
-            row = self.store.raw_get(ref)
-            now = time.time()
-            if not row or not row.get("request_id") or row["lease_until"] > now:
-                return None
-            self.store.assert_account_write_allowed([owner])
-            row.pop("secret", None)
-            row.pop("publication_possible", None)
-            row = {**row, "lease": secrets.token_hex(16), "lease_until": now + LEASE_SECONDS}
-            self.store.raw_put(ref, row)
-            return row
-
-    def update(self, row, *, stage, message=None, links=None, **changes):
-        ref = self.ref(row["owner"], row["id"])
-        with self.store.atomic():
-            current = self.store.raw_get(ref)
-            if current and current.get("tombstone"):
-                raise BuildDeleted()
-            if not current or not current.get("request_id") or current["lease"] != row["lease"]:
-                raise BuildError("This worker no longer owns the build.")
-            self.store.assert_account_write_allowed([row["owner"]])
-            previous_stage = current["stage"]
-            if stage == "failed" and previous_stage == "ready":
-                # The publish committed. Let lease recovery finish saving its reply.
-                return None
-            current.update(changes, stage=stage, updated_at=time.time(), lease_until=time.time() + LEASE_SECONDS)
-            if stage == "ready":
-                current.pop("submission_id", None)
-            if message is not None:
-                current["request_id"] = None
-                current.pop("lease_until", None)
-                current.pop("lease", None)
-                self.add_message(ref, current, {
-                    "role": "assistant", "text": message[:6000],
-                    "links": links or [],
-                })
-            self.store.raw_put(ref, current)
-            return previous_stage
-
-
 def email_build_alert(sender, build_id, stage, reason):
     try:
         sender.send_message(
             BUILD_ALERT_EMAIL, f"BuildPlay game build {reason}",
             f"Build {build_id} {reason} during the {stage} stage.\n\n"
-            f"https://www.buildplay.fun/portal#build={build_id}",
+            f"https://www.buildplay.fun/portal#feedback={build_id}",
         )
     except Exception as exc:
         log_event("game_build_alert_email_failed", "Could not queue the game builder email",
@@ -2164,8 +1934,7 @@ def email_build_alert(sender, build_id, stage, reason):
                   error_type=type(exc).__name__)
 
 
-def run_turn(agent, platform, store, row, *, alert=None):
-    owner, id = row["owner"], row["id"]
+def run_turn(agent, platform, store, row):
     started = time.monotonic()
     trace_build(row, "started", stage=row["stage"])
 
@@ -2180,24 +1949,13 @@ def run_turn(agent, platform, store, row, *, alert=None):
     def failed(message):
         previous_stage = store.update(row, stage="failed", message=message)
         trace_build(row, "failed", stage=previous_stage, **diagnostic_fields(message))
-        if alert and previous_stage:
-            alert(id, previous_stage, "failed")
 
     try:
         if row["stage"] == "ready":
             # The game committed before an interrupted worker saved the reply.
             stage("ready", message="Your game is ready. Keep chatting here to revise it.")
             return
-        page = store.messages(owner, row)
-        messages = page["messages"]
-        while page.get("before"):
-            if len(messages) > 128:
-                raise ConversationLimit()
-            page = store.messages(owner, row, page["before"])
-            messages = page["messages"] + messages
-        if row.get("draft_name"):
-            messages[0]["draft_name"] = row["draft_name"]
-        store.hydrate_attachments(owner, id, messages)
+        messages = store.messages(row)
         catalog_review = None
         if not row["game_id"]:
             # A worker can lose the response after play has already published.
@@ -2252,8 +2010,7 @@ def run_turn(agent, platform, store, row, *, alert=None):
         stage("designing", game_id=target, title=title, submission_id=None,
               draft_name=None if target else title)
         reply = agent.author(row, messages, platform, stage, published, catalog_review=catalog_review)
-        saved = store.get(owner, id)
-        if saved["stage"] == "ready":
+        if store.stage(row) == "ready":
             stage_name = "ready"
         elif reply["outcome"] == "clarification":
             stage_name = "awaiting_reply"
@@ -2270,10 +2027,7 @@ def run_turn(agent, platform, store, row, *, alert=None):
     except PlatformProposal as exc:
         stage("proposal", message="Platform change proposed.", proposal=exc.proposal)
     except GameApproval as exc:
-        if row.get("report_version"):
-            stage("approval", message=str(exc)[:500])
-        else:
-            stage("answered", message="Start a new Build conversation to request approval for this change.")
+        stage("approval", message=str(exc)[:500])
     except BuildDeleted:
         return
     except BuildError as exc:
@@ -2286,11 +2040,11 @@ def run_turn(agent, platform, store, row, *, alert=None):
         trace_build(row, "finished", elapsed_ms=round((time.monotonic() - started) * 1000))
 
 
-def install(app, caller_dep, *, codex_user="", origin=""):
-    router = APIRouter(prefix="/me/game-builds")
+def install(app, *, codex_user="", origin=""):
     platform = app.state.platform
-    store = Conversations.for_store(platform._store)
-    available = bool(store is not None and codex_user and origin)
+    store = ReportBuild(platform._store)
+    available = bool(codex_user and origin and getattr(platform._store, "scalable", False)
+                     and traces_supported(platform._store))
     wake = threading.Event()
     stopped = threading.Event()
     app.state.report_build_wake = wake if available else None
@@ -2318,13 +2072,9 @@ def install(app, caller_dep, *, codex_user="", origin=""):
                     if stopped.is_set():
                         return
                     try:
-                        row = store.claim(pending["owner"], pending["id"])
+                        row = store.claim(pending["id"])
                         if row:
-                            if row.get("report_version"):
-                                from game_platform.report_build import ReportBuild
-                                run_turn(agent, platform, ReportBuild(store.store), row)
-                            else:
-                                run_turn(agent, platform, store, row, alert=alert)
+                            run_turn(agent, platform, store, row)
                             break
                     except BuildDeleted:
                         pass
@@ -2354,60 +2104,3 @@ def install(app, caller_dep, *, codex_user="", origin=""):
                     wake.set()
 
         app.router.lifespan_context = lifespan
-
-    def require_store():
-        if store is None:
-            raise HTTPException(503, "Game building is unavailable on this server.")
-        return store
-
-    def allow_messages():
-        if not available:
-            raise HTTPException(503, "Game building is unavailable on this server.")
-        return require_store()
-
-    @router.get("")
-    def list_builds(owner=Depends(caller_dep),
-                    after: str | None = Query(None, pattern=r"^[a-zA-Z0-9_-]{16,80}$")):
-        result = store.list(owner, after) if store is not None else {"items": [], "next_cursor": None}
-        return {"available": available, **result}
-
-    @router.post("", status_code=202)
-    async def start(request: APIRequest, owner=Depends(caller_dep)):
-        storage = allow_messages()
-        message = await media.read_message(request, MessageIn)
-        return await run_in_threadpool(send_message, storage, owner, message.id, message, create=True)
-
-    @router.get("/{id}")
-    def get(id: str, owner=Depends(caller_dep), before: int | None = Query(None, ge=1)):
-        if not ID.fullmatch(id):
-            raise HTTPException(404, "Game conversation not found.")
-        storage = require_store()
-        return storage.detail(owner, storage.get(owner, id), before)
-
-    @router.delete("/{id}", status_code=204)
-    def delete(id: str, owner=Depends(caller_dep)):
-        if not ID.fullmatch(id):
-            raise HTTPException(404, "Game conversation not found.")
-        require_store().delete(owner, id)
-        return Response(status_code=204)
-
-    @router.get("/{id}/attachments/{sequence}/{index}", include_in_schema=False)
-    def attachment(id: str, sequence: int, index: int, owner=Depends(caller_dep)):
-        if not ID.fullmatch(id):
-            raise HTTPException(404, "Game conversation not found.")
-        return media.download(require_store().attachment(owner, id, sequence, index))
-
-    def send_message(storage, owner, id, message, *, create=False):
-        row = storage.send(owner, id, message, create=create)
-        wake.set()
-        return storage.detail(owner, row)
-
-    @router.post("/{id}/messages", status_code=202)
-    async def reply(id: str, request: APIRequest, owner=Depends(caller_dep)):
-        if not ID.fullmatch(id):
-            raise HTTPException(404, "Game conversation not found.")
-        storage = allow_messages()
-        message = await media.read_message(request, MessageIn)
-        return await run_in_threadpool(send_message, storage, owner, id, message)
-
-    app.include_router(router)

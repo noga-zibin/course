@@ -15,7 +15,9 @@ from fastapi.testclient import TestClient
 
 from game_platform.api import create_app
 from game_platform import game_builder, game_builder_materials
-from game_platform.game_builder import MESSAGE_PAGE, BuildAgent, BuildDeleted, Conversations, run_turn
+from game_platform.game_builder import BuildAgent, run_turn
+from game_platform import report_build
+from game_platform.report_build import BuildDeleted, ReportBuild
 from game_platform.game_builder_codex import MODEL, CodexError, ReviewTurn, Session, builder_login, command
 from game_platform.game_catalog import GameCatalog
 from game_platform.game_contract import verify_examples
@@ -23,55 +25,51 @@ from game_platform.game_logic import InvalidMoveError
 from game_platform.game_ui_actions import exercise_opening_bid, scene_event
 from game_platform.game_walkthrough import replay_walkthrough
 from game_platform.scaling_service import ScalablePlatform
-from game_platform.tests.fake_firestore import Query, query_store
+from game_platform.tests.fake_firestore import query_store
 
 COVER_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9">'
              '<circle cx="8" cy="4.5" r="2"/></svg>')
-BUILD = "/me/game-builds"
-REQUEST = {"id": "builder-request-01", "text": "Build Three Squares, a game about claiming squares."}
+REQUEST = {"text": "Build Three Squares, a game about claiming squares."}
 
 
 def credentials(user):
     return {"X-User-Id": user.id, "X-User-Password": user.password}
 
 
-def test_build_receipt_and_history_read_turns_without_an_entries_index(monkeypatch):
-    store = query_store("builder")
+def submit(client, owner, body=REQUEST):
+    response = client.post("/bug-reports", headers=owner, json=body)
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def queue(jobs, identifier):
+    version = jobs.store.get_bug_report(identifier)["updated_at"]
+    assert jobs.poll(identifier, version)["stage"] == "running"
+    return version
+
+
+def act(agent, platform, jobs, identifier):
+    version = queue(jobs, identifier)
+    claimed = jobs.claim(identifier)
+    assert claimed and jobs.claim(identifier) is None
+    run_turn(agent, platform, jobs, claimed)
+    assert not list(jobs.due())
+    return jobs.poll(identifier, version)
+
+
+def test_retired_conversation_api_and_worker_do_not_accept_independent_builds():
+    store = query_store("retired")
     platform = ScalablePlatform(store=store)
+    store.seed_game_catalog(GameCatalog({}, {}))
     owner = credentials(platform.create_user(display_name="Builder"))
-    client = TestClient(create_app(
-        platform, game_builder_codex_user="test-builder", game_builder_origin="http://127.0.0.1:8000"))
-
-    stream = Query.stream
-
-    def stream_without_entries_index(query, *args, **kwargs):
-        assert not query.collection.path.endswith("/entries"), "entries indexes are disabled"
-        return stream(query, *args, **kwargs)
-
-    monkeypatch.setattr(Query, "stream", stream_without_entries_index)
-    get_all = store.client.get_all
-    monkeypatch.setattr(store.client, "get_all", lambda refs, **kwargs: reversed(get_all(refs, **kwargs)))
-
-    created = client.post(BUILD, headers=owner, json=REQUEST)
-    assert created.status_code == 202
-    assert [(turn["sequence"], turn["text"]) for turn in created.json()["messages"]] == [(0, REQUEST["text"])]
-    conversations = Conversations(store)
-    user_id = owner["X-User-Id"]
-    id = REQUEST["id"]
-    ref = conversations.ref(user_id, id)
-    row = conversations.get(user_id, id)
-    with store.atomic():
-        for sequence in range(1, MESSAGE_PAGE + 2):
-            conversations.add_message(ref, row, {"role": "assistant", "text": str(sequence)})
-        store.raw_put(ref, row)
-
-    url = BUILD + "/" + id
-    latest = client.get(url, headers=owner).json()
-    assert latest["before"] == 2
-    assert [turn["sequence"] for turn in latest["messages"]] == list(range(2, MESSAGE_PAGE + 2))
-    older = client.get(url, headers=owner, params={"before": latest["before"]}).json()
-    assert older["before"] is None
-    assert [turn["sequence"] for turn in older["messages"]] == [0, 1]
+    client = TestClient(create_app(platform))
+    for method, path in [("GET", ""), ("POST", ""), ("GET", "/old"), ("DELETE", "/old"),
+                         ("POST", "/old/messages"), ("GET", "/old/attachments/0/0")]:
+        assert client.request(method, "/me/game-builds" + path, headers=owner).status_code == 404
+    jobs = ReportBuild(store)
+    store.raw_put(jobs.ref("old"), {"id": "old", "lease_until": 0, "stage": "queued"})
+    assert jobs.claim("old") is None and not list(jobs.due())
+    assert not list(jobs.take_stalled_alerts())
 
 
 def test_builder_screenshot_reaches_the_model_as_an_image(monkeypatch):
@@ -85,11 +83,8 @@ def test_builder_screenshot_reaches_the_model_as_an_image(monkeypatch):
     screenshot = BytesIO()
     Image.new("RGB", (80, 40), "purple").save(screenshot, format="PNG")
     image = {"name": "board.png", "mime": "image/png", "data": base64.b64encode(screenshot.getvalue()).decode()}
-    sent = client.post(BUILD, headers=owner, json={**REQUEST, "attachments": [image]})
-    assert sent.status_code == 202
-    id = sent.json()["id"]
-    assert sent.json()["messages"][0]["attachments"] == [{"name": "board.png", "mime": "image/png"}]
-    path = f"{BUILD}/{id}/attachments/0/0"
+    id = submit(client, owner, {**REQUEST, "attachments": [image]})
+    path = f"/me/feedback/{id}/attachments/initial/0"
     assert client.get(path, headers=owner).content == screenshot.getvalue()
     assert client.get(path, headers=other).status_code == 404
 
@@ -106,12 +101,9 @@ def test_builder_screenshot_reaches_the_model_as_an_image(monkeypatch):
                            "message": "The board is purple.", "matches": []})
 
     monkeypatch.setattr(agent, "respond", vision_response)
-    threads = Conversations(store)
-    owner_id = owner["X-User-Id"]
-    run_turn(agent, platform, threads, threads.claim(owner_id, id))
-    detail = client.get(f"{BUILD}/{id}", headers=owner).json()
-    assert detail["messages"][-1]["text"] == "The board is purple."
-    assert detail["stage"] == "answered"
+    result = act(agent, platform, ReportBuild(store), id)
+    assert result["message"] == "The board is purple."
+    assert result["stage"] == "answered"
 
 
 def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(monkeypatch):
@@ -123,8 +115,7 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     # Deliberately drive the worker one turn at a time, without starting the
     # application lifespan or calling a paid provider.
     client = TestClient(app)
-    conversations = Conversations(store)
-    user_id = owner["X-User-Id"]
+    jobs = ReportBuild(store)
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     game = SimpleNamespace(id="existing", name="Square Game", category="board", popularity_score=42,
                            alternative_names=(),
@@ -159,49 +150,22 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
         return {"message": "Your game is ready."}
 
     monkeypatch.setattr(agent, "author", author)
-    created = client.post(BUILD, headers=owner, json=REQUEST)
-    assert created.status_code == 202, created.text
-    assert created.json()["stage"] == "queued"
-    assert len(created.json()["messages"]) == 1
-    id = created.json()["id"]
-    url = BUILD + "/" + id
-    assert client.post(BUILD, headers=owner, json=REQUEST).json()["id"] == id
+    id = submit(client, owner)
+    url = "/me/feedback/" + id
     assert client.get(url, headers=other).status_code == 404
-    assert client.get(BUILD, headers=other).json()["items"] == []
-    assert client.get(url, headers=owner).headers["cache-control"] == "private, no-store"
-    assert client.post(url + "/messages", headers=owner, json={
-        "id": "builder-request-02", "text": "Add a rotating board.",
-    }).status_code == 409
-
-    def act():
-        assert len(list(conversations.due())) == 1
-        claimed = conversations.claim(user_id, id)
-        assert claimed
-        assert conversations.claim(user_id, id) is None
-        run_turn(agent, platform, conversations, claimed)
-        public = client.get(url, headers=owner)
-        assert "secret" not in claimed
-        assert not list(conversations.due())
-        return public.json()
-
-    waiting = act()
-    assert waiting["stage"] == "awaiting_reply" and not waiting["active"]
-    assert waiting["messages"][-1]["links"] == [{"id": "existing", "name": "Square Game"}]
+    assert client.get("/me/feedback", headers=other).json()["items"] == []
+    waiting = act(agent, platform, jobs, id)
+    assert waiting["stage"] == "awaiting_reply"
+    assert waiting["links"] == [{"id": "existing", "name": "Square Game"}]
     assert not applied
-    attention = "/users/me/attention"
-    assert client.get(attention, headers=owner).json()["build"] == 1
-    assert client.get(attention, headers=other).json()["build"] == 0
-
     for i, text in enumerate(["Add a rotating board.", "Make the board smaller."], 2):
         command = {"id": f"builder-request-0{i}", "text": text}
-        assert client.post(url + "/messages", headers=owner, json=command).status_code == 202
-        assert client.get(attention, headers=owner).json()["build"] == 0
-        result = act()
+        assert client.post(url + "/messages", headers=owner, json=command).is_success
+        result = act(agent, platform, jobs, id)
         assert result["game_id"] == "three-squares" and result["stage"] == "ready"
-        assert client.post(url + "/messages", headers=owner, json=command).json() == result
-
+        assert client.get(url, headers=owner).json()["game_id"] == "three-squares"
     assert applied == [None, "three-squares"]
-    assert client.get(BUILD, headers=owner).json()["items"][0]["title"] == "Three Squares"
+    assert client.get("/me/feedback", headers=owner).json()["items"][0]["game_name"] == "Three Squares"
 
 
 def test_build_cannot_switch_games_or_fork_a_variant_in_the_same_chat(monkeypatch):
@@ -215,7 +179,7 @@ def test_build_cannot_switch_games_or_fork_a_variant_in_the_same_chat(monkeypatc
              for key in ("first", "second")}
     store.seed_game_catalog(GameCatalog(games, {}))
     agent = BuildAgent("test-builder", "http://127.0.0.1:8003")
-    conversations = Conversations(store)
+    jobs = ReportBuild(store)
     targets = []
 
     def review(instructions, prompt, **options):
@@ -235,62 +199,55 @@ def test_build_cannot_switch_games_or_fork_a_variant_in_the_same_chat(monkeypatc
 
     monkeypatch.setattr(agent, "respond", review)
     monkeypatch.setattr(agent, "author", author)
-    url = BUILD + "/" + REQUEST["id"]
     for i, (text, current, outcome, refs, reply, expected) in enumerate([
         ("Make First brighter", None, "edit", [1], "", "first"),
         ("Fix a typo in Second", "First", "edit", [2], "", "first"),
         ("Reverse the win condition", "First", "clarification", [2], "Create a new game called Reverse?", "first"),
         ("Yes, call it Reverse", "First", "build", [2], "Reverse the win condition", "first"),
     ], 1):
-        message = {"id": f"builder-request-0{i}", "text": text}
         if i == 1:
-            assert client.post(BUILD, json=message).status_code == 401
-        response = client.post(BUILD if i == 1 else url + "/messages", headers=owner, json=message)
-        assert response.status_code == 202
-        run_turn(agent, platform, conversations, conversations.claim(owner["X-User-Id"], REQUEST["id"]))
-        result = client.get(url, headers=owner).json()
+            identifier = submit(client, owner, {"text": text})
+        else:
+            message = {"id": f"builder-request-0{i}", "text": text}
+            assert client.post(f"/me/feedback/{identifier}/messages", headers=owner, json=message).is_success
+        result = act(agent, platform, jobs, identifier)
         assert result["game_id"] == expected
         assert result["stage"] == ["ready", "answered", "awaiting_reply", "answered"][i - 1]
     assert targets == ["first"]
 
 
-def test_delete_build_is_private_and_prevents_worker_and_client_retries():
+def test_delete_stops_only_the_owned_build_and_discards_a_late_reply():
     store = query_store("builder")
     platform = ScalablePlatform(store=store)
+    store.seed_game_catalog(GameCatalog({}, {}))
     owner = credentials(platform.create_user(display_name="Builder"))
     other = credentials(platform.create_user(display_name="Other player"))
-    client = TestClient(create_app(
-        platform, game_builder_codex_user="test-builder", game_builder_origin="http://127.0.0.1:8000"))
-    user_id = owner["X-User-Id"]
-    conversations = Conversations(store)
-    id = REQUEST["id"]
-    kept = {"id": "builder-keep-0001", "text": "Keep this separate conversation."}
-    url = BUILD + "/" + id
-    assert client.post(BUILD, headers=owner, json=REQUEST).status_code == 202
-    assert client.post(BUILD, headers=owner, json=kept).status_code == 202
-    claimed = conversations.claim(user_id, id)
-    assert claimed
-
+    client = TestClient(create_app(platform))
+    jobs = ReportBuild(store)
+    identifier = submit(client, owner)
+    kept = submit(client, owner, {"text": "Keep this conversation."})
+    version = queue(jobs, identifier)
+    queue(jobs, kept)
+    claimed = jobs.claim(identifier)
+    url = "/me/feedback/" + identifier
     assert client.delete(url, headers=other).status_code == 404
-    assert client.get(url, headers=owner).status_code == 200
-    conversations.update(claimed, stage="publishing")
-    assert client.delete(url, headers=owner).status_code == 409
-    conversations.update(claimed, stage="awaiting_reply", message="Which board should it use?")
-
-    reply = {"id": "builder-reply-001", "text": "Use a square board."}
-    assert client.post(url + "/messages", headers=owner, json=reply).status_code == 202
-    claimed = conversations.claim(user_id, id)
-    assert claimed
-    assert client.delete(url, headers=owner).status_code == 204
-    assert client.delete(url, headers=owner).status_code == 204
-    assert client.get(url, headers=owner).status_code == 404
-    assert client.post(url + "/messages", headers=owner, json=reply).status_code == 404
-    assert client.post(BUILD, headers=owner, json=REQUEST).status_code == 404
-    assert [item["id"] for item in client.get(BUILD, headers=owner).json()["items"]] == [kept["id"]]
-    assert [row["id"] for row in conversations.due()] == [kept["id"]]
-    assert conversations.claim(user_id, id) is None
+    assert client.delete(url, headers=owner).is_success
     with pytest.raises(BuildDeleted):
-        conversations.update(claimed, stage="ready", message="Late worker reply")
+        jobs.update(claimed, stage="ready", message="Late reply")
+    assert jobs.poll(identifier, version)["stage"] == "superseded"
+    assert [row["id"] for row in jobs.due()] == [kept]
+    assert jobs.claim(identifier) is None
+
+
+def queued_build():
+    store = query_store("builder")
+    platform = ScalablePlatform(store=store)
+    store.seed_game_catalog(GameCatalog({}, {}))
+    owner = credentials(platform.create_user(display_name="Builder"))
+    identifier = submit(TestClient(create_app(platform)), owner)
+    jobs = ReportBuild(store)
+    version = queue(jobs, identifier)
+    return platform, jobs, identifier, version
 
 
 @pytest.mark.parametrize(("review_outcome", "author_outcome", "expected"), [
@@ -298,14 +255,9 @@ def test_delete_build_is_private_and_prevents_worker_and_client_retries():
     ("build", "incomplete", "failed"),
     ("build", "clarification", "awaiting_reply"),
 ])
-def test_build_email_distinguishes_failure_from_a_normal_pause(review_outcome, author_outcome, expected):
-    backing_store = query_store("builder")
-    platform = ScalablePlatform(store=backing_store)
-    owner = platform.create_user(display_name="Builder").id
-    store = Conversations(backing_store)
-    id = REQUEST["id"]
-    store.send(owner, id, game_builder.MessageIn(**REQUEST), create=True)
-    row = store.claim(owner, id)
+def test_build_result_distinguishes_failure_from_a_normal_pause(review_outcome, author_outcome, expected):
+    platform, store, id, version = queued_build()
+    row = store.claim(id)
 
     def author(*args, catalog_review):
         assert author_outcome is not None
@@ -313,57 +265,46 @@ def test_build_email_distinguishes_failure_from_a_normal_pause(review_outcome, a
             "game": "Three Squares", "findings": "Catalog reply",
             "games_checked": 1, "related_games": ["A related game"],
         }
-        in_progress = store.detail(owner, store.get(owner, id))
-        assert in_progress["active"] and in_progress["stage"] == "designing"
+        assert store.stage(row) == "designing"
         return {"outcome": author_outcome, "message": "Builder reply"}
 
-    backing_store.seed_game_catalog(GameCatalog({"existing": SimpleNamespace(name="A related game")}, {}))
+    store.store.seed_game_catalog(GameCatalog({"existing": SimpleNamespace(name="A related game")}, {}))
     agent = SimpleNamespace(
         review=lambda *args: {"name": "Three Squares", "outcome": review_outcome,
                               "message": "Catalog reply", "matches": ["existing"]},
         author=author,
     )
-    emails = []
-    sender = SimpleNamespace(send_message=lambda *args: emails.append(args))
-    run_turn(agent, platform, store, row,
-             alert=lambda *args: game_builder.email_build_alert(sender, *args))
-
-    result = store.detail(owner, store.get(owner, id))
-    assert result["stage"] == expected and not result["active"]
+    run_turn(agent, platform, store, row)
+    result = store.poll(id, version)
+    assert result["stage"] == expected and not list(store.due())
     assert result["game_id"] is None
-    if expected == "failed":
-        (destination, subject, body), = emails
-        assert destination == game_builder.BUILD_ALERT_EMAIL
-        assert subject == "BuildPlay game build failed"
-        assert "#build=" + id in body and "designing" in body
-        assert REQUEST["text"] not in body
-    else:
-        assert emails == []
 
 
 @pytest.mark.parametrize("claimed", [False, True])
 def test_stalled_request_alerts_once_and_leaves_build_recoverable(monkeypatch, claimed):
-    backing_store = query_store("builder")
-    platform = ScalablePlatform(store=backing_store)
-    owner = platform.create_user(display_name="Builder").id
-    store = Conversations(backing_store)
-    now = 100000.0
+    platform, store, id, version = queued_build()
+    now = game_builder.time.time()
     monkeypatch.setattr(game_builder.time, "time", lambda: now)
-    id = REQUEST["id"]
-    store.send(owner, id, game_builder.MessageIn(**REQUEST), create=True)
     if claimed:
-        row = store.claim(owner, id)
+        row = store.claim(id)
         store.update(row, stage="designing")
-        deadline = game_builder.LEASE_SECONDS + game_builder.LEASE_ALERT_GRACE
+        deadline = report_build.LEASE_SECONDS + report_build.LEASE_ALERT_GRACE
     else:
-        deadline = game_builder.QUEUE_ALERT_SECONDS
+        deadline = report_build.QUEUE_ALERT_SECONDS
     now += deadline - 1
     assert list(store.take_stalled_alerts()) == []
     now += 1
     assert list(store.take_stalled_alerts()) == [(id, "designing" if claimed else "queued")]
     assert list(store.take_stalled_alerts()) == []
-    assert store.claim(owner, id)
+    assert store.claim(id)
     assert list(store.take_stalled_alerts()) == []
+    emails = []
+    sender = SimpleNamespace(send_message=lambda *args: emails.append(args))
+    game_builder.email_build_alert(sender, id, "designing" if claimed else "queued", "stalled")
+    (destination, subject, body), = emails
+    assert destination == game_builder.BUILD_ALERT_EMAIL
+    assert subject == "BuildPlay game build stalled"
+    assert "#feedback=" + id in body and REQUEST["text"] not in body
 
 
 def test_review_searches_large_local_catalog_in_one_session(monkeypatch):
@@ -386,7 +327,7 @@ def test_review_searches_large_local_catalog_in_one_session(monkeypatch):
         assert context["latest_player_message"] == history[0]["text"]
         assert context["catalog_size"] == 251 and not context["catalog_mentions"]["items"]
         assert "Tile Game" not in prompt and "Square 1" not in prompt
-        assert [tool["name"] for tool in tools] == ["search_catalog"]
+        assert [tool["name"] for tool in tools] == ["search_catalog", "propose_platform_change"]
         path = agent.catalog.path
         assert path.stat().st_mode & 0o777 == 0o400
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -491,22 +432,17 @@ def test_builder_reuses_catalog_until_visible_metadata_changes_without_remote_re
 
 
 def test_interrupted_play_tests_still_recover_a_published_game(monkeypatch):
-    backing_store = query_store("builder")
-    platform = ScalablePlatform(store=backing_store)
-    owner = platform.create_user(display_name="Builder").id
-    store = Conversations(backing_store)
-    id = REQUEST["id"]
-    store.send(owner, id, game_builder.MessageIn(**REQUEST), create=True)
-    row = store.claim(owner, id)
+    platform, store, id, version = queued_build()
+    row = store.claim(id)
     store.update(row, stage="play_tests", submission_id="staged")
     now = game_builder.time.time()
-    monkeypatch.setattr(game_builder.time, "time", lambda: now + game_builder.LEASE_SECONDS + 1)
+    monkeypatch.setattr(game_builder.time, "time", lambda: now + report_build.LEASE_SECONDS + 1)
     game = SimpleNamespace(id="recovered", name="Published Game")
     from game_platform.ui_authoring import progress_ref
-    backing_store.raw_put(progress_ref(backing_store, "staged"), {"game_id": game.id})
+    store.store.raw_put(progress_ref(store.store, "staged"), {"game_id": game.id})
     monkeypatch.setattr(platform, "get_game", lambda id, **_: game if id == game.id else None)
-    run_turn(SimpleNamespace(), platform, store, store.claim(owner, id))
-    saved = store.get(owner, id)
+    run_turn(SimpleNamespace(), platform, store, store.claim(id))
+    saved = store.poll(id, version)
     assert saved["stage"] == "ready" and saved["game_id"] == game.id
 
 
@@ -809,7 +745,7 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged"})
     monkeypatch.setattr(agent, "game_api", api)
     monkeypatch.setattr(agent, "respond", respond)
-    agent.author({}, [{"role": "user", "text": "Continue the build."}], None,
+    agent.author({"title": "Example"}, [{"role": "user", "text": "Continue the build."}], None,
                  lambda stage, **_: None, lambda id, name: published.append((id, name)), catalog_review=catalog_review)
     assert len(calls) == 2 and calls[-1]["events"] == [{"type": "tap", "id": "start"}]
     assert published == [("example", "Example")]
@@ -1181,7 +1117,6 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
 
 
 def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
-    from game_platform.report_build import ReportBuild
     from game_platform.tests.test_bug_reports import payload
     store = query_store("report_build")
     store.seed_game_catalog(GameCatalog({}, {}))
@@ -1212,7 +1147,7 @@ def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
         call("propose_platform_change", proposal)
 
     monkeypatch.setattr(agent, "respond", respond)
-    run_turn(agent, platform, jobs, jobs.claim("", identifier))
+    run_turn(agent, platform, jobs, jobs.claim(identifier))
     assert jobs.poll(identifier, version)["proposal"] == proposal
     assert not list(jobs.due())
     assert proposal["summary"] not in client.get("/me/feedback/" + identifier, headers=headers).text
