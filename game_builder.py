@@ -1402,6 +1402,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "placeholder or a summary. Use "
                         "one shared legal move generator for applyMove, computerMove and randomMove. Every move "
                         "the generators return must be accepted by applyMove, with exactly the offered move fields. "
+                        "Never enumerate a power set of hands, groups or paths. For combinatorial choices, "
+                        "use incremental selections, group by value and generate representative legal choices "
+                        "in bounded time. Preserve all legal player decisions in the UI and validate the submitted "
+                        "combination directly. Avoid constructing a complete successor or enumerating the next "
+                        "turn for each possible action. Each rules callback has a 100 ms CPU budget. "
                         "For compound moves check the combined cost and uniqueness constraints before "
                         "offering the move. Validate the entire group with the same function for human and "
                         "bot turns. Clear legal_moves on every terminal path. "
@@ -1553,7 +1558,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     )
                 try:
                     if phase == 0 and repairing is not None:
-                        previous, repairing = repairing, None
+                        previous = repairing
                         if "definitions" in payload:
                             invalid = list(malformed_definitions(previous))
                             if len(payload["definitions"]) != len(invalid):
@@ -1570,6 +1575,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                 payload[group] = list(fields.values())
                             if patch["move_variants"]:
                                 payload["move_variants"] = patch["move_variants"]
+                        repairing = None
                     if phase == 0 and not payload["all_state_public"] and not private_reviewed:
                         private_rules = payload
                         phase = -2
@@ -1616,9 +1622,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             PRIVATE_RULES_REVIEW,
                         )
                     if phase == -2:
+                        reviewed = revise_fields(private_rules, payload, PRIVATE_RULES_REVIEW)
                         phase = 0
                         private_reviewed = True
-                        reviewed = revise_fields(private_rules, payload, PRIVATE_RULES_REVIEW)
                         fields = {entry["name"]: entry for entry in reviewed["state_fields"]}
                         fields.update({entry["name"]: entry for entry in payload["state_fields"]})
                         reviewed["state_fields"] = list(fields.values())
@@ -1890,9 +1896,14 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     diagnostic = diagnostic_fields(str(exc))
                     trace_build(row, "stage_rejected", stage=stage_name, correction=corrections,
                                 error_type=type(exc).__name__, **diagnostic)
-                    max_corrections = {0: RULE_ATTEMPTS - 1, 1: 4}.get(phase, 2)
+                    max_corrections = {-2: RULE_ATTEMPTS - 1, 0: RULE_ATTEMPTS - 1, 1: 4}.get(phase, 2)
                     if corrections > max_corrections:
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
+                    if phase == -2:
+                        # Keep the reviewed draft intact when a proposed edit misses.
+                        return ("Retry the private review against the original rules. The worker reported: "
+                                + str(exc)[:1200] + " " + PATCH_GUIDANCE + "Include the complete view_for "
+                                "body and view_fields. Keep unchanged code out of changes.", PRIVATE_RULES_REVIEW)
                     guidance = " " + RULE_BODY_BINDINGS if phase == 0 else ""
                     if phase == 0 and repairing is not None:
                         malformed = [{"field": field["name"], "definition": field["definition"], **error}
