@@ -395,7 +395,13 @@ export class PortalStore {
     const generation = this.generation;
     if (this.categoryRefresh?.generation === generation && this.categoryRefresh.after > Date.now()) return;
     const guard = this.capture();
-    const rows: GameCategory[] = await this.read(categoryManifestPath);
+    const rows: GameCategory[] = await this.read(categoryManifestPath).catch(async error => {
+      if (!(error instanceof ApiError) || error.status !== 504) throw error;
+      await new Promise(resolve => setTimeout(resolve, 250));
+      guard();
+      return this.read(categoryManifestPath);
+    });
+    guard();
     if (!Array.isArray(rows)) throw new Error('Invalid game category response');
     const activeRows = new Set(rows.map(row => categoryKey(row.id)));
     const categoryGames = Object.fromEntries(Object.entries(this.state.categoryGames)

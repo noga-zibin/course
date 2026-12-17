@@ -129,6 +129,7 @@ test('a not-yet-deployed save route backs off without parking the save or markin
 test('public gateway timeouts leave independent catalog reads available', async () => {
   browserStorage();
   let authAttempts = 0;
+  let manifestAttempts = 0;
   let boardAttempts = 0;
   let cardAttempts = 0;
   const restore = mockedFetch(url => {
@@ -137,10 +138,10 @@ test('public gateway timeouts leave independent catalog reads available', async 
       if (++authAttempts === 1) throw new ApiError(504,'Gateway Timeout');
       return {};
     }
-    if (url.pathname === '/v2/games/carousels') return [
-      {id:'board',name:'Board games'},
-      {id:'cards',name:'Card games'},
-    ];
+    if (url.pathname === '/v2/games/carousels') {
+      if (++manifestAttempts === 1) throw new ApiError(504,'Gateway Timeout');
+      return [{id:'board',title:'Board games'},{id:'cards',title:'Card games'}];
+    }
     if (url.pathname === '/v2/games/carousels/board') {
       if (++boardAttempts === 1) throw new ApiError(504,'Gateway Timeout');
       return {items:[],next_cursor:null};
@@ -154,6 +155,9 @@ test('public gateway timeouts leave independent catalog reads available', async 
     const store = new PortalStore(testRuntime());
     await store.bootstrap('https://local.test');
     assert.equal(authAttempts,1);
+    assert.equal(manifestAttempts,2);
+    assert.deepEqual(store.getSnapshot().gameCategories.map(category => category.id),['board','cards']);
+    assert.equal(store.getSnapshot().error,null);
     assert.equal(store.getSnapshot().network,true);
     await assert.rejects(store.actions.prefetchGamesCarousel('category-board'), error =>
       error instanceof ApiError && error.status === 504);
