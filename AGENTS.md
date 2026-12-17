@@ -153,7 +153,10 @@ cannot establish the retry cause, elapsed review time or whether a timeout
 occurred. A start-to-finish interval measures elapsed time since the recorded
 worker start. The worker records this start only once, before the investigation
 path, so it does not establish an agent launch or the timing of later attempts.
-Use explicit failure events to identify recorded retry causes. A
+Use explicit failure events to identify recorded retry causes. When an event
+records only an exception class such as `URLError`, leave the failing
+operation and underlying cause open. Several nearby failures can be grouped
+by time without attributing them to a common outage. A
 `CodexInterrupted` event near the runtime limit is consistent with a timeout,
 but the same exception also records a lost session. A delivery timestamp
 records worker bookkeeping.
@@ -170,7 +173,10 @@ Use scheduling evidence to assess dispatch order and lateness. A poll can
 advance the saved due time without incrementing attempts. If a snapshot due
 time falls after the recorded start, report the two observations and leave
 original dispatch timing and the reason for the reschedule open unless the
-packet establishes them. Use an unfinished follow-up's due time and the
+packet establishes them. When a failure precedes completion, report the
+elapsed interval separately from the retry delay. A saved due time close to
+completion still leaves intervening dispatches and due-time changes open.
+Use an unfinished follow-up's due time and the
 snapshot time to distinguish scheduled waiting from overdue work. For a
 finished job, the interval from saved due time to finish can include both
 waiting and processing. The worker can
