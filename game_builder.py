@@ -177,7 +177,8 @@ Only host-supplied stages outside player data advance the build. During the
 research, rules, presentation, visual review and localization stages, return the requested artifact
 in the structured response. The worker saves and checks each response and starts the
 next stage. Use public web search for the research stage. Use read_game_draft
-and additional contracts as needed. Use test_javascript to check
+and additional contracts as needed. Use check_json on nested schema definitions and
+encoded JSON fields. Use test_javascript to check
 calculated setup invariants or risky rule and UI snippets before submitting them.
 For example, evaluate a setup function for each supported player count and inspect
 its actual dimensions and inventories. Use mutation tools only in an
@@ -621,15 +622,31 @@ def request_json(base, path, *, body=None, method=None, timeout=220):
         return json.loads(response.read(12_000_000))
 
 
+def check_json(source):
+    """Check literal text without resolving paths, references or URLs."""
+    if not isinstance(source, str) or len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
+        return {"error": "Supply at most 64 KiB of UTF-8 JSON text."}
+
+    def invalid_number(_):
+        raise ValueError
+
+    try:
+        json.loads(source, parse_constant=invalid_number)
+    except json.JSONDecodeError as exc:
+        return {"error": exc.msg, "line": exc.lineno, "column": exc.colno}
+    except (ValueError, RecursionError):
+        return {"error": "Invalid number or excessive JSON nesting."}
+    return {"ok": True}
+
+
 def malformed_definitions(rules):
     groups = [rules["state_fields"], rules.get("view_fields", [])]
     groups.extend(variant["fields"] for variant in rules["move_variants"])
     for group in groups:
         for field in group:
-            try:
-                json.loads(field["definition"])
-            except json.JSONDecodeError as error:
-                yield field, f"{error.msg} at character {error.pos + 1}"
+            result = check_json(field["definition"])
+            if "error" in result:
+                yield field, result
 
 
 def rules_schema(fields):
@@ -699,6 +716,9 @@ TOOLS = [
           "line_count": {"type": "integer", "minimum": 1, "maximum": 200},
           "column": {"type": "integer", "minimum": 0}},
          optional=("start_line", "line_count", "column")),
+    tool("check_json", "Check up to 64 KiB of literal JSON for syntax errors, including line and column. "
+         "No files, network requests, reference resolution or execution.",
+         {"source": {"type": "string", "maxLength": MAX_SOURCE_BYTES}}),
     tool("test_javascript", "Evaluate standalone JavaScript with QuickJS. The final expression returns a JSON value. "
          "scratch allows 1 second and 64 MiB, server allows 100 ms and 64 MiB, "
          "and ui allows 50 ms and 16 MiB.",
@@ -1139,6 +1159,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     return read_core(core, name, args)
                 if name == "propose_platform_change":
                     return propose(args)
+                if name == "check_json":
+                    return check_json(args["source"])
                 if name == "test_javascript":
                     return self.game_api("/game-test/javascript", body={
                         "source": args["source"], "profile": args.get("profile", "scratch"),
@@ -1833,12 +1855,12 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
                     guidance = " " + RULE_BODY_BINDINGS if phase == 0 else ""
                     if phase == 0 and repairing is not None:
-                        malformed = [{"field": field["name"], "definition": field["definition"], "error": error}
+                        malformed = [{"field": field["name"], "definition": field["definition"], **error}
                                      for field, error in malformed_definitions(repairing)]
                         if malformed:
                             return ("Repair only these malformed JSON schemas. Return one complete JSON object "
                                     "as a string for each entry in order. Keep constraints and fields unchanged. "
-                                    "Check delimiters with JSON.parse in test_javascript before returning. "
+                                    "Check each corrected string with check_json before returning. "
                                     + json.dumps(malformed), SCHEMA_REPAIR)
                         return ("Repair the JavaScript syntax in the latest assembled rules. "
                                 "The worker reported: " + str(exc)[:1500] + " " + PATCH_GUIDANCE, RULE_REPAIR)

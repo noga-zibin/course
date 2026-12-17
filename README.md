@@ -1419,6 +1419,12 @@ separately bounds scratch storage to 16 files of 850,000 bytes each. Git and
 catalog caches, platform validation and public web access are outside the CLI
 storage quota. Shared previews run in the network-isolated audit slice.
 
+The agent can check literal JSON with `check_json` and run standalone snippets
+with `test_javascript` in an embedded QuickJS context. Both accept up to 64 KiB
+of UTF-8 input. JavaScript scratch checks allow one second and 64 MiB of heap.
+The server and UI profiles use the regular game runtime limits. Neither tool
+exposes a shell, a filesystem path argument or a network client.
+
 The host handles the Codex login and
 mediates a fixed set of game API calls. The runner cannot access the login
 owner's home, the VM config or the review credentials. The builder reads the
