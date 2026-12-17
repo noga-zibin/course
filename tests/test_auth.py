@@ -400,6 +400,9 @@ def test_email_requests_enqueue_before_returning(route) -> None:
         response = api.request("POST", route, json={"email": "player@example.test"})
     assert response.status_code == 200
     assert enqueue.call_args.args[1]["to"] == ["player@example.test"]
+    if route == "/auth/email/start":
+        assert enqueue.call_args.args[1]["subject"] == "Your BuildPlay sign-in code"
+        assert "Your BuildPlay sign-in code is " in enqueue.call_args.args[1]["text"]
     assert enqueue.call_args.kwargs["ttl"] == (600 if route == "/auth/email/start" else 900)
 
 
