@@ -109,14 +109,14 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   expect(Math.abs(box.y+box.height-page.viewportSize()!.height)).toBeLessThan(1);
   const matches=page.getByTestId('header-matches'),build=page.getByTestId('header-build'),feedback=page.getByTestId('header-feedback');
   await expect(matches.getByText('2',{exact:true})).toBeVisible();
-  await expect(build.getByText('3',{exact:true})).toBeVisible();
-  await expect(feedback.getByText('4',{exact:true})).toBeVisible();
+  await expect(build.getByText('7',{exact:true})).toBeVisible();
+  await expect(feedback).toHaveCount(0);
   await expect(matches).toHaveAccessibleDescription('2 · Your turn');
   await expect(page.getByTestId('header-notifications').getByText('5',{exact:true})).toBeVisible();
   await closeTopDialog(page);
   attention={matches:0,build:0,feedback:0};
   await openMatchMenu(page);
-  for(const [row,previous] of [[matches,'2'],[build,'3'],[feedback,'4']] as const){
+  for(const [row,previous] of [[matches,'2'],[build,'7']] as const){
     await expect(row.getByText(previous,{exact:true})).toHaveCount(0);
     await expect(row.getByText('0',{exact:true})).toHaveCount(0);
   }

@@ -1,3 +1,5 @@
+import {Build,PlayLink,stageLabel} from './Build';
+import {SafetyReport} from './SafetyReport';
 import {AIConfirmation} from './AIConsent';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import {ThreadLayout} from './ThreadLayout';
@@ -14,8 +16,9 @@ import {useApp} from './context';
 import {useReadNotifications} from './useReadNotifications';
 import {formatActivityTimestamp} from './activity-timestamp';
 
-type Summary={id:string;title:string;created_at:string;updated_at:string;state:string;verification_requested?:boolean};
-type Turn={id?:string;at:string;role:string;state:string;text:string;attachments?:AttachmentInfo[];analysis?:string;reproduced?:boolean};
+type Progress={game_id?:string;game_name?:string;build_stage?:string;too_long?:boolean};
+type Summary=Progress&{id:string;title:string;created_at:string;updated_at:string;state:string;verification_requested?:boolean};
+type Turn={links?:{id:string;name:string}[];id?:string;at:string;role:string;state:string;text:string;attachments?:AttachmentInfo[];analysis?:string;reproduced?:boolean};
 type Detail=Summary&{text:string;screenshot:string|null;attachments?:AttachmentInfo[];milestones:Turn[]};
 type Index={items:Summary[]};
 type Proposal=Summary&{proposal:string;requested_at:string};
@@ -48,12 +51,24 @@ function conversationGroups(items:Summary[]){
   return groups;
 }
 
-export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:(id:string)=>void;readable:boolean}){
+export function Feedback({selected,onSelect,readable,onGame,onLegacy}:{onGame:(id:string)=>void;onLegacy:(id:string)=>void;selected:string;onSelect:(id:string)=>void;readable:boolean}){
   const {p,openAccount}=useApp();
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
   const [index,setIndex]=useState<Index|null>(null);
   const [draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [refresh,setRefresh]=useState(0);
+  const [deleting,setDeleting]=useState<Summary|null>(null);
+  const remove=async()=>{
+    if(!deleting||busy)return;
+    setBusy(true);
+    try{
+      await api.request('DELETE','/me/feedback/'+encodeURIComponent(deleting.id),undefined,p.account);
+      setIndex(current=>current&&{...current,items:current.items.filter(item=>item.id!==deleting.id)});
+      void p.actions.refreshNotifications().catch(()=>{});
+      setRefresh(v=>v+1);
+    }catch(e){setError(problem(e));}
+    finally{setBusy(false);setDeleting(null);}
+  };
   const feedbackSnapshot=p.notifications.filter(item=>item.event==='feedback').map(item=>item.id).join(',');
   const listedReports=useMemo(()=>new Set(index?.items.map(item=>item.id)),[index]);
   const listedNotification=useCallback((item:InAppNotification)=>{
@@ -104,32 +119,40 @@ export function Feedback({selected,onSelect,readable}:{selected:string;onSelect:
       else setNotice(copyText('Report saved on this device. It will send when you reconnect.'));
     }catch(e){if(active.current)setError(problem(e));}finally{submitting.current=false;if(active.current)setBusy(false);}
   };
-  if(!p.account)return <Card><Title>{copyText('Feedback')}</Title><Copy>{copyText('Sign in to start a feedback conversation and see your reports.')}</Copy><Button onPress={openAccount}>{copyText('Log in')}</Button></Card>;
+  if(!p.account)return <Card><Title>{copyText('Build')}</Title><Copy>{copyText('Log in to start a conversation and see your previous requests.')}</Copy><Button onPress={openAccount}>{copyText('Log in')}</Button></Card>;
   const removed=()=>{
     setIndex(current=>current&&{...current,items:current.items.filter(item=>item.id!==selected)});
     onSelect('');
   };
-  if(selected)return <Thread onRemoved={removed} key={selected} id={selected} api={api} readable={readable} back={()=>onSelect('')}/>;
+  if(selected)return <Thread onGame={onGame} onRemoved={removed} key={selected} id={selected} api={api} readable={readable} back={()=>onSelect('')}/>;
   return <View style={{gap:16,width:'100%',maxWidth:800,alignSelf:'center'}}>
-    <Title>{copyText('Feedback')}</Title>
-    <Copy muted>{copyText('Report a bug, suggest a game, or tell us what would make BuildPlay better.')}</Copy>
-    <Field label={copyText('New feedback')} multiline style={{minHeight:150}} maxLength={10000} value={draft} editable={!busy} onChangeText={setDraft}/>
+    <Title>{copyText('Build')}</Title>
+    <Copy muted>{copyText('Submit a bug report, build or modify a game, or suggest another way to improve BuildPlay.')}</Copy>
+    <Field label={copyText('What would you like to do?')} multiline style={{minHeight:150}} maxLength={10000} value={draft} editable={!busy} onChangeText={setDraft}/>
     <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
     <Row>
       <AgentAttachmentButton draft={attachments} disabled={busy}/>
       {review&&<AIConfirmation busy={busy} cancel={()=>setReview(false)} confirm={async()=>{setReview(false);await submit();}}/>}
-      <Button onPress={()=>setReview(true)} busy={busy} disabled={busy||(draft.trim().length<5&&(!!draft.trim()||!attachments.items.length))}>{copyText('Submit feedback')}</Button>
+      <Button onPress={()=>setReview(true)} busy={busy} disabled={busy||(draft.trim().length<5&&(!!draft.trim()||!attachments.items.length))}>{copyText('Start conversation')}</Button>
     </Row>
     {!!error&&<Notice error>{error}</Notice>}{!!notice&&<Notice>{notice}</Notice>}
-    {!index?<Copy muted>{copyText('Loading…')}</Copy>:!index.items.length?<Copy muted>{copyText('No feedback yet.')}</Copy>:
+    {!index?<Copy muted>{copyText('Loading…')}</Copy>:!index.items.length?<Copy muted>{copyText('No conversations yet.')}</Copy>:
       conversationGroups(index.items).filter(group=>group.rows.length).map(group=>
         <View key={group.title} style={{gap:10}}><Title small>{copyText(group.title)}</Title>
           {group.rows.map(item=><Card key={item.id}>
             <Pressable accessibilityRole="button" onPress={()=>onSelect(item.id)}>
               <Copy numberOfLines={2} style={{fontWeight:'700'}}>{item.title}</Copy><Copy small muted>{item.verification_requested?copyText('Your verification requested'):label(item.state)} · {formatActivityTimestamp(item.created_at,p.locale)}</Copy>
             </Pressable>
+            {item.game_id&&<PlayLink game={{id:item.game_id,name:copyText('Play {v0}',{v0:item.game_name||item.title})}} onGame={onGame}/>}
+            <Row><Button secondary compact label={copyText('Delete conversation: {v0}',{v0:item.title})} onPress={()=>setDeleting(item)}>{copyText('Delete conversation')}</Button></Row>
           </Card>)}
         </View>)}
+    {deleting&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setDeleting(null);}}>
+      <Copy>{deleting.title}</Copy><Copy>{copyText('Any game already published from this conversation will stay available.')}</Copy>
+      <Row><Button secondary disabled={busy} onPress={()=>setDeleting(null)}>{copyText('Cancel')}</Button>
+        <Button danger busy={busy} onPress={remove}>{copyText('Delete conversation')}</Button></Row>
+    </Dialog>}
+    <Build selected="" onSelect={onLegacy} onGame={onGame}/>
   </View>;
 }
 
@@ -199,7 +222,8 @@ export function Approvals({selected,onSelect}:{selected:string;onSelect:(id:stri
   </View>;
 }
 
-function Thread({id,api,back,readable,onRemoved,approval}:{
+function Thread({id,api,back,readable,onRemoved,approval,onGame}:{
+  onGame?:(id:string)=>void;
   id:string;api:PortalApi;back:()=>void;readable:boolean;onRemoved:()=>void;
   approval?:{busy:boolean;error:string;onDecide:(item:Proposal,decision:Decision)=>void};
 }){
@@ -207,6 +231,7 @@ function Thread({id,api,back,readable,onRemoved,approval}:{
   const [detail,setDetail]=useState<(Detail&Partial<Proposal>)|null>(null),[events,setEvents]=useState<Turn[]>([]);
   const [draft,setDraft]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
   const [state,setState]=useState('');
+  const [progress,setProgress]=useState<Progress>({});
   const [confirmDelete,setConfirmDelete]=useState(false);
   const [review,setReview]=useState(false);
   const removed=useRef(onRemoved);removed.current=onRemoved;
@@ -230,9 +255,10 @@ function Thread({id,api,back,readable,onRemoved,approval}:{
     const load=async()=>{
       try{
         do{
-          const page=await api.request<{items:Turn[];total:number;state:string}>('GET',path+'/events?after='+offset.current,undefined,p.account);
+          const page=await api.request<Progress&{items:Turn[];total:number;state:string}>('GET',path+'/events?after='+offset.current,undefined,p.account);
           if(!live)return;
           setState(page.state);
+          setProgress({game_id:page.game_id,game_name:page.game_name,build_stage:page.build_stage,too_long:page.too_long});
           offset.current+=page.items.length;
           if(page.items.length)setEvents(previous=>[...previous,...page.items]);
           if(!page.items.length||offset.current>=page.total)break;
@@ -269,18 +295,23 @@ function Thread({id,api,back,readable,onRemoved,approval}:{
     }catch(e){setError(problem(e));setConfirmDelete(false);}
     finally{sending.current=false;setBusy(false);}
   };
-  return <ThreadLayout reply={detail&&!approval?{
-    label: copyText('Reply to this report'), sendLabel: copyText('Send reply'), value: draft, maxLength: 4000,
+  const gameId=progress.game_id||detail?.game_id;
+  const ended=progress.too_long||detail?.too_long;
+  return <ThreadLayout renderHeader={compact=><View style={{gap:6}}>
+    {!compact&&<Row><Button secondary compact onPress={back}>{copyText(approval?'Approvals':'Back to Build')}</Button>
+      {detail&&!approval&&<SafetyReport reference={id}/>}</Row>}
+    {!!gameId&&onGame&&<PlayLink game={{id:gameId,name:copyText('Play {v0}',{v0:progress.game_name||detail?.game_name||gameId})}} onGame={onGame}/>}
+    {detail&&<Copy small muted testID="build-stage" accessibilityLiveRegion="polite">{progress.build_stage?stageLabel(progress.build_stage):label(state||detail.state)}</Copy>}
+  </View>} reply={detail&&!approval&&!ended?{
+    label: copyText('Reply'), sendLabel: copyText('Send reply'), value: draft, maxLength: 4000,
     onChangeText: setDraft, onSend: async()=>setReview(true), busy, attachments,
   }:undefined} overlay={review?<AIConfirmation busy={busy} cancel={()=>setReview(false)} confirm={async()=>{setReview(false);await reply();}}/>:confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
-    <Copy>{copyText('This removes the conversation from Feedback and asks BuildPlay to stop any work in progress.')}</Copy>
+    <Copy>{copyText('This removes the conversation from Build and asks BuildPlay to stop any work in progress.')}</Copy>
     <Row><Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
       <Button disabled={busy} busy={busy} onPress={deleteThread}>{copyText('Delete conversation')}</Button></Row>
   </Dialog>}>
-    <Row><Button secondary compact onPress={back}>{copyText(approval?'Approvals':'All feedback')}</Button>
-      {detail&&!approval&&<Button secondary compact disabled={busy} onPress={()=>setConfirmDelete(true)}>{copyText('Delete conversation')}</Button>}</Row>
     {!!(error||approval?.error)&&<Notice error>{error||approval?.error}</Notice>}
-    {detail?<><Title>{copyText('Feedback conversation')}</Title><Copy muted>{label(state||detail.state)}</Copy>
+    {detail?<>
       {approval&&detail.proposal&&detail.requested_at&&<Card>
         <ApprovalActions proposal={{...detail,proposal:detail.proposal,requested_at:detail.requested_at}} busy={approval.busy} onDecide={approval.onDecide}/>
       </Card>}
@@ -293,8 +324,13 @@ function Thread({id,api,back,readable,onRemoved,approval}:{
         <Copy style={{fontWeight:'700'}}>{label(item.state)}{item.reproduced?' · '+copyText('Reproduced'):''}</Copy>
         {!!item.analysis&&<Copy selectable>{item.analysis}</Copy>}
         {!!item.text&&<Copy selectable>{item.text}</Copy>}
+        {onGame&&item.links?.map(game=><PlayLink key={game.id} game={game} onGame={onGame}/>)}
         {!!item.id&&<AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/'+encodeURIComponent(item.id)} files={item.attachments}/>}
       </Card>)}
+      {!approval&&<Row>
+        {ended&&<Button compact onPress={back}>{copyText('Start conversation')}</Button>}
+        <Button secondary compact disabled={busy} onPress={()=>setConfirmDelete(true)}>{copyText('Delete conversation')}</Button>
+      </Row>}
       </>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}
   </ThreadLayout>;
 }

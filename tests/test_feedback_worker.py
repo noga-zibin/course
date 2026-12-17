@@ -455,3 +455,51 @@ def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monke
     with pytest.raises(RuntimeError, match="unit stopped"):
         worker.conversation_turn(tmp_path/"repo", "", tmp_path/"thread", {"id":"a"*32,"reporter_user_id":"reporter"},
                                  {"run":run}, api, False)
+
+
+@pytest.mark.parametrize("trusted,automatic,direct", [(False, False, False), (True, True, False), (True, False, True)])
+def test_only_trusted_manual_requests_receive_full_access(worker, tmp_path, monkeypatch, trusted, automatic, direct):
+    policy = {"preauthorized": trusted, "explicitly_authorized": True,
+              "authorization_declined": False, "authorization_pending": False}
+    monkeypatch.setattr(worker.review, "authorizations", lambda *_: {})
+    monkeypatch.setattr(worker.review, "with_review_policy", lambda *_: {"_review_policy": policy})
+    full = Mock(return_value={"state": "closed"})
+    monkeypatch.setattr(worker, "trusted_turn", full)
+    api = Mock()
+    api.request.return_value = {"stage": "answered", "message": "Done"}
+    row = {"id": "a" * 32, "text": "private user text", "reporter_user_id": "user",
+           "status": "open", "updated_at": "1", "automatic": automatic}
+    result = worker.investigate(tmp_path, {}, {}, row, {}, api)
+    assert result["trusted"] is direct and full.called is direct
+    if not direct:
+        api.request.assert_called_once_with("/admin/bug-reports/" + row["id"] + "/build",
+            method="POST", body={"version": "1", "approve_game": False})
+        assert row["text"] not in str(result)
+
+
+def test_platform_reviewer_gets_only_bounded_file_and_no_session(worker, tmp_path, monkeypatch):
+    repo = tmp_path / "course"
+    repo.mkdir()
+    monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    policy = {"explicitly_authorized": False, "authorization_declined": False, "authorization_pending": False}
+    row = {"id": "a" * 32, "text": "private raw report", "diagnostics": {"logs": ["private trace"]}}
+    proposal = {"kind": "feature", "major": True, "summary": "Expose a reusable event."}
+    call = Mock(return_value=worker.disposition("No change required."))
+    monkeypatch.setattr(worker, "conversation_turn", call)
+    def review(value):
+        return worker.platform_review(tmp_path, {}, {}, row, Mock(), policy, value, True)
+    assert review(proposal)["state"] == "pending_owner"
+    call.assert_not_called()
+    with pytest.raises(ValueError):
+        review({**proposal, "summary": "語" * 400})
+    with pytest.raises(ValueError):
+        review({**proposal, "major": 0})
+    row["platform_proposal"] = proposal
+    policy["explicitly_authorized"] = True
+    assert review(proposal)["state"] == "closed"
+    assert call.call_args.args[2] is None
+    assert "private" not in (tmp_path / "proposal.txt").read_text()
+    assert json.loads((tmp_path / "proposal.txt").read_bytes()) == proposal
+    assert not (tmp_path / "evidence.json").exists()
+    assert row["text"] not in call.call_args.args[1]
+    assert "private trace" not in call.call_args.args[1]

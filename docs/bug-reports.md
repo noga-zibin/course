@@ -217,12 +217,25 @@ change. Recording an assessment does not authorize implementation.
 
 ## Feedback handling on the review VM
 
-Open **Feedback** at the bottom of the Portal menu to submit a bug, suggestion or game proposal. The report button links here after submission. Signed-in players and guest accounts can browse their own reports by submission date, open the original screenshot, read state changes and reply. Reviewer messages and state changes also appear in the player's notification inbox and link to the conversation. Signed-out legacy submissions have no account history.
+Open **Build** at the bottom of the Portal menu to submit a bug, suggestion or game proposal. The report button links here after submission. Signed-in players and guest accounts can browse their own reports by submission date, open the original screenshot, read state changes and reply. Reviewer messages and state changes also appear in the player's notification inbox and link to the conversation. Signed-out legacy submissions have no account history.
 
-Each report has a dedicated Sol conversation with medium reasoning on the review VM. The worker resumes the saved session for that report in a fresh checkout, with a ten-minute turn deadline and a 1,200 MiB memory limit. Reporter content is untrusted. Store private investigation in the administrative report and player-facing text in the timeline. The API checks account ownership on every list, detail and reply request. Acknowledged receipts and questions are handled in the Portal.
+New Build conversations use the report queue and its existing ownership,
+attachment, notification and deletion checks. The worker rechecks identity
+and trust on every turn. Only authenticated trusted manual requests go directly
+to a full-access agent. All other requests use the isolated game builder through
+the admin-only versioned build job. Its tools provide read-only tracked source,
+the public catalog, search and scoped game APIs. It receives only its own report
+and conversation. An approval never upgrades an account or resumes an old agent.
 
-Reports and replies enter the same review queue as soon as they arrive. The agent can fix confirmed defects and implement changes confined to games. Substantial Portal changes, including new flows and significant interface changes, require approval before implementation.
+The restricted agent may publish a nonduplicate new game or a beneficial UI edit.
+Other edits and doubtful proposals pause for a trusted decision. Game work stays
+bound to one game. Missing APIs must be reusable. The trusted platform reviewer
+receives a separate proposal.txt containing kind (bug or feature), major and
+summary. Both workers enforce a 1,024-byte UTF-8 limit for the whole file.
+Verify improvements independently and seek approval for major or uncertain work.
+After verification, a waiting game can resume in isolation. Sessions stop at
+120,000 tokens, half the configured 240,000-token compaction threshold.
 
-Trusted accounts see **Approvals** in the Portal menu, with a red count of pending proposals. Each proposal includes a summary and a link to its report, screenshot, attachments and conversation. Reviewers can approve or decline from either view. A decision resumes the report's agent and removes the proposal from the queue. The review worker sends Yoav one email per proposal still pending after 72 hours. The hourly evaluator audits the report timeline.
+Trusted accounts see **Approvals** in the Portal menu, with a red count of pending proposals. Each proposal includes a summary and a link to its report, screenshot, attachments and conversation. Reviewers can approve or decline from either view. A decision resumes the report's agent and removes the proposal from the queue. The review worker sends Yoav one email per proposal still pending after 72 hours. The hourly evaluator sees operational metadata only.
 
 Manage account trust with `python3 ops/bug-reports/reporter_trust.py USER_UUID on` or `off`. The private backend settings `bug_reports.feedback_owner_id` and `feedback_approval_thread` still identify the verified owner account and the worker's authorization scope. Open the queue at `/portal#approvals` or a pending proposal at `/portal#approvals=REPORT_ID`.

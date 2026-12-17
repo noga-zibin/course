@@ -203,7 +203,7 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     assert client.get(BUILD, headers=owner).json()["items"][0]["title"] == "Three Squares"
 
 
-def test_build_resolves_edits_in_chat_and_forks_a_named_variant_after_agreement(monkeypatch):
+def test_build_cannot_switch_games_or_fork_a_variant_in_the_same_chat(monkeypatch):
     store = query_store("builder")
     platform = ScalablePlatform(store=store)
     owner = credentials(platform.create_user(display_name="Player"))
@@ -237,9 +237,9 @@ def test_build_resolves_edits_in_chat_and_forks_a_named_variant_after_agreement(
     url = BUILD + "/" + REQUEST["id"]
     for i, (text, current, outcome, refs, reply, expected) in enumerate([
         ("Make First brighter", None, "edit", [1], "", "first"),
-        ("Fix a typo in Second", "First", "edit", [2], "", "second"),
-        ("Reverse the win condition", "Second", "clarification", [2], "Create a new game called Reverse?", "second"),
-        ("Yes, call it Reverse", "Second", "build", [2], "Reverse the win condition", "reverse"),
+        ("Fix a typo in Second", "First", "edit", [2], "", "first"),
+        ("Reverse the win condition", "First", "clarification", [2], "Create a new game called Reverse?", "first"),
+        ("Yes, call it Reverse", "First", "build", [2], "Reverse the win condition", "first"),
     ], 1):
         message = {"id": f"builder-request-0{i}", "text": text}
         if i == 1:
@@ -249,8 +249,8 @@ def test_build_resolves_edits_in_chat_and_forks_a_named_variant_after_agreement(
         run_turn(agent, platform, conversations, conversations.claim(owner["X-User-Id"], REQUEST["id"]))
         result = client.get(url, headers=owner).json()
         assert result["game_id"] == expected
-        assert result["stage"] == ("awaiting_reply" if outcome == "clarification" else "ready")
-    assert targets == ["first", "second", None]
+        assert result["stage"] == ["ready", "answered", "awaiting_reply", "answered"][i - 1]
+    assert targets == ["first"]
 
 
 def test_delete_build_is_private_and_prevents_worker_and_client_retries():
@@ -1172,3 +1172,54 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
     assert game_builder.diagnostic_fields("Reducer response for state_changed is 256002 UTF-8 bytes") == {
         "reason": "oversized_reducer_result", "input_type": "state_changed", "result_bytes": 256002,
     }
+
+
+def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
+    from game_platform.report_build import ReportBuild
+    from game_platform.tests.test_bug_reports import payload
+    store = query_store("report_build")
+    platform = ScalablePlatform(store=store)
+    headers = credentials(platform.create_user(display_name="Builder"))
+    client = TestClient(create_app(platform, game_builder_codex_user="fixture",
+                                   game_builder_origin="http://127.0.0.1:8003"))
+    identifier = client.post("/bug-reports", headers=headers, json=payload()).json()["id"]
+    report = store.get_bug_report(identifier)
+    path = "/admin/bug-reports/" + identifier + "/build"
+    version = report["updated_at"]
+    assert client.post(path, headers=headers, json={"version": version}).status_code in (401, 403)
+    jobs = ReportBuild(store)
+    assert jobs.poll(identifier, version)["stage"] == "running"
+    assert jobs.poll(identifier, version)["stage"] == "running"
+    assert not jobs.list(headers["X-User-Id"], None)["items"]
+    proposal = {"kind": "bug", "summary": "Fix the shared renderer.", "major": False}
+    agent = BuildAgent("fixture", "http://127.0.0.1:8003")
+
+    def respond(instructions, prompt, **options):
+        context = json.loads(prompt)
+        assert context["report"]["diagnostics"] == payload()["diagnostics"]
+        assert context["latest_player_message"] == payload()["text"]
+        assert options["inputs"][-1]["url"] == payload()["screenshot"]
+        call = options["call_tool"]
+        assert "error" in call("read_scratch_file", {})
+        assert "error" in call("propose_platform_change", {**proposal, "summary": "語" * 400})
+        call("propose_platform_change", proposal)
+
+    monkeypatch.setattr(agent, "respond", respond)
+    run_turn(agent, platform, jobs, jobs.claim("", identifier))
+    assert jobs.poll(identifier, version)["proposal"] == proposal
+    assert not list(jobs.due())
+    assert proposal["summary"] not in client.get("/me/feedback/" + identifier, headers=headers).text
+    client.delete("/me/feedback/" + identifier, headers=headers)
+    assert jobs.poll(identifier, version)["stage"] == "superseded"
+
+
+@pytest.mark.parametrize("tokens,stop", [(119999, False), (120000, True), (200000, True)])
+def test_build_stops_at_half_compaction_before_dispatching_more_tools(tokens, stop):
+    from game_platform.build_policy import check_context, ConversationLimit
+    params = {"tokenUsage": {"modelContextWindow": 500000, "last": {"totalTokens": tokens},
+                             "total": {"totalTokens": 2000000}}}
+    if stop:
+        with pytest.raises(ConversationLimit):
+            check_context("thread/tokenUsage/updated", params)
+    else:
+        check_context("thread/tokenUsage/updated", params)

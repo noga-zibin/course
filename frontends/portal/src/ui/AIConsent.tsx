@@ -35,7 +35,7 @@ export function AISettings({consentKey}:{consentKey:string}){
 }
 
 export const reportNotice='Allow BuildPlay to share this report, any screenshot or files, account details and diagnostic logs with OpenAI for review and repair? Offline reports send when you reconnect.';
-export const feedbackNotice='Allow BuildPlay to share this feedback conversation and attached files with OpenAI to investigate and respond?';
+export const feedbackNotice='Allow BuildPlay to share this conversation and attached files with OpenAI to build games, investigate reports and respond?';
 
 export function AIConfirmation({builder=false,inline=false,cancel,confirm,busy}:{
   builder?:boolean;inline?:boolean;cancel:()=>void;confirm:()=>Promise<void>;busy:boolean;

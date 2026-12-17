@@ -6,7 +6,6 @@ import {recordDiagnosticEvent} from '../core/diagnostics';
 import {copyText,t} from '../platform/i18n';
 import {colors} from './components';
 
-import {BugGlyph} from './BugGlyph';
 import {NavigationGlyph} from './NavigationGlyph';
 import {DOCKED_REPORT_BUTTON_WIDTH} from './bugPosition';
 
@@ -65,7 +64,7 @@ export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,cloc
 type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals';
 
 function DrawerItem({kind,label,open,selected,count=0}:{
-  kind:Destination;label:string;open:()=>void;selected:boolean;count?:number;
+  kind:Exclude<Destination,'feedback'>;label:string;open:()=>void;selected:boolean;count?:number;
 }){
   const description=useId();
   const hint=count>0?count+' · '+copyText(kind==='matches'?'Your turn':kind==='approvals'?'Awaiting approval':'Waiting for your reply'):undefined;
@@ -77,24 +76,23 @@ function DrawerItem({kind,label,open,selected,count=0}:{
     onPress={()=>{recordDiagnosticEvent('press',{label});open();}}
     style={({pressed})=>[s.row,selected&&s.selected,pressed&&s.pressed]}>
     <View style={s.icon}>
-      {kind==='feedback'?<BugGlyph/>:<NavigationGlyph kind={kind==='approvals'?'check':kind} color={color}/>}
+      <NavigationGlyph kind={kind==='approvals'?'check':kind} color={color}/>
       <CountBadge count={count}/>
     </View>
-    <Text style={[s.text,kind!=='feedback'&&{color}]}>{label}</Text>
+    <Text style={[s.text,{color}]}>{label}</Text>
     {Platform.OS==='web'&&hint&&<Text nativeID={description} style={s.description}>{hint}</Text>}
   </Pressable>;
 }
 
-export function PortalDrawerItems({gamesLabel,matchesLabel,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,onFeedback,onApprovals,selected,attention,...actions}:Actions&{
-  gamesLabel:string;matchesLabel:string;onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onBuild:()=>void;onFeedback:()=>void;onApprovals:()=>void;selected:Destination;attention:AttentionCounts|null;
+export function PortalDrawerItems({gamesLabel,matchesLabel,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,onApprovals,selected,attention,...actions}:Actions&{
+  gamesLabel:string;matchesLabel:string;onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onBuild:()=>void;onApprovals:()=>void;selected:Destination;attention:AttentionCounts|null;
 }){
   const links:[Exclude<Destination,'build'|'feedback'|'approvals'>,string,()=>void][]=[['chats',copyText('Chats'),onChats],['calls',copyText('Calls'),onCalls],['games',gamesLabel,onGames],['matches',matchesLabel,onMatches],['daily-seed',copyText('Daily Seed'),onDailySeed],['streak',copyText('Streak'),onStreak],['leaderboard',copyText('Leaderboard'),onLeaderboard],['record',copyText('My record'),onRecord]];
   return <View testID="drawer-items" style={{gap:5}}>
     {links.map(([kind,label,open])=><DrawerItem key={kind} kind={kind} label={label} open={open}
       selected={selected===kind} count={kind==='matches'?attention?.matches:undefined}/>)}
     <AccountActions {...actions}/>
-    <DrawerItem kind="build" label={copyText('Build')} open={onBuild} selected={selected==='build'} count={attention?.build}/>
-    <DrawerItem kind="feedback" label={copyText('Feedback')} open={onFeedback} selected={selected==='feedback'} count={attention?.feedback}/>
+    <DrawerItem kind="build" label={copyText('Build')} open={onBuild} selected={selected==='build'||selected==='feedback'} count={(attention?.build??0)+(attention?.feedback??0)}/>
     {actions.account&&attention?.approvals!==undefined&&<DrawerItem kind="approvals" label={copyText('Approvals')} open={onApprovals} selected={selected==='approvals'} count={attention.approvals}/>}
   </View>;
 }

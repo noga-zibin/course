@@ -7261,5 +7261,104 @@
     "zh": "共享审核账号。请只使用测试数据。",
     "ar": "حساب مراجعة مشترك. استخدم بيانات اختبار فقط.",
     "hi": "साझा समीक्षा खाता। केवल परीक्षण डेटा का उपयोग करें।"
+  },
+  "What would you like to do?": {
+    "es": "¿Qué te gustaría hacer?",
+    "fr": "Que souhaitez-vous faire ?",
+    "de": "Was möchtest du tun?",
+    "pt": "O que você gostaria de fazer?",
+    "zh": "你想做什么？",
+    "hi": "आप क्या करना चाहेंगे?",
+    "ar": "ماذا تريد أن تفعل؟"
+  },
+  "Submit a bug report, build or modify a game, or suggest another way to improve BuildPlay.": {
+    "es": "Informa de un error, crea o modifica un juego o sugiere otra forma de mejorar BuildPlay.",
+    "fr": "Signalez un bug, créez ou modifiez un jeu ou proposez une autre façon d’améliorer BuildPlay.",
+    "de": "Melde einen Fehler, erstelle oder ändere ein Spiel oder schlage eine weitere Verbesserung für BuildPlay vor.",
+    "pt": "Relate um erro, crie ou modifique um jogo ou sugira outra maneira de melhorar o BuildPlay.",
+    "zh": "报告错误，创建或修改游戏，或提出其他改进 BuildPlay 的建议。",
+    "hi": "बग की रिपोर्ट करें, गेम बनाएँ या बदलें या BuildPlay को बेहतर बनाने का कोई और सुझाव दें।",
+    "ar": "أبلغ عن خطأ أو أنشئ لعبة أو عدّلها أو اقترح طريقة أخرى لتحسين BuildPlay."
+  },
+  "Start conversation": {
+    "es": "Iniciar conversación",
+    "fr": "Démarrer une conversation",
+    "de": "Unterhaltung starten",
+    "pt": "Iniciar conversa",
+    "zh": "开始对话",
+    "hi": "बातचीत शुरू करें",
+    "ar": "بدء محادثة"
+  },
+  "No conversations yet.": {
+    "es": "Aún no hay conversaciones.",
+    "fr": "Aucune conversation pour le moment.",
+    "de": "Noch keine Unterhaltungen.",
+    "pt": "Ainda não há conversas.",
+    "zh": "暂无对话。",
+    "hi": "अभी कोई बातचीत नहीं है।",
+    "ar": "لا توجد محادثات بعد."
+  },
+  "Earlier builds": {
+    "es": "Creaciones anteriores",
+    "fr": "Créations précédentes",
+    "de": "Frühere Projekte",
+    "pt": "Criações anteriores",
+    "zh": "之前的项目",
+    "hi": "पिछले प्रोजेक्ट",
+    "ar": "مشاريع سابقة"
+  },
+  "Conversation ended": {
+    "es": "Conversación terminada",
+    "fr": "Conversation terminée",
+    "de": "Unterhaltung beendet",
+    "pt": "Conversa encerrada",
+    "zh": "对话已结束",
+    "hi": "बातचीत समाप्त हुई",
+    "ar": "انتهت المحادثة"
+  },
+  "Log in to start a conversation and see your previous requests.": {
+    "es": "Inicia sesión para empezar una conversación y ver tus solicitudes anteriores.",
+    "fr": "Connectez-vous pour démarrer une conversation et consulter vos demandes précédentes.",
+    "de": "Melde dich an, um eine Unterhaltung zu beginnen und frühere Anfragen anzusehen.",
+    "pt": "Entre para iniciar uma conversa e ver suas solicitações anteriores.",
+    "zh": "登录以开始对话并查看之前的请求。",
+    "hi": "बातचीत शुरू करने और पिछले अनुरोध देखने के लिए लॉग इन करें।",
+    "ar": "سجّل الدخول لبدء محادثة وعرض طلباتك السابقة."
+  },
+  "Reply": {
+    "es": "Responder",
+    "fr": "Répondre",
+    "de": "Antworten",
+    "pt": "Responder",
+    "zh": "回复",
+    "hi": "जवाब दें",
+    "ar": "رد"
+  },
+  "View conversation": {
+    "es": "Ver conversación",
+    "fr": "Voir la conversation",
+    "de": "Unterhaltung anzeigen",
+    "pt": "Ver conversa",
+    "zh": "查看对话",
+    "hi": "बातचीत देखें",
+    "ar": "عرض المحادثة"
+  },
+  "This removes the conversation from Build and asks BuildPlay to stop any work in progress.": {
+    "es": "La conversación se eliminará de Crear y se pedirá a BuildPlay que detenga el trabajo en curso.",
+    "fr": "La conversation sera supprimée de Créer et BuildPlay sera invité à arrêter le travail en cours.",
+    "de": "Die Unterhaltung wird aus Erstellen entfernt und BuildPlay wird aufgefordert, laufende Arbeiten zu stoppen.",
+    "pt": "A conversa será removida de Criar e o BuildPlay receberá um pedido para interromper o trabalho em andamento.",
+    "zh": "这将从创建中移除对话，并请求 BuildPlay 停止正在进行的工作。",
+    "hi": "इससे बातचीत बनाएँ से हट जाएगी और BuildPlay से जारी काम रोकने को कहा जाएगा।",
+    "ar": "سيؤدي هذا إلى إزالة المحادثة من قسم الإنشاء وطلب إيقاف أي عمل جارٍ من BuildPlay."
+  },
+  "Allow BuildPlay to share this conversation and attached files with OpenAI to build games, investigate reports and respond?": {
+    "es": "¿Permites que BuildPlay comparta esta conversación y los archivos adjuntos con OpenAI para crear juegos, investigar informes y responder?",
+    "fr": "Autorisez-vous BuildPlay à partager cette conversation et ses pièces jointes avec OpenAI pour créer des jeux, examiner les signalements et répondre ?",
+    "de": "Darf BuildPlay diese Unterhaltung und Anhänge mit OpenAI teilen, um Spiele zu erstellen, Meldungen zu prüfen und zu antworten?",
+    "pt": "Permitir que o BuildPlay compartilhe esta conversa e os arquivos anexos com a OpenAI para criar jogos, investigar relatos e responder?",
+    "zh": "允许 BuildPlay 与 OpenAI 分享此对话和附件，以创建游戏、调查报告并回复吗？",
+    "hi": "क्या BuildPlay को गेम बनाने, रिपोर्ट की जाँच करने और जवाब देने के लिए यह बातचीत और संलग्न फ़ाइलें OpenAI के साथ साझा करने दें?",
+    "ar": "هل تسمح لـ BuildPlay بمشاركة هذه المحادثة والمرفقات مع OpenAI لإنشاء الألعاب والتحقيق في البلاغات والرد؟"
   }
 }

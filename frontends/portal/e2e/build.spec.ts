@@ -1,7 +1,7 @@
 import {expect, test} from '@playwright/test';
 import {createGame, createUser, expectReplyAboveKeyboard, loginAs, selectDrawerItem, uniqueName} from './helpers';
 
-test('Build opens a conversation, follows progress and reopens a game for revisions', async ({page, request}) => {
+test('Build lists earlier conversations, follows progress and reopens a game for revisions', async ({page, request}) => {
   const user = await createUser(request, uniqueName('Builder'));
   await loginAs(page, user);
   const id = 'builder-example-01';
@@ -16,7 +16,7 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   const base = {id, title, game_id: null as string | null, updated_at: recent / 1000};
   const kept = {...base, id: 'builder-example-02', title: 'Keep this conversation', stage: 'awaiting_reply', updated_at: older / 1000};
   const userTurn = {sequence: 0, role: 'user', text: prompt};
-  let opened = false;
+  let opened = true;
   let thread = {...base, stage: 'checking_catalog', active: true, before: null,
                 messages: [userTurn] as Array<typeof userTurn & {links?: {id: string; name: string}[]}>};
   await page.route('**/me/game-builds**', async route => {
@@ -24,13 +24,6 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
     const url = new URL(req.url());
     if (req.method() === 'GET' && url.pathname === '/me/game-builds') {
       return route.fulfill({json: {available: true, next_cursor: null, items: opened ? [thread, kept] : [kept]}});
-    }
-    if (req.method() === 'POST' && url.pathname === '/me/game-builds') {
-      expect(req.postDataJSON().text).toBe(prompt);
-      expect(req.postDataJSON().attachments).toEqual([{
-        name: 'board-notes.txt', mime: 'text/plain', data: Buffer.from('Use a purple board.').toString('base64'),
-      }]);
-      opened = true;
     }
     if (req.method() === 'POST' && url.pathname.endsWith('/messages')) {
       expect(req.postDataJSON().text).toBe('Use an L-shaped board.');
@@ -46,21 +39,8 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   });
   await page.goto('/portal');
   await selectDrawerItem(page, 'build');
-  await expect(page.getByRole('heading', {name: 'What game do you want to build?'})).toBeVisible();
-  await page.getByRole('textbox', {name: 'Describe your game and give it a name'}).fill(prompt);
-  const [files] = await Promise.all([
-    page.waitForEvent('filechooser'), page.getByRole('button', {name: 'Add attachment'}).click(),
-  ]);
-  await files.setFiles({name: 'board-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Use a purple board.')});
-  await expect(page.getByRole('button', {name: 'Remove board-notes.txt'})).toBeVisible();
-  await page.getByRole('button', {name: 'Start building'}).click();
-  const consent=page.getByRole('dialog',{name:'Share with OpenAI?'});
-  await expect(consent).toBeVisible();
-  expect(opened).toBe(false);
-  await consent.getByRole('button',{name:'Cancel',exact:true}).click();
-  await expect(page.getByRole('textbox',{name:'Describe your game and give it a name'})).toHaveValue(prompt);
-  await page.getByRole('button',{name:'Start building'}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Build',exact:true})).toBeVisible();
+  await page.getByTestId('build-conversation-'+id).getByRole('button',{name:/^Three Squares/}).click();
   await expect(page).toHaveURL(/#build=builder-example-01$/);
   await expect(page.getByTestId('build-stage')).toHaveText('Checking the game catalog');
   thread = {...thread, stage: 'awaiting_reply', active: false, messages: [userTurn, {
@@ -70,6 +50,7 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   await expect(page.getByRole('link', {name: 'Square Game'})).toHaveAttribute('href', '/game/square-game');
   await page.getByRole('textbox', {name: 'Reply to the builder'}).fill('Use an L-shaped board.');
   await page.getByRole('button', {name: 'Send', exact: true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   const play = {name: 'Play ' + title, exact: true};
   await expect(page.getByRole('link', play)).toHaveAttribute('href', gamePath);
   await page.getByRole('button', {name: 'Back to Build'}).click();
@@ -105,11 +86,7 @@ test('Build opens a conversation, follows progress and reopens a game for revisi
   await settings.getByRole('button',{name:'Withdraw builder consent'}).click();
   await expect(settings.getByText(/BuildPlay will ask before sharing/)).toBeVisible();
   await settings.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await page.goto('/portal#build');
-  await page.getByRole('textbox',{name:'Describe your game and give it a name'}).fill(prompt);
-  await page.getByRole('button',{name:'Start building'}).click();
-  await expect(consent).toBeVisible();
-  expect(opened).toBe(false);
+
 });
 
 test('Build keeps progress and the reply visible while only the messages scroll', async ({page, request}) => {
@@ -168,4 +145,37 @@ test('Build keeps progress and the reply visible while only the messages scroll'
     return !!toolbar && rect.top >= toolbar.getBoundingClientRect().bottom && rect.bottom <= view.offsetTop + view.height;
   })).toBe(true);
   await expect(history.getByText('Keep the opening rules.')).toBeInViewport();
+});
+
+
+test('Build starts a game or report in one conversation and follows the selected game',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Build'));
+  await loginAs(page,user);
+  const id='a'.repeat(32),text='Improve the board contrast.',path='/me/feedback/'+id;
+  const gameId=await createGame(request,uniqueName('Build link'));
+  let sent=false;
+  await page.route('**/bug-reports',route=>{
+    expect(route.request().postDataJSON()).toMatchObject({text,diagnostics:{},attachments:[
+      {name:'board-notes.txt',mime:'text/plain',data:Buffer.from('Use a purple board.').toString('base64')}]});
+    sent=true;
+    return route.fulfill({status:201,json:{id,status:'open'}});
+  });
+  await page.route('**'+path,route=>route.fulfill({json:{id,text,state:'open',milestones:[],created_at:new Date().toISOString()}}));
+  await page.route('**'+path+'/events?*',route=>route.fulfill({json:{total:0,items:[],state:'investigating',
+    build_stage:'designing',game_id:gameId,game_name:'Board'}}));
+  await page.goto('/portal#build');
+  const input=page.getByRole('textbox',{name:'What would you like to do?'});
+  await input.fill(text);
+  const [files]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Add attachment'}).click()]);
+  await files.setFiles({name:'board-notes.txt',mimeType:'text/plain',buffer:Buffer.from('Use a purple board.')});
+  const start=page.getByRole('button',{name:'Start conversation'});
+  await start.click();
+  await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
+  expect(sent).toBe(false);
+  await expect(input).toHaveValue(text);
+  await start.click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  await expect(page.getByTestId('build-stage')).toHaveText('Building the game');
+  await expect(page.getByRole('link',{name:'Play Board'})).toHaveAttribute('href','/game/'+gameId);
+  await expect(page.getByTestId('conversation-history').getByRole('button',{name:'Delete conversation'})).toBeVisible();
 });

@@ -297,7 +297,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     if (Platform.OS === 'web' && target?.kind === 'app-login') { setAppSession(target.id); return; }
     if(!attributed)await p.actions.rememberAttribution(raw);
     if(!target)return;
-    if(target.kind==='build'){p.actions.clearGame();setBuildId(target.id);setScreen('build');}
+    if(target.kind==='build'){p.actions.clearGame();setFeedbackId('');setBuildId(target.id);setScreen('build');}
     else if(target.kind==='feedback'||target.kind==='approvals'){p.actions.clearGame();setFeedbackId(target.id);setScreen(target.kind);}
     else if(target.kind==='invite')await openInvite(target.id);
     else if(target.kind==='match')await openMatch(target.id);
@@ -318,10 +318,10 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
 
   const openBuild=(id:string)=>{
     if(!id){navigate('build');return;}
-    clearInvite();p.actions.clearGame();setBuildId(id);setScreen('build');
+    clearInvite();p.actions.clearGame();setFeedbackId('');setBuildId(id);setScreen('build');
     writeRoute('build='+encodeURIComponent(id));
   };
-  const openFeedback=(id:string)=>{navigate('feedback');setFeedbackId(id);if(id)writeRoute('feedback='+id);};
+  const openFeedback=(id:string)=>{navigate(id?'feedback':'build');setFeedbackId(id);if(id)writeRoute('feedback='+id);};
   const openApproval=(id:string)=>{navigate('approvals');setFeedbackId(id);if(id)writeRoute('approvals='+encodeURIComponent(id));};
   const openConversation=(id:string)=>{
     navigate('chats');setFriendCode('');setFriend('');setChat(id);setShareSession(n=>n+1);writeRoute('chat='+id);
@@ -497,11 +497,11 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       if(matchMenuOpen){onCloseMatchMenu();return true;}
       if(p.selectedMatch){navigate('matches');return true;}
       if(p.selectedGameId){p.actions.clearGame();setScreen('games');return true;}
-      if(screen==='build'&&buildId){navigate('build');return true;}
+      if((screen==='build'&&buildId)||(screen==='feedback'&&feedbackId)){navigate('build');return true;}
       if(screen!=='games'){navigate('games');return true;}
       return false;
     });return()=>listener.remove();
-  },[account,screen,buildId,p.selectedMatch?.id,p.selectedGameId,matchMenuOpen]);
+  },[account,screen,buildId,feedbackId,p.selectedMatch?.id,p.selectedGameId,matchMenuOpen]);
   useEffect(()=>{
     if(localOnly){
       configureReporter(()=>{});
@@ -562,7 +562,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
   React.useImperativeHandle(headerNavigation,()=>({feedback:openFeedback,games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
   const navigationProps={
     gamesLabel:t('ui.portal.nav_games','Games'),matchesLabel:t('ui.portal.nav_matches','Matches'),
-    onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onFeedback:()=>navigate('feedback'),onApprovals:()=>openApproval(''),onChats:()=>{setFriendCode('');setFriend('');setChat('');if(fullChats)setShareSession(n=>n+1);navigate('chats');},
+    onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onApprovals:()=>openApproval(''),onChats:()=>{setFriendCode('');setFriend('');setChat('');if(fullChats)setShareSession(n=>n+1);navigate('chats');},
   };
   const drawerItems=<PortalDrawerItems baseUrl={p.baseUrl} account={p.account} unread={p.unreadNotifications} ready={p.ready}
         {...navigationProps} attention={p.attentionCounts} selected={gameVisible||screen==='local'?'matches':screen}
@@ -634,8 +634,8 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
     endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/> : undefined;
   const Calls=screen==='calls'?(require('./ui/Chats') as typeof import('./ui/Chats')).Calls:null;
   const Store=screen==='store'?(require('./ui/Store') as typeof import('./ui/Store')).Store:null;
-  const Build=screen==='build'?(require('./ui/Build') as typeof import('./ui/Build')).Build:null;
-  const Feedback=screen==='feedback'?(require('./ui/Feedback') as typeof import('./ui/Feedback')).Feedback:null;
+  const Build=screen==='build'&&buildId?(require('./ui/Build') as typeof import('./ui/Build')).Build:null;
+  const Feedback=screen==='feedback'||(screen==='build'&&!buildId)?(require('./ui/Feedback') as typeof import('./ui/Feedback')).Feedback:null;
   const Approvals=screen==='approvals'?(require('./ui/Feedback') as typeof import('./ui/Feedback')).Approvals:null;
   const Leaderboard=screen==='leaderboard'?(require('./ui/Leaderboard') as typeof import('./ui/Leaderboard')).Leaderboard:null;
   const Record=screen==='record'?(require('./ui/Record') as typeof import('./ui/Record')).Record:null;
@@ -666,7 +666,7 @@ function PortalApp({openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,
       : screen==='daily-seed' ? <DailySeedPage/>
       : screen==='streak' ? <><Title>{copyText('Streak')}</Title><DailyPanel/></>
       : Build ? <Build selected={buildId} onSelect={openBuild} onGame={id=>void openGame(id)} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
-      : Feedback ? <Feedback selected={feedbackId} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
+      : Feedback ? <Feedback onGame={id=>void openGame(id)} onLegacy={openBuild} selected={screen==='feedback'?feedbackId:''} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Approvals ? <Approvals selected={feedbackId} onSelect={openApproval} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Leaderboard ? <Leaderboard/>
       : Record ? <Record/>

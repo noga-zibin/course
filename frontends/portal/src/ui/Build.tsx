@@ -1,13 +1,13 @@
 import {AIConfirmation,allowBuilder,builderAllowed,builderKey} from './AIConsent';
 import {SafetyReport} from './SafetyReport';
-import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
+import {AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AppState, Platform, Pressable, Text, View} from 'react-native';
 import {PortalApi} from '../core/api';
 import {requestId} from '../core/random-id';
 import {copyText} from '../platform/i18n';
 import {formatActivityTimestamp} from './activity-timestamp';
-import {Button, Card, colors, Copy, Dialog, Field, Notice, Row, Title} from './components';
+import {Button, Card, colors, Copy, Dialog, Notice, Row, Title} from './components';
 import {useApp} from './context';
 import {ThreadLayout} from './ThreadLayout';
 
@@ -26,6 +26,7 @@ const stages: Record<string, string> = {
   updating: 'Updating the game',
   ready: 'Ready to play',
   failed: 'Build interrupted',
+  too_long: 'Conversation ended',
 };
 type GameLink = {id: string; name: string};
 type Summary = {id: string; title: string; game_id: string | null; stage: string; updated_at: number | null};
@@ -35,10 +36,10 @@ type Thread = Summary & {active: boolean; before: number | null; messages: {
 }[]};
 type Props = {selected: string; onSelect: (id: string) => void; onGame: (id: string) => void};
 
-const stageLabel = (stage: string) => copyText(stages[stage] || 'Waiting to start');
+export const stageLabel = (stage: string) => copyText(stages[stage] || 'Waiting to start');
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-function PlayLink({game, onGame}: {game: GameLink; onGame: Props['onGame']}) {
+export function PlayLink({game, onGame}: {game: GameLink; onGame: Props['onGame']}) {
   const style = {color: colors.accent, textDecorationLine: 'underline' as const, fontSize: 16};
   if (Platform.OS === 'web') return <a href={'/game/' + encodeURIComponent(game.id)}
     style={style} onClick={event => {
@@ -213,6 +214,7 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
         ...previous, items: previous.items.filter(item => item.id !== deleting.id),
       });
       setDeleting(null);
+      if (selected) onSelect('');
     } catch (problem) {
       if (live.current) setError(message(problem));
     } finally {
@@ -227,8 +229,17 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     setDeleting(null);
   };
 
+  const deletion = deleting && <Dialog visible title={copyText('Delete conversation?')} onClose={closeDeleteDialog}>
+      <Copy>{deleting.title}</Copy>
+      <Copy>{copyText('Any game already published from this conversation will stay available.')}</Copy>
+      {!!error && <Notice error>{error}</Notice>}
+      <Row>
+        <Button secondary disabled={busy} onPress={closeDeleteDialog}>{copyText('Cancel')}</Button>
+        <Button danger busy={busy} onPress={deleteConversation}>{copyText('Delete conversation')}</Button>
+      </Row>
+    </Dialog>;
   const turns = [...(older?.messages || []), ...(thread?.messages || [])];
-  if (selected) return <ThreadLayout overlay={consent} renderHeader={compact => <View style={{gap: compact ? 4 : 14}}>
+  if (selected) return <ThreadLayout overlay={consent||deletion} renderHeader={compact => <View style={{gap: compact ? 4 : 14}}>
     {!compact && <Row>
       <Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button>
       {thread && <SafetyReport reference={selected}/>}
@@ -236,7 +247,8 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     <Title small={compact} numberOfLines={compact ? 1 : 2}>{thread?.title || copyText('Build')}</Title>
     {thread && <Copy muted accessibilityLiveRegion="polite" testID="build-stage">{stageLabel(thread.stage)}</Copy>}
     {!!error && <Notice error>{error}</Notice>}
-  </View>} reply={thread ? {
+    {!!thread?.game_id && <PlayLink game={{id:thread.game_id,name:copyText('Play {v0}',{v0:thread.title})}} onGame={onGame}/>}
+  </View>} reply={thread && thread.stage!=='too_long' ? {
     label: copyText(thread.game_id ? 'What would you like to change?' : 'Reply to the builder'),
     sendLabel: copyText('Send'), value: draft, maxLength: 6000, onChangeText: setDraft, onSend: send,
     busy, disabled: thread.active, attachments,
@@ -253,29 +265,14 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
         <AgentAttachmentHistory baseUrl={p.baseUrl} path={endpoint+'/attachments/'+turn.sequence} files={turn.attachments}/>
         {turn.links?.map(game => <PlayLink game={game} onGame={onGame} key={game.id} />)}
       </Card>)}
-      {!!thread.game_id && <Card>
-        <PlayLink game={{id: thread.game_id, name: copyText('Play {v0}', {v0: thread.title})}} onGame={onGame} />
-        <Copy muted>{copyText('Keep chatting here to revise your game.')}</Copy>
-      </Card>}
+      <Row><Button compact secondary onPress={()=>setDeleting(thread)}>{copyText('Delete conversation')}</Button></Row>
     </> : !error && <Copy muted>{copyText('Loading…')}</Copy>}
   </ThreadLayout>;
 
   return <View style={{gap: 16, width: '100%', maxWidth: 800, alignSelf: 'center'}}>
-    {consent}
-    <Title>{copyText('What game do you want to build?')}</Title>
-    {index?.available === false ? <Notice>{copyText('Game building is currently unavailable.')}</Notice> : <>
-      <Field label={copyText('Describe your game and give it a name')} multiline
-        style={{minHeight: 150}} maxLength={6000} value={draft} onChangeText={setDraft} editable={!busy} />
-      <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
-      <Row>
-        <AgentAttachmentButton draft={attachments} disabled={busy || !index}/>
-        <Button onPress={send} busy={busy} disabled={busy || !index || (!draft.trim() && !attachments.items.length)}>{copyText('Start building')}</Button>
-      </Row>
-    </>}
+    {deletion}
     {!!error && !deleting && <Notice error>{error}</Notice>}
-    <Title small>{copyText('Your games')}</Title>
-    {!index && !error && <Copy muted>{copyText('Loading…')}</Copy>}
-    {index?.available && index.items.length === 0 && !index.next_cursor && <Copy muted>{copyText('Your games and build conversations will appear here.')}</Copy>}
+    {!!index?.items.length && <Title small>{copyText('Earlier builds')}</Title>}
     {index?.items.slice().sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0)).map(item =>
       <Card key={item.id} testID={'build-conversation-' + item.id}>
         <Pressable accessibilityRole="button" onPress={() => onSelect(item.id)} style={{gap: 8}}>
@@ -291,14 +288,5 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
           onPress={() => {setError(''); setDeleting(item);}}>{copyText('Delete conversation')}</Button></Row>
       </Card>)}
     {index?.next_cursor && <Row><Button compact secondary onPress={loadMore} disabled={busy}>{copyText('Show more')}</Button></Row>}
-    {deleting && <Dialog visible title={copyText('Delete conversation?')} onClose={closeDeleteDialog}>
-      <Copy>{deleting.title}</Copy>
-      <Copy>{copyText('Any game already published from this conversation will stay available.')}</Copy>
-      {!!error && <Notice error>{error}</Notice>}
-      <Row>
-        <Button secondary disabled={busy} onPress={closeDeleteDialog}>{copyText('Cancel')}</Button>
-        <Button danger busy={busy} onPress={deleteConversation}>{copyText('Delete conversation')}</Button>
-      </Row>
-    </Dialog>}
   </View>;
 }

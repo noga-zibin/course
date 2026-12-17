@@ -37,7 +37,7 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
   const sending=useRef(false);
   const layoutRecorded=useRef(false);
   const formScroll=useScrollAtEnd();
-  if(sent)return <View style={{gap:18}}><Notice>{sent.id?copyText("Thanks! Your report was sent."):copyText("Report saved on this device. It will send when you reconnect.")}</Notice>{sent.id&&<Copy small muted>{copyText("Report {v0}",{v0:sent.id})}</Copy>}<Button secondary onPress={()=>{onClose();onFeedback(p.account ? sent.id ?? '' : '');}}>{copyText("View my feedback")}</Button><Button onPress={onClose}>{copyText("Close")}</Button></View>;
+  if(sent)return <View style={{gap:18}}><Notice>{sent.id?copyText("Thanks! Your report was sent."):copyText("Report saved on this device. It will send when you reconnect.")}</Notice>{sent.id&&<Copy small muted>{copyText("Report {v0}",{v0:sent.id})}</Copy>}<Button secondary onPress={()=>{onClose();onFeedback(p.account ? sent.id ?? '' : '');}}>{copyText("View conversation")}</Button><Button onPress={onClose}>{copyText("Close")}</Button></View>;
   const preview=<>
     <View collapsable={false} onLayout={()=>{
       if(layoutRecorded.current)return;

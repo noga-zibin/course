@@ -223,7 +223,7 @@ test('a rejected capture from a previous account cannot enter the next report di
       return pushState.call(this,data,unused,url);
     };
   });
-  await openReport.getByRole('button',{name:'View my feedback',exact:true}).click();
+  await openReport.getByRole('button',{name:'View conversation',exact:true}).click();
   await expect(page).toHaveURL(url=>url.hash==='#feedback='+receipt.id);
   await expect(page.locator('body')).toHaveAttribute('data-report-open-at-feedback-navigation','false');
   await expect(openReport).toHaveCount(0);

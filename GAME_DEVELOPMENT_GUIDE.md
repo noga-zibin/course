@@ -228,3 +228,11 @@ game guide](docs/declarative-games.md) for the renderer contract.
 Legacy HTML games remain in the database for [future migration](docs/html-game-retirement.md).
 Their source and original artifacts are available from the legacy read API.
 The portal, authoring API and match API support declarative games only.
+
+## Shared platform changes
+
+Build or revise one game per conversation. Check the catalog for equivalent
+games before creating one. Keep game-specific logic, UI and assets in the game
+package. Never add a special case for a game in the platform. If an API is
+missing, describe a reusable capability for any future game. In isolated Build,
+use propose_platform_change, then resume game work after verification.

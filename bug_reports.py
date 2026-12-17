@@ -26,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from game_platform import agent_attachments as media, observability
+from game_platform.build_policy import ONE_GAME, TOO_LONG, proposal_bytes
 from game_platform.paging import decode_cursor, encode_cursor, page_size
 
 
@@ -82,7 +83,26 @@ FEEDBACK_STATUSES = {"pending": "handling", "pending_user": "open", "pending_own
                      "pending_verification": "handling", "closed": "handled", "verified": "handled", "acknowledged": "handled"}
 
 
+class BuildLink(BaseModel):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")
+    name: str = Field(min_length=1, max_length=500)
+
+
 class FeedbackReview(BaseModel):
+    game: BuildLink | None = None
+    links: list[BuildLink] = Field(default_factory=list, max_length=5)
+    game_approval: bool = False
+    platform_proposal: dict | None = None
+    resume_game: bool = False
+    too_long: bool = False
+
+    @field_validator("platform_proposal")
+    @classmethod
+    def validate_proposal(cls, value):
+        if value is not None:
+            proposal_bytes(value)
+        return value
+
     model_config = ConfigDict(extra="forbid")
     run: uuid.UUID
     state: Literal["pending", "pending_user", "pending_owner", "pending_verification", "closed", "verified", "acknowledged"]
@@ -241,9 +261,14 @@ def feedback_verification_requested(row):
     return row.get("feedback_state") == "pending_user" and bool(row.get("commit"))
 
 
+def build_view(row):
+    fields = {k: row[k] for k in ("game_id", "game_name", "build_stage", "too_long") if row.get(k)}
+    return fields
+
+
 def public_summary(row):
     state = row.get("feedback_state") or row["status"]
-    return {"id": row["id"], "title": row["text"][:160], "created_at": row["created_at"],
+    return {**build_view(row), "id": row["id"], "title": row["text"][:160], "created_at": row["created_at"],
             "updated_at": row["updated_at"], "state": state,
             "verification_requested": feedback_verification_requested(row)}
 
@@ -318,6 +343,7 @@ def conversation_event(row, change, now):
             if state == row.get("feedback_state") or (state == "pending" and row.get("investigation_announced")):
                 return None
         return {"role": "agent", "at": now, "state": state,
+                **({"links": feedback["links"]} if feedback.get("links") else {}),
                 "analysis": feedback.get("analysis_summary", ""), "text": feedback.get("message", ""), "reproduced": feedback.get("reproduced", False)}
     return None
 
@@ -390,7 +416,10 @@ def changed_report(row, change, *, changed_by, now):
         # Authorization is checked in the same transaction as appending the message.
         if row.get("automatic") or row.get("reporter_user_id") != change["author_id"]:
             raise HTTPException(404, "Feedback not found")
-        return {**row, "reply_to_handled": row["status"] == "handled" or row.get("reply_to_handled", False),
+        if row.get("too_long"):
+            raise HTTPException(409, TOO_LONG)
+        return {**row, "platform_proposal": None, "game_approval": False, "resume_game": False,
+                "build_stage": None, "reply_to_handled": row["status"] == "handled" or row.get("reply_to_handled", False),
                 "previous_closed_state": row.get("feedback_state") if row["status"] == "handled" else row.get("previous_closed_state"),
                 "status": "open", "feedback_state": None, "feedback_run": None, "investigation_announced": False,
                 "updated_at": now, "changed_by": "reporter", "latest_reply": change["event_id"], "latest_reply_at": now}
@@ -428,6 +457,14 @@ def changed_report(row, change, *, changed_by, now):
         updates = {"reply_to_handled": False, "status": change["status"], "resolution": change["resolution"],
                    "commit": change.get("commit")}
         if feedback := change.get("feedback"):
+            if game := feedback.get("game"):
+                if row.get("game_id") and row["game_id"] != game["id"]:
+                    raise HTTPException(409, ONE_GAME)
+                updates.update(game_id=game["id"], game_name=game["name"], draft_name=None)
+            updates.update(build_stage=None, platform_proposal=feedback.get("platform_proposal"),
+                           game_approval=feedback.get("game_approval", False),
+                           resume_game=feedback.get("resume_game", False),
+                           too_long=row.get("too_long") or feedback.get("too_long", False))
             updates.update(feedback_state=feedback["state"], feedback_run=str(feedback["run"]),
                            score=feedback["score"], score_rationale=feedback["rationale"])
         elif row.get("feedback_state"):
@@ -743,6 +780,20 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
     private = APIRouter(include_in_schema=False,
                         dependencies=[Depends(admin_dependency)])
 
+    @private.post("/admin/bug-reports/{identifier}/build", dependencies=[Depends(automation_dependency)])
+    def restricted_build(identifier: str, request: Request,
+                         version: Annotated[str, Body(min_length=1, max_length=100)],
+                         approve_game: Annotated[bool, Body(strict=True)] = False,
+                         platform=Depends(platform_dependency)):
+        from game_platform.report_build import ReportBuild
+        wake_build = request.app.state.report_build_wake
+        if wake_build is None:
+            raise HTTPException(503, "Build is unavailable")
+        result = ReportBuild(platform._store).poll(identifier, version, approve_game=approve_game)
+        if result["stage"] == "running":
+            wake_build.set()
+        return result
+
     @private.post("/admin/bug-reports/{identifier}/investigation", dependencies=[Depends(automation_dependency)])
     def start_investigation(identifier: str, version: Annotated[str, Body(embed=True, min_length=1, max_length=100)],
                             platform=Depends(platform_dependency)):
@@ -803,7 +854,7 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         if row is None:
             raise HTTPException(404, "no bug report with that id")
         user = platform._store.get_user(row["reporter_user_id"]) if row.get("reporter_user_id") else None
-        result = {**reviewed_report(row), "trusted_reporter": user.trusted_reporter if user else False}
+        result = {**reviewed_report(row), "trusted_reporter": user.trusted_reporter if user and not user.replaced_by_user_id else False}
         # Older email-code logins kept the verified email in linked_accounts.
         # Resolve only credential links already present at submission.
         if (not row.get("contact_email") and row.get("automatic") is False
@@ -828,6 +879,11 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         return getattr(request.state, "automation_name", "") or "admin"
 
     def update_review(report_id, payload, request, platform):
+        if isinstance(payload, BugReportStatusChange) and payload.feedback and payload.feedback.game:
+            game = platform.find_game_by_id(payload.feedback.game.id)
+            if game is None:
+                raise HTTPException(422, "Unknown game")
+            payload.feedback.game.name = game.name
         row = platform._store.set_bug_report_status(report_id, payload.model_dump(), changed_by=reviewer_name(request),
                                                    now=dt.datetime.now(dt.timezone.utc).isoformat())
         if row is None:

@@ -40,7 +40,10 @@ def install(app):
             builds = Conversations.for_store(platform._store)
             if not builds or body.player is not None:
                 raise HTTPException(400, "Invalid build report")
-            builds.get(caller_id, body.reference)
+            report = platform._store.get_bug_report(body.reference)
+            if (not report or report.get("reporter_user_id") != caller_id
+                    or report.get("automatic") or report["status"] == "deleted"):
+                builds.get(caller_id, body.reference)
 
         # Bound mail volume per worker. The contact address also works during outages.
         with lock:

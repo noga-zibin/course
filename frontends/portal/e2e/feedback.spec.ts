@@ -6,14 +6,14 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   const user=await createUser(request,uniqueName('Feedback'));
   await loginAs(page,user);
   await page.goto('/portal');
-  await selectDrawerItem(page,'feedback');
-  await page.getByRole('textbox',{name:'New feedback'}).fill('Please make the status easier to read.');
+  await selectDrawerItem(page,'build');
+  await page.getByRole('textbox',{name:'What would you like to do?'}).fill('Please make the status easier to read.');
   const sent=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/bug-reports');
-  await page.getByRole('button',{name:'Submit feedback',exact:true}).click();
+  await page.getByRole('button',{name:'Start conversation',exact:true}).click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   const {id}=await (await sent).json();
   await expect(page.getByText('Please make the status easier to read.',{exact:true})).toBeVisible();
-  await page.getByRole('textbox',{name:'Reply to this report'}).fill('This happens on the small screen.');
+  await page.getByRole('textbox',{name:'Reply',exact:true}).fill('This happens on the small screen.');
   const screenshot=await page.getByText('Please make the status easier to read.',{exact:true}).screenshot();
   const [photos]=await Promise.all([
     page.waitForEvent('filechooser'),page.getByRole('button',{name:'Add attachment'}).click(),
@@ -24,7 +24,7 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await page.getByRole('button',{name:'Send reply',exact:true}).click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   expect((await saved).ok()).toBeTruthy();
-  await expect(page.getByRole('textbox',{name:'Reply to this report'})).toHaveValue('');
+  await expect(page.getByRole('textbox',{name:'Reply',exact:true})).toHaveValue('');
   await expect(page.getByText('This happens on the small screen.',{exact:true})).toBeVisible();
   await expect(page.getByRole('img',{name:'status-screenshot.png'})).toBeVisible();
   const path='/admin/bug-reports/'+id;
@@ -43,10 +43,10 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await page.getByRole('button',{name:'Delete conversation',exact:true}).click();
   const dialog=page.getByRole('dialog');
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
-  await expect(page.getByRole('textbox',{name:'Reply to this report'})).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Reply',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Delete conversation',exact:true}).click();
   await dialog.getByRole('button',{name:'Delete conversation',exact:true}).click();
-  await expect(page.getByText('No feedback yet.',{exact:true})).toBeVisible();
+  await expect(page.getByText('No conversations yet.',{exact:true})).toBeVisible();
   const archived=await (await request.get(path,{headers:E2E_ADMIN_HEADERS})).json();
   expect(archived.status).toBe('deleted');
 });
@@ -77,13 +77,13 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await page.setViewportSize({width:390,height:844});
   await page.goto('/portal#feedback');
   const section=(name:string)=>page.getByRole('heading',{name,exact:true}).locator('..');
-  await expect(section('Needs your attention').getByRole('button')).toHaveText([/Waiting on my answer.*Awaiting your reply/]);
-  await expect(section('In progress').getByRole('button')).toHaveText([/Independent investigation/]);
-  await expect(section('Fixed, awaiting verification').getByRole('button')).toHaveText([
+  await expect(section('Needs your attention').getByRole('button').filter({hasNotText:'Delete conversation'})).toHaveText([/Waiting on my answer.*Awaiting your reply/]);
+  await expect(section('In progress').getByRole('button').filter({hasNotText:'Delete conversation'})).toHaveText([/Independent investigation/]);
+  await expect(section('Fixed, awaiting verification').getByRole('button').filter({hasNotText:'Delete conversation'})).toHaveText([
     /Fix ready for me to check.*Your verification requested/,
     /BuildPlay is checking the fix.*Awaiting live verification/,
   ]);
-  await expect(section('Resolved').getByRole('button')).toHaveText([/Closed without a fix/,/Verified report/]);
+  await expect(section('Resolved').getByRole('button').filter({hasNotText:'Delete conversation'})).toHaveText([/Closed without a fix/,/Verified report/]);
   await page.getByRole('button',{name:/Waiting on my answer/}).click();
   const bug=page.getByTestId('bug-report-button'),bell=page.getByTestId('toolbar-notifications');
   await expect(bug).toBeVisible();
@@ -107,7 +107,7 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await expect(history.getByText('Another investigation update',{exact:true})).toHaveCount(1);
   await expect(history.getByText('Waiting on my answer',{exact:true})).toBeInViewport();
   expect(await history.evaluate(node=>node.scrollTop)).toBe(0);
-  const input=page.getByRole('textbox',{name:'Reply to this report'}),send=page.getByRole('button',{name:'Send reply',exact:true});
+  const input=page.getByRole('textbox',{name:'Reply',exact:true}),send=page.getByRole('button',{name:'Send reply',exact:true});
   await input.fill('It worked.');
   await expectReplyAboveKeyboard(page,input,send);
   const saved=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path+'/messages');
@@ -159,7 +159,7 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
   await expect(page).toHaveURL(new RegExp('#approvals='+proposals[0].id+'$'));
   await expect(page.getByText('Full report about sign-in.')).toBeVisible();
   await expect(page.getByText('The first screen is confusing.')).toBeVisible();
-  await expect(page.getByRole('textbox',{name:'Reply to this report'})).toHaveCount(0);
+  await expect(page.getByRole('textbox',{name:'Reply',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Decline',exact:true}).click();
   await expect(page.getByText('No feedback awaiting approval.')).toBeVisible();
   expect(choices).toEqual([{decision:'approved',version:timestamp},{decision:'declined',version:timestamp}]);

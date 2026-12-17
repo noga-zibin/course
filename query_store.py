@@ -2060,7 +2060,7 @@ class QueryStore:
         return sorted(rows, key=lambda r: (r["created_at"], r["id"]), reverse=True)
 
     def feedback_events(self, report_id, after, user_id, *, approval=False):
-        from game_platform.bug_reports import awaiting_decision
+        from game_platform.bug_reports import awaiting_decision, build_view
 
         ref = self.ref("bug_reports", report_id)
         row = self._read_doc(ref)
@@ -2071,7 +2071,7 @@ class QueryStore:
         if after < total:
             page = self._read_doc(ref.collection("body").document(f"turns-{after // 16}"))
             items = page["items"][after % 16:min(16, total - after // 16 * 16)]
-        return {"items": items, "total": total, "state": row.get("feedback_state") or row["status"]}
+        return {"items": items, "total": total, **build_view(row), "state": row.get("feedback_state") or row["status"]}
 
     def feedback_attachment(self, report_id, message, index, user_id, *, approval=False):
         from game_platform.bug_reports import awaiting_decision
