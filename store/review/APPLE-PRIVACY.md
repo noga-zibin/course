@@ -29,6 +29,6 @@ App Store Connect confirmed **https://buildplay.fun/privacy** for en-US on Decem
 
 On December 16, 2026, the publisher authorized Muse to publish **App Privacy only** once the preview matches production behavior, the signed iOS build, partner practices and the public policy. If evidence is missing, keep the draft. Escalate material discrepancies to the publisher before publication.
 
-After publishing, reopen App Privacy and verify the published answers. Record the date and outcome in the release checklist. Keep private evidence outside Git. Do not submit the app for review.
+After publishing, reopen App Privacy and verify the published answers. Record the date and outcome in the release checklist. Keep private evidence outside Git. Complete the remaining [Apple submission checks](RELEASE.md#apple-submission-authorization) before submitting the app for review.
 
 See [Apple’s data type, purpose and tracking definitions](https://developer.apple.com/app-store/app-privacy-details/) and [App Review Guideline 5.1.2](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing).

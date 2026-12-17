@@ -10,11 +10,11 @@ Record the answers in the private launch record or store consoles. Keep identity
 | Privacy | Confirm the actual data inventory and consent flows with the release operator | Dated policy, SDK review, deletion results and final disclosure exports |
 | Reviewer access | One shared demo player per store. Test with a guest on a second device. | Working, reusable sign-in instructions and a named person reachable during review |
 | Build selection | Public iOS channel and production-signed Android package | Source revisions, archive and bundle identifiers, version numbers, device rehearsal and console diagnostics |
-| Release timing | Release iOS 2.0.0 automatically after Apple approval, independently of Google Play | Confirm submission authorization and support coverage before sending to Apple |
+| Release timing | Release iOS 2.0.0 automatically after Apple approval, independently of Google Play | Verify submission conditions and support coverage before sending to Apple |
 
 ## Decisions recorded
 
-- Muse may publish [Apple App Privacy](APPLE-PRIVACY.md#publication-authorization) after verification. Escalate material discrepancies first. App Review submission requires separate approval.
+- Muse may publish [Apple App Privacy](APPLE-PRIVACY.md#publication-authorization) after verification. Escalate material discrepancies first. The publisher separately [authorized Muse to submit iOS 2.0.0](RELEASE.md#apple-submission-authorization) once all checks pass. Escalate any unresolved issue before submission.
 
 - On December 16, 2026, the publisher approved Apple’s standard end-user license agreement for all App Store territories. Keep BuildPlay’s existing Terms of Service for platform use.
 

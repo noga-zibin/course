@@ -43,7 +43,7 @@ def main():
     play = root / 'google-play'
     app_copyright = '2026 Yoav Zibin'
     result = {
-        'status': 'Prepared for review only. Resolve review/RELEASE.md before submitting.',
+        'status': 'Conditional Apple authorization for Muse. Follow review/RELEASE.md before submitting. Google Play is separate.',
         'locale': 'en-US',
         'appCopyrightNotice': '© ' + app_copyright,
         'aiSharing': {
@@ -88,7 +88,7 @@ def main():
             'bundleId': 'fun.buildplay.sample',
             'versionString': '2.0.0',
             'releaseType': 'AFTER_APPROVAL',
-            'releaseInstructions': 'For iOS 2.0.0, obtain submission authorization first. Release automatically after Apple approval without a scheduled date.',
+            'releaseInstructions': 'Muse may submit iOS 2.0.0 once all release checks pass. Stop and escalate any unresolved issue to the publisher before submitting. Release automatically after Apple approval without a scheduled date.',
             'name': field('apple', 'name', 30),
             'subtitle': field('apple', 'subtitle', 30),
             'keywords': field('apple', 'keywords', 100, bytes_limit=True),
