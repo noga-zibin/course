@@ -21,6 +21,7 @@ import {breakdownByKind, bulkIdentity, eligibleBulkTargets, matchBulkEligible, t
 import {readLocalUiTest} from '../platform/legacy';
 import {RemoveSavedMatch} from './RemoveSavedMatch';
 import type {CatalogViewport} from './catalog-viewport';
+import type {CoverTask} from './cover-queue';
 
 function useText() {const {p} = useApp(); return (key: string, fallback: string) => text(p,key,fallback);}
 function GameCard({game}: {game: Game}) {
@@ -35,6 +36,7 @@ function GameCard({game}: {game: Game}) {
 
 const GAME_CARD_WIDTH = 265;
 const GAME_CARD_GAP = 14;
+const CATALOG_COVER_RETRY_DELAYS = [2500, 5000, 10000];
 const gameCardLayout = (_: ArrayLike<Game> | null | undefined, index: number) =>
   ({length: GAME_CARD_WIDTH, offset: index * (GAME_CARD_WIDTH + GAME_CARD_GAP), index});
 
@@ -96,9 +98,10 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
         })}];
     }
     const left = horizontalOffset.current;
-    const tasks = uris.flatMap((uri,index) => {
+    const tasks = uris.flatMap<CoverTask>((uri,index) => {
       const x = index * (GAME_CARD_WIDTH + GAME_CARD_GAP);
       return uri ? [{key:uri, visible:visible && x < left + width && x + GAME_CARD_WIDTH > left,
+        visibleRetryDelays:Platform.OS === 'android' ? CATALOG_COVER_RETRY_DELAYS : undefined,
         load:(signal:AbortSignal) => covers.load(uri,signal)}] : [];
     });
     const cursor = p.cursors[kind];

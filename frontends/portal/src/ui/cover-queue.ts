@@ -2,8 +2,12 @@
 export interface CoverTask {
   key: string;
   visible: boolean;
+  // Opt in to a retry budget that also cancels in-flight retries offscreen.
+  visibleRetryDelays?: readonly number[];
   load: (signal: AbortSignal) => Promise<'retry' | void>;
 }
+
+const defaultRetryDelays = [2500];
 
 export class CoverQueue {
   private rows = new Map<string, () => CoverTask[]>();
@@ -11,7 +15,8 @@ export class CoverQueue {
   private finished = new Set<string>();
   private timer?: ReturnType<typeof setTimeout>;
   private retryTimer?: ReturnType<typeof setTimeout>;
-  private retryAt = new Map<string, number>();
+  private retries = new Map<string, {at: number; count: number}>();
+  private activeRetries = new Map<string, AbortController>();
   private controller = new AbortController();
 
   row(id: string, plan: () => CoverTask[]) {
@@ -32,13 +37,19 @@ export class CoverQueue {
     const now = Date.now();
     let nextRetry = Infinity;
     const jobs = Array.from(this.rows.values()).flatMap(plan => plan());
+    if (this.activeRetries.size) {
+      const visible = new Set(jobs.filter(job => job.visible).map(job => job.key));
+      for (const [key, controller] of this.activeRetries) {
+        if (!visible.has(key)) controller.abort();
+      }
+    }
     const pending = jobs.filter(job => {
       if (this.finished.has(job.key)) return false;
-      const retryAt = this.retryAt.get(job.key);
-      if (retryAt === undefined) return true;
+      const retry = this.retries.get(job.key);
+      if (!retry) return true;
       if (!job.visible) return false;
-      if (retryAt <= now) return true;
-      nextRetry = Math.min(nextRetry, retryAt);
+      if (retry.at <= now) return true;
+      nextRetry = Math.min(nextRetry, retry.at);
       return false;
     });
     if (Number.isFinite(nextRetry)) this.retryTimer = setTimeout(this.schedule, nextRetry - now);
@@ -48,15 +59,20 @@ export class CoverQueue {
       if (this.active.size >= limit) break;
       if (job.visible !== foreground || this.active.has(job.key)) continue;
       this.active.add(job.key);
-      const signal = this.controller.signal;
+      const catalogSignal = this.controller.signal;
+      const count = this.retries.get(job.key)?.count ?? 0;
+      const retryController = count > 0 && job.visibleRetryDelays ? new AbortController() : undefined;
+      if (retryController) this.activeRetries.set(job.key, retryController);
+      const signal = retryController?.signal ?? catalogSignal;
       void job.load(signal).catch(() => {}).then(result => {
-        if (signal.aborted) return;
+        if (catalogSignal.aborted) return;
         this.active.delete(job.key);
-        if (result === 'retry' && !this.retryAt.has(job.key)) {
-          // Cool down outside the concurrency slots and retry only while visible.
-          this.retryAt.set(job.key, Date.now() + 2500);
+        this.activeRetries.delete(job.key);
+        const delay = (job.visibleRetryDelays ?? defaultRetryDelays)[count];
+        if ((result === 'retry' || signal.aborted) && delay !== undefined) {
+          this.retries.set(job.key, {at: Date.now() + delay, count: count + 1});
         } else {
-          this.retryAt.delete(job.key);
+          this.retries.delete(job.key);
           this.finished.add(job.key);
         }
         this.schedule();
@@ -68,10 +84,12 @@ export class CoverQueue {
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
     this.controller.abort();
+    for (const controller of this.activeRetries.values()) controller.abort();
+    this.activeRetries.clear();
     this.rows.clear();
     this.active.clear();
     this.finished.clear();
-    this.retryAt.clear();
+    this.retries.clear();
     this.timer = undefined;
   }
 }
