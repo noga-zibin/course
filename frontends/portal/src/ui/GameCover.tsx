@@ -22,9 +22,8 @@ export class CatalogCovers extends CoverQueue {
   async load(uri: string, signal: AbortSignal): Promise<'retry' | void> {
     try {
       const response = await fetch(uri,{signal});
-      // The Android transport has already tried its immediate gateway recovery.
-      // Let the queue decide when to try again if the cover is visible.
-      if (Platform.OS === 'android' && response.status === 504 && !signal.aborted) {
+      // The queue gives visible covers a bounded retry budget.
+      if (response.status === 504 && !signal.aborted) {
         recordDiagnosticLog('warn','game_cover_load_failed',diagnosticPath(uri));
         return 'retry';
       }

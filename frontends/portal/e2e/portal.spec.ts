@@ -195,10 +195,11 @@ test('a failed direct game load offers a return to the catalog',async({page,requ
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
 });
 
-test('a visible catalog row recovers from a gateway timeout without reopening the catalog',async({page,request})=>{
+test('a visible catalog row and cover recover from gateway timeouts without reopening the catalog',async({page,request})=>{
   await restore(page,await account(request,'Catalog recovery viewer'));
   const rules=await game(request,uniqueName('Catalog row recovery'));
-  const card={id:rules.id,version:rules.version,name:rules.name,description:rules.description,
+  const coverPath=`/games/${rules.id}/versions/${rules.version}/cover`;
+  const card={id:rules.id,version:rules.version,name:rules.name,description:rules.description,cover_url:coverPath,
     allowed_player_counts:rules.allowed_player_counts,renderer_type:rules.renderer_type};
   await page.setViewportSize({width:1100,height:1000});
   await page.context().route('**/v2/games/carousels',route=>route.fulfill({json:[{id:'miscellaneous',title:'Miscellaneous'}]}));
@@ -207,9 +208,16 @@ test('a visible catalog row recovers from a gateway timeout without reopening th
     if (++reads===1) return route.fulfill({status:504,json:{detail:'Gateway timeout'}});
     return route.fulfill({json:{items:[card],next_cursor:null}});
   });
+  let covers=0;
+  await page.context().route('**'+coverPath,route=>{
+    if (++covers===1) return route.fulfill({status:504});
+    return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="blue"/></svg>'});
+  });
   await page.goto('/portal');
   await expect(page.getByTestId('category-miscellaneous').getByRole('link',{name:'Play '+card.name,exact:true})).toBeVisible();
   expect(reads).toBe(2);
+  await expect(page.getByRole('img',{name:card.name,exact:true})).toBeVisible();
+  expect(covers).toBe(2);
 });
 
 test('the first play-mode tap works while an uncached game is downloading',async({page,request})=>{
