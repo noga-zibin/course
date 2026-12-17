@@ -1411,7 +1411,10 @@ separate per-build directory.
 Each turn runs under a temporary Linux identity in a restricted systemd
 unit. The isolated CLI has half a CPU core, 800 MiB of memory without swap,
 64 tasks, a 128 MiB temporary workspace with 4,096 inodes, 16 MiB of shared
-memory and a 32 MiB file limit. Each unit expires after 45 minutes. The host
+memory and a 32 MiB file limit. Catalog checks have 15 minutes. Authoring
+has 30 minutes plus a single three-minute visual review allowance. The
+four-minute idle timeout and six-minute continuous generation limit still
+apply. Each unit expires after 45 minutes. The host
 separately bounds scratch storage to 16 files of 850,000 bytes each. Git and
 catalog caches, platform validation and public web access are outside the CLI
 storage quota. Shared previews run in the network-isolated audit slice.

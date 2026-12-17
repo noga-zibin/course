@@ -19,7 +19,8 @@ else:  # Standalone feedback service, outside the web package.
 
 MODEL = "gpt-6-luna"
 IDLE_SECONDS = 240
-TURN_SECONDS = 900
+CATALOG_SECONDS = 900
+AUTHOR_SECONDS = 1800
 REVIEW_SECONDS = 180
 WORKSPACE = "/run/buildplay-work"
 
@@ -161,7 +162,8 @@ class Session:
                 or thread["sandbox"]["type"] != "readOnly" or thread["runtimeWorkspaceRoots"]):
             raise CodexError("Codex returned an unexpected permission or model configuration.")
         thread_id = thread["thread"]["id"]
-        deadline = time.monotonic() + TURN_SECONDS
+        seconds = AUTHOR_SECONDS if "test_game_draft" in self.allowed_tools else CATALOG_SECONDS
+        deadline = time.monotonic() + seconds
         review_allowance = REVIEW_SECONDS
         request_id = 3
         while True:

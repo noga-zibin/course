@@ -1018,8 +1018,11 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
                      apply_move=apply_move, computer_move="return {};", random_move="return {};", view_for=view_for)
         prompt, schema = advance(json.dumps(rules))
         assert schema is game_builder.PRIVATE_RULES_REVIEW and game_builder.RULE_BODY_BINDINGS in prompt
+        broken_view = [{**view_fields[0], "definition": '{"type":"integer"'}]
         prompt, schema = advance(json.dumps(dict(changes=[], state_fields=[], move_variants=[],
-                                                 view_for=view_for, view_fields=view_fields)))
+                                                 view_for=view_for, view_fields=broken_view)))
+        assert schema is game_builder.SCHEMA_REPAIR and "seat" in prompt
+        prompt, schema = advance(json.dumps({"definitions": ['{"type":"integer"}']}))
         assert schema is game_builder.PRESENTATION_STAGE, prompt
         raise game_builder.Published()
 

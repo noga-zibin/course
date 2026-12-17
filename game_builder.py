@@ -368,6 +368,7 @@ PRIVATE_RULES_REVIEW = output_object({
     "state_fields": RULE_FIELDS, "view_for": TEXT_FIELD, "view_fields": RULE_FIELDS,
     "move_variants": {"type": "array", "items": output_object({"fields": RULE_FIELDS})},
 })
+SCHEMA_REPAIR = output_object({"definitions": TEXT_LIST})
 RULE_REPAIR = output_object({
     "changes": {"type": "array", "items": output_object({
         "field": {"type": "string", "enum": [
@@ -618,6 +619,17 @@ def request_json(base, path, *, body=None, method=None, timeout=220):
                       method=method, headers={"Content-Type": "application/json"})
     with HTTP.open(request, timeout=timeout) as response:
         return json.loads(response.read(12_000_000))
+
+
+def malformed_definitions(rules):
+    groups = [rules["state_fields"], rules.get("view_fields", [])]
+    groups.extend(variant["fields"] for variant in rules["move_variants"])
+    for group in groups:
+        for field in group:
+            try:
+                json.loads(field["definition"])
+            except json.JSONDecodeError as error:
+                yield field, f"{error.msg} at character {error.pos + 1}"
 
 
 def rules_schema(fields):
@@ -1494,7 +1506,15 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                 try:
                     if phase == 0 and repairing is not None:
                         previous, repairing = repairing, None
-                        payload = revise_fields(previous, payload, RULE_REPAIR)
+                        if "definitions" in payload:
+                            invalid = list(malformed_definitions(previous))
+                            if len(payload["definitions"]) != len(invalid):
+                                raise BuildError("Return one replacement per malformed definition.")
+                            for (field, _), definition in zip(invalid, payload["definitions"]):
+                                field["definition"] = definition
+                            payload = previous
+                        else:
+                            payload = revise_fields(previous, payload, RULE_REPAIR)
                     if phase == 0 and not payload["all_state_public"] and not private_reviewed:
                         private_rules = payload
                         phase = -2
@@ -1555,6 +1575,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         if any(not payload[field].strip() for field in ("name", "description", "rules")):
                             raise BuildError("Supply a name, a short description, and the complete rules text.")
                         original_rules = payload.copy()
+                        if any(malformed_definitions(payload)):
+                            repairing = payload
+                            raise BuildError("Malformed field definitions.")
                         state_schema = rules_schema(payload.pop("state_fields"))
                         views = payload.pop("view_fields")
                         variants = [rules_schema(item["fields"]) for item in payload.pop("move_variants")]
@@ -1810,6 +1833,13 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
                     guidance = " " + RULE_BODY_BINDINGS if phase == 0 else ""
                     if phase == 0 and repairing is not None:
+                        malformed = [{"field": field["name"], "definition": field["definition"], "error": error}
+                                     for field, error in malformed_definitions(repairing)]
+                        if malformed:
+                            return ("Repair only these malformed JSON schemas. Return one complete JSON object "
+                                    "as a string for each entry in order. Keep constraints and fields unchanged. "
+                                    "Check delimiters with JSON.parse in test_javascript before returning. "
+                                    + json.dumps(malformed), SCHEMA_REPAIR)
                         return ("Repair the JavaScript syntax in the latest assembled rules. "
                                 "The worker reported: " + str(exc)[:1500] + " " + PATCH_GUIDANCE, RULE_REPAIR)
                     if phase == 1 and corrections >= 2 and diagnostic.get("reason") not in {
@@ -1918,7 +1948,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         if repairing is not None:
                             # A fresh session has no record of the rejected output. The saved game
                             # draft may still have an older presentation if validation failed early.
-                            key = "rejected_rules" if schema is RULE_REPAIR else "rejected_presentation"
+                            key = "rejected_presentation" if schema is PRESENTATION_REPAIR else "rejected_rules"
                             input_context[key] = repairing
                         input_context["authoring_stage"] = (
                             "Resume the in-progress build. Read relevant saved fields with read_game_draft "
