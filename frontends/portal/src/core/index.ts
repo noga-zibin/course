@@ -13,7 +13,7 @@ import {withoutPersonalReferral} from './account-data';
 import { useSyncExternalStore } from 'react';
 import { PortalApi, ApiError, ApiTimeoutError, InactiveSignInError, OfflineReadError } from './api';
 import {REACTION_COOLDOWN_MS} from './reactions';
-import {recordDiagnosticEvent,setDiagnosticScope} from './diagnostics';
+import {diagnosticPath,recordDiagnosticEvent,setDiagnosticScope} from './diagnostics';
 import { AccountRepository, emptyAccountData, equal, requestId } from './repository';
 import {protectedResponsePaths, matchRetentionPriority} from './cache-policy';
 import {gameSearchPrefix,gameSuggestions} from './game-search';
@@ -42,6 +42,14 @@ export { t } from '../platform/i18n';
 
 const initial = (): PortalState => ({ attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
+type ListFormat = 'paged' | 'array';
+const validList = (value: any, format: ListFormat) => {
+  const items = format === 'paged' ? value?.items : value;
+  return Array.isArray(items) && items.every(item => typeof item?.id === 'string');
+};
+class InvalidListResponse extends Error {
+  constructor() { super(copyText('Could not load this list. Try again.')); }
+}
 const legacyCarouselPaths = {
   popularGames: '/games/popular',
   recentGames: '/users/me/recent-games',
@@ -297,12 +305,16 @@ export class PortalStore {
     const fields = {deletion_requested_at: own.deletion_requested_at ?? null, deletion_scheduled_at: own.deletion_scheduled_at ?? null, deletion_started_at: own.deletion_started_at ?? null};
     return Array.isArray(value) ? value.map(item => ids.has(item?.id) ? {...item,...fields} : item) : ids.has(value?.id) ? {...value,...fields} : value;
   }
-  private async read(path: string, allowCached = true,linkOpen?:boolean, save = true, retryTimeout?:()=>boolean): Promise<any> {
+  private async read(path: string, allowCached = true,linkOpen?:boolean, save = true, retryTimeout?:()=>boolean, listFormat?:ListFormat): Promise<any> {
     const guard = this.capture(), ownProfile = !!this.state.account && path === `/users/${encodeURIComponent(this.state.account.id)}`, revision = this.profileRevision;
     const matchPath = /^\/matches\/([^/]+)$/.exec(path);
     const matchId = matchPath && decodeURIComponent(matchPath[1]);
     const unknown = matchId ? this.unknownOnlineMoves.get(matchId) : undefined;
-    if (this.localOnly) { if (allowCached && Object.hasOwn(this.data.responses, path)) return this.cached(path); throw new TypeError('This device launch is offline.'); }
+    const cachedResponse = () => {
+      if (!allowCached || !Object.hasOwn(this.data.responses, path)) return;
+      if (!listFormat || validList(this.data.responses[path], listFormat)) return this.cached(path);
+    };
+    if (this.localOnly) { const cached = cachedResponse(); if (cached) return cached; throw new TypeError('This device launch is offline.'); }
     try {
       if (!isOnline() || Date.now() < this.retryAfter) throw new OfflineReadError('Offline');
       let result;
@@ -315,13 +327,21 @@ export class PortalStore {
         if(!(error instanceof ApiTimeoutError)||!retryTimeout?.()||!isOnline())throw error;
         result=await this.api.request('GET',path,undefined,this.state.account,undefined,linkOpen,12000);
       }
-      guard(); if (ownProfile && revision !== this.profileRevision && this.state.profile) return this.state.profile; this.retryAfter = 0; this.patch({ network: isOnline() }); if (!save) return result;
+      guard();
+      if (listFormat && !validList(result, listFormat)) throw new InvalidListResponse();
+      if (ownProfile && revision !== this.profileRevision && this.state.profile) return this.state.profile; this.retryAfter = 0; this.patch({ network: isOnline() }); if (!save) return result;
       // An unchanged board may have been read before the move reached the server.
       if (matchId && unknown && this.unknownOnlineMoves.get(matchId) === unknown && result?.id === matchId &&
         (result.move_count > unknown.moveCount || result.status === 'over')) this.unknownOnlineMoves.delete(matchId);
       let saved = await this.cache(path, this.preserveOwnDeletion(path,result,revision)); guard(); const latest=this.preserveOwnDeletion(path,saved,revision); if(!equal(saved,latest)){saved=await this.cache(path,latest);guard();} return ownProfile && revision !== this.profileRevision && this.state.profile ? this.state.profile : saved; }
     catch (error) {
       guard();
+      if (listFormat && (error instanceof InvalidListResponse || error instanceof ApiError && error.status >= 200 && error.status < 300)) {
+        recordDiagnosticEvent('invalid_list_response', {method: 'GET', path: diagnosticPath(path), format: listFormat});
+        const cached = cachedResponse();
+        if (cached) return cached;
+        throw new InvalidListResponse();
+      }
       if ((retryTimeout && !retryTimeout()) || (error instanceof ApiError && error.status < 500)) throw error;
       // A public catalog or sign-in configuration timeout does not establish
       // loss of connectivity for other independent reads.
@@ -331,9 +351,13 @@ export class PortalStore {
         if (Date.now() >= this.retryAfter) this.retryAfter = Date.now() + 10000;
         this.patch({network: false});
       }
-      if (allowCached && Object.hasOwn(this.data.responses, path)) return this.cached(path);
+      const cached = cachedResponse();
+      if (cached) return cached;
       throw error;
     }
+  }
+  private readList(path: string, paged: boolean, save = true): Promise<any> {
+    return this.read(path, true, undefined, save, undefined, paged ? 'paged' : 'array');
   }
   private async list(kind: ListKind, more = false): Promise<void> {
     const guard = this.capture(); const search = this.state.query; const query = new URLSearchParams(); query.set('limit', '50');
@@ -345,11 +369,10 @@ export class PortalStore {
     // Let Favorites render and request its covers while the fresh page is
     // written to the account cache. The cached page still backs offline reads.
     const deferPageCache = kind === 'savedGames' && this.paginated;
-    const result = await this.read(path, true, undefined, !deferPageCache && (kind !== 'myMatches' || this.paginated)); guard();
+    const result = await this.readList(path, this.paginated, !deferPageCache && (kind !== 'myMatches' || this.paginated)); guard();
     if (kind === 'games' && search !== this.state.query) return;
     if (kind === 'myMatches' && matchIndexRevision !== this.matchIndexRevision) return;
     let items = this.paginated ? result.items : result;
-    if (!Array.isArray(items)) throw new Error('Invalid list response');
     if (!this.paginated && kind === 'games' && this.state.query) items = items.filter((g: Game) => [g.name,g.description,...(g.alternative_names??[]),...(g.hidden_alternative_names??[])].join(' ').toLowerCase().includes(this.state.query.toLowerCase()));
     const preserveTail = !more && this.paginated && this.state[kind].length > 50;
     if (more || kind === 'myMatches') items = unique([...(this.state[kind] as any[]), ...items]);
@@ -457,8 +480,7 @@ export class PortalStore {
     if(!prefix||this.localOnly)return gameSuggestions(games,query);
     try{
       if(!this.paginated){
-        const result=await this.read('/games');guard();
-        if(!Array.isArray(result))throw new Error('Invalid list response');
+        const result=await this.readList('/games',false);guard();
         games.push(...result.map(localizeGame));
       }else{
         let cursor:string|null=null;
@@ -467,8 +489,7 @@ export class PortalStore {
         // matches on an early page to yield to actual title suggestions.
         for(let page=0;page<3;page++){
           const params=new URLSearchParams({q:prefix,limit:'50'});if(cursor)params.set('cursor',cursor);
-          const result=await this.read(`/v2/games?${params}`);guard();
-          if(!Array.isArray(result?.items))throw new Error('Invalid list response');
+          const result=await this.readList(`/v2/games?${params}`,true);guard();
           games.push(...result.items.map(localizeGame));
           cursor=result.next_cursor||null;
           if(!cursor||seen.has(cursor)||gameSuggestions(games,query).length>=6)break;

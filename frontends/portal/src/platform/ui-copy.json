@@ -3896,6 +3896,15 @@
     "hi": "खेल के सुझाव",
     "ar": "اقتراحات الألعاب"
   },
+  "Could not load this list. Try again.": {
+    "es": "No se pudo cargar esta lista. Inténtalo de nuevo.",
+    "fr": "Impossible de charger cette liste. Réessayez.",
+    "de": "Diese Liste konnte nicht geladen werden. Versuche es erneut.",
+    "pt": "Não foi possível carregar esta lista. Tente novamente.",
+    "zh": "无法加载此列表。请重试。",
+    "hi": "यह सूची लोड नहीं हो सकी। फिर से कोशिश करें।",
+    "ar": "تعذّر تحميل هذه القائمة. حاول مرة أخرى."
+  },
   "Search is unavailable. Try again.": {
     "es": "La búsqueda no está disponible. Inténtalo de nuevo.",
     "fr": "La recherche est indisponible. Réessayez.",

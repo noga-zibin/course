@@ -1,14 +1,16 @@
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {Platform,Pressable,ScrollView,View} from 'react-native';
 import type {Game} from '../core/types';
+import {ApiError} from '../core/api';
 import {gameSearchWords,gameSuggestionMatches} from '../core/game-search';
 import {copyText} from '../platform/i18n';
-import {Copy,Field,Notice,colors} from './components';
+import {Button,Copy,Field,colors} from './components';
 import {text,useApp} from './context';
 
 export function GameSearch(){
   const {p,run,openGame}=useApp();
   const [query,setQuery]=useState(''),[expanded,setExpanded]=useState(false),[active,setActive]=useState(-1);
+  const [attempt,setAttempt]=useState(0);
   const [response,setResponse]=useState<{query:string;scope:string;games:Game[];loading:boolean;error:string|null}>({query:'',scope:'',games:[],loading:false,error:null});
   const root=useRef<React.ComponentRef<typeof View>>(null),pressing=useRef(false),blurTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const listId=`game-suggestions-${useId()}`,scope=JSON.stringify([p.baseUrl,p.account?.id,p.locale]);
@@ -21,11 +23,11 @@ export function GameSearch(){
     setResponse({query,scope,games:[],loading:true,error:null});
     const timer=setTimeout(()=>{
       void p.actions.suggestGames(query).then(games=>{if(alive)setResponse({query,scope,games,loading:false,error:null});},error=>{
-        if(alive)setResponse({query,scope,games:[],loading:false,error:error instanceof Error?error.message:copyText('Search is unavailable. Try again.')});
+        if(alive)setResponse({query,scope,games:[],loading:false,error:error instanceof ApiError&&error.status>=400&&error.status<500?error.message:copyText('Search is unavailable. Try again.')});
       });
     },200);
     return()=>{alive=false;clearTimeout(timer);};
-  },[query,scope,visible]);
+  },[query,scope,visible,attempt]);
   useEffect(()=>()=>{if(blurTimer.current)clearTimeout(blurTimer.current);},[]);
   const closeWhenOutside=()=>{
     if(blurTimer.current)clearTimeout(blurTimer.current);
@@ -36,6 +38,11 @@ export function GameSearch(){
     },Platform.OS==='web'?0:150);
   };
   const choose=({game}:{game:Game})=>{setExpanded(false);setActive(-1);void run(()=>openGame(game.id));};
+  const retry=()=>{
+    if(blurTimer.current)clearTimeout(blurTimer.current);
+    setExpanded(true);
+    setAttempt(value=>value+1);
+  };
   return <View ref={root} testID="game-search" style={{gap:8}}>
     <Field label={text(p,'ui.games.search','Search games')} placeholder={text(p,'ui.games.search_placeholder','Find a game…')} value={query}
       accessibilityRole="combobox" accessibilityState={{expanded:visible}} autoCapitalize="none" autoCorrect={false} maxLength={120} returnKeyType="search" blurOnSubmit={false}
@@ -62,8 +69,8 @@ export function GameSearch(){
           </Pressable>;
         })}
       </ScrollView>
-      <View accessibilityLiveRegion="polite" style={{paddingHorizontal:14,paddingVertical:8}}>
-        {current&&response.error?<Notice error>{response.error}</Notice>:current&&response.loading?<Copy small muted>{text(p,'ui.action.loading','Loading games…')}</Copy>:!suggestions.length?<Copy small muted>{text(p,'ui.games.empty','No games found. Try another search.')}</Copy>:null}
+      <View accessibilityLiveRegion="polite" style={{paddingHorizontal:14,paddingVertical:8,gap:8}}>
+        {current&&response.error?<><Copy small muted>{response.error}</Copy><Button compact secondary onPress={retry}>{copyText('Try again')}</Button></>:current&&response.loading?<Copy small muted>{text(p,'ui.action.loading','Loading games…')}</Copy>:!suggestions.length?<Copy small muted>{text(p,'ui.games.empty','No games found. Try another search.')}</Copy>:null}
       </View>
     </View>}
   </View>;

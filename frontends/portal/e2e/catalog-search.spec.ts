@@ -93,6 +93,24 @@ test('late suggestions cannot replace newer typing and a real suggestion tap ope
   }finally{release();}
 });
 
+test('a malformed catalog search keeps local suggestions available and can be retried',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Search retry player')));
+  await catalog(page);
+  let attempts=0;
+  await page.route(url=>url.pathname==='/v2/games'&&url.searchParams.get('q')==='cobalt',route=>
+    route.fulfill({json:++attempts===1?{items:null}:{items:[games[5]],next_cursor:null}}));
+  await page.goto('/portal#games');
+  await expect(page.getByRole('link',{name:'Play Cobalt Alpha',exact:true}).first()).toBeVisible();
+  await page.getByRole('combobox',{name:'Search games',exact:true}).fill('cobalt');
+  await expect(page.getByText('Search is unavailable. Try again.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Invalid list response',{exact:true})).toHaveCount(0);
+  await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Try again',exact:true}).click();
+  await expect(page.getByRole('option',{name:'Cobalt Foxtrot',exact:true})).toBeVisible();
+  await expect(page.getByText('Search is unavailable. Try again.',{exact:true})).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
+
 test('both game carousels load additional pages at the horizontal edge',async({page,request})=>{
   const user=await createUser(request,uniqueName('Carousel player'));await loginAs(page,user);
   await catalog(page);

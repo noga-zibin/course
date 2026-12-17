@@ -111,6 +111,29 @@ test('broad or repeating search cursors cannot trigger an unbounded catalog scan
   }finally{f.restore();}
 });
 
+test('malformed search pages preserve cached results and do not put the portal offline',async()=>{
+  const f=fixture(),base='https://malformed-catalog.test';
+  try{
+    const store=new PortalStore();await store.bootstrap(base);
+    const repository=new AccountRepository(base);
+    const path='/v2/games?q=connect&limit=50';
+    const [found]=await store.actions.suggestGames('connect');
+    const cached=(await repository.read('visitor')).responses[path];
+    assert.equal(cached.items[0].id,found.id);
+    f.reply(()=>({items:[null]}));
+    assert.deepEqual(await store.actions.suggestGames('connect'),[found]);
+    assert.deepEqual((await repository.read('visitor')).responses[path],cached);
+    f.reply(()=>null);
+    await assert.rejects(store.actions.suggestGames('uncached'),/Could not load this list/);
+    await assert.rejects(store.actions.searchGames('uncached'),/Could not load this list/);
+    assert.equal(store.getSnapshot().network,true);
+    assert.equal(store.getSnapshot().error,'Could not load this list. Try again.');
+    assert.equal((await repository.read('visitor')).responses['/v2/games?q=uncached&limit=50'],undefined);
+    const events=diagnosticSnapshot().events as {name:string;metadata?:unknown}[];
+    assert.deepEqual(events.find(event=>event.name==='invalid_list_response')?.metadata,{method:'GET',path:'/v2/games',format:'paged'});
+  }finally{f.restore();}
+});
+
 test('an old-account suggestion response cannot enter the new account cache or UI',async()=>{
   const f=fixture(),base='https://search-account.test';let release!:()=>void,entered!:()=>void;
   const gate=new Promise<void>(done=>{release=done;}),started=new Promise<void>(done=>{entered=done;});
