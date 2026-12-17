@@ -67,13 +67,18 @@ def test_partial_delivery_retries_only_transient_recipients(tmp_path):
         assert json.loads(row["rejected"]) == recipients[2:]
 
 
-def test_credential_expires_and_audit_body_is_redacted(tmp_path):
+@pytest.mark.parametrize(("body", "code"), [
+    ("code is 123456", "123456"),
+    ("Enter this code in BuildPlay.\n\n001234\n\nIt expires in 10 minutes.", "001234"),
+])
+def test_credential_expires_and_audit_body_is_redacted(tmp_path, body, code):
     box = mail.Outbox(tmp_path / "db")
-    box.enqueue("Login code", {"to": ["a@example.org"], "subject": "Login", "text": "code is 123456"}, "a", 600)
+    box.enqueue("Login code", {"to": ["a@example.org"], "subject": "Login", "text": body}, "a", 600)
     assert box.claim(mail.time.time()+601) is None
     with box.transaction() as db:
         row = db.execute("SELECT * FROM mail_history").fetchone()
-        assert row["status"] == "expired" and "123456" not in row["payload"]
+        assert row["status"] == "expired"
+        assert json.loads(row["payload"])["text"] == body.replace(code, "[redacted]")
         assert row["attempt_count"] == 0
 
 

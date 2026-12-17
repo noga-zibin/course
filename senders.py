@@ -217,10 +217,10 @@ class QueuedEmailSender:
 
     def send_login_code(self, destination: str, code: str) -> None:
         self.enqueue(
-            destination, "Your BuildPlay sign-in code",
-            f"Your BuildPlay sign-in code is {code}. It expires in 10 minutes.\n\n"
-            "Enter this code only in the BuildPlay app or on buildplay.fun. "
-            "If you didn't request a code, you can ignore this email.",
+            destination, "BuildPlay — Sign-in code",
+            f"Enter this code in BuildPlay to finish signing in.\n\n{code}\n\n"
+            "It expires in 10 minutes. Keep it private.\n"
+            "If you didn’t request this code, you can ignore this email.",
             "Login code", ttl=600,
         )
 

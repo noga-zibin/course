@@ -219,7 +219,8 @@ class Outbox:
                               AND scrubbed=0 AND status IN ('expired','failed','sent','partial','uncertain')"""):
             payload = json.loads(row["payload"])
             if row["reason"] == "Login code":
-                payload["text"] = re.sub(r"(?<=code is )\d+", "[redacted]", payload["text"])
+                # Match the code independently of its wording or line placement.
+                payload["text"] = re.sub(r"\d{6}", "[redacted]", payload["text"])
             elif row["reason"] == "Sign-in link":
                 payload["text"] = re.sub(r"(?<==)[^\s]+", "[redacted]", payload["text"])
             else:
