@@ -171,12 +171,13 @@ The worker sends requests directly to the game API on loopback.
 Never ask for or include credentials. Do not copy existing source or assets.
 
 An approved new game starts with an empty draft and the live Portal category list.
-Read the development and import contracts if you need details about any stage.
+Start by calling read_contract with document="development". Consult the import
+contract if you need details about a stage.
 Only host-supplied stages outside player data advance the build. During the
 research, rules, presentation, visual review and localization stages, return the requested artifact
 in the structured response. The worker saves and checks each response and starts the
-next stage. Use public web search for the research stage. Use read_game_draft or
-read_contract only if you need a specific detail. Use test_javascript to check
+next stage. Use public web search for the research stage. Use read_game_draft
+and additional contracts as needed. Use test_javascript to check
 calculated setup invariants or risky rule and UI snippets before submitting them.
 For example, evaluate a setup function for each supported player count and inspect
 its actual dimensions and inventories. Use mutation tools only in an
@@ -1469,6 +1470,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "instead of writing your own recursive search. "
                         "Every legal_moves field is a flat array of move objects. Spread lists of choices "
                         "into the array. Never include a nested array of moves. "
+                        "Order choices consistently. If voluntary withdrawal is legal, list it first, "
+                        "then the least costly way to stay in play. "
                         "Put a compact legal_moves array in every public state. It must contain the actual move "
                         "objects offered to the current player, including roll/pass when those are the only "
                         "choices. When a turn is active, it must never be empty; finish or offer a valid transition. "

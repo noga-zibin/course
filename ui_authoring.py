@@ -207,6 +207,18 @@ def progress_ref(store, submission_id):
     return store.ref(traces.TRACE_KIND, "ui:" + submission_id)
 
 
+def retry_opening(move, choices, attempt, seat, winner):
+    """Vary the first round of a failed win scenario using only visible legal moves."""
+    if not attempt or winner is None or not isinstance(choices, list) or len(choices) < 2:
+        return move
+    # Identical bots can produce the same winner on every retry. Rotate the
+    # opponents' opening choice and give the requested seat a different one.
+    index = (attempt - 1) % len(choices)
+    if seat == winner:
+        return move if move != choices[index] else choices[(index + 1) % len(choices)]
+    return choices[index]
+
+
 def suggest_events(body, progress):
     """Preview a bot's moves as UI events without advancing recorded play."""
     runner = Play(body, deepcopy(progress))
@@ -231,10 +243,12 @@ def suggest_events(body, progress):
         try:
             move = runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
                                      ctx=ctx, seed=(trial["seed"] + move_number) % 2**32)
-            if move_number == 0 and desired_winner is not None:
-                view = trial["message"]["view"]
-                if isinstance(view, dict):
-                    move = exercise_opening_bid(move, view.get("legal_moves"))
+            view = trial["message"]["view"]
+            if not round_number and desired_winner is not None and isinstance(view, dict):
+                choices = view.get("legal_moves")
+                move = retry_opening(move, choices, trial["attempt"], seat, desired_winner)
+                if move_number == 0:
+                    move = exercise_opening_bid(move, choices)
             frame = {"scene": trial["scene"], "local_state": trial["locals"][seat]}
             path = scene_event(runner.ui, trial["message"], frame, move,
                                budget=180, depth=MAX_PLAY_EVENTS - len(events), return_path=True)

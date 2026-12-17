@@ -68,9 +68,11 @@ def command(unit, *, web_search=False):
     for item in properties:
         arguments.extend(["--property", item])
     arguments.extend(["/usr/bin/codex", "app-server", "--listen", "stdio://"])
+    # Keep the CLI transport for host-supplied dynamic tools. The only host
+    # dispatches permitted by Session are the tools registered at thread start.
     for feature in ("shell_tool", "shell_snapshot", "view_image", "plugins", "apps",
                     "multi_agent", "multi_agent_v2", "skill_search", "hooks", "code_mode",
-                    "unified_exec", "code_mode_host", "browser_use", "browser_use_external",
+                    "unified_exec", "browser_use", "browser_use_external",
                     "browser_use_full_cdp_access", "image_generation", "in_app_browser", "sleep_tool",
                     "remote_plugin", "skill_mcp_dependency_install", "tool_suggest"):
         arguments.extend(["--disable", feature])

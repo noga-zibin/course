@@ -655,6 +655,18 @@ def test_guided_move_can_select_several_objects_before_confirming():
     assert {event["id"] for event in path[:-1]} == {"object_3", "object_6", "object_9", "object_12", "object_15"}
 
 
+def test_only_retried_win_goals_vary_offered_opening_choices():
+    from game_platform.ui_authoring import retry_opening
+    choices = [{"slot": i} for i in range(3)]
+    first, second, bot = choices
+    assert retry_opening(bot, choices, 0, 1, 0) == bot
+    assert retry_opening(bot, choices, 1, 1, None) == bot
+    assert retry_opening(bot, choices, 1, 1, 0) == first
+    assert retry_opening(bot, choices, 2, 1, 0) == second
+    assert retry_opening(first, choices, 1, 0, 0) == second
+    assert retry_opening(bot, [], 2, 1, 0) == bot
+
+
 def test_guided_auction_uses_an_offered_bid_when_the_opener_passes():
     passed = {"type": "pass"}
     bid = {"type": "bid", "amount": 5}

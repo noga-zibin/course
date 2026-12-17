@@ -204,10 +204,23 @@ def run(work, sock, args):
         operations.add(path)
         if path == '/game-test/play':
             events += len(kwargs['body'].get('events', []))
+            if result['status'] == 'restart_required' and kwargs['body'].get('events'):
+                note('restart_needed', scenario=result['scenario'], revision=result['revision'],
+                     goal=result['goal']['type'], moves=result['move_count'])
         return result
     agent.game_api = game_api
+    dynamic_tools = set()
     original_respond = agent.respond
     def respond(*a, **options):
+        call_tool = options.get('call_tool')
+        if call_tool:
+            def measured_tool(name, arguments):
+                result = call_tool(name, arguments)
+                if name not in dynamic_tools and not (isinstance(result, dict) and 'error' in result):
+                    dynamic_tools.add(name)
+                    note('tool', name=name)
+                return result
+            options['call_tool'] = measured_tool
         advance = options.get('advance')
         if advance:
             def measure(raw):
@@ -254,6 +267,7 @@ def run(work, sock, args):
         note('published_locally', players=seats, walkthrough=bool(game.import_package.get('walkthrough')))
         assert game.import_package['walkthrough'] and game.import_package['declarative_ui']
         assert {'/game-test/submissions','/game-test/server-check','/game-test/play'} <= operations
+        assert 'read_contract' in dynamic_tools, "Agent did not read the authoring contract"
         assert previews and events and fraction < STOP_PERCENT / 100 and peak > 0
         assert not interruptions and len(units) == 2, "Expected one review and one uninterrupted author session"
         assert args.players is None or args.players in seats
