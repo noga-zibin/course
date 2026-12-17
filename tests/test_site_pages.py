@@ -7,7 +7,7 @@ from game_platform.api import create_app
 
 
 STORAGE = '/static/shared/device-storage.js?v=1'
-MARKER = '/static/site-bug-report.js?v=16'
+MARKER = '/static/site-bug-report.js?v=17'
 
 
 def test_public_pages_and_not_found_have_one_early_reporter():

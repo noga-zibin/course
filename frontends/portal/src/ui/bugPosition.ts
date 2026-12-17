@@ -1,6 +1,5 @@
 import {useSyncExternalStore} from 'react';
 
-export const BUG_WIDTH=36, BUG_HEIGHT=32;
 export const MATCH_CONTROLS_WIDTH=80, MATCH_CONTROLS_HEIGHT=44;
 export const DOCKED_REPORT_BUTTON_WIDTH=40;
 export const MATCH_DOCK_HEIGHT=46, MATCH_DOCK_CLEARANCE=MATCH_DOCK_HEIGHT+4;
@@ -28,7 +27,7 @@ export function matchDockButtonWidth(width:number,slots:number) {
 }
 
 /** Keep the entire control inside the visible viewport and its safe area. */
-export function bugBounds(width:number,height:number,insets:Insets,origin:BugPoint={x:0,y:0},size={width:BUG_WIDTH,height:BUG_HEIGHT}):BugBounds {
+export function bugBounds(width:number,height:number,insets:Insets,origin:BugPoint={x:0,y:0},size={width:MATCH_CONTROLS_WIDTH,height:MATCH_CONTROLS_HEIGHT}):BugBounds {
   const left=origin.x+Math.min(insets.left+5,Math.max(0,width-size.width));
   const top=origin.y+Math.min(insets.top+2,Math.max(0,height-size.height));
   return {left,top,right:Math.max(left,origin.x+width-insets.right-5-size.width),
@@ -48,8 +47,7 @@ export function resolveBugPoint(saved:BugPoint|null,bounds:BugBounds):BugPoint {
 }
 export const isBugDrag=(dx:number,dy:number)=>dx*dx+dy*dy>25;
 
-// Preferences only, kept for this app session. Every native Modal and the root
-// control share one normalized position, including after rotation or resizing.
+// Keep the full-screen pair in the same relative position across viewport changes.
 let position:BugPoint|null=null;
 const listeners=new Set<()=>void>();
 const subscribe=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};

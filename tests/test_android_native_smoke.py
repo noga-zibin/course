@@ -196,10 +196,10 @@ def test_portal_header_bug_control_sits_next_to_notifications_without_full_scree
     ET.SubElement(tree, "node", {"content-desc": "Full screen", "bounds": "[42,70][150,166]"})
     with pytest.raises(RuntimeError, match="outside the match board"):
         value.assert_bug_control("home", portal_header=True)
-    value.assert_bug_control("account-modal")
+    value.assert_bug_control("game-full-screen")
     bug.set("bounds", "[1000,70][1108,166]")
     with pytest.raises(RuntimeError, match="outside"):
-        value.assert_bug_control("account-modal")
+        value.assert_bug_control("game-full-screen")
 
 
 def test_native_drag_requires_a_real_move_without_opening_the_report(monkeypatch):
@@ -227,49 +227,46 @@ def test_native_drag_requires_a_real_move_without_opening_the_report(monkeypatch
         value.drag_bug_control()
 
 
-def test_chosen_bug_position_must_not_reset_when_opening_a_modal():
+def test_native_modal_rejects_a_stray_bug_control():
     value = driver()
-    value.bug_drag_origin = (15, 70, 123, 166)
-    node = ET.Element("node", {"bounds": "[210,370][318,466]"})
-    value.wait = lambda *args, **options: node
-    value.assert_bug_control("account-modal")
-    node.set("bounds", "[15,70][123,166]")
-    with pytest.raises(RuntimeError, match="position was reset"):
-        value.assert_bug_control("account-modal")
+    tree = ET.Element("hierarchy")
+    value.dump = lambda: tree
+    value.assert_no_bug_control("account-modal")
+    ET.SubElement(tree, "node", {"content-desc": value.BUG_BUTTON, "bounds": "[210,370][318,466]"})
+    with pytest.raises(RuntimeError, match="Unexpected bug control"):
+        value.assert_no_bug_control("account-modal")
 
 
-def test_native_report_draft_restores_account_after_keyboard_and_never_sends():
+def test_native_report_draft_restores_header_after_keyboard_and_never_sends():
     value = driver()
     commands, taps, controls, stages = [], [], [], []
     value.command = lambda *args: commands.append(args)
     value.tap = lambda label, **options: taps.append(label)
     value.tap_node = lambda node: None
     value.assert_bug_control = lambda stage, **options: stages.append(stage)
-    value.drag_bug_control = lambda: stages.append("physical-drag")
     value.dump = lambda: ET.Element("hierarchy")
     keyboard_dismissed = False
 
     def wait(label, **options):
         nonlocal keyboard_dismissed
         controls.append((label, options))
-        if label == "Language" and options.get("timeout") == 4:
+        if label == "Single-player matches" and options.get("timeout") == 4:
             keyboard_dismissed = True
             raise RuntimeError("Keyboard closed; report still owns the modal")
         return ET.Element("node", {"class": "android.widget.EditText"})
 
     value.wait = wait
-    value.bug_report_from_account()
-    assert taps.count(value.BUG_BUTTON) == 2 and "Close dialog" in taps
+    value.bug_report_from_header()
+    assert taps.count(value.BUG_BUTTON) == 1 and "Close dialog" in taps
     assert "Send report" not in taps and all("Send report" not in command for command in commands)
     assert (value.BUG_SCREENSHOT, {"scroll": True, "dialog": True}) in controls
-    assert "report-preview" in stages
+    assert [event["stage"] for event in value.events if event.get("assertion") == "bug-control-absent"] == [
+        "drawer", "account-modal", "report-preview"]
     assert (value.BUG_FIELD, {"editable": True, "focused": True}) in controls
     assert ("Local smoke draft", {"editable": True, "focused": True}) in controls
     assert ("shell", "input", "text", "Local%ssmoke%sdraft") in commands
     assert commands.count(("shell", "input", "keyevent", "4")) == 2 and keyboard_dismissed
-    assert "account-restored-after-report" in stages
-    assert "physical-drag" in stages
-    assert any(event.get("assertion") == "closing-bug-report-restores-account-modal-without-sending" for event in value.events)
+    assert "header-restored-after-report" in stages
 
 
 def test_missing_native_screenshot_preview_fails_before_editing_or_sending():
@@ -279,7 +276,7 @@ def test_missing_native_screenshot_preview_fails_before_editing_or_sending():
     value.tap = lambda *args, **options: None
     value.tap_node = lambda node: None
     value.assert_bug_control = lambda *args, **options: None
-    value.drag_bug_control = lambda: None
+    value.dump = lambda: ET.Element("hierarchy")
 
     def wait(label, **options):
         if label == value.BUG_SCREENSHOT:
@@ -288,5 +285,5 @@ def test_missing_native_screenshot_preview_fails_before_editing_or_sending():
 
     value.wait = wait
     with pytest.raises(RuntimeError, match="screenshot preview"):
-        value.bug_report_from_account()
+        value.bug_report_from_header()
     assert not commands

@@ -225,8 +225,10 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     <Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button>
   </>;
   return <Dialog key={required?'required-login':'account'} visible={visible} instant={required}
-    headerAction={Platform.OS==='web'&&required&&<Button secondary label={bugButtonLabel()}
-      testID="bug-report-button" onPress={openBugReport} icon={<BugGlyph/>}>{null}</Button>}
+    headerAction={Platform.OS==='web'&&required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
+      testID="bug-report-button" onPress={openBugReport}
+      style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
+        outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff0d':'transparent'})}><BugGlyph/></Pressable>}
     title={p.account?t('ui.auth.account','Your account'):t('ui.auth.log_in','Log in')} onClose={required?undefined:close}>
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
     <Choices label={t('ui.language.label','Language')} value={p.locale} options={getLocales().map(item=>({value:item.code,label:item.native_name||item.name||item.code}))} onChange={value=>act(()=>p.actions.setLocale(value))}/>

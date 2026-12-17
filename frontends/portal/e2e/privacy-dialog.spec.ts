@@ -34,8 +34,7 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   expect(context.pages().length).toBe(pages);expect(page.url()).toBe(before);
   const theme=await content.evaluate(node=>{for(let element:Element|null=node;element;element=element.parentElement){const color=getComputedStyle(element).backgroundColor;if(color!=='rgba(0, 0, 0, 0)'&&color!=='transparent')return color;}return '';});
   expect(theme).toBe('rgb(23, 28, 42)');
-  const bug=page.getByRole('button',{name:'Report a bug or request a feature',exact:true});
-  await expect.poll(()=>bug.evaluate(node=>{const bounds=node.getBoundingClientRect();return node.contains(document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2));})).toBe(true);
+  await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
   await page.screenshot({path:info.outputPath('privacy-modal.png')});
   await content.getByRole('link',{name:'admin@buildplay.fun'}).scrollIntoViewIfNeeded();
   await expect(content.getByRole('link',{name:'admin@buildplay.fun'})).toBeVisible();

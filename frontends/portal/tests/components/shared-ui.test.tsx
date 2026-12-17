@@ -4,8 +4,6 @@ import {act, fireEvent, render, screen, waitFor} from '@testing-library/react-na
 import {Button, Choices, Field} from '../../src/ui/components';
 import {LoadingSpinner} from '../../src/ui/LoadingSpinner';
 
-// The floating report button and gesture root belong to the modal shell.
-jest.mock('../../src/ui/BugButton', () => ({BugButton: () => null}));
 jest.mock('../../src/ui/NativeGestureRoot', () => ({NativeGestureRoot: require('react').Fragment}));
 jest.mock('../../src/platform/storage', () => ({}));
 

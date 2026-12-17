@@ -14,6 +14,10 @@ test('the mobile login dialog can send a bug report while signed out', async ({p
   await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
   const bug = login.getByRole('button', {name: 'Report a bug or request a feature', exact: true});
+  await expect(page.getByTestId('bug-report-button')).toHaveCount(1);
+  await bug.focus();
+  await expect(bug).toHaveCSS('border-top-width','0px');
+  await expect(bug).toHaveCSS('outline-width','0px');
   await bug.click();
   const report = page.getByRole('dialog', {name: 'Report a bug or feature request', exact: true});
   const description = 'Google sent me back to the login dialog.';

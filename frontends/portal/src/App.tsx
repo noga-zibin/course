@@ -23,6 +23,7 @@ import {AccountDeletionBanner} from './ui/AccountDeletion';
 import {BugReporter} from './ui/BugReporter';
 import {TurnClock} from './ui/TurnClock';
 import {BugButton} from './ui/BugButton';
+import {useDialogCount} from './ui/bugModal';
 import {openBugReport} from './ui/bugControl';
 import {NativeGestureRoot} from './ui/NativeGestureRoot';
 import {matchDockSize} from './ui/bugPosition';
@@ -794,6 +795,7 @@ export default function App() {
   const centerToolbar=boardVisible&&width>=1160&&!matchMenuOpen;
   const turnClock=p.replayIndex===null&&match?.status==='ongoing'&&match.turn_deadline?
           <TurnClock deadline={match.turn_deadline} serverTime={match.server_time} compact/>:undefined;
+  const dialogCount=useDialogCount();
   const embedded=Platform.OS==='web'?document.getElementById('declarative-spec'):null;
   const loginRequired=Platform.OS==='web'&&!embedded&&!p.account;
   const EmbeddedGameHost=embedded?(require('./game/EmbeddedGameHost') as typeof import('./game/EmbeddedGameHost')).EmbeddedGameHost:null;
@@ -807,16 +809,16 @@ export default function App() {
         if(headerNavigation.current)headerNavigation.current.feedback(id);
         else if(Platform.OS==='web')window.location.assign(id ? '/portal#feedback='+encodeURIComponent(id) : '/portal#feedback');
       }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={loginRequired?'login':p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
-      {!loginRequired&&!chatLayout&&!matchChatOpen&&<BugButton toolbarLinks={!embedded?reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
+      {!embedded&&!loginRequired&&!chatLayout&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
         onMatchChat={boardVisible?openMatchChat:undefined}
         short={width<(boardVisible?440:350)||(boardVisible&&width>=640&&width<720)} onGames={()=>headerNavigation.current?.games()}
-        onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>:undefined} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready&&!embedded?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen}
+        onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen}
         focused={matchFocused} matchStatus={boardVisible&&!centerToolbar?matchStatus:undefined}
         matchClock={centerToolbar?undefined:turnClock}
-        onToggleFocus={boardVisible&&!embedded?toggleMatchFocus:undefined}
-        history={boardVisible&&!embedded?{...history.controls,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>}
+        onToggleFocus={boardVisible?toggleMatchFocus:undefined}
+        history={boardVisible?{...history.controls,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>}
     </PresenceProvider></SafeAreaProvider>
   </NativeGestureRoot>;
 }

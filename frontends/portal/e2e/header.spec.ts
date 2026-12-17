@@ -175,7 +175,7 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   }
 });
 
-test('header icons open inbox, account and the bug form from the match menu with avatar and keyboard access',async({page,request},info)=>{
+test('match menu opens inbox and account while the bug form opens from the header',async({page,request},info)=>{
   const user=await createUser(request,'Header avatar fixture account');
   user.picture_url=avatar;
   await page.setViewportSize({width:390,height:844});
@@ -220,13 +220,12 @@ test('header icons open inbox, account and the bug form from the match menu with
   await choices.nth(1).click();
   await expect(choices.nth(1)).toHaveAccessibleName('Current picture');
   expect(await choiceIds()).toEqual(initialChoices);
-  await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
-  // The expanded account view can take longer to capture than the default assertion timeout.
+  await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
+  await closeTopDialog(page);
+  await page.getByTestId('bug-report-button').click();
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeVisible({timeout:12000});
   await expect(page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true})).toBeVisible({timeout:12000});
   await page.getByRole('dialog',{name:'Report a bug or feature request',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Your account',exact:true})).toBeVisible();
-  await closeTopDialog(page);
   await expect(page.getByTestId('history-play')).toBeEnabled();
   await openMatchMenu(page);
   const closeMenu=page.getByTestId('portal-drawer').getByRole('button',{name:'Close dialog',exact:true});

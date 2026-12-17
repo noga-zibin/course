@@ -1,7 +1,5 @@
-#site-bug-overlay { position:fixed; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; background:transparent; pointer-events:none; overflow:visible; z-index:2147483647; }
-#site-bug-button { position:absolute; display:flex; align-items:center; justify-content:center; width:36px; height:32px; min-width:36px; margin:0; padding:0; background:#171c2a; color:#c6f432; border:1px solid #3b4760; border-radius:8px; box-sizing:border-box; cursor:grab; touch-action:none; user-select:none; pointer-events:auto; box-shadow:none; }
-#site-bug-button svg { flex:none; }
-#site-bug-button:focus-visible { outline:2px solid #8bb6ff; outline-offset:2px; }
+#site-bug-button { display:flex; align-items:center; justify-content:center; flex:none; width:40px; height:40px; margin:0; padding:0; background:transparent; color:#c6f432; border:0; border-radius:8px; cursor:pointer; box-shadow:none; }
+#site-bug-button:focus-visible { outline:2px solid currentColor; outline-offset:-4px; }
 .site-bug-dialog { position:fixed; inset:0; margin:auto; padding:22px; width:min(760px,calc(100vw - 36px)); max-width:calc(100vw - 36px); max-height:90dvh; box-sizing:border-box; background:#171c2a; color:#f5f7ff; border:1px solid #3b4760; border-radius:16px; z-index:2147483646; overflow:auto; font:16px/1.5 Inter,"Trebuchet MS",sans-serif; color-scheme:dark; }
 .site-bug-dialog::backdrop { background:#050915bb; }
 .site-bug-dialog * { box-sizing:border-box; }

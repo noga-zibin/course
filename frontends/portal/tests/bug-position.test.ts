@@ -1,17 +1,17 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {BUG_HEIGHT,BUG_WIDTH,MATCH_CONTROLS_HEIGHT,MATCH_CONTROLS_WIDTH,MATCH_DOCK_HEIGHT,bugBounds,clampBugPoint,isBugDrag,matchControlsSize,matchDockButtonWidth,matchDockSize,normalizedBugPoint,resolveBugPoint} from '../src/ui/bugPosition';
+import {MATCH_CONTROLS_HEIGHT,MATCH_CONTROLS_WIDTH,MATCH_DOCK_HEIGHT,bugBounds,clampBugPoint,isBugDrag,matchControlsSize,matchDockButtonWidth,matchDockSize,normalizedBugPoint,resolveBugPoint} from '../src/ui/bugPosition';
 
-test('a floating bug control starts inside the safe top-left corner and clamps every edge',()=>{
+test('the full-screen pair starts inside the safe top-left corner and clamps every edge',()=>{
   const bounds=bugBounds(390,797,{top:44,right:0,bottom:34,left:0});
   assert.deepEqual(resolveBugPoint(null,bounds),{x:5,y:46});
   assert.deepEqual(clampBugPoint({x:-200,y:-100},bounds),{x:5,y:46});
   const edge=clampBugPoint({x:900,y:1200},bounds);
-  assert.equal(edge.x+BUG_WIDTH,385);
-  assert.equal(edge.y+BUG_HEIGHT,761);
+  assert.equal(edge.x+MATCH_CONTROLS_WIDTH,385);
+  assert.equal(edge.y+MATCH_CONTROLS_HEIGHT,761);
 });
 
-test('a moved control stays in view across orientation, keyboard and modal viewport changes',()=>{
+test('a moved control stays in view across orientation, keyboard and visual viewport changes',()=>{
   const portrait=bugBounds(390,797,{top:44,right:0,bottom:34,left:0});
   const saved=normalizedBugPoint({x:1000,y:1000},portrait);
   assert.deepEqual(saved,{x:1,y:1});
@@ -19,7 +19,7 @@ test('a moved control stays in view across orientation, keyboard and modal viewp
     const bounds=bugBounds(width,height,{top:24,right:16,bottom:21,left:16});
     const point=resolveBugPoint(saved,bounds);
     assert.ok(point.x>=16&&point.y>=24);
-    assert.ok(point.x+BUG_WIDTH<=width-16&&point.y+BUG_HEIGHT<=height-21);
+    assert.ok(point.x+MATCH_CONTROLS_WIDTH<=width-16&&point.y+MATCH_CONTROLS_HEIGHT<=height-21);
   }
   const visual=bugBounds(320,250,{top:0,right:0,bottom:0,left:0},{x:35,y:60});
   assert.deepEqual(resolveBugPoint(null,visual),{x:40,y:62});

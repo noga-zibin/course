@@ -270,53 +270,50 @@ class NativeSmoke:
         self.bug_drag_origin = original
         self.assert_bug_control("after-physical-drag")
         self.events.append({"assertion": "native-bug-drag-moves-without-opening-report", "from": original, "to": moved})
-        self.capture("bug-00-floating-drag")
+        self.capture("bug-05-full-screen-drag")
 
-    def bug_report_from_account(self):
-        """Exercise the real native Modal window without transmitting a report.
+    def assert_no_bug_control(self, stage: str):
+        if self.find(self.dump(), self.BUG_BUTTON) is not None:
+            raise RuntimeError(f"Unexpected bug control during {stage}")
+        self.events.append({"assertion": "bug-control-absent", "stage": stage})
 
-        launch() enables the existing local-only test mode. The smoke never
-        presses Send report, creates an account, or changes saved credentials.
-        Capturing the current window and editing a draft work fully offline.
-        """
+    def bug_report_from_header(self):
+        """Check modal placement and edit a local-only draft without sending it."""
         self.assert_bug_control("single-player-list", portal_header=True)
         self.tap("Menu", scroll=False)
-        self.tap_node(self.wait(("Account menu", "Log in"), clickable=True))
+        account = self.wait(("Account menu", "Log in"), clickable=True)
+        self.assert_no_bug_control("drawer")
+        self.tap_node(account)
         self.wait("Close dialog")
         self.wait("Language", scroll=True, dialog=True)
-        self.drag_bug_control()
-        self.assert_bug_control("account-modal")
+        self.assert_no_bug_control("account-modal")
         self.capture("bug-01-account-modal")
+        self.tap("Close dialog", scroll=False)
+        self.wait("Single-player matches")
 
         self.tap(self.BUG_BUTTON, scroll=False)
         self.wait(self.BUG_DIALOG, timeout=20)
         self.wait(self.BUG_SCREENSHOT, scroll=True, dialog=True)
-        self.assert_bug_control("report-preview")
+        self.assert_no_bug_control("report-preview")
         self.capture("bug-02-report-preview")
-        # Pressing the floating button again focuses the open report's editor.
-        self.tap(self.BUG_BUTTON, scroll=False)
+        self.tap_node(self.wait(self.BUG_FIELD, editable=True, scroll=True, dialog=True))
         self.wait(self.BUG_FIELD, editable=True, focused=True)
         self.command("shell", "input", "text", "Local%ssmoke%sdraft")
-        # Exact text and retained focus catch overlay remounts on each letter.
         # Never scroll with the keyboard open: a swipe can type IME gestures.
         self.wait("Local smoke draft", editable=True, focused=True)
-        self.events.append({"assertion": "native-bug-report-from-account-has-screenshot-and-editable-draft"})
+        self.events.append({"assertion": "native-header-report-has-screenshot-and-editable-draft"})
         self.capture("bug-03-editable-draft")
 
-        # Back may first dismiss the keyboard. The report must then close
-        # while retaining the Account dialog that owned its native window.
+        # Back may dismiss the keyboard before closing the report.
         self.command("shell", "input", "keyevent", "4")
         try:
-            self.wait("Language", timeout=4)
+            self.wait("Single-player matches", timeout=4)
         except RuntimeError:
             self.command("shell", "input", "keyevent", "4")
-            self.wait("Language")
+            self.wait("Single-player matches")
         if self.find(self.dump(), self.BUG_DIALOG) is not None:
-            raise RuntimeError("Closing the bug report did not restore the Account dialog")
-        self.assert_bug_control("account-restored-after-report")
-        self.events.append({"assertion": "closing-bug-report-restores-account-modal-without-sending"})
-        self.tap("Close dialog", scroll=False)
-        self.wait("Single-player matches")
+            raise RuntimeError("Closing the bug report did not restore the match list")
+        self.assert_bug_control("header-restored-after-report", portal_header=True)
 
     def fitted_canvas(self) -> tuple[ET.Element, tuple[int, int, int, int]]:
         """Reveal a full canvas before using its dimensions for SVG projection."""
@@ -430,7 +427,7 @@ class NativeSmoke:
             self.tap_node(wait_button)
             self.launch(local_list=True)
             self.wait("Single-player matches")
-        self.bug_report_from_account()
+        self.bug_report_from_header()
         self.tap("Pass and play")
         self.assert_bug_control("game-dock", docked=True)
         dock_box = bounds(self.wait("Match menu", clickable=True, scroll=False))
@@ -438,6 +435,7 @@ class NativeSmoke:
         self.wait("Exit full screen", clickable=True, scroll=False)
         self.assert_bug_control("game-full-screen", dock_anchor=(dock_box[0], dock_box[1]))
         self.capture("bug-04-full-screen")
+        self.drag_bug_control()
         self.tap("Exit full screen", scroll=False)
         self.open_match_menu()
         self.wait("0 moves", contains=True, scroll=True, dialog=True)

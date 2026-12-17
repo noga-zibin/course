@@ -4,7 +4,7 @@ import {Button,Row,Title,colors} from './components';
 import {copyText} from '../platform/i18n';
 
 /** A true browser modal also covers fullscreen content and any previously
- * opened native dialog. The bug control is promoted above it independently. */
+ * opened native dialog. */
 export function BugReportDialog({visible,title,children,onClose}: {visible:boolean;title:string;children:(dismiss:()=>void)=>React.ReactNode;onClose:()=>void;wide?:boolean}) {
   const [host,setHost]=useState<HTMLDialogElement|null>(null);
   const close=useRef(onClose);close.current=onClose;

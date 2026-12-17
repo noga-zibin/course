@@ -20,14 +20,7 @@ test('the report composer and send button stay visible below the preview on a sh
   await expect(send).toBeInViewport({ratio:1});
   await input.fill('The report controls are visible on a short screen.');
   await expect(send).toBeEnabled();
-  await page.evaluate(()=>{
-    const cover=document.createElement('div');
-    cover.setAttribute('popover','manual');
-    cover.style.cssText='position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none';
-    document.querySelector('dialog[open]')!.append(cover);
-    cover.showPopover();
-  });
-  await dialog.getByTestId('bug-report-button').click();
+  await expect(dialog.getByTestId('bug-report-button')).toHaveCount(0);
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('The report controls are visible on a short screen.');
 });
@@ -275,12 +268,11 @@ test('fast draft edits retain their input and survive closing above the account 
   await expect(input).toHaveValue(draft+' Still here.');await expect(input).toBeFocused();expect(sent).toBe(0);
 });
 
-test('captures before opening, sends real screenshot with recent diagnostics, and remains above modal and the board-only match',async({page,request})=>{
+test('captures the match and header before opening and sends real screenshot with recent diagnostics',async({page,request})=>{
   const account=await createUser(request,'Report owner');await loginAs(page,account);
   await page.goto('/portal');await selectDrawerItem(page,'account');
-  const bug=page.getByRole('button',{name:label,exact:true});await expect(bug).toBeVisible();
-  // A shared account modal must never cover or disable the always-visible icon.
-  await expect.poll(()=>bug.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);
+  const bug=page.getByRole('button',{name:label,exact:true});
+  await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.goto('/portal#local');
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(account.display_name));
@@ -326,28 +318,28 @@ test('captures before opening, sends real screenshot with recent diagnostics, an
   const listed=await request.get('/admin/bug-reports?status=open',{headers:E2E_ADMIN_HEADERS});expect(listed.ok()).toBe(true);const rows=await listed.json();const reports=rows.items||rows.reports||rows.bug_reports;expect(reports.some((row:any)=>row.text===submitted.text)).toBe(true);
 });
 
-test('bug icon works above a browser modal and fullscreen without Array.at',async({page,request,isMobile})=>{
+test('header stays behind browser dialogs and unrelated fullscreen content without Array.at',async({page,request,isMobile})=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   await page.addInitScript(()=>{Reflect.deleteProperty(Array.prototype,'at');});
   await page.goto('/portal');
   await expect(page.getByTestId('match-menu-button')).toBeVisible();
   const bug=page.getByRole('button',{name:label,exact:true});await expect(bug).toBeVisible();
   await page.evaluate(()=>{const dialog=document.createElement('dialog');dialog.id='blocking-dialog';dialog.style.cssText='position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;background:black;';dialog.textContent='Blocking native browser dialog';document.body.appendChild(dialog);dialog.showModal();});
-  await expect.poll(()=>bug.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);
-  await bug.click();await page.getByRole('textbox',{name:'Bug or feature request'}).fill('Report while native browser dialog is still open.');
-  await bug.click();
-  await expect(page.getByRole('textbox',{name:'Bug or feature request'})).toHaveValue('Report while native browser dialog is still open.');
+  const hitTest=()=>page.getByTestId('bug-report-button').evaluate(node=>{
+    const r=node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  });
+  await expect.poll(hitTest).toBe(false);
   await page.evaluate(()=>{(document.getElementById('blocking-dialog') as HTMLDialogElement).close();});
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(bug).toBeVisible();
+  await expect.poll(hitTest).toBe(true);
   if(!isMobile){
-    await page.evaluate(async()=>{const full=document.createElement('div');full.id='full-screen';full.style.cssText='position:fixed;inset:0;background:black';document.body.appendChild(full);await full.requestFullscreen();});
-    await expect(bug).toBeVisible();await expect.poll(()=>bug.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);
-    await bug.click();await page.getByRole('textbox',{name:'Bug or feature request'}).fill('Report while the browser is still in fullscreen.');
-    await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
+    await page.evaluate(async()=>{const full=document.createElement('div');full.id='fullscreen-cover';full.style.cssText='position:fixed;inset:0;background:black';document.body.appendChild(full);await full.requestFullscreen();});
+    await expect.poll(hitTest).toBe(false);
     await page.evaluate(()=>document.exitFullscreen());
+    await page.evaluate(()=>document.getElementById('fullscreen-cover')?.remove());
   }
+  await bug.click();
+  await expect(page.getByRole('textbox',{name:'Bug or feature request'})).toBeVisible();
 });
 
 test('capture failure still allows a report, and reconnect retries a lost upload with the same evidence',async({page,request,context})=>{

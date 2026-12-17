@@ -13,10 +13,9 @@
   const MAX_DIAGNOSTIC_BYTES = 100_000;
   const secrets = new Set(), automaticSent = new Set(), drafts = new Map();
   let scope = null, sessionId = "", claimed = false, capture = null, capturePromise = null, portalHttpError;
-  let overlay = null, control = null, dialog = null, captureBusy = false, opened = 0;
+  let control = null, dialog = null, captureBusy = false, opened = 0;
   let dismissConsent = null;
   let tabCaptureHandle;
-  let position = {x: 1, y: 1};
   const topLevel = window.parent === window;
   const append = (list, value, limit) => {
     entryOrder.set(value, ++nextEntry);
@@ -254,7 +253,7 @@
   // takes over its own control and automatic reports after it mounts.
   window.SiteBugReporter = {active: true, recordLog, recordEvent, snapshot, reportIssue,
     rememberSecrets(values) {try {for (const value of values) if (typeof value === "string" && value) secrets.add(value);} catch { /* Redaction remains best effort. */ }},
-    claimPortal(httpError) {claimed = true; dismissConsent?.(); portalHttpError = httpError; if (overlay) overlay.remove(); if (dialog) closeDialog();},
+    claimPortal(httpError) {claimed = true; dismissConsent?.(); portalHttpError = httpError; control?.remove(); if (dialog) closeDialog();},
     registerCapture(next) {capture = next;}, captureTab, open: openReport};
 
   for (const level of ["debug", "log", "info", "warn", "error"]) {
@@ -331,25 +330,10 @@
     for (const child of children.flat()) if (child != null) node.append(child instanceof Node ? child : String(child));
     return node;
   }
-  function place(promote = false) {
-    if (!overlay || claimed) return;
-    const modals = Array.from(document.querySelectorAll("dialog[open]")).filter(node => {try {return node.matches(":modal");} catch {return true;}});
-    const active = document.activeElement?.closest("dialog");
-    const parent = (modals.includes(active) ? active : modals[modals.length - 1]) || document.fullscreenElement || document.body;
-    if (overlay.parentElement !== parent) parent.appendChild(overlay);
-    try {
-      if (typeof overlay.showPopover === "function") {
-        if (promote && overlay.matches(":popover-open")) overlay.hidePopover();
-        if (!overlay.matches(":popover-open")) overlay.showPopover();
-      }
-    } catch { /* Transient DOM update. */ }
-    const screen = window.visualViewport, width = screen?.width || innerWidth, height = screen?.height || innerHeight;
-    control.style.left = `${(screen?.offsetLeft || 0) + 5 + position.x * Math.max(0, width - 46)}px`;
-    control.style.top = `${(screen?.offsetTop || 0) + 2 + position.y * Math.max(0, height - 36)}px`;
-  }
   function mount() {
-    if (!topLevel || claimed || overlay) return;
-    overlay = element("div", {id: "site-bug-overlay", popover: "manual", "data-bug-overlay": "true"});
+    if (!topLevel || claimed || control) return;
+    const header = document.querySelector("header.topbar");
+    if (!header) return;
     control = element("button", {type: "button", id: "site-bug-button", "data-testid": "bug-report-button",
       "aria-label": t("ui.site_bug.button", "Report a bug or request a feature"), title: t("ui.site_bug.button", "Report a bug or request a feature")});
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -359,38 +343,9 @@
       for (const [key, value] of Object.entries({...attrs, stroke: "#c6f432", "stroke-width": "1.8"})) shape.setAttribute(key, value);
       svg.appendChild(shape);
     }
-    control.append(svg); overlay.append(control);
-    let drag = null, suppressClick = false;
-    control.addEventListener("pointerdown", event => {
-      if (!event.isPrimary || event.button !== 0) return;
-      const box = control.getBoundingClientRect(); drag = {id: event.pointerId, x: event.clientX, y: event.clientY, left: box.left, top: box.top, moved: false};
-      suppressClick = false; control.setPointerCapture(event.pointerId);
-    });
-    const move = event => {
-      if (!drag || drag.id !== event.pointerId) return;
-      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
-      if (!drag.moved && dx * dx + dy * dy <= 25) return;
-      drag.moved = true; suppressClick = true; event.preventDefault();
-      const screen = window.visualViewport, width = screen?.width || innerWidth, height = screen?.height || innerHeight;
-      position = {x: Math.max(0, Math.min(1, (drag.left + dx - (screen?.offsetLeft || 0) - 5) / Math.max(1, width - 46))),
-        y: Math.max(0, Math.min(1, (drag.top + dy - (screen?.offsetTop || 0) - 2) / Math.max(1, height - 36)))}; place();
-    };
-    control.addEventListener("pointermove", move);
-    control.addEventListener("pointerup", event => {
-      if (!drag || drag.id !== event.pointerId) return;
-      move(event); const moved = drag.moved; drag = null; suppressClick = true; event.preventDefault();
-      if (control.hasPointerCapture(event.pointerId)) control.releasePointerCapture(event.pointerId);
-      if (moved) recordEvent("bug_control_moved");
-      else {const box = control.getBoundingClientRect(); if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) void openReport();}
-    });
-    control.addEventListener("pointercancel", () => {drag = null; suppressClick = true;});
-    control.addEventListener("pointercancel", () => {drag = null; suppressClick = true;});
-    control.addEventListener("click", event => {if (suppressClick && event.detail !== 0) {suppressClick = false; return;} void openReport();});
-    place();
-    const observer = new MutationObserver(() => place()); observer.observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ["open"]});
-    document.addEventListener("toggle", event => {if (event.target !== overlay) place(true);}, true);
-    document.addEventListener("fullscreenchange", () => place(true)); window.addEventListener("resize", () => place());
-    window.visualViewport?.addEventListener("resize", () => place()); window.visualViewport?.addEventListener("scroll", () => place());
+    control.append(svg);
+    control.addEventListener("click", openReport);
+    header.append(control);
   }
   async function captureTab() {
     const media = navigator.mediaDevices;
@@ -453,7 +408,7 @@
   function closeDialog() {
     opened++;
     if (dialog) {try {dialog.close();} catch { /* Already closed. */ } dialog.remove(); dialog = null;}
-    place(); control?.focus();
+    control?.focus();
   }
   async function openReport() {
     if (claimed || !topLevel || captureBusy) return;
@@ -555,7 +510,7 @@
     });
     dialog.append(element("div", {class: "site-bug-heading"}, title, close), content);
     dialog.addEventListener("cancel", event => {event.preventDefault(); closeDialog();});
-    (document.fullscreenElement || document.body).append(dialog); dialog.showModal(); text.focus(); place();
+    (document.fullscreenElement || document.body).append(dialog); dialog.showModal(); text.focus();
   }
   document.addEventListener("i18n-changed", () => {
     if (control) {control.setAttribute("aria-label", t("ui.site_bug.button", "Report a bug or request a feature")); control.title = t("ui.site_bug.button", "Report a bug or request a feature");}

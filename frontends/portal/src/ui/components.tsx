@@ -1,11 +1,10 @@
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {getDirection} from '../platform/i18n';
 import {NativeGestureRoot} from './NativeGestureRoot';
-import {registerNativeDialog,useNativeBugReport} from './bugModal';
+import {registerDialog,useNativeBugReport} from './bugModal';
 import {recordDiagnosticLog,recordDiagnosticEvent} from '../core/diagnostics';
-import {BugButton} from './BugButton';
 import {copyText,playerText} from '../platform/i18n';
-import React, { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import React, { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, ViewStyle } from 'react-native';
 
 import {LoadingSpinner} from './LoadingSpinner';
@@ -132,7 +131,7 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
 }
 export function Dialog({visible,title,children,onClose,onDismiss,wide,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction}: {visible:boolean;title:string;children:ReactNode;onClose?:()=>void;onDismiss?:()=>void;wide?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode}) {
   const id=useRef(Symbol('dialog')).current,captureView=useRef<React.ComponentRef<typeof View>>(null),report=useNativeBugReport();
-  useEffect(()=>{if(Platform.OS!=='web'&&visible&&!reporting)return registerNativeDialog(id,captureView);},[visible,reporting,id]);
+  useLayoutEffect(()=>{if(visible&&!reporting)return registerDialog(id,captureView);},[visible,reporting,id]);
   // Web fade-out keeps focusable controls mounted after close, including when
   // another dialog opens immediately. Remove the closed web modal at once.
   if(Platform.OS==='web'&&!visible)return null;
@@ -145,7 +144,6 @@ export function Dialog({visible,title,children,onClose,onDismiss,wide,reporting,
             fullScreen={fullScreen} hideHeader={hideHeader} bottomClearance={bottomClearance}>{children}</DialogContent>
         </View>
         {Platform.OS!=='web'&&report&&!reporting&&<View style={[StyleSheet.absoluteFill,{zIndex:2147483646,elevation:99}]}>{report.content}</View>}
-        {Platform.OS!=='web'&&!hideHeader&&<BugButton/>}
       </View>
     </NativeGestureRoot>
   </Modal>;

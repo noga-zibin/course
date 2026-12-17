@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {createUser,loginAs,uniqueName} from './helpers';
 
 const label='Report a bug or request a feature';
-const fixture=(admin=true,extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=4"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js" data-admin="${admin}"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><h1>Standalone page</h1><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
+const fixture=(admin=true,extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=4"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js" data-admin="${admin}"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><header class="topbar" style="display:flex;align-items:center"><h1>Standalone page</h1></header><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
 
 test.beforeEach(async({page,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Requires a disposable loopback server.');
@@ -188,7 +188,7 @@ test('same-origin embedded pages forward their errors and show one parent icon; 
   await page.waitForTimeout(200);expect(sent).toHaveLength(1);
 });
 
-test('manual report drafts survive capture and upload failures while the icon remains above a browser modal',async({page})=>{
+test('manual report drafts survive capture and upload failures after closing a browser modal',async({page})=>{
   await page.addInitScript(()=>{Reflect.deleteProperty(Array.prototype,'at');});
   let requests=0;
   // Retryable server errors queue the report. A rejected report keeps the draft open.
@@ -199,7 +199,9 @@ test('manual report drafts survive capture and upload failures while the icon re
     const modal=document.createElement('dialog');modal.id='blocking-modal';modal.textContent='Another browser modal';document.body.append(modal);modal.showModal();
   });
   const bug=page.getByRole('button',{name:label,exact:true});
-  await expect.poll(()=>bug.evaluate(node=>{const box=node.getBoundingClientRect();return node.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));})).toBe(true);
+  await expect(page.locator('header.topbar #site-bug-button')).toHaveCount(1);
+  await expect(page.locator('#blocking-modal #site-bug-button')).toHaveCount(0);
+  await page.evaluate(()=>(document.getElementById('blocking-modal') as HTMLDialogElement).close());
   await bug.click();
   await expect(page.getByText('Screenshot unavailable. You can still send the report.',{exact:true})).toBeVisible();
   const input=page.getByRole('textbox',{name:'Bug or feature request',exact:true});
@@ -265,17 +267,9 @@ test('offline manual and automatic reports survive closing the page and send on 
   await expect.poll(()=>sent.some(report=>report.automatic && report.screenshot===null && report.diagnostics.automatic_error.kind==='script_error')).toBe(true);
 });
 
-test('the bug button stays clickable above a later popover',async({page})=>{
-  await page.goto('/site-bug-fixture');
-  const bug=page.getByTestId('bug-report-button');
-  await expect(bug).toBeVisible();
-  await page.evaluate(()=>{
-    const cover=document.createElement('div');
-    cover.setAttribute('popover','manual');
-    cover.style.cssText='position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none';
-    document.body.append(cover);
-    cover.showPopover();
-  });
-  await bug.click();
-  await expect(page.getByRole('textbox',{name:'Bug or feature request'})).toBeVisible();
+test('pages without a header have no floating bug button',async({page})=>{
+  await page.route('**/no-header',route=>route.fulfill({contentType:'text/html',body:fixture().replace('class="topbar"','')}));
+  await page.goto('/no-header');
+  await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
+  await expect(page.locator('#site-bug-overlay')).toHaveCount(0);
 });

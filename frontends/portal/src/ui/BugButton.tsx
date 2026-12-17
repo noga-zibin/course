@@ -11,14 +11,14 @@ import {FocusGlyph} from './FocusGlyph';
 import {HistoryGlyph,historyButtons} from './HistoryGlyph';
 import {copyText} from '../platform/i18n';
 import {bugButtonLabel,focusButtonLabel,openBugReport,toggleFocusFromButton,type BugButtonProps} from './bugControl';
-import {BUG_HEIGHT,BUG_WIDTH,bugBounds,clampBugPoint,DOCKED_REPORT_BUTTON_WIDTH,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize,normalizedBugPoint,resolveBugPoint,setBugPosition,useBugPosition,type BugBounds,type BugPoint} from './bugPosition';
+import {bugBounds,clampBugPoint,DOCKED_REPORT_BUTTON_WIDTH,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize,normalizedBugPoint,resolveBugPoint,setBugPosition,useBugPosition,type BugBounds,type BugPoint} from './bugPosition';
 import {recordDiagnosticEvent,recordDiagnosticLog} from '../core/diagnostics';
 import {protectBugControlGesture} from '../platform/legacy';
 import {createBugGestureProtection} from './bugGestureProtection';
-export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false,history,matchStatus,matchClock,focused=false,onToggleFocus}:BugButtonProps={}){
+export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false,history,matchStatus,matchClock,focused=false,onToggleFocus}:BugButtonProps){
   const insets=useSafeAreaInsets(),{width,height}=useWindowDimensions(),saved=useBugPosition();
-  const grouped=Boolean(onToggleFocus),docked=Boolean(toolbarLinks)&&!focused,compact=matchControlsSize(width,insets);
-  const size=docked?matchDockSize(width,insets,Boolean(history)):grouped?compact:{width:BUG_WIDTH,height:BUG_HEIGHT};
+  const grouped=Boolean(onToggleFocus),docked=!focused,compact=matchControlsSize(width,insets);
+  const size=docked?matchDockSize(width,insets,Boolean(history)):compact;
   const {width:controlWidth,height:controlHeight}=size;
   const split=docked&&size.height>MATCH_DOCK_HEIGHT;
   const bounds=bugBounds(width,height,insets,undefined,size);
@@ -93,7 +93,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false
   },[limits,origin,translation]);
   // The direct detector attaches to the transformed control itself. A separate
   // layout-less detector host gives Android accessibility a zero-height parent.
-  const pan=useMemo(()=>Gesture.Pan().enabled(!docked||grouped).minDistance(5).maxPointers(1)
+  const pan=useMemo(()=>Gesture.Pan().enabled(grouped).minDistance(5).maxPointers(1)
     .runOnJS(false).cancelsTouchesInView(true)
     .onTouchesDown(event=>{
       'worklet';
@@ -150,7 +150,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false
       {matchStatus&&<Text testID="history-status" accessibilityLiveRegion="polite" numberOfLines={matchClock?1:2} style={styles.historyStatus}>{matchStatus}</Text>}
       {matchClock}
     </View>}
-    {docked?toolbarLinks?.(reportControls):reportControls}
+    {docked?toolbarLinks(reportControls):reportControls}
   </Animated.View></GestureDetector>;
 }
 const styles=StyleSheet.create({position:{position:'absolute',flexDirection:'row',direction:'ltr',backgroundColor:'#171c2a',borderWidth:1,borderColor:'#3b4760',borderRadius:8,zIndex:2147483647,elevation:100},

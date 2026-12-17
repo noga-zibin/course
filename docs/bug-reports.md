@@ -1,11 +1,9 @@
 # Player bug reports and feature requests
 
-The bug icon is available on every BuildPlay web HTML page, including admin and
-sign-in pages, and in the native Portal. It opens a manual bug or feature report.
-The Portal's persistent icon replaces the old feedback category picker and
-its game, match, user and footer entry points. The icon floats at the top left
-outside matches. Each match starts with a top row containing the bug control,
-full screen, match menu and history controls. The row reserves its own space
+Use the bug icon in the BuildPlay header or the required login window to
+report a bug or request a feature. Opening a menu, profile or other dialog
+keeps the icon out of the way. Each match starts with a top row containing
+the bug icon, Full screen, match menu and history controls. The row reserves space
 above the board. Its status shows whose turn it is, when the match is finished,
 or the move number during replay. End returns to the live position, and history
 controls are disabled when they have no effect. Drag the row or use Full screen
@@ -14,9 +12,9 @@ Exit full screen buttons and can be dragged clear of other controls. The
 closable menu dialog contains the game name, players, current turn,
 instructions, navigation and leaving controls. Opening it preserves the
 board's size and position.
-Its position stays within the visible screen and follows the user across app
-screens and dialogs during the session. The bug icon captures the
-current screen before opening the reporting dialog. The dialog previews the
+
+The bug icon captures the current screen before opening the reporting dialog.
+The dialog previews the
 attachment and accepts one description of a bug or feature request.
 Native draft editing stays inside the displayed form, without relaying every
 controlled input value through the modal overlay. The report adjusts around
@@ -24,10 +22,10 @@ the keyboard, and an unsent draft survives closing and reopening the dialog.
 A successful submission clears only its submitted text, preserving newer edits
 made before the response arrives.
 
-Other web pages use the same glyph in a draggable bottom-right control.
+Standalone pages with a top bar use the same glyph in that header.
 Embedded pages share their parent's control and forward unexpected errors only
 to a same-origin parent. Once the Portal mounts, its existing reporter takes
-over from the early web recorder, keeping one visible icon.
+over from the early web recorder.
 
 On supported browsers, the bug icon opens the browser's screen-sharing picker.
 Choose the current BuildPlay tab to capture one frame of the visible page.
@@ -37,7 +35,7 @@ When the browser cannot verify or capture the tab, the user cancels or denies
 permission, or the page contains password inputs or elements marked
 `data-private`, BuildPlay falls back to `html-to-image`. This method clones
 the visible viewport, preserves nested scroll positions in the copy, omits
-private elements and floating report controls, and rasterizes the result.
+private elements and report dialogs, and rasterizes the result.
 
 Native builds use `react-native-view-shot` to capture the current window or
 the active app modal's native view. Both platforms compress screenshots to

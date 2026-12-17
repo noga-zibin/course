@@ -22,7 +22,7 @@ ADMIN_FILES = frozenset({"stats.html", "feedback.html", "console.html"})
 ADMIN_SIGNIN = frozenset({"/auth/admin-login", "/auth/admin-session",
                           "/static/admin-login.html", "/static/admin-login.js"})
 PUBLIC_PAGES = frozenset({"/", "/portal", "/auth/admin-login"})
-REPORTING_VERSION = "16"
+REPORTING_VERSION = "17"
 OUTBOX_SCRIPT = b'<script src="/static/shared/bug-report-outbox.js?v=4"></script>'
 STORAGE_SCRIPT = b'<script src="/static/shared/device-storage.js?v=1"></script>'
 _HEAD = re.compile(br"<head(?:\s[^>]*)?>", re.I)
