@@ -151,7 +151,12 @@ state when an earlier run's result cannot be reconstructed. A completion-only
 record establishes that the worker finished the run. The attempt total alone
 cannot establish the retry cause, elapsed review time or whether a timeout
 occurred. A start-to-finish interval measures elapsed time since the recorded
-worker start. A delivery timestamp records worker bookkeeping.
+worker start. The worker records this start only once, before the investigation
+path, so it does not establish an agent launch or the timing of later attempts.
+Use explicit failure events to identify recorded retry causes. A
+`CodexInterrupted` event near the runtime limit is consistent with a timeout,
+but the same exception also records a lost session. A delivery timestamp
+records worker bookkeeping.
 
 Use scheduling evidence to assess dispatch order and lateness. A poll can
 advance the saved due time without incrementing attempts. If a snapshot due
