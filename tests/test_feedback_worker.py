@@ -31,6 +31,9 @@ def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
     def audit(*_):
         packet = json.loads((tmp_path / "activity.json").read_text())
         assert packet[0]["finished"] is None
+        assert packet[0]["due"] == job["due"]
+        assert packet[0]["priority"] == job["priority"]
+        assert packet[0]["snapshot_at"] >= packet[0]["created"]
         worker.finish(tmp_path, job)
         return {"findings": "The saved review missed a check.", "changes": "", "reviews": [
             {"run": job["run"], "finding": "Carry forward the missing check.", "revisit": True},
@@ -204,6 +207,33 @@ def test_retry_records_only_safe_validation_details(worker, tmp_path, capsys):
     log = capsys.readouterr().out
     assert "ReviewResultError: Unknown outcome" in log
     assert "private report text" not in log
+
+
+def test_missing_build_route_records_retry_episode_and_escalation(worker, tmp_path):
+    identifier = "a" * 32
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "one", "submission")
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    api = Mock()
+    api.request.side_effect = RuntimeError("Bug-report API returned HTTP 404")
+    row = {"id": identifier, "updated_at": "version"}
+    policy = dict.fromkeys(("authorization_declined", "authorization_pending", "explicitly_authorized"), False)
+
+    for attempt in range(40):
+        assert job["attempts"] == attempt
+        assert worker.restricted_turn(tmp_path, {}, job, row, api, policy) is None
+        with worker.queue.database(tmp_path) as db:
+            job = db.execute("SELECT * FROM jobs").fetchone()
+
+    with pytest.raises(worker.BuildRouteUnavailable) as failure:
+        worker.restricted_turn(tmp_path, {}, job, row, api, policy)
+    worker.failed(tmp_path, job, "review", failure.value)
+    with worker.queue.database(tmp_path) as db:
+        events = [event["kind"] for event in db.execute("SELECT kind FROM activity ORDER BY id")]
+        saved = db.execute("SELECT * FROM jobs").fetchone()
+    assert events == ["queued", "Build poll: HTTP 404, retry in 30s", "Build poll: HTTP 404, using capped backoff"]
+    assert saved["attempts"] == 41
+    assert saved["finished"] is None
 
 
 def test_substantial_portal_changes_require_explicit_approval(worker):

@@ -236,4 +236,8 @@ After verification, a waiting game can resume in isolation. Sessions stop at
 
 Trusted accounts see **Approvals** in the Portal menu, with a red count of pending proposals. Each proposal includes a summary and a link to its report, screenshot, attachments and conversation. Reviewers can approve or decline from either view. A decision resumes the report's agent and removes the proposal from the queue. The review worker sends Yoav one email per proposal still pending after 72 hours. The hourly evaluator sees operational metadata only.
 
+In the hourly activity packet, event IDs and creation times give the event order. Attempt totals, due times, priorities, and finish and delivery timestamps describe the job at the packet snapshot. A scheduled run with a future due time is waiting by design. Eligible background work can wait for another background run because dispatch reserves capacity for live arrivals. A review-start event marks worker processing, which can include API polling or resuming a prepared result.
+
+When the Build poll returns HTTP 404, the worker records the first short retry in that episode and labels the later transition to capped backoff if the failure persists. The short retries are spaced 30 seconds apart. The activity identifies the failing worker operation. Establishing why the endpoint returned 404 requires separate operational evidence.
+
 Manage account trust with `python3 ops/bug-reports/reporter_trust.py USER_UUID on` or `off`. The private backend settings `bug_reports.feedback_owner_id` and `feedback_approval_thread` still identify the verified owner account and the worker's authorization scope. Open the queue at `/portal#approvals` or a pending proposal at `/portal#approvals=REPORT_ID`.

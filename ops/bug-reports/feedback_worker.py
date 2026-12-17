@@ -134,6 +134,10 @@ class ReviewResultError(ValueError):
     """A validation failure with a fixed message safe for the activity log."""
 
 
+class BuildRouteUnavailable(RuntimeError):
+    """Build polling returned HTTP 404 after the short deployment retries."""
+
+
 def checked_result(result, contactable, *, handled_reply=False, current_state=None):
     stage = result["state"]
     if stage == "acknowledged":
@@ -344,10 +348,18 @@ def restricted_turn(state, config, job, row, api, policy):
     except RuntimeError as exc:
         # A rolling deploy can put the dispatcher ahead of the loopback server.
         # Leave the job queued. Never fall back to direct review.
-        if str(exc) != "Bug-report API returned HTTP 404" or job["attempts"] >= 40:
+        if str(exc) != "Bug-report API returned HTTP 404":
             raise
+        if job["attempts"] >= 40:
+            raise BuildRouteUnavailable() from None
         with queue.database(state) as db:
-            db.execute("UPDATE jobs SET due=?,attempts=attempts+1 WHERE seq=?", (time.time()+30, job["seq"]))
+            changed = db.execute(
+                """UPDATE jobs SET due=?,attempts=attempts+1,error=?
+                   WHERE seq=? AND finished IS NULL""",
+                (time.time() + 30, "Build poll: HTTP 404", job["seq"]),
+            )
+            if changed.rowcount and job["error"] != "Build poll: HTTP 404":
+                log_event(db, job["seq"], "Build poll: HTTP 404, retry in 30s")
         return None
     stage = reply["stage"]
     if stage == "running":
@@ -565,6 +577,8 @@ def failed(state, job, phase, exc):
     error = phase + ": " + type(exc).__name__
     if isinstance(exc, ReviewResultError):
         error += ": " + str(exc)
+    elif isinstance(exc, BuildRouteUnavailable):
+        error = "Build poll: HTTP 404, using capped backoff"
     elif isinstance(exc, RuntimeError) and str(exc).startswith("Bug-report API returned HTTP "):
         error += " " + str(exc).split()[-1]
     delay = min(1800, 15 * 2 ** min(job["attempts"], 7))
@@ -610,10 +624,11 @@ def evaluate(state, config):
         print("No new feedback activity", flush=True)
     while after < end:
         with queue.database(state) as db:
+            snapshot_at = time.time()
             packet = [dict(r) for r in db.execute("""SELECT a.id AS event_id,a.kind,a.created,j.run,
-                j.source,j.attempts,j.finished,j.delivered
+                j.source,j.attempts,j.finished,j.delivered,j.due,j.priority,? AS snapshot_at
                 FROM activity a JOIN jobs j ON j.seq=a.job WHERE a.id>? AND a.id<=? ORDER BY a.id LIMIT 32""",
-                (after, end))]
+                (snapshot_at, after, end))]
         known = {item["run"]: item for item in packet}
         with agent.checkout(config, state) as repo:
             path = repo.parent / "activity.json"
@@ -621,6 +636,9 @@ def evaluate(state, config):
             result = agent.invoke(repo, f"Audit only the operational feedback activity in {path}. "
                 "Check timeouts, retries, stuck work and ordering. Never access player reports, private "
                 "files, conversations, the ledger or attachments. Use only this packet and repository code. "
+                "Use event timestamps for chronology. Attempts, due, priority, finished and delivered are "
+                "job values at snapshot_at, not values at each event. A review start does not prove an "
+                "agent launched. A delivery timestamp does not prove the player received a message. "
                 "Make evidence-based process improvements in the versioned instructions "
                 "or Python worker if needed, fetch/rebase and push directly to main. For worker code document "
                 "the required service rollout in changes. Do not edit the queue, contact players, change reports "
@@ -635,8 +653,8 @@ def evaluate(state, config):
                 not isinstance(result["changes"], str) or not isinstance(reviews, list)
                 or any(not isinstance(r, dict) or not isinstance(r.get("finding"), str) or not r["finding"].strip()
                        or type(r.get("revisit")) is not bool for r in reviews)
-                or len(reviews) != len(known) or {r.get("run") for r in reviews} != set(known)):
-            raise ValueError("Audit did not cover each run")
+                or [r.get("run") for r in reviews] != list(known)):
+            raise ValueError("Audit did not cover each run in packet order")
         with queue.database(state) as db:
             for review_item in reviews:
                 run = review_item["run"]
