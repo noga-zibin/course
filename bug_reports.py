@@ -837,7 +837,9 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
             return None
         # Recheck the canonical account on every read. Approval of one proposal
         # and trust flags in submitted diagnostics grant no access.
-        user = store.get_user(reporter)
+        # Use a transaction read to bypass other workers' short-lived account caches.
+        with platform._lock:
+            user = store.get_user(reporter)
         if (not can_review_feedback(user, request.app.state.bug_report_config)
                 or user.id != reporter or not user.linked_accounts):
             return None

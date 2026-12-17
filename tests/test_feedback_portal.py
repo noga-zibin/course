@@ -54,6 +54,23 @@ def test_audit_rechecks_reporter_trust_and_only_returns_manual_text(api):
     assert api.local.get(path, headers=headers).json() is None
 
 
+def test_audit_recognizes_verified_owner_but_excludes_guest_reports(api):
+    from game_platform.config import BugReportConfig
+    owner = verified_user(api, "Owner", "google")
+    guest = api.new_user("Guest")
+    api.client.app.state.bug_report_config = BugReportConfig(feedback_owner_id=owner)
+    headers = {"X-Automation-Name": "codex-reviewer"}
+    assert api.local.put(f"/admin/report-trust/{guest}?trusted=true", headers=headers).is_success
+    for reporter in (owner, guest):
+        identifier = api.request("POST", "/bug-reports", as_user=reporter, json=payload()).json()["id"]
+        response = api.local.get(f"/admin/bug-reports/{identifier}/audit", headers=headers)
+        assert response.is_success
+        if reporter == owner:
+            assert response.json()["trusted_report"]["text"] == payload()["text"]
+        else:
+            assert response.json() is None
+
+
 def test_private_thread_replies_transitions_and_notification(api):
     reporter = api.new_user("Reporter")
     other = api.new_user("Other")
@@ -217,6 +234,7 @@ def test_trusted_reviewer_decides_the_current_proposal(api):
     assert api.ok("GET", detail + "/events", as_user=reviewer)["items"][0]["text"] == "Waiting for a decision."
     assert api.request("POST", detail, as_user=reviewer, json={**choice, "version": "stale"}).status_code == 409
     assert api.request("POST", detail, as_user=reviewer, json=choice).is_success
+    assert api.local.get(path + "/audit", headers={"X-Automation-Name": "codex-reviewer"}).json() is None
     assert api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()["authorization"]["recorded_by"] == "portal-approver:" + reviewer
     assert api.request("POST", detail, as_user=owner, json=choice).status_code == 409
     assert api.request("GET", detail + "/events", as_user=reviewer).status_code == 404
