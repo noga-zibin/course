@@ -1,6 +1,25 @@
 import {expect, test} from '@playwright/test';
 import {createGame, createUser, loginAs, selectDrawerItem, uniqueName} from './helpers';
 
+test('Build clears its history error after a successful retry',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Build history'));
+  await loginAs(page,user);
+  await page.clock.install();
+  const title='Earlier conversation';
+  let requests=0;
+  await page.route('**/me/feedback',route=>{
+    if(++requests===1)return route.fulfill({status:503,json:{detail:'History temporarily unavailable'}});
+    const now=new Date().toISOString();
+    return route.fulfill({json:{items:[{id:'a'.repeat(32),title,state:'closed',created_at:now,updated_at:now}]}});
+  });
+  await page.goto('/portal#build');
+  const error=page.getByText('History temporarily unavailable',{exact:true});
+  await expect(error).toBeVisible();
+  await page.clock.fastForward(30_000);
+  await expect(page.getByRole('button',{name:new RegExp(title)})).toBeVisible();
+  await expect(error).toHaveCount(0);
+});
+
 test('Build starts a game or report in one conversation and follows the selected game',async({page,request})=>{
   const user=await createUser(request,uniqueName('Build'));
   await loginAs(page,user);

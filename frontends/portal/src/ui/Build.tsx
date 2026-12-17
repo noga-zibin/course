@@ -87,6 +87,7 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
   const {p,openAccount}=useApp();
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
   const [index,setIndex]=useState<Index|null>(null);
+  const [historyError,setHistoryError]=useState('');
   const [draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [refresh,setRefresh]=useState(0);
   const [deleting,setDeleting]=useState<Summary|null>(null);
@@ -127,8 +128,9 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
         const data=await api.request<Index>('GET','/me/feedback',undefined,p.account);
         if(!live)return;
         setIndex(data);
+        setHistoryError('');
         watchOpen=data.items.some(item=>item.state==='open'||item.state==='investigating');
-      }catch(e){if(live)setError(problem(e));}
+      }catch(e){if(live)setHistoryError(problem(e));}
       if(live)timer=setTimeout(load,watchOpen?10000:30000);
     };
     void load(true);return ()=>{live=false;clearTimeout(timer);};
@@ -169,7 +171,8 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
       <Button onPress={()=>submit()} busy={busy} disabled={busy||(!draft.trim()&&!attachments.items.length)}>{copyText('Start conversation')}</Button>
     </Row>
     {!!error&&<Notice error>{error}</Notice>}{!!notice&&<Notice>{notice}</Notice>}
-    {!index?<Copy muted>{copyText('Loading…')}</Copy>:!index.items.length?<Copy muted>{copyText('No conversations yet.')}</Copy>:
+    {!!historyError&&<Notice error>{historyError}</Notice>}
+    {!index?(historyError?null:<Copy muted>{copyText('Loading…')}</Copy>):!index.items.length?<Copy muted>{copyText('No conversations yet.')}</Copy>:
       conversationGroups(index.items).filter(group=>group.rows.length).map(group=>
         <View key={group.title} style={{gap:10}}><Title small>{copyText(group.title)}</Title>
           {group.rows.map(item=><Card key={item.id}>
