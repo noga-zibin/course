@@ -153,7 +153,13 @@ cannot establish the retry cause, elapsed review time or whether a timeout
 occurred. A start-to-finish interval measures elapsed time since the recorded
 worker start. A delivery timestamp records worker bookkeeping.
 
-Use scheduling evidence to assess dispatch order and lateness. If the packet
-lacks due times, priorities or the set of eligible jobs, report the observed
-event order and qualify what can be concluded about dispatch. Request a revisit
-only when evidence identifies a completed outcome that needs correction.
+Use scheduling evidence to assess dispatch order and lateness. A poll can
+advance the saved due time without incrementing attempts. If a snapshot due
+time falls after the recorded start, report the two observations and leave
+original dispatch timing and the reason for the reschedule open unless the
+packet establishes them. Use a queued follow-up's due time and the snapshot
+time to distinguish scheduled waiting from overdue work. The worker can
+enqueue a successor before recording its predecessor's completion. If the
+packet lacks the eligible job set, report the observed event order and qualify
+what can be concluded about dispatch. Request a revisit only when evidence
+identifies a completed outcome that needs correction.
