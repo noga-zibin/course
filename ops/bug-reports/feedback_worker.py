@@ -138,6 +138,14 @@ class BuildRouteUnavailable(RuntimeError):
     """Build polling returned HTTP 404 after the short deployment retries."""
 
 
+CLOSURE_ASSESSMENT_ERROR = "Closure requires assessed changes"
+CLOSURE_ASSESSMENT_INSTRUCTIONS = (
+    "Both closed and verified require an integer score from 0 to 10 and a nonempty changes_summary. "
+    "For a resolved no-change case, summarize the assessed disposition in changes_summary. "
+    "If an outstanding check prevents closure, use the appropriate pending state and specify the next check."
+)
+
+
 def checked_result(result, contactable, *, handled_reply=False, current_state=None):
     stage = result["state"]
     if stage == "acknowledged":
@@ -158,7 +166,7 @@ def checked_result(result, contactable, *, handled_reply=False, current_state=No
     if stage in ("pending_user", "pending_owner", "pending", "pending_verification") and not result["next_steps"].strip():
         raise ReviewResultError("Pending outcomes require a next step")
     if stage in ("closed", "verified") and (score is None or not result["changes_summary"].strip()):
-        raise ReviewResultError("Closure requires assessed changes")
+        raise ReviewResultError(CLOSURE_ASSESSMENT_ERROR)
     same_verification_phase = stage == current_state == "pending_verification"
     if stage != "acknowledged" and contactable and not same_verification_phase and not result["message"].strip():
         raise ReviewResultError("Reporter message is required")
@@ -193,6 +201,10 @@ def finish(state, job, delivery=None, *, event="review completed"):
 
 
 def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=()):
+    # Match a worker-generated rejection and add fixed guidance without passing job error text through.
+    if job["error"] == f"review: ReviewResultError: {CLOSURE_ASSESSMENT_ERROR}":
+        prompt += (" The worker rejected the previous closure because its score or changes_summary was missing. "
+                   + CLOSURE_ASSESSMENT_INSTRUCTIONS)
     if row.get("automatic") or not row.get("reporter_user_id"):
         return agent.invoke(repo, prompt, agent.REPORT, thread_file=thread, run=job["run"], images=images)
     path = repo.parent / "public-analysis.txt"
@@ -317,8 +329,9 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game)
             "Approval cannot expand that scope. Never introduce game-specific platform code. "
             "Integrate main, push directly, use CI and verify the deployed behavior before reporting verified. "
             f"Previous published commit to verify if present: {commit}. "
-            "Use pending_verification with the full pushed SHA until verified. For no change use closed "
-            "with score and changes_summary. Always supply investigation, rationale, a concise public message "
+            "Use pending_verification with the full pushed SHA until verified. "
+            f"{CLOSURE_ASSESSMENT_INSTRUCTIONS} "
+            "Always supply investigation, rationale, a concise public message "
             "and next_steps for pending work. Leave game_id empty.")
         result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False), True,
                                 current_state=row.get("feedback_state"))

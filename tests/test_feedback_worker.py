@@ -481,11 +481,33 @@ def test_private_review_unit_uses_ledger_run(worker, tmp_path, monkeypatch, row)
     images = (tmp_path / "evidence.png",)
     api = Mock()
 
-    result = worker.conversation_turn(repo, "prompt", thread, row, {"run": run}, api, False, images=images)
+    result = worker.conversation_turn(repo, "prompt", thread, row, {"run": run, "error": None},
+                                      api, False, images=images)
 
     assert result == {"state": "pending"}
     invoke.assert_called_once_with(repo, "prompt", worker.agent.REPORT, thread_file=thread, run=run, images=images)
     api.request.assert_not_called()
+
+
+def test_retry_reviewer_gets_closure_requirements(worker, tmp_path, monkeypatch):
+    invoke = Mock()
+    monkeypatch.setattr(worker.agent, "invoke", invoke)
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, "a" * 32, "one", "followup")
+        job = db.execute("SELECT * FROM jobs").fetchone()
+    result = worker.disposition("Resolved without a change.")
+    result["score"] = None
+    with pytest.raises(worker.ReviewResultError) as failure:
+        worker.checked_result(result, False)
+    worker.failed(tmp_path, job, "review", failure.value)
+    with worker.queue.database(tmp_path) as db:
+        retry = db.execute("SELECT * FROM jobs").fetchone()
+
+    worker.conversation_turn(tmp_path, "Review the result.", None, {}, retry, Mock(), False)
+
+    prompt = invoke.call_args.args[1]
+    assert "worker rejected the previous closure" in prompt
+    assert "Both closed and verified require an integer score from 0 to 10 and a nonempty changes_summary" in prompt
 
 
 def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monkeypatch):
@@ -510,7 +532,7 @@ def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monke
     api.request.side_effect = state
     with pytest.raises(RuntimeError, match="unit stopped"):
         worker.conversation_turn(tmp_path/"repo", "", tmp_path/"thread", {"id":"a"*32,"reporter_user_id":"reporter"},
-                                 {"run":run}, api, False)
+                                 {"run":run, "error":None}, api, False)
 
 
 @pytest.mark.parametrize("trusted,automatic,direct", [(False, False, False), (True, True, False), (True, False, True)])
