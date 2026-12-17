@@ -7,7 +7,7 @@
     },
     {
       "kind": "paragraph",
-      "text": "Last updated: December 16, 2026."
+      "text": "Last updated: December 17, 2026."
     },
     {
       "kind": "paragraph",
@@ -58,7 +58,7 @@
     },
     {
       "kind": "paragraph",
-      "text": "BuildPlay asks before each Build message or manual report. With your permission, it shares the conversation, attached files and any report diagnostics with OpenAI to create or edit games, investigate issues and respond. You can remove a screenshot before sending. You can still play and chat if you decline."
+      "text": "BuildPlay asks before sharing Build conversations and attachments with OpenAI to create or edit games, investigate issues and respond. If you agree, BuildPlay remembers your permission for future messages and conversations from your account on this device. You can withdraw it in Account. The bug reporter asks separately for each manual report, which may include diagnostics. You can remove a screenshot before sending. You can still play and chat if you decline."
     },
     {
       "kind": "paragraph",

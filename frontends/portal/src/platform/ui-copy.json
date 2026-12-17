@@ -6956,14 +6956,14 @@
     "hi": "संपर्क मिलान। जब आप अपने फ़ोन या Google से संपर्क आयात करते हैं, तो BuildPlay उनके नाम, ईमेल पते और फ़ोन नंबर आपके खाते में सहेजता है, भले ही वे अभी शामिल न हुए हों। बाद में लॉग इन करने पर हम फिर मिलान करते हैं और नया मिलान मिलने पर आपको सूचित करते हैं। निमंत्रण भेजने का निर्णय आपका है। आपका खाता मिटाने पर आयात किए गए संपर्क भी मिट जाते हैं। आयात वैकल्पिक है। अपलोड करने से पहले कुछ या सभी उपलब्ध संपर्क चुनें। इन्हें कभी भी मिटाने के लिए चैट खोलें, फिर नई चैट में आयात किए गए संपर्क मिटाएं चुनें।",
     "ar": "مطابقة جهات الاتصال. عند استيراد جهات الاتصال من هاتفك أو Google، يحفظ BuildPlay أسماءها وعناوين بريدها الإلكتروني وأرقام هواتفها في حسابك، بما فيها جهات الاتصال التي لم تنضم بعد. نتحقق من التطابقات عند تسجيل الدخول لاحقًا ونبلغك عند العثور على تطابق جديد. أنت تختار ما إذا كنت تريد إرسال دعوات. يؤدي حذف حسابك إلى إزالة جهات الاتصال التي استوردتها. الاستيراد اختياري. اختر بعض جهات الاتصال المتاحة أو كلها قبل الرفع. لحذفها في أي وقت افتح المحادثات ثم محادثة جديدة واختر حذف جهات الاتصال المستوردة."
   },
-  "Last updated: December 16, 2026.": {
-    "es": "Última actualización: 16 de diciembre de 2026.",
-    "fr": "Dernière mise à jour : 16 décembre 2026.",
-    "de": "Zuletzt aktualisiert: 16. Dezember 2026.",
-    "pt": "Última atualização: 16 de dezembro de 2026.",
-    "zh": "最后更新：2026年12月16日。",
-    "hi": "अंतिम अपडेट: 16 दिसंबर 2026।",
-    "ar": "آخر تحديث: 16 ديسمبر 2026."
+  "Last updated: December 17, 2026.": {
+    "es": "Última actualización: 17 de diciembre de 2026.",
+    "fr": "Dernière mise à jour : 17 décembre 2026.",
+    "de": "Zuletzt aktualisiert: 17. Dezember 2026.",
+    "pt": "Última atualização: 17 de dezembro de 2026.",
+    "zh": "最后更新：2026年12月17日。",
+    "hi": "अंतिम अपडेट: 17 दिसंबर 2026।",
+    "ar": "آخر تحديث: 17 ديسمبر 2026."
   },
   "Import all ({count})": {
     "es": "Importar todos ({count})",
@@ -7037,14 +7037,14 @@
     "hi": "स्क्रीनशॉट वापस लाएं",
     "ar": "استعادة لقطة الشاشة"
   },
-  "BuildPlay asks before each Build message or manual report. With your permission, it shares the conversation, attached files and any report diagnostics with OpenAI to create or edit games, investigate issues and respond. You can remove a screenshot before sending. You can still play and chat if you decline.": {
-    "es": "BuildPlay pide permiso antes de enviar cada mensaje de creación o informe manual. Si aceptas, comparte la conversación, los archivos adjuntos y los datos de diagnóstico del informe con OpenAI para crear o editar juegos, investigar problemas y responder. Puedes quitar la captura de pantalla antes de enviar. Si rechazas, puedes seguir jugando y chateando.",
-    "fr": "BuildPlay demande votre accord avant chaque message de création ou signalement manuel. Avec votre accord, la conversation, les fichiers joints et les éventuelles données de diagnostic du signalement sont partagés avec OpenAI pour créer ou modifier des jeux, étudier les problèmes et répondre. Vous pouvez retirer la capture d’écran avant l’envoi. En cas de refus, vous pouvez toujours jouer et discuter.",
-    "de": "BuildPlay fragt vor jeder Nachricht im Bereich „Erstellen“ und jedem manuellen Bericht um Erlaubnis. Wenn du zustimmst, teilt BuildPlay die Unterhaltung, Anhänge und etwaige Diagnosedaten des Berichts mit OpenAI, um Spiele zu erstellen oder zu bearbeiten, Probleme zu untersuchen und zu antworten. Du kannst einen Screenshot vor dem Senden entfernen. Auch wenn du ablehnst, kannst du spielen und chatten.",
-    "pt": "O BuildPlay pede sua permissão antes de cada mensagem de criação ou relatório manual. Com sua autorização, compartilha a conversa, os anexos e os dados de diagnóstico do relatório com a OpenAI para criar ou editar jogos, investigar problemas e responder. Você pode remover uma captura de tela antes de enviar. Se recusar, ainda poderá jogar e conversar.",
-    "zh": "每次发送创建消息或手动提交报告前，BuildPlay 都会征求你的同意。经你同意后，BuildPlay 会与 OpenAI 分享对话、附件和报告中的诊断数据，以创建或修改游戏、调查问题并回复。你可以在发送前移除截图。拒绝后仍可玩游戏和聊天。",
-    "hi": "BuildPlay हर निर्माण संदेश या मैन्युअल रिपोर्ट भेजने से पहले आपकी अनुमति माँगता है। आपकी सहमति से यह गेम बनाने या बदलने, समस्याओं की जाँच करने और जवाब देने के लिए बातचीत, अटैचमेंट और रिपोर्ट में मौजूद निदान संबंधी डेटा OpenAI के साथ साझा करता है। भेजने से पहले आप स्क्रीनशॉट हटा सकते हैं। मना करने पर भी आप खेल सकते हैं और चैट कर सकते हैं।",
-    "ar": "يطلب BuildPlay إذنك قبل كل رسالة إنشاء أو بلاغ يدوي. إذا وافقت، يشارك المحادثة والملفات المرفقة وأي بيانات تشخيصية في البلاغ مع OpenAI لإنشاء الألعاب أو تعديلها والتحقيق في المشكلات والرد عليك. يمكنك إزالة لقطة الشاشة قبل الإرسال. وإذا رفضت، يمكنك الاستمرار في اللعب والدردشة."
+  "BuildPlay asks before sharing Build conversations and attachments with OpenAI to create or edit games, investigate issues and respond. If you agree, BuildPlay remembers your permission for future messages and conversations from your account on this device. You can withdraw it in Account. The bug reporter asks separately for each manual report, which may include diagnostics. You can remove a screenshot before sending. You can still play and chat if you decline.": {
+    "es": "BuildPlay pide permiso antes de compartir las conversaciones de Crear y sus archivos adjuntos con OpenAI para crear o editar juegos, investigar problemas y responder. Si aceptas, BuildPlay recuerda tu permiso para futuros mensajes y conversaciones de tu cuenta en este dispositivo. Puedes retirarlo en Cuenta. La herramienta de informes de errores pide permiso por separado para cada informe manual, que puede incluir datos de diagnóstico. Puedes quitar la captura de pantalla antes de enviar. Si rechazas, puedes seguir jugando y chateando.",
+    "fr": "BuildPlay vous demande votre accord avant de partager les conversations de la section Créer et leurs pièces jointes avec OpenAI pour créer ou modifier des jeux, étudier les problèmes et répondre. Si vous acceptez, BuildPlay mémorise votre accord pour les prochains messages et conversations de votre compte sur cet appareil. Vous pouvez le retirer dans Compte. L’outil de signalement demande une autorisation distincte pour chaque rapport manuel, qui peut inclure des données de diagnostic. Vous pouvez retirer la capture d’écran avant l’envoi. En cas de refus, vous pouvez toujours jouer et discuter.",
+    "de": "BuildPlay fragt dich, bevor es Unterhaltungen und Anhänge aus „Erstellen“ mit OpenAI teilt, um Spiele zu erstellen oder zu bearbeiten, Probleme zu untersuchen und zu antworten. Wenn du zustimmst, speichert BuildPlay deine Erlaubnis für künftige Nachrichten und Unterhaltungen deines Kontos auf diesem Gerät. Du kannst sie unter „Konto“ widerrufen. Das Fehlerformular fragt bei jedem manuellen Bericht gesondert nach. Der Bericht kann Diagnosedaten enthalten. Du kannst einen Screenshot vor dem Senden entfernen. Auch wenn du ablehnst, kannst du spielen und chatten.",
+    "pt": "O BuildPlay pede sua permissão antes de compartilhar as conversas e os anexos da seção Criar com a OpenAI para criar ou editar jogos, investigar problemas e responder. Se você aceitar, o BuildPlay lembrará sua permissão para futuras mensagens e conversas da sua conta neste dispositivo. Você pode retirá-la em Conta. A ferramenta de erros pede permissão separadamente para cada relatório manual, que pode incluir dados de diagnóstico. Você pode remover uma captura de tela antes de enviar. Se recusar, ainda poderá jogar e conversar.",
+    "zh": "BuildPlay 会在与 OpenAI 分享「创建」中的对话和附件之前征求你的同意，以创建或修改游戏、调查问题并回复。如果你同意，BuildPlay 会为你在这台设备上的账号记住此授权，适用于今后的消息和对话。你可以在「账号」中撤回授权。每次通过错误报告工具手动提交报告时，都会单独征求你的同意。报告可能包含诊断数据。你可以在发送前移除截图。拒绝后仍可玩游戏和聊天。",
+    "hi": "BuildPlay गेम बनाने या बदलने, समस्याओं की जाँच करने और जवाब देने के लिए “बनाएँ” की बातचीत और अटैचमेंट OpenAI के साथ साझा करने से पहले आपकी अनुमति माँगता है। अगर आप सहमत हैं, तो BuildPlay इस डिवाइस पर आपके खाते के भावी संदेशों और बातचीत के लिए आपकी अनुमति याद रखता है। आप खाता अनुभाग में अनुमति वापस ले सकते हैं। बग रिपोर्ट टूल हर मैन्युअल रिपोर्ट के लिए अलग से अनुमति माँगता है। रिपोर्ट में निदान संबंधी डेटा हो सकता है। भेजने से पहले आप स्क्रीनशॉट हटा सकते हैं। मना करने पर भी आप खेल सकते हैं और चैट कर सकते हैं।",
+    "ar": "يطلب BuildPlay إذنك قبل مشاركة محادثات قسم «إنشاء» ومرفقاتها مع OpenAI لإنشاء الألعاب أو تعديلها والتحقيق في المشكلات والرد عليك. إذا وافقت، يتذكر BuildPlay إذنك للرسائل والمحادثات القادمة لحسابك على هذا الجهاز. يمكنك سحب الإذن في «الحساب». تطلب أداة الإبلاغ عن الأخطاء إذنًا منفصلًا لكل بلاغ يدوي قد يتضمن بيانات تشخيصية. يمكنك إزالة لقطة الشاشة قبل الإرسال. وإذا رفضت، يمكنك الاستمرار في اللعب والدردشة."
   },
   "Send automatic error reports?": {
     "es": "¿Enviar informes de errores automáticos?",
@@ -7235,13 +7235,40 @@
     "hi": "इससे बातचीत बनाएँ से हट जाएगी और BuildPlay से जारी काम रोकने को कहा जाएगा।",
     "ar": "سيؤدي هذا إلى إزالة المحادثة من قسم الإنشاء وطلب إيقاف أي عمل جارٍ من BuildPlay."
   },
-  "Allow BuildPlay to share this conversation and attached files with OpenAI to build games, investigate reports and respond?": {
-    "es": "¿Permites que BuildPlay comparta esta conversación y los archivos adjuntos con OpenAI para crear juegos, investigar informes y responder?",
-    "fr": "Autorisez-vous BuildPlay à partager cette conversation et ses pièces jointes avec OpenAI pour créer des jeux, examiner les signalements et répondre ?",
-    "de": "Darf BuildPlay diese Unterhaltung und Anhänge mit OpenAI teilen, um Spiele zu erstellen, Meldungen zu prüfen und zu antworten?",
-    "pt": "Permitir que o BuildPlay compartilhe esta conversa e os arquivos anexos com a OpenAI para criar jogos, investigar relatos e responder?",
-    "zh": "允许 BuildPlay 与 OpenAI 分享此对话和附件，以创建游戏、调查报告并回复吗？",
-    "hi": "क्या BuildPlay को गेम बनाने, रिपोर्ट की जाँच करने और जवाब देने के लिए यह बातचीत और संलग्न फ़ाइलें OpenAI के साथ साझा करने दें?",
-    "ar": "هل تسمح لـ BuildPlay بمشاركة هذه المحادثة والمرفقات مع OpenAI لإنشاء الألعاب والتحقيق في البلاغات والرد؟"
+  "Allow BuildPlay to share this and future Build conversations and attachments with OpenAI to build games, investigate reports and respond?": {
+    "es": "¿Permites que BuildPlay comparta esta conversación y las futuras conversaciones de Crear, incluidos los archivos adjuntos, con OpenAI para crear juegos, investigar informes y responder?",
+    "fr": "Autorisez-vous BuildPlay à partager cette conversation et les prochaines de la section Créer, ainsi que leurs pièces jointes, avec OpenAI pour créer des jeux, examiner les signalements et répondre ?",
+    "de": "Darf BuildPlay diese und künftige Unterhaltungen im Bereich „Erstellen“ samt Anhängen mit OpenAI teilen, um Spiele zu erstellen, Meldungen zu prüfen und zu antworten?",
+    "pt": "Permitir que o BuildPlay compartilhe com a OpenAI esta e as próximas conversas da seção Criar e seus anexos para criar jogos, investigar relatos e responder?",
+    "zh": "允许 BuildPlay 与 OpenAI 分享本次及今后在「创建」中的对话和附件，以创建游戏、调查报告并回复吗？",
+    "hi": "क्या आप BuildPlay को गेम बनाने, रिपोर्ट की जाँच करने और जवाब देने के लिए “बनाएँ” में यह और आगे की बातचीत और उनके अटैचमेंट OpenAI के साथ साझा करने की अनुमति देते हैं?",
+    "ar": "هل تسمح لـ BuildPlay بمشاركة هذه المحادثة والمحادثات القادمة في قسم «إنشاء» ومرفقاتها مع OpenAI لإنشاء الألعاب والتحقيق في البلاغات والرد؟"
+  },
+  "This applies to your account on this device. You can change it in Account.": {
+    "es": "Este permiso se aplica a tu cuenta en este dispositivo. Puedes cambiarlo en Cuenta.",
+    "fr": "Cette autorisation concerne votre compte sur cet appareil. Vous pouvez la modifier dans Compte.",
+    "de": "Diese Erlaubnis gilt für dein Konto auf diesem Gerät. Du kannst sie unter „Konto“ ändern.",
+    "pt": "Essa permissão vale para sua conta neste dispositivo. Você pode alterá-la em Conta.",
+    "zh": "此授权适用于你在这台设备上的账号。你可以在「账号」中更改。",
+    "hi": "यह अनुमति इस डिवाइस पर आपके खाते के लिए है। आप इसे खाता अनुभाग में बदल सकते हैं।",
+    "ar": "ينطبق هذا الإذن على حسابك على هذا الجهاز. يمكنك تغييره في «الحساب»."
+  },
+  "You allowed BuildPlay to share Build conversations and attachments with OpenAI on this device.": {
+    "es": "Has permitido que BuildPlay comparta las conversaciones de Crear y sus archivos adjuntos con OpenAI en este dispositivo.",
+    "fr": "Sur cet appareil, vous avez autorisé BuildPlay à partager les conversations de la section Créer et leurs pièces jointes avec OpenAI.",
+    "de": "Du hast BuildPlay auf diesem Gerät erlaubt, Unterhaltungen und Anhänge aus „Erstellen“ mit OpenAI zu teilen.",
+    "pt": "Neste dispositivo, você permitiu que o BuildPlay compartilhe as conversas e os anexos da seção Criar com a OpenAI.",
+    "zh": "你已允许 BuildPlay 在这台设备上与 OpenAI 分享「创建」中的对话和附件。",
+    "hi": "इस डिवाइस पर आपने BuildPlay को “बनाएँ” की बातचीत और अटैचमेंट OpenAI के साथ साझा करने की अनुमति दी है।",
+    "ar": "سمحت لـ BuildPlay بمشاركة محادثات قسم «إنشاء» ومرفقاتها مع OpenAI على هذا الجهاز."
+  },
+  "Ask again next time": {
+    "es": "Volver a preguntar la próxima vez",
+    "fr": "Redemander la prochaine fois",
+    "de": "Beim nächsten Mal erneut fragen",
+    "pt": "Perguntar de novo na próxima vez",
+    "zh": "下次重新询问",
+    "hi": "अगली बार फिर पूछें",
+    "ar": "السؤال مجددًا في المرة القادمة"
   }
 }

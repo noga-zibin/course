@@ -22,7 +22,6 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await expect(page.getByRole('button',{name:'Remove status-screenshot.png'})).toBeVisible();
   const saved=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/me/feedback/'+id+'/messages');
   await page.getByRole('button',{name:'Send reply',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   expect((await saved).ok()).toBeTruthy();
   await expect(page.getByRole('textbox',{name:'Reply',exact:true})).toHaveValue('');
   await expect(page.getByText('This happens on the small screen.',{exact:true})).toBeVisible();

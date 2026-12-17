@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test';
-import {createGame, createUser, loginAs, uniqueName} from './helpers';
+import {createGame, createUser, loginAs, selectDrawerItem, uniqueName} from './helpers';
 
 test('Build starts a game or report in one conversation and follows the selected game',async({page,request})=>{
   const user=await createUser(request,uniqueName('Build'));
@@ -34,4 +34,48 @@ test('Build starts a game or report in one conversation and follows the selected
   await expect(page.getByRole('link',{name:'Play Board'})).toHaveAttribute('href','/game/'+gameId);
   await expect(page.getByTestId('conversation-history').getByRole('button',{name:'Delete conversation'})).toBeVisible();
   expect(requests).not.toContain('/me/game-builds');
+});
+
+test('Build remembers approval across conversations on this device until withdrawn, separately for each account',async({page,request,baseURL})=>{
+  if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
+  const alice=await createUser(request,uniqueName('Build Alice'));
+  const bob=await createUser(request,uniqueName('Build Bob'));
+  await loginAs(page,alice);
+  await page.goto('/portal#build');
+  const start=async(text:string)=>{
+    await page.getByRole('textbox',{name:'What would you like to do?'}).fill(text);
+    await page.getByRole('button',{name:'Start conversation',exact:true}).click();
+  };
+  const allow=page.getByRole('button',{name:'Allow and send',exact:true});
+  const close=page.getByRole('button',{name:'Close dialog',exact:true});
+  await start('Show shorter move descriptions.');
+  await expect(page.getByText(/this and future Build conversations/)).toBeVisible();
+  await allow.click();
+  const back=page.getByRole('button',{name:'Back to Build',exact:true});
+  await back.click();
+  await page.reload();
+  await start('Use larger text on the board.');
+  await expect(page.getByTestId('conversation-history')).toContainText('Use larger text on the board.');
+  await back.click();
+
+  // A second account uses the same browser storage.
+  const other=await page.context().newPage();
+  await loginAs(other,bob);
+  await other.goto('/portal#build');
+  await other.getByRole('textbox',{name:'What would you like to do?'}).fill('Please improve the contrast.');
+  await other.getByRole('button',{name:'Start conversation',exact:true}).click();
+  await expect(other.getByRole('button',{name:'Allow and send',exact:true})).toBeVisible();
+  await other.close();
+
+  await page.reload();
+  await selectDrawerItem(page,'account');
+  const reset=page.getByRole('button',{name:'Ask again next time',exact:true});
+  await reset.click();
+  await expect(reset).toHaveCount(0);
+  await close.click();
+  await start('Show the move number.');
+  await expect(allow).toBeVisible();
+  await close.click();
+  await page.getByRole('button',{name:'Start conversation',exact:true}).click();
+  await expect(allow).toBeVisible();
 });

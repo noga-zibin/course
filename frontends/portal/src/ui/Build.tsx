@@ -1,5 +1,5 @@
 import {SafetyReport} from './SafetyReport';
-import {AIConfirmation} from './AIConsent';
+import {useBuildConsent} from './AIConsent';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import {ThreadLayout} from './ThreadLayout';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
@@ -111,7 +111,7 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
   const attachments=useAgentAttachments();
   const initialAttempt=useRef({key:'',id:''});
   const submitting=useRef(false);
-  const [review,setReview]=useState(false);
+  const consent=useBuildConsent(p.baseUrl,p.account?.id);
   const active=useRef(true);
   useEffect(()=>{active.current=true;return ()=>{active.current=false;};},[]);
   useEffect(()=>{
@@ -133,10 +133,11 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
     };
     void load(true);return ()=>{live=false;clearTimeout(timer);};
   },[api,p.account?.id,refresh,selected,feedbackSnapshot]);
-  const submit=async()=>{
+  const submit=async(approved=false)=>{
     if(submitting.current)return;
     submitting.current=true;setBusy(true);setError('');
     try{
+      if(!await consent.authorize(approved))return;
       const text=draft.trim()||copyText('Please review the attached files.');
       const files=await attachments.read();
       const body={text,screenshot:null,diagnostics:{},...(text.length<5?{build:true}:{})};
@@ -164,8 +165,8 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
     <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
     <Row>
       <AgentAttachmentButton draft={attachments} disabled={busy}/>
-      {review&&<AIConfirmation busy={busy} cancel={()=>setReview(false)} confirm={async()=>{setReview(false);await submit();}}/>}
-      <Button onPress={()=>setReview(true)} busy={busy} disabled={busy||(!draft.trim()&&!attachments.items.length)}>{copyText('Start conversation')}</Button>
+      {consent.dialog(busy,()=>submit(true))}
+      <Button onPress={()=>submit()} busy={busy} disabled={busy||(!draft.trim()&&!attachments.items.length)}>{copyText('Start conversation')}</Button>
     </Row>
     {!!error&&<Notice error>{error}</Notice>}{!!notice&&<Notice>{notice}</Notice>}
     {!index?<Copy muted>{copyText('Loading…')}</Copy>:!index.items.length?<Copy muted>{copyText('No conversations yet.')}</Copy>:
@@ -265,7 +266,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   const [state,setState]=useState('');
   const [progress,setProgress]=useState<Progress>({});
   const [confirmDelete,setConfirmDelete]=useState(false);
-  const [review,setReview]=useState(false);
+  const consent=useBuildConsent(p.baseUrl,p.account?.id);
   const removed=useRef(onRemoved);removed.current=onRemoved;
   const threadNotification=useCallback((item:InAppNotification)=>{
     const target=notificationTarget(item.url,p.baseUrl);
@@ -304,13 +305,14 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
     };
     void load();return ()=>{live=false;clearTimeout(timer);};
   },[api,path,p.account?.id,detail,refresh,reviewing]);
-  const reply=async()=>{
+  const reply=async(approved=false)=>{
     if(sending.current)return;
     sending.current=true;setBusy(true);setError('');
-    const text=draft.trim()||copyText('Please review the attached files.');
-    const key=JSON.stringify([text,attachments.items.map(item=>item.id)]);
-    if(attempt.current.key!==key)attempt.current={key,id:requestId()};
     try{
+      if(!await consent.authorize(approved))return;
+      const text=draft.trim()||copyText('Please review the attached files.');
+      const key=JSON.stringify([text,attachments.items.map(item=>item.id)]);
+      if(attempt.current.key!==key)attempt.current={key,id:requestId()};
       const files=await attachments.read();
       if(ended&&onNew){
         const receipt=await api.request<{id:string}>('POST','/bug-reports',
@@ -342,12 +344,12 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
     {detail&&<Copy small muted testID="build-stage" accessibilityLiveRegion="polite">{ended?copyText('Conversation ended'):progress.build_stage?stageLabel(progress.build_stage):label(state||detail.state)}</Copy>}
   </View>} reply={detail&&!approval?{
     label: copyText(ended?'What would you like to do?':'Reply'), sendLabel: copyText(ended?'Start conversation':'Send reply'), value: draft, maxLength: 4000,
-    onChangeText: setDraft, onSend: async()=>setReview(true), busy, attachments,
-  }:undefined} overlay={review?<AIConfirmation busy={busy} cancel={()=>setReview(false)} confirm={async()=>{setReview(false);await reply();}}/>:confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
+    onChangeText: setDraft, onSend: ()=>reply(), busy, attachments,
+  }:undefined} overlay={consent.dialog(busy,()=>reply(true))??(confirmDelete&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
     <Copy>{copyText('This removes the conversation from Build and asks BuildPlay to stop any work in progress.')}</Copy>
     <Row><Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>{copyText('Cancel')}</Button>
       <Button disabled={busy} busy={busy} onPress={deleteThread}>{copyText('Delete conversation')}</Button></Row>
-  </Dialog>} footer={detail&&!approval&&<Row>
+  </Dialog>)} footer={detail&&!approval&&<Row>
     <Button secondary compact disabled={busy} onPress={()=>setConfirmDelete(true)}>{copyText('Delete conversation')}</Button>
   </Row>}>
     {!!(error||approval?.error)&&<Notice error>{error||approval?.error}</Notice>}
