@@ -20,17 +20,20 @@ def preview_command():
         "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
         "--unit=buildplay-preview-" + secrets.token_hex(12), "--slice=buildplay-audits.slice",
         "--property=Type=exec", "--property=DynamicUser=yes",
+        "--property=PrivateIPC=yes", "--property=MemorySwapMax=0",
         "--property=PrivateNetwork=yes", "--property=PrivateDevices=yes",
         "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
         "--property=ProtectKernelTunables=yes", "--property=ProtectKernelModules=yes",
         "--property=ProtectControlGroups=yes", "--property=NoNewPrivileges=yes",
-        "--property=TemporaryFileSystem=/opt/game-platform:ro /tmp:size=256M,mode=1777",
+        "--property=TemporaryFileSystem=/opt/game-platform:ro "
+        "/run/preview-work:size=256M,nr_inodes=4096,mode=1777 /dev/shm:size=64M,mode=1777",
         f"--property=BindReadOnlyPaths={app}:/run/preview/app {script}:/run/preview/render.cjs",
-        "--property=InaccessiblePaths=-/run/credentials -/run/user -/run/systemd/private "
+        "--property=InaccessiblePaths=/tmp /var/tmp -/run/lock -/dev/mqueue -/run/credentials -/run/user -/run/systemd/private "
         "-/run/dbus/system_bus_socket -/run/docker.sock -/etc/game-platform",
         "--property=RuntimeMaxSec=45", "--property=MemoryMax=768M", "--property=TasksMax=96",
         "--property=Nice=15", "--property=IOSchedulingClass=idle",
-        "--setenv=XDG_CACHE_HOME=/tmp/cache", "--setenv=XDG_CONFIG_HOME=/tmp/config",
+        "--setenv=TMPDIR=/run/preview-work", "--setenv=HOME=/run/preview-work",
+        "--setenv=XDG_CACHE_HOME=/run/preview-work/cache", "--setenv=XDG_CONFIG_HOME=/run/preview-work/config",
         "--setenv=NODE_PATH=" + str(DEPOT / "current/game_platform/node_modules"),
         "--setenv=PLAYWRIGHT_BROWSERS_PATH=" + str(DEPOT / "browsers"),
         "/usr/bin/node", "/run/preview/render.cjs", "/run/preview/app",

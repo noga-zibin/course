@@ -37,3 +37,10 @@ def test_core_repository_refresh_pins_each_author_to_tracked_source(tmp_path, mo
     for path in ("core/alias", "core/secret.txt", "core/../secret.txt", "core/.git/config"):
         with pytest.raises(core.CoreSourceError):
             updated.read_file(path, 1, 1)
+
+
+def test_oversize_blob_rejected_before_loading(monkeypatch):
+    snapshot = core.CoreSnapshot(None, "fixture")
+    monkeypatch.setattr(snapshot, "_entries", lambda _: [("file", "100644", "blob", "id", 4 * 1024**2 + 1)])
+    with pytest.raises(core.CoreSourceError, match="4 MiB"):
+        snapshot.read_file("core/file", 1, 1)

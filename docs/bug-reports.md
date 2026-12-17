@@ -232,7 +232,8 @@ receives a separate proposal.txt containing kind (bug or feature), major and
 summary. Both workers enforce a 1,024-byte UTF-8 limit for the whole file.
 Verify improvements independently and seek approval for major or uncertain work.
 After verification, a waiting game can resume in isolation. Sessions stop at
-120,000 tokens, half the configured 240,000-token compaction threshold.
+90% of the smaller of the configured 240,000-token compaction threshold and
+the model window. With the full window the cutoff is 216,000 tokens.
 
 Trusted accounts see **Approvals** in the Portal menu, with a red count of pending proposals. Each proposal includes a summary and a link to its report, screenshot, attachments and conversation. Reviewers can approve or decline from either view. A decision resumes the report's agent and removes the proposal from the queue. The review worker sends Yoav one email per proposal still pending after 72 hours.
 

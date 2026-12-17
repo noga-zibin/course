@@ -1409,7 +1409,14 @@ refreshes the mirror and catalog. The agent's writable scratch files live in a
 separate per-build directory.
 
 Each turn runs under a temporary Linux identity in a restricted systemd
-unit with private temporary storage. The host handles the Codex login and
+unit. The isolated CLI has half a CPU core, 800 MiB of memory without swap,
+64 tasks, a 128 MiB temporary workspace with 4,096 inodes, 16 MiB of shared
+memory and a 32 MiB file limit. Each unit expires after 45 minutes. The host
+separately bounds scratch storage to 16 files of 850,000 bytes each. Git and
+catalog caches, platform validation and public web access are outside the CLI
+storage quota. Shared previews run in the network-isolated audit slice.
+
+The host handles the Codex login and
 mediates a fixed set of game API calls. The runner cannot access the login
 owner's home, the VM config or the review credentials. The builder reads the
 authoring contracts, validates its draft and plays the returned declarative
@@ -1419,6 +1426,10 @@ duplicates. A clearly beneficial client-side change can proceed, while
 other edits and uncertain requests go to Approvals. A substantially
 different game needs a separate conversation. Keep shared APIs general. The worker
 uses the VM listener and stores the published game ID in the conversation.
+
+Use the [manual one-request check](docs/build-once.md) to exercise game creation
+with a local S-expression store, a synthetic account and the real isolated agent.
+The check has no CI job and does not use Firebase.
 
 To diagnose a build, filter the backend journal for `game_build_trace` and
 the `build_id` from the Portal URL fragment. Group events by `turn`. They

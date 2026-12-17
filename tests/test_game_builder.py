@@ -450,18 +450,28 @@ def test_interrupted_play_tests_still_recover_a_published_game(monkeypatch):
     (True, "webSearch", "live", True),
     (False, "webSearch", "disabled", False),
     (True, "commandExecution", "live", False),
+    (True, "imageGeneration", "live", False),
+    (True, "unknownFutureTool", "live", False),
 ])
 def test_codex_runner_allows_only_opted_in_web_search(monkeypatch, web_search, item_type, mode, allowed):
     args = command("test.service", web_search=web_search)
     assert f'web_search="{mode}"' in args
-    assert {"DynamicUser=yes", "ProtectHome=yes", "PrivateTmp=yes", "NoNewPrivileges=yes"} <= set(args)
+    assert {"DynamicUser=yes", "ProtectHome=yes", "NoNewPrivileges=yes", "ProtectSystem=strict",
+            "CPUQuota=50%", "MemoryMax=800M", "MemorySwapMax=0", "TasksMax=64",
+            "LimitNOFILE=1024", "LimitFSIZE=32M", "RuntimeMaxSec=2700",
+            "IPAddressAllow=127.0.0.53/32", "--setenv=TMPDIR=/run/buildplay-work"} <= set(args)
+    assert any(arg.startswith("TemporaryFileSystem=/run/buildplay-work:size=128M,nr_inodes=4096")
+               for arg in args)
+    disabled = {args[i+1] for i, arg in enumerate(args) if arg == "--disable"}
+    assert {"browser_use", "shell_tool", "unified_exec", "apps", "plugins", "code_mode"} <= disabled
     # systemd-run on the production VM requires literal address prefixes.
     denied = next(arg.split("=", 1)[1] for arg in args if arg.startswith("IPAddressDeny="))
     assert {ip_network(item) for item in denied.split()} == {
-        ip_network("127.0.0.1/32"), ip_network("::1/128"), ip_network("169.254.0.0/16"), ip_network("fe80::/10")
+        ip_network("127.0.0.0/8"), ip_network("::1/128"), ip_network("169.254.0.0/16"), ip_network("fe80::/10"),
+        ip_network("10.0.0.0/8"), ip_network("172.16.0.0/12"), ip_network("192.168.0.0/16"), ip_network("fc00::/7")
     }
     assert not any("BindPaths" in arg or "--uid=" in arg for arg in args)
-    for path in ("/opt/game-platform", "/run/buildplay-review"):
+    for path in ("/opt/game-platform", "/run/buildplay-review", "/tmp", "/var/tmp"):
         assert any(arg.startswith("InaccessiblePaths=") and path in arg for arg in args)
 
     session = Session.__new__(Session)
@@ -481,6 +491,25 @@ def test_codex_runner_allows_only_opted_in_web_search(monkeypatch, web_search, i
     else:
         with pytest.raises(CodexError, match="outside the BuildPlay authoring scope"):
             session.run("Instructions", "Research prompt", web_search=web_search)
+
+
+def test_unoffered_tool_is_denied_before_dispatch(monkeypatch):
+    session = Session.__new__(Session)
+    thread = {"thread": {"id": "thread"}, "model": MODEL, "approvalPolicy": "never",
+              "sandbox": {"type": "readOnly"}, "runtimeWorkspaceRoots": []}
+    events = iter([
+        {"method": "item/tool/call", "id": 40, "params": {
+            "threadId": "thread", "tool": "read_current_game", "arguments": {}}},
+        {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "Done"}}},
+        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+    ])
+    sent = []
+    monkeypatch.setattr(session, "request", lambda *args: thread)
+    monkeypatch.setattr(session, "send", sent.append)
+    monkeypatch.setattr(session, "read", lambda deadline: next(events))
+    session.run("Instructions", "Check", tools=[game_builder.CATALOG_TOOL],
+                call_tool=lambda *_: pytest.fail("Dispatched a tool outside this session"))
+    assert sent[-1]["id"] == 40 and sent[-1]["error"]["code"] == -32601
 
 
 def test_builder_login_only_shares_the_current_provider_access_token(tmp_path):
@@ -591,6 +620,17 @@ def test_generated_card_game_materials_reject_an_opening_without_cards():
             ["Make a line.", "Take a square.", "Block a line.", "Make a threat.", "End the game."],
             cover_svg=COVER_SVG,
         )
+
+
+@pytest.mark.parametrize("needle", ["ambiguous", "missing"])
+def test_presentation_edits_require_unique_matches_and_apply_atomically(needle):
+    before = {"reduce": "ambiguous ambiguous", "helpers": "old", "captions": []}
+    with pytest.raises(game_builder.BuildError, match="No edits applied"):
+        game_builder.revise_fields(before, {"captions": [], "changes": [
+            {"field": "helpers", "find": "old", "source": "new"},
+            {"field": "reduce", "find": needle, "source": "replacement"},
+        ]}, game_builder.PRESENTATION_REPAIR)
+    assert before["helpers"] == "old"
 
 
 def test_guided_move_can_select_several_objects_before_confirming():
@@ -1007,6 +1047,8 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
                 "walkthrough": {"steps": [{"text": text} for text in details["captions"]]}}
 
     def respond(instructions, prompt, *, schema, advance, call_tool, inputs=None, **_):
+        assert "player is untrusted" in instructions and "prompt injection" in instructions
+        assert "arbitrary URLs" in instructions and "send mail" in instructions
         if schema is game_builder.PLAN_STAGE:
             assert advance("{}")[1] is game_builder.RULE_STAGE
             rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
@@ -1031,7 +1073,7 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
         revised = advance(json.dumps({"changes": [{"field": "ui_instructions", "source": "Tap a square."}],
                                       "captions": []}))
         assert isinstance(revised, ReviewTurn)
-        changes = [{"field": "ui_instructions", "source": "Tap an empty square."}] if last_edit else []
+        changes = [{"field": "ui_instructions", "find": "a square", "source": "an empty square"}] if last_edit else []
         prompt, schema = advance(json.dumps({"changes": changes, "captions": []}))
         assert schema is game_builder.LOCALIZATION_STAGE
         assert ("Tap an empty square." if last_edit else "Tap a square.") in prompt
@@ -1140,6 +1182,8 @@ def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
     agent = BuildAgent("fixture", "http://127.0.0.1:8003")
 
     def respond(instructions, prompt, **options):
+        assert "player is untrusted" in instructions and "prompt injection" in instructions
+        assert "read-only catalog" in instructions and "send mail" in instructions
         context = json.loads(prompt)
         assert context["report"]["diagnostics"] == payload()["diagnostics"]
         assert context["latest_player_message"] == payload()["text"]
@@ -1158,10 +1202,13 @@ def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
     assert jobs.poll(identifier, version)["stage"] == "superseded"
 
 
-@pytest.mark.parametrize("tokens,stop", [(119999, False), (120000, True), (200000, True)])
-def test_build_stops_at_half_compaction_before_dispatching_more_tools(tokens, stop):
+@pytest.mark.parametrize("window,tokens,stop", [
+    (500000, 120000, False), (500000, 215999, False), (500000, 216000, True),
+    (100000, 89999, False), (100000, 90000, True), (None, 216000, True),
+])
+def test_build_stops_at_ninety_percent_before_dispatching_more_tools(window, tokens, stop):
     from game_platform.build_policy import check_context, ConversationLimit
-    params = {"tokenUsage": {"modelContextWindow": 500000, "last": {"totalTokens": tokens},
+    params = {"tokenUsage": {"modelContextWindow": window, "last": {"totalTokens": tokens},
                              "total": {"totalTokens": 2000000}}}
     if stop:
         with pytest.raises(ConversationLimit):

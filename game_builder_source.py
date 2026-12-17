@@ -97,8 +97,10 @@ class CoreSnapshot:
         parent, _, name = path.rpartition("/")
         if str(file_path) != path or name in {".", ".."}:
             raise CoreSourceError("Use a normalized path under core/.")
-        for entry_name, mode, _, oid, _ in self._entries(parent):
+        for entry_name, mode, _, oid, size in self._entries(parent):
             if name == entry_name and mode in {"100644", "100755"}:
+                if size is None or size > 4 * 1024 * 1024:
+                    raise CoreSourceError("Only tracked text files up to 4 MiB can be read.")
                 try:
                     raw = self.repository.git("cat-file", "blob", oid)
                     if b"\0" in raw:

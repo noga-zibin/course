@@ -4,6 +4,7 @@ import json
 # Pin the CLI threshold below both configured models' effective windows. Use
 # the latest request's context size, never cumulative billing across requests.
 COMPACT_AT = 240_000
+STOP_PERCENT = 90
 TOO_LONG = "This conversation is too long. Start a new Build conversation to continue."
 ONE_GAME = "This conversation already has a game. Start a new conversation for another game."
 GENERAL_API = """Work on at most one game in this conversation. Ask for a new conversation
@@ -25,7 +26,7 @@ def check_context(method, params):
     if method == "thread/tokenUsage/updated":
         usage = params["tokenUsage"]
         limit = min(COMPACT_AT, usage.get("modelContextWindow") or COMPACT_AT)
-        if 2 * usage["last"]["totalTokens"] >= limit:
+        if 100 * usage["last"]["totalTokens"] >= STOP_PERCENT * limit:
             raise ConversationLimit(TOO_LONG)
     if method == "thread/compacted" or (method in ("item/started", "item/completed")
                                        and params["item"]["type"] == "contextCompaction"):

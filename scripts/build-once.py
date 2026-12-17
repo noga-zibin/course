@@ -1,0 +1,267 @@
+"""Operator-only, one player request in a fresh local BuildPlay instance. See docs/build-once.md."""
+import argparse
+import datetime
+import json
+import logging
+import os
+from pathlib import Path
+import pwd
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from types import SimpleNamespace
+from urllib.request import ProxyHandler, Request, build_opener
+
+import uvicorn
+
+ROOT = Path(__file__).resolve().parents[1]
+START = time.monotonic()
+
+
+def note(event, **fields):
+    print(json.dumps(dict(seconds=round(time.monotonic()-START, 1), event=event, **fields)), flush=True)
+
+
+PREFIX = "(buildplay-store "
+
+
+def encode(value):
+    if isinstance(value, datetime.datetime):
+        return {"$datetime": value.isoformat()}
+    raise TypeError(type(value))
+
+
+def decode(value):
+    if value.keys() == {"$datetime"}:
+        return datetime.datetime.fromisoformat(value["$datetime"])
+    return value
+
+
+def snapshot(path, store):
+    # Only operator fixtures. This file includes the synthetic account and its private game.
+    payload = json.dumps(store.client.docs, default=encode)
+    if len(payload.encode()) > 64 * 1024 * 1024:
+        raise ValueError("Local snapshot exceeds 64 MiB")
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        stream.write(PREFIX + json.dumps(payload) + ")\n")
+    os.replace(stream.name, path)
+
+
+def reopen(path):
+    from game_platform.tests.fake_firestore import FakeClient, query_store
+    text = path.read_text().strip()
+    if not text.startswith(PREFIX) or not text.endswith(")"):
+        raise ValueError("Expected a BuildPlay S-expression store")
+    client = FakeClient()
+    client.docs = json.loads(json.loads(text[len(PREFIX):-1]), object_hook=decode)
+    return query_store("build_once", client)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('prompt', help="One short, synthetic player request")
+    parser.add_argument('--store', type=Path, help='Save in a new private .sexp file outside the checkout')
+    parser.add_argument('--players', type=int, help='Require this supported seat count')
+    parser.add_argument('--app', type=Path, default=Path('/opt/game-platform/game_platform/static/app'))
+    args = parser.parse_args()
+    if args.store:
+        args.store = args.store.absolute()
+        if args.store.suffix != '.sexp' or args.store.resolve().is_relative_to(ROOT):
+            parser.error("Use a new .sexp file outside the checkout")
+    if not os.getuid():
+        parser.error("Run as the Codex login owner. Only sandbox management uses sudo.")
+    os.umask(0o077)
+    logging.disable(logging.CRITICAL)
+    with tempfile.TemporaryDirectory(prefix='build-once-') as tmp:
+        work = Path(tmp)
+        args.store = args.store or work/'local.sexp'
+        with args.store.open('x') as stream:
+            stream.write(PREFIX + '"{}")\n')
+        (work/'game_platform').symlink_to(ROOT)
+        sys.path.insert(0, tmp)
+        os.environ['PYTHONPATH'] = tmp
+        os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
+        os.chdir(tmp)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            run(work, sock, args)
+
+
+def run(work, sock, args):
+    from game_platform import game_builder as builder, game_builder_codex as cli, game_builder_preview as preview
+    from game_platform.api import create_app
+    from game_platform.build_policy import COMPACT_AT, STOP_PERCENT
+    from game_platform.game_catalog import GameCatalog
+    from game_platform.game_builder_source import CoreRepository, CoreSnapshot
+    from game_platform.report_build import ReportBuild
+    from game_platform.scaling_service import ScalablePlatform
+
+    # No production config, database client, webhook, dispatcher or admin password.
+    db = reopen(args.store)
+    db.seed_game_catalog(GameCatalog({}, {}))
+    platform = ScalablePlatform(store=db, computer_move_delay_seconds=0)
+    user = platform.create_user(display_name='Local builder')
+    port = sock.getsockname()[1]
+    origin = f'http://127.0.0.1:{port}'
+
+    def local_only(event, args):
+        if event == 'socket.connect' and args[1] != ('127.0.0.1', port):
+            raise PermissionError('Only the local fixture listener is available')
+    sys.addaudithook(local_only)
+    app = create_app(platform, debug_tools=False, automation_port=port)
+    server = uvicorn.Server(uvicorn.Config(app, proxy_headers=False, access_log=False, log_config=None,
+                                           lifespan='off', ws='none'))
+    thread = threading.Thread(target=server.run, kwargs={'sockets': [sock]}, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(.05)
+    if not server.started:
+        raise RuntimeError('Loopback server failed to start')
+    account = pwd.getpwuid(os.getuid())
+    agent = builder.BuildAgent(account.pw_name, origin)
+    # Expose the same read-only Git tools, pinning the local tracked tree.
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(ROOT), *args], text=True).strip()
+    repo = CoreRepository(Path(git('rev-parse','--absolute-git-dir')))
+    commit = git('rev-parse','HEAD')
+    agent.core_repository = SimpleNamespace(refresh=lambda: CoreSnapshot(repo, commit))
+
+    # Run the same transient system units as production, with no elevation for the web server.
+    def privileged(target, *args, **kwargs):
+        if target[:2] != ['/usr/bin/systemctl', 'stop']:
+            raise ValueError('unexpected management request')
+        stats = subprocess.run(
+            ['/usr/bin/systemctl', 'show', target[2], '-p', 'MemoryPeak', '-p', 'TasksCurrent'],
+            capture_output=True, text=True)
+        if not stats.returncode:
+            note('sandbox', **dict(line.split('=', 1) for line in stats.stdout.splitlines() if '=' in line))
+        return subprocess.run(['sudo', '-n', *target], *args, **kwargs)
+    cli.subprocess = SimpleNamespace(**{**vars(subprocess), "run": privileged})
+    command = cli.command
+    units = []
+    def isolated(unit, **kwargs):
+        units.append(unit)
+        note('session', unit=unit)
+        return ['sudo','-n', *command(unit, **kwargs)]
+    cli.command = isolated
+    (work/'static').mkdir()
+    (work/'static/app').symlink_to(args.app.resolve(strict=True))
+    (work/'game_builder_preview.cjs').write_bytes((ROOT/'game_builder_preview.cjs').read_bytes())
+    # The public renderer is bind-mounted as a file for a different dynamic UID.
+    (work/'game_builder_preview.cjs').chmod(0o644)
+    preview.ROOT = work
+    original_preview = preview.preview_command
+    preview.preview_command = lambda: ['sudo','-n', *original_preview()]
+
+    def render_process(cmd, **kwargs):
+        kwargs['stderr'] = subprocess.PIPE
+        try:
+            return subprocess.run(cmd, **kwargs)
+        except subprocess.CalledProcessError as error:
+            note('preview_error', detail=error.stderr.decode(errors='replace')[:600])
+            raise
+    preview.subprocess = SimpleNamespace(**{**vars(subprocess), 'run': render_process})
+
+    # Collect bounded operational measurements, never authentication or game packages.
+    peak, fraction, previews, events = 0, 0, 0, 0
+    check = cli.check_context
+    def usage(method, params):
+        nonlocal peak, fraction
+        if method == 'thread/tokenUsage/updated':
+            used = params['tokenUsage']
+            size = used['last']['totalTokens']
+            limit = min(COMPACT_AT, used.get('modelContextWindow') or COMPACT_AT)
+            peak, fraction = max(peak, size), max(fraction, size / limit)
+        check(method, params)
+    cli.check_context = usage
+    corrections = interruptions = 0
+    def trace(row, action, **fields):
+        nonlocal corrections, interruptions
+        corrections += action == 'stage_rejected'
+        interruptions += action == 'session_interrupted'
+        note(action, peak=peak, **fields)
+    builder.trace_build = trace
+    def render(*a):
+        nonlocal previews
+        report, images = preview.review_input(*a)
+        previews += len(images)
+        note('render', frames=len(images))
+        return report, images
+    builder.review_input = render
+    operations = set()
+    call = agent.game_api
+    def game_api(path, **kwargs):
+        nonlocal events
+        assert agent.origin == origin
+        if path not in operations:
+            note('api', path=path if path.startswith('/game-test/') else 'other')
+        result = call(path, **kwargs)
+        operations.add(path)
+        if path == '/game-test/play':
+            events += len(kwargs['body'].get('events', []))
+        return result
+    agent.game_api = game_api
+    original_respond = agent.respond
+    def respond(*a, **options):
+        advance = options.get('advance')
+        if advance:
+            def measure(raw):
+                result = advance(raw)
+                if isinstance(result, tuple):
+                    for marker in ('The worker reported: ', 'unable to use your stage output: '):
+                        if marker in result[0]:
+                            note('correction', detail=result[0].partition(marker)[2][:400])
+                return result
+            options['advance'] = measure
+        return original_respond(*a, **options)
+    agent.respond = respond
+    note('local', port=port, commit=commit, store=type(db.client).__name__, compact_at=COMPACT_AT,
+         stop_percent=STOP_PERCENT)
+    req = Request(origin+'/bug-reports', data=json.dumps({'text':args.prompt,'build':True}).encode(),
+                  headers={'Content-Type':'application/json','X-User-Id':user.id,'X-User-Password':user.password})
+    with build_opener(ProxyHandler({})).open(req, timeout=10) as response:
+        identifier = json.load(response)['id']
+    # Run from an actual file boundary, including the report created by the HTTP request.
+    snapshot(args.store, db)
+    db = reopen(args.store)
+    db.seed_game_catalog(GameCatalog({}, {}))
+    platform = ScalablePlatform(store=db, computer_move_delay_seconds=0)
+    app.state.platform = platform
+    jobs = ReportBuild(db)
+    version = db.get_bug_report(identifier)['updated_at']
+    assert jobs.poll(identifier, version)['stage'] == 'running'
+    try:
+        builder.run_turn(agent, platform, jobs, jobs.claim(identifier))
+        result = jobs.poll(identifier, version)
+        note('result', stage=result['stage'], sessions=len(units), peak_tokens=peak,
+             interruptions=interruptions, corrections=corrections,
+             max_context_percent=round(100*fraction, 2), previews=previews, play_events=events)
+        if result['stage'] != 'ready':
+            # Operator-provided test fixtures only. Never run this against a real report.
+            note('diagnostic', detail=result.get('message','')[:600])
+            raise SystemExit(1)
+        snapshot(args.store, db)
+        saved = reopen(args.store)
+        game = saved.get_game(result['game_id'])
+        assert saved.get_bug_report(identifier)['game_id'] == game.id
+        assert len([k for k in saved.client.docs if k.startswith('build_once_games/') and k.count('/') == 1]) == 1
+        seats = list(game.rules.allowed_player_counts)
+        note('published_locally', players=seats, walkthrough=bool(game.import_package.get('walkthrough')))
+        assert game.import_package['walkthrough'] and game.import_package['declarative_ui']
+        assert {'/game-test/submissions','/game-test/server-check','/game-test/play'} <= operations
+        assert previews and events and fraction < STOP_PERCENT / 100 and peak > 0
+        assert not interruptions and len(units) == 2, "Expected one review and one uninterrupted author session"
+        assert args.players is None or args.players in seats
+        note('passed')
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+if __name__ == '__main__':
+    main()

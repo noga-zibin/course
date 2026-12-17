@@ -21,6 +21,7 @@ MODEL = "gpt-6-luna"
 IDLE_SECONDS = 240
 TURN_SECONDS = 900
 REVIEW_SECONDS = 180
+WORKSPACE = "/run/buildplay-work"
 
 
 @dataclass(frozen=True)
@@ -43,24 +44,35 @@ def command(unit, *, web_search=False):
     # The host mediates local API calls. The CLI needs DNS and the model provider.
     properties = [
         "CPUQuota=50%", "MemoryMax=800M", "MemorySwapMax=0", "TasksMax=64",
-        "Nice=10", "UMask=0077", "RuntimeMaxSec=2700", "TimeoutStopSec=3",
+        "Nice=10", "IOSchedulingClass=idle", "UMask=0077", "LimitNOFILE=1024",
+        "LimitCORE=0", "LimitFSIZE=32M", "RuntimeMaxSec=2700", "TimeoutStopSec=3",
         "KillMode=control-group", "NoNewPrivileges=yes", "ProtectSystem=strict",
-        "DynamicUser=yes", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
+        "DynamicUser=yes", "ProtectHome=yes", "PrivateDevices=yes",
+        # DynamicUser forces PrivateTmp and can mask a size limit mounted at /tmp.
+        f"TemporaryFileSystem={WORKSPACE}:size=128M,nr_inodes=4096,mode=1777 /dev/shm:size=16M,mode=1777",
+        "PrivateIPC=yes", "RestrictRealtime=yes", "LockPersonality=yes", "RestrictNamespaces=yes",
+        "ProtectControlGroups=yes", "ProtectKernelModules=yes", "RestrictSUIDSGID=yes",
         "ProtectProc=invisible", "ProtectKernelTunables=yes", "CapabilityBoundingSet=",
-        "IPAddressDeny=127.0.0.1/32 ::1/128 169.254.0.0/16 fe80::/10",
-        "InaccessiblePaths=-/opt/game-platform -/etc/game-platform -/run/user -/run/buildplay-review "
-        "-/var/lib/buildplay-chat-media -/run/credentials",
+        "IPAddressDeny=127.0.0.0/8 ::1/128 169.254.0.0/16 fe80::/10 10.0.0.0/8 "
+        "172.16.0.0/12 192.168.0.0/16 fc00::/7",
+        "IPAddressAllow=127.0.0.53/32",  # systemd-resolved stub
+        "InaccessiblePaths=/tmp /var/tmp -/run/lock -/dev/mqueue -/opt/game-platform -/etc/game-platform -/run/user -/run/buildplay-review "
+        "-/var/lib/buildplay-chat-media -/run/credentials -/run/docker.sock "
+        "-/run/systemd/private -/run/dbus/system_bus_socket",
     ]
     arguments = [
         "/usr/bin/systemd-run", "--quiet", "--pipe", "--wait", "--collect",
-        "--unit=" + unit, "--working-directory=/tmp",
-        "--setenv=HOME=/tmp", "--setenv=NODE_OPTIONS=",
+        "--unit=" + unit, f"--working-directory={WORKSPACE}",
+        f"--setenv=HOME={WORKSPACE}", f"--setenv=TMPDIR={WORKSPACE}", "--setenv=NODE_OPTIONS=",
     ]
     for item in properties:
         arguments.extend(["--property", item])
     arguments.extend(["/usr/bin/codex", "app-server", "--listen", "stdio://"])
     for feature in ("shell_tool", "shell_snapshot", "view_image", "plugins", "apps",
-                    "multi_agent", "multi_agent_v2", "skill_search", "hooks", "code_mode"):
+                    "multi_agent", "multi_agent_v2", "skill_search", "hooks", "code_mode",
+                    "unified_exec", "code_mode_host", "browser_use", "browser_use_external",
+                    "browser_use_full_cdp_access", "image_generation", "in_app_browser", "sleep_tool",
+                    "remote_plugin", "skill_mcp_dependency_install", "tool_suggest"):
         arguments.extend(["--disable", feature])
     search_mode = "live" if web_search else "disabled"
     arguments.extend([
@@ -131,15 +143,17 @@ class Session:
 
     def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
             web_search=False, effort="medium", advance=None, inputs=(), login=None):
+        tools = list(tools)
+        self.allowed_tools = {tool["name"] for tool in tools}
         self.initialize()
         if login:
             self.request(0, "account/login/start", {"type": "chatgptAuthTokens", **login})
         thread = self.request(2, "thread/start", {
             "model": MODEL, "allowProviderModelFallback": False,
             "approvalPolicy": "never", "sandbox": "read-only",
-            "cwd": "/tmp", "environments": [], "runtimeWorkspaceRoots": [],
+            "cwd": WORKSPACE, "environments": [], "runtimeWorkspaceRoots": [],
             "selectedCapabilityRoots": [], "ephemeral": True,
-            "baseInstructions": instructions, "dynamicTools": list(tools),
+            "baseInstructions": instructions, "dynamicTools": tools,
         })
         if (thread["model"] != MODEL or thread["approvalPolicy"] != "never"
                 or thread["sandbox"]["type"] != "readOnly" or thread["runtimeWorkspaceRoots"]):
@@ -183,6 +197,9 @@ class Session:
             if method is None and event.get("id") == request_id and "error" in event:
                 raise CodexError("Codex could not start the build turn. Try again in this chat.")
             if method == "item/tool/call" and call_tool and params.get("threadId") == thread_id:
+                if params["tool"] not in self.allowed_tools:
+                    self.deny(event)
+                    continue
                 content = call_tool(params["tool"], params["arguments"])
                 success = not isinstance(content, dict) or "error" not in content
                 self.send({"id": event["id"], "result": {"success": success,
@@ -195,9 +212,9 @@ class Session:
                 deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
             elif method == "item/started":
                 item_type = params["item"]["type"]
-                if item_type in {"commandExecution", "fileChange", "mcpToolCall", "collabAgentToolCall"} or (
-                    item_type == "webSearch" and not web_search
-                ):
+                if item_type not in {"userMessage", "agentMessage", "functionCallOutput", "plan",
+                                     "reasoning", "dynamicToolCall"} and not (
+                        item_type == "webSearch" and web_search):
                     raise CodexError("Codex tried to use a tool outside the BuildPlay authoring scope.")
             elif method == "item/completed":
                 item = params["item"]
@@ -222,7 +239,8 @@ def builder_login(account):
         # fixed RPCs only. This process never receives any player input.
         with subprocess.Popen(
             ["/usr/bin/codex", "app-server", "--listen", "stdio://"],
-            user=account.pw_uid, group=account.pw_gid, extra_groups=[], cwd="/",
+            **({"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
+               if os.geteuid() != account.pw_uid else {}), cwd="/",
             env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         ) as process:
