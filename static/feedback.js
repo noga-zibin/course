@@ -11,9 +11,9 @@ let targetFilter = null;
 /** Where an admin can look at a target. */
 function targetLink(type, id, name) {
   if (type === "platform") return el("span", { textContent: name || "Platform" });
+  if (type === "user") return el("span", { textContent: name ? name + " (" + id + ")" : id });
   const href = type === "game" ? `/game/${encodeURIComponent(id)}`
-    : type === "match" ? `/portal#match=${encodeURIComponent(id)}`
-    : "/browse"; // the browse page's filter box finds the user by this id
+    : `/portal#match=${encodeURIComponent(id)}`;
   return el("span", {},
     el("a", { href, target: "_blank", rel: "noopener", textContent: name || id }),
     el("span", { class: "id", textContent: id }));

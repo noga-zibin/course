@@ -2918,11 +2918,6 @@ def legacy_portal_manifest() -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/manifest.webmanifest", media_type="application/manifest+json")
 
 
-@debug_router.get("/browse", dependencies=[MasterPassword])
-def browse() -> FileResponse:
-    return FileResponse(_STATIC_DIR / "browse.html")
-
-
 @debug_router.get("/stats", dependencies=[MasterPassword])
 def stats_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "stats.html")
@@ -2931,11 +2926,6 @@ def stats_page() -> FileResponse:
 @debug_router.get("/feedback", dependencies=[MasterPassword])
 def feedback_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "feedback.html")
-
-
-@debug_router.get("/bug-reports", dependencies=[MasterPassword])
-def bug_reports_page() -> FileResponse:
-    return FileResponse(_STATIC_DIR / "bug-reports.html")
 
 
 def _catalog_description(game) -> str:
@@ -3557,7 +3547,7 @@ class _PrivateResponseCacheMiddleware:
             and scope["method"] not in ("GET", "HEAD", "OPTIONS")
             or path == "/batch"
             or any(path == prefix or path.startswith(prefix + "/")
-                   for prefix in ("/auth", "/matches", "/v2/matches", "/admin", "/v2/admin", "/browse", "/stats", "/feedback", "/invites", "/game-test", "/game-server-bugs", "/bug-reports", "/me/game-builds"))
+                   for prefix in ("/auth", "/matches", "/v2/matches", "/admin", "/v2/admin", "/stats", "/feedback", "/invites", "/game-test", "/game-server-bugs", "/bug-reports", "/me/game-builds"))
         )
 
         async def send_private(message: Message) -> None:
@@ -3655,7 +3645,7 @@ def create_app(
     game_builder_origin: str = "",
     monitor: observability.Monitor | None = None,
 ) -> FastAPI:
-    """[debug_tools] adds the web pages (/, /portal, /console, /browse)
+    """[debug_tools] adds the web pages (/, /portal, /console)
     and the backoffice's /stats and /admin/* endpoints; the admin user pages
     expose private operational data. Admin HTML and browser API requests need
     a verified Google session from the fixed email allowlist. Non-browser
@@ -3674,7 +3664,7 @@ def create_app(
     # Windows registry associations can otherwise break service-worker loading.
     mimetypes.init()
     mimetypes.add_type("text/javascript", ".js")
-    app = FastAPI(title="BuildPlay")
+    app = FastAPI(title="BuildPlay", docs_url=None, redoc_url=None)
     # Allow REST API requests from other domains (browser cross-origin requests).
     # Player API auth uses explicit headers. The admin cookie is same-site only,
     # state-changing admin requests check origins, and credentialed cross-origin

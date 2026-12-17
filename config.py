@@ -309,10 +309,9 @@ class Config(_Section):
     server: ServerConfig = ServerConfig()
     data_file: DataFileConfig = DataFileConfig()
     firestore: FirestoreConfig = FirestoreConfig()
-    # Serve the /console and /browse pages, which expose all data.
+    # Serve the portal, static assets and operational tools.
     debug_tools: bool = True
-    # Shared game-content capability only. Browser admin access uses the fixed
-    # Google email list; unattended admin APIs use a separate private key.
+    # Shared credential for unattended admin APIs and game updates.
     master_password: str = ""
     admin_google_emails: Annotated[tuple[str, ...], Field(max_length=64)] = ()
 

@@ -98,7 +98,7 @@ The server is built from three public libraries, one per layer:
   the query (`status: MatchStatus | None = None`), a header (`x_user_id`), or the JSON
   body (`body: MoveCreate`). `Depends(...)` injects shared pieces: the `GamePlatform`, and
   the caller's id once `X-User-Id` and `X-User-Password` check out (or a 401). The same type hints generate
-  `/openapi.json` and `/docs`, which the API console reads. `TestClient` lets tests call
+  `/openapi.json`, which the API console reads. `TestClient` lets tests call
   the app in-process. FastAPI is built on Starlette, which provides `StaticFiles`,
   `FileResponse` and the exception handlers.
 - **pydantic** validates data, used in `schemas.py`. Request and response bodies are
@@ -173,10 +173,8 @@ different.
 
 In the product API, the password appears in exactly one place: the `POST /users`
 response. `GET /users/{id}` never returns it and it can't be reset, so clients must keep
-it; a lost password means a lost account. The debug tools (`/browse` and the
-API console, protected by [admin access](#admin-access)) do show every
-user's password — the console reads it from the paged admin user collection —
-so it can fill it in for whichever user you act as.
+it; a lost password means a lost account. The private admin user
+collection also contains user passwords. Restrict access to this collection.
 
 #### How passwords are stored
 
@@ -671,9 +669,9 @@ stop the server at startup with an error naming the field.
 | `firestore.database`              | `"(default)"`                            | Firestore database id |
 | `firestore.namespace`             | `""`                                     | The query schema's namespace inside the database; required when Firestore is enabled |
 | `firestore.allow_default_database_query` | `false`                             | Explicit opt-in to run the query schema in the `(default)` database |
-| `debug_tools`                     | `true`                                   | Serve `/console` and `/browse` (see [Pages](#pages)) |
-| `master_password`                 | `""`                                     | Optional shared game-content capability for PATCH, deletion and unpublishing; does not authorize admin access (see [Master password](#master-password)) |
-| `admin_google_emails`             | `[]`                                     | Fixed Google email allowlist in VM configuration for browser admin access. An empty list denies access; authorization never refreshes it from the course spreadsheet |
+| `debug_tools` | `true` | Serve the portal, static assets and operational tools (see [Pages](#pages)) |
+| `master_password` | `""` | Shared credential for unattended admin API access and existing game updates, unpublishing and deletion (see [Master password](#master-password)) |
+| `admin_google_emails` | `[]` | Optional Google email allowlist for browser administration. Production keeps it empty. |
 | `log_level`                       | `"INFO"`                                 | `"DEBUG"`, `"INFO"`, `"WARNING"` or `"ERROR"` |
 | `translation.*`                   | `"provider": "off"`                      | Translate games' own texts with Google Translate, on first use (see [docs/game-translation.md](docs/game-translation.md)); `google_api_key`, `daily_character_limit` |
 | `monitoring.*`                    | see `config.example.json`                | JSON logs, a log file for the Ops Agent, and the thresholds for alerts (slow requests, sign-up floods, memory...); see [docs/monitoring.md](docs/monitoring.md) |
@@ -894,39 +892,19 @@ Once the server is running, open these pages in a browser:
   `/match/<code>` open a match directly, also for people who aren't playing in it.
   Use the [recorded REST test flow](docs/agent-game-import.md) to verify complete
   matches and publish the tested package.
-- `/console`: API console. Pick an operation, fill in its parameters and JSON
-  body (prefilled with an example and the most recent ids), choose who to act as
-  (`X-User-Id` and `X-User-Password`) at the top, and send (Ctrl+Enter). Picking a user
-  fills in their password (from the paged admin user collection, or remembered in
-  the browser's localStorage for users created from the console). It shows the response, keeps a
-  history you can click to restore, and can copy a request as curl. The operations come
-  from `/openapi.json`, so new endpoints show up automatically.
-- `/browse`: every user (including their password), game (expand a row for all versions
-  and their code) and match (expand for its state and moves), including deleted games
-  and hidden matches. It has a filter box and optional auto-refresh.
-- `/stats`: backoffice statistics (needs [Google admin sign-in](#admin-access)): users
-  (total, guests vs. Google/email logins, who played), games (live,
-  deleted, versions, matches per game), matches (by status, moves,
-  computer seats, ended by leaving) and 14-day charts of new users, games and matches.
-  The numbers come from `GET /admin/stats`.
-- `/docs`: FastAPI's generated OpenAPI docs.
 
-The `/console` and `/browse` pages read the paged admin collections
-(`/v2/admin/users`, `/v2/admin/games`, `/v2/admin/matches`), one bounded page at a
-time; the user pages include every user's password. Set `"debug_tools": false` in
-the config to turn off the pages; the API itself keeps working. (The portal no
-longer uses them: it logs in as real accounts.)
+Production has no browser admin sign-in. The API schema is available at
+`/openapi.json`. The interactive API docs, data browser and bug-report review
+pages have been removed. The app still sends reports to `POST /bug-reports`.
 
 ### Administration
 
-Backoffice endpoints are hidden from `/openapi.json`. Browsers use an authorized
-Google admin session; unattended API clients use a separate private admin API
-key through HTTP Basic (any username). See [Admin access](#admin-access).
-Administrators do not need a player's credentials:
+Backoffice endpoints are hidden from `/openapi.json`. Production automation
+uses the [master password](#master-password) over HTTP Basic.
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /admin/stats` | The statistics behind `/stats` |
+| `GET /admin/stats` | Platform statistics |
 | `GET /admin/feedback?kind=&target_type=&target_id=&status=` | Users' [feedback](#feedback), newest first (up to 200), and the 20 targets with the most "problem" reports |
 | `GET /admin/bug-reports?status=open&limit=50&cursor=` | Private report headers and next cursor; `status=all` includes handled and escalated reports |
 | `GET /admin/bug-reports/{id}` | Complete report with screenshot and diagnostic evidence |
@@ -936,9 +914,6 @@ Administrators do not need a player's credentials:
 | `DELETE /admin/games/{id}` | Delete a game and all of its matches (held pots are refunded, invites deleted); versions are kept |
 | `DELETE /admin/matches/{id}` | Delete a match |
 
-`/browse` has a Delete button on every row and one to delete every row matching the
-filter (bulk).
-
 ### Operating a public server
 
 - **Remove the example data.** The example users' passwords are their names, so on a
@@ -947,9 +922,8 @@ filter (bulk).
   those users (passwords equal to ids; real users' are random) with their games and
   matches, and exits. At startup the server warns when such users exist or when the
   debug tools lack both Google sign-in and a master password.
-- **Configure admin access.** `/browse`, `/stats` and `/admin/*` expose private
-  data. Configure Google login and the fixed `admin_google_emails` list.
-  Configure `master_password` if unattended tools need access.
+- **Restrict admin access.** Keep `admin_google_emails` empty in production.
+  Set `master_password` privately for unattended tools.
 - **CORS behind a proxy.** If Caddy adds `Access-Control-Allow-Origin`, set
   `"server": {"cors_allow_origins": []}`; otherwise remove the proxy's header. Check with
   `curl -si -H 'Origin: https://x.github.io' https://<host>/games | grep -i allow-origin`:
@@ -984,19 +958,22 @@ fake users in `tools/fake_users`) and investigate from the logs (`tools/log_dige
 
 ### Admin access
 
-Admin pages, including `/docs`, and their browser API requests require Google
-sign-in with an email in the VM's `admin_google_emails` configuration.
-The list is fixed at startup; authorization does not fetch the course sheet,
-and an empty list denies browser access. There is no shared-password prompt.
-The verified Google session lasts eight hours, ends on server restart, and can
-be ended with **Use another Google account** at `/auth/admin-login`.
+Production disables browser administration. An omitted or empty
+`admin_google_emails` disables the login page, admin session endpoints and
+protected HTML, including static copies. The server ignores the retired
+`admin-access.pending.json` file. This setting does not affect player sign-in.
+On a development server with an explicit allowlist, Google sign-in can grant
+access to `/console`, `/stats` and `/feedback`.
 
 ### Master password
 
-Unattended admin API clients use the server config's `master_password` as the
-HTTP Basic password, with any username. Browser admin access requires the
-Google session. The production `/opt/game-platform/config.json` is readable by
-local users on the VM and stays outside the served web files and Git.
+Unattended admin API clients use `master_password` as the HTTP Basic password
+with any username. Keep the production configuration private and outside Git.
+To rotate the password, change it in the root-only server configuration and
+follow [Production configuration changes](#production-configuration-changes).
+The VM refreshes a private runtime copy for review workers on service start
+and reload. Verify the new credential with a read-only maintenance request
+and confirm that the previous credential is rejected.
 
 The master password also authorizes platform-wide game-content changes.
 

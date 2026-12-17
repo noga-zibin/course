@@ -201,7 +201,7 @@ def test_nobody_else_can_list_feedback() -> None:
     headers = {"X-User-Id": ann, "X-User-Password": platform._store.get_user(ann).password}
     feedback(platform, ann, "user", bob, text="bad name")
     # A logged-in user (even the sender) gets neither the admin page nor its data.
-    assert client.get("/feedback", headers=headers, follow_redirects=False).status_code == 303
+    assert client.get("/feedback", headers=headers, follow_redirects=False).status_code == 404
     assert client.get("/admin/feedback", headers=headers).status_code == 401
     # And there's no public way to list feedback.
     body = {"kind": "problem", "target_type": "user", "target_id": bob, "text": "bad name again"}

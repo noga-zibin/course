@@ -21,8 +21,8 @@ https://buildplay-demo.34.26.223.67.sslip.io/ . The previous demo hostname
 redirects there, with TLS valid for both. No domain was purchased. The operator
 requested simplified demonstration credentials, configured outside Git.
 
-The root and legacy `/demo` entry both redirect to the usual `/portal`. Builder,
-`/admin`, `/stats`, `/invites` and `/browse` are the existing application pages.
+The root and legacy `/demo` entry both redirect to the usual `/portal`. The old
+data browser and admin dashboard have been retired.
 The extra presentation page is optional at `/admin/demo-fixtures`, not the site
 homepage. Normal production `main.py` calls `create_app` directly and does not
 import this wrapper or serve the extra page. Deploying through that normal

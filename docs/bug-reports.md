@@ -161,7 +161,6 @@ numbers are rejected. With `true`, the server filters the generated error text
 for credentials and discards any screenshot. A recent automatic duplicate
 returns HTTP 200 with `{"status":"duplicate"}` instead of creating a report.
 New reports persist the source flag; historical reports default to manual.
-The admin review page labels and filters manual versus automatic reports.
 
 The query store keeps report headers in `bug_reports` and immutable screenshot
 and diagnostic payloads separately. Queue listings read bounded pages of
@@ -169,9 +168,9 @@ headers and do not download screenshots. In-memory storage uses the same
 contract for tests and local development. Existing feedback records and legacy
 feedback endpoints remain available for historical compatibility.
 
-Admin endpoints accept an authorized Google admin session. Unattended API
-automation uses the configured master password through HTTP Basic. The
-following endpoints are available to admins.
+Production disables browser admin sign-in. The app still submits reports
+with `POST /bug-reports`. Review automation uses the configured master password
+through HTTP Basic to access the private API.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -180,19 +179,6 @@ following endpoints are available to admins.
 | `POST /admin/bug-reports/{id}/authorization` | Record Yoav's per-report decision from trusted automation. Requires the master password through HTTP Basic and both optimistic guards. |
 | `POST /admin/bug-reports/{id}/assessment` | Save an investigated report's score and rationale without changing its status. |
 | `POST /admin/bug-reports/{id}/status` | Update review status, notes and fixing commit. |
-
-Admin HTML documents require Google sign-in only at
-`/auth/admin-login`, including direct static admin pages and API documentation pages.
-The verified Google subject identifies the platform account, and its verified
-email must exactly match the fixed `admin_google_emails` list in the VM's
-server configuration. An empty list denies all browser admin access.
-The email is saved with that identity. A remembered Portal account or matching
-display name does not satisfy this browser gate. The opaque admin session uses
-a Secure, HttpOnly, SameSite=Strict cookie, expires after eight hours and is
-invalidated by server restart. Signing out calls `DELETE /auth/admin-session`.
-The admin interface has no master-password prompt. Browser API requests require
-the Google admin session as well; cached Basic credentials do not substitute
-for it. API automation uses `master_password` from the server configuration.
 
 Status updates accept `status`, `resolution`, optional `commit`, optional
 `expected_status` and optional `expected_updated_at`. Status is `open`,
@@ -204,7 +190,7 @@ Status updates also accept `changes_summary`, up to 2,000 trimmed characters,
 describing the actual code or game-logic changes in a few sentences. Omitting
 this field preserves the previous summary.
 
-The admin page shows the report's workflow stage. New reports start open
+New reports start open
 (unhandled). An explicit approval is visible while the report waits for work.
 Handling without a fixing commit is in progress. Recording a verified push to
 `main` while handling saves the release commit and timestamp; the report stays
@@ -217,7 +203,7 @@ backdating rollout verification.
 Reports have three admin review fields: `score` (an integer from 0 through 10,
 or null until assessed), `score_rationale` and `changes_summary`. New and legacy
 unassessed reports are not assigned a zero. Public submissions cannot supply
-these fields. The private admin page displays the assessment and actual changes
+these fields. The private API returns the assessment and actual changes
 separately from the resolution and evidence.
 
 Assessment requests require `score`, a nonempty `score_rationale` of at most

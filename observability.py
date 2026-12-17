@@ -1503,8 +1503,6 @@ class RequestLogMiddleware:
         route = scope.get("route")
         template = getattr(route, "path", None) or path
         if template.startswith("/static") or template in {
-            "/docs",
-            "/redoc",
             "/openapi.json",
             "/favicon.ico",
         }:

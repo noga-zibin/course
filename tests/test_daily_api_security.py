@@ -79,12 +79,12 @@ def test_unconfigured_master_disables_protected_operations(path, method):
         assert client.request(method, path, auth=auth).status_code == 503
 
 
-def test_unconfigured_admin_page_redirects_to_google_signin_without_accepting_basic():
+def test_disabled_admin_page_never_accepts_basic_or_redirects_to_signin():
     client = TestClient(create_app(master_password=MASTER))
     for auth in (None, ("admin", ""), ("admin", MASTER)):
-        response = client.get("/browse", auth=auth, follow_redirects=False)
-        assert response.status_code == 303
-        assert response.headers["location"] == "/auth/admin-login?next=%2Fbrowse"
+        response = client.get("/console", auth=auth, follow_redirects=False)
+        assert response.status_code == 404
+        assert "location" not in response.headers
         assert "www-authenticate" not in response.headers
 
 

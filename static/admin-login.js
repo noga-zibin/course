@@ -26,8 +26,8 @@
   };
   let statusCopy = copy.loading, errorKey = "", signedIdentity = null;
   function setStatus(value) { statusCopy = value; $("status").textContent = value ? value() : ""; }
-  const paths = new Set(["/browse", "/stats", "/feedback", "/bug-reports", "/console", "/docs", "/redoc", "/game-test", "/game-server-bugs"]);
-  const staticPages = new Set(["browse.html", "stats.html", "feedback.html", "bug-reports.html", "console.html", "game-test.html", "game-server-bugs.html"]);
+  const paths = new Set(["/stats", "/feedback", "/console", "/game-test", "/game-server-bugs"]);
+  const staticPages = new Set(["stats.html", "feedback.html", "console.html", "game-test.html", "game-server-bugs.html"]);
   function safeNext(value) {
     if (!value || !value.startsWith("/") || value.startsWith("//") || Array.from(value).some(char => char.codePointAt(0) === 92 || char.codePointAt(0) < 32)) return "/console";
     try {

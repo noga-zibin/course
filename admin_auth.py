@@ -25,11 +25,11 @@ from game_platform.oauth import ProviderError, verify_google_admin_token
 ADMIN_COOKIE = "__Host-buildplay-admin"
 SESSION_SECONDS = 8 * 60 * 60
 STATIC_HTML = frozenset({
-    "browse.html", "stats.html", "feedback.html", "bug-reports.html",
+    "stats.html", "feedback.html",
     "console.html", "game-test.html", "game-server-bugs.html",
 })
 ADMIN_PATHS = frozenset({
-    "/browse", "/stats", "/feedback", "/bug-reports", "/console", "/docs", "/redoc",
+    "/stats", "/feedback", "/console",
     "/game-test", "/game-server-bugs",
 })
 

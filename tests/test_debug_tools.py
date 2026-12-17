@@ -17,11 +17,9 @@ DEBUG_PATHS = (
     "/console",
     "/portal",
     "/static/welcome.html",
-    "/browse",
     "/static/common.css",
     "/static/common.js",
     "/static/console.js",
-    "/static/browse.js",
     "/static/app/entry.json",
     "/portal-worker.js",
 )
@@ -29,8 +27,8 @@ DEBUG_PATHS = (
 
 @pytest.mark.parametrize("path", DEBUG_PATHS)
 def test_debug_pages_are_served(api: Api, path: str) -> None:
-    if path in ("/console", "/browse"):
-        credentials = ("fixture-admin", api.client.app.state.master_password)
+    if path == "/console":
+        api.client.app.state.admin_google_emails = frozenset({"admin-fixture@example.test"})
         denied = api.client.get(path, follow_redirects=False)
         assert denied.status_code == 303
         assert denied.headers["location"].startswith("/auth/admin-login?next=")
@@ -257,19 +255,17 @@ def test_request_examples_shown_in_the_console_are_valid(
 
 
 def test_the_all_data_endpoint_is_gone(api: Api) -> None:
-    # The browse page reads bounded /v2/admin pages instead of one response
-    # holding the whole dataset.
     assert api.request("GET", "/debug/all-data").status_code == 404
 
 
-def test_without_machine_master_the_browser_still_requires_course_google() -> None:
+def test_unconfigured_admin_access_is_disabled() -> None:
     client = TestClient(create_app())
-    assert client.get("/browse", follow_redirects=False).status_code == 303
+    assert client.get("/console", follow_redirects=False).status_code == 404
     assert client.get("/admin/stats").status_code == 503
 
 
 def test_google_protects_html_while_machine_master_still_protects_api() -> None:
-    client = TestClient(create_app(master_password="s3cret"))
+    client = TestClient(create_app(master_password="s3cret", admin_google_emails=["admin@example.test"]))
 
     def status(path: str, auth: tuple[str, str] | None = None) -> int:
         if auth is None:
@@ -277,13 +273,13 @@ def test_google_protects_html_while_machine_master_still_protects_api() -> None:
         return client.get(path, auth=auth, follow_redirects=False).status_code
 
     assert {
-        "browse, no password": status("/browse"),
-        "browse, right password": status("/browse", ("admin", "s3cret")),
+        "stats, no password": status("/stats"),
+        "stats, right password": status("/stats", ("admin", "s3cret")),
         "console, no password": status("/console"),
         "API, no password": status("/games"),
     } == {
-        "browse, no password": 303,
-        "browse, right password": 303,
+        "stats, no password": 303,
+        "stats, right password": 303,
         "console, no password": 303,
         "API, no password": 200,
     }
@@ -305,3 +301,18 @@ def test_browsers_revalidate_pages_and_scripts(api: Api) -> None:
     assert {
         path: cache_control(path) for path in ("/portal", "/portal-worker.js", "/games")
     } == {"/portal": "no-cache", "/portal-worker.js": "no-cache", "/games": None}
+
+
+def test_retired_pages_are_gone_even_when_browser_admin_is_enabled(api: Api) -> None:
+    client = api.client
+    login_google_admin(client)
+    for path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/browse",
+                 "/static/browse.html", "/static/browse.js",
+                 "/static/bug-reports.html", "/static/bug-reports.js"):
+        assert client.get(path, follow_redirects=False).status_code == 404, path
+    # Bug submissions share this URL with the former HTML page.
+    response = client.get("/bug-reports", follow_redirects=False)
+    assert response.status_code == 405
+    assert response.headers["allow"] == "POST"
+    assert set(client.get("/openapi.json").json()["paths"]["/bug-reports"]) == {"post"}
+    assert client.get("/admin/bug-reports").status_code == 200

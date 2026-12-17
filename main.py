@@ -4,7 +4,6 @@ import argparse
 import logging
 import json
 import os
-import stat
 import socket
 import signal
 from pathlib import Path
@@ -46,44 +45,6 @@ def configured_game_builder_user(config_path: Path | None) -> str:
     except (ImportError, KeyError, OSError):
         logger.warning("The game builder's Codex account could not be configured.")
         return ""
-
-
-def configured_admin_emails(config: Config, config_path: Path | None) -> tuple[str, ...]:
-    """Read fixed admin access once, including a safe old-source transition.
-
-    An explicitly configured empty list always denies access. The optional
-    private pending file lets deployment stage the new list without giving an
-    older Config parser an unknown field before the new source starts.
-    """
-    if "admin_google_emails" in config.model_fields_set:
-        return config.admin_google_emails
-    if config_path is None:
-        return ()
-    path = config_path.expanduser().resolve().parent / "admin-access.pending.json"
-    try:
-        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-    except FileNotFoundError:
-        return ()
-    except OSError:
-        raise ValueError("The pending admin access configuration could not be opened safely.") from None
-    try:
-        mode = os.fstat(descriptor).st_mode
-        if not stat.S_ISREG(mode) or stat.S_IMODE(mode) & 0o077:
-            raise ValueError("The pending admin access configuration must be private (mode 0600).")
-        with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
-            descriptor = None
-            text = stream.read(32769)
-        if len(text) > 32768:
-            raise ValueError("oversized pending configuration")
-        data = json.loads(text)
-        if not isinstance(data, dict) or set(data) != {"admin_google_emails"}:
-            raise ValueError("unexpected pending configuration fields")
-        return Config(admin_google_emails=data["admin_google_emails"]).admin_google_emails
-    except (OSError, UnicodeError, ValueError):
-        raise ValueError("The pending admin access configuration is invalid or not private (mode 0600).") from None
-    finally:
-        if descriptor is not None:
-            os.close(descriptor)
 
 
 def configured_reporter_contacts(config_path: Path | None) -> frozenset[str]:
@@ -199,7 +160,6 @@ def main() -> None:
         return
     if args.slot_port and not config.firestore.enabled:
         parser.error("port handoff requires Firestore query storage")
-    admin_google_emails = configured_admin_emails(config, args.config)
     push_config = config.push
     if env_key := os.environ.get("GAME_PLATFORM_VAPID_PRIVATE_KEY"):
         push_config = push_config.model_copy(update={"vapid_private_key": env_key})
@@ -297,7 +257,7 @@ def main() -> None:
             platform,
             debug_tools=config.debug_tools,
             master_password=config.master_password,
-            admin_google_emails=admin_google_emails,
+            admin_google_emails=config.admin_google_emails,
             auth_config=config.auth,
             bug_report_config=config.bug_reports,
             push_config=push_config,

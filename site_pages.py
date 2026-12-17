@@ -14,19 +14,15 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
-from starlette.responses import HTMLResponse
+from starlette.responses import HTMLResponse, Response
 
 
-ADMIN_PAGES = frozenset({
-    "/browse", "/stats",
-    "/feedback", "/bug-reports", "/console", "/docs", "/redoc",
-})
-ADMIN_FILES = frozenset({
-    "browse.html", "stats.html",
-    "feedback.html", "bug-reports.html", "console.html",
-})
+ADMIN_PAGES = frozenset({"/stats", "/feedback", "/console"})
+ADMIN_FILES = frozenset({"stats.html", "feedback.html", "console.html"})
+ADMIN_SIGNIN = frozenset({"/auth/admin-login", "/auth/admin-session",
+                          "/static/admin-login.html", "/static/admin-login.js"})
 PUBLIC_PAGES = frozenset({"/", "/portal", "/auth/admin-login"})
-REPORTING_VERSION = "15"
+REPORTING_VERSION = "16"
 OUTBOX_SCRIPT = b'<script src="/static/shared/bug-report-outbox.js?v=4"></script>'
 STORAGE_SCRIPT = b'<script src="/static/shared/device-storage.js?v=1"></script>'
 _HEAD = re.compile(br"<head(?:\s[^>]*)?>", re.I)
@@ -71,7 +67,12 @@ class SitePagesMiddleware:
         path = scope["path"]
         admin = admin_document(path)
         admin_id = None
-        if self.debug_tools and admin and scope["method"] in ("GET", "HEAD"):
+        # Keep POST /feedback available to players even with the admin UI disabled.
+        admin_read = admin and scope["method"] in ("GET", "HEAD")
+        if (admin_read or posixpath.normpath(path) in ADMIN_SIGNIN) and not scope["app"].state.admin_google_emails:
+            await Response(status_code=404, headers={"Cache-Control": "private, no-store"})(scope, receive, send)
+            return
+        if self.debug_tools and admin_read:
             from game_platform.admin_auth import admin_page_access
 
             request = Request(scope, receive)

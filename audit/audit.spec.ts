@@ -19,7 +19,6 @@ const PAGES = [
   { name: 'portal (logged in)', url: '/static/portal.html', login: true },
   { name: 'builder (logged out)', url: '/static/builder.html', login: false },
   { name: 'builder (logged in)', url: '/static/builder.html', login: true },
-  { name: 'browse', url: '/static/browse.html', login: false },
   { name: 'stats', url: '/static/stats.html', login: false },
   { name: 'privacy', url: '/static/privacy.html', login: false },
 ];

@@ -35,11 +35,9 @@ HTTP Basic authentication with the configured master password. Game-content
 updates require the game secret or master password in the PATCH JSON body, as
 described below. User account credentials do not authorize game changes.
 
-This game-content capability is separate from administration. Admin pages use
-Google sign-in with the fixed `admin_google_emails` list in VM config;
-unattended admin APIs use the configured master password through HTTP Basic.
-Neither admin sign-in nor that API key replaces the game secret or master
-password required for game-content writes.
+Production disables browser admin sign-in. Unattended admin APIs accept
+the configured master password through HTTP Basic. PATCH still requires
+the game secret or master password in the JSON body.
 
 Use HTTPS except on loopback. Never put passwords in URLs, payload files or
 source control. Unknown fields, including `id`, owner, publication and approval
@@ -156,7 +154,7 @@ for `declarative_ui`, `unit_tests`, `tutorial`, `walkthrough`, or `translations`
 derived from `unit_tests`; change those schemas through that field.
 A category-only update changes the catalog assignment without recording a
 new play test or incrementing the game version. The PATCH request schema is
-in `/openapi.json` and `/docs`.
+in `/openapi.json`.
 
 The server combines the supplied fields with the current version, compares
 actual values, and validates the fields and dependencies that changed:

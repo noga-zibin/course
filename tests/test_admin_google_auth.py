@@ -221,9 +221,10 @@ def test_admin_return_url_is_same_origin_and_protected(value):
     assert admin_auth.safe_admin_next(value) == "/console"
 
 
-def test_admin_return_url_preserves_fragments_and_report_links():
+def test_admin_return_url_preserves_fragments_and_rejects_retired_pages():
     assert admin_auth.safe_admin_next("/stats#charts") == "/stats#charts"
-    assert admin_auth.safe_admin_next("/bug-reports?report=fixture") == "/bug-reports?report=fixture"
+    for path in ("/bug-reports?report=fixture", "/browse", "/docs", "/redoc", "/static/browse.html"):
+        assert admin_auth.safe_admin_next(path) == "/console"
     assert admin_auth.safe_admin_next("/static/stats.html") == "/static/stats.html"
 
 
