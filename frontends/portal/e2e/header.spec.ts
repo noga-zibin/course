@@ -133,8 +133,7 @@ async function menuControlsFit(page:Page){
   for(let first=0;first<boxes.length;first++)for(let second=first+1;second<boxes.length;second++){
     const a=boxes[first],b=boxes[second];expect(a.x+a.width<=b.x+.5||b.x+b.width<=a.x+.5||a.y+a.height<=b.y+.5||b.y+b.height<=a.y+.5).toBe(true);
   }
-  const bug=(await page.getByTestId('bug-report-button').boundingBox())!;
-  for(const box of boxes)expect(box.x+box.width<=bug.x||bug.x+bug.width<=box.x||box.y+box.height<=bug.y||bug.y+bug.height<=box.y).toBe(true);
+  await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
   for(const control of [page.getByTestId('header-games'),page.getByTestId('header-matches')])expect(await control.evaluate(node=>{const text=node.lastElementChild as HTMLElement;return text.scrollWidth<=text.clientWidth+1;})).toBe(true);
   await expect(page.getByTestId('header-token-balance')).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);

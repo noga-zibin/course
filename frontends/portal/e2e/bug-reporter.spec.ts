@@ -250,10 +250,10 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await expect(input).toHaveValue('');
 });
 
-test('fast draft edits retain their input and survive closing above the account modal without sending',async({page,request})=>{
+test('fast draft edits survive an account visit and reopening from the header without sending',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   let sent=0;page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports')sent++;});
-  await page.goto('/portal');await selectDrawerItem(page,'account');
+  await page.goto('/portal');
   await page.getByRole('button',{name:label,exact:true}).click();
   const input=page.getByRole('textbox',{name:'Bug or feature request'}),draft='Local smoke draft with quick edits and no lost characters.';
   await expect(input).toBeVisible();await input.click();
@@ -263,6 +263,9 @@ test('fast draft edits retain their input and survive closing above the account 
   const viewport=page.viewportSize()!;await page.setViewportSize({...viewport,height:viewport.height-40});
   expect(await input.evaluate(node=>(window as any).__draftInput===node)).toBe(true);await expect(input).toHaveValue(draft);
   await page.getByRole('dialog',{name:'Report a bug or feature request',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();await expect(input).toHaveCount(0);
+  await selectDrawerItem(page,'account');
+  await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:label,exact:true}).click();await expect(input).toHaveValue(draft);
   await input.click();await input.press('ControlOrMeta+End');await input.pressSequentially(' Still here.',{delay:0});
   await expect(input).toHaveValue(draft+' Still here.');await expect(input).toBeFocused();expect(sent).toBe(0);
