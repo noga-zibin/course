@@ -158,6 +158,13 @@ Use explicit failure events to identify recorded retry causes. A
 but the same exception also records a lost session. A delivery timestamp
 records worker bookkeeping.
 
+Check the snapshot's finish time even when the packet contains only a start
+event for that run. The finish time establishes that the job ended by the
+snapshot, while the event describing its disposition may be outside the
+packet. A superseded event records that the worker retired a stale job. It
+does not establish that a replacement completed or that the player received
+a reply.
+
 Use scheduling evidence to assess dispatch order and lateness. A poll can
 advance the saved due time without incrementing attempts. If a snapshot due
 time falls after the recorded start, report the two observations and leave
@@ -165,6 +172,8 @@ original dispatch timing and the reason for the reschedule open unless the
 packet establishes them. Use a queued follow-up's due time and the snapshot
 time to distinguish scheduled waiting from overdue work. The worker can
 enqueue a successor before recording its predecessor's completion. If the
-packet lacks the eligible job set, report the observed event order and qualify
-what can be concluded about dispatch. Request a revisit only when evidence
-identifies a completed outcome that needs correction.
+packet omits report identity, neighboring events alone cannot establish a
+predecessor-successor relationship. If it lacks the eligible job set, report
+the observed event order and qualify what can be concluded about dispatch.
+Request a revisit only when evidence identifies a completed outcome that
+needs correction.
