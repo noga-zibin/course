@@ -6,7 +6,7 @@ import {copyText} from '../platform/i18n';
 import {Copy,Field,Notice,colors} from './components';
 import {text,useApp} from './context';
 
-export function GameSearch({onChoose}:{onChoose?:(game:Game)=>void}={}){
+export function GameSearch(){
   const {p,run,openGame}=useApp();
   const [query,setQuery]=useState(''),[expanded,setExpanded]=useState(false),[active,setActive]=useState(-1);
   const [response,setResponse]=useState<{query:string;scope:string;games:Game[];loading:boolean;error:string|null}>({query:'',scope:'',games:[],loading:false,error:null});
@@ -35,7 +35,7 @@ export function GameSearch({onChoose}:{onChoose?:(game:Game)=>void}={}){
       setExpanded(false);setActive(-1);
     },Platform.OS==='web'?0:150);
   };
-  const choose=({game}:{game:Game})=>{setExpanded(false);setActive(-1);if(onChoose)onChoose(game);else void run(()=>openGame(game.id));};
+  const choose=({game}:{game:Game})=>{setExpanded(false);setActive(-1);void run(()=>openGame(game.id));};
   return <View ref={root} testID="game-search" style={{gap:8}}>
     <Field label={text(p,'ui.games.search','Search games')} placeholder={text(p,'ui.games.search_placeholder','Find a game…')} value={query}
       accessibilityRole="combobox" accessibilityState={{expanded:visible}} autoCapitalize="none" autoCorrect={false} maxLength={120} returnKeyType="search" blurOnSubmit={false}

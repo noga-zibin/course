@@ -1,5 +1,4 @@
 import {AIConfirmation,allowBuilder,builderAllowed,builderKey} from './AIConsent';
-import {GameSearch} from './GameSearch';
 import {SafetyReport} from './SafetyReport';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
@@ -75,8 +74,6 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   const [index, setIndex] = useState<BuildIndex | null>(null);
   const [thread, setThread] = useState<Thread | null>(null);
   const [older, setOlder] = useState<{messages: Thread["messages"]; before: number | null} | null>(null);
-  const [choosing, setChoosing] = useState(false);
-  const [target, setTarget] = useState<GameLink | null>(null);
   const [draft, setDraft] = useState('');
   const attachments = useAgentAttachments();
   const [error, setError] = useState('');
@@ -167,7 +164,7 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     setBusy(true);
     setError('');
     const text = draft.trim() || copyText('Please review the attached files.');
-    const key = JSON.stringify([text,target?.id,attachments.items.map(item=>item.id)]);
+    const key = JSON.stringify([text,attachments.items.map(item=>item.id)]);
     if (attempt.current.key !== key) attempt.current = {id: requestId(), key};
     try {
       if(grant)await allowBuilder(consentKey);
@@ -180,11 +177,10 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
       const files = await attachments.read();
       if(!live.current)return;
       const receipt = await api.request<Thread>('POST', selected ? endpoint + '/messages' : path, {
-        text, id: attempt.current.id, ...(target ? {game_id: target.id} : {}), ...(files.length ? {attachments: files} : {}),
+        text, id: attempt.current.id, ...(files.length ? {attachments: files} : {}),
       }, account);
       if (!live.current) return;
       setDraft('');
-      setTarget(null);
       attachments.clear();
       attempt.current = {id: '', key: ''};
       if (selected) {
@@ -231,29 +227,17 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
     setDeleting(null);
   };
 
-  const picker = choosing && <Dialog visible title={copyText('Edit an existing game')} onClose={() => setChoosing(false)}>
-    <Copy>{copyText('Changes will be published for all players.')}</Copy>
-    <GameSearch onChoose={game => {setTarget({id: game.id, name: game.name}); setChoosing(false);}} />
-    <Row><Button secondary onPress={() => setChoosing(false)}>{copyText('Cancel')}</Button></Row>
-  </Dialog>;
-  const chooseGame = <Row>
-    <Button compact secondary disabled={busy || thread?.active} onPress={() => setChoosing(true)}>
-      {copyText('Edit an existing game')}
-    </Button>
-    {target && <Button compact secondary disabled={busy} onPress={() => setTarget(null)}>{copyText('Cancel')}</Button>}
-  </Row>;
   const turns = [...(older?.messages || []), ...(thread?.messages || [])];
-  if (selected) return <ThreadLayout overlay={<>{consent}{picker}</>} renderHeader={compact => <View style={{gap: compact ? 4 : 14}}>
+  if (selected) return <ThreadLayout overlay={consent} renderHeader={compact => <View style={{gap: compact ? 4 : 14}}>
     {!compact && <Row>
       <Button compact secondary onPress={() => onSelect('')}>{copyText('Back to Build')}</Button>
       {thread && <SafetyReport reference={selected}/>}
     </Row>}
-    {thread && !thread.active && !compact && chooseGame}
-    <Title small={compact} numberOfLines={compact ? 1 : 2}>{target?.name || thread?.title || copyText('Build')}</Title>
+    <Title small={compact} numberOfLines={compact ? 1 : 2}>{thread?.title || copyText('Build')}</Title>
     {thread && <Copy muted accessibilityLiveRegion="polite" testID="build-stage">{stageLabel(thread.stage)}</Copy>}
     {!!error && <Notice error>{error}</Notice>}
   </View>} reply={thread ? {
-    label: copyText(target || thread.game_id ? 'What would you like to change?' : 'Reply to the builder'),
+    label: copyText(thread.game_id ? 'What would you like to change?' : 'Reply to the builder'),
     sendLabel: copyText('Send'), value: draft, maxLength: 6000, onChangeText: setDraft, onSend: send,
     busy, disabled: thread.active, attachments,
   } : undefined}>
@@ -277,15 +261,10 @@ function Conversation({selected, onSelect, onGame, api}: Props & {api: PortalApi
   </ThreadLayout>;
 
   return <View style={{gap: 16, width: '100%', maxWidth: 800, alignSelf: 'center'}}>
-    {consent}{picker}
+    {consent}
     <Title>{copyText('What game do you want to build?')}</Title>
     {index?.available === false ? <Notice>{copyText('Game building is currently unavailable.')}</Notice> : <>
-      {chooseGame}
-      {target && <Card>
-        <Title small>{target.name}</Title>
-        <Copy>{copyText('Changes will be published for all players.')}</Copy>
-      </Card>}
-      <Field label={copyText(target ? 'What would you like to change?' : 'Describe your game and give it a name')} multiline
+      <Field label={copyText('Describe your game and give it a name')} multiline
         style={{minHeight: 150}} maxLength={6000} value={draft} onChangeText={setDraft} editable={!busy} />
       <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
       <Row>

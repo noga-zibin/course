@@ -133,6 +133,9 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
 
     def respond(instructions, prompt, **options):
         context = json.loads(prompt)
+        if "current_game" in context:
+            return json.dumps({"name": "Three Squares", "outcome": "edit",
+                               "matches": [context["current_game"]["ref"]], "message": "Resize the board."})
         first = len(context["conversation"]) == 1
         if first:
             match, = context["catalog_mentions"]["items"]
@@ -149,6 +152,8 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
         assert (catalog_review is None) == bool(row["game_id"])
         applied.append(row["game_id"])
         stage("play_tests")
+        created_game = SimpleNamespace(**{**vars(game), "id": "three-squares", "name": "Three Squares"})
+        store.seed_game_catalog(GameCatalog({game.id: game, created_game.id: created_game}, {}))
         publish("three-squares", "Three Squares")
         return {"message": "Your game is ready."}
 
@@ -198,28 +203,54 @@ def test_build_conversation_links_duplicates_and_retains_the_game_for_revisions(
     assert client.get(BUILD, headers=owner).json()["items"][0]["title"] == "Three Squares"
 
 
-def test_player_can_select_and_switch_published_games_in_a_private_build(monkeypatch):
+def test_build_resolves_edits_in_chat_and_forks_a_named_variant_after_agreement(monkeypatch):
     store = query_store("builder")
     platform = ScalablePlatform(store=store)
     owner = credentials(platform.create_user(display_name="Player"))
-    other = credentials(platform.create_user(display_name="Another player"))
     client = TestClient(create_app(
         platform, game_builder_codex_user="test-builder", game_builder_origin="http://127.0.0.1:8003"))
-    games = {key: SimpleNamespace(id=key, name=key.upper()) for key in ("first", "second")}
-    monkeypatch.setattr(platform, "get_game", lambda key, **kwargs: games[key])
-    message = {**REQUEST, "game_id": "first"}
-    assert client.post(BUILD, json=message).status_code == 401
-    created = client.post(BUILD, headers=owner, json=message)
-    assert created.status_code == 202 and created.json()["game_id"] == "first"
+    games = {key: SimpleNamespace(id=key, name=key.title(), category="board", popularity_score=42,
+                                  alternative_names=(), hidden_alternative_names=(), description="")
+             for key in ("first", "second")}
+    store.seed_game_catalog(GameCatalog(games, {}))
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8003")
     conversations = Conversations(store)
-    row = conversations.claim(owner["X-User-Id"], REQUEST["id"])
-    conversations.update(row, stage="ready", message="Done")
-    url = BUILD + "/" + REQUEST["id"] + "/messages"
-    revision = {"id": "builder-request-02", "text": "Adjust the board.", "game_id": "second"}
-    assert client.post(url, headers=other, json=revision).status_code == 404
-    edited = client.post(url, headers=owner, json=revision)
-    assert edited.status_code == 202 and edited.json()["game_id"] == "second"
-    assert conversations.claim(owner["X-User-Id"], REQUEST["id"])["game_id"] == "second"
+    targets = []
+
+    def review(instructions, prompt, **options):
+        context = json.loads(prompt)
+        assert "separate game" in instructions and "outcome=edit" in instructions
+        assert context.get("current_game", {}).get("name") == current
+        return json.dumps({"name": "Reverse", "outcome": outcome, "matches": refs, "message": reply})
+
+    def author(row, messages, platform, stage, publish, *, catalog_review):
+        targets.append(row["game_id"])
+        if row["game_id"]:
+            publish(row["game_id"], row["title"])
+        else:
+            assert catalog_review["game"] == "Reverse"
+            publish("reverse", "Reverse")
+        return {"message": "Done"}
+
+    monkeypatch.setattr(agent, "respond", review)
+    monkeypatch.setattr(agent, "author", author)
+    url = BUILD + "/" + REQUEST["id"]
+    for i, (text, current, outcome, refs, reply, expected) in enumerate([
+        ("Make First brighter", None, "edit", [1], "", "first"),
+        ("Fix a typo in Second", "First", "edit", [2], "", "second"),
+        ("Reverse the win condition", "Second", "clarification", [2], "Create a new game called Reverse?", "second"),
+        ("Yes, call it Reverse", "Second", "build", [2], "Reverse the win condition", "reverse"),
+    ], 1):
+        message = {"id": f"builder-request-0{i}", "text": text}
+        if i == 1:
+            assert client.post(BUILD, json=message).status_code == 401
+        response = client.post(BUILD if i == 1 else url + "/messages", headers=owner, json=message)
+        assert response.status_code == 202
+        run_turn(agent, platform, conversations, conversations.claim(owner["X-User-Id"], REQUEST["id"]))
+        result = client.get(url, headers=owner).json()
+        assert result["game_id"] == expected
+        assert result["stage"] == ("awaiting_reply" if outcome == "clarification" else "ready")
+    assert targets == ["first", "second", None]
 
 
 def test_delete_build_is_private_and_prevents_worker_and_client_retries():
