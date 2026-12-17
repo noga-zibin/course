@@ -50,7 +50,9 @@ def rehearse(draft):
     best = None
     # Only bounded, deterministic matches. This is authoring material, not
     # evidence for the publication gate, which independently checks the draft.
-    for seed in (21, 66, 117):
+    # Exercise both selectors before authoring UI for long games. Keep the
+    # same three bounded seeds and the shortest complete walkthrough.
+    for seed, selector in ((21, "computerMove"), (66, "randomMove"), (117, "computerMove")):
         ctx = {"players": players, "pot": 0, "move_count": 0}
         initial = logic.call("newMatch", ctx=ctx, seed=seed)
         result = initial
@@ -81,9 +83,9 @@ def rehearse(draft):
                                  f"Visible array lengths: {json.dumps(lengths)[:350]}. "
                                  "Check exhaustion of resources, phase transitions and legal finishes. "
                                  "Prevent actions that would strand a player without a legal continuation.")
-            move = logic.call("computerMove", state, player, ctx=ctx, seed=seed + ply + 1)
+            move = logic.call(selector, state, player, ctx=ctx, seed=seed + ply + 1)
             if isinstance(offered, list) and move not in offered:
-                raise ValueError("computerMove did not return one of the actual legal_moves. Use the same "
+                raise ValueError(f"{selector} did not return one of the actual legal_moves. Use the same "
                                  "offered moves for players and bots. Generate chance outcomes in applyMove.")
             if ply == 0:
                 move = exercise_opening_bid(move, offered)

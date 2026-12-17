@@ -692,12 +692,15 @@ def test_guided_auction_uses_an_offered_bid_when_the_opener_passes():
 
 
 def test_rehearsal_reports_a_repeated_position_with_its_actor(monkeypatch):
+    selectors = set()
+
     class Loop:
         def __init__(self, *_args, **_kwargs):
             pass
 
         def call(self, name, state=None, player=None, move=None, *, ctx, seed):
-            if name == "computerMove":
+            if name in {"computerMove", "randomMove"}:
+                selectors.add(name)
                 return {"type": "step"}
             seat = 0
             if name == "applyMove":
@@ -715,6 +718,7 @@ def test_rehearsal_reports_a_repeated_position_with_its_actor(monkeypatch):
     }
     with pytest.raises(ValueError, match="6 moves, 2 distinct states.*recurred 3 times"):
         game_builder_materials.rehearse(draft)
+    assert selectors == {"computerMove", "randomMove"}
 
 
 def test_action_prefixes_preserve_maximum_continuation_and_priority():

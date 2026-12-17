@@ -200,7 +200,12 @@ def run(work, sock, args):
         assert agent.origin == origin
         if path not in operations:
             note('api', path=path if path.startswith('/game-test/') else 'other')
-        result = call(path, **kwargs)
+        try:
+            result = call(path, **kwargs)
+        except builder.BuildError as exc:
+            if path in {'/game-test/submissions', '/game-test/server-check'}:
+                note('validation_failed', detail=str(exc)[:600])
+            raise
         operations.add(path)
         if path == '/game-test/play':
             events += len(kwargs['body'].get('events', []))
