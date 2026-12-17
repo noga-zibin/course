@@ -633,18 +633,25 @@ def test_presentation_edits_require_unique_matches_and_apply_atomically(needle):
     assert before["helpers"] == "old"
 
 
-def test_guided_move_can_select_several_objects_before_confirming():
+@pytest.mark.parametrize("nested", [False, True])
+def test_guided_move_can_select_several_objects_before_confirming(nested):
     choices = range(1, 16)
-    requested = {"type": "group", "objects": [3, 6, 9, 12, 15]}
+
+    def group(ids):
+        items = [{"ids": [f"x{i}" for i in ids]}] if nested else ids
+        return {"type": "group", "objects": items}
+
+    prefix = "object_x" if nested else "object_"
+    requested = group([3, 6, 9, 12, 15])
 
     def reduce(message, selected=None):
         selected = frozenset(selected or [])
         if "event" in message:
             identifier = message["event"]["id"]
             if identifier == "confirm":
-                return {"make_move": {"type": "group", "objects": sorted(selected)}}
-            selected ^= {int(identifier.removeprefix("object_"))}
-        pieces = [{"id": f"object_{item}", "actions": ["tap"]} for item in choices
+                return {"make_move": group(sorted(selected))}
+            selected ^= {int(identifier.removeprefix(prefix))}
+        pieces = [{"id": f"{prefix}{item}", "actions": ["tap"]} for item in choices
                   if len(selected) < 5 or item in selected]
         controls = [{"id": "confirm", "kind": "button"}] if len(selected) == 5 else []
         return {"scene": {"pieces": pieces, "controls": controls}, "local_state": sorted(selected)}
@@ -652,7 +659,14 @@ def test_guided_move_can_select_several_objects_before_confirming():
     ui = SimpleNamespace(reduce=reduce)
     path = scene_event(ui, {}, reduce({}), requested, budget=180, depth=16, return_path=True)
     assert path[-1] == {"type": "tap", "id": "confirm"}
-    assert {event["id"] for event in path[:-1]} == {"object_3", "object_6", "object_9", "object_12", "object_15"}
+    assert {event["id"] for event in path[:-1]} == {f"{prefix}{i}" for i in [3, 6, 9, 12, 15]}
+
+
+def test_rehearsal_diagnostics_report_what_a_tap_emitted():
+    ui = SimpleNamespace(reduce=lambda *_: {"make_move": "different"})
+    frame = {"scene": {"controls": [{"id": "start"}]}}
+    with pytest.raises(ValueError, match="tap start -> different"):
+        scene_event(ui, {}, frame, "expected", diagnose=True)
 
 
 def test_only_retried_win_goals_vary_offered_opening_choices():

@@ -104,7 +104,7 @@ def _move_tokens(value):
     return {str(value).lower()}
 
 
-def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=False):
+def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=False, diagnose=False):
     """Find offered UI actions whose reducer emits the authoritative move."""
     likely_ids = set()
     if isinstance(move, dict):
@@ -116,12 +116,15 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
             if isinstance(value, (str, int)):
                 likely_ids.update((str(value), f"{field}_{value}"))
     tokens = _move_tokens(move)
-    selections = {str(item).lower() for value in move.values() if isinstance(value, list)
-                  for item in value if type(item) in (int, str)} if isinstance(move, dict) else set()
+    selections = {item for value in move.values() if isinstance(value, (list, dict))
+                  for item in _move_tokens(value)} if isinstance(move, dict) else set()
 
     def id_parts(identifier):
         identifier = identifier.lower()
-        return {identifier, *re.split(r"[-_:.]|(?<=[a-z])(?=[0-9])", identifier)}
+        # Retain whole object IDs such as x12 inside prefixed UI IDs, along
+        # with their individual parts for moves that use numeric indices.
+        parts = re.split(r"[-_:.]", identifier)
+        return {identifier, *parts, *re.split(r"[-_:.]|(?<=[a-z])(?=[0-9])", identifier)}
 
     def relevance(event):
         ident = event.get("target_id", event["id"])
@@ -131,6 +134,7 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     seen = {canonical_json(frame.get("local_state"))}
     order = count()
     frontier = [(0, next(order), (), frame, frozenset())]
+    samples = []
     calls = 0
     while frontier and calls < budget:
         _, _, path, current, picked = heappop(frontier)
@@ -144,6 +148,8 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
             emitted = answer.get("make_move")
             if canonical_json(emitted) == target:
                 return [*path, event] if return_path else answer
+            if diagnose and not path and len(samples) < 12:
+                samples.append(f"{event['type']} {event['id'][:50]} -> {str(emitted)[:70]}")
             key = canonical_json(answer.get("local_state"))
             if emitted is None and len(path) + 1 < depth and key not in seen:
                 seen.add(key)
@@ -153,7 +159,11 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
                 not_likely, minus_matches, _ = relevance(event)
                 priority = (len(path) + 1) * 0.5 + not_likely + minus_matches - len(matched)
                 heappush(frontier, (priority, next(order), (*path, event), answer, matched))
-    raise ValueError(f"no offered UI action emits {move!r}")
+    detail = ""
+    if diagnose:
+        detail = f". Tried {calls} events. First actions and emitted moves: " + (
+            ", ".join(samples) if samples else "no actions offered")
+    raise ValueError(f"no offered UI action emits {move!r}{detail}")
 
 
 

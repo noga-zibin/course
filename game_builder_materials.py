@@ -274,7 +274,7 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
             if index == 0 and card_game:
                 require_visible_cards(spec, frame["scene"], "The opening turn")
             if path is None:
-                scene_event(ui, message, frame, move)
+                scene_event(ui, message, frame, move, diagnose=True)
             else:
                 replay_actions(ui, message, frame, move, path)
             # Probe an interior option as well as the rehearsed move. In particular,
@@ -286,7 +286,7 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
                 if len(alternatives) >= 3:
                     middle = alternatives[len(alternatives) // 2]
                     if middle != move:
-                        scene_event(ui, message, frame, middle)
+                        scene_event(ui, message, frame, middle, diagnose=True)
                 # A range can expose only its two endpoints as examples. Ask the
                 # rules whether an unlisted value is legal before requiring it in the UI.
                 for field, value in move.items():
@@ -304,7 +304,7 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
                                    ctx=ctx, seed=rehearsal["seed"] + index + 1)
                     except InvalidMoveError:
                         continue
-                    scene_event(ui, message, frame, middle)
+                    scene_event(ui, message, frame, middle, diagnose=True)
         except ValueError as exc:
             raise ValueError(f"Walkthrough move {index + 1} cannot be played through the UI: {exc}") from exc
 
