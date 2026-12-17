@@ -102,7 +102,9 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
         load:(signal:AbortSignal) => covers.load(uri,signal)}] : [];
     });
     const cursor = p.cursors[kind];
-    if (cursor && p.network && !savedGamesRow) tasks.push({key:`page:${kind}:${cursor}`, visible:false,
+    // Warm one continuation in the background. The list's viewability and
+    // end-reached handlers request deeper pages as the player browses the row.
+    if (cursor && p.network && !savedGamesRow) tasks.push({key:`page:${kind}`, visible:false,
       load:() => p.actions.loadMoreGames(kind as GameCarousel)});
     return tasks;
   }), [covers,kind,savedGamesRow,p.actions,p.network,p.cursors,p.loading,p.account,rowIndex,screen.width,screen.height,

@@ -342,7 +342,10 @@ export class PortalStore {
     if (kind === 'games' && this.state.query) query.set('q', this.state.query);
     if (more && this.state.cursors[kind]) query.set('cursor', this.state.cursors[kind]!);
     const path = this.paginated ? `/v2${listPaths[kind]}?${query}` : listPaths[kind];
-    const result = await this.read(path, true, undefined, kind !== 'myMatches' || this.paginated); guard();
+    // Let Favorites render and request its covers while the fresh page is
+    // written to the account cache. The cached page still backs offline reads.
+    const deferPageCache = kind === 'savedGames' && this.paginated;
+    const result = await this.read(path, true, undefined, !deferPageCache && (kind !== 'myMatches' || this.paginated)); guard();
     if (kind === 'games' && search !== this.state.query) return;
     if (kind === 'myMatches' && matchIndexRevision !== this.matchIndexRevision) return;
     let items = this.paginated ? result.items : result;
@@ -355,6 +358,7 @@ export class PortalStore {
     if (kind === 'games' || kind === 'savedGames') items = items.map(localizeGame);
     if (kind === 'myMatches') { const archived = hiddenMatchIds(this.data); items = items.filter((m: Match) => !archived.has(m.id)); }
     this.patch({ [kind]: items, cursors: { ...this.state.cursors, [kind]: preserveTail ? this.state.cursors[kind] : result.next_cursor || null } });
+    if (deferPageCache) { await this.cache(path, result); guard(); }
     if (kind === 'myMatches' && more && this.data.responses['/messenger/match-index']) {
       const checkpoint = this.data.responses['/messenger/match-index'];
       await this.cache('/matches',this.matchSummaries(items));
@@ -684,6 +688,10 @@ export class PortalStore {
       // An explicit visitor marker or a removed selected account stays out.
       const account = (id === null ? accounts[0] : accounts.find(a => a.id === id)) || null;
       this.patch({ accounts, account });
+      let showLocalTranslations!:()=>void;
+      const localTranslations=new Promise<void>(resolve=>{showLocalTranslations=resolve;});
+      const translations=configureI18n(base,account?.locale,localOnly,showLocalTranslations)
+        .catch(()=>{}).finally(showLocalTranslations);
       const target=openMatchLink && incoming ? playerLink(incoming,base) : null;
       const initialMatchId=target?.kind==='match'?target.id:undefined;
       await Promise.all([this.reloadData(),incoming?this.rememberAttribution(incoming):purgePersonalAttribution()]);
@@ -740,10 +748,9 @@ export class PortalStore {
         }catch{/* An unavailable cache still permits a fresh capability request. */}
         if(isOnline())await refreshCapabilities();
       })().catch(()=>{}).finally(()=>{this.carouselCapabilitiesKnown=true;});
-      let showLocalData!:()=>void;
-      const localReady=new Promise<void>(resolve=>{showLocalData=resolve;});
-      const translations=configureI18n(base,account?.locale,localOnly,showLocalData).catch(()=>{}).finally(showLocalData);
-      await localReady;
+      await localTranslations;
+      // The local bundle may have arrived before the account snapshot.
+      this.localize();
       this.patch({ready:true});
       const initialRefresh=opening.then(()=>this.refresh(capabilities,true,initialMatchId));
       if(!localOnly){

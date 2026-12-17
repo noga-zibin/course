@@ -127,7 +127,7 @@ test('both game carousels load additional pages at the horizontal edge',async({p
   }
 });
 
-test('the catalog prefetches paginated rows before horizontal and vertical scrolling',async({page,request})=>{
+test('the catalog warms one continuation and fetches deeper pages when browsing',async({page,request})=>{
   await page.setViewportSize({width:390,height:844});
   const user=await createUser(request,uniqueName('Category player'));await loginAs(page,user);
   await catalog(page);
@@ -167,8 +167,8 @@ test('the catalog prefetches paginated rows before horizontal and vertical scrol
   for(const [kind,,title] of paths){
     // An independent account refresh may reread the first page.
     const nextPages=()=>requests.get(kind)?.filter(start=>start!==0);
-    await expect.poll(nextPages).toEqual([10,20]);
-    // Rows can finish prefetching before their virtualized cards mount.
+    await expect.poll(nextPages).toEqual([10]);
+    // Rows can warm their next page before their virtualized cards mount.
     await page.getByRole('heading',{name:title,exact:true}).scrollIntoViewIfNeeded();
     const row=page.getByTestId(kind);
     await expect(row.getByRole('link',{name:'Play Card 1',exact:true})).toBeVisible();
@@ -185,6 +185,10 @@ test('the catalog prefetches paginated rows before horizontal and vertical scrol
       return second.getBoundingClientRect().left-first.getBoundingClientRect().left;
     });
     const scroll=async(index:number)=>row.evaluate((element,left)=>{element.scrollLeft=left;},index*step);
+    await expect(async()=>{
+      await scroll(15);
+      await expect.poll(nextPages,{timeout:1000}).toEqual([10,20]);
+    }).toPass({timeout:10000});
     await expect(async()=>{
       await scroll(24);
       await expect(row.getByRole('link',{name:'Play Card 25',exact:true})).toBeInViewport({timeout:1000});
