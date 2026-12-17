@@ -164,7 +164,7 @@ test('an account change cancels a screenshot captured for the previous account',
   await page.evaluate(()=>{
     const decode=HTMLImageElement.prototype.decode;
     HTMLImageElement.prototype.decode=function(){
-      if(this.src.startsWith('data:image/svg+xml'))return new Promise<void>((resolve,reject)=>{
+      if(this.src.startsWith('data:image/svg+xml')&&this.src.includes('%3CforeignObject'))return new Promise<void>((resolve,reject)=>{
         (window as any).__releasePrivateCapture=()=>decode.call(this).then(resolve,reject);
       });
       return decode.call(this);
@@ -191,7 +191,9 @@ test('a rejected capture from a previous account cannot enter the next report di
   await page.evaluate(()=>{
     const decode=HTMLImageElement.prototype.decode;let hold=true;
     HTMLImageElement.prototype.decode=function(){
-      if(hold&&this.src.startsWith('data:image/svg+xml')){
+      // Only the screenshot wraps the document in an SVG foreignObject.
+      // Other SVG images may decode while the page is being captured.
+      if(hold&&this.src.startsWith('data:image/svg+xml')&&this.src.includes('%3CforeignObject')){
         hold=false;return new Promise<void>((_resolve,reject)=>{
           (window as any).__rejectPrivateCapture=()=>reject(new Error('alice-private-capture-failure-marker'));
         });
