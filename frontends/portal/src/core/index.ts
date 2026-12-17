@@ -55,6 +55,7 @@ const legacyCarouselPaths = {
   recentGames: '/users/me/recent-games',
 };
 const categoryManifestPath = '/v2/games/carousels';
+const categoryManifestRetryDelays = [250, 500];
 export const CAROUSEL_PAGE_SIZE = 10;
 export const categoryKey = (id: string): CategoryCarousel => `category-${id}`;
 const isCategory = (kind: GameCarousel): kind is CategoryCarousel => kind.startsWith('category-');
@@ -390,17 +391,38 @@ export class PortalStore {
     // Stable aliases restore useful lists when the next launch is offline.
     await this.cache(listPaths[kind], kind === 'myMatches' ? this.matchSummaries(items) : items);
   }
+  private async readCategoryManifest(): Promise<GameCategory[]> {
+    const guard = this.capture();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.read(categoryManifestPath);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 504) throw error;
+        const delay = categoryManifestRetryDelays[attempt];
+        if (delay === undefined) throw error;
+        await new Promise(resolve => setTimeout(resolve, delay));
+        guard();
+      }
+    }
+  }
+
   private async loadCatalogCarousels(): Promise<void> {
     if (!this.categoryCarousels) return;
     const generation = this.generation;
     if (this.categoryRefresh?.generation === generation && this.categoryRefresh.after > Date.now()) return;
     const guard = this.capture();
-    const rows: GameCategory[] = await this.read(categoryManifestPath).catch(async error => {
-      if (!(error instanceof ApiError) || error.status !== 504) throw error;
-      await new Promise(resolve => setTimeout(resolve, 250));
+    let rows: GameCategory[];
+    try {
+      rows = await this.readCategoryManifest();
+    } catch (error) {
       guard();
-      return this.read(categoryManifestPath);
-    });
+      if (!(error instanceof ApiError) || error.status !== 504 || this.state.gameCategories.length) throw error;
+      // The catalog already renders Popular games when categories are unavailable.
+      await this.loadCarousel('popularGames').catch(() => {});
+      guard();
+      if (this.state.popularGames.length) return;
+      throw error;
+    }
     guard();
     if (!Array.isArray(rows)) throw new Error('Invalid game category response');
     const activeRows = new Set(rows.map(row => categoryKey(row.id)));
@@ -835,7 +857,8 @@ export class PortalStore {
       const results = await Promise.allSettled(jobs); guard();
       await this.claimDailyLogin().catch(() => {}); guard();
       const first = results.find(r => r.status === 'rejected') as PromiseRejectedResult | undefined;
-      if (first && !this.state.games.length && !this.state.gameCategories.length) {
+      const hasCatalog = this.state.games.length || this.state.gameCategories.length || this.state.popularGames.length;
+      if (first && !hasCatalog) {
         this.patch({ error: first.reason?.message || 'Could not refresh' });
       }
       await this.loadProfiles().catch(() => {});

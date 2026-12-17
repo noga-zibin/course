@@ -202,7 +202,11 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   const card={id:rules.id,version:rules.version,name:rules.name,description:rules.description,cover_url:coverPath,
     allowed_player_counts:rules.allowed_player_counts,renderer_type:rules.renderer_type};
   await page.setViewportSize({width:1100,height:1000});
-  await page.context().route('**/v2/games/carousels',route=>route.fulfill({json:[{id:'miscellaneous',title:'Miscellaneous'}]}));
+  let manifests=0;
+  await page.context().route('**/v2/games/carousels',route=>{
+    if (++manifests<=2) return route.fulfill({status:504,json:{detail:'Gateway timeout'}});
+    return route.fulfill({json:[{id:'miscellaneous',title:'Miscellaneous'}]});
+  });
   let reads=0;
   await page.context().route('**/v2/games/carousels/miscellaneous?*',route=>{
     if (++reads===1) return route.fulfill({status:504,json:{detail:'Gateway timeout'}});
@@ -215,6 +219,8 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   });
   await page.goto('/portal');
   await expect(page.getByTestId('category-miscellaneous').getByRole('link',{name:'Play '+card.name,exact:true})).toBeVisible();
+  expect(manifests).toBe(3);
+  await expect(page.getByText('Gateway timeout',{exact:true})).toHaveCount(0);
   expect(reads).toBe(2);
   await expect(page.getByRole('img',{name:card.name,exact:true})).toBeVisible({timeout:15000});
   expect(covers).toBe(3);

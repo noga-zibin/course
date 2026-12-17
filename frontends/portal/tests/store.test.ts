@@ -139,7 +139,7 @@ test('public gateway timeouts leave independent catalog reads available', async 
       return {};
     }
     if (url.pathname === '/v2/games/carousels') {
-      if (++manifestAttempts === 1) throw new ApiError(504,'Gateway Timeout');
+      if (++manifestAttempts <= 2) throw new ApiError(504,'Gateway Timeout');
       return [{id:'board',title:'Board games'},{id:'cards',title:'Card games'}];
     }
     if (url.pathname === '/v2/games/carousels/board') {
@@ -155,7 +155,7 @@ test('public gateway timeouts leave independent catalog reads available', async 
     const store = new PortalStore(testRuntime());
     await store.bootstrap('https://local.test');
     assert.equal(authAttempts,1);
-    assert.equal(manifestAttempts,2);
+    assert.equal(manifestAttempts,3);
     assert.deepEqual(store.getSnapshot().gameCategories.map(category => category.id),['board','cards']);
     assert.equal(store.getSnapshot().error,null);
     assert.equal(store.getSnapshot().network,true);
@@ -166,6 +166,35 @@ test('public gateway timeouts leave independent catalog reads available', async 
     await store.actions.prefetchGamesCarousel('category-board');
     assert.equal(cardAttempts,1);
     assert.equal(boardAttempts,2);
+  } finally {
+    restore();
+  }
+});
+
+test('a cold catalog falls back to popular games when category retries are exhausted', async () => {
+  browserStorage();
+  let manifestAttempts = 0;
+  let popularAttempts = 0;
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/storage/capabilities') return {pagination:true,game_carousels:true,catalog_carousels:true};
+    if (url.pathname === '/auth/config') throw new ApiError(504,'Gateway Timeout');
+    if (url.pathname === '/v2/games/carousels') {
+      manifestAttempts++;
+      throw new ApiError(504,'Gateway Timeout');
+    }
+    if (url.pathname === '/v2/games/popular') {
+      popularAttempts++;
+      return {items:[{id:'catalog-fixture',name:'Catalog fixture'}],next_cursor:null};
+    }
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    assert.equal(manifestAttempts,3);
+    assert.equal(popularAttempts,1);
+    assert.deepEqual(store.getSnapshot().popularGames.map(game => game.id),['catalog-fixture']);
+    assert.equal(store.getSnapshot().error,null);
+    assert.equal(store.getSnapshot().network,true);
   } finally {
     restore();
   }
