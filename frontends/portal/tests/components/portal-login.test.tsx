@@ -7,6 +7,8 @@ import {Catalog} from '../../src/ui/screens';
 import {BugButton} from '../../src/ui/BugButton';
 
 jest.mock('../../src/core', () => ({usePortal: jest.fn()}));
+jest.mock('../../src/core/bug-report-outbox', () => ({reportScope: () => 'test', portalBugReports: () => ({})}));
+jest.mock('../../src/ui/activity-timestamp', () => ({}));
 jest.mock('../../src/nativeLaunch', () => ({nativeLaunch: async () => ({url: null})}));
 jest.mock('../../src/platform/storage', () => ({}));
 jest.mock('../../src/platform/alert-sound', () => ({prepareAlertSounds: () => {}}));
