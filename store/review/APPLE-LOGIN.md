@@ -8,11 +8,11 @@ Muse rehearsed locally, then configured production using the [reload procedure](
 
 ## Remaining verification
 
-- [ ] Muse scheduled a server-side check for December 17, 2026 around 12:35 PM ET after the second deletion request and worker window. Confirm permanent deletion and [Apple grant revocation](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple) using counts and statuses only. Do not sign back in with the disposable identity. That could recreate the account. Retry behavior after failed revocation has only been reviewed in code.
+- [x] Permanent deletion and Apple grant revocation verified December 17, 2026 around 12:35 PM ET using counts and statuses only: the deletion worker's revocation request was accepted, and a read-only production check found no account-deletion jobs, no users with deletion pending, and no Apple-linked users remaining. Retry behavior after failed revocation has only been reviewed in code.
 - [ ] Confirm the main signed IPA contains `com.apple.developer.applesignin` and verify TestFlight processing. Test the [public candidate in the release checklist](RELEASE.md#stop-before-submission-until-these-items-are-resolved) on a signed device. Record the version and build number used for verification.
 - [ ] On signed iOS and Android devices verify the hosted flow returns to the initiating app via its one-time ticket. Check cancellation, repeat login, relaunch and the other sign-in methods.
 - [ ] Exercise linking an already-linked identity using separate disposable players. Verify the merge outcome.
-- [ ] The registered domain and admin sender passed SPF checks. Verify delivery to an authorized Hide My Email address using a separate active account.
+- [ ] The registered domain and admin sender passed SPF checks. On December 17, 2026 a separate active account signed in with Apple and Hide My Email; the account was Verified with Apple linked and no deletion pending, and production stored an Apple private relay address for it. The delivery test email was not sent: production email had moved from the previously configured Resend SMTP sender to the Gmail outbox, which cannot send as the registered admin sender, so delivery to a Hide My Email address still needs verification after the publisher decides the production sender for relay mail.
 
 ## Configuration recovery
 
