@@ -1178,23 +1178,29 @@ def make_router(platform_dependency, require_local):
                     response["suggested_events"] = ui_authoring.suggest_events(body, progress)
                 return response
 
-            # Import after the trace transaction commits. A retry after a lost
-            # response can recover the already-published content.
-            candidate = GameUpdate.model_validate(body.model_dump(exclude_none=True))
+            # Finish expensive checks outside the transaction. Commit the game
+            # and its play result together so a lost reply cannot create a second game.
             if target is not None:
+                candidate = GameUpdate.model_validate(body.model_dump(exclude_none=True))
                 merged, changed = merge_update(target, candidate)
                 if changed and target_revision != progress.get("target_revision"):
                     raise ConflictError("The game changed during testing; submit the new candidate")
-                if changed:
-                    verified = verify_submission(merged, changed_fields=changed)
-                    game = publish_game_update(platform, target, merged, changed, verified)
-                else:
-                    game = GameOut.of(target)
+                verified = verify_submission(merged, changed_fields=changed) if changed else None
             else:
-                game = publish_new_game(platform, GameSubmission.model_validate(body.model_dump()))
+                candidate = GameSubmission.model_validate(body.model_dump())
+                verified = verify_submission(candidate)
             ref = ui_authoring.progress_ref(store, submission["id"])
             with store.atomic():
                 row = store.raw_get(ref)
+                if row.get("game_id"):
+                    return {**response, "status": "published", "game_id": row["game_id"],
+                            "version": row["version"], "name": body.name}
+                if target is None:
+                    game = publish_new_game(platform, candidate, verified)
+                elif changed:
+                    game = publish_game_update(platform, target, merged, changed, verified)
+                else:
+                    game = GameOut.of(target)
                 store.raw_put(ref, {**row, "game_id": game.id, "version": game.version})
             return {**response, "status": "published", "game_id": game.id, "version": game.version, "name": game.name}
         except ConflictError as exc:

@@ -425,7 +425,9 @@ def test_openapi_documents_complete_payload(api):
     body = schema['paths']['/games']['post']['requestBody']
     required = body['content']['application/json']['schema']['required']
     assert {'unit_tests', 'translations', 'walkthrough'} <= set(required)
-    assert schema["paths"]["/games"]["post"]["security"]
+    assert "security" not in schema["paths"]["/games"]["post"]
+    assert "loopback" in schema["paths"]["/games"]["post"]["summary"]
+    assert "game_addition_request_id_and_secret" not in json.dumps(body)
     assert api.ok('GET', '/games/schema')['additionalProperties'] is False
     # The old /agent/games path is gone: the import lives at POST /games now.
     assert api.client.post('/agent/games', json=payload()).status_code == 404

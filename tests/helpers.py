@@ -211,7 +211,7 @@ class Api:
             headers["X-User-Password"] = password
         if (
             isinstance(json, dict)
-            and not path.startswith("/games")  # submissions derive schemas from their test contract
+            and not path.startswith(("/games", "/game-test/"))  # submissions derive schemas from their test contract
             and json.get("server_code")
             and "game_schemas" not in json
         ):

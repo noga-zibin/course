@@ -444,13 +444,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class BugAPI:
+    # Keep the public origin for release verification and approval scope.
+    local_origin = "http://127.0.0.1:8003"
+
     def __init__(self, config):
         self.base = config["api_base"].rstrip("/")
         parsed = urllib.parse.urlsplit(self.base)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or
                 parsed.password or parsed.query or parsed.fragment or parsed.path):
             raise ValueError("api_base must be an HTTPS origin")
-        self.base = "http://127.0.0.1:8003"
 
     def request(self, path, *, method="GET", body=None):
         headers = {"Accept": "application/json", "X-Automation-Name": "bug-report-review"}
@@ -458,7 +460,7 @@ class BugAPI:
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
-        request = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
+        request = urllib.request.Request(self.local_origin + path, data=data, method=method, headers=headers)
         try:
             with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(request, timeout=30) as response:
                 payload = response.read(MAX_RESPONSE_BYTES + 1)

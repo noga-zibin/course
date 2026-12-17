@@ -260,7 +260,7 @@ def _origin_of(url: str) -> tuple[str, str, int] | None:
 
 
 def _check_write_origin(request: Request) -> None:
-    """Admin cookies are ambient browser authority. block cross-origin writes.
+    """Block cross-origin writes using an admin session cookie.
 
     CLI requests without browser origin metadata remain supported. Reverse
     proxies may expose a different scheme or host, so the configured public base
@@ -305,13 +305,15 @@ def _is_local_automation(request: Request) -> bool:
     if any(key in {"origin", "referer", "forwarded", "x-real-ip"} or
            key.startswith(("x-forwarded-", "sec-fetch-")) for key in request.headers):
         return False
-    return "text/html" not in request.headers.get("accept", "").lower()
+    if "text/html" in request.headers.get("accept", "").lower():
+        return False
+    request.state.automation_name = request.headers.get("x-automation-name", "")[:200]
+    return True
 
 
 def _require_local(request: Request) -> None:
     if not _is_local_automation(request):
         raise HTTPException(HTTPStatus.UNAUTHORIZED, "Direct loopback access is required.")
-    request.state.automation_name = request.headers.get("x-automation-name", "")[:200]
 
 
 LocalAutomation = Annotated[None, Depends(_require_local)]
@@ -2670,7 +2672,6 @@ def _check_admin_access(request: Request) -> None:
     from game_platform.admin_auth import admin_session_user_id
 
     if _is_local_automation(request):
-        _require_local(request)
         return
     if admin_session_user_id(request) is not None:
         _check_write_origin(request)

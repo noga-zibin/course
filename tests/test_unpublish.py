@@ -25,7 +25,7 @@ def test_unpublish_hides_public_routes_and_all_user_libraries(api: Api):
     # An account's login alone does not authorize game-content updates.
     assert api.client.patch(f'/games/{game}', headers={
         'X-User-Id': owner, 'X-User-Password': api.passwords_by_user_id[owner],
-    }, json={'name':'private'}).status_code == 422
+    }, json={'name':'private'}).status_code == 401
     # The helper supplies a direct loopback connection for fixture games;
     # an authenticated metadata-only patch republishes without replacing code.
     updated = api.request('PATCH', f'/games/{game}', as_user=owner, json={'name':'private'})

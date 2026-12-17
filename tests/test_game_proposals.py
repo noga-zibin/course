@@ -11,7 +11,6 @@ from game_platform.tests.fake_firestore import FakeClient, query_store
 from game_platform.tests.helpers import Api
 
 
-
 @pytest.fixture
 def api():
     store = query_store("propns", FakeClient())

@@ -327,7 +327,7 @@ def test_concurrent_locales_share_one_cold_bundle_source_load():
     prefetch.assert_called_once_with([('one', 1)])
 
 
-def test_import_identity_lookups_do_not_load_other_games_code():
+def test_game_id_lookups_do_not_load_other_games_code():
     store = query_store()
     api = Api(store=store)
     owner = api.new_user('import owner')

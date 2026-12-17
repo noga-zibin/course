@@ -2279,11 +2279,7 @@ class GamePlatform:
         existing_game_id: str | None = None,
         _expected_game: Game | None = None,
     ) -> Game:
-        """Create once per publication or update an explicit platform game.
-
-        Authorization happens at the HTTP boundary. The publication ID only
-        identifies retries, including a lost response to the last play test.
-        """
+        """Create a platform game or update the explicit game authorized by the caller."""
         with self._lock:
             existing = None
             if existing_game_id is not None:

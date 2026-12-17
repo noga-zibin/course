@@ -45,7 +45,7 @@ def test_account_ownership_does_not_authorize_global_game_changes(method, suffix
 
 
 @pytest.mark.parametrize("method,suffix,body,expected", [("PATCH", "", {"name": "Changed"}, 200), ("DELETE", "", None, 204), ("POST", "/unpublish", None, 200)])
-def test_game_changes_require_admin_access(method, suffix, body, expected):
+def test_game_changes_require_direct_loopback(method, suffix, body, expected):
     api, _, _, game_id = game_fixture()
     response = api.local.request(method, f"/games/{game_id}{suffix}", json=body)
     assert response.status_code == expected, response.text

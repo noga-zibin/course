@@ -541,7 +541,7 @@ def test_local_worker_can_complete_the_recorded_test_flow(api):
 
     original = GameImport.model_validate(BODY)
     game = api.client.app.state.platform.import_agent_game(
-         name=original.name, description=original.description,
+        name=original.name, description=original.description,
         rules=original.game_rules(), code=original.client_code,
         server_code=original.server_code, game_schemas=original.game_schemas(),
         import_package=prepare(original, changed_fields=set()),

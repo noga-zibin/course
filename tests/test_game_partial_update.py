@@ -9,8 +9,6 @@ from game_platform.service import InvalidRequestError
 from game_platform.tests.test_agent_import import payload
 
 
-
-
 @pytest.fixture
 def imported_game(api, monkeypatch):
     """Seed a complete valid package while keeping validation selection observable."""
@@ -21,7 +19,7 @@ def imported_game(api, monkeypatch):
         seed.setattr(game_checks, "run_checks", lambda *args, **kwargs: {})
         package = agent_import.prepare(body)
     game = api.platform.import_agent_game(
-         name=body.name, description=body.description,
+        name=body.name, description=body.description,
         rules=body.game_rules(), code=body.client_code,
         server_code=body.server_code, game_schemas=body.game_schemas(),
         import_package=package,
@@ -343,7 +341,8 @@ def test_openapi_exposes_optional_update_fields_and_resolvable_references(api):
     schema = patch["requestBody"]["content"]["application/json"]["schema"]
     assert not schema.get("required")
     assert "game_addition_request_id_and_secret" not in schema["properties"]
-    assert patch["security"]
+    assert "security" not in patch
+    assert "loopback" in patch["summary"]
     assert {
         "name", "description", "allowed_player_counts", "allows_leave_mid_match",
         "allows_join_mid_match", "client_code", "declarative_ui", "server_code",

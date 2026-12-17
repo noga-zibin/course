@@ -47,7 +47,6 @@ def state_dir(tmp_path):
         "repository": "yoav-zibin/course", "branch": "main",
         "thread_id": "12345678-1234-1234-1234-123456789abc",
         "repository_path": str(tmp_path), "api_base": "https://buildplay.fun",
-        "password_file": str(tmp_path / "password"),
     })
     return tmp_path
 
@@ -217,8 +216,21 @@ def test_overlapping_checks_do_not_queue_duplicate_turns(state_dir, pending, mon
     pending.pending_ids.assert_not_called()
 
 
+def test_worker_uses_direct_loopback_and_retains_the_public_release_origin(monkeypatch):
+    import io
+    api = review.BugAPI({"api_base": "https://buildplay.fun"})
+    opener = Mock()
+    opener.open.return_value = io.BytesIO(b'{"items":[]}')
+    monkeypatch.setattr(review.urllib.request, "build_opener", lambda *handlers: opener)
+    assert api.request("/admin/bug-reports") == {"items": []}
+    request = opener.open.call_args.args[0]
+    assert request.full_url == "http://127.0.0.1:8003/admin/bug-reports"
+    assert not request.has_header("Authorization")
+    assert api.base == "https://buildplay.fun"
+
+
 def test_pending_query_follows_short_and_empty_pages_and_excludes_escalations(monkeypatch):
-    api = review.BugAPI({"api_base": "https://buildplay.fun", "password_file": "/unused"})
+    api = review.BugAPI({"api_base": "https://buildplay.fun"})
     request = Mock(side_effect=[
         {"items": [{"id": "open-a"}], "next_cursor": "page-two"},
         {"items": [], "next_cursor": "page-three"},
@@ -245,7 +257,7 @@ def test_watcher_page_size_fits_maximum_unicode_report_text_and_resolution(chara
 
 
 def test_repeated_cursor_refuses_silent_partial_review(monkeypatch):
-    api = review.BugAPI({"api_base": "https://buildplay.fun", "password_file": "/unused"})
+    api = review.BugAPI({"api_base": "https://buildplay.fun"})
     monkeypatch.setattr(api, "request", Mock(return_value={"items": [], "next_cursor": "same"}))
     with pytest.raises(RuntimeError, match="repeated bug-report cursor"):
         api.pending_ids()
@@ -306,7 +318,7 @@ def test_get_saves_resolved_evidence_privately_for_status_confirmation(state_dir
                                    "https://buildplay.fun/other", "https://buildplay.fun?token=x"])
 def test_credentials_cannot_be_sent_to_non_https_or_ambiguous_origins(origin):
     with pytest.raises(ValueError, match="HTTPS origin"):
-        review.BugAPI({"api_base": origin, "password_file": "/unused"})
+        review.BugAPI({"api_base": origin})
 
 
 def test_owner_product_authorization_requires_the_configured_server_identity():

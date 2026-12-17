@@ -262,7 +262,7 @@ def test_the_all_data_endpoint_is_gone(api: Api) -> None:
 def test_unconfigured_admin_access_is_disabled() -> None:
     client = TestClient(create_app())
     assert client.get("/console", follow_redirects=False).status_code == 404
-    assert client.get("/admin/stats").status_code == 503
+    assert client.get("/admin/stats").status_code == 401
 
 
 def test_google_protects_html_while_loopback_still_protects_api() -> None:

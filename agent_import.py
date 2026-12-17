@@ -579,8 +579,9 @@ def game_edit_target(platform, game_id):
     return target
 
 
-def publish_new_game(platform, body):
-    package = verify_submission(body)
+def publish_new_game(platform, body, package=None):
+    if package is None:
+        package = verify_submission(body)
     game = platform.import_agent_game(
         name=body.name, description=body.description, rules=body.game_rules(),
         alternative_names=tuple(body.alternative_names),
@@ -684,11 +685,11 @@ def make_router(platform_dependency, require_local):
                                       for e in exc.errors(include_input=False, include_context=False)]) from exc
 
     @router.post('/games/declarative', status_code=201, response_model=GameOut,
-                 summary='Create a portable declarative game',
+                 summary='Create a portable declarative game over loopback',
                  openapi_extra={'requestBody': {'required': True, 'content': {
                      'application/json': {'schema': _request_schema(GameSubmission)}}}})
     @router.post('/games', status_code=201, response_model=GameOut,
-                 summary='Create a complete published game; use PATCH to update',
+                 summary='Create a published game over loopback',
                  openapi_extra={'requestBody': {'required': True, 'content': {
                      'application/json': {'schema': _request_schema(GameSubmission)}}}})
     async def import_game(request: Request, platform=Depends(platform_dependency),
