@@ -27,6 +27,33 @@ def test_manual_reports_create_no_email_and_trust_is_private(api):
     assert api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json()["trusted_reporter"] is True
     assert not api.local.get(path, headers={"X-Automation-Name": "codex-reviewer"}).json().get("mail_stage")
 
+def test_audit_rechecks_reporter_trust_and_only_returns_manual_text(api):
+    headers = {"X-Automation-Name": "codex-reviewer"}
+    reporter = verified_user(api, "Reviewer", "email")
+    trust = f"/admin/report-trust/{reporter}"
+    form = payload(diagnostics={"trusted_reporter": True, "private": "omitted"})
+    identifier = api.request("POST", "/bug-reports", as_user=reporter, json=form).json()["id"]
+    path = f"/admin/bug-reports/{identifier}/audit"
+    assert api.client.get(path).status_code == 401
+    assert api.local.get(path, headers=headers).json() is None
+    assert api.local.put(trust + "?trusted=true", headers=headers).is_success
+    thread = f"/me/feedback/{identifier}"
+    reply = {"id": str(uuid.uuid4()), "text": "Correction from the reporter"}
+    assert api.request("POST", thread + "/messages", as_user=reporter, json=reply).is_success
+    evidence = api.local.get(path, headers=headers).json()["trusted_report"]
+    assert evidence["text"] == form["text"]
+    assert evidence["timeline"][0]["text"] == reply["text"]
+    assert not {"id", "user", "reporter_user_id", "attachments", "screenshot", "diagnostics"} & evidence.keys()
+    automatic = api.request("POST", "/bug-reports", as_user=reporter,
+                            json=payload(automatic=True)).json()["id"]
+    assert api.local.get(f"/admin/bug-reports/{automatic}/audit", headers=headers).json() is None
+    assert api.local.put(trust + "?trusted=false", headers=headers).is_success
+    assert api.local.get(path, headers=headers).json() is None
+    assert api.local.put(trust + "?trusted=true", headers=headers).is_success
+    assert api.request("DELETE", thread, as_user=reporter).is_success
+    assert api.local.get(path, headers=headers).json() is None
+
+
 def test_private_thread_replies_transitions_and_notification(api):
     reporter = api.new_user("Reporter")
     other = api.new_user("Other")

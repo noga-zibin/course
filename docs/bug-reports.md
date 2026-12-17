@@ -234,7 +234,18 @@ Verify improvements independently and seek approval for major or uncertain work.
 After verification, a waiting game can resume in isolation. Sessions stop at
 120,000 tokens, half the configured 240,000-token compaction threshold.
 
-Trusted accounts see **Approvals** in the Portal menu, with a red count of pending proposals. Each proposal includes a summary and a link to its report, screenshot, attachments and conversation. Reviewers can approve or decline from either view. A decision resumes the report's agent and removes the proposal from the queue. The review worker sends Yoav one email per proposal still pending after 72 hours. The hourly evaluator sees operational metadata only.
+Trusted accounts see **Approvals** in the Portal menu, with a red count of pending proposals. Each proposal includes a summary and a link to its report, screenshot, attachments and conversation. Reviewers can approve or decline from either view. A decision resumes the report's agent and removes the proposal from the queue. The review worker sends Yoav one email per proposal still pending after 72 hours.
+
+The hourly evaluator checks operational metadata for all runs. For manual reports
+from signed-in, currently trusted accounts (including the verified owner), it
+can also compare the original text, investigation and status with up to 128
+recent conversation turns. The private automation endpoint
+`GET /admin/bug-reports/{identifier}/audit` checks the reporter's identity and
+current trust for each batch. Approval of a proposal grants no report access.
+Automatic, deleted, guest and untrusted reports stay metadata-only, as do
+failed lookups. The audit never receives account details, attachments,
+screenshots or diagnostic bundles through this endpoint. The worker removes
+the read-only text snapshots with the temporary checkout after each batch.
 
 In the hourly activity packet, event IDs and creation times give the event order. Attempt totals, due times, priorities, and finish and delivery timestamps describe the job at the packet snapshot. A scheduled run with a future due time is waiting by design. Eligible background work can wait for another background run because dispatch reserves capacity for live arrivals. A review-start event marks worker processing, which can include API polling or resuming a prepared result.
 

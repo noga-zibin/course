@@ -17,6 +17,27 @@ def worker(monkeypatch, tmp_path):
     return mod
 
 
+def test_audit_only_attaches_approved_snapshots_once_per_batch(worker, tmp_path):
+    api = Mock()
+    api.request.side_effect = [{"trusted_report": {"text": "Private request"}}, None,
+                               RuntimeError("unavailable"), {"text": "Unfiltered detail"}]
+    packet = [{"report": key} for key in ("trusted", "other", "trusted", "offline", "unexpected")]
+    worker.attach_audit_evidence(api, packet, tmp_path)
+    assert [call.args for call in api.request.call_args_list] == [
+        (f"/admin/bug-reports/{key}/audit",) for key in ("trusted", "other", "offline", "unexpected")]
+    assert all(not call.kwargs for call in api.request.call_args_list)
+    assert packet[0] == packet[2] == {"trusted_report_file": "trusted-1.json"}
+    assert packet[1] == packet[3] == packet[4] == {}
+    path, = tmp_path.glob("*.json")
+    assert json.loads(path.read_text()) == {"text": "Private request"}
+    assert path.stat().st_mode & 0o777 == 0o400
+    api.request.return_value = None
+    api.request.side_effect = None
+    later = [{"report": "trusted"}]
+    worker.attach_audit_evidence(api, later, tmp_path)
+    assert later == [{}]
+
+
 def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
         worker, tmp_path, monkeypatch):
     identifier = "a" * 32
@@ -27,9 +48,14 @@ def test_audit_can_revisit_a_review_that_finishes_after_packet_snapshot(
     repo = tmp_path / "course"
     repo.mkdir()
     monkeypatch.setattr(worker.agent, "checkout", lambda *_: nullcontext(repo))
+    api = Mock()
+    api.request.return_value = None
+    monkeypatch.setattr(worker.review, "BugAPI", lambda *_: api)
 
     def audit(*_):
         packet = json.loads((tmp_path / "activity.json").read_text())
+        assert identifier not in json.dumps(packet)
+        assert "trusted_report_file" not in packet[0]
         assert packet[0]["finished"] is None
         assert packet[0]["due"] == job["due"]
         assert packet[0]["priority"] == job["priority"]

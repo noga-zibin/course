@@ -823,6 +823,38 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
     def private_events(identifier: str, after: int = Query(0, ge=0), platform=Depends(platform_dependency)):
         return platform._store.feedback_events(identifier, after, None)
 
+    @private.get("/admin/bug-reports/{identifier}/audit", dependencies=[Depends(automation_dependency)])
+    def audit_evidence(identifier: str, request: Request, platform=Depends(platform_dependency)):
+        """Return only text needed to compare a trusted manual report with its handling."""
+        store = platform._store
+        row = store.get_bug_report(identifier)
+        if not row or row.get("automatic") is not False or row["status"] == "deleted":
+            return None
+        reporter = row.get("reporter_user_id")
+        identity = row.get("user")
+        if (not reporter or not isinstance(identity, dict) or identity.get("id") != reporter
+                or identity.get("is_guest") is not False):
+            return None
+        # Recheck the canonical account on every read. Approval of one proposal
+        # and trust flags in submitted diagnostics grant no access.
+        user = store.get_user(reporter)
+        if (not can_review_feedback(user, request.app.state.bug_report_config)
+                or user.id != reporter or not user.linked_accounts):
+            return None
+        total = row.get("turn_count", 0)
+        start = max(0, total - 128)
+        turns = []
+        while start + len(turns) < total:
+            page = store.feedback_events(identifier, start + len(turns), reporter)
+            if not page or page["total"] != total or not page["items"]:
+                return None
+            turns.extend({key: event[key] for key in ("role", "state", "at", "text") if key in event}
+                         for event in page["items"])
+        fields = ("text", "created_at", "updated_at", "status", "feedback_state",
+                  "resolution", "changes_summary", "commit", "rolled_out_at")
+        return {"trusted_report": {**{key: row[key] for key in fields if key in row},
+                                   "earlier_turns_omitted": start, "timeline": turns}}
+
     @private.get("/admin/bug-reports/{identifier}/attachments/{message}/{index}")
     def private_media(identifier: str, message: str, index: int, platform=Depends(platform_dependency)):
         item = media.require_media(platform._store.feedback_attachment(identifier, message, index, None))
