@@ -38,6 +38,10 @@ Verify that tests exercise what they claim, with meaningful assertions and a mea
 Report all confirmed material defects together in the first review, including weak tests.
 If both code fixes and stronger tests are necessary, choose the code area for repair and
 put specific requests to the tester in additional_tests. Otherwise leave additional_tests empty.
+The tester can only assert game logic and player views. Send all visual repairs to presentation.
+Check the actual public rules and observed transitions. A forced acknowledgement and an automatic
+transition can implement the same public rule unless timing changes the result, adds a choice,
+blocks play, violates the player's request or contradicts the game's explicit instructions.
 Choose rules if both rules and presentation need fixes. A rules repair also updates the UI.
 A test that passes by dropping a choice, selecting a forced default instead of a player decision,
 or just counting steps is insufficient. Random walks and wins alone do not prove coverage.
@@ -151,7 +155,8 @@ class BuildTeam:
                         + ("Only public web search is enabled." if search else "You have no tools."))
         raw = self.respond(self.isolation + "\n" + capabilities + "\n" + instructions, prompt,
                            schema=schema, inputs=inputs,
-                           tools=[], web_search=search, effort="medium", advance=advance,
+                           tools=[], web_search=search, effort="high" if role in ("tests", "review") else "medium",
+                           advance=advance,
                            timeout_seconds=SPECIALIST_SECONDS)
         self.refresh()
         return json.loads(raw)
@@ -241,7 +246,9 @@ class BuildTeam:
         context = {"plan": self.plan, "rules": logic_fields(draft), "sample_play": self.example}
         if additions:
             instructions += ("\nFor this supplemental run return ONLY additional cases addressing the "
-                             "review. The host preserves and runs the original suite too. Suite size and "
+                             "review. Exercise the underlying rules and view fields. The host independently "
+                             "checks the UI and the reviewer checks visible messages. You do not need "
+                             "the UI source or screenshots. The host preserves the original suite. Suite size and "
                              "coverage requirements apply to the combined suite.")
             context.update(existing_cases=previous, review=additions)
         try:
