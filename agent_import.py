@@ -245,7 +245,7 @@ METADATA_FIELDS = frozenset({'alternative_names', 'hidden_alternative_names', 'c
                              'popularity_score', 'pass_and_play_handoff', 'match_display'})
 
 
-def merge_update(game, patch):
+def merge_update(game, patch, *, preserve_translations=False):
     """Merge validated supplied fields with a detached copy of the stored version.
 
     Retained artifacts were validated when published; do not run complete-import
@@ -310,7 +310,9 @@ def merge_update(game, patch):
         values["match_display"] = MatchDisplay.model_validate(values["match_display"])
     body = GameImport.model_construct(**values)
     body._check_pass_and_play_handoff()
-    if 'translations' not in changed:
+    # The isolated reviewer explicitly evaluates the retained translations
+    # against the edit. An unchanged translation must survive a source typo fix.
+    if 'translations' not in changed and not preserve_translations:
         # A changed source text invalidates its old translation. Fall back to
         # that new source until the author supplies replacement translations.
         for source, translated in (

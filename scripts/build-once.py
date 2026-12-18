@@ -354,6 +354,8 @@ def run(work, sock, args):
             assert game.id == original.id and game.description == fixture.description
             assert game.server_code == fixture.server_code and game.rules == fixture.game_rules()
             assert game.import_package['unit_tests'] == fixture.unit_tests
+            for locale, text in fixture.translations.items():
+                assert game.import_package['translations'][locale] == text.model_dump()
             assert 'read_current_game' in dynamic_tools
         else:
             assert previews and coverage == {False, True} and 'tests' in specialists

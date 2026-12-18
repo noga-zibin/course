@@ -1145,10 +1145,8 @@ class BuildAgent:
                 if payload.keys() - REVISION_FIELDS:
                     raise BuildError("Supply only changed presentation, server_code, rules, description or translations.")
                 original, _ = merge_update(target, GameUpdate())
-                if {"rules", "description"} & payload.keys() and "translations" not in payload:
-                    # A typo in one language must not overwrite all other locales.
-                    payload = {**payload, "translations": original.model_dump()["translations"]}
-                body, changed = merge_update(target, GameUpdate.model_validate(payload))
+                body, changed = merge_update(target, GameUpdate.model_validate(payload),
+                                             preserve_translations=True)
                 verify_revision(original.model_dump(), body.model_dump())
                 if not changed:
                     raise BuildError("The revision contains no changes.")

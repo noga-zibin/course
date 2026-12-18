@@ -159,8 +159,10 @@ def test_isolated_small_server_edit_binds_both_versions_and_keeps_tests(api):
     row = jobs.claim(report_id)
     revised = source.server_code + "\n// clarified"
     agent = BuildAgent("builder", "http://127.0.0.1")
-    body, _, changed = agent.prepare_candidate({"package": {"server_code": revised}}, identifier, platform)
-    assert changed == {"server_code"} and body.unit_tests == source.unit_tests
+    patch = {"server_code": revised, "description": source.description + "!"}
+    body, _, changed = agent.prepare_candidate({"package": patch}, identifier, platform)
+    assert changed == set(patch) and body.unit_tests == source.unit_tests
+    assert body.translations == source.translations
     submission = api.ok("POST", "/game-test/submissions", json={
         "build_id": report_id, "game_name": body.name, "body": body.model_dump(exclude_none=True),
         "defer_publication": True})
@@ -172,4 +174,6 @@ def test_isolated_small_server_edit_binds_both_versions_and_keeps_tests(api):
     assert api.request("POST", path, json=binding).status_code == 409
     jobs.update(row, **authorization, original_hash=digest(source.model_dump()))
     assert api.ok("POST", path, json=binding)["game_id"] == identifier
-    assert platform.find_game_by_id(identifier).server_code == revised
+    after, _ = merge_update(platform.find_game_by_id(identifier), GameUpdate())
+    assert after.server_code == revised and after.description == patch["description"]
+    assert after.translations == source.translations

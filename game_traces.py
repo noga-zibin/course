@@ -1264,7 +1264,8 @@ def make_router(platform_dependency, require_local):
             # and its play result together so a lost reply cannot create a second game.
             if target is not None:
                 candidate = GameUpdate.model_validate(body.model_dump(exclude_none=True))
-                merged, changed = merge_update(target, candidate)
+                merged, changed = merge_update(target, candidate,
+                                               preserve_translations=bool(submission.get("build_id")))
                 if publishing and _submission_hash(merged.model_dump(), deferred=True) != submission["inputs_hash"]:
                     raise ConflictError("The merged edit differs from the reviewed candidate")
                 if not publishing and changed and target_revision != progress.get("target_revision"):
