@@ -909,7 +909,8 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         return {"status": "playing", "revision": 0, "goal": {"type": "finish"},
                 "scene": {"controls": [{"id": "start", "kind": "button"}]}}
 
-    def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort, advance=None):
+    def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort, creation_deadline, advance=None):
+        assert creation_deadline > game_builder.time.monotonic()
         context = json.loads(prompt)
         assert context["catalog_review"] == catalog_review
         categories = {category["id"]: category["assignable"] for category in context["categories"]}
@@ -1632,3 +1633,63 @@ def test_scene_search_follows_integer_selection_masks_within_normal_budget(initi
     assert path[-1]["id"] == "confirm" and len(path) == 6
     assert {int(e["id"].split("_")[-1]) for e in path[:-1]} == {
         i for i in range(6) if (initial ^ target) & (1 << i)}
+
+
+def test_creation_unit_extends_only_wall_time():
+    original = command("test.service", web_search=True)
+    creation = command("test.service", web_search=True, creation=True)
+    assert "RuntimeMaxSec=3660" in creation
+    assert creation == ["RuntimeMaxSec=3660" if arg == "RuntimeMaxSec=2700" else arg for arg in original]
+
+
+@pytest.mark.parametrize(("author", "deadline", "timeout", "expected"), [
+    (True, 3700, None, [3700, 3700]),
+    (True, 125, None, [125, 125]),
+    (True, None, None, [1900, 2080]),
+    (False, 3700, 420, [520, 520]),
+    (False, 125, 300, [125, 125]),
+    (False, None, None, [1000, 1000]),
+])
+def test_creation_sessions_share_the_hour_while_shorter_limits_still_apply(
+        monkeypatch, author, deadline, timeout, expected):
+    from game_platform import game_builder_codex as cli
+
+    session = Session.__new__(Session)
+    monkeypatch.setattr(cli, "time", SimpleNamespace(monotonic=lambda: 100))
+    monkeypatch.setattr(session, "initialize", lambda: None)
+    monkeypatch.setattr(session, "request", lambda *_: {
+        "thread": {"id": "thread"}, "model": MODEL, "approvalPolicy": "never",
+        "sandbox": {"type": "readOnly"}, "runtimeWorkspaceRoots": []})
+    deadlines = []
+
+    def turn(thread, number, prompt, schema, effort, tool, search, until, inputs):
+        deadlines.append(until)
+        return "done" if number == 4 else "review"
+
+    monkeypatch.setattr(session, "run_turn", turn)
+    session.run("Instructions", "Build", tools=[{"name": "test_game_draft"}] if author else [],
+                timeout_seconds=timeout, creation_deadline=deadline,
+                advance={"review": ReviewTurn("Inspect", {}, [])}.get)
+    assert deadlines == expected
+
+
+def test_creation_recovery_cannot_reset_the_authoring_deadline(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    now = [100]
+    deadlines = []
+    monkeypatch.setattr(game_builder, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(agent, "read_contract", lambda _: [])
+
+    def respond(*args, **options):
+        deadlines.append(options["creation_deadline"])
+        now[0] += 1800
+        if len(deadlines) == 2:
+            options["call_tool"]("read_contract", {"document": "categories"})
+            pytest.fail("Expired sessions must not dispatch tools")
+        raise game_builder.TransientBuildError("Lost session")
+
+    monkeypatch.setattr(agent, "respond", respond)
+    with pytest.raises(game_builder.BuildError, match="one-hour"):
+        agent.author({}, [{"role": "user", "text": "Build."}], None,
+                     lambda *_: None, lambda *_: pytest.fail("Unexpected publication"), catalog_review={})
+    assert deadlines == [3700, 3700]

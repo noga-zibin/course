@@ -25,7 +25,7 @@ from game_platform.build_policy import (
 )
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized
-from game_platform.game_builder_codex import CodexError, CodexInterrupted, ReviewTurn, run_codex
+from game_platform.game_builder_codex import CREATION_SECONDS, CodexError, CodexInterrupted, ReviewTurn, run_codex
 from game_platform.game_builder_javascript import MAX_SOURCE_BYTES
 from game_platform.game_builder_preview import review_input
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository, CoreSourceError
@@ -886,6 +886,10 @@ class Published(Exception):
     """End the turn as soon as the game API confirms publication."""
 
 
+class CreationExpired(Exception):
+    """Stop nested authoring and specialist retries when the shared hour expires."""
+
+
 class ReviewFailed(Exception):
     """The independently reviewed candidate cannot be released."""
 
@@ -1263,7 +1267,19 @@ changes call request_game_approval unless the host supplied approval for that ex
         rehearsals = 0
         rehearsal_regressions, walk_regressions = [], []
         candidate = rehearsed_key = visual_key = None
-        team = BuildTeam(self.respond, ISOLATION + "\n" + GENERAL_API, context["conversation"],
+        creation_deadline = None if game_id else time.monotonic() + CREATION_SECONDS
+
+        def check_time():
+            if creation_deadline is not None and time.monotonic() >= creation_deadline:
+                raise CreationExpired()
+
+        def respond(*args, **options):
+            check_time()
+            if creation_deadline is not None:
+                options["creation_deadline"] = creation_deadline
+            return self.respond(*args, **options)
+
+        team = BuildTeam(respond, ISOLATION + "\n" + GENERAL_API, context["conversation"],
                          lambda event, **kw: trace_build(row, event, **kw),
                          lambda: stage("refining" if attempts else "designing"))
 
@@ -1289,6 +1305,7 @@ changes call request_game_approval unless the host supplied approval for that ex
         def call_tool(name, args):
             nonlocal snapshots, rehearsed_key, visual_key, candidate
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
+            check_time()
             # A play batch verifies the lease at play_tests below. Do not
             # oscillate between refining and play_tests on every batch.
             if tested is None or name not in {"play_game", "play_suggested"}:
@@ -1494,6 +1511,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                         raise
                     if team.authorized != binding["inputs_hash"]:
                         raise BuildError("Missing independent approval for this package.")
+                    check_time()
                     stage("play_tests", submission_id=binding["submission_id"], reviewed_hash=binding["inputs_hash"],
                           **({"original_hash": team.revision["original_hash"]} if game_id else {}))
                     try:
@@ -2373,6 +2391,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                         "ready for validation. " + json.dumps(result)[:6000], REVISION_SCHEMA)
 
             for session_index in range(AUTHOR_PLAY_SESSIONS):
+                check_time()
                 # Let a long play test keep going when the server has accepted
                 # progress. Keep the original retry bound on a stalled build.
                 if session_index >= AUTHOR_SESSIONS and (tested is None or accepted_play_events == session_start_events):
@@ -2465,11 +2484,12 @@ changes call request_game_approval unless the host supplied approval for that ex
                         )
                     trace_build(row, "author_session", session=session_index + 1, tests=attempts,
                                 play_events=accepted_play_events)
-                    raw = self.respond(instructions, json.dumps(input_context, ensure_ascii=False),
-                                       tools=author_tools, call_tool=dispatch_tool,
-                                       schema=schema,
-                                       web_search=True, effort="medium",
-                                       **({"inputs": next_inputs} if next_inputs else {}), **build_options)
+                    raw = respond(instructions, json.dumps(input_context, ensure_ascii=False),
+                                  tools=author_tools, call_tool=dispatch_tool,
+                                  schema=schema,
+                                  web_search=True, effort="medium",
+                                  **({"inputs": next_inputs} if next_inputs else {}), **build_options)
+                    check_time()
                     reply = json.loads(raw)
                 except (TransientBuildError, json.JSONDecodeError) as exc:
                     message = (str(exc) if isinstance(exc, TransientBuildError)
@@ -2488,6 +2508,8 @@ changes call request_game_approval unless the host supplied approval for that ex
             if reply["outcome"] != "incomplete":
                 return {"outcome": "incomplete", "message": "The build ended before the game was published."}
             return reply
+        except CreationExpired:
+            raise BuildError("The new game reached its one-hour authoring limit before publication.") from None
         except ReviewFailed as exc:
             raise BuildError("Build validation still found problems: " + str(exc)[:1500]) from None
         except Published:

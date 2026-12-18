@@ -20,7 +20,8 @@ else:  # Standalone feedback service, outside the web package.
 MODEL = "gpt-6.2-sol"
 IDLE_SECONDS = 240
 CATALOG_SECONDS = 900
-AUTHOR_SECONDS = 1800
+EDIT_SECONDS = 1800
+CREATION_SECONDS = 3600
 REVIEW_SECONDS = 180
 WORKSPACE = "/run/buildplay-work"
 
@@ -40,13 +41,13 @@ class CodexInterrupted(CodexError):
     """The runner can start a fresh session for the same request."""
 
 
-def command(unit, *, web_search=False):
+def command(unit, *, web_search=False, creation=False):
     # No shared home, user identity, VM configuration or automation credentials.
     # The host mediates local API calls. The CLI needs DNS and the model provider.
     properties = [
         "CPUQuota=50%", "MemoryMax=800M", "MemorySwapMax=0", "TasksMax=64",
         "Nice=10", "IOSchedulingClass=idle", "UMask=0077", "LimitNOFILE=1024",
-        "LimitCORE=0", "LimitFSIZE=32M", "RuntimeMaxSec=2700", "TimeoutStopSec=3",
+        "LimitCORE=0", "LimitFSIZE=32M", f"RuntimeMaxSec={CREATION_SECONDS + 60 if creation else 2700}", "TimeoutStopSec=3",
         "KillMode=control-group", "NoNewPrivileges=yes", "ProtectSystem=strict",
         "DynamicUser=yes", "ProtectHome=yes", "PrivateDevices=yes",
         # DynamicUser forces PrivateTmp and can mask a size limit mounted at /tmp.
@@ -147,7 +148,7 @@ class Session:
 
     def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
             web_search=False, effort="medium", advance=None, inputs=(), login=None, timeout_seconds=None,
-            security_review=False):
+            security_review=False, creation_deadline=None):
         self.security_review = security_review
         tools = list(tools)
         self.allowed_tools = {tool["name"] for tool in tools}
@@ -165,9 +166,16 @@ class Session:
                 or thread["sandbox"]["type"] != "readOnly" or thread["runtimeWorkspaceRoots"]):
             raise CodexError("Codex returned an unexpected permission or model configuration.")
         thread_id = thread["thread"]["id"]
-        seconds = AUTHOR_SECONDS if "test_game_draft" in self.allowed_tools else CATALOG_SECONDS
+        author = "test_game_draft" in self.allowed_tools
+        seconds = EDIT_SECONDS if author else CATALOG_SECONDS
+        if author and creation_deadline is not None:
+            seconds = CREATION_SECONDS
         deadline = time.monotonic() + (min(seconds, timeout_seconds) if timeout_seconds else seconds)
-        review_allowance = REVIEW_SECONDS
+        # A new game's single wall clock includes specialist calls, visual
+        # review and recovery. Edits retain their existing review allowance.
+        if creation_deadline is not None:
+            deadline = min(deadline, creation_deadline)
+        review_allowance = REVIEW_SECONDS if author and creation_deadline is None else 0
         request_id = 3
         while True:
             text = self.run_turn(thread_id, request_id, prompt, schema, effort, call_tool, web_search, deadline, inputs)
@@ -245,7 +253,7 @@ def builder_login(account):
     tokens = json.loads(path.read_bytes())["tokens"]
     payload = tokens["access_token"].split(".")[1]
     expires = json.loads(base64.urlsafe_b64decode(payload + "==="))["exp"]
-    if expires < time.time() + 3600:
+    if expires < time.time() + CREATION_SECONDS + 60:
         # Use the CLI's normal refresh/locking under the login owner, with
         # fixed RPCs only. This process never receives any player input.
         with subprocess.Popen(
@@ -274,7 +282,9 @@ def run_codex(user, instructions, prompt, *, web_search=False, **options):
     unit = "buildplay-builder-" + uuid.uuid4().hex + ".service"
     try:
         login = builder_login(account)
-        with subprocess.Popen(command(unit, web_search=web_search), stdin=subprocess.PIPE,
+        creation = options.get("creation_deadline") is not None and any(
+            tool["name"] == "test_game_draft" for tool in options.get("tools", ()))
+        with subprocess.Popen(command(unit, web_search=web_search, creation=creation), stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
             session = Session(process)
             try:

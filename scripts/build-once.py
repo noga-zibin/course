@@ -145,10 +145,15 @@ def run(work, sock, args):
     cli.subprocess = SimpleNamespace(**{**vars(subprocess), "run": privileged})
     command = cli.command
     units = []
+    creation_units = []
     def isolated(unit, **kwargs):
         units.append(unit)
-        note('session', unit=unit)
-        return ['sudo','-n', *command(unit, **kwargs)]
+        if kwargs.get("creation"):
+            creation_units.append(unit)
+        args_cli = command(unit, **kwargs)
+        runtime = next(arg for arg in args_cli if arg.startswith("RuntimeMaxSec="))
+        note('session', unit=unit, creation=bool(kwargs.get("creation")), runtime=runtime)
+        return ['sudo','-n', *args_cli]
     cli.command = isolated
     models = []
     request = cli.Session.request
@@ -361,6 +366,7 @@ def run(work, sock, args):
             assert 'read_current_game' in dynamic_tools
         else:
             assert previews and coverage == {False, True} and 'tests' in specialists
+        assert creation_units == ([] if args.repair_fixture else [units[1]])
         assert len(models) == len(units)
         assert not interruptions and len(units) == 2 + len(specialists), "Expected one catalog check and author session"
         assert len(specialists) <= builder.MAX_SPECIALISTS and "review" in specialists

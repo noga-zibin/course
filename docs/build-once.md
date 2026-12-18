@@ -50,7 +50,10 @@ peak token use, the percentage of the model window when available and observed
 compactions. The lead may continue after compaction. A final reviewer that
 compacts must start again before its decision can count. Expect one catalog
 session and one lead author session, plus up to sixteen fresh
-sandboxed specialists. Require both rules and UI mechanic checks, an affirmative
+sandboxed specialists. Only the creation lead should log `creation=true`
+and `RuntimeMaxSec=3660`. The one-hour authoring budget starts after catalog
+review and includes specialist work, play, repairs and resumed sessions.
+Require both rules and UI mechanic checks, an affirmative
 independent decision and the explicit publish call against the local listener.
 A proposal, a clarification or an incomplete run never counts as a pass. A correction means the worker asked
 for a revised artifact within the request. An interruption means the session

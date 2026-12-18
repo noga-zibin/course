@@ -955,10 +955,15 @@ separate per-build directory.
 Each turn runs under a temporary Linux identity in a restricted systemd
 unit. The isolated CLI has half a CPU core, 800 MiB of memory without swap,
 64 tasks, a 128 MiB temporary workspace with 4,096 inodes, 16 MiB of shared
-memory and a 32 MiB file limit. Catalog checks have 15 minutes. Authoring
-has 30 minutes plus a single three-minute visual review allowance. The
-four-minute idle timeout and six-minute continuous generation limit still
-apply. Each unit expires after 45 minutes. The host
+memory and a 32 MiB file limit. Catalog checks have 15 minutes. After the
+catalog check, a new game has one hour for authoring, specialist calls,
+visual review, play and automatic repairs combined. A replacement session
+inherits the same deadline. An edit keeps its 30-minute session budget and
+one three-minute visual review allowance. Individual testers have seven
+minutes and other specialists have five. The four-minute idle timeout and
+six-minute continuous generation limit still apply. The new-game lead's
+systemd unit expires after 61 minutes to allow cleanup. Other units retain
+their 45-minute ceiling. The host
 separately bounds scratch storage to 16 files of 850,000 bytes each. Git and
 catalog caches, platform validation and public web access are outside the CLI
 storage quota. Shared previews run in the network-isolated audit slice.
