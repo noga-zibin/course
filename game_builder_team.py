@@ -95,9 +95,17 @@ r=yield {bot:'computerMove'};} return {h,outcome:r.outcome}; Inspect the choices
 or other specific state changes needed. Identify reproducible seeds and paths for rare actions.
 Up to six probes per tester. Explorations do not count as tests. Provide a separate suite with
 real assertions. Do not invent behavior or diagnose a defect merely because you lack an example.
-To find a rare outcome, use seeds:32 to try up to 32 consecutive seeds within the SAME 200-action
-budget. Return null for a miss. Return compact observations for a hit, and use its reported seed
-for the actual case. Choose short paths that favor the target event.
+For short paths only, set seeds to try consecutive seeds within the SAME 200-action budget.
+Keep seeds times expected path length below 200, at most 32 seeds. Return null for a miss.
+For rare finishes FIRST use the built-in findBranch in a single-seed probe. For example, with
+a length 60 replay, use the matching seed and player count and try the last five decisions:
+const {after:r}=yield* replayTo(54);
+return yield* findBranch(r,5,(before,move,after)=>!after.turn && after.ply<60);
+Adapt the predicate to the required event. The helper tries listed moves to depth 1–8 within
+200 requests, returning null or {indices,move,ply,outcome}. Try other rehearsals or a different
+starting ply on a miss. To prove a hit, replay the same prefix in the case, then use
+let b; for(const i of indices){b=r;r=yield {move:r.moves[i]};} with the actual returned indices
+and a mutable r. Independently check the effect. findBranch is only available in exploration.
 For a rare ending, explore alternate branches within a single probe. In explore_position ONLY,
 r=yield {rewind:1} undoes the last action even after a finish. Backtrack 1–8 actions within
 available history. Each rewind costs one action. Try every option near the end, e.g.

@@ -65,6 +65,8 @@ Only the acceptance tester can use `explore_position`. It runs a generator again
 
 In a probe, `yield {rewind: 1}` returns the observation before the last action, including after a finish. The host keeps up to eight recent positions. A rewind costs one action and discards the abandoned branch. Acceptance cases must play forward from the start. If a tester cannot demonstrate a required choice, one fresh tester may try the unchanged draft within the existing repair and specialist limits. Both review slots stay reserved until used.
 
+For a rare finish use `yield* findBranch(position, depth, matches)` in a single-seed probe. Start from a rehearsal prefix. The helper tries listed choices up to eight moves ahead and calls `matches(before, move, after)` on each transition. It returns the first matching path as choice indices, or null if the search found no example within its budget. Replay those choices explicitly in the formal test.
+
 The author has at most five automatic repairs. Two additional resubmissions are available only when an exact edit failed to match and the entire batch was discarded. They cannot change the draft or pass validation. The host supplies the unmodified fields for correction. The first successful edit must still pass all checks.
 
 Guided play allows three restarts per scenario. Unused restarts can carry forward, up to twelve on one scenario, within the same total budget. For retries with a specified winning seat, the host can preview up to six continuations, limited to 200 moves total, 80 moves per continuation and a 1.5-second planning budget. Only actual accepted UI events count. Simulated results are discarded.

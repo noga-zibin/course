@@ -417,9 +417,10 @@ VISUAL_REVIEW = output_object({
     "playability": TEXT_FIELD, "readability": TEXT_FIELD, "cover": TEXT_FIELD,
     **PRESENTATION_REPAIR["properties"],
 })
+TRANSLATED_LIST = {"type": "array", "items": {"type": "string", "minLength": 1}}
 LOCALIZATION_STAGE = output_object({
-    locale: output_object({"metadata": {**TEXT_LIST, "minItems": 4, "maxItems": 4},
-                           "captions": {**TEXT_LIST, "minItems": 5, "maxItems": 5}, "client": TEXT_LIST})
+    locale: output_object({"metadata": {**TRANSLATED_LIST, "minItems": 4, "maxItems": 4},
+                           "captions": {**TRANSLATED_LIST, "minItems": 5, "maxItems": 5}, "client": TRANSLATED_LIST})
     for locale in LOCALE_CODES if locale != "en"
 })
 RULE_BODY_BINDINGS = (
@@ -1534,6 +1535,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     "The worker calls save_game_localizations once for you. Do not call it yourself. "
                     "metadata translates the four metadata entries in order. "
                     "captions and client translate the matching arrays in order. Preserve placeholders. "
+                    "Every item must contain text. Keep symbols, numbers and invariant strings unchanged. "
                     + json.dumps(translation_source(draft), ensure_ascii=False),
                     LOCALIZATION_STAGE,
                 )

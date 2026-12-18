@@ -80,9 +80,33 @@ def validate_cases(mechanics, cases, *, explore=False):
         raise ValueError(f"Missing case kinds: {sorted(kinds)}.")
 
 
+BRANCH_SEARCH = """
+function* findBranch(root, depth, matches) {
+    if (!Number.isInteger(depth) || depth < 1 || depth > 8) throw Error("Choose depth 1 to 8");
+    let left = 200 - root.ply;
+    function* visit(before, path) {
+        if (!before.turn || path.length >= depth) return null;
+        if (!Array.isArray(before.moves)) throw Error("Branch search needs listed choices");
+        for (let i = 0; i < before.moves.length && left >= 2; i++) {
+            left -= 2;
+            const move = before.moves[i], after = yield {move}, indices = [...path, i];
+            if (matches(before, move, after)) return {indices, move, ply:after.ply, outcome:after.outcome};
+            const hit = yield* visit(after, indices);
+            if (hit) return hit;
+            yield {rewind:1};
+        }
+        return null;
+    }
+    return yield* visit(root, []);
+}
+"""
+
+
 def explore_position(draft, *, players, seed, script, seeds=1):
     if type(seeds) is not int or not 1 <= seeds <= 32:
         return {"error": "Choose 1 to 32 consecutive seeds."}
+    if isinstance(script, str) and "findBranch" in script:
+        script += "\n" + BRANCH_SEARCH
     case = dict(mechanic=1, kind="positive", players=players, seed=seed, script=script)
     result = _execute(draft, ["Explore"], [case], ui=False, explore=seeds)
     return {k: result[k] for k in ("sample", "seed", "error", "ply", "excerpt") if k in result}

@@ -108,6 +108,19 @@ def test_exploration_can_branch_from_a_real_position_without_awarding_coverage(d
     assert not verify(draft, CHECKLIST, cases)["ok"]
 
 
+def test_branch_probe_reports_replayable_indices_after_backtracking():
+    from game_platform.game_builder_mechanics import BRANCH_SEARCH, _generator
+
+    step = _generator("return yield* findBranch(start,2,(b,m,a)=>a.outcome==='hit');" + BRANCH_SEARCH)
+    opening = {"turn": ["a"], "moves": ["left", "right"], "ply": 0}
+    assert step(opening) == [False, {"move": "left"}]
+    assert step({"turn": None, "outcome": "miss", "ply": 1}) == [False, {"rewind": 1}]
+    assert step(opening) == [False, {"move": "right"}]
+    assert step({"turn": ["b"], "moves": ["finish"], "ply": 1}) == [False, {"move": "finish"}]
+    assert step({"turn": None, "outcome": "hit", "ply": 2}) == [
+        True, {"indices": [1, 0], "move": "finish", "ply": 2, "outcome": "hit"}]
+
+
 def test_ui_cannot_substitute_a_different_legal_move(draft, cases):
     cases[0]["events"] = [{"type": "tap", "id": "cell_3"}]
     report = verify(draft, CHECKLIST, cases, ui=True)
