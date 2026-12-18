@@ -49,8 +49,8 @@ function releaseGame(slug) {
 const assets = {},
   covers = {},
   boards = {};
-const games = ['chess', 'checkers', 'disc_drop', 'backgammon', 'mancala', 'reversi', 'hex'];
-for (const id of games) {
+const shots = require('./shot-list.json');
+for (const id of shots.catalog) {
   const raw = releaseGame(id);
   const coverPath = '/games/' + raw.id + '/versions/' + raw.version + '/cover';
   covers[id] = require('node:child_process').execFileSync(
@@ -85,35 +85,10 @@ for (const id of games) {
     move_count: 0,
   };
   let result = rules.newMatch(ctx);
-  const moves =
-    id === 'disc_drop'
-      ? [3, 2, 4, 3, 1, 5, 2, 1, 2, 3, 3, 2, 5, 4, 6, 0, 4, 5, 1, 4, 0, 6].map((column) => ({ column }))
-      : id === 'chess'
-        ? [
-            'e2e4',
-            'e7e5',
-            'g1f3',
-            'b8c6',
-            'f1c4',
-            'f8c5',
-            'c2c3',
-            'g8f6',
-            'd2d4',
-            'e5d4',
-            'c3d4',
-            'c5b4',
-            'b1c3',
-            'f6e4',
-          ].map(([a, b, c, d]) => ({
-            fr: 8 - b,
-            fc: a.charCodeAt(0) - 97,
-            tr: 8 - d,
-            tc: c.charCodeAt(0) - 97,
-          }))
-        : raw.walkthrough.steps
-            .filter((s) => s.move)
-            .slice(0, id === 'checkers' ? 16 : 2)
-            .map((s) => s.move);
+  // Stage the published example. No private rules state or hand-written
+  // moves need to be stored with the media.
+  const moves = raw.walkthrough.steps.filter((step) => step.move != null)
+    .slice(0, 16).map((step) => step.move);
   boards[id] = [];
   for (const move of moves) {
     if (!result.turn) break;
@@ -148,8 +123,11 @@ for (const id of games) {
   }
   console.log(name, boards[id].length);
 }
+for (const {board} of shots.scenes) {
+  if (board && !boards[board]?.length) throw Error('No verified frames for ' + board);
+}
 const dir = 'frontends/portal/';
-write(dir + 'studio.json', JSON.stringify({ assets, covers, boards }));
+write(dir + 'studio.json', JSON.stringify({ assets, covers, boards, shots }));
 write(dir + 'index.ts', read('store/capture/entry.tsx'));
 function substitute(file, from, to) {
   const path = dir + 'src/' + file,

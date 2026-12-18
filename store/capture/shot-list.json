@@ -1,0 +1,17 @@
+{
+  "catalog": ["chess", "checkers", "disc_drop", "backgammon", "mancala", "reversi", "hex"],
+  "saved": ["chess", "backgammon", "mancala", "checkers", "hex"],
+  "recent": ["checkers", "reversi", "hex", "mancala", "chess"],
+  "scenes": [
+    {"screen": "games"},
+    {"screen": "chats"},
+    {"screen": "games", "call": true},
+    {"screen": "games", "board": "chess", "call": true},
+    {"screen": "games", "board": "chess"},
+    {"screen": "games", "board": "checkers"},
+    {"screen": "games", "board": "backgammon"},
+    {"screen": "feedback"},
+    {"screen": "games", "board": "disc_drop"},
+    {"screen": "games", "board": "disc_drop", "call": true}
+  ]
+}

@@ -3,14 +3,16 @@ import React from 'react';
 import { registerRootComponent } from 'expo';
 import App from './src/App';
 import { portal } from './src/core';
-const { assets, covers, boards } = require('./studio.json');
+const { assets, covers, boards, shots } = require('./studio.json');
+const { scenes } = shots;
+const featured = assets[scenes.find((scene) => scene.board).board];
 const account = { id: 'maya', display_name: 'Maya', password: '', locale: 'en' };
 const room = { id: 'a'.repeat(64), members: { maya: 'Maya', eli: 'Eli' }, title: '' };
 const dialogue = [
   ['eli', 'Still up for game night?'],
   ['maya', 'Absolutely. How was the trip?'],
   ['eli', 'I have stories. Call me!'],
-  ['maya', 'Chess while we talk?'],
+  ['maya', `${featured.name} while we talk?`],
   ['eli', 'Only if I get a rematch.'],
   ['maya', 'Deal.'],
   ['maya', '', 'match'],
@@ -24,7 +26,7 @@ const items = dialogue.map(([sender, text, kind], i) => ({
   id: 'line-' + i,
   status: 'read',
   stamp: Date.now() - (dialogue.length - i) * 43000,
-  game_name: 'Chess',
+  game_name: featured.name,
   match_event: 'invited',
 }));
 globalThis.fetch = async (url) => ({
@@ -49,8 +51,8 @@ Object.assign(portal.actions, {
         ? { online: ['maya', 'eli'] }
         : { items: path.includes('?after=') ? [] : items, room, older: null },
 });
-const savedGames = ['chess', 'backgammon', 'mancala', 'checkers', 'hex'].map((id) => assets[id]);
-const recentGames = ['checkers', 'reversi', 'hex', 'mancala', 'chess'].map((id) => assets[id]);
+const savedGames = shots.saved.map((id) => assets[id]);
+const recentGames = shots.recent.map((id) => assets[id]);
 const base = {
   ready: true,
   network: true,
@@ -73,25 +75,11 @@ globalThis.demoBuildApi = {
        milestones:[{role:'agent', state:'closed', at:new Date().toISOString(),
          text:'Your rockets can now steal fuel when they land on the same space. Want to try a round?'}]},
 };
-const scenes = [
-  'catalog',
-  'chat',
-  'call',
-  'chessCall',
-  'chess',
-  'checkers',
-  'backgammon',
-  'build',
-  'four',
-  'disc_drop',
-];
-function stage(scene) {
-  const id = scene === 'four' ? 'disc_drop' : scene === 'chessCall' ? 'chess' : scene;
-  const frames = boards[id],
-    detail = scene === 'detail';
-  globalThis.demoScreen = scene === 'build' ? 'feedback' : scene === 'chat' ? 'chats' : 'games';
-  globalThis.demoRoom = scene === 'chat' ? room.id : '';
-  globalThis.demoCall = ['call', 'disc_drop', 'chessCall'].includes(scene)
+function stage({screen, board, call}) {
+  const frames = boards[board];
+  globalThis.demoScreen = screen;
+  globalThis.demoRoom = screen === 'chats' ? room.id : '';
+  globalThis.demoCall = call
     ? {
         owner: JSON.stringify([base.baseUrl, account.id]),
         room: room.id,
@@ -103,10 +91,10 @@ function stage(scene) {
     : null;
   portal.patch({
     ...base,
-    game: detail ? assets.chess : frames ? assets[id] : null,
+    game: frames ? assets[board] : null,
     selectedMatch: frames?.[Math.max(0, frames.length - 5)] || null,
-    selectedGameId: detail ? assets.chess.id : null,
-    selectedGame: detail ? assets.chess : null,
+    selectedGameId: null,
+    selectedGame: null,
   });
   return frames;
 }

@@ -44,7 +44,7 @@ The same alert is written at most once per `alert_cooldown_seconds` (5 minutes).
 | `memory_critical` | major | 90%+ | restart soon; find the leak |
 | `data_save_failed` | minor for the first two failures, major from the third in a row | changes cannot be saved and pile up in memory | `destination`, the exception; disk full? |
 | `illegal_move_spike` | minor | 100+ rejected moves in a minute | `illegal_move` lines: a game's interface, or abuse |
-| `game_function_timeout` | minor | a game's server code hit its time limit | `replay_id` links to [private replay evidence](game-server-bugs.md) |
+| `game_function_timeout` | minor | a game's server code hit its time limit | Use `replay_id` with [the private replay decoder](../game_replay_log.py) |
 | `game_function_memory` | minor | a game's server code used more than 64 MB | same |
 | `game_function_error` | minor | a game's server code threw, or returned something invalid | same |
 | `computer_illegal_move` | minor | a computer opponent chose a move its own game rejects | same: the game has a bug |
