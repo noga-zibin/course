@@ -163,3 +163,31 @@ test('reports cannot use a replacement grant, an abandoned prompt or an unsaved 
   const full = fixture({writeError: quotaError()});
   await assert.rejects(full.outbox.submit('a', automatic, unexpected, {...review, telemetry: unexpected}), /full/);
 });
+
+test('noise is filtered before consent, storage and telemetry, including old queued reports', async () => {
+  const {outbox, entries} = fixture();
+  const errors = [
+    ...[408,502,503,504].map(status => ({kind:'http_error',message:'HTTP '+status+' GET /health'})),
+    {kind:'script_error',message:'Script error. (/:0:0)',stack:'0:0'},
+    {kind:'script_error',message:'script_error',stack:''},
+    {kind:'unhandled_rejection',message:'Failed to fetch'},
+  ];
+  for (const error of errors) {
+    const report = {...automatic, diagnostics:{automatic_error:error}};
+    await outbox.submit('a',report,unexpected,{...review,ask:unexpected,telemetry:unexpected});
+  }
+  assert.equal(entries.size,0);
+  const grant = await outbox.setDecision('a',true);
+  errors.forEach((error,index) => entries.set('buildplay.bug-report.v1.auto.'+index,JSON.stringify({
+    grant,scope:'a',body:{automatic:true,diagnostics:{automatic_error:error}},
+  })));
+  await outbox.flush(unexpected);
+  assert.deepEqual([...entries.values()],[grant]);
+  const sent = [];
+  await outbox.submit('a',{...automatic,diagnostics:{automatic_error:{
+    kind:'script_error',message:'Script error.',stack:'0:0\n at render (private.js:12:7)',
+  }}}, async report => sent.push(report),review);
+  assert.deepEqual(sent[0].diagnostics.automatic_error,{kind:'script_error',message:'script_error',stack:'12:7'});
+  await outbox.submit('a',{...body,diagnostics:{automatic_error:errors[0]}}, async report => sent.push(report));
+  assert.equal(sent.length,2);
+});

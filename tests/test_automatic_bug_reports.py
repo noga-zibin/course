@@ -145,3 +145,28 @@ def test_query_automatic_dedupe_is_shared_and_failed_report_does_not_claim_finge
     assert not any("/body/" in path for path in store.client.read_paths)
     assert store.client.queries == 0
     assert other_process.get_bug_report("auto-duplicate") is None
+
+
+@pytest.mark.parametrize("error", [
+    *({"kind": "http_error", "message": f"HTTP {status} GET /health"}
+      for status in (408, 502, 503, 504)),
+    {"kind": "unhandled_rejection", "message": "Network request failed"},
+    {"kind": "script_error", "message": "Script error. (/:0:0)", "stack": "Script error. (/:0:0)"},
+    {"kind": "script_error", "message": "script_error", "stack": "0:0\n0:0"},
+    {"kind": "script_error", "message": "Script error."},
+])
+def test_old_automatic_noise_is_acknowledged_without_queueing_or_spending_quota(api, error):
+    body = payload(automatic=True, diagnostics={"automatic_error": error})
+    response = api.client.post("/bug-reports", json=body)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ignored"}
+    assert not api.platform._store.list_bug_reports(status=None, limit=1)[0]
+    assert api.client.post("/bug-reports", json={**body, "automatic": False}).status_code == 201
+
+
+def test_automatic_filter_preserves_actionable_errors_and_ignores_incidental_gateway_history(api):
+    for error in ({"kind": "script_error", "message": "script_error", "stack": "0:0\n35:0"},
+                  {"kind": "script_error", "message": "Script error.", "stack": "at render (/portal:12:3)"},
+                  {"kind": "http_error", "message": "HTTP 500 GET /health"}):
+        body = payload(automatic=True, diagnostics={"automatic_error": error, "apiCalls": [{"status": 504}]})
+        assert api.client.post("/bug-reports", json=body).status_code == 201

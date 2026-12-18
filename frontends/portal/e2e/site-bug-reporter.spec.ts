@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {createUser,loginAs,uniqueName} from './helpers';
 
 const label='Report a bug or request a feature';
-const fixture=(admin=true,extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=4"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js" data-admin="${admin}"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><header class="topbar" style="display:flex;align-items:center"><h1>Standalone page</h1></header><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
+const fixture=(admin=true,extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=5"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js" data-admin="${admin}"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><header class="topbar" style="display:flex;align-items:center"><h1>Standalone page</h1></header><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
 
 test.beforeEach(async({page,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Requires a disposable loopback server.');
@@ -115,7 +115,13 @@ test('unexpected errors require consent before bounded automatic reports with no
   const sent:any[]=[],telemetry:any[]=[];
   await page.route('**/bug-reports',route=>{sent.push(route.request().postDataJSON());return route.fulfill({status:503,json:{detail:'Unavailable'}});});
   await page.route('**/client-errors',route=>{telemetry.push(route.request().postDataJSON());return route.fulfill({json:{}});});
+  await page.route('**/transient-*',route=>route.fulfill({status:504}));
   await page.goto('/site-bug-fixture');
+  await page.evaluate(async()=>{
+    window.dispatchEvent(new ErrorEvent('error',{message:'Script error.'}));
+    for(let i=0;i<6;i++)await fetch('/transient-'+i);
+  });
+  await expect(page.getByRole('button',{name:'Allow automatic reports',exact:true})).toHaveCount(0);
   await page.evaluate(()=>{
     (window as any).__captureCount=0;
     (window as any).SiteBugReporter.registerCapture(()=>{(window as any).__captureCount++;return Promise.reject(new Error('Must not capture automatically'));});
@@ -129,7 +135,7 @@ test('unexpected errors require consent before bounded automatic reports with no
   expect(sent).toHaveLength(0);
   await allow.click();
   await expect.poll(()=>sent.length).toBe(2);
-  await page.evaluate(()=>{for(let i=0;i<8;i++)window.dispatchEvent(new ErrorEvent('error',{message:`Distinct automatic marker ${i}`}));});
+  await page.evaluate(()=>{for(let i=0;i<8;i++)window.dispatchEvent(new ErrorEvent('error',{message:`Distinct automatic marker ${i}`,lineno:10+i,colno:4}));});
   await expect.poll(()=>sent.length).toBe(5);await expect.poll(()=>telemetry.length).toBe(5);
   expect(sent.every(row=>row.automatic===true&&row.screenshot===null)).toBe(true);
   expect(sent.some(row=>row.text.includes('Automatic marker'))).toBe(false);

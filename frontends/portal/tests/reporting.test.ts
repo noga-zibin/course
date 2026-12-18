@@ -14,7 +14,7 @@ test('diagnostic reports redact remembered credentials and URL secrets and carry
 });
 test('diagnostics deduplicate and cap requests and never throw on network failure',async()=>{
   let calls=0;const report=createReporter('',()=>[],async()=>{calls++;throw new Error('offline');},{submit:async(_,send)=>send({kind:'script_error',message:'script_error'})});
-  for(let index=0;index<10;index++){report('script_error','failure '+index);report('script_error','failure '+index);}
+  for(let index=0;index<10;index++){report('script_error',new Error('failure '+index));report('script_error',new Error('failure '+index));}
   report('invalid-kind','failure');await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,5);
 });
 
@@ -68,21 +68,20 @@ test('global ResizeObserver notifications remain local without filing automatic 
     assert.deepEqual(reports.map(body=>body.text),[
       `Automatic client error (script_error): ${message}`,
       `Automatic client error (script_error): ${message} (/app.js:12:0)`,
-      'Automatic client error (script_error): Unexpected layout error (/portal:0:0)',
     ]);
     const logs=diagnosticSnapshot().logs as {level:string;message:string}[];
     assert.ok(logs.some(entry=>entry.level==='warn'&&entry.message===message+' (/portal:0:0)'));
   }finally{configureReporter(()=>{});}
 });
 
-test('native fetch reports HTTP failures other than 404 without consuming the response',async()=>{
+test('native fetch reports unexpected HTTP failures without consuming the response',async()=>{
   const reports:BugReportBody[]=[];
   const telemetry:string[]=[];
   configureReporter(createReporter('',()=>[],async(_url,options)=>{telemetry.push(JSON.parse(String(options.body)).message);},{
     submit:async body=>{reports.push(body);},
   }));
   try{
-    const failure=new Response('server detail',{status:503});
+    const failure=new Response('server detail',{status:500});
     const observed=observeHttpResponses(async input=>{
       const url=String(input);
       if(url.endsWith('/not-found'))return new Response('missing',{status:404});
@@ -100,7 +99,7 @@ test('native fetch reports HTTP failures other than 404 without consuming the re
     assert.equal(notFound.status,404);
     assert.equal(await notFound.text(),'missing');
     await assert.rejects(observed('https://example.test/offline'),/offline/);
-    assert.deepEqual(reports.map(body=>body.text),['Automatic client error (http_error): HTTP 503 POST /missing']);
+    assert.deepEqual(reports.map(body=>body.text),['Automatic client error (http_error): HTTP 500 POST /missing']);
     assert.deepEqual(telemetry,[]);
   }finally{configureReporter(()=>{});}
 });
@@ -115,11 +114,11 @@ test('native transport defers only cosmetic purchase conflicts to the Store',asy
     assert.equal(conflict.status,409);
     assert.equal(await conflict.text(),'server detail');
     await observed('https://example.test/users/me/equipped/frame-bronze',{method:'PUT'});
-    status=503;
+    status=500;
     await observed('https://example.test/users/me/cosmetics/frame-bronze',{method:'POST'});
     assert.deepEqual(reports,[
       'HTTP 409 PUT /users/me/equipped/frame-bronze',
-      'HTTP 503 POST /users/me/cosmetics/frame-bronze',
+      'HTTP 500 POST /users/me/cosmetics/frame-bronze',
     ]);
   }finally{configureReporter(()=>{});}
 });
@@ -135,11 +134,11 @@ test('an expired call join keeps the 410 response without filing an automatic re
     assert.equal(join.status,410);
     assert.equal(await join.text(),'Call ended');
     await observed(call,{method:'POST'});
-    status=503;
+    status=500;
     await observed(call+'/join',{method:'POST'});
     assert.deepEqual(reports,[
       'HTTP 410 POST /messenger/rooms/room/calls/call',
-      'HTTP 503 POST /messenger/rooms/room/calls/call/join',
+      'HTTP 500 POST /messenger/rooms/room/calls/call/join',
     ]);
   }finally{configureReporter(()=>{});}
 });
@@ -208,4 +207,20 @@ test('friend preview keeps self-code validation visible without filing an automa
   } finally {
     configureReporter(() => {});
   }
+});
+
+test('transient failures and opaque browser errors leave all five slots for real locations',async()=>{
+  const reports:BugReportBody[]=[];
+  configureReporter(createReporter('',()=>[],async()=>{}, {submit:async body=>{reports.push(body);}}));
+  try{
+    const event={error:null,message:'Script error.',filename:'',lineno:0,colno:0};
+    reportBrowserError(event);
+    for(const status of [408,502,503,504]){
+      const response=await observeHttpResponses(async()=>new Response(null,{status}))('https://example.test/health');
+      assert.equal(response.status,status);
+    }
+    for(let lineno=1;lineno<=5;lineno++)reportBrowserError({...event,lineno,colno:9});
+    assert.equal(reports.length,5);
+    assert.ok(!JSON.stringify(reports.map(r=>r.diagnostics.automatic_error)).includes(':0:0'));
+  }finally{configureReporter(()=>{});}
 });

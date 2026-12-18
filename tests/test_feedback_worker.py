@@ -657,3 +657,62 @@ def test_compaction_events_do_not_interrupt_direct_reviews(worker, tmp_path, mon
         session.read.side_effect = [event]
         with pytest.raises(agent.ConversationLimit):
             agent.invoke(tmp_path, "proposal", contract)
+
+
+def test_concurrent_related_approvals_keep_one_decision_and_private_duplicate_history(worker):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    api = Mock()
+    start = threading.Barrier(2)
+    pending = []
+
+    def post(path, method, body):
+        identifier = path.split("/")[-2]
+        if body["status"] == "escalated":
+            pending.append({**body["feedback"], "id": identifier, "automatic": True})
+        return body
+
+    api.request.side_effect = post
+    api.pages.side_effect = lambda status: iter([[], list(pending)])
+
+    def submit(identifier, summary):
+        start.wait(timeout=5)
+        return worker.submit_approval(api, {"id": identifier, "automatic": True}, {
+            "expected_updated_at": identifier, "status": "escalated", "resolution": "Investigated",
+            "feedback": {"state": "pending_owner", "run": identifier, "message": "",
+                         "approval_question": summary[:500],
+                         "platform_proposal": {"kind": "bug", "major": True, "summary": summary}}})
+
+    with ThreadPoolExecutor(2) as pool:
+        calls = [pool.submit(submit, "a"*32, "Retry Android public reads after cover GET 504s."),
+                 pool.submit(submit, "b"*32, "Recover the Android carousel from a gateway timeout.")]
+        results = [call.result() for call in calls]
+    assert len(pending) == 1
+    assert sorted(item["status"] for item in results) == ["escalated", "handled"]
+    closed = next(item for item in results if item["status"] == "handled")
+    assert pending[0]["id"] in closed["resolution"]
+    assert closed["feedback"]["state"] == "closed" and closed["feedback"]["message"] == ""
+    assert closed["feedback"]["run"] == closed["expected_updated_at"]
+    assert all("authorization" not in item for item in results)
+
+
+def test_approval_matching_respects_scope_decisions_and_game_continuations(worker):
+    def automatic(identifier, summary):
+        return {"id": identifier, "automatic": True, "approval_question": summary,
+                "platform_proposal": {"kind": "bug", "major": True, "summary": summary}}
+
+    left = automatic("a", "Browser Script error. (/:0:0) on startup")
+    right = automatic("b", "Improve script error diagnostics when there is no stack trace")
+    assert worker.same_proposal(left, right)
+    assert not worker.same_proposal(left, {**right, "authorization": {"decision": "declined"}})
+    assert not worker.same_proposal(left, {**right, "automatic": False})
+    assert not worker.same_proposal(left, {**right, "game_id": "other"})
+    assert not worker.same_proposal(left, {**right, "resume_game": True})
+    assert not worker.same_proposal(left, {**right, "game_approval": True})
+    assert not worker.same_proposal(left, automatic("b", "Browser Script error. (/app:20:5) on startup"))
+    other = automatic("c", "Fix stale unread counts after reopening the account inbox")
+    same = automatic("d", "Investigate stale unread counts after reopening account inbox.")
+    assert worker.same_proposal(other, same)
+    assert not worker.same_proposal(other, {**same, "platform_proposal": {**same["platform_proposal"], "kind": "feature"}})
+    assert not worker.same_proposal(other, {**same, "id": "c"})

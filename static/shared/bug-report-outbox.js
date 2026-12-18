@@ -8,6 +8,20 @@
   }
 
   const consentKey = scope => "buildplay.automatic-consent.v1." + scope;
+  const transientStatus = status => [408, 502, 503, 504].includes(status);
+  // Accept raw stack frames and the offset-only format of queued reports.
+  function sourceOffsets(stack) {
+    return Array.from(String(stack || "").matchAll(/(?:^|:)([1-9]\d{0,8}):(\d{1,9})\)?\s*$/gm),
+      match => match[1] + ":" + match[2]).slice(0, 12);
+  }
+  function ignoreAutomaticError({kind, message, stack, status, name}) {
+    if (transientStatus(status) || /^HTTP (408|502|503|504)\b/i.test(message)) return true;
+    if (kind === "script_error" && !sourceOffsets(stack).length) return true;
+    if (kind !== "script_error" && kind !== "unhandled_rejection") return false;
+    return name === "ApiTimeoutError" ||
+      /^(?:(?:Uncaught )?(?:TypeError|Error): )?(?:failed to fetch|network request failed|networkerror when attempting to fetch resource\.?|load failed|the internet connection appears to be offline\.?)$/i.test(message);
+  }
+
   // Do not persist console text, arbitrary error messages, URLs, UI labels,
   // chat/contact content, headers or screenshots in automatic reports.
   function technicalReport(body) {
@@ -17,13 +31,15 @@
     const message = http ? "HTTP " + http[1] + " " + http[2] + (http[3] === "/health" ? " /health" : "")
       : (String(error.stack || "").match(/^(TypeError|RangeError|ReferenceError|SyntaxError|URIError)\b/)?.[1] || kind);
     // Preserve source offsets for debugging without including filenames or thrown values.
-    const locations = Array.from(String(error.stack || "").matchAll(/:(\d{1,9}):(\d{1,9})\)?$/gm),
-      match => match[1] + ":" + match[2]).slice(0, 12);
+    const locations = sourceOffsets(error.stack);
+    const bundle = typeof document !== "undefined" && document.querySelector?.("script[data-portal-entry]")?.getAttribute("src")
+      ?.match(/^\/static\/app\/_expo\/static\/js\/web\/index-([0-9a-f]{32})\.js$/)?.[1];
     const diagnostics = {
       version: 1, capturedAt: new Date().toISOString(),
       automatic_error: {kind, message, stack: locations.join("\n")},
       context: {platform: ["web","android","ios"].includes(context.platform) ? context.platform : "unknown",
-        online: (context.online ?? context.network) === true, embedded: !!context.frame},
+        online: (context.online ?? context.network) === true, embedded: !!context.frame,
+        ...(bundle ? {portalBundle: bundle} : {})},
       apiCalls: apiCalls.slice(-30).map(call => ({status: Number.isInteger(call.status) ? call.status : 0,
         durationMs: Number.isFinite(call.durationMs) ? call.durationMs : undefined})),
       eventCount: events.length, logs: [], events: [], pages: [],
@@ -84,7 +100,8 @@
       const pending = (async () => {
         const entry = await read(key);
         if (!entry || !isCurrent() || !isOnline()) return null;
-        if (entry.body.automatic && (!entry.grant?.startsWith("allow:") || entry.grant !== await decision(entry.scope))) {
+        if (entry.body.automatic && (ignoreAutomaticError(entry.body.diagnostics.automatic_error) ||
+            !entry.grant?.startsWith("allow:") || entry.grant !== await decision(entry.scope))) {
           await exclusive(() => storage.removeItem(key));
           return null;
         }
@@ -124,7 +141,7 @@
     async function submit(scope, body, send, consent) {
       let grant;
       if (body.automatic) {
-        if (!consent) return null;
+        if (!consent || ignoreAutomaticError(body.diagnostics.automatic_error)) return null;
         body = technicalReport(body);
         grant = await authorize(scope, consent.ask, consent.current);
         if (!grant?.startsWith("allow:") || grant !== await decision(scope) || !consent.current()) return null;
@@ -167,6 +184,7 @@
 
     return {submit, flush, decision, setDecision};
   }
-  if (typeof module !== "undefined" && module.exports) module.exports = {createOutbox};
-  else root.BuildPlayBugReportOutbox = {createOutbox};
+  const api = {createOutbox, ignoreAutomaticError, transientStatus};
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.BuildPlayBugReportOutbox = api;
 })(globalThis);

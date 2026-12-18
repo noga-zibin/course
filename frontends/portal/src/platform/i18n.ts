@@ -138,7 +138,8 @@ function savedLocale(raw: string | null): string | undefined {
 export async function configureI18n(base: string, preferred?: string, localOnly = false, onCached?:()=>void): Promise<void> {
   baseUrl = base; offlineOnly = localOnly;
   const [savedLocales,stored] = await Promise.all([cacheGet('game-platform.i18n-locales.v1'),storage.getItem(LOCALE_CHOICE_KEY).catch(()=>null)]);
-  locales = (Array.isArray(savedLocales) ? savedLocales : savedLocales?.locales) ?? locales;
+  const cachedList = Array.isArray(savedLocales) ? savedLocales : savedLocales?.locales;
+  if (Array.isArray(cachedList) && cachedList.length) locales = cachedList;
   const value = preferred || savedLocale(stored) || 'en';
   async function updateLocales() {
     if(localOnly)return;
@@ -146,9 +147,10 @@ export async function configureI18n(base: string, preferred?: string, localOnly 
       const response=await fetch(`${base}/i18n/locales`);
       if(!response.ok)return;
       const data=await response.json();
-      if(baseUrl!==base||offlineOnly||!Array.isArray(data.locales))return;
+      if(baseUrl!==base||offlineOnly||!Array.isArray(data.locales)||!data.locales.length)return;
       locales=data.locales;
-      if(!bundle){direction=locales.find(item=>item.code===locale)?.direction??'ltr';listeners.forEach(fn=>fn());}
+      if(!bundle)direction=locales.find(item=>item.code===locale)?.direction??'ltr';
+      listeners.forEach(fn=>fn());
       await cacheSet('game-platform.i18n-locales.v1',data);
     } catch { /* retain the local list */ }
   }

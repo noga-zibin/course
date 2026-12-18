@@ -79,6 +79,10 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
   await expect(page.getByTestId('bug-report-button')).toHaveCount(1);
   await expect(page.locator('#site-bug-button')).toHaveCount(0);
   await page.evaluate(()=>{
+    window.dispatchEvent(new ErrorEvent('error',{message:'Script error.',lineno:0,colno:0}));
+    window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection',{
+      promise:Promise.resolve(),reason:new TypeError('Failed to fetch'),
+    }));
     // Even a large console history must not be included in automatic reports.
     for(let index=0;index<100;index++)console.warn('界'.repeat(1000)+index);
     const message='Portal automatic marker password=private-automatic-value';
@@ -95,13 +99,15 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
   expect(sent.every(row=>row.headers['x-user-id']===user.id)).toBe(true);
   expect(sent.map(row=>row.body.diagnostics.automatic_error.kind).sort()).toEqual(['script_error','unhandled_rejection']);
   expect(JSON.stringify(sent.map(row=>row.body))).not.toContain('private-automatic-value');
-  await page.evaluate(()=>window.dispatchEvent(new ErrorEvent('error',{message:'Another issue'})));
+  await page.evaluate(()=>window.dispatchEvent(new ErrorEvent('error',{message:'Script error.',lineno:12,colno:9})));
   await expect.poll(()=>sent.length).toBe(3);
+  expect(sent[2].body.diagnostics.automatic_error.stack).toBe('12:9');
+  expect(sent[2].body.diagnostics.context.portalBundle).toMatch(/^[0-9a-f]{32}$/);
   await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Turn off automatic reports',exact:true}).click();
   await expect(allow).toBeVisible();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await page.evaluate(()=>window.dispatchEvent(new ErrorEvent('error',{message:'After withdrawal'})));
+  await page.evaluate(()=>window.dispatchEvent(new ErrorEvent('error',{message:'After withdrawal',lineno:1,colno:10})));
   await expect(allow).toHaveCount(0);
   expect(sent.length).toBe(3);
   await expect(page.locator('dialog[open]')).toHaveCount(0);

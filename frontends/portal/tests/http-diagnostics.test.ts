@@ -84,7 +84,7 @@ test('Android revalidates a public read once after two unmarked 504s',async()=>{
 });
 
 test('native fetch reports only its final response and direct XHR is still reported',async()=>{
-  const statuses=[504,200,504,504,503];
+  const statuses=[504,200,504,504,500];
   class NativeRequest extends EventTarget {
     status=0;
 
@@ -112,11 +112,11 @@ test('native fetch reports only its final response and direct XHR is still repor
     assert.equal((await fetch('https://buildplay.fun/i18n/locales')).status,200);
     assert.deepEqual(reports,[]);
     assert.equal((await fetch('https://buildplay.fun/auth/config')).status,504);
-    assert.deepEqual(reports,['HTTP 504 GET /auth/config']);
+    assert.deepEqual(reports,[]);
     const direct=new NativeRequest();
     direct.open('GET','https://buildplay.fun/auth/config');
     direct.send();
-    assert.deepEqual(reports,['HTTP 504 GET /auth/config','HTTP 503 GET /auth/config']);
+    assert.deepEqual(reports,['HTTP 500 GET /auth/config']);
     assert.equal(statuses.length,0);
   } finally {
     configureReporter(()=>{});
@@ -124,4 +124,34 @@ test('native fetch reports only its final response and direct XHR is still repor
     if(originalXhr)Object.defineProperty(globalThis,'XMLHttpRequest',originalXhr);
     else Reflect.deleteProperty(globalThis,'XMLHttpRequest');
   }
+});
+
+test('persistent Android public timeouts stay bounded and local even with concurrent reads',async()=>{
+  const attempts=new Map<string,RequestInit[]>();
+  const reports:unknown[]=[];
+  configureReporter(()=>{});
+  configureReporter((kind,error)=>reports.push({kind,error}));
+  try {
+    const fetcher=observeHttpResponses(async(input,options)=>{
+      const key=String(input);
+      const calls=attempts.get(key)??[];
+      calls.push(options??{});
+      attempts.set(key,calls);
+      return new Response(null,{status:504,statusText:'Unsatisfiable Request (only-if-cached)'});
+    },true);
+    const paths=['/games/00000000-0000-0000-0000-000000000001/versions/2/cover',
+      '/v2/games/carousels/children','/i18n/locales'];
+    const results=await Promise.all(paths.map(path=>fetcher('https://buildplay.fun'+path,{headers:{'Accept-Language':'fr'}})));
+    assert.deepEqual(results.map(response=>response.status),[504,504,504]);
+    assert.equal(attempts.size,3);
+    for(const calls of attempts.values()){
+      assert.equal(calls.length,3);
+      for(const call of calls.slice(1)){
+        assert.equal(call.cache,'no-store');
+        assert.equal(new Headers(call.headers).get('cache-control'),'no-cache');
+        assert.equal(new Headers(call.headers).get('accept-language'),'fr');
+      }
+    }
+    assert.deepEqual(reports,[]);
+  } finally {configureReporter(()=>{});}
 });

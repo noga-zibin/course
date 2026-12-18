@@ -40,18 +40,21 @@ export function observeHttpResponses(transport:typeof fetch,retryGatewayTimeout=
             const first=gatewayResponse(response);
             let retry:ReturnType<typeof gatewayResponse>|null=null;
             let revalidated:ReturnType<typeof gatewayResponse>|null=null;
-            try {response=await transport(input,options);retry=gatewayResponse(response);}
+            // Force the Android HTTP cache to consult the network on the first
+            // retry, including when it returned a synthetic only-if-cached 504.
+            const requestHeaders=typeof input==='object'&&'headers' in input?input.headers:undefined;
+            const headers=new Headers(options?.headers??requestHeaders);
+            headers.set('Cache-Control','no-cache');
+            const revalidate:RequestInit={...options,headers,cache:'no-store'};
+            try {response=await transport(input,revalidate);retry=gatewayResponse(response);}
             catch {/* Retain the original gateway response if the retry cannot connect. */}
             // An unmarked response can come from outside our proxy. Keep the
             // normal quick retry, then revalidate once if both responses lack
             // origin markers. Never replay writes or retry proxy-marked errors again.
             if(retry?.status===504&&!first.caddy&&!first.requestId&&!retry.caddy&&!retry.requestId&&
                 await waitToRetry(900,signal)&&!signal?.aborted){
-              const requestHeaders=typeof input==='object'&&'headers' in input?input.headers:undefined;
-              const headers=new Headers(options?.headers??requestHeaders);
-              headers.set('Cache-Control','no-cache');
               try {
-                response=await transport(input,{...options,headers,cache:'no-store'});
+                response=await transport(input,revalidate);
                 revalidated=gatewayResponse(response);
               } catch {/* Keep the received 504 when the final attempt cannot connect. */}
             }

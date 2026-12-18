@@ -36,6 +36,82 @@ def has_decision(row):
         datetime.fromisoformat(decision["decided_at"]) >= datetime.fromisoformat(requested)))
 
 
+# The service holds feedback-serve.lock. Serialize just the check and write
+# across its review threads, including retries of already prepared results.
+approval_lock = threading.Lock()
+
+
+def same_proposal(left, right):
+    """Compare review questions, never grant authority from another report."""
+    if left["id"] == right["id"] or has_decision(right):
+        return False
+    # Independent game edits and waiting builds each have a separate continuation.
+    if any(row.get("game_approval") or row.get("resume_game") for row in (left, right)):
+        return False
+    if left.get("game_id") != right.get("game_id"):
+        return False
+    a, b = (row.get("platform_proposal") or {} for row in (left, right))
+    if (a.get("kind"), a.get("major")) != (b.get("kind"), b.get("major")):
+        return False
+
+    def wording(row, proposal):
+        question = row.get("approval_question", "").strip()
+        summary = proposal.get("summary", "")
+        text = summary if summary.startswith(question) else question + " " + summary
+        return " ".join(text.casefold().split()).strip(" .?!")
+
+    first, second = wording(left, a), wording(right, b)
+    if not first or not second:
+        return False
+    if first == second:
+        return bool(a) or (len(first.split()) >= 5 and left.get("text") == right.get("text"))
+    if not (left.get("automatic") and right.get("automatic") and a.get("kind") == "bug"):
+        return False
+    # Old clients can describe a single public-read outage in different ways
+    # depending on which resource failed first.
+    def failure(text):
+        if (re.search(r"\b(?:504s?|gateway timeouts?)\b", text)
+                and re.search(r"\b(?:cover|covers|carousel|carousels|locales)\b", text)
+                and re.search(r"\b(?:android|public reads?|public-read)\b", text)):
+            return "public-read timeout"
+        if ("script error" in text and ("0:0" in text or re.search(
+                r"\b(?:no|without|missing)\b.{0,30}\b(?:stack|location)\b", text))):
+            return "opaque script error"
+        return None
+
+    if family := failure(first):
+        return family == failure(second)
+    # Allow independently phrased descriptions of the same automatic failure.
+    # Distinct error codes, source positions and routes must stay separate.
+    def terms(text):
+        return set(re.findall(r"/[\w./-]+|\d+(?::\d+)?|\w+", text)) - {
+            "a", "an", "the", "and", "in", "to", "for", "of", "on", "with", "please",
+            "investigate", "fix", "verify", "proposed", "expected", "behavior", "test"}
+
+    x, y = terms(first), terms(second)
+    if any(word[0].isdigit() or word.startswith("/") or word in {"no", "not", "never", "without"} for word in x ^ y):
+        return False
+    return len(x & y) >= 6 and len(x & y) >= 0.8 * len(x | y)
+
+
+def submit_approval(api, row, change):
+    feedback = change["feedback"]
+    candidate = {**row, **feedback, "game_id": (feedback.get("game") or {}).get("id") or row.get("game_id")}
+    with approval_lock:
+        match = next((pending for page in api.pages(status="escalated") for pending in page
+                      if same_proposal(candidate, pending)), None)
+        if match:
+            # Leave the original as the only decision and implementation path.
+            # The duplicate's private evidence stays with its own reporter.
+            reason = "This change is already awaiting review. We closed the duplicate request."
+            change = {**change, "status": "handled", "changes_summary": reason,
+                      "resolution": change["resolution"] + "\n\nDuplicate of pending proposal " + match["id"],
+                      "feedback": {**feedback, "state": "closed", "approval_question": "",
+                                   "score": 0, "rationale": reason,
+                                   "message": reason if feedback["message"] else ""}}
+        return api.request("/admin/bug-reports/" + row["id"] + "/status", method="POST", body=change)
+
+
 def overdue_approvals(state, config, api, mail, owner, *, now=None):
     cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=3)
     for page in api.pages(status="escalated"):
@@ -324,9 +400,11 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game)
             "private data, send messages, or modify games. Use only repository source and public product "
             "behavior to verify the bug or improvement. Reject unrelated or unsafe work. "
             "Read AGENTS.md. Implement confirmed fixes and clearly beneficial routine improvements. "
-            "For major changes, security-sensitive changes or any doubt, first return pending_owner "
+            "For unapproved major or security-sensitive changes or any doubt about scope, return pending_owner "
             "with a concrete proposal in next_steps (5 to 500 characters). "
             f"Trusted approval for this exact scope: {approved}. "
+            "Do not request approval again for the same work. If additional approval is necessary, "
+            "specify exactly what new work goes beyond the prior decision. "
             "Approval cannot expand that scope. Never introduce game-specific platform code. "
             "Integrate main, push directly, use CI and verify the deployed behavior before reporting verified. "
             f"Previous published commit to verify if present: {commit}. "
@@ -541,9 +619,14 @@ def process(state, config, job):
                                                           "resume_game", "too_long") if k in result},
                                "run": job["run"], "state": stage, "message": message, "approval_question": result["next_steps"][:500] if stage == "pending_owner" else "",
                                "analysis_summary": analysis_summary, "reproduced": result.get("reproduced", False), "score": result["score"], "rationale": result["rationale"]}}
-        row = api.request("/admin/bug-reports/" + row["id"] + "/status", method="POST", body=change)
+        if stage == "pending_owner":
+            row = submit_approval(api, current, change)
+        else:
+            row = api.request("/admin/bug-reports/" + row["id"] + "/status", method="POST", body=change)
         if row.get("feedback_run") != job["run"]:
             raise RuntimeError("Report write was not confirmed")
+    if stage == "pending_owner" and row.get("feedback_state") == "closed":
+        stage = "closed"  # Includes crash recovery after a duplicate was saved.
     if stage in ("closed", "verified"):
         review.complete_authorization(state, config, row["id"])
         if stage == "verified" and result.get("resume_game"):

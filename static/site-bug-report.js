@@ -229,7 +229,12 @@
       if (claimed || !/^[a-z][a-z0-9_]{0,31}$/.test(kind)) return;
       syncScope();
       const detail = {kind, message: redact(error?.message || error || kind),
-        stack: redact(error?.stack || "", 4000), url: path(error?.url || context.url || location.href)};
+        stack: redact(error?.stack || (context.line ? context.line + ":" + (context.column || 0) : ""), 4000),
+        url: path(error?.url || context.url || location.href)};
+      if (window.BuildPlayBugReportOutbox.ignoreAutomaticError({...detail, status:error?.status, name:error?.name})) {
+        recordLog("warn", detail.message, detail.stack);
+        return;
+      }
       const key = `${scope}:${kind}:${detail.message}:${detail.url}`;
       if (automaticSent.has(key) || automaticSent.size >= 5) return;
       automaticSent.add(key); recordLog("error", detail.message, detail.stack);

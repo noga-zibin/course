@@ -10,7 +10,7 @@ import portuguese from '../../../locales/pt.json';
 import chinese from '../../../locales/zh.json';
 import hindi from '../../../locales/hi.json';
 import arabic from '../../../locales/ar.json';
-import {configureI18n,copyText,gameTexts,getDirection,getLocale,t,localizeGame,playerText} from '../src/platform/i18n';
+import {configureI18n,copyText,gameTexts,getDirection,getLocale,getLocales,subscribeI18n,t,localizeGame,playerText} from '../src/platform/i18n';
 
 const codes=['es','fr','de','pt','zh','hi','ar'];
 const catalogs:Record<string,typeof english>={es:spanish,fr:french,de:german,pt:portuguese,zh:chinese,hi:hindi,ar:arabic};
@@ -150,4 +150,35 @@ test('a hidden former name follows the catalog on board headings without rewriti
     assert.equal(gameTexts({...game,id:'downloaded',name:'Former Title',hidden_alternative_names:[]}).strings.title,'New Title');
     assert.equal(JSON.stringify(game),before);
   }finally{await configureI18n('','en',true);}
+});
+
+test('locale list keeps cached choices after persistent 504 and refreshes listeners on recovery',async()=>{
+  const original=globalThis.fetch;
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const saved=new Map([['game-platform.i18n-locales.v1',JSON.stringify({locales:[{code:'fr',name:'Cached'}]})]]);
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:(key:string)=>saved.get(key)??null,setItem:(key:string,value:string)=>saved.set(key,value),
+  }});
+  const observed:string[]=[];
+  const stop=subscribeI18n(()=>observed.push(getLocales()[0].name));
+  let fail=true;
+  globalThis.fetch=async input=>{
+    if(!String(input).endsWith('/locales'))return new Response(JSON.stringify({messages:{}}));
+    await new Promise(resolve=>setImmediate(resolve));
+    return fail ? new Response(null,{status:504}) : new Response(JSON.stringify({locales:[{code:'fr',name:'Recovered'}]}));
+  };
+  try {
+    await configureI18n('https://locale.test','fr');
+    assert.equal(getLocales()[0].name,'Cached');
+    fail=false;
+    await configureI18n('https://locale.test','fr');
+    assert.equal(getLocales()[0].name,'Recovered');
+    assert.ok(observed.includes('Recovered'));
+  }finally{
+    stop();
+    globalThis.fetch=original;
+    if(previous)Object.defineProperty(globalThis,'localStorage',previous);
+    else Reflect.deleteProperty(globalThis,'localStorage');
+    await configureI18n('','en',true);
+  }
 });

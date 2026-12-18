@@ -80,7 +80,12 @@ the setting after a decision. Turning off removes queued automatic reports
 for this scope. Manual reports and other accounts are unaffected.
 
 Triggers include uncaught exceptions, unhandled rejections and unexpected
-HTTP 4xx and 5xx responses, excluding 404. Automatic reports contain technical
+HTTP 4xx and 5xx responses, excluding 404. Timeouts and temporary gateway
+or service failures (408, 502, 503 and 504), common fetch connection failures,
+and script errors with no usable source position stay local. They do not
+prompt for consent, send telemetry or use a report slot. A positive browser
+line number can supply a location when the exception lacks a stack. Portal web
+reports include the loaded bundle hash when available. Automatic reports contain technical
 details such as the error type, source offsets and response timings. The
 server can associate them with the signed-in account. Screenshots, raw error
 messages, console text, navigation history and interaction labels are omitted.
@@ -158,6 +163,8 @@ receives 422 or 413 without echoing its private input; rate limiting returns 429
 numbers are rejected. With `true`, the server filters the generated error text
 for credentials and discards any screenshot. A recent automatic duplicate
 returns HTTP 200 with `{"status":"duplicate"}` instead of creating a report.
+The server also acknowledges filtered automatic reports from older apps with
+HTTP 200 and `{"status":"ignored"}`. Manual reports remain available.
 New reports persist the source flag; historical reports default to manual.
 
 The query store keeps report headers in `bug_reports` and immutable screenshot
@@ -240,6 +247,13 @@ After verification, a waiting game can resume in isolation. The isolated
 runner and proposal reviewer still stop at
 90% of the smaller of the configured 240,000-token compaction threshold and
 the model window. With the full window the cutoff is 216,000 tokens.
+
+Before adding an approval, the review worker checks all pages of pending
+proposals. Matching requests share one review. It closes the duplicate with
+a private reference to the original and keeps each report's evidence separate.
+Automatic bug proposals can match despite wording differences. Independent
+game changes and builds waiting to resume keep their own decisions. No
+approval or decline transfers from one report to another.
 
 Trusted accounts see **Approvals** in the Portal menu, with a red count of pending proposals. Each proposal includes a summary and a link to its report, screenshot, attachments and conversation. Reviewers can approve or decline from either view. A decision resumes the report's agent and removes the proposal from the queue. The review worker sends Yoav one email per proposal still pending after 72 hours.
 

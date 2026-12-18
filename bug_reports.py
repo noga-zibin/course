@@ -215,6 +215,31 @@ def take_report_slot(previous, now, *, automatic=False, fingerprint=None):
     return updated
 
 
+def ignore_automatic_error(report):
+    """Also protect the queue from previous app versions and persisted retries."""
+    error = report.diagnostics.get("automatic_error")
+    error = error if isinstance(error, dict) else {}
+    # Older clients sent the raw browser message. New ones send only the kind
+    # or exception type, with source offsets in the stack.
+    label = re.match(r"Automatic client error \((\w+)\):\s*(.*)", report.text)
+    kind = error.get("kind") or (label[1] if label else "")
+    message = str(error.get("message") or (label[2] if label else report.text))
+    if re.match(r"HTTP (408|502|503|504)\b", message, re.I):
+        return True
+    if kind not in ("script_error", "unhandled_rejection"):
+        return False
+    if re.fullmatch(r"(?:(?:Uncaught )?(?:TypeError|Error): )?(?:failed to fetch|network request failed|"
+                    r"networkerror when attempting to fetch resource\.?|load failed|"
+                    r"the internet connection appears to be offline\.?)", message, re.I):
+        return True
+    if kind != "script_error":
+        return False
+    if not re.fullmatch(r"(?:script[ _]error\.?|javascript error\.?|error)?(?:\s*\(.*:0:0\))?", message, re.I):
+        return False  # A legacy report can still carry a specific exception.
+    stack = str(error.get("stack") or "")
+    return not re.search(r"(?:^|:)[1-9]\d{0,8}:\d{1,9}\)?\s*$", stack or message, re.M)
+
+
 def prepare_report_limits(previous_by_key, row):
     """Return atomic quota updates, or None for a recent automatic duplicate.
 
@@ -616,6 +641,8 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
             raise HTTPException(401, "Sign in to start a Build conversation")
         if report.attachments and (not caller_id or report.automatic):
             raise HTTPException(403, "Sign in to attach files to feedback")
+        if report.automatic and ignore_automatic_error(report):
+            return JSONResponse(status_code=200, content={"status": "ignored"})
         # ASGI's client is resolved by the server's trusted-proxy policy. The
         # logging context accepts X-Forwarded-For for attribution and must not
         # be used for quotas: a browser can supply its own header prefix.
