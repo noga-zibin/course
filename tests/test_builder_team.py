@@ -154,3 +154,26 @@ def test_initial_tester_audits_real_results_and_can_only_append(monkeypatch, ext
     assert build.validate({})["ok"]
     assert build.cases == base + extra
     assert runs == ([base, base + extra] if extra else [base])
+
+
+def test_combined_review_requests_tests_against_the_corrected_rules(monkeypatch):
+    def respond(instructions, prompt, **options):
+        return json.dumps({"approved": False, "findings": ["incorrect scoring"], "repair": "rules",
+                           "evidence": ["observed"], "additional_tests": "assert final points"})
+
+    requests = []
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    build.cases = [{}]
+    monkeypatch.setattr(team.checks, "verify", lambda *a, **kw: {"ok": True})
+    monkeypatch.setattr(build, "_write_tests", lambda draft, additions:
+                        requests.append((draft["server_code"], additions)))
+    draft = {"server_code": "original", "declarative_ui": {}}
+    with pytest.raises(ValueError, match="incorrect scoring"):
+        build.review(draft, {})
+    assert build.repair_request == ("rules", "incorrect scoring")
+    assert not requests and build.authorized is None
+    draft["server_code"] = "fixed"
+    build.validate(draft)
+    build.validate(draft, ui=True)
+    assert requests == [("fixed", "assert final points")]

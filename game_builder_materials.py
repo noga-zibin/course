@@ -40,6 +40,30 @@ def check_card_choices(scene, choices):
 REHEARSAL_SEEDS = {21: "computerMove", 66: "randomMove", 117: "computerMove"}
 
 
+def visible_changes(before, after):
+    """Sample literal before/after values for captions. Ignore changing choice lists."""
+    changes = []
+
+    def visit(left, right, path):
+        if len(changes) >= 16 or len(path) >= 12 or left == right:
+            return
+        if isinstance(left, dict) and isinstance(right, dict):
+            for key in left:
+                if key in right and key not in ("legal", "legal_moves"):
+                    visit(left[key], right[key], [*path, key[:50]])
+        elif isinstance(left, list) and isinstance(right, list):
+            if len(left) != len(right):
+                changes.append([path + ["length"], len(left), len(right)])
+            else:
+                for i, (a, b) in enumerate(zip(left, right)):
+                    visit(a, b, [*path, i])
+        elif not isinstance(left, (list, dict)) and not isinstance(right, (list, dict)):
+            changes.append([path, str(left)[:80], str(right)[:80]])
+
+    visit(before, after, [])
+    return changes
+
+
 def replay_hints(seed, selector, turns):
     """Give test authors reproducible examples without copying entire states."""
     first = {}
@@ -192,6 +216,15 @@ def _rehearse(draft, regressions, current):
                          f"Last state: {json.dumps(result['state'])[:900]}.")
     current.update(seed=best["seed"], moves=fresh[best["seed"]])
     best["replays"] = hints
+    best["caption_evidence"] = []
+    for entry in [*best["turns"][:3], best["turns"][-1]]:
+        def visible(result, offset):
+            if draft.get("all_state_public"):
+                return result["state"]
+            context = {**entry["ctx"], "move_count": entry["ctx"]["move_count"] + offset}
+            return logic.call("viewFor", result["state"], entry["player"], ctx=context, seed=best["seed"])
+
+        best["caption_evidence"].append(visible_changes(visible(entry["before"], 0), visible(entry["after"], 1)))
     last = best["turns"][-1]
     # The walkthrough itself is free. Exercise the same terminal transition
     # with stakes before spending time on presentation and localization.

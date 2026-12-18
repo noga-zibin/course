@@ -23,6 +23,7 @@ VERDICT = record(evidence={"type": "array", "items": TEXT},
                  optional_polish={"type": "array", "items": TEXT},
                  findings={"type": "array", "items": TEXT, "description":
                            "Blocking failures only. Cite the violated requirement, observed and expected behavior."},
+                 additional_tests=TEXT,
                  repair={"type": "string", "enum": ["none", "rules", "presentation", "tests"]},
                  approved={"type": "boolean"})
 ADVICE = record(answer=TEXT)
@@ -35,6 +36,9 @@ Compare essential actions, variants, scoring, end conditions, privacy, player co
 against actual source, tests, coverage and images. Check for missing requirements even outside the plan.
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
 Report all confirmed material defects together in the first review, including weak tests.
+If both code fixes and stronger tests are necessary, choose the code area for repair and
+put specific requests to the tester in additional_tests. Otherwise leave additional_tests empty.
+Choose rules if both rules and presentation need fixes. A rules repair also updates the UI.
 A test that passes by dropping a choice, selecting a forced default instead of a player decision,
 or just counting steps is insufficient. Random walks and wins alone do not prove coverage.
 Require ordinary users to be able to make the important decisions via the rendered controls.
@@ -130,6 +134,7 @@ class BuildTeam:
         self.frames = None
         self.rejected = set()
         self.repair_request = None
+        self.pending_tests = ""
 
     def specialist(self, role, instructions, context, schema, *, advance=None, inputs=(), search=False):
         if self.count >= MAX_SPECIALISTS:
@@ -246,6 +251,9 @@ class BuildTeam:
             raise ValueError("Complete the research stage and lock essential mechanics before testing.")
         if not self.cases:
             self._write_tests(draft)
+        if self.pending_tests:
+            self._write_tests(draft, additions=self.pending_tests)
+            self.pending_tests = ""
         inputs = logic_fields(draft)
         if ui:
             inputs["declarative_ui"] = draft["declarative_ui"]
@@ -309,7 +317,8 @@ class BuildTeam:
             "completed_scenarios": play.get("completed", []), "frames": frames,
         }, VERDICT, inputs=images, search=True)
         expected = 1 if revision else len(self.plan["mechanics"])
-        approved = (decision.get("approved") is True and decision.get("findings") == []
+        more = decision.get("additional_tests", "").strip()[:2000]
+        approved = (decision.get("approved") is True and decision.get("findings") == [] and not more
                     and decision.get("repair") == "none"
                     and len(decision["evidence"]) == expected and all(s.strip() for s in decision["evidence"]))
         self.trace("review_decision", approved=approved, round=self.reviews)
@@ -318,9 +327,10 @@ class BuildTeam:
             reason = " ".join(decision["findings"])[:3000] or "Incomplete evidence for the checklist."
             if not revision and decision["repair"] == "tests" and self.reviews < MAX_REVIEWS:
                 self.repair()
-                self._write_tests(draft, additions=reason)
+                self._write_tests(draft, additions=more or reason)
                 return self.review(draft, play)
             if not revision:
+                self.pending_tests = more
                 self.repair_request = (decision["repair"], reason)
             raise ValueError("Independent review requires a repair. " + reason)
         self.authorized = fingerprint

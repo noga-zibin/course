@@ -1305,6 +1305,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "move_count": len(turns), "first_three": [turn["move"] for turn in turns[:3]],
                         "last_move": turns[-1]["move"], "outcome": turns[-1]["after"]["outcome"],
                         "first_players": [turn["player"] for turn in turns[:3]],
+                        "visible_changes": rehearsal.get("caption_evidence", []),
                         "initial_state": rehearsal["initial_view"],
                     }
                 if name == "make_game_materials":
@@ -1959,6 +1960,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             + DISPLAY_GUIDANCE +
                             "For moves with long action paths or free-form input, action_paths_json may map "
                             "the 1-based rehearsal move number to its array of offered UI events. Otherwise supply '{}'. "
+                            "Check each caption against visible_changes for moves 1, 2, 3 and the final move. "
+                            "Each sample gives [zero-based field path, before, after] from the actor's view. "
+                            "Verify coordinates, ownership and scores. Omit any unverified detail. "
                             "The following rehearsal is the real opening and finish for the five captions "
                             "(goal, three opening moves, final move). " + json.dumps(review),
                             PRESENTATION_STAGE,
@@ -2034,7 +2038,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             "player find and change a choice by tapping the actual objects? Inspect crowded "
                             "turns for button lists, clipped or tiny pieces, low contrast, unused space and "
                             "overlap. Check the smallest SVG button bounds when available. Check waiting, replay "
-                            "and end views against the captions and privacy rules. Can someone recognize this "
+                            "and end views against the captions and privacy rules. Verify caption claims "
+                            "against the rehearsal changes. Return all five corrected captions if needed. "
+                            "Can someone recognize this "
                             "specific game at thumbnail size? Fix problems now. Return both arrays empty if ready. "
                             + PRESENTATION_EDITS + f"Remaining revision rounds: {VISUAL_REVISIONS - revisions}. Samples: " + json.dumps(report),
                             VISUAL_REVIEW, images,

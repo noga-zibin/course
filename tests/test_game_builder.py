@@ -600,6 +600,8 @@ def test_generated_materials_replay_original_rules(public):
         view_schema["required"].remove("turns")
     rehearsal = game_builder_materials.rehearse(draft)
     assert ("turns" in rehearsal["initial_view"]) is public
+    assert len(rehearsal["caption_evidence"]) == 4
+    assert all(changes for changes in rehearsal["caption_evidence"])
     replay = next(row for row in rehearsal["replays"] if row["seed"] == rehearsal["seed"])
     assert replay["length"] == len(rehearsal["turns"])
     assert replay["actions"][-1]["move"] == rehearsal["turns"][-1]["move"]
