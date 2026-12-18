@@ -1584,6 +1584,8 @@ def test_isolated_builder_pins_sol_and_rejects_provider_substitution(monkeypatch
     session = Session.__new__(Session)
 
     def request(_identifier, method, options):
+        if method == "initialize":
+            return {}
         assert method == "thread/start"
         assert options["model"] == "gpt-6.2-sol"
         assert options["allowProviderModelFallback"] is False

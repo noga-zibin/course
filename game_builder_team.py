@@ -513,7 +513,7 @@ class BuildTeam:
                          "original_instructions": original.get("ui_instructions"),
                          "changed_fields": sorted(k for k in proposed if original.get(k) != proposed[k]),
                          "candidate_hash": digest(proposed)}
-        if {"description", "rules"} & self.revision["changed_fields"]:
+        if {"description", "rules"}.intersection(self.revision["changed_fields"]):
             self.revision["localized_text"] = {
                 locale: {k: value for k, value in text.items() if k in ("short_description", "game_logic_rules")}
                 for locale, text in proposed.get("translations", {}).items()}
