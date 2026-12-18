@@ -161,6 +161,14 @@ by time without attributing them to a common outage. A
 but the same exception also records a lost session. A delivery timestamp
 records worker bookkeeping.
 
+For a trusted report requesting a repair, check whether the closure records
+what was investigated, what was verified and what remains unresolved. If the
+reply only offers a workaround and the snapshot gives no evidence that it
+addresses the reported failure or explains why work ended, flag the closure
+for a revisit. A supported explanation for closing without a change can
+satisfy the request. Keep a timeout described in the report separate from a
+timeout in the worker's own activity.
+
 Check the snapshot's finish time even when the packet contains only a queue
 or start event for that run. For a finished job, a queue event records its
 earlier state and the finish time establishes that it ended by the snapshot.
