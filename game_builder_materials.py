@@ -154,7 +154,9 @@ def _rehearse(draft, regressions, current):
             move = logic.call(selector, state, player, ctx=ctx, seed=seed + ply + 1)
             if isinstance(offered, list) and move not in offered:
                 raise ValueError(f"{selector} did not return one of the actual legal_moves. Use the same "
-                                 "offered moves for players and bots. Generate chance outcomes in applyMove.")
+                                 "offered moves for players and bots. Generate chance outcomes in applyMove. "
+                                 f"Seed {seed}, ply {ply}, actor {player}. Returned {str(move)[:240]}. "
+                                 f"First choices: {str(offered[:5])[:400]}.")
             if ply == 0:
                 move = exercise_opening_bid(move, offered)
             if ply < len(saved):

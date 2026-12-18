@@ -823,6 +823,13 @@ def revise_fields(previous, patch, schema):
     return revised
 
 
+def random_selector(public):
+    """Uniform baseline from the same choices a player can see."""
+    source = "state" if public else "game.viewFor(state, id, ctx)"
+    return (f"const choices = {source}.legal_moves;\n"
+            "return choices[Math.floor(ctx.random() * choices.length)];")
+
+
 def add_server_templates(strings, server_code):
     """Complete the English table before the author translates all seven locales."""
     from game_platform.game_text import missing_server_templates
@@ -1605,6 +1612,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "Player and bot moves must use the same legal action objects without adding random values. "
                         "computer_move and random_move must return the chosen move object itself. Only the "
                         "engine calls applyMove to execute it. Do not return a new state from either selector. "
+                        "For finite hands and other games with guaranteed progress, leave random_move "
+                        "empty. The worker then samples uniformly from the acting player's legal_moves "
+                        "using ctx.random(). Only supply custom random_move when the game needs a "
+                        "progress bias or balanced action types. No callback can call a field name like "
+                        "apply_move or view_for as a function. Put common logic in helpers. "
                         "If state already contains the complete legal choices, sample them directly in these "
                         "selectors instead of rebuilding geometry or generating the same choices again. In "
                         "long races, use seeded randomness across broadly progressive choices and occasionally "
@@ -1847,6 +1859,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         new_match_source = payload.pop("new_match").strip()
                         apply_source = payload.pop("apply_move").strip()
                         bodies = {signature: payload.pop(field).strip() for field, signature in callbacks}
+                        if not bodies["randomMove(state, id, ctx)"]:
+                            bodies["randomMove(state, id, ctx)"] = random_selector(public)
                         payload.pop("view_for", None)
                         if not new_match_source or not apply_source or not all(bodies.values()):
                             raise BuildError("Every required rules callback needs a JavaScript body.")

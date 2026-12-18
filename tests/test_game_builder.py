@@ -1128,7 +1128,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
         rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
                      all_state_public=False, state_fields=[], view_fields=view_fields, move_variants=[{"fields": []}],
                      helpers="", new_match="return {state: {legal_moves: []}, turn: [0]};",
-                     apply_move=apply_move, computer_move="incompleteBody", random_move="return {};", view_for=view_for)
+                     apply_move=apply_move, computer_move="incompleteBody", random_move="", view_for=view_for)
         prompt, schema = advance(json.dumps(rules))
         assert schema is game_builder.PRIVATE_RULES_REVIEW and game_builder.RULE_BODY_BINDINGS in prompt
         missed = {"field": "helpers", "find": "absent", "source": "replacement"}
