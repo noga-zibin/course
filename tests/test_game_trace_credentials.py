@@ -76,6 +76,7 @@ def test_invalid_authoring_payload_is_rejected(stored):
 
 @pytest.mark.parametrize("method,path", [
     ("GET", "/admin/maintenance"), ("GET", "/game-proposals"), ("DELETE", "/games/a"),
+    ("POST", "/games"), ("POST", "/games/declarative"), ("PATCH", "/games/a"),
     ("POST", "/games/a/unpublish"), ("PATCH", "/games/../admin/users"),
     ("PATCH", "/games/%2e%2e%2fadmin"), ("GET", "//example.test/games/schema"),
 ])
@@ -113,3 +114,13 @@ else:
     raise AssertionError('socket opened')
 """
     subprocess.run([sys.executable, "-c", code], env=environment(), timeout=30, check=True)
+
+@pytest.mark.parametrize("body", [
+    {}, {"defer_publication": True}, {"build_id": "a" * 32},
+    {"build_id": "other", "defer_publication": True},
+    {"build_id": "a" * 32, "defer_publication": 1},
+])
+def test_builder_transport_requires_a_deferred_conversation(monkeypatch, body):
+    monkeypatch.setattr(game_builder.HTTP, "open", lambda *a, **kw: pytest.fail("unexpected network call"))
+    with pytest.raises(game_builder.BuildError, match="deferred"):
+        game_builder.request_json("http://127.0.0.1:8003", "/game-test/submissions", body=body)

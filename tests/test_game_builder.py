@@ -1124,7 +1124,7 @@ def test_long_play_plan_is_split_and_stops_at_a_new_scenario(monkeypatch):
 
 @pytest.mark.parametrize(("method", "body", "request_count"), [
     (None, None, 3),
-    ("PATCH", {"name": "Three Squares"}, 1),
+    ("POST", {"events": []}, 1),
 ])
 def test_game_api_retries_temporary_reads_without_replaying_writes(monkeypatch, method, body, request_count):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
@@ -1144,7 +1144,7 @@ def test_game_api_retries_temporary_reads_without_replaying_writes(monkeypatch, 
         assert agent.game_api("/games/schema") == {"name": "Three Squares"}
     else:
         with pytest.raises(game_builder.TransientBuildError):
-            agent.game_api("/games/three-squares", body=body, method=method)
+            agent.game_api("/game-test/play", body=body, method=method)
     assert attempts == [method] * request_count
 
 

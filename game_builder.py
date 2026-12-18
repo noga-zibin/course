@@ -53,7 +53,6 @@ GUIDED_PLAY_BATCHES = 2
 GUIDED_SCENARIO_RESTARTS = 3
 RETRY_DELAYS = (0.5, 1)
 TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
-ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 SCRATCH_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
 SCRATCH_MAX_FILES = 16
 SCRATCH_MAX_BYTES = 850_000
@@ -638,13 +637,16 @@ def request_json(base, path, *, body=None, method=None, timeout=220):
     verb = method or ("POST" if body is not None else "GET")
     if not re.fullmatch(r"http://127[.]0[.]0[.]1(?::[0-9]+)?", base) or not (
         (verb == "GET" and path == "/games/schema")
-        or (verb == "PATCH" and path.startswith("/games/") and ID.fullmatch(path[7:]))
         or (verb == "POST" and path in {
             "/game-test/submissions", "/game-test/server-check", "/game-test/play",
-            "/game-test/javascript", "/game-test/publish", "/games", "/games/declarative",
+            "/game-test/javascript", "/game-test/publish",
         })
     ):
         raise BuildError("Unavailable game authoring operation.")
+    if path == "/game-test/submissions" and (
+            not isinstance(body, dict) or body.get("defer_publication") is not True
+            or not isinstance(body.get("build_id"), str) or not re.fullmatch("[a-f0-9]{32}", body["build_id"])):
+        raise BuildError("Build submissions must be bound to a conversation and deferred for review.")
     request = Request(base + path, data=None if body is None else json.dumps(body).encode(),
                       method=method, headers={"Content-Type": "application/json"})
     with HTTP.open(request, timeout=timeout) as response:
