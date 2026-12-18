@@ -170,3 +170,38 @@ def test_exploration_misses_advance_the_seed_within_the_same_budget(draft):
     result = explore_position(draft, players=2, seed=66, seeds=3, script="return null;")
     assert result == {"seed": 68, "ply": 0, "sample": "null"}
     assert "error" in explore_position(draft, players=2, seed=0, seeds=33, script="return true;")
+
+
+def test_schema_checked_fixture_must_exercise_rules_and_original_renderer(draft, cases):
+    cases[2]["script"] = """
+        const state={...start.state,board:[0,0,-1,1,1,-1,-1,-1,-1],turns:4};
+        const before=yield {fixture:{state,seat:0,ply:4,reason:'Two marks for each side'}};
+        const after=yield {move:{cell:2}};
+        return before.turn[0]===start.player && before.ply===4 && after.ply===5 &&
+            after.turn===null && after.outcome.winner_ids[0]===start.player;
+    """
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert report["ok"], report
+    assert "fixture" not in report["evidence"][0]
+    last = report["evidence"][2]
+    assert last["fixture"]["ply"] == 4
+    assert last["terminal"] and "cell_2" in last["path"]
+    cases[2]["events"] = [{"type": "tap", "id": "cell_5"}]
+    assert not verify(draft, CHECKLIST, cases, ui=True)["ok"]
+
+
+@pytest.mark.parametrize("index,script", [
+    (0, "yield {fixture:f}; yield {move:{cell:1}};"),
+    (1, "yield {fixture:f}; yield {reject:{cell:0}};"),
+    (2, "yield {fixture:{...f,state:{}}}; yield {move:{cell:0}};"),
+    (2, "yield {fixture:{...f,seat:2}}; yield {move:{cell:0}};"),
+    (2, "yield {fixture:{...f,outcome:{kind:'draw'}}}; yield {move:{cell:0}};"),
+    (2, "yield {fixture:f};"),
+    (2, "yield {fixture:f}; yield {fixture:f}; yield {move:{cell:0}};"),
+    (2, "yield {move:{cell:4}}; yield {fixture:f}; yield {move:{cell:0}};"),
+])
+def test_fixtures_cannot_replace_opening_cases_or_inject_results(draft, cases, index, script):
+    cases[index]["script"] = ("const f={state:start.state,seat:0,ply:0,reason:'setup'};"
+                              + script + "return true;")
+    report = verify(draft, CHECKLIST, cases)
+    assert not report["ok"] and report["case"] == index + 1, report

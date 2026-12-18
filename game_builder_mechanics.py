@@ -1,8 +1,8 @@
 """Run Build mechanic cases in a bounded process against real game and UI VMs.
 
 A separate JS generator requests one move at a time. Its only inputs are copies
-of host observations. It cannot replace the game functions, inject a starting
-state or award itself coverage.
+of host observations. Only edge cases can install one schema-checked fixture.
+The host always executes the actual transition, renderer and assertions.
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ CASE_INSTRUCTIONS = """Supply 3–60 cases. Fields: mechanic (1-based checklist 
 script (JS generator BODY up to 8192 UTF-8 bytes). Cover EACH mechanic with at least
 one positive or edge case. Include all three kinds across the suite. Use actual rule
 fields and assert a specific consequence of the tested mechanic, including boundaries.
-No fabricated states, server helpers, independent randomness or clock. The host plays
-every step from a fresh seeded newMatch. start is {state,turn,view,moves,player,seat,
+No server helpers, independent randomness or clock. The host starts every case
+from a fresh seeded newMatch. start is {state,turn,view,moves,player,seat,
 players,outcome,ply}. state is full synthetic state, turn is player IDs or null, view
 is first actor's view, moves is its legal_moves (or legal when present), player is
 the actor ID, seat its zero-based index, players the roster, ply the move count.
@@ -38,6 +38,15 @@ after checking the rejection position. For out-of-turn use {reject:move,seat:ind
 Rejection leaves the observation unchanged. For setup only, yield {bot:'randomMove'}
 or {bot:'computerMove'} or explicit moves. No more than 1000 requests per case,
 2000 total. Prefer short paths. Each action uses (seed + ply + 1) modulo 2^32.
+For rare branches use kind=edge. ONLY as the first yield, including in a probe, you may
+install one test fixture: const s=JSON.parse(JSON.stringify(start.state)); /* arrange s */
+const before=yield {fixture:{state:s,seat:0,ply:12,reason:'why this position is plausible'}};
+Use the actual seat and move count. Supply the entire schema-valid nonterminal state,
+including its valid legal_moves when public. The host supplies roster, turn and view.
+Keep all invariants including counts, ownership, resources and prior scores. The host
+will label this synthetic. Do not set the result, winner or consequence you are testing.
+Explicitly play the triggering move from before, then assert the actual result.
+Fixtures cannot replace positive or rejection cases. They test a transition, not reachability.
 The worker finds UI events automatically. For complex gestures you can supply an
 explicit events array of 1–32 UI events with the final move."""
 
@@ -213,6 +222,18 @@ def _ui_path(ui, logic, public, case, target, failure):
     return path
 
 
+def _fixture(value, ctx, logic, limit):
+    if not isinstance(value, dict) or value.keys() != {"state", "seat", "ply", "reason"}:
+        raise ValueError("A fixture requires only state, seat, ply and reason.")
+    state, seat, ply, reason = (value[k] for k in ("state", "seat", "ply", "reason"))
+    if (not isinstance(state, dict) or type(seat) is not int or not 0 <= seat < len(ctx["players"])
+            or type(ply) is not int or not 0 <= ply < limit or not isinstance(reason, str)
+            or not 1 <= len(reason.strip()) <= 350):
+        raise ValueError("Use a valid fixture seat, move count and brief reason.")
+    logic.check("state_schema", state)
+    return {"state": state, "turn": [ctx["players"][seat]["id"]]}, {**ctx, "move_count": ply}
+
+
 def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkpoint=None):
     from game_platform.game_logic import InvalidMoveError
     from game_platform.game_traces import MAX_MOVES_PER_MATCH
@@ -231,6 +252,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     history = deque(maxlen=8)
     target = None
     negative = case["kind"] == "negative"
+    fixture = None
     while True:
         ply = ctx["move_count"]
         failure["ply"] = ply
@@ -254,6 +276,13 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         if ply >= MAX_MOVES_PER_MATCH or budget <= 0:
             raise ValueError("Too many mechanic actions. Shorten setup.")
         budget -= 1
+        if isinstance(request, dict) and request.keys() == {"fixture"}:
+            if (not explore and case["kind"] != "edge") or target is not None or fixture is not None:
+                raise ValueError("Only an edge case or probe may start with one fixture.")
+            fixture = request["fixture"]
+            result, ctx = _fixture(fixture, ctx, logic, MAX_MOVES_PER_MATCH)
+            failure["synthetic"] = True
+            continue
         if explore and isinstance(request, dict) and request.keys() == {"rewind"}:
             distance = request["rewind"]
             if type(distance) is not int or not 1 <= distance <= len(history):
@@ -281,6 +310,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         else:
             move = request.get("reject", request.get("move"))
         failure["attempted"] = _excerpt(move, 500)
+        if fixture and observation["moves"] is not None and move not in observation["moves"]:
+            raise ValueError("Use a move offered from the fixture position.")
         target = result, ctx, seat, request
         try:
             after = logic.call("applyMove", result["state"], player, move, ctx=ctx, seed=next_seed)
@@ -305,6 +336,12 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
 
     evidence = {"seat": target[2], "ply": ctx["move_count"], "move": failure["attempted"],
                 "recent": list(recent), "terminal": result["turn"] is None}
+    if fixture:
+        evidence["fixture"] = {"reason": fixture["reason"], "seat": fixture["seat"], "ply": fixture["ply"],
+                               "setup_excerpt": _excerpt(fixture["state"], 1000)}
+    if not negative:
+        evidence["outcome"] = result.get("outcome")
+        evidence["next_seat"] = observation["seat"]
     if ui is not None and not negative:
         actions = _ui_path(ui, logic, public, case, target, failure)
         evidence.update(ui_events=len(actions), path=_excerpt(actions, 300))

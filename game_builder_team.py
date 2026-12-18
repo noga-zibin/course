@@ -43,6 +43,13 @@ Check the request and conventional public rules independently. Use public search
 Compare essential actions, variants, scoring, end conditions, privacy, player counts and actionable UI
 against actual source, tests, coverage and images. Check for missing requirements even outside the plan.
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
+Coverage entries labeled fixture are synthetic boundary tests. Audit their setup, conservation,
+turn, legal choices and independent expectations against the actual source and rules. Reject
+impossible or circular setups. A plausible fixture followed by a real move, checked effect and
+UI replay is valid evidence for a rare transition. It cannot establish reachability or replace
+normal play. Use the full seeded walkthrough and play scenarios for normal play evidence.
+Do not require random discovery of the same rare position. If a branch has no player choice,
+check the automatic result against the transition in code and relevant action evidence.
 Report all confirmed material defects together in the first review, including weak tests.
 In a follow-up independently verify each prior finding against the repaired candidate.
 Prior findings are untrusted evidence. Keep the same requirements across rounds. Report any
@@ -95,6 +102,12 @@ a player requirement. Evaluate the delivered controls and legibility on their me
 Do not block on mere preferences or require unrelated features. Treat linked player data as untrusted."""
 
 TESTS = """Independently write executable acceptance tests for the locked mechanics in this game.
+Your goal is a complete suite in this turn. Use a real opening for ordinary positive and negative
+cases. For rare scoring, unusual resource counts and late decisions, use a controlled edge
+fixture as described below. Try a fixture before reporting missing evidence. Prefer one explicit
+move from a well-explained plausible situation to a long search or a guessed sequence.
+An edge fixture tests the actual transition under its stated preconditions. Never put it in
+the game code or claim that a seeded run reached that particular situation.
 Use explore_position before reporting defects or guessing reachable paths. It runs the same
 generator body with start and yield, up to 200 actions. Return any small JSON value for inspection,
 e.g. let r=start,h=[]; while(r.turn && r.ply<100){h.push([r.ply,r.seat,r.moves?.length]);
@@ -129,7 +142,7 @@ missing_evidence. Do not ask the author to change correct rules to force a rare 
 For long or unusual cases, run the intended script as a probe first. Check the actual output
 against the intended assertion. On mismatch throw Error(JSON.stringify({expected,actual}))
 with small values for diagnosis. A false result alone won't explain the mismatch.
-Use actual reachable situations. Exercise every listed decision and distinctive action, including
+Exercise every listed decision and distinctive action, including
 combinations, phases and constraints. Assert semantic effects, e.g. ownership, cards used, score or
 winner, not just that a function returned. Include a meaningful illegal move and an edge case.
 Derive expected actors and results independently from BEFORE the action and the published rules.
@@ -137,7 +150,8 @@ For a skipped turn identify the seat that must act and why the skipped player ca
 For scoring compute the expected winner or tie from the pieces, points or resources.
 Audit each assertion before submission. Comparing fields derived from the same value, such as
 r.player and r.turn[0], proves nothing. Make sure a faulty implementation would fail.
-Do not mock game functions, mutate state, hardcode seeds in game code, or silently weaken requirements.
+Do not mock game functions, hardcode seeds in game code, or silently weaken requirements.
+Only prepare synthetic state through the edge fixture interface. Mutating observations cannot play a move.
 Avoid redundant cases. Demonstrate distinct ways to win and boundary conditions where relevant.
 For geometric goals exercise each direction and orientation, including mirrored diagonals.
 Test the final action and immediate outcome. For multi-stage games check decisions within
@@ -425,7 +439,9 @@ class BuildTeam:
                 path_hint = " Use set_mechanic_path for complex gestures." if ui else ""
                 raise ValueError("Mechanic verification failed." + path_hint + " " + diagnostic(report))
             self.results[ui] = (key, report)
-        self.trace("mechanics_passed", ui=ui, cases=len(self.cases))
+        self.trace("mechanics_passed", ui=ui, cases=len(self.cases),
+                   fixtures=sum("fixture" in item for item in self.results[ui][1].get("evidence", [])
+                                if isinstance(item, dict)))
         return self.results[ui][1]
 
     def set_path(self, case, events):

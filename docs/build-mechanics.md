@@ -14,7 +14,7 @@ The suite contains 3–60 cases. Every checklist entry needs at least one succes
 | `seed` | An unsigned 32-bit integer for the initial deal |
 | `script` | A JavaScript generator body, up to 8,192 UTF-8 bytes |
 
-The host creates a new match for each case. The generator receives a JSON copy of the initial observation as `start`. Each `yield` sends one request to the host and receives another observation. The host executes the actual game rules using a separate VM and the original authoritative position. A test cannot construct a position by assigning values to its copy.
+The host creates a new match for each case. The generator receives a JSON copy of the initial observation as `start`. Each `yield` sends one request to the host and receives another observation. The host executes the actual game rules using a separate VM. Assigning values to an observation cannot change the host's position.
 
 An observation contains the synthetic rules `state`, `players` roster, `turn` (array of player IDs or null), the first acting `player` ID, zero-based `seat`, projected `view`, `moves` (the view's legal move list if present), `ply` (accepted move count), and `outcome`. For a public game the view is the rules state. A game can derive its move list in the UI, in which case supply the desired move directly. At a terminal position there is no active player.
 
@@ -43,6 +43,12 @@ const after = yield {reject: {cell: 4}};
 return after.ply === before.ply && after.state.board[4] === start.seat;
 ```
 
+## Controlled boundary tests
+
+An edge case can start with a single synthetic position. The tester copies the initial state, arranges the preconditions for a rare decision and supplies a short explanation. The first request has the form `yield {fixture:{state,seat,ply,reason}}`. The host checks the state schema, roster index, move count and reason. It constructs the turn from the roster and obtains the actual player view. An offered move must pass the real rules and UI replay. The test must check the consequence of that action.
+
+The reviewer receives the test, the fixture label, setup excerpt and rationale. Review conservation, plausible turn order, legal choices and the independence of the assertion. A schema alone cannot establish that a position is possible. Report this evidence as a check of a transition under stated assumptions. Only forward play from an opening demonstrates reachability. Fixtures cannot replace normal positive cases, illegal-move rejection, walkthroughs, random play or guided scenarios. They stay in the isolated test subprocess and never change a match or the game package.
+
 ## UI verification and repairs
 
 Positive and edge tests must finish with an explicit move and return boolean true. The host repeats the suite on the presentation candidate and exercises the final move through the acting player's real UI. It searches offered events for a path that emits the exact move, then replays the path. For complex interactions the final request may include `events`, an array of 1–32 UI events. An explicit path supplied on the case takes precedence.
@@ -63,7 +69,7 @@ The host starts at most ten specialists per authoring request. It reserves room 
 
 Only the acceptance tester can use `explore_position`. It runs a generator against a synthetic match in the same constrained interpreter. It can inspect up to 200 actions across 1–32 consecutive seeds per probe with a 12-second subprocess deadline. Each tester may request up to six probes within its five minutes. The host returns a bounded observation. Probes supply no coverage or authorization. The formal suite always runs separately.
 
-For a long match, use `start_ply` to start a single-seed probe immediately before a recorded walkthrough action. The host supplies the position from its rehearsal of the same rules, seed and player count. The tester cannot supply state. A formal case always plays from the opening.
+For a long match, use `start_ply` to start a single-seed probe immediately before a recorded walkthrough action. The host supplies the position from its rehearsal of the same rules, seed and player count. Formal cases cannot resume a checkpoint. Probes can separately try the fixture interface.
 
 In a probe, `yield {rewind: 1}` returns the observation before the last action, including after a finish. The host keeps up to eight recent positions. A rewind costs one action and discards the abandoned branch. Acceptance cases must play forward from the start. If a tester cannot demonstrate a required choice, one fresh tester may try the unchanged draft within the existing repair and specialist limits. Both review slots stay reserved until used.
 
