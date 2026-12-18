@@ -347,8 +347,10 @@ export class PortalStore {
         throw new InvalidListResponse();
       }
       if ((retryTimeout && !retryTimeout()) || (error instanceof ApiError && error.status < 500)) throw error;
-      // Independent discovery reads can succeed on the same connection.
+      // Startup reads can recover independently. A transport failure on
+      // typed search still needs the offline fallback for downloaded titles.
       const isolatedDiscoveryFailure = isTransientCatalogError(error) &&
+        (error instanceof ApiError || !/[?&]q=/.test(path)) &&
         /^\/(?:auth\/config|(?:v2\/)?(?:users\/me\/saved-games|games(?:\/(?:popular|carousels(?:\/[^/?]+)?))?))(?:\?|$)/.test(path);
       if (!isolatedDiscoveryFailure) {
         if (Date.now() >= this.retryAfter) this.retryAfter = Date.now() + 10000;
