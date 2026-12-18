@@ -266,6 +266,9 @@ def main() -> None:
             game_builder_origin=f"http://127.0.0.1:{8003 if args.slot_port else config.server.port}",
             monitor=monitor,
         )
+        if config.firestore.enabled:
+            from game_platform import offline_copy
+            offline_copy.install(app, client, config.firestore.namespace)
         if config.monitoring.cloud_metrics_enabled:
             # API call counts to Cloud Monitoring (metrics.py): counted by a
             # middleware, published by a background thread, never on the
@@ -333,6 +336,9 @@ def main() -> None:
             for store_key in NAMES:
                 platform.review_player(store_key)
         # Finish seeding public responses before workers can invalidate them.
+        if config.firestore.enabled:
+            from game_platform import offline_copy
+            offline_copy.install(app, client, config.firestore.namespace)
         if config.monitoring.cloud_metrics_enabled:
             reporter.start()
         monitor.start()
