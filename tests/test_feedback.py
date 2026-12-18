@@ -397,14 +397,19 @@ def query_mode():
 
 
 def test_query_mode_changes_a_status_with_bounded_reads_and_under_a_second() -> None:
+    import gc
     import time
 
     http, client, store, sent = query_mode()
+    reviewer = local_client(http.app)
+    # Collect cycles left by earlier test apps before measuring requests.
+    # Keep the first status update cold and time each full HTTP round trip.
+    gc.collect()
     for status in ("reviewed", "dismissed", "open"):
         client.queries = client.reads = 0
         client.read_paths.clear()
         started = time.perf_counter()
-        response = local_client(http.app).post(f"/admin/feedback/{sent[1].id}/status", json={"status": status}, headers={"X-Automation-Name": "Reviewer"})
+        response = reviewer.post(f"/admin/feedback/{sent[1].id}/status", json={"status": status}, headers={"X-Automation-Name": "Reviewer"})
         took = time.perf_counter() - started
         assert response.status_code == 200, response.text
         assert response.json()["status"] == status and response.json()["status_changed_by"] == "Reviewer"
@@ -419,7 +424,7 @@ def test_query_mode_changes_a_status_with_bounded_reads_and_under_a_second() -> 
         assert took < 1, took
     client.queries = 0
     client.read_paths.clear()
-    assert local_client(http.app).post("/admin/feedback/nope/status", json={"status": "reviewed"}, headers={"X-Automation-Name": "Reviewer"}).status_code == 404
+    assert reviewer.post("/admin/feedback/nope/status", json={"status": "reviewed"}, headers={"X-Automation-Name": "Reviewer"}).status_code == 404
     assert client.queries == 1 and client.read_paths == []
 
 
