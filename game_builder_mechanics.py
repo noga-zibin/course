@@ -263,6 +263,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                                        "view": _excerpt(observation["view"], 850), "state": result["state"]}, 3000)
         if result["turn"] is not None and (not result["turn"] or observation["moves"] == []):
             raise ValueError("Ongoing position has no active player or an empty legal move list.")
+        if target:
+            failure["before"] = _excerpt(target[0]["state"], 1000)
         done, request = step(observation)
         if done:
             if explore:

@@ -64,6 +64,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('prompt', help="One short, synthetic player request")
     parser.add_argument('--store', type=Path, help='Save in a new private .sexp file outside the checkout')
+    parser.add_argument('--repair-fixture', action='store_true',
+                        help='Check a description typo fix on the bundled generic example')
     parser.add_argument('--players', type=int, help='Require this supported seat count')
     parser.add_argument('--app', type=Path, default=Path('/opt/game-platform/game_platform/static/app'))
     args = parser.parse_args()
@@ -215,7 +217,8 @@ def run(work, sock, args):
         assert path.startswith('/game-test/') or path == '/games/schema'
         if path == '/game-test/publish':
             assert decisions and decisions[-1] and kwargs['body'] == reviewed
-            assert coverage == {False, True}
+            if not args.repair_fixture:
+                assert coverage == {False, True}
         if path not in operations:
             note('api', path=path if path.startswith('/game-test/') else 'other')
         try:
@@ -236,7 +239,10 @@ def run(work, sock, args):
             if result.get('suggestion_failure'):
                 note('guided_play_stalled', detail=str(result['suggestion_failure'])[:500])
             if result['status'] == 'review':
-                assert not any(k.startswith('build_once_games/') for k in db.client.docs)
+                if args.repair_fixture:
+                    assert db.get_game(original.id).description == typo
+                else:
+                    assert not any(k.startswith('build_once_games/') for k in db.client.docs)
                 reviewed.update({k: result[k] for k in ('submission_id', 'inputs_hash')})
                 note('awaiting_review', completed=len(result['completed']))
             events += len(kwargs['body'].get('events', []))
@@ -291,6 +297,12 @@ def run(work, sock, args):
     db.seed_game_catalog(GameCatalog({}, {}))
     platform = ScalablePlatform(store=db, computer_move_delay_seconds=0)
     app.state.platform = platform
+    if args.repair_fixture:
+        from game_platform.agent_import import GameSubmission, publish_new_game
+        fixture = GameSubmission.model_validate_json((ROOT / 'examples/agent-game.json').read_text())
+        typo = fixture.description[0] + fixture.description
+        original = publish_new_game(platform, fixture.model_copy(update={'description': typo}))
+        note('seeded_example', players=fixture.allowed_player_counts)
     jobs = ReportBuild(db)
     version = db.get_bug_report(identifier)['updated_at']
     assert jobs.poll(identifier, version)['stage'] == 'running'
@@ -314,10 +326,17 @@ def run(work, sock, args):
         assert game.import_package['walkthrough'] and game.import_package['declarative_ui']
         assert {'/game-test/submissions','/game-test/server-check','/game-test/play'} <= operations
         assert 'read_contract' in dynamic_tools, "Agent did not read the authoring contract"
-        assert previews and events and peak > 0
+        assert events and peak > 0
+        if args.repair_fixture:
+            assert game.id == original.id and game.description == fixture.description
+            assert game.server_code == fixture.server_code and game.rules == fixture.game_rules()
+            assert game.import_package['unit_tests'] == fixture.unit_tests
+            assert 'read_current_game' in dynamic_tools
+        else:
+            assert previews and coverage == {False, True} and 'tests' in specialists
         assert not interruptions and len(units) == 2 + len(specialists), "Expected one catalog check and author session"
-        assert len(specialists) <= builder.MAX_SPECIALISTS and {"tests", "review"} <= set(specialists)
-        assert decisions and decisions[-1] and len(decisions) <= builder.MAX_REVIEWS and coverage == {False, True}
+        assert len(specialists) <= builder.MAX_SPECIALISTS and "review" in specialists
+        assert decisions and decisions[-1] and len(decisions) <= builder.MAX_REVIEWS
         assert "/game-test/publish" in operations
         assert args.players is None or args.players in seats
         note('passed')

@@ -298,12 +298,16 @@ class BuildTeam:
             raise ValueError(f"{MAX_REPAIRS} automatic repairs did not resolve the validation errors.")
         self.repairs += 1
 
-    def _write_tests(self, draft, *, additions="", previous_gap=""):
+    def _write_tests(self, draft, *, additions="", previous_gap="", resume=None):
         attempts = 0
         probes = 0
         failures = {}
         original = previous = self.cases
         cases, failed, audited = [], None, False
+        if resume:
+            # This is work in progress, never evidence. A fresh tester can fix
+            # one broken case. The host still reruns every case from scratch.
+            previous, cases, failed, audited = resume
 
         def probe(name, args):
             nonlocal probes
@@ -373,6 +377,7 @@ class BuildTeam:
                 detail = str(exc)[:1200]
             # A previous correction can uncover a different failing case. Preserve
             # all preceding successes and let the same tester address the new one.
+            self.trace("case_rejected", case=failed, attempt=attempts)
             failures[failed] = failures.get(failed, 0) + 1
             if failures[failed] >= 3 or attempts >= 8:
                 raise EvidenceGap("Acceptance suite failed: " + detail)
@@ -398,14 +403,20 @@ class BuildTeam:
                              "the UI source or screenshots. The host preserves the original suite. Suite size and "
                              "coverage requirements apply to the combined suite.")
             context.update(existing_cases=previous, review=additions)
+        if failed:
+            instructions += ("\nReturn one replacement for failing_case. Preserve its intent. Recompute the "
+                             "expected result independently and check the proposed script with a probe. "
+                             "The host retains and reruns all other cases. Report a concrete defect if present.")
+            context.update(failing_case=cases[failed - 1], case_number=failed)
         try:
-            self.specialist("tests", instructions, context, SUITE, advance=run, probe=probe)
+            self.specialist("tests", instructions, context, FIX_CASE if failed else SUITE, advance=run, probe=probe)
         except EvidenceGap as exc:
             if (previous_gap or self.repairs >= MAX_REPAIRS
                     or self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews)):
                 raise ValueError(str(exc)) from exc
             self.repair()
-            return self._write_tests(draft, additions=additions, previous_gap=str(exc))
+            progress = (previous, cases, failed, audited) if failed else None
+            return self._write_tests(draft, additions=additions, previous_gap=str(exc), resume=progress)
         except SuiteFailure as exc:
             raise ValueError(str(exc)) from exc
         if self.cases is original:

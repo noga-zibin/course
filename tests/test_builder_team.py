@@ -376,3 +376,31 @@ def test_compacted_reviews_cannot_authorize_even_after_all_retries():
     with pytest.raises(ValueError, match="fresh context"):
         build.review(changed, {}, revision=True)
     assert build.authorized is None and build.count == team.MAX_REVIEWS
+
+
+def test_fresh_tester_repairs_the_stalled_case_then_reruns_the_whole_suite(monkeypatch):
+    attempts = []
+
+    def verify(draft, mechanics, cases, **options):
+        attempts.append([case["script"] for case in cases])
+        return {"ok": cases[1]["script"] == "fixed", "case": 2, "error": "assertion"}
+
+    def respond(instructions, prompt, **options):
+        advance = options["advance"]
+        if not attempts:
+            advance(json.dumps({"cases": [{"script": "accepted"}, {"script": "broken"}], "defect": ""}))
+            for _ in range(2):
+                advance('{"replacement":{"script":"broken"},"defect":""}')
+            pytest.fail("Expected a fresh tester after repeated failures")
+        assert options["schema"] == team.FIX_CASE
+        assert json.loads(prompt)["failing_case"] == {"script": "broken"}
+        assert advance('{"replacement":{"script":"fixed"},"defect":""}')[1] == team.SUITE
+        assert advance('{"cases":[],"defect":""}') is None
+        return "{}"
+
+    monkeypatch.setattr(team.checks, "verify", verify)
+    build = host(respond)
+    build.lock({"mechanics": ["A decision"]})
+    assert build.validate({})["ok"]
+    assert build.count == 2
+    assert attempts == [["accepted", "broken"]] * 3 + [["accepted", "fixed"]]

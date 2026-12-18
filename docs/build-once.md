@@ -73,3 +73,20 @@ mechanic totals, case counts, repair reasons, review outcome and final state.
 Count every attempt, including failed builds. After changing an affected stage,
 repeat the failure and a simpler baseline. A sample can reveal defects but
 cannot certify the whole catalog. Keep these trials manual and serial.
+
+## Single-game revision check
+
+Use a new store with the repository's small synthetic example. The script
+introduces a doubled first letter in the description before the request.
+It verifies that the existing game stays untouched until approval, then
+checks the identity, corrected description, original rules, server code,
+tests, reviewer decision, real play and single catalog entry.
+
+```bash
+work=$(mktemp -d)
+scripts/run-local-check.sh /opt/game-platform/.venv/bin/python -I \
+  scripts/build-once.py --repair-fixture --store "$work/local.sexp" \
+  'Fix the duplicated first letter in the description of the only game in the catalog.'
+```
+
+Keep revision results separate from new-game success counts.
