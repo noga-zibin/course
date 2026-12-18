@@ -51,7 +51,9 @@ Compare essential actions, variants, scoring, end conditions, privacy, player co
 against actual source, tests, coverage and images. Check for missing requirements even outside the plan.
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
 views_checked records synthetic seats queried at each ply, with null for a spectator.
-Verify the actual assertions about who could see hidden choices at that point.
+In UI verification each requested view is also rendered from the same state. Evidence
+includes counts of visible piece types and labels and enabled interactions on a fresh scene.
+Check this against the reducer and the actual assertions about hidden information.
 Coverage entries labeled fixture are synthetic boundary tests. Audit their setup, conservation,
 turn, legal choices and independent expectations against the actual source and rules. Reject
 impossible or circular setups. Use host-recorded setup and result excerpts and array totals,

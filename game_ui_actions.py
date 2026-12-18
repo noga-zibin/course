@@ -35,7 +35,7 @@ def exercise_opening_bid(move, offered):
 
 
 def ui_message(logic, result, ctx, seat, seed, strings=None, *, public_rules_state=False):
-    player_id = ctx["players"][seat]["id"]
+    player_id = None if seat is None else ctx["players"][seat]["id"]
     state = result["state"]
     view = state if public_rules_state else logic.call("viewFor", state, player_id, ctx=ctx, seed=seed)
     return {

@@ -307,3 +307,20 @@ def test_synthetic_views_use_same_position_and_cannot_replace_moves(draft, cases
         cases[0]["script"] = script
         result = verify(draft, CHECKLIST, cases)
         assert not result["ok"] and message in result["error"], result
+
+
+def test_view_checks_render_the_real_waiting_and_spectator_scenes(draft, cases):
+    cases[0]["script"] = """
+        const r=yield {move:{cell:4}};
+        const other=yield {view_for:0};
+        const observer=yield {view_for:null};
+        return r.seat===1 && other.board[4]===0 && observer.board[4]===0;
+    """
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert report["ok"], report
+    waiting, spectator = report["evidence"][0]["views_checked"]
+    assert waiting["seat"] == 0 and spectator["seat"] is None
+    for view in (waiting, spectator):
+        assert view["acting"] is None and view["ply"] == 1
+        assert view["actionable_pieces"] == view["drop_choices"] == 0
+        assert json.loads(view["piece_types"])

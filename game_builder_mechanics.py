@@ -6,7 +6,7 @@ The host always executes the actual transition, renderer and assertions.
 """
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 import json
 from pathlib import Path
 import subprocess
@@ -32,7 +32,8 @@ For simultaneous privacy checks, const other = yield {view_for:1}; returns just
 the view for synthetic seat 1 at the current ply. Use {view_for:null} for a spectator.
 Compare visible fields against hidden information immediately after a private action,
 before the turn passes. Up to 32 view queries per case, including after the final
-move. Queries do not advance play or count as moves. Each move yields the resulting
+move. The UI pass independently renders each requested view and reports its visible
+pieces and actions to the reviewer. Queries never advance play. Each move yields the resulting
 observation. Example for a game that rotates turns:
 let r=start; const m=r.moves[0]; r=yield {move:m}; return r.seat===(start.seat+1)%r.players.length;
 Use your game's real mechanics. Return boolean true only on success. Positive and edge must
@@ -131,7 +132,8 @@ def explore_position(draft, *, players, seed, script, seeds=1, checkpoint=None, 
     case = dict(mechanic=1, kind="positive", players=players, seed=seed, script=script)
     result = _execute(draft, ["Explore"], [case], ui=ui and seeds == 1, explore=seeds, checkpoint=checkpoint)
     return {k: result[k] for k in ("sample", "seed", "error", "ply", "excerpt", "ui_path",
-                                     "enabled_before_each_event", "offered_events", "target_move") if k in result}
+                                     "enabled_before_each_event", "offered_events", "target_move",
+                                     "views_checked") if k in result}
 
 
 def verify(draft, mechanics, cases, *, ui=False):
@@ -244,6 +246,28 @@ def _ui_path(ui, logic, public, case, target, failure):
     return path, controls
 
 
+def _inspect_view(logic, public, ui, result, ctx, seat, seed):
+    from game_platform.declarative_ui import visible_pieces
+    from game_platform.game_ui_actions import ui_message
+
+    message = ui_message(logic, result, ctx, seat, seed, ui.spec.get("strings") if ui else None,
+                         public_rules_state=public)
+    record = {"ply": ctx["move_count"], "seat": seat}
+    if ui is not None:
+        scene = ui.reduce(message)["scene"]
+        pieces = [p for p in visible_pieces(scene).values() if p.get("opacity", 1) > 0]
+        record.update(
+            acting=message["acting_for_player_index"],
+            controls=sum(not c.get("disabled") for c in scene.get("controls", [])),
+            targets=sum(not t.get("disabled") for t in scene.get("targets", [])),
+            actionable_pieces=sum(bool(p.get("actions") or p.get("move_targets")) for p in pieces),
+            drop_choices=sum(len(p.get("move_targets", [])) for p in pieces),
+            piece_types=_excerpt(Counter(p["type"] for p in pieces), 320),
+            piece_text_counts=_excerpt(Counter(p.get("text", "") for p in pieces), 320),
+        )
+    return message["view"], record
+
+
 def _fixture(value, ctx, logic, limit):
     if not isinstance(value, dict) or value.keys() != {"state", "seat", "ply", "reason"}:
         raise ValueError("A fixture requires only state, seat, ply and reason.")
@@ -305,14 +329,14 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             if len(inspected) >= 32 or budget <= 0:
                 raise ValueError("Too many view queries. Check only relevant seats and positions.")
             budget -= 1
-            player_id = None if viewer is None else ctx["players"][viewer]["id"]
-            view = result["state"] if public else logic.call(
-                "viewFor", result["state"], player_id, ctx=ctx, seed=seed)
-            inspected.append({"ply": ply, "seat": viewer})
+            view, record = _inspect_view(logic, public, ui, result, ctx, viewer, seed)
+            inspected.append(record)
             done, request = step(view)
         if done:
             if explore:
                 sample = {"sample": _excerpt(request, 5000), "ply": ply}
+                if inspected:
+                    sample["views_checked"] = inspected
                 if ui is not None and target and "move" in target[3]:
                     path, controls = _ui_path(ui, logic, public, case, target, failure)
                     sample.update(ui_path=_excerpt(path, 2000), enabled_before_each_event=_excerpt(controls, 2000))
