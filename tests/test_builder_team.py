@@ -404,3 +404,24 @@ def test_fresh_tester_repairs_the_stalled_case_then_reruns_the_whole_suite(monke
     assert build.validate({})["ok"]
     assert build.count == 2
     assert attempts == [["accepted", "broken"]] * 3 + [["accepted", "fixed"]]
+
+
+def test_contradictory_approval_requires_reviewer_clarification_and_can_still_fail():
+    def review(_instructions, _prompt, **options):
+        assert options["security_review"] and not options["web_search"]
+        clarify = options["advance"]
+        answer = {"approved": True, "findings": ["Unclear rule"], "repair": "none",
+                  "additional_tests": "", "evidence": ["One result"]}
+        assert clarify(json.dumps(answer))[1] == team.VERDICT
+        answer.update(approved=False, repair="rules", findings=["Wrong objective"])
+        assert clarify(json.dumps(answer)) is None
+        return json.dumps(answer)
+
+    build = host(review)
+    original = {"declarative_ui": {}, "rules": "One"}
+    changed = {**original, "rules": "Two"}
+    build.set_revision(original, changed)
+    with pytest.raises(ValueError, match="Wrong objective"):
+        build.review(changed, {}, revision=True)
+    assert build.authorized is None
+    assert build.reviews == 1
