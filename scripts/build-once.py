@@ -266,6 +266,14 @@ def run(work, sock, args):
         return result
     agent.game_api = game_api
     dynamic_tools = set()
+    prepare_candidate = agent.prepare_candidate
+    def measured_candidate(arguments, target, platform):
+        try:
+            return prepare_candidate(arguments, target, platform)
+        except builder.BuildError as exc:
+            note('candidate_error', fields=sorted(arguments["package"]), detail=str(exc)[:600])
+            raise
+    agent.prepare_candidate = measured_candidate
     original_respond = agent.respond
     def respond(*a, **options):
         call_tool = options.get('call_tool')
@@ -284,6 +292,8 @@ def run(work, sock, args):
             def measure(raw):
                 result = advance(raw)
                 if isinstance(result, tuple):
+                    if result[0].startswith("The edit is still unpublished"):
+                        note('edit_diagnostic', detail=result[0][:600])
                     if result[0].startswith(("Test failure.", "Correct only this failing case")):
                         note('case_diagnostic', detail=result[0][:600])
                     for marker in ('The worker reported: ', 'unable to use your stage output: '):
