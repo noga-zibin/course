@@ -1371,6 +1371,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                                  lambda: review_input(draft["declarative_ui"],
                                                                       draft["images"][0]["svg"], snapshots))
                         tested = self.stage_tests(body, stage, walk_regressions)
+                        guided_restarts.clear()
                         play_progress = {}
                     args = {}
                     name = "play_game"
@@ -1391,8 +1392,10 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         raise BuildError("The completed play tests belong to a different candidate.")
                     try:
                         team.review(candidate, report, revision=bool(game_id))
-                    except (ValueError, BuildError):
+                    except (ValueError, BuildError) as exc:
                         tested = None
+                        if team.reviews >= MAX_REVIEWS:
+                            raise ReviewFailed(str(exc)) from None
                         raise
                     if team.authorized != binding["inputs_hash"]:
                         raise BuildError("Missing independent approval for this package.")

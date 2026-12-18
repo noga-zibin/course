@@ -34,7 +34,13 @@ A test that passes by dropping a choice, selecting a forced default instead of a
 or just counting steps is insufficient. Random walks and wins alone do not prove coverage.
 Require ordinary users to be able to make the important decisions via the rendered controls.
 For a revision review the requested changes and regressions rather than demanding a new game.
-Report only concrete material problems, with precise, actionable repairs. Include one short evidence
+Your gate is for rules, coverage and functional playability. A separate visual review already checked
+styling. Reject a UI defect when it prevents or misrepresents an essential action or result. Identify
+the specific affected action and verify the symptom against the reducer and observed events. The
+renderer scales logical coordinates to fit. Never infer clipping or target sizes from logical units.
+Waiting frames show the active player's turn even to observers. Optional decoration, board styling,
+emphasis and aesthetic preferences are not release criteria. Give precise, actionable repairs for
+confirmed material defects. Include one short evidence
 entry per locked mechanic in order, citing observed behavior. With no checklist, summarize change
 evidence in one entry. Approve only with all essential actions supported and findings empty.
 Choose repair=none when approving. Reject with repair=rules for server or textual rules defects,

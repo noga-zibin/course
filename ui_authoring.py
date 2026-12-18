@@ -235,8 +235,12 @@ def suggest_events(body, progress):
         # better chance of winning a long match without weakening validation.
         round_number = move_number // len(ctx["players"])
         interval = 2 if trial["attempt"] else 3
-        use_computer = (desired_winner in (None, seat) or round_number < 12
-                        or round_number % interval != interval - 1)
+        # Even a short game can draw forever between two perfect policies.
+        # On retries, diversify the opponent's early replies too. The goal
+        # and the validated UI event path remain identical.
+        vary_reply = trial["attempt"] and round_number and round_number < 12
+        use_computer = (desired_winner in (None, seat) or
+                        (not vary_reply and (round_number < 12 or round_number % interval != interval - 1)))
         callback = "computerMove" if use_computer else "randomMove"
         if not runner.logic.has(callback):
             callback = "randomMove" if callback == "computerMove" else "computerMove"
