@@ -1,6 +1,6 @@
 """What a browser sees when it opens an API address (the branded pages in api.py)."""
 
-from game_platform.tests.helpers import Api, login_google_admin
+from game_platform.tests.helpers import Api
 
 BROWSER = {"Accept": "text/html,application/xhtml+xml"}
 
@@ -27,12 +27,9 @@ def test_the_health_check_shows_its_json_in_a_browser(api: Api) -> None:
     assert response.json()["status"] == "ok"
 
 
-def test_admin_routes_and_the_api_description_show_their_json_in_a_browser(api: Api) -> None:
-    login_google_admin(api.client)
-    for path in ("/admin/game-input-metrics", "/openapi.json"):
-        response = _get(api, path)
-        assert response.status_code == 200, path
-        assert response.headers["content-type"].startswith("application/json"), path
+def test_browser_navigation_cannot_open_admin_data_or_api_docs(api: Api) -> None:
+    assert _get(api, "/admin/game-input-metrics").status_code == 401
+    assert _get(api, "/openapi.json").status_code == 404
 
 
 def test_raw_in_the_address_keeps_the_json_for_any_route(api: Api) -> None:

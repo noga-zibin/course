@@ -290,7 +290,7 @@ def test_a_move_notifies_the_players_who_gained_the_turn() -> None:
 
     assert api.move(match_id, as_user=alice, next_turn=1).is_success
     (message,) = _messages_to(notifier, bob)
-    assert (message.title, message.body) == ("Poker", "alice moved. Your turn in Poker")
+    assert (message.title, message.body) == ("Amber", "alice moved. Your turn in Amber")
     assert message.url == f"/match/{api.platform._store.get_match(match_id).invite_code}"
     assert message.tag == f"match-{match_id}-turn"
     assert _messages_to(notifier, alice) == []
@@ -329,7 +329,7 @@ def test_ending_a_match_notifies_the_other_players() -> None:
 
     api.move(match_id, as_user=alice, next_turn=None)
     (message,) = _messages_to(notifier, bob)
-    assert message.body == "The match in Poker is over"
+    assert message.body == "The match in Amber is over"
     assert message.tag == f"match-{match_id}-over"
 
 
@@ -381,7 +381,7 @@ def test_notifications_are_localized_for_the_recipient() -> None:
 
     api.move(match_id, as_user=alice, next_turn=1)
     (message,) = _messages_to(notifier, bob)
-    assert message.body == "alice ha jugado. Tu turno en Poker"
+    assert message.body == "alice ha jugado. Tu turno en Amber"
 
 
 def test_joining_a_match_notifies_the_players_already_in_it() -> None:
@@ -393,7 +393,7 @@ def test_joining_a_match_notifies_the_players_already_in_it() -> None:
 
     api.ok("POST", f"/matches/{match_id}/join", as_user=bob)
     (message,) = _messages_to(notifier, alice)
-    assert message.body == "bob joined your match in Poker"
+    assert message.body == "bob joined your match in Amber"
 
 
 def test_leaving_mid_match_notifies_the_remaining_players() -> None:
@@ -405,7 +405,7 @@ def test_leaving_mid_match_notifies_the_remaining_players() -> None:
 
     api.ok("POST", f"/matches/{match_id}/leave", as_user=bob)
     (message,) = _messages_to(notifier, alice)
-    assert message.body == "The match in Poker is over"
+    assert message.body == "The match in Amber is over"
 
 
 def test_leaving_that_ends_the_match_sends_match_over() -> None:
@@ -417,7 +417,7 @@ def test_leaving_that_ends_the_match_sends_match_over() -> None:
 
     api.ok("POST", f"/matches/{match_id}/leave", as_user=bob)
     (message,) = _messages_to(notifier, alice)
-    assert message.body == "The match in Poker is over"
+    assert message.body == "The match in Amber is over"
 
 
 def test_leaving_the_waiting_room_tells_nobody() -> None:
@@ -495,7 +495,7 @@ def test_webpush_notifier_hands_pywebpush_a_text_key(monkeypatch) -> None:
             created_at=now,
             updated_at=now,
         ),
-        title="Your turn in Poker",
+        title="Your turn in Amber",
         body="Test",
         url="/static/portal.html",
         tag="match-1-turn",

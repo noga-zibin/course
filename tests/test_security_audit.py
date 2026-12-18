@@ -78,7 +78,7 @@ def test_game_lifecycle_payouts_are_applied_exactly_once(api, phase):
     assert api.platform.get_user(alice).token_balance == balance
 
 
-def test_non_loopback_google_only_admin_starts_without_shared_master_and_fails_closed(tmp_path):
+def test_old_google_allowlist_does_not_grant_remote_access(tmp_path):
     import json
     from fastapi.testclient import TestClient
     from game_platform import main
@@ -96,13 +96,10 @@ def test_non_loopback_google_only_admin_starts_without_shared_master_and_fails_c
         main.main()
     assert not hasattr(apps[0].state, "master_password")
     client = TestClient(apps[0], base_url="https://testserver", follow_redirects=False)
-    assert client.get("/console").status_code == 303
+    assert client.get("/console").status_code == 404
     assert client.get("/admin/stats").status_code == 401
-    with patch("game_platform.admin_auth.verify_google_admin_token", return_value=ProviderProfile(
-        "fixture-subject", "Teacher", "teacher@example.test", "")):
-        assert client.post("/auth/admin-session", json={"id_token": "fresh-proof"}).status_code == 200
-    assert client.get("/console").status_code == 200
-    assert client.get("/admin/stats").status_code == 200
+    assert client.post("/auth/admin-session", json={"id_token": "fresh-proof"}).status_code == 404
+
 
 @pytest.mark.parametrize("endpoint", [
     "http://localhost:8000/admin/users", "https://127.0.0.1/push",

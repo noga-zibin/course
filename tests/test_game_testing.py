@@ -128,7 +128,7 @@ def test_multi_player_turns_pass_the_walks():
     # The singleton-turn rule is scoped to the single-player modes
     # (pass-and-play, against the computer), enforced on the test page
     # and in the server's replay of steps 3–4 — not in the walks, which
-    # also serve simultaneous multiplayer games (Blackjack, ERS).
+    # also serve simultaneous multiplayer games.
     rules = GameRules(
         allowed_player_counts=(2,),
         allows_leave_mid_match=False,

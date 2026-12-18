@@ -91,8 +91,7 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
     }
   }
   page.on('pageerror',error=>{
-    // The existing Lantern Trails test records this Chromium sandbox warning
-    // even when the board starts and plays successfully.
+    // Chromium can emit this sandbox warning during normal board startup.
     if(!/^Failed to read the '[^']+' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag\.$/.test(error.message)){
       issue('pageerror',error.stack||error.message);
     }

@@ -76,30 +76,8 @@ def _verified_google_claims(id_token: str, client_id: str):
     return claims
 
 
-def verify_google_admin_token(id_token: str, client_id: str) -> ProviderProfile:
-    """Require fresh Google proof and a verified email for an admin browser."""
-    claims = _verified_google_claims(id_token, client_id)
-    try:
-        issued = int(claims["iat"])
-        now = time.time()
-        valid = (
-            (claims.get("email_verified") is True or claims.get("email_verified") == "true")
-            and isinstance(claims.get("email"), str) and "@" in claims["email"]
-            and now - 600 <= issued <= now + 60
-        )
-    except (ValueError, TypeError, KeyError):
-        valid = False
-    if not valid:
-        raise ProviderError("A fresh Google sign-in with a verified email is required.")
-    return _google_profile(claims)
-
-
 def verify_google_id_token(id_token: str, client_id: str) -> ProviderProfile:
-    """Return the verified identity and profile for the ordinary portal login.
-
-    Existing portal profiles may omit email; the additional fresh-email policy
-    belongs to admin sign-in. Both paths verify the signed Google identity.
-    """
+    """Verify the Portal login. An email address is optional."""
     claims = _verified_google_claims(id_token, client_id)
     return _google_profile(claims)
 

@@ -456,11 +456,11 @@ def test_the_names_and_descriptions_of_every_game_can_be_translated_at_once() ->
     fake = FakeTranslator()
     api = TranslatingApi(fake)
     owner = api.new_user("owner")
-    first = publish(api, owner, name="Chess")
+    first = publish(api, owner, name="Quartz")
     second = publish(api, owner, name="Second Fixture")
     body = api.ok("GET", "/i18n/games/es")
     assert (body["locale"], body["status"]) == ("es", "translated")
-    assert body["games"][first] == {"name": "[es] Chess", "description": "[es] Three in a row wins"}
+    assert body["games"][first] == {"name": "[es] Quartz", "description": "[es] Three in a row wins"}
     assert body["games"][second]["name"] == "[es] Second Fixture"
     assert len(fake.calls) == 1 and len(fake.calls[0][0]) == 3  # one request; the shared description counted once
     api.ok("GET", "/i18n/games/es")

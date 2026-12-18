@@ -329,7 +329,7 @@ def test_status_changes_store_actual_changes_separately_and_preserve_assessment(
     assert api.local.get("/admin/bug-reports/report-1", headers={"X-Automation-Name": "codex-reviewer"}).json()["changes_summary"] == first.json()["changes_summary"]
 
 
-def test_report_lifecycle_persists_approval_release_and_verified_rollout(api, monkeypatch):
+def test_report_lifecycle_persists_approval_release_and_verified_rollout(api):
     original = row(status="escalated")
     api.platform._store.create_bug_report(original, rate_keys=[])
     path = "/admin/bug-reports/report-1"
@@ -341,11 +341,9 @@ def test_report_lifecycle_persists_approval_release_and_verified_rollout(api, mo
         "expected_status": "escalated", "expected_updated_at": WHEN,
     }
     assert api.client.post(path + "/authorization", json=decision).status_code == 401
-    with monkeypatch.context() as browser:
-        browser.setattr("game_platform.admin_auth.admin_session_user_id", lambda _: "fixture-admin")
-        headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json", "Sec-Fetch-Site": "same-origin"}
-        assert api.client.get(path, headers=headers).status_code == 200
-        assert api.client.post(path + "/authorization", headers=headers, json=decision).status_code == 401
+    headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json", "Sec-Fetch-Site": "same-origin"}
+    assert api.client.get(path, headers=headers).status_code == 401
+    assert api.client.post(path + "/authorization", headers=headers, json=decision).status_code == 401
     assert api.local.post(path + "/authorization", headers={"X-Automation-Name": "codex-reviewer"},
                            json={**decision, "reporter_user_id": "someone-else"}).status_code == 409
     saved = api.local.post(path + "/authorization", headers={"X-Automation-Name": "codex-reviewer"}, json=decision)

@@ -6,7 +6,7 @@ const path=require('node:path');
 
 const LOCALES=[{code:'en',name:'English',direction:'ltr'},{code:'es',name:'Español',direction:'ltr'},{code:'ar',name:'العربية',direction:'rtl'}];
 const GAME_STRINGS={locale:'es',direction:'ltr',status:'translated',translatable:true,strings:{wins:'¡{name} gana!'}};
-const GAMES_TEXT={chess:{name:'Ajedrez',description:'Un clásico'}};
+const GAMES_TEXT={quartz:{name:'Cristal',description:'Un clásico'}};
 const CATALOGS={
   es:{version:'es1',messages:{'ui.action.save':'Guardar','ui.match.moves_count':'Movimientos: {count}'}},
   ar:{version:'ar1',messages:{'ui.action.save':'حفظ'}},
@@ -196,11 +196,11 @@ test('a delayed language bundle cannot restore old texts after switching to Engl
   const spanish=t.run('I18n.choose("es")');
   await new Promise(resolve=>setImmediate(resolve));
   await t.run('I18n.choose("en")');
-  release({ok:true,status:200,headers:{get:()=>null},json:async()=>({catalog:CATALOGS.es,games:{chess:{name:'Ajedrez',description:'Un clásico'}}})});
+  release({ok:true,status:200,headers:{get:()=>null},json:async()=>({catalog:CATALOGS.es,games:{quartz:{name:'Cristal',description:'Un clásico'}}})});
   await spanish;
   assert.equal(t.run('I18n.locale()'),'en');assert.equal(t.document.documentElement.lang,'en');
   assert.equal(t.run('I18n.t("ui.action.save",{},"Save")'),'Save');
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Chess');
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Quartz');
 });
 
 test('a delayed game-name response body cannot undo a newer language choice',async()=>{
@@ -216,8 +216,8 @@ test('a delayed game-name response body cannot undo a newer language choice',asy
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(t.run('I18n.locale()'),'en');
   assert.equal(t.document.documentElement.lang,'en');
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Chess');
-  assert.equal(t.run('I18n.gameDescription("chess","A classic")'),'A classic');
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Quartz');
+  assert.equal(t.run('I18n.gameDescription("quartz","A classic")'),'A classic');
 });
 
 test('logging in applies the account language over this browser\'s',async()=>{
@@ -248,46 +248,46 @@ test('offline, the saved catalog still translates the page',async()=>{
 
 test('in English a game gets only the language, with no request',async()=>{
   const t=setup();await t.settle();t.apiCalls.length=0;
-  assert.deepEqual(plain(await t.run('I18n.gameText("chess", 3)')),{locale:'en',direction:'ltr'});
+  assert.deepEqual(plain(await t.run('I18n.gameText("quartz", 3)')),{locale:'en',direction:'ltr'});
   assert.equal(t.apiCalls.length,0);
 });
 
 test('in another language a game gets its translated strings, asked for once',async()=>{
   const t=setup({stored:{'game-platform.locale.v1':'es'}});await t.settle();t.apiCalls.length=0;
-  const first=plain(await t.run('I18n.gameText("chess", 3)'));
+  const first=plain(await t.run('I18n.gameText("quartz", 3)'));
   assert.deepEqual(first,{locale:'es',direction:'ltr',strings:{wins:'¡{name} gana!'}});
-  await t.run('I18n.gameText("chess", 3)');
-  await t.run('I18n.gameText("chess", 4)'); // another version
-  assert.deepEqual(t.apiCalls.map(call=>call.url),['/games/chess/versions/3/strings?lang=es','/games/chess/versions/4/strings?lang=es']);
+  await t.run('I18n.gameText("quartz", 3)');
+  await t.run('I18n.gameText("quartz", 4)'); // another version
+  assert.deepEqual(t.apiCalls.map(call=>call.url),['/games/quartz/versions/3/strings?lang=es','/games/quartz/versions/4/strings?lang=es']);
 });
 
 test('a game without a string table gets the language but no strings',async()=>{
   const t=setup({stored:{'game-platform.locale.v1':'ar'},stringsAnswer:{locale:'ar',direction:'rtl',status:'translated',translatable:false,strings:{}}});
   await t.settle();
-  assert.deepEqual(plain(await t.run('I18n.gameText("chess", 1)')),{locale:'ar',direction:'rtl'});
+  assert.deepEqual(plain(await t.run('I18n.gameText("quartz", 1)')),{locale:'ar',direction:'rtl'});
 });
 
 test('if the translations cannot be fetched the game still gets its language and shows its own text',async()=>{
   const t=setup({stored:{'game-platform.locale.v1':'es'},stringsFail:true});await t.settle();
-  assert.deepEqual(plain(await t.run('I18n.gameText("chess", 3)')),{locale:'es',direction:'ltr'});
+  assert.deepEqual(plain(await t.run('I18n.gameText("quartz", 3)')),{locale:'es',direction:'ltr'});
 });
 
 test('game names and descriptions are translated once they arrive, and fall back to the original',async()=>{
   const t=setup({stored:{'game-platform.locale.v1':'es'}});await t.settle();
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Ajedrez');
-  assert.equal(t.run('I18n.gameDescription("chess","A classic")'),'Un clásico');
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Cristal');
+  assert.equal(t.run('I18n.gameDescription("quartz","A classic")'),'Un clásico');
   assert.equal(t.run('I18n.gameName("other","Other")'),'Other'); // not translated yet
   const before=t.run('I18n.revision()');
   await t.run('I18n.choose("en")');
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Chess'); // English shows the original
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Quartz'); // English shows the original
   assert.ok(t.run('I18n.revision()')>before); // so a script that skips unchanged redraws redraws
 });
 
 // The bundle: everything for a language in one request
 
 const BUNDLE_KEY='game-platform.i18n-bundle.v1:es';
-const game=(overrides={})=>({version:3,name:'Ajedrez',description:'Un clásico',status:'translated',translatable:true,strings:{wins:'¡{name} gana!'},...overrides});
-const bundleOf=(games={chess:game()},status='translated')=>({
+const game=(overrides={})=>({version:3,name:'Cristal',description:'Un clásico',status:'translated',translatable:true,strings:{wins:'¡{name} gana!'},...overrides});
+const bundleOf=(games={quartz:game()},status='translated')=>({
   etag:'"b1"',body:{locale:'es',direction:'ltr',status,catalog:{locale:'es',direction:'ltr',version:'es1',messages:CATALOGS.es.messages},games}});
 const spanish={'game-platform.locale.v1':'es'};
 
@@ -295,9 +295,9 @@ test('a language is one request: texts, game names and game strings together',as
   const t=setup({stored:spanish,bundle:bundleOf()});await t.settle();t.apiCalls.length=0;
   assert.deepEqual(t.requests.map(r=>r.url).filter(url=>url.startsWith('/i18n/')&&url!=='/i18n/locales'),['/i18n/bundle/es']);
   assert.equal(t.run('I18n.t("ui.action.save")'),'Guardar');
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Ajedrez');
-  assert.equal(t.run('I18n.gameDescription("chess","A classic")'),'Un clásico');
-  assert.deepEqual(plain(await t.run('I18n.gameText("chess", 3)')),{locale:'es',direction:'ltr',strings:{wins:'¡{name} gana!'}});
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Cristal');
+  assert.equal(t.run('I18n.gameDescription("quartz","A classic")'),'Un clásico');
+  assert.deepEqual(plain(await t.run('I18n.gameText("quartz", 3)')),{locale:'es',direction:'ltr',strings:{wins:'¡{name} gana!'}});
   assert.equal(t.apiCalls.length,0); // no request per game version
 });
 
@@ -305,7 +305,7 @@ test('the bundle is saved with its ETag instead of the older separate copies',as
   const t=setup({stored:{...spanish,'game-platform.i18n-catalog.v1:es':{version:'old',messages:{}},'game-platform.i18n-games.v1:es':{}},bundle:bundleOf()});
   await t.settle();
   const saved=JSON.parse(t.storage.get(BUNDLE_KEY));
-  assert.equal(saved.etag,'"b1"');assert.equal(saved.data.games.chess.strings.wins,'¡{name} gana!');
+  assert.equal(saved.etag,'"b1"');assert.equal(saved.data.games.quartz.strings.wins,'¡{name} gana!');
   assert.equal(t.storage.has('game-platform.i18n-catalog.v1:es'),false);
   assert.equal(t.storage.has('game-platform.i18n-games.v1:es'),false);
 });
@@ -321,16 +321,16 @@ test('on the next visit the saved bundle is used at once and revalidated with it
   await t.settle();
   assert.equal(t.bundleRequests.length,1);
   assert.equal(t.bundleRequests[0].headers.get('if-none-match'),'"b1"');
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Ajedrez'); // the 304 changed nothing
-  assert.deepEqual(plain(await t.run('I18n.gameText("chess", 3)')).strings,{wins:'¡{name} gana!'});
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Cristal'); // the 304 changed nothing
+  assert.deepEqual(plain(await t.run('I18n.gameText("quartz", 3)')).strings,{wins:'¡{name} gana!'});
 });
 
 test('a changed bundle replaces the saved one and the page redraws',async()=>{
   const old=bundleOf();
-  const fresh={etag:'"b2"',body:{...bundleOf({chess:game({name:'Ajedrez 2'})}).body}};
+  const fresh={etag:'"b2"',body:{...bundleOf({quartz:game({name:'Cristal 2'})}).body}};
   const t=setup({stored:{...spanish,[BUNDLE_KEY]:{etag:old.etag,data:old.body}},bundle:fresh});
   await t.settle();
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Ajedrez 2');
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Cristal 2');
   assert.equal(JSON.parse(t.storage.get(BUNDLE_KEY)).etag,'"b2"');
   assert.ok(t.events.some(event=>event.type==='i18n-changed'));
 });
@@ -339,24 +339,24 @@ test('without a bundle the old requests are used, and still work',async()=>{
   const t=setup({stored:spanish,bundle:null});await t.settle();t.apiCalls.length=0;
   const urls=t.requests.map(r=>r.url);
   assert.ok(urls.includes('/i18n/es')&&urls.includes('/i18n/games/es'));
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Ajedrez');
-  await t.run('I18n.gameText("chess", 3)');
-  assert.deepEqual(t.apiCalls.map(call=>call.url),['/games/chess/versions/3/strings?lang=es']);
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Cristal');
+  await t.run('I18n.gameText("quartz", 3)');
+  assert.deepEqual(t.apiCalls.map(call=>call.url),['/games/quartz/versions/3/strings?lang=es']);
   assert.equal(t.storage.has(BUNDLE_KEY),false);
 });
 
 test('a game version or a partly translated game that the bundle cannot answer is asked for on its own',async()=>{
-  const t=setup({stored:spanish,bundle:bundleOf({chess:game(),poker:game({status:'partial',version:1})})});await t.settle();t.apiCalls.length=0;
-  await t.run('I18n.gameText("chess", 2)'); // an older version than the bundle has
-  await t.run('I18n.gameText("poker", 1)'); // the bundle's texts are not all translated yet
-  await t.run('I18n.gameText("go", 1)'); // not in the bundle (say, an unpublished game)
+  const t=setup({stored:spanish,bundle:bundleOf({quartz:game(),amber:game({status:'partial',version:1})})});await t.settle();t.apiCalls.length=0;
+  await t.run('I18n.gameText("quartz", 2)'); // an older version than the bundle has
+  await t.run('I18n.gameText("amber", 1)'); // the bundle's texts are not all translated yet
+  await t.run('I18n.gameText("pearl", 1)'); // not in the bundle (say, an unpublished game)
   assert.deepEqual(t.apiCalls.map(call=>call.url),[
-    '/games/chess/versions/2/strings?lang=es','/games/poker/versions/1/strings?lang=es','/games/go/versions/1/strings?lang=es']);
+    '/games/quartz/versions/2/strings?lang=es','/games/amber/versions/1/strings?lang=es','/games/pearl/versions/1/strings?lang=es']);
 });
 
 test('a game without a string table gets no strings from the bundle',async()=>{
-  const t=setup({stored:spanish,bundle:bundleOf({chess:game({translatable:false,strings:{}})})});await t.settle();
-  assert.deepEqual(plain(await t.run('I18n.gameText("chess", 3)')),{locale:'es',direction:'ltr'});
+  const t=setup({stored:spanish,bundle:bundleOf({quartz:game({translatable:false,strings:{}})})});await t.settle();
+  assert.deepEqual(plain(await t.run('I18n.gameText("quartz", 3)')),{locale:'es',direction:'ltr'});
 });
 
 test('a big bundle is saved without the string tables, and a full disk is survived',async()=>{
@@ -364,8 +364,8 @@ test('a big bundle is saved without the string tables, and a full disk is surviv
   const t=setup({stored:spanish,bundle:bundleOf(big)});await t.settle();
   const saved=JSON.parse(t.storage.get(BUNDLE_KEY));
   assert.ok(t.storage.get(BUNDLE_KEY).length<200000);
-  assert.equal(saved.data.games.g0.name,'Ajedrez');assert.equal('strings' in saved.data.games.g0,false);
-  assert.equal(t.run('I18n.gameName("g5","")'),'Ajedrez'); // still used in this visit
+  assert.equal(saved.data.games.g0.name,'Cristal');assert.equal('strings' in saved.data.games.g0,false);
+  assert.equal(t.run('I18n.gameName("g5","")'),'Cristal'); // still used in this visit
   assert.equal((await t.run('I18n.gameText("g5", 3)')).strings.wins.length,1000);
   const full=setup({stored:spanish,bundle:bundleOf(),storageFails:true});await full.settle();
   assert.equal(full.run('I18n.t("ui.action.save")'),'Guardar');
@@ -373,9 +373,9 @@ test('a big bundle is saved without the string tables, and a full disk is surviv
 
 test('when nothing could be translated, the games\' texts saved earlier are kept',async()=>{
   const old=bundleOf();
-  const down={etag:'"b9"',body:bundleOf({chess:game({name:'Chess',description:'A classic',status:'unavailable',strings:{wins:'{name} wins!'}})},'unavailable').body};
+  const down={etag:'"b9"',body:bundleOf({quartz:game({name:'Quartz',description:'A classic',status:'unavailable',strings:{wins:'{name} wins!'}})},'unavailable').body};
   const t=setup({stored:{...spanish,[BUNDLE_KEY]:{etag:old.etag,data:old.body}},bundle:down});await t.settle();
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Ajedrez');
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Cristal');
 });
 
 test('English asks for no bundle',async()=>{
@@ -386,9 +386,9 @@ test('English asks for no bundle',async()=>{
 test('switching language loads that language\'s bundle',async()=>{
   const t=setup({bundle:url=>url.endsWith('/es')?bundleOf():null});await t.settle();
   await t.run('I18n.choose("es")');
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Ajedrez');
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Cristal');
   await t.run('I18n.choose("en")');
-  assert.equal(t.run('I18n.gameName("chess","Chess")'),'Chess');
+  assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Quartz');
 });
 
 const CACHE_RECENCY_KEY='game-platform.i18n-recency.v1';
@@ -444,7 +444,7 @@ test('a failed recency write preserves the successful full bundle write',async()
  const t=setup({stored:spanish,bundle:bundleOf(),storageFailureKeys:[CACHE_RECENCY_KEY]});
  await t.settle();
  const saved=JSON.parse(t.storage.get(BUNDLE_KEY));
- assert.deepEqual(saved.data.games.chess.strings,{wins:'¡{name} gana!'});
+ assert.deepEqual(saved.data.games.quartz.strings,{wins:'¡{name} gana!'});
  assert.equal(t.run('I18n.t("ui.action.save")'),'Guardar');
  assert.equal(t.storage.has(CACHE_RECENCY_KEY),false);
 });
@@ -455,5 +455,5 @@ test('a failed cache write does not mark that cache as recently used',async()=>{
  assert.equal(t.storage.has(BUNDLE_KEY),false);
  const log=JSON.parse(t.storage.get(CACHE_RECENCY_KEY));
  assert.ok(!log.entries.some(entry=>entry.key===BUNDLE_KEY));
- assert.equal(t.run('I18n.gameName("chess","Chess")'),'Ajedrez');
+ assert.equal(t.run('I18n.gameName("quartz","Quartz")'),'Cristal');
 });

@@ -50,7 +50,7 @@ def fail_test_page(*args, **kwargs):
 @pytest.mark.parametrize("field", ["alternative_names", "hidden_alternative_names"])
 def test_alternative_name_patch_rejects_invalid_arrays(api, imported_game, field):
     _owner, game, _raw, _checks = imported_game
-    for value in (None, ["  "], ["???!!!"], ["Ajedrez", "ajedrez"]):
+    for value in (None, ["  "], ["???!!!"], ["Cristal", "cristal"]):
         response = patch_game(api, game, **{field: value})
         assert response.status_code == 422, response.text
 
@@ -336,7 +336,7 @@ def test_invalid_translation_batch_cannot_save_a_game_version(api, imported_game
 
 
 def test_openapi_exposes_optional_update_fields_and_resolvable_references(api):
-    document = api.client.get("/openapi.json").json()
+    document = api.client.app.openapi()
     patch = document["paths"]["/games/{game_id}"]["patch"]
     schema = patch["requestBody"]["content"]["application/json"]["schema"]
     assert not schema.get("required")

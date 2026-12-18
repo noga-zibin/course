@@ -304,9 +304,12 @@ def test_the_saved_language_is_read_off_the_event_loop_and_remembered() -> None:
     for _ in range(3):
         response = api.client.get("/matches/nope", headers=headers)
         assert response.json()["detail"] == "Partie nicht gefunden"
-    # one read for the language, one per request to check the password: the language isn't re-read
-    languages_read = store.reads - 3
-    assert languages_read == 1
+    assert store.reads == 3  # Authentication supplies the locale without another read.
+    for password in ("", "wrong"):
+        response = api.client.get("/matches/nope", headers={
+            "Accept-Language": "fr", "X-User-Id": user["id"], "X-User-Password": password,
+        })
+        assert response.headers["content-language"] == "fr"
 
 
 def test_changing_the_saved_language_applies_at_once() -> None:
@@ -389,8 +392,8 @@ def test_admin_api_error_is_localized_without_password_challenge() -> None:
     client = TestClient(create_app())
     response = client.get("/admin/feedback", headers={"Accept-Language": "fr", "Accept": "application/json"})
     assert response.status_code == 401
-    assert response.json()["detail"] == i18n.translate("error.admin_google_required", "fr")
-    assert response.json()["code"] == "admin_google_required"
+    assert response.json()["detail"] == i18n.translate("error.loopback_required", "fr")
+    assert response.json()["code"] == "loopback_required"
     assert "www-authenticate" not in response.headers
 
 
@@ -400,7 +403,7 @@ def test_admin_api_error_is_localized_without_password_challenge() -> None:
 def test_a_user_is_created_with_a_language(api: Api) -> None:
     user = api.ok("POST", "/users", json={"display_name": "ana", "locale": "pt-BR"})
     assert user["locale"] == "pt"
-    assert api.ok("GET", f"/users/{user['id']}")["locale"] == "pt"
+    assert api.ok("GET", f"/users/{user['id']}")["locale"] == ""
     assert api.ok("POST", "/users", json={"display_name": "bob"})["locale"] == ""
 
 

@@ -24,7 +24,7 @@ def test_catalog_api_does_not_open_transactions_or_load_game_code():
     store.clear_cache()
     store.client.read_paths.clear()
     with patch.object(store.client, 'transaction', side_effect=AssertionError('catalog transaction')):
-        rows = api.ok('GET', '/games', params={'q': 'POKER', 'owner_user_id': owner})
+        rows = api.ok('GET', '/games', params={'q': 'AMBER', 'owner_user_id': owner})
         assert [row['id'] for row in rows] == [game_id]
         assert 'code' not in rows[0] and 'server_code' not in rows[0]
     assert not any('/body/' in path for path in store.client.read_paths)
@@ -141,10 +141,10 @@ def test_catalog_list_reuses_rendered_payload_and_reflects_committed_writes():
     try:
         owner = api.new_user("catalog owner")
         first_id = api.new_game(owner=owner)
-        first = api.request("GET", "/games", params={"q": "POKER"})
+        first = api.request("GET", "/games", params={"q": "AMBER"})
         assert [row["id"] for row in first.json()] == [first_id]
         with patch.object(api.platform, "list_games", side_effect=AssertionError("rerendered catalog")):
-            assert api.request("GET", "/games", params={"q": "poker "}).content == first.content
+            assert api.request("GET", "/games", params={"q": "amber "}).content == first.content
         second_id = api.new_game(owner=owner)
         api.ok("POST", f"/games/{first_id}/unpublish", as_user=owner)
         assert [row["id"] for row in api.ok("GET", "/games")] == [second_id]

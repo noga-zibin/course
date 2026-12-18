@@ -312,18 +312,18 @@ def test_list_my_matches_with_filters(api: Api) -> None:
         api.new_user("bob"),
         api.new_user("carol"),
     )
-    poker = api.new_game(owner=alice)
-    chess = api.new_game(owner=alice)
+    amber = api.new_game(owner=alice)
+    quartz = api.new_game(owner=alice)
     matches = {
-        "alice's waiting poker": api.new_match(owner=alice, game_id=poker),
-        "alice's ongoing chess with bob": api.new_match(
-            owner=alice, game_id=chess, joiners=[bob], start=True
+        "alice's waiting amber": api.new_match(owner=alice, game_id=amber),
+        "alice's ongoing quartz with bob": api.new_match(
+            owner=alice, game_id=quartz, joiners=[bob], start=True
         ),
-        "bob's poker joined by alice": api.new_match(
-            owner=bob, game_id=poker, joiners=[alice]
+        "bob's amber joined by alice": api.new_match(
+            owner=bob, game_id=amber, joiners=[alice]
         ),
-        "carol's poker": api.new_match(
-            owner=carol, game_id=poker, num_computer_opponents=1
+        "carol's amber": api.new_match(
+            owner=carol, game_id=amber, num_computer_opponents=1
         ),
     }
     names_by_id = {match_id: name for name, match_id in matches.items()}
@@ -333,20 +333,20 @@ def test_list_my_matches_with_filters(api: Api) -> None:
         return [names_by_id[match["id"]] for match in response]
 
     assert listed(as_user=alice) == [
-        "alice's waiting poker",
-        "alice's ongoing chess with bob",
-        "bob's poker joined by alice",
+        "alice's waiting amber",
+        "alice's ongoing quartz with bob",
+        "bob's amber joined by alice",
     ]
-    assert listed(as_user=alice, status="ongoing") == ["alice's ongoing chess with bob"]
-    assert listed(as_user=alice, game_id=poker) == [
-        "alice's waiting poker",
-        "bob's poker joined by alice",
+    assert listed(as_user=alice, status="ongoing") == ["alice's ongoing quartz with bob"]
+    assert listed(as_user=alice, game_id=amber) == [
+        "alice's waiting amber",
+        "bob's amber joined by alice",
     ]
     assert listed(as_user=bob) == [
-        "alice's ongoing chess with bob",
-        "bob's poker joined by alice",
+        "alice's ongoing quartz with bob",
+        "bob's amber joined by alice",
     ]
-    assert listed(as_user=carol) == ["carol's poker"]
+    assert listed(as_user=carol) == ["carol's amber"]
     assert error(api.request("GET", "/matches")) == (
         401,
         "missing or invalid X-User-Id / X-User-Password headers",

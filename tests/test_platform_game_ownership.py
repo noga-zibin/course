@@ -39,7 +39,7 @@ def test_creating_a_game_does_not_need_or_record_an_account(path, headers, monke
     assert "owner_user_id" not in asdict(stored)
     assert api.platform._store.list_users() == []
     assert "owner_user_id" not in api.client.get("/games").json()[0]
-    openapi = api.client.get("/openapi.json").json()
+    openapi = api.client.app.openapi()
     assert not any(parameter["name"].lower().startswith("x-user-")
                    for parameter in openapi["paths"][path]["post"].get("parameters", []))
 

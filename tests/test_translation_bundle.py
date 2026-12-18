@@ -368,7 +368,7 @@ class BundleApi(Api):
 def test_the_bundle_has_the_catalog_and_every_published_games_texts() -> None:
     api = BundleApi(FakeTranslator())
     owner = api.new_user("owner")
-    chess = publish(api, owner, name="Chess")
+    quartz = publish(api, owner, name="Quartz")
     plain = publish(api, owner, name="Plain", code="<html>no table</html>")
     hidden = publish(api, owner, name="Hidden")
     api.ok("POST", f"/games/{hidden}/unpublish", as_user=owner)
@@ -379,15 +379,15 @@ def test_the_bundle_has_the_catalog_and_every_published_games_texts() -> None:
     assert (body["locale"], body["direction"], body["status"]) == ("es", "ltr", "translated")
     assert body["catalog"]["messages"] == api.ok("GET", "/i18n/es")["messages"]
     assert body["catalog"]["version"] == api.ok("GET", "/i18n/es")["version"]
-    assert set(body["games"]) == {chess, plain}  # an unpublished game is not in it
-    game = body["games"][chess]
+    assert set(body["games"]) == {quartz, plain}  # an unpublished game is not in it
+    game = body["games"][quartz]
     assert (game["version"], game["status"], game["translatable"]) == (1, "translated", True)
-    assert game["name"] == "[es] Chess" and game["description"] == "[es] Three in a row wins"
+    assert game["name"] == "[es] Quartz" and game["description"] == "[es] Three in a row wins"
     assert game["strings"] == {"your_turn": "[es] Your turn", "wins": "[es] {name} wins!", "moves": "[es] Moves: {count}"}
     assert body["games"][plain]["translatable"] is False and body["games"][plain]["strings"] == {}
     # the same texts as the per-game endpoint gives
-    assert api.ok("GET", f"/games/{chess}/versions/1/strings", params={"lang": "es"})["strings"] == game["strings"]
-    assert api.ok("GET", "/i18n/games/es")["games"][chess]["name"] == game["name"]
+    assert api.ok("GET", f"/games/{quartz}/versions/1/strings", params={"lang": "es"})["strings"] == game["strings"]
+    assert api.ok("GET", "/i18n/games/es")["games"][quartz]["name"] == game["name"]
     assert api.bundle("ar").json()["direction"] == "rtl"
 
 

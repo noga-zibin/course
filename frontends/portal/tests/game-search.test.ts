@@ -14,36 +14,36 @@ test('unfinished, multiword, punctuation and long typing yield valid bounded ind
   assert.equal(gameSearchPrefix('A'.repeat(80)),'a'.repeat(24));
   assert.equal(gameSearchPrefix('STRAẞE'),'strasse');
   assert.deepEqual(gameSearchWords('Σςσ'),['σσσ']);
-  for(const value of ['échecs','中文游戏','हिन्दी','ΐτα','İstanbul','𝟚𝟛𝟜','a_b','Straße','A'.repeat(120)]){
+  for(const value of ['éclat','中文游戏','हिन्दी','ΐτα','İstanbul','𝟚𝟛𝟜','a_b','Straße','A'.repeat(120)]){
     const prefix=gameSearchPrefix(value);
     if(prefix){assert.match(prefix,/^[\p{L}\p{N}_]+$/u);assert.ok(Array.from(prefix).length>=2&&Array.from(prefix).length<=24);}
   }
 });
 
 test('suggestions rank exact and starting names, match full typed words, deduplicate and cap results',()=>{
-  const games=[game('other','Chinese Chess'),game('desc','Unrelated'),game('exact','Chess'),game('prefix','Chess Club'),game('exact','Chess'),...Array.from({length:8},(_,i)=>game(`many${i}`,`Chess Variant ${i}`))];
-  games[1].description='Chess is mentioned only in this description.';
-  assert.deepEqual(gameSuggestions(games,'chess').slice(0,2).map(game=>game.id),['exact','prefix']);
-  assert.equal(gameSuggestions(games,'chess').length,6);
+  const games=[game('other','Silver Quartz'),game('desc','Unrelated'),game('exact','Quartz'),game('prefix','Quartz Club'),game('exact','Quartz'),...Array.from({length:8},(_,i)=>game(`many${i}`,`Quartz Variant ${i}`))];
+  games[1].description='Quartz is mentioned only in this description.';
+  assert.deepEqual(gameSuggestions(games,'quartz').slice(0,2).map(game=>game.id),['exact','prefix']);
+  assert.equal(gameSuggestions(games,'quartz').length,6);
   assert.deepEqual(gameSuggestions([game('connect','Connect Forks'),game('wrong','Connect Paths')],'connect fo').map(game=>game.id),['connect']);
   assert.deepEqual(gameSuggestions([game('punctuation','Tic-tac-toe')],'tic tac t').map(game=>game.id),['punctuation']);
-  const localized={...game('localized','Échecs'),_sourceText:{name:'Chess'}};
-  assert.equal(gameSuggestions([localized],'é').length,1);assert.equal(gameSuggestions([localized],'chess').length,1);
+  const localized={...game('localized','Éclat'),_sourceText:{name:'Quartz'}};
+  assert.equal(gameSuggestions([localized],'é').length,1);assert.equal(gameSuggestions([localized],'quartz').length,1);
   assert.deepEqual(gameSuggestions(games,'unmatched'),[]);assert.deepEqual(gameSuggestions(games,'?!'),[]);
 });
 
 test('suggestions identify the best matching alternative name',()=>{
-  const chess={...game('chess','Chess'),alternative_names:['Ajedrez clásico','Ajedrez','Échecs','Chess Board']};
-  const connect={...game('connect','Connect Forks'),alternative_names:['4 in a Row','Puissance 4']};
-  assert.deepEqual(gameSuggestions([chess,connect],'ajed'),[chess]);
-  assert.deepEqual(gameSuggestions([chess,connect],'e\u0301checs'),[chess]);
-  assert.deepEqual(gameSuggestions([chess,connect],'4 in a ro'),[connect]);
-  assert.deepEqual(gameSuggestions([chess,connect],'puissance row'),[]);
-  assert.equal(gameSuggestionMatches([chess],'ajedrez')[0].alternativeName,'Ajedrez');
-  assert.equal(gameSuggestionMatches([chess],'e\u0301checs')[0].alternativeName,'Échecs');
-  assert.equal(gameSuggestionMatches([chess],'chess')[0].alternativeName,undefined);
-  const localized={...chess,name:'Échecs',_sourceText:{name:'Chess'}};
-  assert.equal(gameSuggestionMatches([localized],'échecs')[0].alternativeName,undefined);
+  const quartz={...game('quartz','Quartz'),alternative_names:['Cristal clásico','Cristal','Éclat','Quartz Board']};
+  const connect={...game('connect','Connect Forks'),alternative_names:['4 Silver Paths','Sentier 4']};
+  assert.deepEqual(gameSuggestions([quartz,connect],'cris'),[quartz]);
+  assert.deepEqual(gameSuggestions([quartz,connect],'e\u0301clat'),[quartz]);
+  assert.deepEqual(gameSuggestions([quartz,connect],'4 silver pa'),[connect]);
+  assert.deepEqual(gameSuggestions([quartz,connect],'sentier paths'),[]);
+  assert.equal(gameSuggestionMatches([quartz],'cristal')[0].alternativeName,'Cristal');
+  assert.equal(gameSuggestionMatches([quartz],'e\u0301clat')[0].alternativeName,'Éclat');
+  assert.equal(gameSuggestionMatches([quartz],'quartz')[0].alternativeName,undefined);
+  const localized={...quartz,name:'Éclat',_sourceText:{name:'Quartz'}};
+  assert.equal(gameSuggestionMatches([localized],'éclat')[0].alternativeName,undefined);
 });
 
 function fixture(){
@@ -51,7 +51,7 @@ function fixture(){
   const saved:Record<string,string>={};
   Object.defineProperties(saved,{getItem:{value:(key:string)=>saved[key]??null},setItem:{value:(key:string,value:string)=>{saved[key]=String(value);}},removeItem:{value:(key:string)=>{delete saved[key];}}});
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:saved});
-  const catalog=[game('cached','Cobalt Nine')],popular=[game('popular','Chess Club')],queries:string[]=[];
+  const catalog=[game('cached','Cobalt Nine')],popular=[game('popular','Quartz Club')],queries:string[]=[];
   let reply:(url:URL)=>Promise<any>|any=url=>({items:[game('found','Connect Forks')],next_cursor:null});
   globalThis.fetch=(async(input:string|URL|Request)=>{
     const url=new URL(String(input));let value:any=[];
@@ -98,7 +98,7 @@ test('suggestions examine bounded subsequent pages for title matches and retain 
     f.reply(url=>{pages++;return url.searchParams.has('cursor')?{items:[game('later','Connect Forks')],next_cursor:null}:{items:[game('description','Unrelated title')],next_cursor:'next'};});
     assert.equal((await store.actions.suggestGames('connect f'))[0].id,'later');assert.equal(pages,2);
     f.reply(()=>{throw new TypeError('Offline');});
-    assert.equal((await store.actions.suggestGames('chess'))[0].id,'popular');assert.equal(store.getSnapshot().network,false);assert.equal(store.getSnapshot().error,null);
+    assert.equal((await store.actions.suggestGames('quartz'))[0].id,'popular');assert.equal(store.getSnapshot().network,false);assert.equal(store.getSnapshot().error,null);
   }finally{f.restore();}
 });
 
@@ -107,12 +107,12 @@ test('a catalog search gateway timeout preserves local suggestions and allows th
   try{
     const store=new PortalStore();await store.bootstrap('https://catalog-recovery.test');
     f.reply(()=>new Response(JSON.stringify({detail:'Gateway timeout'}),{status:504}));
-    assert.equal((await store.actions.suggestGames('chess'))[0].id,'popular');
+    assert.equal((await store.actions.suggestGames('quartz'))[0].id,'popular');
     assert.equal(store.getSnapshot().network,true);
     assert.equal(store.getSnapshot().error,null);
     f.reply(()=>({items:[game('found','Connect Forks')],next_cursor:null}));
     assert.equal((await store.actions.suggestGames('connect'))[0].id,'found');
-    assert.deepEqual(f.queries,['chess','connect']);
+    assert.deepEqual(f.queries,['quartz','connect']);
   }finally{f.restore();}
 });
 

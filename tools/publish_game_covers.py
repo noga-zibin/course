@@ -22,7 +22,7 @@ class RequestFailed(Exception):
 
 def request(base, path, *, payload=None, raw=False):
     # Catalog-provided image paths must resolve under the configured origin.
-    if not path.startswith("/games/") and path != "/openapi.json":
+    if not path.startswith("/games/"):
         raise ValueError("Unexpected URL from game API")
     method = "GET" if payload is None else "PATCH"
     req = Request(
@@ -71,11 +71,6 @@ def update_cover(base, entry, *, apply):
 
 
 def publish(base, entries, *, apply):
-    schema = request(base, "/openapi.json")
-    properties = schema["paths"]["/games/{game_id}"]["patch"]["requestBody"]["content"]["application/json"]["schema"]["properties"]
-    if "cover" not in properties:
-        raise ValueError("Deploy the cover-only PATCH API before publishing the reviewed covers")
-
     counts = {}
     for entry in entries:
         name = entry["name"]

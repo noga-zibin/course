@@ -12,15 +12,7 @@ games declaring `pass_and_play_handoff: false`. Use this option when material
 is concealed from every seat equally. Viewer-specific
 controls alone do not require a handoff. Hidden-state games with private hands
 or boards show the handoff by default. Existing matches use the flags from
-their pinned game version. The [hidden-state handoff review](../games/pass-and-play-handoffs.json)
-records the reviewed shared boards and the fields that vary by seat.
-
-The [December 5 catalog review](../games/public-view-migration.json) covers
-the 817 games then published and records each public game and each changed
-classification with its reviewed version and rules hash. Cartographers
-(Two-Player), Casino War, Six-Card Golf, Trivial Pursuit and War require a
-server projection. The checked-in packages also classify their implemented
-rules, including simplified adaptations with visible positions and rolls.
+their pinned game version.
 
 New public versions use the [shared rules-state contract](server-side-game-api.md#public-rules-state-and-private-projections).
 The server and offline player skip the callable `viewFor` for those versions.

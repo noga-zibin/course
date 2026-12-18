@@ -39,7 +39,7 @@ def test_an_invite_link_seats_someone_in_a_public_match(api: Api) -> None:
 
     view = api.ok("GET", f"/invites/{token}")
     assert view["match"]["id"] == match_id
-    assert view["game_name"] == "Poker"
+    assert view["game_name"] == "Amber"
     assert view["created_by_display_name"] == "alice"
     assert (view["usable"], view["unusable_reason"]) == (True, None)
 
@@ -74,7 +74,7 @@ def test_links_use_the_configured_public_address() -> None:
     game = GameOut.of(
         platform.create_game(
 
-            name="Poker",
+            name="Amber",
             description="",
             rules=GameRules(
                 allowed_player_counts=(2,),

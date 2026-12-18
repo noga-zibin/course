@@ -138,8 +138,8 @@ normal submission, server checks, and scene play tests afterward.
    ordered piece paths; see [the move-animation contract](docs/declarative-games.md#describe-the-last-moves-paths).
    The portal animates opponent moves and applies your own moves immediately
    by default. Return optional `animations` alongside `scene` to animate a
-   local interaction or your own accepted move, such as turning a Twist Five
-   plate; see [explicit scene animations](docs/declarative-games.md#animate-your-own-turn-and-local-interactions).
+   local interaction or your own accepted move, such as rotating a tile.
+   See [explicit scene animations](docs/declarative-games.md#animate-your-own-turn-and-local-interactions).
    Use [match display options](docs/agent-game-import.md#match-display-options)
    when the match host should change framing, show destinations, or animate
    confirmed moves for the person who made them.

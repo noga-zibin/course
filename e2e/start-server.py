@@ -98,7 +98,6 @@ with tempfile.TemporaryDirectory() as tmp:
     config.write_text(
         '{"server": {"host": "127.0.0.1", "port": %s},'
         ' "master_password": "e2e-test-master",'
-        ' "admin_google_emails": ["admin@loopback.example.test"],'
         ' "data_file": {"path": "%s"}}' % (port, (Path(tmp) / "data.json").as_posix())
     )
     sys.exit(

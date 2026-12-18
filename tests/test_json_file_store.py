@@ -31,7 +31,7 @@ def test_all_data_survives_a_restart(tmp_path: Path) -> None:
     api = Api(store=store)
     alice, bob = api.new_user("alice"), api.new_user("bob")
     game_id = api.new_game(owner=alice)
-    api.ok("PATCH", f"/games/{game_id}", as_user=alice, json={"name": "Poker 2"})
+    api.ok("PATCH", f"/games/{game_id}", as_user=alice, json={"name": "Amber 2"})
     match_id = api.new_match(owner=alice, game_id=game_id, joiners=[bob], start=True)
     api.move(match_id, as_user=alice, next_turn=None, state={"winner": [0, "alice"]})
     api.ok("DELETE", f"/matches/{match_id}", as_user=bob)

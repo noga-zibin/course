@@ -173,7 +173,7 @@ def test_the_admin_listings_need_admin_access() -> None:
         assert client.get(path).status_code == 401
         assert client.get(path, auth=("", "wrong")).status_code == 401
         assert local_client(client.app).get(path).status_code == 200, path
-        assert path not in client.get("/openapi.json").json()["paths"]
+        assert path not in client.app.openapi()["paths"]
 
 
 def test_votes_survive_a_restart_of_the_file_store(tmp_path) -> None:

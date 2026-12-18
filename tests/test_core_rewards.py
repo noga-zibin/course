@@ -239,16 +239,16 @@ def test_finish_accrues_per_game_breakdown():
     bob = _verified(platform, "bob")
     _finish(platform, match_id="pg1", game_id="tic-tac-toe", winner=alice, loser=bob)
     _finish(platform, match_id="pg2", game_id="tic-tac-toe", winner=alice, loser=bob)
-    _finish(platform, match_id="pg3", game_id="gomoku", winner=bob, loser=alice)
+    _finish(platform, match_id="pg3", game_id="fixture-b", winner=bob, loser=alice)
     alice_stats = store.get_player_stats(alice.id)
     assert (alice_stats.wins, alice_stats.losses, alice_stats.matches_played) == (2, 1, 3)
     assert [(row.game_id, row.wins, row.losses, row.draws) for row in alice_stats.per_game] == [
-        ("gomoku", 0, 1, 0),
+        ("fixture-b", 0, 1, 0),
         ("tic-tac-toe", 2, 0, 0),
     ]
     bob_stats = store.get_player_stats(bob.id)
     assert [(row.game_id, row.wins, row.losses, row.draws) for row in bob_stats.per_game] == [
-        ("gomoku", 1, 0, 0),
+        ("fixture-b", 1, 0, 0),
         ("tic-tac-toe", 0, 2, 0),
     ]
 
@@ -263,7 +263,7 @@ def test_my_record_endpoint_shape():
     bob_user = store.get_user(bob)
     _finish(platform, match_id="rec1", game_id="tic-tac-toe", winner=alice_user, loser=bob_user)
     _finish(platform, match_id="rec2", game_id="tic-tac-toe", winner=alice_user, loser=bob_user)
-    _finish(platform, match_id="rec3", game_id="gomoku", winner=bob_user, loser=alice_user)
+    _finish(platform, match_id="rec3", game_id="fixture-b", winner=bob_user, loser=alice_user)
     record = api.ok("GET", "/me/record", as_user=alice)
     assert record["user_id"] == alice
     assert record["display_name"] == "alice"
@@ -273,7 +273,7 @@ def test_my_record_endpoint_shape():
     assert record["last_played_at"] is not None
     assert record["played_games"] == [
         {"game_id": "tic-tac-toe", "wins": 2, "losses": 0, "draws": 0, "matches": 2},
-        {"game_id": "gomoku", "wins": 0, "losses": 1, "draws": 0, "matches": 1},
+        {"game_id": "fixture-b", "wins": 0, "losses": 1, "draws": 0, "matches": 1},
     ]
 
 
@@ -409,7 +409,7 @@ def test_pass_progress_from_accrued_stats():
     from game_platform.models import PlayerStats
 
     stats = PlayerStats(user_id="u1", wins=5, losses=2, matches_played=7,
-                        played_game_ids=("tic-tac-toe", "gomoku", "reversi"))
+                        played_game_ids=("tic-tac-toe", "fixture-b", "fixture-c"))
     states = {row.id: row for row in core_rewards.pass_tier_states(stats, streak_best=3)}
     assert states["first-match"].progress == 1 and states["first-match"].done is True
     assert states["five-wins"].progress == 5 and states["five-wins"].done is True

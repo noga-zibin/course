@@ -191,8 +191,8 @@ class UserOut(BaseModel):
     # Ids of every user this account replaced, oldest first. Empty for replaced
     # users.
     replaced_user_ids: list[str] = []
-    created_at: dt.datetime
-    updated_at: dt.datetime
+    created_at: dt.datetime | None = None
+    updated_at: dt.datetime | None = None
     # The user's token wallet and legacy daily-grant date. Private: only in
     # responses about the caller's own account; None for other users.
     token_balance: int | None = None
@@ -219,7 +219,7 @@ class UserOut(BaseModel):
     def of(cls, user: User, *, own: bool = False) -> "UserOut":
         return cls(
             id=user.id,
-            user_code=user.user_code,
+            user_code=user.user_code if own else "",
             notifications_enabled=user.notifications_enabled if own else None,
             message_previews_enabled=user.message_previews_enabled if own else None,
             notification_prompt_seen=user.notification_prompt_seen if own else None,
@@ -229,8 +229,8 @@ class UserOut(BaseModel):
             deletion_started_at=user.deletion_started_at if own else None,
             display_name=user.display_name,
             picture_url=display_picture(user),
-            locale=user.locale,
-            theme=user.theme,
+            locale=user.locale if own else "",
+            theme=user.theme if own else "",
             token_balance=user.token_balance if own else None,
             last_token_grant_day=user.last_token_grant_day if own else None,
             free_tokens_granted=(user.free_tokens_granted if user.free_tokens_granted is not None else 1000 if user.verified_login_bonus_granted else 0) if own else None,
@@ -240,10 +240,10 @@ class UserOut(BaseModel):
             name_effect=worn_name_effect(user),
             background=worn_background(user),
             original_picture_url=user.picture_url if own else None,
-            replaced_by_user_id=user.replaced_by_user_id,
-            replaced_user_ids=list(user.replaced_user_ids),
-            created_at=user.created_at,
-            updated_at=user.updated_at,
+            replaced_by_user_id=user.replaced_by_user_id if own else None,
+            replaced_user_ids=list(user.replaced_user_ids) if own else [],
+            created_at=user.created_at if own else None,
+            updated_at=user.updated_at if own else None,
         )
 
 
@@ -324,7 +324,7 @@ class DeletionRequest(_Request):
 
 
 class UserWithPasswordOut(UserOut):
-    """Returned by POST /users and the debug tools only."""
+    """Returned only to the owner on account creation or authentication."""
 
     # Send it as the X-User-Password header, along with X-User-Id.
     password: str

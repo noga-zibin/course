@@ -45,7 +45,7 @@ def test_published_cover_cache_policy_survives_middleware(cover_api):
     # Full game JSON must keep its existing privacy policy and complete code.
     full = api.request("GET", f"/games/{game_id}/versions/1")
     assert full.headers["cache-control"] == "private, no-store"
-    assert full.json()["code"] == "<div>poker</div>"
+    assert full.json()["code"] == "<div>amber</div>"
     assert full.json()["server_code"]
 
 

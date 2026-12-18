@@ -10,22 +10,22 @@ def _ids(items: list[dict]) -> list[str]:
 
 def test_saving_games_builds_a_library_newest_first(api: Api) -> None:
     alice, bob = api.new_user("alice"), api.new_user("bob")
-    chess, poker = api.new_game(owner=alice), api.new_game(owner=alice)
+    quartz, amber = api.new_game(owner=alice), api.new_game(owner=alice)
 
     assert api.ok("GET", "/users/me/saved-games", as_user=bob) == []
-    api.ok("PUT", f"/users/me/saved-games/{chess}", as_user=bob)
-    library = api.ok("PUT", f"/users/me/saved-games/{poker}", as_user=bob)
-    assert _ids(library) == [poker, chess]
+    api.ok("PUT", f"/users/me/saved-games/{quartz}", as_user=bob)
+    library = api.ok("PUT", f"/users/me/saved-games/{amber}", as_user=bob)
+    assert _ids(library) == [amber, quartz]
     # Saving and removing are idempotent.
-    assert _ids(api.ok("PUT", f"/users/me/saved-games/{chess}", as_user=bob)) == [
-        poker,
-        chess,
+    assert _ids(api.ok("PUT", f"/users/me/saved-games/{quartz}", as_user=bob)) == [
+        amber,
+        quartz,
     ]
-    assert _ids(api.ok("DELETE", f"/users/me/saved-games/{poker}", as_user=bob)) == [
-        chess
+    assert _ids(api.ok("DELETE", f"/users/me/saved-games/{amber}", as_user=bob)) == [
+        quartz
     ]
-    assert _ids(api.ok("DELETE", f"/users/me/saved-games/{poker}", as_user=bob)) == [
-        chess
+    assert _ids(api.ok("DELETE", f"/users/me/saved-games/{amber}", as_user=bob)) == [
+        quartz
     ]
     # Each user has their own library.
     assert api.ok("GET", "/users/me/saved-games", as_user=alice) == []

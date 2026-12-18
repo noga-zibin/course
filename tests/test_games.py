@@ -3,9 +3,9 @@ from dataclasses import replace
 
 from game_platform.tests.helpers import Api, ECHO_SERVER_CODE, TEST_GAME_SCHEMAS, TEST_DECLARATIVE_UI, error, validation_errors
 
-POKER: dict[str, Any] = {
-    "name": "Poker",
-    "description": "Texas hold'em",
+AMBER: dict[str, Any] = {
+    "name": "Amber",
+    "description": "Player's choice",
     "allowed_player_counts": [6, 2, 3],
     "allows_leave_mid_match": True,
     "allows_join_mid_match": False,
@@ -15,14 +15,14 @@ POKER: dict[str, Any] = {
 
 def test_create_and_get_a_game(api: Api) -> None:
     alice = api.new_user("alice")
-    game = api.create_game(POKER, alice)
+    game = api.create_game(AMBER, alice)
     # Player counts are stored sorted.
     assert game == {
         "id": game["id"],
         "version": 1,
-        "name": "Poker",
+        "name": "Amber",
         "alternative_names": [],
-        "description": "Texas hold'em",
+        "description": "Player's choice",
         "allowed_player_counts": [2, 3, 6],
         "allows_leave_mid_match": True,
         "allows_join_mid_match": False,
@@ -52,7 +52,7 @@ def test_create_and_get_a_game(api: Api) -> None:
 def test_optional_game_fields_have_defaults(api: Api) -> None:
     alice = api.new_user("alice")
     game = api.create_game(
-        {"name": "Chess", "allowed_player_counts": [2], "code": ""}, alice
+        {"name": "Quartz", "allowed_player_counts": [2], "code": ""}, alice
     )
     assert {
         key: game[key]
@@ -67,15 +67,15 @@ def test_optional_game_fields_have_defaults(api: Api) -> None:
 
 def test_game_catalog_has_no_user_owner_filter(api: Api) -> None:
     alice, bob = api.new_user("alice"), api.new_user("bob")
-    for owner, name in [(alice, "Poker"), (bob, "Chess"), (alice, "Go")]:
-        api.create_game({**POKER, "name": name}, owner)
+    for owner, name in [(alice, "Amber"), (bob, "Quartz"), (alice, "Pearl")]:
+        api.create_game({**AMBER, "name": name}, owner)
 
     def names(params: dict[str, str]) -> list[str]:
         return [game["name"] for game in api.ok("GET", "/games", params=params)]
 
-    assert names({}) == ["Poker", "Chess", "Go"]
-    assert names({"owner_user_id": alice}) == ["Poker", "Chess", "Go"]
-    assert names({"owner_user_id": bob}) == ["Poker", "Chess", "Go"]
+    assert names({}) == ["Amber", "Quartz", "Pearl"]
+    assert names({"owner_user_id": alice}) == ["Amber", "Quartz", "Pearl"]
+    assert names({"owner_user_id": bob}) == ["Amber", "Quartz", "Pearl"]
 
 
 def test_unknown_game_is_not_found(api: Api) -> None:
@@ -95,19 +95,19 @@ def test_metadata_update_keeps_the_version_changing_only_the_given_fields(
     api: Api,
 ) -> None:
     alice = api.new_user("alice")
-    before = api.create_game(POKER, alice)
+    before = api.create_game(AMBER, alice)
     after = api.ok(
         "PATCH",
         f"/games/{before['id']}",
         as_user=alice,
-        json={"name": "Poker 2", "description": "Updated rules description"},
+        json={"name": "Amber 2", "description": "Updated rules description"},
     )
     changed = {
         key: (before[key], after[key]) for key in before if before[key] != after[key]
     }
     assert changed == {
-        "name": ("Poker", "Poker 2"),
-        "description": ("Texas hold'em", "Updated rules description"),
+        "name": ("Amber", "Amber 2"),
+        "description": ("Player's choice", "Updated rules description"),
         "updated_at": ("2026-01-01T00:02:00Z", "2026-01-01T00:03:00Z"),
     }
     # Metadata updates the current version without creating a gameplay version.
@@ -123,10 +123,10 @@ def test_metadata_update_keeps_the_version_changing_only_the_given_fields(
 
 def test_an_update_that_changes_nothing_keeps_the_version(api: Api) -> None:
     alice = api.new_user("alice")
-    before = api.create_game(POKER, alice)
+    before = api.create_game(AMBER, alice)
     after = api.ok(
         "PATCH", f"/games/{before['id']}", as_user=alice,
-        json={"name": "Poker"}
+        json={"name": "Amber"}
     )
     assert after == before
 
@@ -159,7 +159,7 @@ def test_other_users_cannot_update_or_delete_without_admin_access(api: Api) -> N
     delete = api.request("DELETE", f"/games/{game_id}", as_user=bob)
     assert error(patch) == (401, "Direct loopback access is required.")
     assert error(delete) == (401, "Direct loopback access is required.")
-    assert api.ok("GET", f"/games/{game_id}")["name"] == "Poker"
+    assert api.ok("GET", f"/games/{game_id}")["name"] == "Amber"
 
 
 def test_a_deleted_game_is_unlisted_but_kept(api: Api) -> None:
@@ -218,26 +218,26 @@ def test_matches_keep_working_after_their_game_is_deleted(api: Api) -> None:
     api.ok("DELETE", f"/games/{game_id}", as_user=alice)
     assert api.move(match_id, as_user=alice, next_turn=None).status_code == 201
     # Clients can still load the code of the match's game version.
-    assert api.ok("GET", f"/games/{game_id}/versions/1")["code"] == "<div>poker</div>"
+    assert api.ok("GET", f"/games/{game_id}/versions/1")["code"] == "<div>amber</div>"
 
 
 def test_games_can_be_searched_by_name_and_description(api: Api) -> None:
     alice = api.new_user("alice")
     for name, description in [
-        ("Poker", "Texas hold'em"),
-        ("Chess", "Classic strategy"),
-        ("Speed Chess", "Five-minute strategy"),
+        ("Amber", "Player's choice"),
+        ("Quartz", "Classic strategy"),
+        ("Speed Quartz", "Five-minute strategy"),
     ]:
-        api.create_game({**POKER, "name": name, "description": description}, alice)
+        api.create_game({**AMBER, "name": name, "description": description}, alice)
 
     def search(q: str) -> list[str]:
         return [g["name"] for g in api.ok("GET", "/games", params={"q": q})]
 
-    assert search("chess") == ["Chess", "Speed Chess"]
-    assert search("STRATEGY five") == ["Speed Chess"]
-    assert search("hold'em") == ["Poker"]
+    assert search("quartz") == ["Quartz", "Speed Quartz"]
+    assert search("STRATEGY five") == ["Speed Quartz"]
+    assert search("er's") == ["Amber"]
     assert search("go") == []
-    assert search("") == ["Poker", "Chess", "Speed Chess"]
+    assert search("") == ["Amber", "Quartz", "Speed Quartz"]
 
 
 def test_the_game_list_never_includes_the_code(api: Api) -> None:
@@ -247,7 +247,7 @@ def test_the_game_list_never_includes_the_code(api: Api) -> None:
     (with_param,) = api.ok("GET", "/games", params={"include_code": "true"})
     full = api.ok("GET", f"/games/{game_id}")
     assert summary == with_param
-    assert full["code"] == "<div>poker</div>"
+    assert full["code"] == "<div>amber</div>"
     assert summary == {
         key: value
         for key, value in full.items()

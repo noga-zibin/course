@@ -48,8 +48,7 @@ Required fields:
 - `name`, `description`, `allowed_player_counts` (unique integers 1–10).
 - `alternative_names` is a required array of up to 16 distinct names, each
   1–80 characters. Include established alternate titles, spellings and
-  names in other languages for the same game. For example, Chess can include
-  `["Ajedrez", "Échecs", "Schach"]`. Supply `[]` when there are no known
+  names in other languages for the same game. Supply `[]` when there are no known
   alternatives. Portal search uses these names alongside the display title.
 - `declarative_ui`: a portable package following
   `schemas/declarative-ui.schema.json`. Omit `client_code`; the platform generates

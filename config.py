@@ -301,7 +301,7 @@ class Config(_Section):
     def _ignore_retired_settings(cls, value: object) -> object:
         # Old private configs must still start during a rolling upgrade.
         if isinstance(value, dict):
-            return {key: item for key, item in value.items() if key != "model_api"}
+            return {key: item for key, item in value.items() if key not in {"model_api", "admin_google_emails"}}
         return value
 
     server: ServerConfig = ServerConfig()
@@ -311,21 +311,6 @@ class Config(_Section):
     debug_tools: bool = True
     # Empty disables privileged automation independently of game authoring.
     master_password: str = Field(default="", repr=False)
-    admin_google_emails: Annotated[tuple[str, ...], Field(max_length=64)] = ()
-
-    @field_validator("admin_google_emails")
-    @classmethod
-    def _admin_google_emails(cls, values: tuple[str, ...]) -> tuple[str, ...]:
-        local = r"[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
-        label = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
-        normalized = []
-        for value in values:
-            email = value.strip().casefold()
-            if len(email) > 254 or re.fullmatch(local + "@" + label + r"(?:\." + label + ")+", email) is None:
-                raise ValueError("admin_google_emails must contain valid email addresses")
-            if email not in normalized:
-                normalized.append(email)
-        return tuple(normalized)
     log_level: LogLevel = "INFO"
     monitoring: MonitoringConfig = MonitoringConfig()
     translation: TranslationConfig = TranslationConfig()

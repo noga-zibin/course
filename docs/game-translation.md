@@ -280,7 +280,7 @@ of **that game version**:
 `tx(text)` (in `game_i18n_helper.js`) finds the template of a server-written text in the page's own table and
 returns `t(key, captured values)`; any other text is returned unchanged. A page wraps every server text it
 displays: `log.textContent = tx(state.log)`, `reason: tx(s.reason)`. When one displayed string joins several
-server texts (blackjack's results, `"Win 20v18 +50 | Lose 17v19 (-25)"`), split it first and translate each
+server texts, split it first and translate each
 piece. `tools/update_game_helper.py` re-pastes the current helper into every page that carries an older copy
 (`--check` only reports); `game_text.HELPER_JS`, the copy the agent is told to write, reads the same file.
 

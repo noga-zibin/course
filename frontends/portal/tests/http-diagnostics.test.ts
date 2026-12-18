@@ -27,10 +27,10 @@ test('Android reports gateway response signals without saving raw headers or sta
 test('Android retries a 504 once for affected public reads',async()=>{
   for(const path of [
     '/auth/config','/i18n/locales','/i18n/bundle/en','/games/00000000-0000-0000-0000-000000000001/versions/3/cover',
-    '/storage/capabilities','/games','/games?q=chess','/games/popular?limit=8',
+    '/storage/capabilities','/games','/games?q=quartz','/games/popular?limit=8',
     '/games/ratings?ids=00000000-0000-0000-0000-000000000001',
     '/v2/games/carousels','/v2/games/carousels/paper-and-pencil','/v2/games/carousels/trick-taking?cursor=next',
-    '/v2/games?limit=50&q=chess','/v2/games/popular?limit=8&cursor=next',
+    '/v2/games?limit=50&q=quartz','/v2/games/popular?limit=8&cursor=next',
   ]){
     let attempts=0;
     const fetcher=observeHttpResponses(async()=>new Response(null,{status:++attempts===1?504:200}),true);

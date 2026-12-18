@@ -180,6 +180,12 @@ def _get_authenticated_user(
 ) -> User:
     user = platform.authenticate(user_id=x_user_id, password=x_user_password)
     request.state.metrics_user_id = user.id
+    # Apply private preferences only after verifying the account.
+    if user.locale:
+        request.state.locale = i18n.negotiate(
+            explicit=request.query_params.get("lang"), saved=user.locale,
+            accept_language=request.headers.get("accept-language"),
+        )
     return user
 
 
@@ -237,57 +243,8 @@ def _get_caller_id_or_anonymous(
     """The caller's id when supplied credentials authenticate, otherwise anonymous.
     Invalid supplied credentials are rejected instead of silently ignored."""
     if x_user_id is None and x_user_password is None:
-        if request.url.path == "/bug-reports":
-            from game_platform.admin_auth import admin_session_user_id
-
-            user_id = admin_session_user_id(request)
-            if user_id is not None:
-                _check_write_origin(request)
-                return user_id
         return None
-    return platform.authenticate(user_id=x_user_id, password=x_user_password).id
-
-
-def _origin_of(url: str) -> tuple[str, str, int] | None:
-    """Compare origins by scheme, hostname and effective port, never URL prefixes."""
-    try:
-        parsed = urlsplit(url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.password is not None:
-            return None
-        port = parsed.port
-        return (parsed.scheme, parsed.hostname.casefold(), port if port is not None else (443 if parsed.scheme == "https" else 80))
-    except ValueError:
-        return None
-
-
-def _check_write_origin(request: Request) -> None:
-    """Block cross-origin writes using an admin session cookie.
-
-    CLI requests without browser origin metadata remain supported. Reverse
-    proxies may expose a different scheme or host, so the configured public base
-    URL is an additional trusted origin rather than trusting forwarded headers.
-    """
-    if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
-        return
-    denied = HTTPException(HTTPStatus.FORBIDDEN, "cross-origin admin writes are forbidden")
-    site = request.headers.get("sec-fetch-site", "").casefold()
-    if site == "cross-site":
-        raise denied
-    allowed = {_origin_of(str(request.url)), _origin_of(request.app.state.public_base_url)} - {None}
-    origin = request.headers.get("origin")
-    if origin is not None:
-        try:
-            parsed = urlsplit(origin)
-        except ValueError:
-            raise denied from None
-        if parsed.path or parsed.query or parsed.fragment or _origin_of(origin) not in allowed:
-            raise denied
-    elif (referer := request.headers.get("referer")) is not None:
-        if _origin_of(referer) not in allowed:
-            raise denied
-    elif site == "same-site":
-        # A sibling origin is not trusted merely because it shares a site.
-        raise denied
+    return _get_authenticated_user(platform, request, x_user_id, x_user_password).id
 
 
 def _is_local_automation(request: Request) -> bool:
@@ -471,7 +428,7 @@ async def batch_gets(request: Request, requests: str) -> list[BatchSubResponse]:
         result
         if isinstance(result, BatchSubResponse)
         else BatchSubResponse(
-            status=HTTPStatus.INTERNAL_SERVER_ERROR, body={"detail": str(result)}
+            status=HTTPStatus.INTERNAL_SERVER_ERROR, body={"detail": "internal server error"}
         )
         for result in results
     ]
@@ -2721,18 +2678,7 @@ _STATIC_DIR: Final = Path(__file__).parent / "static"
 debug_router = APIRouter(include_in_schema=False)
 
 
-def _check_admin_access(request: Request) -> None:
-    from game_platform.admin_auth import admin_session_user_id
-
-    if admin_session_user_id(request) is not None:
-        _check_write_origin(request)
-        return
-    if not _is_local_automation(request):
-        raise HTTPException(HTTPStatus.UNAUTHORIZED, "Google sign-in with an authorized admin account is required.")
-    _check_automation_password(request)
-
-
-AdminAccess = Depends(_check_admin_access)
+AdminAccess = Depends(_require_admin_automation)
 MaintenanceAutomation = Depends(_require_admin_automation)
 
 
@@ -2804,11 +2750,6 @@ def backfill_match_codes(platform: Platform, cursor: str | None = None):
 def index() -> FileResponse:
     """The web build of the shared React Native player application."""
     return FileResponse(_STATIC_DIR / "app/index.html")
-
-
-@debug_router.get("/console")
-def console() -> FileResponse:
-    return FileResponse(_STATIC_DIR / "console.html")
 
 
 @debug_router.get("/portal")
@@ -2915,16 +2856,6 @@ def shared_portal_worker() -> FileResponse:
 @debug_router.get("/static/portal.webmanifest")
 def legacy_portal_manifest() -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/manifest.webmanifest", media_type="application/manifest+json")
-
-
-@debug_router.get("/stats", dependencies=[AdminAccess])
-def stats_page() -> FileResponse:
-    return FileResponse(_STATIC_DIR / "stats.html")
-
-
-@debug_router.get("/feedback", dependencies=[AdminAccess])
-def feedback_page() -> FileResponse:
-    return FileResponse(_STATIC_DIR / "feedback.html")
 
 
 def _catalog_description(game) -> str:
@@ -3315,13 +3246,10 @@ async def _handle_unexpected_exception(request: Request, exc: Exception) -> Resp
     The caller gets only the request id to quote when reporting it."""
     request_id = getattr(request.state, "request_id", None)
     if _is_html_navigation(request):
-        from game_platform.site_pages import admin_document
-
         content = (
             ""
             if request.method == "HEAD"
-            else _error_page_content(HTTPStatus.INTERNAL_SERVER_ERROR, _page_locale(request),
-                                     admin=admin_document(request.url.path) or request.url.path.startswith("/admin/"))
+            else _error_page_content(HTTPStatus.INTERNAL_SERVER_ERROR, _page_locale(request))
         )
         return HTMLResponse(
             content,
@@ -3362,12 +3290,9 @@ def _is_html_navigation(request: Request) -> bool:
     )
 
 
-# Operational routes that people open in a browser on purpose (a health check, the API
-# description, the admin tools): they keep their raw replies, errors included, instead of
-# being redirected to the portal or dressed up as a page.
+# Keep operational and app-link responses machine readable during navigation.
 _RAW_PATHS: Final = frozenset({
     "/health",
-    "/openapi.json",
     "/.well-known/apple-app-site-association",
     "/.well-known/assetlinks.json",
 })
@@ -3396,7 +3321,7 @@ def _page_locale(request: Request) -> str:
     )
 
 
-def _error_page_content(status_code: int, locale: str = i18n.DEFAULT_LOCALE, *, admin: bool = False) -> str:
+def _error_page_content(status_code: int, locale: str = i18n.DEFAULT_LOCALE) -> str:
     """The branded error page, written in [locale]."""
 
     def text(key: str, /, **params: object) -> str:
@@ -3416,7 +3341,7 @@ def _error_page_content(status_code: int, locale: str = i18n.DEFAULT_LOCALE, *, 
     direction = i18n.get_locale(locale).direction
     app_name = text("ui.app_name")
     from game_platform.site_pages import reporting_markup
-    reporting = reporting_markup(admin).decode()
+    reporting = reporting_markup().decode()
 
     return f"""<!doctype html>
 <html lang="{locale}" dir="{direction}">
@@ -3426,8 +3351,7 @@ def _error_page_content(status_code: int, locale: str = i18n.DEFAULT_LOCALE, *, 
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#10131d" />
     <title>{html.escape(label)} · {html.escape(app_name)}</title>
-    <link rel="stylesheet" href="/static/common.css?v=19" />
-    <link rel="stylesheet" href="/static/error.css?v=1" />
+    <link rel="stylesheet" href="/static/error.css?v=2" />
   </head>
   <body class="error-page-body">
     <header class="topbar error-topbar">
@@ -3476,15 +3400,12 @@ async def _branded_browser_responses(
         if key.lower() in {"www-authenticate", "x-request-id", "retry-after"}
     }
     if response.status_code >= 400:
-        from game_platform.site_pages import admin_document
-
         headers["Cache-Control"] = "no-store"
         locale = _page_locale(request)
         headers["Content-Language"] = locale
         headers["Vary"] = "Accept-Language, X-User-Id"
         content = "" if request.method == "HEAD" else _error_page_content(
-            response.status_code, locale,
-            admin=admin_document(request.url.path) or request.url.path.startswith("/admin/"))
+            response.status_code, locale)
         return HTMLResponse(content, status_code=response.status_code, headers=headers)
 
     # JSON routes are for the app's fetch calls, not standalone web pages. When
@@ -3501,18 +3422,10 @@ async def _branded_browser_responses(
 async def _choose_locale(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """Picks the language of the response: the `lang` query parameter, else the language
-    saved on the user named by X-User-Id, else Accept-Language, else English. The user
-    isn't authenticated here (it only picks a language)."""
-    platform = _get_platform(request)
-    user_id = request.headers.get("x-user-id")
-    saved = platform.cached_saved_locale(user_id)
-    if saved is None:
-        # A database read: on the event loop it would stall every request behind it.
-        saved = await run_in_threadpool(platform.saved_locale, user_id)
+    """Start with public preferences. Authentication can supply a saved locale."""
     request.state.locale = i18n.negotiate(
         explicit=request.query_params.get("lang"),
-        saved=saved,
+        saved="",
         accept_language=request.headers.get("accept-language"),
     )
     response = await call_next(request)
@@ -3544,7 +3457,7 @@ class _PrivateResponseCacheMiddleware:
             and scope["method"] not in ("GET", "HEAD", "OPTIONS")
             or path == "/batch"
             or any(path == prefix or path.startswith(prefix + "/")
-                   for prefix in ("/auth", "/matches", "/v2/matches", "/admin", "/v2/admin", "/stats", "/feedback", "/invites", "/game-test", "/game-server-bugs", "/bug-reports"))
+                   for prefix in ("/auth", "/matches", "/v2/matches", "/admin", "/v2/admin", "/feedback", "/invites", "/bug-reports", "/me", "/messenger", "/users/me", "/v2/users/me"))
         )
 
         async def send_private(message: Message) -> None:
@@ -3628,7 +3541,6 @@ def create_app(
     debug_tools: bool = True,
     automation_port: int | None = None,
     master_password: str = "",
-    admin_google_emails: Sequence[str] = (),
     auth_config: AuthConfig | None = None,
     bug_report_config: BugReportConfig | None = None,
     push_config: PushConfig | None = None,
@@ -3643,11 +3555,8 @@ def create_app(
     game_builder_origin: str = "",
     monitor: observability.Monitor | None = None,
 ) -> FastAPI:
-    """[debug_tools] adds the web pages (/, /portal, /console)
-    and the backoffice's /stats and /admin/* endpoints; the admin user pages
-    expose private operational data. Admin HTML and browser API requests need
-    a verified Google session from the fixed email allowlist. Non-browser
-    operational clients require both direct loopback and the master password.
+    """[debug_tools] serves the Portal and operational APIs. Privileged
+    operations require direct loopback and the master password.
     Game authoring only requires direct loopback.
 
     [cors_allow_origins] are the origins whose pages may call the API from a browser;
@@ -3662,11 +3571,9 @@ def create_app(
     # Windows registry associations can otherwise break service-worker loading.
     mimetypes.init()
     mimetypes.add_type("text/javascript", ".js")
-    app = FastAPI(title="BuildPlay", docs_url=None, redoc_url=None)
+    app = FastAPI(title="BuildPlay", openapi_url=None, docs_url=None, redoc_url=None)
     # Allow REST API requests from other domains (browser cross-origin requests).
-    # Player API auth uses explicit headers. The admin cookie is same-site only,
-    # state-changing admin requests check origins, and credentialed cross-origin
-    # cookie responses are not enabled.
+    # Player APIs authenticate with explicit headers.
     if cors_allow_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -3683,7 +3590,6 @@ def create_app(
         hashlib.sha256(f"Bearer {master_password}".encode()).digest() if master_password.strip() else None
     )
     app.state.browser_audit_enabled = browser_audit_enabled
-    app.state.admin_google_emails = frozenset(email.strip().casefold() for email in admin_google_emails if email.strip())
     monitor = monitor if monitor is not None else observability.Monitor()
     app.state.monitor = monitor
     observability.set_current(monitor)
@@ -3708,17 +3614,17 @@ def create_app(
     from game_platform.game_browser_audit import make_router as make_browser_audit_router
     app.include_router(make_browser_audit_router(_get_platform, _require_local))
     from game_platform.game_proposals import make_router as make_proposals_router
-    app.include_router(make_proposals_router(_get_platform, _check_admin_access))
+    app.include_router(make_proposals_router(_get_platform, _require_admin_automation))
     from game_platform.bug_reports import make_router as make_bug_reports_router
     app.include_router(make_bug_reports_router(
-        _get_platform, _check_admin_access, _get_caller_id_or_anonymous, _require_admin_automation))
+        _get_platform, _require_admin_automation, _get_caller_id_or_anonymous, _require_admin_automation))
     from game_platform.safety_reports import install as install_safety_reports
     install_safety_reports(app)
     from game_platform.game_builder import install as install_game_builder
     install_game_builder(app, codex_user=game_builder_codex_user, origin=game_builder_origin)
     app.include_router(router)
     from game_platform.scaling_api import install as install_scaling_api
-    install_scaling_api(app, debug_tools=debug_tools)
+    install_scaling_api(app)
     from game_platform.messenger import install as install_messenger
     install_messenger(app)
     app.include_router(auth_router)
@@ -3728,9 +3634,6 @@ def create_app(
     app.include_router(push_router)
     app.middleware("http")(_choose_locale)
     if debug_tools:
-        from game_platform.admin_auth import install as install_admin_auth
-        install_admin_auth(app, platform_dependency=_get_platform,
-                           write_origin_check=_check_write_origin)
         app.include_router(debug_router)
         # Build environments may symlink the packaged files.
         static_files = StaticFiles(directory=_STATIC_DIR, follow_symlink=True)
@@ -3738,7 +3641,7 @@ def create_app(
         app.middleware("http")(_revalidate_pages)
     app.middleware("http")(_branded_browser_responses)
     from game_platform.site_pages import SitePagesMiddleware
-    app.add_middleware(SitePagesMiddleware, debug_tools=debug_tools)
+    app.add_middleware(SitePagesMiddleware)
     app.add_exception_handler(PlatformError, _handle_platform_error)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected_exception)

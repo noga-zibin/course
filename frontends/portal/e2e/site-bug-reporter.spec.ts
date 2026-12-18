@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {createUser,loginAs,uniqueName} from './helpers';
 
 const label='Report a bug or request a feature';
-const fixture=(admin=true,extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=5"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js" data-admin="${admin}"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><header class="topbar" style="display:flex;align-items:center"><h1>Standalone page</h1></header><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
+const fixture=(extra='')=>`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/static/shared/device-storage.js?v=1"></script><script src="/static/shared/bug-report-outbox.js?v=5"></script><link rel="stylesheet" href="/static/site-bug-report.css"><script src="/static/site-bug-report.js"></script>${extra}</head><body style="margin:0;background:#10141f;color:white;font:16px sans-serif"><main style="padding:28px"><header class="topbar" style="display:flex;align-items:center"><h1>Standalone page</h1></header><p>Page diagnostics and reporting fixture</p><div style="height:160px;background:rgb(255,0,255)"></div><input type="password" value="private-input-secret" aria-label="Fixture password"></main></body></html>`;
 
 test.beforeEach(async({page,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Requires a disposable loopback server.');
@@ -14,7 +14,7 @@ test('standalone bug icon captures a real screenshot and sends redacted diagnost
   await page.route('**/bug-reports',route=>{sent.push({body:route.request().postDataJSON(),headers:route.request().headers()});return route.fulfill({status:201,json:{id:'standalone-manual'}});});
   await page.addInitScript(()=>{
     localStorage.setItem('game-platform.accounts.v1',JSON.stringify([{id:'old-portal-account',password:'private-old-account-password'}]));
-    localStorage.setItem('game-platform.current-account.v1','old-portal-account');
+    localStorage.setItem('game-platform.current-account.v1','signed-out');
   });
   await page.goto('/site-bug-fixture');
   await page.evaluate(async()=>{
@@ -41,7 +41,6 @@ test('standalone bug icon captures a real screenshot and sends redacted diagnost
   const report=sent.find(row=>!row.body.automatic);
   expect(report.headers['x-user-id']).toBeUndefined();expect(report.headers['x-user-password']).toBeUndefined();
   expect(report.body.screenshot).toBe(screenshot);expect(report.body.automatic).toBe(false);
-  expect(report.body.diagnostics.context.adminPage).toBe(true);
   expect(report.body.diagnostics.apiCalls.some((call:any)=>call.path==='/health'&&call.status===200)).toBe(true);
   const diagnostics=JSON.stringify(report.body.diagnostics);
   expect(diagnostics).toContain('Site recorder marker');
@@ -170,7 +169,7 @@ test('standalone automatic diagnostics omit free-form logs and event payloads', 
 test('same-origin embedded pages forward their errors and show one parent icon; a Portal handoff stops standalone reports',async({page})=>{
   const sent:any[]=[];
   await page.route('**/bug-reports',route=>{sent.push(route.request().postDataJSON());return route.fulfill({status:201,json:{id:'frame-automatic'}});});
-  await page.route('**/site-bug-child',route=>route.fulfill({contentType:'text/html',body:fixture(true,'<script>throw new Error("Embedded page exception marker")</script>')}));
+  await page.route('**/site-bug-child',route=>route.fulfill({contentType:'text/html',body:fixture('<script>throw new Error("Embedded page exception marker")</script>')}));
   await page.goto('/site-bug-fixture');
   await page.evaluate(()=>{const frame=document.createElement('iframe');frame.src='/site-bug-child';document.body.append(frame);});
   await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
@@ -222,28 +221,6 @@ test('manual report drafts survive capture and upload failures after closing a b
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect(page.getByText('Thanks! Your report was sent.',{exact:true})).toBeVisible();
 });
-
-for(const unavailable of ['invalid cached locales','unavailable locale script']){
-  test(`admin sign-in can initialize with ${unavailable}`,async({page})=>{
-    await page.addInitScript(invalidCache=>{
-      if(invalidCache)localStorage.setItem('game-platform.i18n-locales.v1',JSON.stringify({locale:'en'}));
-      Object.assign(window,{google:{accounts:{id:{
-        initialize(){},
-        renderButton(container: HTMLElement){
-          const button=document.createElement('button');
-          button.textContent='Test Google sign-in';
-          container.append(button);
-        },
-      }}}});
-    },unavailable==='invalid cached locales');
-    if(unavailable==='unavailable locale script')await page.route('**/static/i18n.js?*',route=>route.abort());
-    await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'synthetic-client'}}));
-    await page.route('**/auth/admin-session',route=>route.fulfill({json:{signed_in:false}}));
-    await page.goto('/auth/admin-login');
-    await expect(page.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
-    await expect(page.getByRole('status')).toHaveText('Sign in with Google to continue.');
-  });
-}
 
 test('offline manual and automatic reports survive closing the page and send on the next visit',async({page,context})=>{
   const sent:any[]=[];

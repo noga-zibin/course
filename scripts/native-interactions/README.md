@@ -1,5 +1,9 @@
 # Native board interaction measurements
 
+<!-- Approved exception to the repository game-specific code rule. -->
+Backgammon and Disc Drop (Connect Four) are approved native interaction
+fixtures. Keep their setup and measurements here, outside shared gameplay.
+
 The fixture plays the pinned Backgammon rules from the live API through setup and both opening rolls. It chooses a legal single-die move, derives the touch coordinates from the renderer, and calculates the expected checker counts and owners by applying that move. Both platforms use the same saved position and run the release app in local UI test mode.
 
 ## Android

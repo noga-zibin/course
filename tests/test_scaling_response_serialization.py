@@ -140,13 +140,13 @@ def test_catalog_indexes_alternative_name_prefixes(paginated_api):
     api, store, _, _, games, _ = paginated_api
     game = store.get_game(games[0])
     store.add_game_version(replace(game, version=game.version + 1,
-                                   alternative_names=("Ajedrez", "Échecs"),
+                                   alternative_names=("Cristal", "Éclat"),
                                    hidden_alternative_names=("Former Counter",)))
 
-    for query in ("AJED", "e\u0301ch", "form"):
+    for query in ("CRIS", "e\u0301cl", "form"):
         results = api.ok("GET", "/v2/games", params={"q": query})["items"]
         assert [result["id"] for result in results] == [game.id]
-        assert results[0]["alternative_names"] == ["Ajedrez", "Échecs"]
+        assert results[0]["alternative_names"] == ["Cristal", "Éclat"]
         assert results[0]["hidden_alternative_names"] == ["Former Counter"]
 
 

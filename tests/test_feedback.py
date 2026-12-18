@@ -74,7 +74,7 @@ def test_feedback_on_a_user_a_game_a_match_and_the_platform(api: Api) -> None:
     rows = {r["target_type"]: r for r in api.ok("GET", "/admin/feedback")["feedback"]}
     assert rows["game"]["context"] == {"game_version": 1, "page": "/static/portal.html#match=x"}
     assert rows["match"]["context"] == {"game_id": game, "game_version": 1, "move_count": 1, "page": "/static/portal.html#match=x"}
-    assert (rows["user"]["target_name"], rows["game"]["target_name"], rows["platform"]["target_name"]) == ("bob", "Poker", "Platform")
+    assert (rows["user"]["target_name"], rows["game"]["target_name"], rows["platform"]["target_name"]) == ("bob", "Amber", "Platform")
     assert rows["match"]["target_name"] == ""  # the admin page looks up the match's game
     assert {r["reporter_name"] for r in rows.values()} == {"ann"}
     # The platform needs no target id.
@@ -193,7 +193,7 @@ def test_the_admin_listing_needs_admin_access() -> None:
     assert client.get("/admin/feedback").status_code == 401
     assert client.get("/admin/feedback", auth=("", "wrong")).status_code == 401
     assert local_client(client.app).get("/admin/feedback").status_code == 200
-    assert "/admin/feedback" not in client.get("/openapi.json").json()["paths"]
+    assert "/admin/feedback" not in client.app.openapi()["paths"]
 
 
 def test_nobody_else_can_list_feedback() -> None:
@@ -202,7 +202,7 @@ def test_nobody_else_can_list_feedback() -> None:
     headers = {"X-User-Id": ann, "X-User-Password": platform._store.get_user(ann).password}
     feedback(platform, ann, "user", bob, text="bad name")
     # A logged-in user (even the sender) gets neither the admin page nor its data.
-    assert client.get("/feedback", headers=headers, follow_redirects=False).status_code == 404
+    assert client.get("/feedback", headers=headers, follow_redirects=False).status_code == 405
     assert client.get("/admin/feedback", headers=headers).status_code == 401
     # And there's no public way to list feedback.
     body = {"kind": "problem", "target_type": "user", "target_id": bob, "text": "bad name again"}
@@ -318,7 +318,7 @@ def test_changing_a_status_needs_admin_access() -> None:
     headers = {"X-User-Id": ann, "X-User-Password": platform._store.get_user(ann).password}
     assert client.post(path, json={"status": "reviewed"}, headers=headers).status_code == 401
     assert platform._store.get_feedback(sent.id).status == "open"
-    assert path not in str(client.get("/openapi.json").json()["paths"])
+    assert path not in str(client.app.openapi()["paths"])
 
 
 def test_wrong_statuses_and_unknown_feedback_are_refused() -> None:

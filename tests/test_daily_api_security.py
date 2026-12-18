@@ -41,7 +41,7 @@ def test_account_ownership_does_not_authorize_global_game_changes(method, suffix
     assert result.status_code == 401
     assert api.platform._store.get_game(game_id).published
     assert not api.platform._store.get_game(game_id).deleted
-    assert api.platform._store.get_game(game_id).name == "Poker"
+    assert api.platform._store.get_game(game_id).name == "Amber"
 
 
 @pytest.mark.parametrize("method,suffix,body,expected", [("PATCH", "", {"name": "Changed"}, 200), ("DELETE", "", None, 204), ("POST", "/unpublish", None, 200)])
@@ -61,7 +61,7 @@ def test_local_worker_can_edit_but_legacy_game_password_cannot():
     assert api.client.patch(path, auth=("builder", SECRET), json={"name": "Rejected"}).status_code == 401
 
 
-@pytest.mark.parametrize("path,method", [("/admin/stats", "GET"), ("/v2/admin/users", "GET"), ("/game-proposals", "GET"), ("/game-proposals/anything", "DELETE")])
+@pytest.mark.parametrize("path,method", [("/admin/stats", "GET"), ("/game-proposals", "GET"), ("/game-proposals/anything", "DELETE")])
 def test_remote_requests_cannot_use_protected_operations(path, method):
     client = TestClient(create_app())
     for auth in (None, ("admin", ""), ("admin", "anything")):
@@ -82,7 +82,7 @@ def test_batch_cannot_access_private_admin_collections():
     user = api.new_user("player")
     import json
     response = api.client.get("/batch", params={"requests": json.dumps(["/admin/stats", "/v2/admin/users"])}, headers=credentials(api, user))
-    assert [row["status"] for row in response.json()] == [401, 401]
+    assert [row["status"] for row in response.json()] == [401, 404]
 
 
 def test_credentials_private_profiles_and_admin_errors_are_never_http_cached():
@@ -195,7 +195,7 @@ def test_only_the_private_listener_and_loopback_peer_can_author_games():
     ("GET", "/admin/maintenance"), ("POST", "/admin/maintenance/account-deletions"),
     ("POST", "/admin/maintenance/match-codes"), ("DELETE", "/admin/users/fixture"),
     ("DELETE", "/admin/games/fixture"), ("GET", "/admin/bug-reports"),
-    ("GET", "/admin/stats"), ("GET", "/v2/admin/users"),
+    ("GET", "/admin/stats"),
     ("GET", "/game-proposals"), ("DELETE", "/game-proposals/fixture"),
 ])
 def test_local_builder_cannot_administer_the_platform(method, path):
@@ -210,3 +210,36 @@ def test_admin_automation_fails_closed_without_configuration():
     client = local_client(create_app())
     assert client.get("/admin/stats").status_code == 401
     assert client.get("/admin/maintenance").status_code == 401
+
+
+def test_profile_details_require_matching_credentials_even_in_lists_and_batches():
+    import json
+
+    api = Api()
+    owner = api.new_user("Owner", tokens=27)
+    visitor = api.new_user("Visitor")
+    api.ok("PATCH", f"/users/{owner}", as_user=owner, json={"locale": "de", "theme": "gamenight"})
+    paths = [f"/users/{owner}", f"/users?ids={owner},{visitor}", "/auth/me"]
+    for headers in ({}, {"X-User-Id": owner}, credentials(api, visitor),
+                    {**credentials(api, visitor), "X-User-Id": owner}, credentials(api, owner)):
+        own = headers == credentials(api, owner)
+        batch = api.client.get("/batch", params={"requests": json.dumps(paths)}, headers=headers)
+        assert batch.headers["cache-control"] == "private, no-store"
+        single, many, session = batch.json()
+        assert single["status"] == many["status"] == 200
+        profile = api.client.get(paths[0], headers=headers).json()
+        assert profile == single["body"] == many["body"][0]
+        assert profile["display_name"] == "Owner"
+        assert "password" not in profile and "linked_accounts" not in profile
+        assert profile["locale"] == ("de" if own else "")
+        assert profile["theme"] == ("gamenight" if own else "")
+        assert profile["token_balance"] == (27 if own else None)
+        assert bool(profile["user_code"]) is own
+        assert bool(profile["created_at"]) is own
+        assert bool(profile["updated_at"]) is own
+        if headers in (credentials(api, owner), credentials(api, visitor)):
+            assert session["status"] == 200
+            assert session["body"]["user_id"] == headers["X-User-Id"]
+            assert session["body"]["password"] == headers["X-User-Password"]
+        else:
+            assert session["status"] == 401

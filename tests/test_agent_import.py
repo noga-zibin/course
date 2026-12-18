@@ -421,7 +421,7 @@ def test_imported_game_roundtrips_existing_file_storage(tmp_path):
 
 
 def test_openapi_documents_complete_payload(api):
-    schema = api.client.get('/openapi.json').json()
+    schema = api.client.app.openapi()
     body = schema['paths']['/games']['post']['requestBody']
     payload_schema = body["content"]["application/json"]["schema"]
     required = payload_schema["required"]

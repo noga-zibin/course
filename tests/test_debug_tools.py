@@ -12,15 +12,11 @@ from game_platform.schemas import (
     UserCreate,
     UserUpdate,
 )
-from game_platform.tests.helpers import Api, login_google_admin
+from game_platform.tests.helpers import Api
 
 DEBUG_PATHS = (
-    "/console",
     "/portal",
     "/static/welcome.html",
-    "/static/common.css",
-    "/static/common.js",
-    "/static/console.js",
     "/static/app/entry.json",
     "/portal-worker.js",
 )
@@ -28,17 +24,7 @@ DEBUG_PATHS = (
 
 @pytest.mark.parametrize("path", DEBUG_PATHS)
 def test_debug_pages_are_served(api: Api, path: str) -> None:
-    if path == "/console":
-        api.client.app.state.admin_google_emails = frozenset({"admin-fixture@example.test"})
-        denied = api.client.get(path, follow_redirects=False)
-        assert denied.status_code == 303
-        assert denied.headers["location"].startswith("/auth/admin-login?next=")
-        login_google_admin(api.client)
-        response = api.client.get(path, follow_redirects=False)
-        assert response.status_code == 200
-        assert response.headers["content-type"].startswith("text/html")
-    else:
-        assert api.request("GET", path).status_code == 200
+    assert api.request("GET", path).status_code == 200
 
 
 def test_root_serves_the_shared_player_application(api: Api) -> None:
@@ -58,7 +44,7 @@ def test_debug_tools_can_be_disabled() -> None:
 
 
 def test_debug_endpoints_are_not_in_the_api_schema(api: Api) -> None:
-    paths = api.ok("GET", "/openapi.json")["paths"]
+    paths = api.client.app.openapi()["paths"]
     assert all(not path.startswith(("/admin/", "/v2/admin")) for path in paths)
     assert sorted(path for path in paths if not path.startswith("/v2/") and path != "/storage/capabilities") == [
         "/auth/app-sessions",
@@ -245,10 +231,10 @@ def test_debug_endpoints_are_not_in_the_api_schema(api: Api) -> None:
         InviteCreate,
     ],
 )
-def test_request_examples_shown_in_the_console_are_valid(
+def test_request_schema_examples_are_valid(
     api: Api, model: type[BaseModel]
 ) -> None:
-    document = api.ok("GET", "/openapi.json")
+    document = api.client.app.openapi()
     schema = (document["paths"]["/games/{game_id}"]["patch"]["requestBody"]
               ["content"]["application/json"]["schema"] if model is GameUpdate
               else document["components"]["schemas"][model.__name__])
@@ -266,31 +252,6 @@ def test_unconfigured_admin_access_is_disabled() -> None:
     assert client.get("/admin/stats").status_code == 401
 
 
-def test_google_protects_html_while_loopback_still_protects_api() -> None:
-    client = TestClient(create_app(admin_google_emails=["admin@example.test"], master_password=TEST_MASTER))
-
-    def status(path: str, auth: tuple[str, str] | None = None) -> int:
-        if auth is None:
-            return client.get(path, follow_redirects=False).status_code
-        return client.get(path, auth=auth, follow_redirects=False).status_code
-
-    assert {
-        "stats, no password": status("/stats"),
-        "stats, right password": status("/stats", ("admin", "s3cret")),
-        "console, no password": status("/console"),
-        "API, no password": status("/games"),
-    } == {
-        "stats, no password": 303,
-        "stats, right password": 303,
-        "console, no password": 303,
-        "API, no password": 200,
-    }
-    response = client.get("/admin/stats")
-    assert response.status_code == 401
-    assert "www-authenticate" not in response.headers
-    assert local_client(client.app).get("/admin/stats").status_code == 200
-
-
 def test_browsers_revalidate_pages_and_scripts(api: Api) -> None:
     def cache_control(path: str) -> str | None:
         return api.request("GET", path).headers.get("cache-control")
@@ -300,10 +261,9 @@ def test_browsers_revalidate_pages_and_scripts(api: Api) -> None:
     } == {"/portal": "no-cache", "/portal-worker.js": "no-cache", "/games": None}
 
 
-def test_retired_pages_are_gone_even_when_browser_admin_is_enabled(api: Api) -> None:
+def test_retired_pages_are_gone(api: Api) -> None:
     client = api.client
-    login_google_admin(client)
-    for path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/browse",
+    for path in ("/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc", "/browse",
                  "/static/browse.html", "/static/browse.js",
                  "/static/bug-reports.html", "/static/bug-reports.js"):
         assert client.get(path, follow_redirects=False).status_code == 404, path
@@ -311,5 +271,5 @@ def test_retired_pages_are_gone_even_when_browser_admin_is_enabled(api: Api) -> 
     response = client.get("/bug-reports", follow_redirects=False)
     assert response.status_code == 405
     assert response.headers["allow"] == "POST"
-    assert set(client.get("/openapi.json").json()["paths"]["/bug-reports"]) == {"post"}
-    assert client.get("/admin/bug-reports").status_code == 200
+    assert set(client.app.openapi()["paths"]["/bug-reports"]) == {"post"}
+    assert client.get("/admin/bug-reports").status_code == 401

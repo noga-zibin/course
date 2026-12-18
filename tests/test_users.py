@@ -56,6 +56,7 @@ def test_create_and_get_a_guest_user(api: Api) -> None:
     }
     assert api.ok("GET", f"/users/{user['id']}") == {
         **user_without_password,
+        "user_code": "", "created_at": None, "updated_at": None,
         "original_picture_url": None,
         "token_balance": None, "last_token_grant_day": None,
         "free_tokens_granted": None, "is_verified": None,
@@ -178,7 +179,7 @@ def test_users_can_change_their_own_display_name(api: Api) -> None:
     ) == ["Value error, give at least one profile field"]
 
 
-def test_passwords_are_saved_and_only_shown_by_the_debug_tools(
+def test_passwords_survive_restart_but_stay_out_of_public_profiles(
     api: Api, tmp_path: Path
 ) -> None:
     path = tmp_path / "data.json"

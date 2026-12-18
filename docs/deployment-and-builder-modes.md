@@ -92,7 +92,7 @@ Only local static UI changes become visible immediately in that preview.
 
 | Mode | Allowed player counts | Required check |
 | --- | --- | --- |
-| True solo (e.g. Solitaire) | Include 1 | One human, zero computers; start immediately, continue with next turn `[0]`, finish with `null` |
+| True solo | Include 1 | One human, zero computers; start immediately, continue with next turn `[0]`, finish with `null` |
 | One human vs computers | Include 2 or more | Computers receive turns and the game's code submits their moves |
 | Local multiplayer testing | Include 2 or more | Playtest all human seats in the same browser |
 | Online multiplayer | Include 2 or more | A second account joins the shared match URL; turns synchronize across browsers |

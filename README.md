@@ -1111,7 +1111,7 @@ and token payouts).
 - **Randomness comes from `ctx.random`.** The server seeds it per call, so every
   call is reproducible and a match replays exactly.
 - **Hidden state stays on the server.** Only filtered `viewFor` views leave the server for those games, so hidden
-  information (like poker hands) stays hidden.
+  information (like private hands) stays hidden.
 - **Handle seat changes.** Games that allow leaving or joining mid-match implement
   `playerLeft` / `playerJoined`; a player who leaves keeps their seat index and
   becomes inactive.

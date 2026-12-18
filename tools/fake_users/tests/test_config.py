@@ -28,8 +28,8 @@ def test_allow_remote_target_must_be_exactly_true(tmp_path):
 
 
 def test_settings_changes_are_checked_and_converted():
-    s = settings_from_dict({"max_users": "8", "users_per_hour": "30", "skip_games": "Debug, Poker"})
-    assert (s.max_users, s.users_per_hour, s.skip_games) == (8, 30.0, ("Debug", "Poker"))
+    s = settings_from_dict({"max_users": "8", "users_per_hour": "30", "skip_games": "Debug, Amber"})
+    assert (s.max_users, s.users_per_hour, s.skip_games) == (8, 30.0, ("Debug", "Amber"))
     with pytest.raises(ConfigError, match="unknown settings: nope"):
         settings_from_dict({"nope": 1})
     with pytest.raises(ConfigError, match="think_min_seconds <= think_max_seconds"):

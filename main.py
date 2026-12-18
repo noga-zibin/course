@@ -78,11 +78,6 @@ def make_translator(config: Config) -> Translator | None:
 
 def warn_about_insecure_setup(config: Config, platform: GamePlatform) -> None:
     """Logs problems that are fine in development and dangerous on the internet."""
-    if config.debug_tools and not config.auth.google.client_id:
-        logger.warning(
-            "debug_tools is on without Google sign-in; "
-            "browser admin access is unavailable"
-        )
     if getattr(platform._store, "scalable", False):
         return  # Full-database hygiene checks belong to offline maintenance.
     weak = [u.id for u in platform.all_data().users if u.password == u.id]
@@ -258,7 +253,6 @@ def main() -> None:
             debug_tools=config.debug_tools,
             automation_port=8003 if args.slot_port else config.server.port,
             master_password=config.master_password,
-            admin_google_emails=config.admin_google_emails,
             auth_config=config.auth,
             bug_report_config=config.bug_reports,
             push_config=push_config,

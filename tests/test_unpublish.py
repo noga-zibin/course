@@ -93,6 +93,6 @@ def test_unpublish_survives_restart_without_exposing_source(tmp_path: Path):
         assert client.request('GET', f'/games/{game}', as_user=owner).status_code == 404
         hidden = restored.get_game(game)
         assert hidden.published is False
-        assert hidden.code == '<div>poker</div>'
+        assert hidden.code == '<div>amber</div>'
     finally:
         restored.close()

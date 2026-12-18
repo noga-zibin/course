@@ -1,3 +1,33 @@
+:root {
+  color-scheme: dark;
+  --color-bg-0: #090d17;
+  --color-text-primary: #f5f7ff;
+  --color-text-secondary: #c8d3e8;
+  --color-text-tertiary: #91a4c6;
+  --color-border-3: #3c527a;
+  --color-accent-hover: #78a0ff;
+}
+
+* { box-sizing: border-box; }
+body {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  color: var(--color-text-primary);
+  font: 13px Inter, "Trebuchet MS", sans-serif;
+}
+a { color: var(--color-accent-hover); }
+.error-topbar, .app-home-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.error-topbar { padding: 12px 16px; background: #111827; }
+.app-home-link { text-decoration: none; color: inherit; }
+.app-home-link h1 { font-size: 18px; margin: 0; }
+.app-brand-mark { font-size: 24px; color: var(--color-accent-hover); }
+.spacer { flex: 1; }
+
 .error-page-body {
   min-height: 100vh;
   height: auto;

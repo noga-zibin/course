@@ -99,7 +99,7 @@ def test_cached_client_zero_computers_still_creates_one_human_seat(api: Api) -> 
 
 
 def test_api_schema_has_no_retired_match_options(api: Api) -> None:
-    schema = api.client.get("/openapi.json").json()
+    schema = api.client.app.openapi()
     properties = schema["components"]["schemas"]["MatchCreate"]["properties"]
     assert "private" not in properties
     for name in ("MatchOut", "MatchSummaryOut"):

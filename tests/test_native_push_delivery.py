@@ -70,7 +70,7 @@ def setup_message():
         delivery="expo", platform="ios", p256dh="", auth="", created_at=now, updated_at=now,
     )
     store.put_push_subscription(subscription)
-    message = PushMessage(subscription=subscription, title="Chess", body="Your turn",
+    message = PushMessage(subscription=subscription, title="Quartz", body="Your turn",
                           url="/portal#match=123", tag="match-123-turn", notification_id="notice-1")
     return store, message
 

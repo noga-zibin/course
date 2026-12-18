@@ -59,7 +59,7 @@ test('record data carries totals, streak and the per-game breakdown', () => {
     last_played_at: '2026-12-09T15:00:00Z',
     played_games: [
       {game_id: 'tic-tac-toe', wins: 2, losses: 0, draws: 0, matches: 2},
-      {game_id: 'gomoku', wins: 0, losses: 1, draws: 0, matches: 1},
+      {game_id: 'fixture-b', wins: 0, losses: 1, draws: 0, matches: 1},
     ],
     daily: {
       day: '2026-12-09', streak: 1, best_streak: 2, counted_today: true,

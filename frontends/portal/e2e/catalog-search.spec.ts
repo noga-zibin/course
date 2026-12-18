@@ -4,7 +4,7 @@ import path from 'node:path';
 import {createUser,loginAs,uniqueName} from './helpers';
 
 const packageFixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bundled-tictactoe.json'),'utf8'));
-const names=['Cobalt Alpha','Cobalt Bravo','Cobalt Charlie','Cobalt Delta','Cobalt Echo','Cobalt Foxtrot','Cobalt Golf','Cobalt Hotel','Chess'];
+const names=['Cobalt Alpha','Cobalt Bravo','Cobalt Charlie','Cobalt Delta','Cobalt Echo','Cobalt Foxtrot','Cobalt Golf','Cobalt Hotel','Quartz'];
 const games=names.map((name,index)=>({...packageFixture,id:`search-fixture-${index}`,name,description:'A disposable search fixture.',cover_url:null,
   alternative_names:name==='Cobalt Foxtrot'?['Arctic Fox']:[],
   hidden_alternative_names:name==='Cobalt Foxtrot'?['Former Cove']:[]}));
@@ -81,14 +81,14 @@ test('late suggestions cannot replace newer typing and a real suggestion tap ope
   try{
     await page.goto('/portal#games');const search=page.getByRole('combobox',{name:'Search games',exact:true});
     await search.fill('co');await started;
-    const latest=page.waitForResponse(response=>new URL(response.url()).pathname==='/v2/games'&&new URL(response.url()).searchParams.get('q')==='chess');
-    await search.fill('chess');await (await latest).finished();await expect(page.getByRole('option',{name:'Chess',exact:true})).toBeVisible();
-    await expect.poll(()=>observed.queries.includes('chess')).toBe(true);
+    const latest=page.waitForResponse(response=>new URL(response.url()).pathname==='/v2/games'&&new URL(response.url()).searchParams.get('q')==='quartz');
+    await search.fill('quartz');await (await latest).finished();await expect(page.getByRole('option',{name:'Quartz',exact:true})).toBeVisible();
+    await expect.poll(()=>observed.queries.includes('quartz')).toBe(true);
     release();await page.waitForTimeout(150);
     await expect(page.getByRole('option')).toHaveCount(1);await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toHaveCount(0);
-    if(info.project.name==='mobile')await page.getByRole('option',{name:'Chess',exact:true}).tap();
-    else await page.getByRole('option',{name:'Chess',exact:true}).click();
-    await expect(page.getByRole('heading',{name:'Chess',exact:true})).toBeVisible();
+    if(info.project.name==='mobile')await page.getByRole('option',{name:'Quartz',exact:true}).tap();
+    else await page.getByRole('option',{name:'Quartz',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Quartz',exact:true})).toBeVisible();
     expect(observed.invalid).toEqual([]);
   }finally{release();}
 });
@@ -141,7 +141,7 @@ test('both game carousels load additional pages at the horizontal edge',async({p
       await expect.poll(requestedPages,{timeout:1000}).toEqual(['empty','last']);
     }).toPass({timeout:10000});
     await row.evaluate(element=>{element.scrollLeft=element.scrollWidth;});
-    await expect(row.getByRole('link',{name:`Play ${kind} Chess`,exact:true})).toBeVisible();
+    await expect(row.getByRole('link',{name:`Play ${kind} Quartz`,exact:true})).toBeVisible();
   }
 });
 

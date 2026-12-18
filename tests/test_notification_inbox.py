@@ -41,7 +41,7 @@ def test_inbox_works_without_push_and_is_private_and_idempotently_read():
     entry, = page["items"]
     assert entry["event"] == "turn"
     assert entry["match_id"] == match
-    assert entry["body"] == "alice moved. Your turn in Poker"
+    assert entry["body"] == "alice moved. Your turn in Amber"
     assert entry["url"] == "/match/" + api.platform._store.get_match(match).invite_code
     assert entry["read_at"] is None
     assert _feed(api, other)["items"] == []

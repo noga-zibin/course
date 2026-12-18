@@ -68,7 +68,7 @@ test('authored rules and tutorial translate literally and restore source fields 
 });
 
 test('player copy removes internal renderer names and markers without changing ordinary copy',()=>{
-  for(const name of ['Chess (Declarative)','Chess [DECLARATIVE]','Chess — declarative','Declarative: Chess'])assert.equal(playerText(name),'Chess');
+  for(const name of ['Quartz (Declarative)','Quartz [DECLARATIVE]','Quartz — declarative','Declarative: Quartz'])assert.equal(playerText(name),'Quartz');
   assert.equal(playerText('Unsupported declarative UI format'),'Unsupported UI format');
   assert.equal(playerText('A declarative game.\nUse highlighted destinations.'),'A game.\nUse highlighted destinations.');
   assert.equal(playerText('  {name} ·\n'), '  {name} ·\n');
@@ -76,20 +76,20 @@ test('player copy removes internal renderer names and markers without changing o
 
 test('cached catalogs and pinned game translations hide renderer terminology while source packages stay intact',async()=>{
   const values=new Map<string,string>();
-  values.set('game-platform.i18n-bundle.v1:es',JSON.stringify({data:{messages:{'test.error':'Cannot open Declarative game {name}.'},games:{'internal-name':{version:2,name:'Ajedrez (Declarative)',description:'Juego declarative.'}}}}));
+  values.set('game-platform.i18n-bundle.v1:es',JSON.stringify({data:{messages:{'test.error':'Cannot open Declarative game {name}.'},games:{'internal-name':{version:2,name:'Cristal (Declarative)',description:'Juego declarative.'}}}}));
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>values.set(key,value)}});
-  const game={id:'internal-name',version:2,name:'Chess (Declarative)',description:'A declarative game.',game_logic_rules:'Declarative: take turns.',game_ui_rules:'Use the declarative board.',tutorial_text:'Play declarative chess.',server_code:'const engine="declarative";',renderer_type:'declarative',declarative_ui:{strings:{title:'Declarative Chess'}},translations:{es:{display_name:'Ajedrez [Declarative]',short_description:'Juego declarative.',game_logic_rules:'Declarative: turnos.',game_ui_rules:'Tablero declarative.',tutorial_strings:{'Play declarative chess.':'Juega declarative ajedrez.'}}}};
+  const game={id:'internal-name',version:2,name:'Quartz (Declarative)',description:'A declarative game.',game_logic_rules:'Declarative: take turns.',game_ui_rules:'Use the declarative board.',tutorial_text:'Play declarative quartz.',server_code:'const engine="declarative";',renderer_type:'declarative',declarative_ui:{strings:{title:'Declarative Quartz'}},translations:{es:{display_name:'Cristal [Declarative]',short_description:'Juego declarative.',game_logic_rules:'Declarative: turnos.',game_ui_rules:'Tablero declarative.',tutorial_strings:{'Play declarative quartz.':'Juega declarative cristal.'}}}};
   const original=JSON.stringify(game);
   try{
     await configureI18n('','es',true);
     const localized=localizeGame(game);
-    assert.equal(localized.name,'Ajedrez');assert.equal(localized.description,'Juego.');
-    assert.equal(t('test.error',{name:'Chess (Declarative)'},'Unavailable'),'Cannot open game Chess.');
-    assert.equal(copyText('Play {v0}',{v0:'Chess (Declarative)'}),'Jugar a Chess');
+    assert.equal(localized.name,'Cristal');assert.equal(localized.description,'Juego.');
+    assert.equal(t('test.error',{name:'Quartz (Declarative)'},'Unavailable'),'Cannot open game Quartz.');
+    assert.equal(copyText('Play {v0}',{v0:'Quartz (Declarative)'}),'Jugar a Quartz');
     for(const key of ['name','description','game_logic_rules','game_ui_rules','tutorial_text'] as const)assert.doesNotMatch(localized[key],/declarative/i);
-    const pinned=localizeGame({...game,version:1});assert.equal(pinned.name,'Ajedrez');
+    const pinned=localizeGame({...game,version:1});assert.equal(pinned.name,'Cristal');
     await configureI18n('','en',true);
-    const restored=localizeGame(localized);assert.equal(restored.name,'Chess');assert.equal(restored.description,'A game.');
+    const restored=localizeGame(localized);assert.equal(restored.name,'Quartz');assert.equal(restored.description,'A game.');
     assert.equal(Reflect.get(restored,'_sourceText').name,game.name);assert.equal(restored.server_code,game.server_code);assert.equal(restored.renderer_type,'declarative');assert.deepEqual(restored.declarative_ui,game.declarative_ui);
     assert.equal(JSON.stringify(game),original);
   }finally{await configureI18n('','en',true);}

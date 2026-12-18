@@ -44,7 +44,7 @@ def test_match_link_previews_joining_and_watching_without_recording_invite_views
     response = api.client.get(path, headers={"User-Agent": "WhatsApp/2.26.1"})
     assert response.status_code == 200
     assert ('<meta property="og:title" '
-            'content="Yoav Zibin invites you to play Poker on BuildPlay">') in response.text
+            'content="Yoav Zibin invites you to play Amber on BuildPlay">') in response.text
     assert '<meta property="og:description" content="Open BuildPlay to join this match.">' in response.text
     assert store.get_invite(token) == invite
 
@@ -52,7 +52,7 @@ def test_match_link_previews_joining_and_watching_without_recording_invite_views
     api.ok("POST", f"/matches/{match['id']}/join", as_user=other)
     response = api.client.get(path)
     assert response.status_code == 200
-    assert '<meta property="og:title" content="Watch Poker on BuildPlay">' in response.text
+    assert '<meta property="og:title" content="Watch Amber on BuildPlay">' in response.text
     assert 'id="root"' in response.text
     assert store.get_invite(token) == invite
 

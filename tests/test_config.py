@@ -111,12 +111,12 @@ def test_invalid_configs_are_rejected(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost", "0.0.0.0", "::", "10.0.0.5", "example.com"])
-def test_admin_google_configuration_does_not_require_a_shared_game_master_on_any_bind_host(tmp_path, host):
+def test_retired_admin_allowlist_is_ignored_on_any_bind_host(tmp_path, host):
     config = load_config(_write_config(tmp_path, {
         "server": {"host": host},
         "auth": {"google": {"client_id": "fixture-client"}},
         "admin_google_emails": ["teacher@example.test"],
     }))
     assert config.master_password == ""
-    assert config.admin_google_emails == ("teacher@example.test",)
+    assert not hasattr(config, "admin_google_emails")
     assert config.server.host == host

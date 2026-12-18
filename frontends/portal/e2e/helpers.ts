@@ -3,15 +3,6 @@ import path from 'node:path';
 import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 // Privileged fixture calls use the standalone server directly on loopback.
 export const E2E_ADMIN_HEADERS={Accept:'application/json',Authorization:'Bearer e2e-test-master'};
-export async function loginAdmin(page:Page){
-  const health=await page.context().request.get('/health');
-  const origin=new URL(health.url()).origin;
-  if(!['127.0.0.1','localhost'].includes(new URL(origin).hostname))throw new Error('Admin provider fixture requires the disposable loopback server.');
-  const response=await page.context().request.post(`${origin}/auth/admin-session`,{data:{id_token:'loopback-admin-google-fixture'}});
-  expect(response.ok(),await response.text()).toBeTruthy();
-  const cookie=(await page.context().cookies(origin)).find(item=>item.name==='__Host-buildplay-admin');
-  expect(cookie,'The browser must receive the Secure Google admin session cookie.').toBeTruthy();
-}
 export const uniqueName=(prefix:string)=>`${prefix} ${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 export async function expectReplyAboveKeyboard(page:Page,input:Locator,send:Locator) {

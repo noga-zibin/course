@@ -10,13 +10,13 @@ from game_platform.json_file_store import JsonFileStore
 from game_platform.config import Config
 from game_platform.main import purge_example_data, warn_about_insecure_setup
 from game_platform.service import GamePlatform
-from game_platform.tests.helpers import Api, login_google_admin
+from game_platform.tests.helpers import Api
 
 
 def test_stats_count_users_games_and_matches(api: Api) -> None:
     alice, bob = api.new_user("alice"), api.new_user("bob")
     game_id = api.new_game(owner=alice)
-    api.ok("PATCH", f"/games/{game_id}", as_user=alice, json={"name": "Poker 2", "all_state_public": True})
+    api.ok("PATCH", f"/games/{game_id}", as_user=alice, json={"name": "Amber 2", "all_state_public": True})
     match_id = api.new_match(owner=alice, game_id=game_id, joiners=[bob], start=True)
     api.move(match_id, as_user=alice, next_turn=1, state={"n": 1})
     api.new_match(owner=bob, game_id=game_id)
@@ -37,7 +37,7 @@ def test_stats_count_users_games_and_matches(api: Api) -> None:
     assert stats["games"]["per_game"] == [
         {
             "game_id": game_id,
-            "name": "Poker 2",
+            "name": "Amber 2",
             "versions": 2,
             "matches": 2,
             "deleted": False,
@@ -57,22 +57,17 @@ def test_stats_of_an_empty_platform(api: Api) -> None:
     assert (stats["users"]["total"], stats["matches"]["avg_moves_per_match"]) == (0, 0)
 
 
-def test_admin_pages_use_google_sessions_and_machine_apis_keep_their_contract() -> None:
-    client = TestClient(create_app(admin_google_emails=["admin-fixture@example.test"]))
-    assert client.get("/stats", follow_redirects=False).status_code == 303
-    assert client.get("/admin/stats").status_code == 401
-    assert client.delete("/admin/users/x").status_code == 401
-    for path in ("/stats", "/console"):
-        response = client.get(path, auth=("", "s3cret"), follow_redirects=False)
-        assert response.status_code == 303
-        assert response.headers["location"].startswith("/auth/admin-login?next=")
-    login_google_admin(client)
-    assert client.get("/stats", follow_redirects=False).status_code == 200
+def test_retired_pages_and_collection_browser_are_gone(api: Api) -> None:
     for path in ("/admin", "/admin/login", "/admin/invites", "/admin/ratings", "/admin/conversion-funnel",
+                 "/auth/admin-login", "/auth/admin-session", "/stats", "/console",
                  "/static/admin.html", "/static/admin.js", "/static/ratings.html", "/static/ratings.js",
-                 "/v2/admin/referrals/summary", "/v2/admin/referrals/users"):
-        assert client.get(path, follow_redirects=False).status_code == 404
-    assert client.get("/admin/stats").status_code == 200
+                 "/static/admin-login.html", "/static/console.html", "/static/feedback.html",
+                 "/static/stats.html", "/v2/admin/users", "/v2/admin/matches", "/v2/admin/translations"):
+        for client in (api.client, api.local):
+            assert client.get(path, follow_redirects=False).status_code == 404, path
+    assert api.client.get("/feedback").status_code == 405  # POST still accepts player feedback.
+    assert api.client.get("/admin/stats").status_code == 401
+    assert api.client.delete("/admin/users/x").status_code == 401
 
 
 def test_admin_deletes_a_user_and_their_matches_preserving_platform_games(api: Api) -> None:

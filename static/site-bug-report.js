@@ -3,8 +3,6 @@
 (function () {
   "use strict";
   if (window.SiteBugReporter?.active) return;
-  const adminPage = document.currentScript?.dataset.admin === "true";
-  const adminUser = document.currentScript?.dataset.adminUser;
   const nativeFetch = window.fetch?.bind(window);
   const stamp = () => new Date().toISOString();
   const logs = [], apiCalls = [], events = [], pages = [];
@@ -38,12 +36,11 @@
     try {
       const remembered = rememberedAccounts();
       for (const account of remembered) if (account?.password) secrets.add(account.password);
-      if (adminPage) return null;
       return window.Auth?.current?.() || remembered.find(account => account.id === currentSnapshot()) || null;
     } catch {return null;}
   }
   function syncScope() {
-    const user = identity(), next = adminPage ? "admin-session" : user?.id || "visitor";
+    const user = identity(), next = user?.id || "visitor";
     if (scope !== next) {
       dismissConsent?.();
       scope = next; sessionId = `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -97,7 +94,7 @@
   function snapshot(context = {}, automaticError) {
     const user = syncScope();
     const result = {version: 1, sessionId, capturedAt: stamp(), context: clean({platform: "web", path: path(location.href),
-      user: user ? {id: user.id, displayName: user.display_name} : null, adminPage,
+      user: user ? {id: user.id, displayName: user.display_name} : null,
       viewport: {width: innerWidth, height: innerHeight}, online: navigator.onLine, userAgent: navigator.userAgent,
       webAssets: Array.from(document.scripts).filter(script => script.src).map(script => path(script.src)).slice(0, 25), ...context}),
       ...(automaticError ? {automatic_error: automaticError} : {}),
@@ -140,14 +137,13 @@
     () => globalThis.crypto?.randomUUID?.() || `site-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`,
     () => navigator.onLine !== false);
   function delivery(user) {
-    const reportScope = JSON.stringify(adminUser ? [location.origin, "admin", adminUser] : [location.origin, user?.id ?? null]);
+    const reportScope = JSON.stringify([location.origin, user?.id ?? null]);
     const send = async (body, id) => {
       const headers = {"Content-Type": "application/json", ...(id ? {"Idempotency-Key": id} : {}),
-        ...(adminUser ? {"X-Bug-Report-Admin-User": adminUser} : {}),
         ...(user?.id && user?.password ? {"X-User-Id": user.id, "X-User-Password": user.password} : {})};
       const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 20_000);
       try {
-        const response = await nativeFetch("/bug-reports", {method: "POST", credentials: adminUser ? "same-origin" : "omit",
+        const response = await nativeFetch("/bug-reports", {method: "POST", credentials: "omit",
           headers, body: JSON.stringify(body), signal: controller.signal});
         if (!response.ok) throw Object.assign(new Error(String(response.status)), {status: response.status});
         return await response.json();
@@ -162,7 +158,7 @@
   function flushReports(immediate = false) {
     if (!topLevel || claimed || !outbox || !nativeFetch) return;
     const user = syncScope(), activeScope = scope;
-    const owners = adminPage ? [user] : [null, ...rememberedAccounts().filter(account => account?.id && account?.password), user];
+    const owners = [null, ...rememberedAccounts().filter(account => account?.id && account?.password), user];
     const senders = new Map(owners.map(owner => {
       const {reportScope, send} = delivery(owner);
       return [reportScope, send];
@@ -457,7 +453,7 @@
     }
     if (captureFailed) content.append(element("p", {class: "site-bug-capture-note", textContent: t("ui.site_bug.capture_unavailable", "Screenshot unavailable. You can still send the report.")}));
     content.append(element("label", {htmlFor: text.id, textContent: t("ui.site_bug.field", "Bug or feature request")}), text, failure, send);
-    // Standalone and admin pages may have no profile menu.
+    // Standalone pages may have no profile menu.
     if (outbox) {
       const {reportScope} = delivery(syncScope());
       const preference = element("button", {type:"button", hidden:true});

@@ -7,24 +7,22 @@ from game_platform.api import create_app
 
 
 STORAGE = '/static/shared/device-storage.js?v=1'
-MARKER = '/static/site-bug-report.js?v=18'
+MARKER = '/static/site-bug-report.js?v=19'
 
 
 def test_public_pages_and_not_found_have_one_early_reporter():
-    client = TestClient(create_app(admin_google_emails=["admin@example.test"]))
+    client = TestClient(create_app())
     for path in ("/", "/portal", "/static/privacy.html", "/static/delete-account.html",
-                 "/auth/admin-login", "/not-a-page"):
+                 "/not-a-page"):
         response = client.get(path, headers={"Accept": "text/html"})
         assert response.status_code in (200, 404), path
         assert response.text.count(STORAGE) == response.text.count(MARKER) == 1, path
         assert response.text.index(STORAGE) < response.text.index(MARKER), path
         assert response.text.index(MARKER) < response.text.index("</head>"), path
-    login = client.get("/auth/admin-login")
-    assert 'data-admin="true"' in login.text
 
 
 def test_search_console_verification_serves_exact_public_file():
-    client = TestClient(create_app(admin_google_emails=["admin@example.test"]))
+    client = TestClient(create_app())
     response = client.get("/google0a476c9d4d6a02ef.html", follow_redirects=False)
     assert response.status_code == 200
     assert response.content == b"google-site-verification: google0a476c9d4d6a02ef.html"
@@ -65,33 +63,18 @@ def test_stream_boundaries_and_compression_do_not_corrupt_html_or_json():
     assert MARKER not in health.text
 
 
-def test_google_signin_and_unexpected_server_errors_have_the_icon_too():
-    app = create_app(admin_google_emails=["admin@example.test"])
+def test_unexpected_server_errors_have_the_icon_too():
+    app = create_app()
 
     @app.get("/crash-test")
     def crash():
         raise RuntimeError("unexpected fixture failure")
 
     client = TestClient(app, raise_server_exceptions=False)
-    redirect = client.get("/console", headers={"Accept": "text/html"}, follow_redirects=False)
-    assert redirect.status_code == 303
-    assert "www-authenticate" not in redirect.headers
-    signin = client.get(redirect.headers["location"])
-    assert signin.text.count(MARKER) == 1
-    assert 'data-admin="true"' in signin.text
     failure = client.get("/crash-test", headers={"Accept": "text/html"})
     assert failure.status_code == 500
     assert failure.text.count(MARKER) == 1
     assert "unexpected fixture failure" not in failure.text
-
-
-def test_google_html_gate_does_not_redirect_private_api_automation():
-    client = TestClient(create_app(admin_google_emails=["admin@example.test"]))
-    assert client.get("/console", auth=("admin", "fixture-master"),
-                      follow_redirects=False).status_code == 303
-    queue = client.get("/game-server-bugs", auth=("admin", "fixture-master"),
-                       headers={"Accept": "application/json"})
-    assert queue.status_code == 404
 
 
 def test_player_resources_are_public_localized_and_linked():

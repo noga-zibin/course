@@ -6,7 +6,7 @@ from fastapi import HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from google.api_core.exceptions import DeadlineExceeded, ServiceUnavailable
 from game_platform.schemas import (
-    CursorPageOut, GameSummaryOut, MatchOut, UserOut, UserWithPasswordOut, MoveOut,
+    CursorPageOut, GameSummaryOut, MatchOut, UserOut, MoveOut,
 )
 from game_platform.game_catalog import game_categories
 from game_platform.move_history import history_prefix
@@ -14,12 +14,11 @@ from game_platform.paging import decode_cursor, encode_cursor
 from game_platform.public_payload import PublicPayload, cached_public_payload
 
 
-def install(app, *, debug_tools):
+def install(app):
     from game_platform.api import (
         Platform,
         CallerId,
         OptionalCallerId,
-        AdminAccess,
         _match_out,
     )
 
@@ -346,45 +345,3 @@ def install(app, *, debug_tools):
             "initial_state": initial,
             "initial_turn_player_indices": match.initial_turn_player_indices,
         }
-
-    if debug_tools:
-
-        @app.get(
-            "/v2/admin/{kind}", dependencies=[AdminAccess], include_in_schema=False
-        )
-        def browse(
-            platform: Platform,
-            kind: str,
-            limit: int = Query(50, ge=1, le=100),
-            cursor: str | None = None,
-        ):
-            if kind not in (
-                "users",
-                "translations",
-                "games",
-                "game_versions",
-                "matches",
-                "game_version_errors",
-            ):
-                raise HTTPException(404, "unknown collection")
-            result = page(
-                store_of(platform), kind, limit=limit, cursor=cursor, scope="admin"
-            )
-            if kind == "users":
-                # Admin debug surface: like the other debug tools,
-                # it includes the password (the API credential the console
-                # needs to act as the user).
-                items = [
-                    UserWithPasswordOut.of_user(user).model_dump()
-                    for user in result.items
-                ]
-            elif kind == "matches":
-                prefetch = getattr(store_of(platform), "prefetch_game_versions", None)
-                if prefetch is not None:
-                    prefetch((x.game_id, x.game_version) for x in result.items if x.state is not None)
-                items = [_match_out(platform, x, include_ratings=False) for x in result.items]
-            elif kind in ("games", "game_versions"):
-                items = [GameSummaryOut.of(x) for x in result.items]
-            else:
-                items = result.items
-            return {"items": items, "next_cursor": result.next_cursor}

@@ -1,7 +1,6 @@
 """Test helpers: a thin client over the HTTP API that reads like the product terminology."""
 
 import datetime as dt
-from unittest.mock import patch
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
@@ -9,7 +8,6 @@ from typing import Any
 import httpx
 from fastapi.testclient import TestClient
 
-from game_platform.oauth import ProviderProfile
 from game_platform.api import create_app
 from game_platform.config import AuthConfig, BugReportConfig, PushConfig
 from game_platform.models import GameRules, Match, Seat
@@ -29,29 +27,6 @@ def local_client(app, *, admin=True):
     headers = {"Authorization": f"Bearer {TEST_MASTER}"} if admin else {}
     return TestClient(app, base_url=f"http://127.0.0.1:{app.state.automation_port or 8003}",
                       client=("127.0.0.1", 55001), headers=headers)
-
-
-def login_google_admin(client: TestClient) -> str:
-    """A verified provider fixture through the real admin session endpoint.
-
-    Use only when a test needs to inspect protected HTML. API/data tests retain
-    the loopback listener and should not add this extra fixture account.
-    HTTPS is required by the production Secure cookie shape.
-    """
-    from game_platform.config import GoogleAuthConfig
-
-    client.base_url = client.base_url.copy_with(scheme="https")
-    previous = client.app.state.auth_config
-    client.app.state.auth_config = previous.model_copy(update={"google": GoogleAuthConfig(client_id="fixture-admin-client")})
-    try:
-        client.app.state.admin_google_emails = frozenset((*client.app.state.admin_google_emails, "admin-fixture@example.test"))
-        with patch("game_platform.admin_auth.verify_google_admin_token", return_value=ProviderProfile(
-            "fixture-admin-subject", "Admin fixture", "admin-fixture@example.test", "")):
-            response = client.post("/auth/admin-session", json={"id_token": "fixture-admin-token"})
-        assert response.status_code == 200
-        return response.json()["user"]["id"]
-    finally:
-        client.app.state.auth_config = previous
 
 
 TEST_DECLARATIVE_UI = {
@@ -228,8 +203,7 @@ class Api:
         if (path.startswith("/game-test/") or (method == "POST" and path in ("/games", "/games/declarative"))
                 or (method == "PATCH" and path.startswith("/games/"))):
             client = self.builder
-        elif (path.startswith(("/admin/", "/v2/admin/"))
-              or (method == "GET" and path in ("/admin", "/stats", "/feedback"))
+        elif (path.startswith("/admin/")
               or (len(parts) >= 3 and parts[1] == "games" and method in ("DELETE", "POST")
                   and as_user is not None and self._game_fixture_admins.get(parts[2]) == as_user)):
             client = self.local
@@ -308,14 +282,14 @@ class Api:
         allows_join_mid_match: bool = False,
     ) -> str:
         game = self.platform.create_game(
-            name="Poker",
+            name="Amber",
             description="",
             rules=GameRules(
                 allowed_player_counts=tuple(allowed_player_counts),
                 allows_leave_mid_match=allows_leave_mid_match,
                 allows_join_mid_match=allows_join_mid_match,
             ),
-            code="<div>poker</div>",
+            code="<div>amber</div>",
             server_code=ECHO_SERVER_CODE,
             game_schemas=TEST_GAME_SCHEMAS,
             import_package={"declarative_ui": TEST_DECLARATIVE_UI},
