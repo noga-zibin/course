@@ -54,9 +54,9 @@ def _check_path(events):
         raise ValueError("Supply 1–32 UI event objects in events or omit it.")
 
 
-def validate_cases(mechanics, cases):
+def validate_cases(mechanics, cases, *, explore=False):
     validate_mechanics(mechanics)
-    if not isinstance(cases, list) or not 3 <= len(cases) <= MAX_CASES:
+    if not isinstance(cases, list) or not (len(cases) == 1 if explore else 3 <= len(cases) <= MAX_CASES):
         raise ValueError("Supply 3–60 mechanic cases.")
     required = {"mechanic", "kind", "players", "seed", "script"}
     for index, case in enumerate(cases, 1):
@@ -70,6 +70,8 @@ def validate_cases(mechanics, cases):
             raise ValueError(f"Invalid mechanic case {index}. Check index, kind, players, seed and script.")
         if "events" in case:
             _check_path(case["events"])
+    if explore:
+        return
     missing = set(range(1, len(mechanics) + 1)) - {c["mechanic"] for c in cases if c["kind"] != "negative"}
     if missing:
         raise ValueError(f"Missing positive or edge cases for mechanics {sorted(missing)}.")
@@ -78,22 +80,32 @@ def validate_cases(mechanics, cases):
         raise ValueError(f"Missing case kinds: {sorted(kinds)}.")
 
 
+def explore_position(draft, *, players, seed, script):
+    case = dict(mechanic=1, kind="positive", players=players, seed=seed, script=script)
+    result = _execute(draft, ["Explore"], [case], ui=False, explore=True)
+    return {k: result[k] for k in ("sample", "error", "ply", "excerpt") if k in result}
+
+
 def verify(draft, mechanics, cases, *, ui=False):
+    return _execute(draft, mechanics, cases, ui=ui, explore=False)
+
+
+def _execute(draft, mechanics, cases, *, ui, explore):
     """Never execute untrusted tests, rules or rendering in the host process."""
     try:
-        validate_cases(mechanics, cases)
+        validate_cases(mechanics, cases, explore=explore)
         fields = ("server_code", "allowed_player_counts", "all_state_public", "unit_tests")
         candidate = {key: draft[key] for key in fields if key in draft}
         if ui:
             candidate["declarative_ui"] = draft["declarative_ui"]
-        data = json.dumps(dict(draft=candidate, mechanics=mechanics, cases=cases, ui=ui),
+        data = json.dumps(dict(draft=candidate, mechanics=mechanics, cases=cases, ui=ui, explore=explore),
                           allow_nan=False, ensure_ascii=False).encode()
         if len(data) > MAX_BYTES:
             raise ValueError("Mechanic verification input exceeds 8 MiB.")
         result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).absolute())],
                                 env={} if sys.platform == "linux" else None,
                                 input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                timeout=70, check=True)
+                                timeout=12 if explore else 70, check=True)
         return json.loads(result.stdout)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "Mechanic verification timed out. Shorten setup or specify UI events."}
@@ -174,7 +186,7 @@ def _ui_path(ui, logic, public, case, target, failure):
     return path
 
 
-def _run_case(case, logic, public, ui, budget, failure):
+def _run_case(case, logic, public, ui, budget, failure, *, explore=False):
     from game_platform.game_logic import InvalidMoveError
     from game_platform.game_traces import MAX_MOVES_PER_MATCH
     from game_platform.game_walkthrough import _players
@@ -198,6 +210,8 @@ def _run_case(case, logic, public, ui, budget, failure):
             raise ValueError("Ongoing position has no active player or an empty legal move list.")
         done, request = step(observation)
         if done:
+            if explore:
+                return {"sample": _excerpt(request, 5000), "ply": ply}, budget
             if request is not True:
                 raise ValueError("Mechanic assertion failed. Return boolean true after checking the result.")
             final = "reject" if negative else "move"
@@ -254,7 +268,7 @@ def _run_case(case, logic, public, ui, budget, failure):
     return evidence, budget
 
 
-def _run(draft, mechanics, cases, ui):
+def _run(draft, mechanics, cases, ui, explore=False):
     from game_platform.declarative_ui import DeclarativeLogic
     from game_platform.game_contract import ContractLogic
 
@@ -262,14 +276,17 @@ def _run(draft, mechanics, cases, ui):
     renderer = DeclarativeLogic(draft["declarative_ui"]) if ui else None
     coverage = [dict(positive=0, negative=0, edge=0, ui=0) for _ in mechanics]
     evidence = []
-    budget = MAX_STEPS
+    budget = 200 if explore else MAX_STEPS
     for index, case in enumerate(cases, 1):
         context = {"case": index, "mechanic": case["mechanic"], "seed": case["seed"], "kind": case["kind"]}
         failure = dict(context)
         try:
             if case["players"] not in draft["allowed_player_counts"]:
                 raise ValueError("Unsupported case player count.")
-            record, budget = _run_case(case, logic, draft.get("all_state_public", False), renderer, budget, failure)
+            record, budget = _run_case(case, logic, draft.get("all_state_public", False), renderer, budget, failure,
+                                       explore=explore)
+            if explore:
+                return record
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:1500], **failure, "coverage": coverage, "evidence": evidence}
         count = coverage[case["mechanic"] - 1]
@@ -296,7 +313,7 @@ def _main():
         os.setuid(nobody.pw_uid)
     try:
         data = json.loads(sys.stdin.buffer.read(MAX_BYTES))
-        validate_cases(data["mechanics"], data["cases"])
+        validate_cases(data["mechanics"], data["cases"], explore=data.get("explore", False))
         print(json.dumps(_run(**data), allow_nan=False))
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)[:1500]}))

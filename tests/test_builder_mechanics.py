@@ -108,3 +108,15 @@ def test_missing_and_duplicate_requirements_are_rejected(cases):
     cases[1]["mechanic"] = True
     with pytest.raises(ValueError, match="Invalid mechanic case 2"):
         validate_cases(CHECKLIST, cases)
+
+
+def test_explorations_observe_only_synthetic_play_and_never_grant_coverage(draft):
+    from game_platform.game_builder_mechanics import explore_position
+
+    probe = explore_position(draft, players=2, seed=66, script="""
+        const r = yield {move:{cell:4}};
+        return [r.seat, r.state.board[4]];
+    """)
+    assert probe == {"ply": 1, "sample": "[1,0]"}
+    assert "error" in explore_position(draft, players=2, seed=66, script="return process.env;")
+    assert "error" in explore_position(draft, players=2, seed=-1, script="return true;")
