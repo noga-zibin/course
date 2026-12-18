@@ -150,6 +150,17 @@ def run(work, sock, args):
         note('session', unit=unit)
         return ['sudo','-n', *command(unit, **kwargs)]
     cli.command = isolated
+    models = []
+    request = cli.Session.request
+    def measured_request(session, identifier, method, params):
+        result = request(session, identifier, method, params)
+        if method == "thread/start":
+            assert params["allowProviderModelFallback"] is False
+            assert result["model"] == params["model"] == cli.MODEL
+            models.append(result["model"])
+            note("model", name=result["model"], fallback=False)
+        return result
+    cli.Session.request = measured_request
     (work/'static').mkdir()
     (work/'static/app').symlink_to(args.app.resolve(strict=True))
     (work/'game_builder_preview.cjs').write_bytes((ROOT/'game_builder_preview.cjs').read_bytes())
@@ -336,6 +347,7 @@ def run(work, sock, args):
             assert 'read_current_game' in dynamic_tools
         else:
             assert previews and coverage == {False, True} and 'tests' in specialists
+        assert len(models) == len(units)
         assert not interruptions and len(units) == 2 + len(specialists), "Expected one catalog check and author session"
         assert len(specialists) <= builder.MAX_SPECIALISTS and "review" in specialists
         assert decisions and decisions[-1] and len(decisions) <= builder.MAX_REVIEWS

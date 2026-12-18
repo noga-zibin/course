@@ -43,7 +43,9 @@ Keep saved snapshots and diagnostic output private. Delete them after investigat
 
 ## Reading results
 
-Require exit status zero and a final `passed` event. The `result` line reports
+Require exit status zero and a final `passed` event. Each `model` line records
+the model returned by the sandbox at thread start. The catalog, author and
+all specialists must use `gpt-6.2-sol` with provider fallback disabled. The `result` line reports
 peak token use, the percentage of the model window when available and observed
 compactions. The lead may continue after compaction. A final reviewer that
 compacts must start again before its decision can count. Expect one catalog

@@ -17,7 +17,7 @@ if __package__:
 else:  # Standalone feedback service, outside the web package.
     from build_policy import CompactedReview, is_compaction
 
-MODEL = "gpt-6-luna"
+MODEL = "gpt-6.2-sol"
 IDLE_SECONDS = 240
 CATALOG_SECONDS = 900
 AUTHOR_SECONDS = 1800

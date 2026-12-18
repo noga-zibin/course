@@ -1578,3 +1578,18 @@ def test_private_revision_draft_cannot_claim_success(monkeypatch):
     with pytest.raises(game_builder.BuildError, match="not confirmed"):
         agent.author({"game_id": "one", "title": "Example"}, [{"role": "user", "text": "Fix typo"}],
                      None, lambda *a, **kw: None, lambda *a: pytest.fail("Unexpected publication"))
+
+
+def test_isolated_builder_pins_sol_and_rejects_provider_substitution(monkeypatch):
+    session = Session.__new__(Session)
+
+    def request(_identifier, method, options):
+        assert method == "thread/start"
+        assert options["model"] == "gpt-6.2-sol"
+        assert options["allowProviderModelFallback"] is False
+        return {"model": "unexpected-model"}
+
+    monkeypatch.setattr(session, "request", request)
+    monkeypatch.setattr(session, "send", lambda event: None)
+    with pytest.raises(CodexError, match="unexpected permission or model"):
+        session.run("Instructions", "Check")
