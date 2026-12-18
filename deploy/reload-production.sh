@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd /opt/game-platform/game_platform
+bash deploy/sync-runtime.sh
 install -d /usr/local/lib/buildplay /etc/systemd/system/game-platform.service.d
 install -Dm755 deploy/slot-manager.py /usr/local/lib/buildplay/slot-manager.py
 cat > /etc/systemd/system/game-platform.service.d/90-handoff.conf <<'UNIT'

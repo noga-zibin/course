@@ -1,0 +1,4 @@
+# Device and browser recording diagnostics in scripts/native-interactions.
+av
+numpy
+Pillow>=12,<13

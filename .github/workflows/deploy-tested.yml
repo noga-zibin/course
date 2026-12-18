@@ -185,7 +185,13 @@ jobs:
             git -c core.hooksPath=/dev/null checkout --quiet --detach "$previous" || restored=false
             ln -s "$previous_app" "static/.app-rollback-$deployment" || restored=false
             mv -Tf "static/.app-rollback-$deployment" static/app || restored=false
-            install_requirements "$staging/previous-requirements.txt" >/dev/null 2>&1 || restored=false
+            if [ -f deploy/sync-runtime.sh ]; then
+              bash deploy/sync-runtime.sh || restored=false
+            elif [ -d /opt/game-platform/runtime-envs/legacy ]; then
+              ln -sfnT /opt/game-platform/runtime-envs/legacy /opt/game-platform/.venv || restored=false
+            else
+              install_requirements "$staging/previous-requirements.txt" >/dev/null 2>&1 || restored=false
+            fi
             # A standby can reject stale prepared data before taking over.
             # Preserve the original worker if it is still serving traffic.
             if [[ "$previous_pid" =~ ^[1-9][0-9]*$ && "$previous_start" =~ ^[1-9][0-9]*$ ]] &&
@@ -209,7 +215,9 @@ jobs:
             git show "$sha:deploy/prepare-startup.sh" | bash -s -- "$sha"
           fi
           trap rollback ERR
-          install_requirements "$staging/requirements.txt"
+          if ! git cat-file -e "$sha:deploy/sync-runtime.sh"; then
+            install_requirements "$staging/requirements.txt"
+          fi
           git diff --quiet
           git diff --cached --quiet
           git -c core.hooksPath=/dev/null checkout --quiet --detach "$sha"

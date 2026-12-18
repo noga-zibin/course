@@ -1,9 +1,12 @@
 """Bounded, private attachments for Build and Feedback messages."""
 import asyncio
 import base64
-from contextlib import closing
+import json
+import os
+from pathlib import Path
 import re
-from threading import Lock
+import subprocess
+import sys
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
@@ -17,7 +20,6 @@ MAX_ATTACHMENTS = 3
 MAX_ENCODED = (MAX_BYTES + 2) // 3 * 4
 MAX_REQUEST_BYTES = MAX_ENCODED + 200_000
 RECORD_SIZE = 650_000
-PDF_LOCK = Lock()
 IMAGE_SIGNATURES = {
     "image/jpeg": b"\xff\xd8\xff",
     "image/png": b"\x89PNG\r\n\x1a\n",
@@ -136,45 +138,20 @@ def valid_media_key(message, index):
 
 
 def model_content(item):
-    """Convert supported files into bounded text and image inputs for Codex."""
-    import io
-    from PIL import Image, ImageOps
-
-    raw = base64.b64decode(item["data"])
-    mime = item["mime"]
-    if mime == "text/plain":
-        text = raw.decode("utf-8-sig")
+    """Convert private files only when preparing a model request."""
+    if item["mime"] == "text/plain":
+        text = base64.b64decode(item["data"]).decode("utf-8-sig")
         return [{"type": "text", "text": text[:16000] + ("\n[File truncated]" if len(text) > 16000 else "")}]
 
-    def image_input(image):
-        image.thumbnail((1800, 1800))
-        image = ImageOps.exif_transpose(image)
-        background = Image.new("RGB", image.size, "white")
-        rgba = image.convert("RGBA")
-        background.paste(rgba, mask=rgba.getchannel("A"))
-        output = io.BytesIO()
-        background.save(output, format="JPEG", quality=88)
-        return {"type": "image", "url": "data:image/jpeg;base64," + base64.b64encode(output.getvalue()).decode("ascii")}
-
-    import pypdfium2 as pdfium
-
+    # One process per file isolates native PDF state across concurrent conversations.
+    # Only pass bytes over pipes, never in command arguments or server logs.
+    python = os.environ.get("BUILDPLAY_AGENT_PYTHON", sys.executable)
     try:
-        if mime == "application/pdf":
-            # PDFium runs in both agent workflows. Its native API calls must be serialized.
-            with PDF_LOCK, closing(pdfium.PdfDocument(raw)) as document:
-                result = []
-                for index in range(min(len(document), 3)):
-                    with closing(document[index]) as page:
-                        if (longest := max(page.get_size())) <= 0:
-                            continue
-                        with closing(page.render(scale=min(3, 1800 / longest))) as bitmap:
-                            result.append(image_input(bitmap.to_pil()))
-                if len(document) > 3:
-                    result.append({"type": "text", "text": "[Only the first three PDF pages were included.]"})
-                return result or [{"type": "text", "text": "[The PDF contains no readable pages.]"}]
-        with Image.open(io.BytesIO(raw)) as image:
-            if image.width * image.height > 25_000_000:
-                return [{"type": "text", "text": "[Image dimensions are too large. Ask for a smaller image.]"}]
-            return [image_input(image)]
-    except (OSError, ValueError, RuntimeError, Image.DecompressionBombError):
-        return [{"type": "text", "text": "[Could not decode this attachment. Ask the player to resend it.]"}]
+        result = subprocess.run(
+            [python, "-I", "-B", str(Path(__file__).with_name("agent_media_worker.py").absolute())],
+            input=json.dumps({"mime": item["mime"], "data": item["data"]}).encode(),
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={}, timeout=15, check=True,
+        )
+        return json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        raise HTTPException(503, "Attachment processing is temporarily unavailable") from None

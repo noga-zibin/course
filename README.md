@@ -493,6 +493,46 @@ system; activate it again in each new shell before running the server. When
 upgrading an existing environment from the old `quickjs` package, run
 `pip uninstall quickjs` before installing these requirements.
 
+### Runtime dependencies
+
+The three installations have separate purposes. A server serving an existing
+web bundle needs only the first one for normal play, chat and cloud saves.
+
+| Environment | Install | Purpose |
+|---|---|---|
+| Core | `requirements.txt` | API, storage, game rules, login, push and metrics |
+| Agent | `requirements-agent.txt` | Process private images and PDFs for Build and feedback |
+| Operations | `requirements-ops.txt` | Optional video and screenshot diagnostics for device benchmarks |
+
+For local agent attachments, run these commands from the directory containing
+`game_platform`. Use the absolute interpreter path so the server can start the
+worker from any directory.
+
+```bash
+python3 -m venv .agent-venv
+.agent-venv/bin/python -m pip install -r game_platform/requirements-agent.txt
+export BUILDPLAY_AGENT_PYTHON="$PWD/.agent-venv/bin/python"
+```
+
+The server passes one attachment per process over private pipes. It handles
+plain text directly. The worker loads Pillow and PDFium without the server
+environment or credentials. The development test environment also installs
+the agent dependencies and defaults to its own interpreter. Codex and Git
+are external programs for authoring. Visual reviews run Node, Playwright
+and Chromium in the separate audit installation. Leave the builder account
+unconfigured on a core-only host.
+
+Install `requirements-ops.txt` in a separate diagnostics environment only
+when analyzing recordings. Server monitoring and maintenance scripts use
+system tools such as `gcloud` and `gh` separately. Profilers are optional
+operator tools.
+
+On the production VM, `deploy/sync-runtime.sh` prepares a fresh core environment
+when the manifest or installed packages change. It prepares the agent
+environment only when the builder account file is populated. Each staged
+server gets its own copies so an update cannot change an active worker's
+imports. Keep local operator tools out of these managed environments.
+
 ### Run
 
 Still in the directory above `game_platform`, with the virtual environment active:

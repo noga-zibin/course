@@ -59,7 +59,7 @@ def stage(port):
     slot.mkdir(parents=True, exist_ok=True)
     # Keep the live generation's imports, JS dependencies and assets stable
     # while the canonical checkout and its virtualenv are updated.
-    for name in ("game_platform", "venv"):
+    for name in ("game_platform", "venv", "agent-venv"):
         if (slot / name).exists():
             shutil.rmtree(slot / name)
     subprocess.run(["git", "clone", "-q", "--local", "--no-checkout", str(SOURCE),
@@ -67,7 +67,14 @@ def stage(port):
     sha = subprocess.check_output(["git", "-C", SOURCE, "rev-parse", "HEAD"], text=True).strip()
     subprocess.run(["git", "-C", slot / "game_platform", "checkout", "-q", "--detach", sha], check=True)
     (slot / "game_platform/static/app").symlink_to((SOURCE / "static/app").resolve(strict=True))
-    subprocess.run(["cp", "-a", "--reflink=auto", ROOT / ".venv", slot / "venv"], check=True)
+
+    def copy_environment(source, target):
+        subprocess.run(["cp", "-a", "--reflink=auto", source.resolve(strict=True), target], check=True)
+
+    copy_environment(ROOT / ".venv", slot / "venv")
+    marker = ROOT / "builder-codex-user"
+    if marker.is_file() and marker.stat().st_size and (slot / "game_platform/requirements-agent.txt").exists():
+        copy_environment(ROOT / ".agent-venv", slot / "agent-venv")
     return slot
 
 
@@ -77,6 +84,9 @@ def worker(port, fd=None):
                "--config", str(ROOT / "config.json"), "--slot-port", str(port)]
     env = {**os.environ, "PYTHONPATH": str(slot), "BUILDPLAY_CHAT_MEDIA_DIR": "/var/lib/buildplay-chat-media"}
     env.pop("NOTIFY_SOCKET", None)
+    env.pop("BUILDPLAY_AGENT_PYTHON", None)
+    if (slot / "agent-venv").is_dir():
+        env["BUILDPLAY_AGENT_PYTHON"] = str(slot / "agent-venv/bin/python")
     if fd is None:
         return command, env
     return subprocess.Popen([*command, "--handoff-fd", str(fd)], pass_fds=(fd,), env=env)

@@ -1,5 +1,6 @@
 # Also needed to run the tests (FastAPI's TestClient uses httpx).
 -r requirements.txt
+-r requirements-agent.txt
 pytest>=9
 # Verify forwarded reviewer mail with offline test keys.
 dkimpy>=1.1.6,<2

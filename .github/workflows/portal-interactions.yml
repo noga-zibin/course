@@ -74,7 +74,7 @@ jobs:
           path: baseline-release
       - name: Set up release fixture and iPhone
         run: |
-          python3 -m pip install --only-binary=:all: av numpy pillow
+          python3 -m pip install --only-binary=:all: -r requirements-ops.txt
           command -v xcodegen || brew install xcodegen
           (cd frontends/portal && npm ci)
           mkdir -p "$RUNNER_TEMP/interaction"

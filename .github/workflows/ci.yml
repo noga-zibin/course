@@ -60,6 +60,38 @@ jobs:
           assert quickjs.Context().eval_bytecode(source) == 42
           PYTHON
 
+      - name: Verify isolated core and agent installations
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d)
+          cp -r game_platform "$root/"
+          cd "$root"
+          bash game_platform/deploy/sync-runtime.sh
+          test ! -e .agent-venv
+          .venv/bin/python - <<'PYTHON'
+          import game_platform.main
+          import game_platform.scaling_service
+          import importlib.util
+          for module in ("PIL", "pypdfium2", "openai", "segno", "maxminddb", "av", "numpy"):
+              assert importlib.util.find_spec(module) is None, module
+          PYTHON
+          echo ci > builder-codex-user
+          bash game_platform/deploy/sync-runtime.sh
+          .agent-venv/bin/python - <<'PYTHON'
+          import importlib.util
+          from PIL import Image
+          assert importlib.util.find_spec("fastapi") is None
+          Image.new("RGB", (8, 8), "red").save("board.pdf")
+          PYTHON
+          BUILDPLAY_AGENT_PYTHON="$root/.agent-venv/bin/python" .venv/bin/python - <<'PYTHON'
+          import base64
+          from pathlib import Path
+          from game_platform.agent_attachments import model_content
+          pdf = base64.b64encode(Path("board.pdf").read_bytes()).decode()
+          result = model_content({"mime": "application/pdf", "data": pdf})
+          assert result[0]["url"].startswith("data:image/jpeg;base64,")
+          PYTHON
+
   backend-shards:
     name: Backend tests (${{ matrix.shard }}/4)
     needs: portal-web
@@ -115,7 +147,7 @@ jobs:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: game_platform/requirements*.txt
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt -r requirements-agent.txt
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -244,11 +276,6 @@ jobs:
             exit "$restart"
           fi
           if [ "$restart" -eq 3 ]; then
-            if grep -q '^quickjs-ng==' requirements.txt; then
-              requirement=$(sed -n '/^quickjs-ng==/p' requirements.txt)
-              ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
-                "sudo bash -s -- /opt/game-platform/.venv/bin/python '$requirement'" < deploy/switch-quickjs.sh
-            fi
             ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
               "sudo bash -s -- '$GITHUB_SHA'" < deploy/prepare-startup.sh
             ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
