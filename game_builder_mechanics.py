@@ -49,7 +49,11 @@ that any preceding action was legal given mandatory alternatives. Derive related
 fields together. Prefer replaying a real preceding move over inventing history.
 The host will label this synthetic. Do not set the result, winner or consequence you are testing.
 Explicitly play the triggering move from before, then assert the actual result.
-Fixtures cannot replace positive or rejection cases. They test a transition, not reachability.
+Edge cases and probes can additionally yield up to four {reject:...} checks of
+schema-valid illegal choices. A fixture must first play a real legal move, so the
+game generates the position being tested. Each rejection returns the unchanged
+observation. Then play a legal alternative with {move:...} and check its effect.
+Fixtures cannot replace the regular positive or negative cases. They test a transition, not reachability.
 The worker finds UI events automatically. For complex gestures you can supply an
 explicit events array of 1–32 UI events with the final move."""
 
@@ -273,6 +277,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     history = deque(maxlen=8)
     target = None
     negative = case["kind"] == "negative"
+    rejected = []
     fixture = None
     while True:
         ply = ctx["move_count"]
@@ -338,7 +343,9 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         else:
             move = request.get("reject", request.get("move"))
         failure["attempted"] = _excerpt(move, 500)
-        if fixture and observation["moves"] is not None and move not in observation["moves"]:
+        if "reject" in request and fixture and ply == fixture["ply"]:
+            raise ValueError("First play a legal setup move so the game generates the choices under test.")
+        if fixture and "reject" not in request and observation["moves"] is not None and move not in observation["moves"]:
             raise ValueError("Use a move offered from the fixture position.")
         target = result, ctx, seat, request
         try:
@@ -348,8 +355,13 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                 raise ValueError(f"Game rejected a requested move: {str(exc)[:500]}") from exc
             if exc.rejected_call_report is None:
                 raise ValueError("Negative example must pass move schema and be rejected by game rules.") from exc
+            if explore or case["kind"] == "edge":
+                if len(rejected) >= 4:
+                    raise ValueError("At most four rejection checks per edge case or probe.")
+                rejected.append({"seat": seat, "ply": ply, "move": failure["attempted"]})
+                continue
             if not negative:
-                raise ValueError("Only negative cases can request rejection.")
+                raise ValueError("Use a negative or edge case to check rejection.")
             done, answer = step(observation)
             if not done or answer is not True:
                 raise ValueError("Return true after the expected rejection. No further moves allowed.")
@@ -364,6 +376,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
 
     evidence = {"seat": target[2], "ply": ctx["move_count"], "move": failure["attempted"],
                 "recent": list(recent), "terminal": result["turn"] is None}
+    if rejected:
+        evidence["rejected"] = rejected
     if fixture:
         evidence["fixture"] = {"reason": fixture["reason"], "seat": fixture["seat"], "ply": fixture["ply"],
                                "setup_excerpt": _excerpt(fixture["state"], 1000),

@@ -243,3 +243,31 @@ def test_fixtures_cannot_replace_opening_cases_or_inject_results(draft, cases, i
                               + script + "return true;")
     report = verify(draft, CHECKLIST, cases)
     assert not report["ok"] and report["case"] == index + 1, report
+
+
+def test_edge_rejections_require_real_setup_and_a_playable_continuation(draft, cases):
+    from game_platform.game_builder_mechanics import explore_position
+
+    setup = """
+        const state={...start.state,board:[0,0,-1,1,-1,-1,-1,-1,-1],turns:3};
+        yield {fixture:{state,seat:1,ply:3,reason:'Before the fourth placement'}};
+    """
+    move = "const before=yield {move:{cell:4}};"
+    reject = "const same=yield {reject:{cell:4}};"
+    finish = """
+        const after=yield {move:{cell:2}};
+        return same.ply===before.ply && same.state.board[4]===1 && after.turn===null;
+    """
+    cases[2]["script"] = setup + move + reject + finish
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert report["ok"], report
+    last = report["evidence"][2]
+    assert last["rejected"] == [{"seat": 0, "ply": 4, "move": '{"cell":4}'}]
+    assert last["terminal"] and "cell_2" in last["path"]
+    probe = explore_position(draft, players=2, seed=66, script=cases[2]["script"])
+    assert probe["sample"] == "true"
+    for bad in (setup + reject + move + finish, setup + move + reject + "return true;",
+                setup + move + "yield {reject:{cell:2}};" + finish,
+                setup + move + "yield {reject:{bogus:4}};" + finish):
+        cases[2]["script"] = bad
+        assert not verify(draft, CHECKLIST, cases)["ok"]

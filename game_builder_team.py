@@ -79,7 +79,9 @@ up to a real move. A successful path emits exactly that move, only at the last e
 enabled_before_each_event records control IDs and availability before each event in order.
 Verify intermediate choices against the reducer and this evidence. Send UI defects to presentation.
 The host checks candidate.move_schema before calling the game. Negative tests require a
-schema-valid action that is illegal in that position. Never ask for a game rejection of a
+schema-valid action that is illegal in that position. Edge cases can also verify rejection
+after a legal setup move, then must demonstrate a legal alternative. The host reports
+these actual rejected moves in rejected. Never ask for a game rejection of a
 shape excluded by the schema. If the player should have that choice and cannot make it, flag
 the missing choice as a rules defect. For automatic transitions verify that the triggering
 action causes the right transition, and that an ineligible player cannot act. Do not demand
