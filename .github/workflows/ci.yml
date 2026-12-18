@@ -66,7 +66,9 @@ jobs:
           root=$(mktemp -d)
           cp -r game_platform "$root/"
           cd "$root"
-          bash game_platform/deploy/sync-runtime.sh
+          (umask 077 && bash game_platform/deploy/sync-runtime.sh)
+          test "$(stat -c %a runtime-envs)" = 755
+          test "$(stat -c %a .venv/lib/python*/site-packages/fastapi/__init__.py)" = 644
           test ! -e .agent-venv
           .venv/bin/python - <<'PYTHON'
           import game_platform.main

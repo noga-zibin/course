@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Build clean environments outside the serving slots. Only publish complete installs.
 set -euo pipefail
+# The release workflow uses 077 for credentials and rollback records. This
+# subprocess installs only public packages. Operator tools run unprivileged.
+umask 022
 repo=$(cd "$(dirname "$0")/.." && pwd)
 root=$(dirname "$repo")
-mkdir -p "$root/runtime-envs"
+install -d -m 755 "$root/runtime-envs"
 exec 9>"$root/runtime-envs/install.lock"
 flock 9
 work=$(mktemp -d "$root/runtime-envs/tmp.XXXXXXXX")
