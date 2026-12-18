@@ -22,7 +22,13 @@ def test_old_pending_file_cannot_restore_browser_access(tmp_path, settings):
         "master_password": "fixture-master",
         **settings,
     }))
-    with patch("sys.argv", ["server", "--config", str(path)]), patch.object(main.uvicorn, "run") as run:
+    # Leave pytest's root handlers and level intact. Enabling server logging
+    # here also enables HTTPX's client-side URL logs in later redaction tests.
+    with (
+        patch("sys.argv", ["server", "--config", str(path)]),
+        patch.object(main.observability, "setup_logging"),
+        patch.object(main.uvicorn, "run") as run,
+    ):
         main.main()
     app = run.call_args.args[0]
     assert not app.state.admin_google_emails
