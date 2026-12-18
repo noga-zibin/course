@@ -1,5 +1,5 @@
 {
- "_comment": "allow: texts that are not for translation on purpose (console diagnostics, header names, tag names, English fallbacks of constants). ratchet: findings each file may still have (admin-only data screens and the legal privacy page); lower a number as texts are converted, never raise it. Files not listed must have none.",
+ "_comment": "Allow intentional diagnostics. Reduce per-file limits as the policy pages are translated.",
  "allow": {
   "*": [
    "error",
@@ -12,60 +12,8 @@
   "site-bug-report.js": [
    "HTTP {} {} {}"
   ],
-  "portal.js": [
-   "Join an open match of any game",
-   "Couldn't redraw after a language change:",
-   "Couldn't send the game its new language:",
-   "Random"
-  ],
-  "portal-offline.js": [
-   "Offline",
-   "Account changed",
-   "Could not save cache access order:",
-   "Could not read cache access order:",
-   "no usable storage",
-   "storage probe mismatch",
-   "Could not parse saved portal data:",
-   "Could not read portal storage:",
-   "Could not migrate all portal storage:",
-   "Could not migrate portal storage:",
-   "Could not save portal data:"
-  ],
   "google0a476c9d4d6a02ef.html": [
    "google-site-verification: google0a476c9d4d6a02ef.html"
-  ],
-  "builder.html": [
-   "{\"state\":{\"type\":\"object\"},\"move\":{\"type\":\"object\"},\"view\":true}"
-  ],
-  "guided-builder.html": [
-   "English"
-  ],
-  "guided-builder.js": [
-   "",
-   "Suggest a name and short description based on the approved game idea.",
-   "Use the normal rules for this game, following the approved game idea and any agreed changes.",
-   "Suggest a responsive layout and controls based on the approved rules.",
-   "Teach the goal and turn order with a short interactive exercise that demonstrates a legal move and how to win.",
-   "Create a cover and start, middle and ending previews using the approved rules and layout.",
-   "Create reproducible initial, intermediate and terminal examples using the approved rules."
-  ],
-  "common.js": [
-   "New Builder",
-   "GET /v2/admin/{}: {}",
-   "Campaign attribution is unavailable in this browser.",
-   "Campaign attribution could not be saved in this browser.",
-   "Admin",
-   "Builder",
-   "Portal"
-  ],
-  "feedback.js": [
-   "GET /admin/feedback: {}"
-  ],
-  "console.html": [
-   "X-User-Password"
-  ],
-  "portal.html": [
-   "BuildPlay.fun"
   ],
   "declarative-ui.js": [
    "BuildPlay"
@@ -73,9 +21,6 @@
  },
  "ratchet": {
   "privacy.html": 18,
-  "console.js": 20,
-  "feedback.js": 18,
-  "stats.js": 58,
   "delete-account.html": 28
  }
 }

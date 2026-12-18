@@ -36,11 +36,8 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 ALLOWLIST = Path(__file__).with_name("i18n_untranslated_allowlist.json")
 
-# Retained Admin/Auth pages and the stored-game compatibility bridge. The player
-# UI now lives in React Native TSX, outside this HTML/DOM-specific scanner.
-PRIORITY = [
-    "auth.js", "common.js", "storage-pages.js", "declarative-ui.js",
-]
+# The player app is React Native. Scan the standalone HTML and DOM scripts.
+PRIORITY = ["declarative-ui.js", "site-bug-report.js"]
 
 # Not page text: the language library itself, the service worker, game-side helpers.
 LIBRARY_FILES = {"i18n.js", "portal-sw.js"}

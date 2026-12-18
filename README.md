@@ -1,58 +1,22 @@
-# game-platform
+# BuildPlay
 
-**BuildPlay web, Android and iOS use one application:** the React Native + web
-source lives in [frontends/portal](frontends/portal). Start with the
-[course VM and cloud-build guide](docs/mobile-development-on-vm.md) for local
-development, native storage, builds and cloud artifacts.
+BuildPlay runs one [Portal](frontends/portal) on web, Android and iOS.
+FastAPI serves the web build and APIs. Production reads and writes bounded
+queries through [Firestore](docs/scaling-storage.md). Local development uses
+a JSON file by default.
 
-An in-memory REST backend for a multiplayer turn-based games platform, built with FastAPI.
+## Where to start
 
-> Historical note (Nov 7, 2026): the Builder was deleted — games are now created only
-> through `POST /games` (see `docs/agent-game-import.md`). The builder sections below
-> (game builder, `/builder`, builder tests, builder emulator) are stale and describe
-> removed code; they are kept for history until the README is rewritten.
-
-Games belong to the platform and have no creator or owner user ID. Players
-create and participate in matches; game publication is managed by the platform.
-
-> Writing a game for the platform: see [GAME_DEVELOPMENT_GUIDE.md](GAME_DEVELOPMENT_GUIDE.md)
-> — the complete guide to the `POST /games` import API, the server and client
-> contracts, and the checks every game must pass.
-
-**Native-ready declarative games:** [requirements](docs/declarative-game-requirements.md),
-[authoring guide](docs/declarative-games.md),
-[JSON schema](schemas/declarative-ui.schema.json), and
-[the complete Tic-tac-toe example](games/declarative/tictactoe.json). Submit a `declarative_ui` package
-instead of game HTML; pure QuickJS presentation turns state messages into JSON
-boards, pieces, images and controls, then requests moves through the existing
-API. The shared React Native scene renderer runs on web, Android and iOS.
-Native apps execute presentation JavaScript in isolated QuickJS contexts and
-render platform controls without a game WebView.
-
-The renderer keeps action hints visible: games declare each piece's available
-`actions` and `move_targets`, and selecting or dragging a piece highlights its
-legal destinations. The [authoring guide](docs/declarative-games.md#always-show-available-actions)
-also describes click, rotation and resize hints for browser and native hosts.
-Declarative games use the regular catalog and match APIs and are labeled
-**(Declarative)** in the portal. Their board supports pinch zoom and panning;
-multiplayer matches animate opponent moves between server updates.
-Your own moves update immediately.
-
-- **Game**: a playable rules package with authoritative QuickJS `server_code`
-  and a declarative UI package.
-- **Match**: playing a game with human players online, or practicing locally with computers.
-- **Move**: a turn that replaces the match's opaque JSON state and either passes the turn
-  to a set of players (any of whom may move next) or ends the match.
-
-All data lives in process memory behind the `Store` interface (`store.py`), so it can later
-be swapped for a database. The in-memory store maintains secondary indexes for
-user-linked login accounts, match participants, and match status, avoiding full user or
-match scans on common login and match-history requests. These indexes are
-process-local and do not make the file-backed persistence safe across multiple server processes. With no Firestore configured, the server binary uses `JsonFileStore`
-(`json_file_store.py`), which also saves everything to a JSON file; see
-[Data file](#data-file). The production deployment instead runs the Firestore
-query store (`query_store.py`), which keeps the data in Firestore and reads it
-in bounded, paginated queries.
+- [Run the server](#running) and [develop the shared app](docs/mobile-development-on-vm.md).
+- [Install the web app](docs/pwa-install-validation.md) and understand
+  [offline play](docs/offline-practice.md) and [cloud saves](docs/match-kinds.md).
+- [Prepare App Store and Google Play submissions](store/README.md).
+- [Author a game](GAME_DEVELOPMENT_GUIDE.md) using the
+  [declarative UI](docs/declarative-games.md) and [server API](docs/server-side-game-api.md).
+  The [Tic-tac-toe starter](games/declarative/tictactoe.json) is the offline example.
+  Published games live in Firestore.
+- [Operate the service](#vm-loopback-listener), [review reports](docs/bug-reports.md)
+  and [apply production configuration changes](#production-configuration-changes).
 
 ## Layout
 
@@ -75,7 +39,7 @@ in bounded, paginated queries.
 | `schemas/declarative-ui.schema.json`, `declarative_ui.py` | Portable UI schema, bounded QuickJS reducer and validation API |
 | `api.py`     | FastAPI routes and `create_app`                                 |
 | `main.py`    | Server binary (`game_platform_server`)                          |
-| `static/`    | Web pages: portal, API console and data browser                 |
+| `static/`    | Portal assets, legal pages, avatars, backgrounds and shared scripts                 |
 | `frontends/portal/` | Shared React Native + web portal and its small native modules; Expo generates the Android/iOS projects |
 | `docs/ab-experiments.md` | Advertisement campaign experiment framework and workflow |
 | `games/` | Offline starter only. The live catalog and its search aliases are in Firestore. |
@@ -84,74 +48,22 @@ in bounded, paginated queries.
 | `tests/`    | Pytest suite, fixtures and shared helpers in `tests/helpers.py` |
 | `tests/web/` | JavaScript regression tests for Portal and games            |
 
-## Architecture
-
-The server is built from three public libraries, one per layer:
-
-- **uvicorn** is the web server. It's an ASGI server (the async successor of WSGI, which
-  Flask and Django use): it listens on a port, parses HTTP, and hands each request to the
-  app as a Python call. It knows nothing about routes or JSON. Only `main.py` uses it, via
-  `uvicorn.run(create_app(), host=..., port=...)`.
-- **FastAPI** is the web framework, used in `api.py`. Decorators like
-  `@router.post("/matches/{match_id}/join")` map methods and paths to functions, and the
-  functions' type hints say where each argument comes from: the path (`match_id: str`),
-  the query (`status: MatchStatus | None = None`), a header (`x_user_id`), or the JSON
-  body (`body: MoveCreate`). `Depends(...)` injects shared pieces: the `GamePlatform`, and
-  the caller's id once `X-User-Id` and `X-User-Password` check out (or a 401). The same type hints generate
-  `/openapi.json`, which the API console reads. `TestClient` lets tests call
-  the app in-process. FastAPI is built on Starlette, which provides `StaticFiles`,
-  `FileResponse` and the exception handlers.
-- **pydantic** validates data, used in `schemas.py`. Request and response bodies are
-  classes with typed fields, and pydantic parses untrusted JSON into them, checking
-  constraints such as `Field(ge=2, le=10)`, `min_length=1`, custom validators (no duplicate
-  player counts, no explicit nulls in a PATCH) and `extra="forbid"`. FastAPI turns
-  validation failures into 422 responses. `JsonValue` types the opaque match state, and
-  each request model's example goes into its JSON Schema, which FastAPI copies into
-  `/openapi.json`.
-
-For example, a move goes through the layers like this:
-
-```
-HTTP request
-  -> uvicorn: parses HTTP, calls the ASGI app
-  -> FastAPI: matches POST /matches/{match_id}/moves, resolves X-User-Id via Depends
-  -> pydantic: validates the JSON body into MoveCreate (or FastAPI returns 422)
-  -> GamePlatform.make_move: business rules, plain Python
-  -> Store: reads and writes the match
-  -> pydantic: MatchOut serializes the result
-  -> FastAPI builds the JSON response; uvicorn sends it
-```
-
-Only `api.py`, `schemas.py` and `main.py` know about the web. `service.py` raises
-`PlatformError` subclasses that `api.py` maps to HTTP status codes, and `service.py`,
-`store.py` and `models.py` are plain Python (they use only pydantic's `JsonValue` type
-hint). So the rules can be tested or reused without HTTP, and a database-backed `Store` can
-replace `InMemoryStore` without changing the service or the API.
-
 ## API
 
 ### Authentication
 
-There is no login or session: every authenticated request carries the user's
-credentials. `POST /users` returns the new user's `id` and a server-generated
-`password`, and endpoints marked Auth need both, in headers:
+Use `X-User-Id` and `X-User-Password` together for authenticated requests.
+Account creation and verified login issue credentials. `GET /auth/me`
+returns the authenticated account and linked logins. Never log those responses.
 
-```
-X-User-Id: <id>
-X-User-Password: <password>
-```
+`GET /users/{id}` and `GET /users?ids=...` expose display names and visible
+cosmetics. Only the authenticated owner gets account settings, timestamps,
+merge history, user code, wallet and deletion information. The same rules
+apply to reads inside `GET /batch`.
 
-For example:
-
-```
-$ curl -X POST localhost:8000/users -H 'Content-Type: application/json' \
-    -d '{"display_name": "alice"}'
-{"id": "34ae6a77-...", "display_name": "alice", "password": "zIRhbMKQDDdEjC_IR_6LQg", ...}
-
-$ curl -X PATCH localhost:8000/users/34ae6a77-... \
-    -H 'X-User-Id: 34ae6a77-...' -H 'X-User-Password: zIRhbMKQDDdEjC_IR_6LQg' \
-    -H 'Content-Type: application/json' -d '{"display_name": "Alice"}'
-```
+Published game packages, covers and translations are public. The Portal uses
+[viewer-specific projections](docs/public-state-review.md) for spectators.
+Only the owner receives a portable single-player save.
 
 #### Token wallets
 
@@ -168,13 +80,7 @@ eligibility history.
 Users don't choose passwords. The server generates each one with Python's
 `secrets.token_urlsafe(16)`: 16 bytes (128 bits) from the operating system's
 cryptographically secure random generator, encoded as a 22-character URL-safe string.
-With 2^128 possible values, guessing one is hopeless, and every user's password is
-different.
-
-In the product API, the password appears in exactly one place: the `POST /users`
-response. `GET /users/{id}` never returns it and it can't be reset, so clients must keep
-it; a lost password means a lost account. The private admin user
-collection also contains user passwords. Restrict access to this collection.
+Treat each value as a bearer credential.
 
 #### How passwords are stored
 
@@ -463,54 +369,14 @@ Game fields: `name`, `description`, `allowed_player_counts` (non-empty, distinct
 
 ### Bug reports
 
-The persistent bug icon captures the current screen before opening a screenshot
-preview and description field. It floats at the top left outside matches and
-shares a draggable capsule with the history remote and menu in the match view.
-The menu opens match details and navigation in a closable dialog. The icon also
-remains available over dialogs. Reports include recent console logs, visible
-errors, API timings, UI events, page history and account/device context, with
-credentials removed from diagnostics. The private **Bug reports** admin tab
-shows evidence and tracks handling, escalation, resolution notes and fix commits.
-An hourly job queues pending repairs in the authorized Codex conversation;
-unclear or unsuitable requests wait for the owner's decision before changes.
-See [the report API, storage and hourly workflow](docs/bug-reports.md).
+Players can send evidence and follow replies in the Portal. See
+[report handling and approvals](docs/bug-reports.md) for privacy, storage
+and the VM review process.
 
 ### Feedback
 
-The old category-based feedback UI has been replaced by the bug reporter above.
-These endpoints and the **Legacy feedback** admin tab remain for older clients
-and historical records.
-
-Any logged-in user (guests included) can send feedback in their own words:
-`POST /feedback {kind, target_type, target_id?, text, page?}`.
-
-- `kind` is `"bug"` (in a game or the platform), `"suggestion"` (an idea or a feature
-  request) or `"problem"` (problematic content, like a bad game or an offensive name).
-  Feedback saved before kinds existed counts as `"problem"`.
-- `target_type` is `"user"`, `"game"` or `"match"` with its `target_id`, or `"platform"`
-  (the website itself, with no `target_id`).
-- `text` is 5 to 1000 characters after trimming (400 otherwise). The target must exist and
-  be visible to the sender, and nobody can send feedback about themselves (merged
-  accounts included). All games belong to the platform.
-- At most 20 messages per person in a rolling 24 hours (429 `feedback_daily_limit`).
-  Sending the same kind of feedback on the same target again within 24 hours replaces that
-  message's text (200) instead of adding one (201), and doesn't count again.
-- Each message keeps its sender, its `status` (`"open"`, `"reviewed"` or `"dismissed"`),
-  when it was sent and last updated, the target's and sender's names at that time, and
-  context: a game's version, a match's game, version and move count, and the page it came
-  from.
-- Admins mark feedback reviewed or dismissed, or reopen it, with the buttons in the
-  standalone `/feedback` tool (`POST /admin/feedback/{id}/status {status}`). Each change records who and
-  when (`status_changed_by`, `status_changed_at`). For legacy feedback, "who" is
-  the API automation's audit username, or `"admin"` for browser updates. The
-  feedback tool shows open feedback by default. A repeat of the same feedback (above) is
-  new text, so it reopens a reviewed or dismissed message.
-- Feedback is private. Admins can list it through `GET /admin/feedback` or
-  the standalone feedback tool.
-- With the Firestore query store, sending feedback reads Firestore twice (the login check,
-  then one batch with the sender, their daily-limit document, the target and its
-  counters) and writes once; the admin listing is two queries; changing a status is one
-  query (the feedback by id) and one write, and keeps the message's place in the list.
+`POST /feedback` remains available to signed-in clients. Historical feedback
+and review status are available to authenticated VM automation.
 
 ### Speed matches
 
@@ -600,18 +466,9 @@ the ones they don't know:
 
 ### Requirements
 
-- **Python 3.10 or newer.** The code uses 3.10 features (`X | Y` type unions evaluated at
-  runtime, `dataclass(kw_only=True)`), so 3.9 and older won't work. It is tested with
-  3.12 and 3.14.
-- **The server packages** are listed in `requirements.txt`: `fastapi`, `pydantic`
-  (v2) and `uvicorn`, plus
-  `pywebpush` (with `cryptography`) for web push notifications. They pull in their
-  own dependencies (such as `starlette`) automatically.
-- **Two more for the tests**, in `requirements-dev.txt`: `pytest`, and `httpx`, which
-  FastAPI's `TestClient` needs.
-- Nothing else: no database in the default configuration (data is kept in a JSON
-  file; Firestore is the production store), no build step, and no
-  JavaScript toolchain (the web pages are plain HTML/JS files that the server serves).
+Use Python 3.12 and Node.js 22 for the development setup below. GitHub CI
+also checks the backend on Python 3.14. The web application must be built
+before FastAPI can serve it.
 
 ### Install
 
@@ -623,10 +480,12 @@ directory *above* it. For example:
 mkdir games && cd games
 git clone <repository-url> game_platform    # the directory name matters
 
-python3 --version                           # must be 3.10 or newer
+python3 --version
 python3 -m venv .venv                       # an isolated environment for the packages
 source .venv/bin/activate                   # on Windows: .venv\Scripts\activate
 pip install -r game_platform/requirements.txt
+npm --prefix game_platform/frontends/portal ci
+npm --prefix game_platform run build:portal
 ```
 
 The virtual environment (`.venv`) keeps these packages separate from the rest of your
@@ -648,7 +507,7 @@ The server logs `Uvicorn running on http://127.0.0.1:8000`; open
 which also saves any pending changes to the data file.
 
 The server starts with no data. To start with the [example data](#example-data)
-instead (8 users, 3 games and 23 matches), copy it to the data file before starting:
+instead (8 users, Tic-tac-toe and six matches), copy it to the data file before starting:
 
 ```bash
 cp game_platform/data.example.json ~/.local/share/game-platform/data.json
@@ -682,8 +541,6 @@ stop the server at startup with an error naming the field.
 | `firestore.namespace`             | `""`                                     | The query schema's namespace inside the database; required when Firestore is enabled |
 | `firestore.allow_default_database_query` | `false`                             | Explicit opt-in to run the query schema in the `(default)` database |
 | `debug_tools` | `true` | Serve the portal, static assets and operational tools (see [Pages](#pages)) |
-
-| `admin_google_emails` | `[]` | Optional Google email allowlist for browser administration. Production keeps it empty. |
 | `log_level`                       | `"INFO"`                                 | `"DEBUG"`, `"INFO"`, `"WARNING"` or `"ERROR"` |
 | `translation.*`                   | `"provider": "off"`                      | Translate games' own texts with Google Translate, on first use (see [docs/game-translation.md](docs/game-translation.md)); `google_api_key`, `daily_character_limit` |
 | `monitoring.*`                    | see `config.example.json`                | JSON logs, a log file for the Ops Agent, and the thresholds for alerts (slow requests, sign-up floods, memory...); see [docs/monitoring.md](docs/monitoring.md) |
@@ -859,60 +716,17 @@ unpaginated list routes. Production runs the query store with paginated routes
 was removed entirely on Nov 9, 2026; unconfigured local runs use the JSON data
 file instead.
 
-### Synthetic target-scale traffic and resource data
-
-`scale_traffic_simulation.py` generates 720 hourly records for a 30-day scenario using
-the 10M-user / 1B-match / 100K-game inventory. It writes
-`reports/scaling-traffic-30d.csv` and `reports/scaling-traffic-30d-summary.json`.
-Regenerate the deterministic sample with:
-
-```bash
-python course/scale_traffic_simulation.py
-```
-
-The current scenario assumes 20% monthly active users, 20% of those active daily, and
-40 HTTP requests per daily active user per day (480M requests/month). The hourly mix
-includes authentication/profile, catalog, match history/details, matchmaking, match
-creation/join, moves, invites, and health. CPU, memory, autoscaled instance count,
-latency, network, and Firestore document operations are model estimates, not measured
-benchmarks or GCE telemetry. The summary records the assumptions and warns that the
-original snapshot-based service could not load the full target inventory into one VM.
-Generating the files makes no cloud calls; this model is not a capacity claim.
-
-Generate charts from the CSV with the standard-library-only renderer:
-
-```bash
-python course/reports/generate_graphs.py
-```
-
-Open `reports/graphs/index.html` for the dashboard or view the individual SVGs there.
-The images retain synthetic-data labels when viewed separately.
-
 ### Pages
 
-Once the server is running, open these pages in a browser:
-
-- `/portal` (also `/`): play games with others. Log in at the top right — with Google,
-  a texted or emailed code, or as a guest — and switch between accounts, log
-  out, or link more logins to your account from the account menu (see [Third-party
-  login](#third-party-login)). The left side lists your matches (your move, ongoing,
-  waiting for players, over). Create a match for friends on
-  a game's page, or play a private cloud-saved match against computers. The selected match shows
-  its players and the actions you can take (join and start if you own it,
-  leave, delete or hide), and renders its declarative scene with platform-owned
-  boards, pieces and controls. The page polls for other players' moves. Links like
-  `/match/<code>` open a match directly, also for people who aren't playing in it.
-  Use the [recorded REST test flow](docs/agent-game-import.md) to verify complete
-  matches and publish the tested package.
-
-Production has no browser admin sign-in. The API schema is available at
-`/openapi.json`. The interactive API docs, data browser and bug-report review
-pages have been removed. The app still sends reports to `POST /bug-reports`.
+`/` and `/portal` load the shared app. Game, match, invitation, user and
+sign-in links open the appropriate app flow. The public resources at
+`/support`, `/terms`, `/privacy`, `/delete-account`, `/child-safety` and
+`/game-index` serve players and store reviewers.
 
 ### Administration
 
-Backoffice endpoints are hidden from `/openapi.json`. Production automation
-uses the [VM loopback listener](#vm-loopback-listener) with the master password.
+These operations require the [VM loopback listener](#vm-loopback-listener)
+and master password. There is no browser admin session or API console.
 
 | Endpoint | Description |
 |----------|-------------|
@@ -921,7 +735,7 @@ uses the [VM loopback listener](#vm-loopback-listener) with the master password.
 | `GET /admin/bug-reports?status=open&limit=50&cursor=` | Private report headers and next cursor; `status=all` includes handled and escalated reports |
 | `GET /admin/bug-reports/{id}` | Complete report with screenshot and diagnostic evidence |
 | `POST /admin/bug-reports/{id}/status` | Set `open`, `handling`, `escalated` or `handled`, with resolution notes, fix commit and optional concurrency expectations |
-| `POST /admin/feedback/{id}/status {status}` | Mark one [feedback](#feedback) `"reviewed"` or `"dismissed"`, or reopen it (`"open"`), recording an API audit username or the browser default `admin`, and when; returns it as listed |
+| `POST /admin/feedback/{id}/status {status}` | Mark one [feedback](#feedback) `"reviewed"` or `"dismissed"`, or reopen it (`"open"`), recording the automation name and time |
 | `DELETE /admin/users/{id}` | Delete a user and the matches they own; platform games are retained, and they leave the matches they're seated in |
 | `DELETE /admin/games/{id}` | Delete a game and all of its matches (held pots are refunded, invites deleted); versions are kept |
 | `DELETE /admin/matches/{id}` | Delete a match |
@@ -932,9 +746,8 @@ uses the [VM loopback listener](#vm-loopback-listener) with the master password.
   public server anyone can act as them. Stop the server, then run
   `python -m game_platform.main --config config.json --purge-example-data`: it deletes
   those users (passwords equal to ids; real users' are random) with their games and
-  matches, and exits. At startup the server warns when such users exist or when the
-  debug tools lack Google sign-in.
-- **Restrict admin access.** Keep `admin_google_emails` empty in production.
+  matches, and exits. The local file store warns about example credentials at startup.
+- **Restrict admin access.**
   Restrict shell access and never forward the automation listener.
 - **CORS behind a proxy.** If Caddy adds `Access-Control-Allow-Origin`, set
   `"server": {"cors_allow_origins": []}`; otherwise remove the proxy's header. Check with
@@ -948,14 +761,10 @@ uses the [VM loopback listener](#vm-loopback-listener) with the master password.
 
 ### Translating games
 
-A game lists every text it shows in one JSON block in its HTML; the server translates the block
-(and the game's name and description) into the player's language the first time it is asked for, with
-Google Translate, remembers each text, and the portal passes the translations to the game in its
-`state_changed` message (`strings`, `locale`, `direction`). `GET /games/{id}/versions/{v}/strings` and
-`GET /i18n/games/{locale}` return them, and `GET /i18n/bundle/{locale}` returns the catalog, the game
-names and every published game's strings in one cacheable response (the translations of a language are one
-Firestore document, kept in memory). The game-building agent is told how to write such games.
-Off until `translation.provider` is set. See [docs/game-translation.md](docs/game-translation.md).
+Game submissions include localized strings. The Portal loads translations
+through `GET /i18n/bundle/{locale}` and can request an individual version
+through `GET /games/{id}/versions/{v}/strings`. See the
+[translation guide](docs/game-translation.md) for authoring and configuration.
 
 ### Monitoring and alerts
 
@@ -964,18 +773,8 @@ its arguments, a 5xx or crash with its stack trace, a game function that timed o
 memory with its inputs, a rejected move, a flood of sign-ups, too much memory) with a request id
 that ties the lines of one request together. Problems carry an `alert` field: **minor** ones
 become an email and **major** ones also text or page (PagerDuty), through Google Cloud Monitoring.
-`docs/monitoring.md` lists every alert and how to set it up, test it (`tools/alert_drill`, or the
-fake users in `tools/fake_users`) and investigate from the logs (`tools/log_digest.py`,
+`docs/monitoring.md` lists every alert and how to set it up, test it (`tools/alert_drill`) and investigate from the logs (`tools/log_digest.py`,
 `ops/monitoring/investigate.sh`). Every response has an `X-Request-Id` header.
-
-### Admin access
-
-Production disables browser administration. An omitted or empty
-`admin_google_emails` disables the login page, admin session endpoints and
-protected HTML, including static copies. The server ignores the retired
-`admin-access.pending.json` file. This setting does not affect player sign-in.
-On a development server with an explicit allowlist, Google sign-in can grant
-access to `/console`, `/stats` and `/feedback`.
 
 ### VM loopback listener
 
@@ -1003,124 +802,14 @@ sudo .venv/bin/python -m game_platform.account_deletion_worker --config /opt/gam
 Direct requests need a loopback peer, local destination and local Host.
 Browser and proxy headers disqualify a request from automation access. In
 standalone development, connect directly to the configured server port on
-loopback. Browser administration, when enabled, uses Google sign-in and the
-configured email allowlist. Game authoring and maintenance require direct
-local access even for a signed-in admin.
+loopback.
 
 ## Game API
 
-Games use a [declarative UI package](docs/declarative-games.md): a portable
-JSON scene vocabulary and pure JavaScript presentation reducer. The shared
-portal renders these games with React Native boards, pieces and controls on
-all three platforms. Its native QuickJS module executes the same reducer in an
-isolated context on Android and iOS.
-Its JSON `make_move` output uses the normal authoritative move API.
-
-HTML games are retained as a read-only migration archive. `GET /legacy/games`
-returns `{items,next_cursor}`; follow the cursor even after an empty page.
-`GET /legacy/games/{id}` returns the complete retained HTML source, rules,
-schemas, import artifacts and HTML version history, excluding submission secrets.
-Ordinary game APIs and the portal return declarative games only. HTML matches,
-move histories and invitations are removed at startup; held stakes are refunded.
-New HTML submissions, matches and rematches are rejected. See
-[the retirement notes](docs/html-game-retirement.md).
-
-Every game has `server_code` (the server-side Game API, specified in
-`docs/server-side-game-api.md`): plain JavaScript the server runs authoritatively —
-it holds the state and the rules and validates every online move. The client
-then only renders the view the server sends it. A game cannot be created without
-server code.
-
-### `state_changed`: platform to game
-
-Sent when the game loads and whenever the match changes (a move by anyone, a player
-joining or leaving, the match ending), and again if a move the game sent was rejected.
-
-```json
-{
-  "type": "state_changed",
-  "state": {"board": ["X", "", "", "", "O", "", "", "", ""]},
-  "view": {"board": ["X", "", "", "", "O", "", "", "", ""], "line": null},
-  "players": [
-    {"player_index": 0, "player_id": "user1", "kind": "human", "name": "user1"},
-    {"player_index": 1, "player_id": "computer-1", "kind": "computer", "name": "Computer 2"}
-  ],
-  "turn_of_player_indices": [0],
-  "status": "ongoing",
-  "end_reason": null,
-  "move_count": 2,
-  "my_player_index": 0,
-  "acting_for_player_index": 0,
-  "token_pot": 0
-}
-```
-
-| Field | Meaning |
-|-------|---------|
-| `state` | Shared rules state for public versions or the viewer's filtered `viewFor` output for hidden-information games. A private single-player snapshot also contains full rules state, returned only to its owner for offline play |
-| `view` | The same view as `state`, carried under its own name: a client renders this and keeps no state of its own |
-| `players` | Every seat, in order. Multiplayer seats are human accounts. Private computer matches have one human owner and computer seats; pass-and-play seats are controlled by their single owner. Departed multiplayer seats keep their index and become inactive |
-| `turn_of_player_indices` | The seats that may move next; `null` once the match is over |
-| `status` | `"ongoing"` or `"over"` (games aren't loaded while a match waits for players) |
-| `end_reason` | When over: `"finished"` (a move ended it) or `"player_left"` |
-| `move_count` | How many moves were made |
-| `token_pot` | The match's token pot (see [Match rules](#match-rules)) |
-| `my_player_index` | The viewer's seat, to decide what to show (e.g. whose cards). `null` for spectators |
-| `acting_for_player_index` | The seat this game should make the next move for, or `null` if it must wait. Multiplayer allows only the viewer's own seat; the single-player owner controls their match's human seats |
-
-### `make_move`: game to platform
-
-Sent by the game to make the move for `acting_for_player_index`. The game sends
-only the move itself — the server validates and applies it:
-
-```json
-{"type": "make_move", "move": {"cell": 4}}
-```
-
-The portal submits it with `POST /matches/{id}/moves` (with `expected_move_count`,
-so a stale move is rejected) and then sends a fresh `state_changed`. Moves the
-server rejects (not your turn, an illegal move) are shown to the player and followed
-by `state_changed` with the unchanged match. Send at most one `make_move` per
-`state_changed`.
-
-### `game_ready`: game to platform
-
-Sent once by the game as soon as it has installed its `message` listener:
-
-```json
-{"type": "game_ready"}
-```
-
-The platform holds the first `state_changed` until `game_ready` arrives, so a game
-cannot miss state posted before its listener was up. Games that never send it are
-sent their first `state_changed` after a 2-second timeout instead, so the handshake
-is recommended but not required. (Some older games send `{"type": "ready"}`; both
-spellings open the gate.)
-
-For compatibility, `state_changed` still carries the legacy `turn_of_player_index`
-(the first seat in the turn), which new games should ignore.
-
-### Rules for games
-
-The server code holds the rules: see `docs/server-side-game-api.md` for the
-contract (deterministic logic, `viewFor` views so secrets never leave the server,
-and token payouts).
-
-- **Online players are human.** The game's `computerMove` is used by local
-  computer practice and server-side validation walks.
-- **Randomness comes from `ctx.random`.** The server seeds it per call, so every
-  call is reproducible and a match replays exactly.
-- **Hidden state stays on the server.** Only filtered `viewFor` views leave the server for those games, so hidden
-  information (like private hands) stays hidden.
-- **Handle seat changes.** Games that allow leaving or joining mid-match implement
-  `playerLeft` / `playerJoined`; a player who leaves keeps their seat index and
-  becomes inactive.
-
-### Example games
-
-The local authoring playground ships a Tic-tac-toe package with rules,
-presentation, schemas, translations, tutorial and examples. Published games
-load their own versioned packages from storage.
+See the [import contract](docs/agent-game-import.md), [server rules API](docs/server-side-game-api.md),
+[declarative renderer](docs/declarative-games.md) and [translation guide](docs/game-translation.md).
+Use `GET /games/schema` and `GET /games/declarative/schema` for machine-readable
+game contracts. Historical HTML packages remain in the [read-only archive](docs/html-game-retirement.md).
 
 ## Example data
 
@@ -1142,31 +831,16 @@ so the output is the same on every run.
 
 ## Testing
 
-After [installing](#install), add the test packages and run pytest from the directory
-above `game_platform`:
+GitHub Actions runs Python, Portal unit, browser and production import checks.
+The Firestore workflow runs storage checks against an emulator. Use GitHub
+for tests and native builds on the shared VM. If CI logs cannot explain a
+failure, reproduce only that case through `scripts/run-local-check.sh`.
 
-```bash
-pip install -r game_platform/requirements-dev.txt
-python -m pytest game_platform/tests
-```
-
-The tests start the app in-process (no server or network needed) and use temporary
-directories for data files, so they don't touch your data.
-
-GitHub Actions runs these tests on pushes to `main` and on pull requests
-(`.github/workflows/ci.yml`, Python 3.14), together with JavaScript and
-Playwright checks and a production-only Python 3.12 import check. The separate
-`.github/workflows/scaling.yml` runs Firestore emulator tests. Its result does
-not gate the deployment job in `ci.yml`.
-
-### Web regression checks
-
-All backend tests and their fixtures/helpers live in `tests/`; web checks live in
-`tests/web/`. Pytest defaults to `tests/` when run from this package directory.
-
-Run the complete web suite with `node --test tests/web/*.test.cjs` (CI uses Node.js 22) from this
-package directory. Each script can also run directly with
-`node tests/web/<name>.test.cjs`.
+Backend tests live in `tests/`, web helper checks in `tests/web/` and shared
+app unit and browser tests in `frontends/portal/tests/` and
+`frontends/portal/e2e/`. Browser tests use a disposable local server.
+Tic-tac-toe is the routine game fixture. The approved native interaction
+exceptions are documented in [the measurement guide](scripts/native-interactions/README.md).
 
 ### Preview local UI against the live server
 
@@ -1178,193 +852,11 @@ The separate port keeps preview accounts separate from an offline local server.
 Google sign-in requires the BuildPlay OAuth app to allow the local origin; guest
 login remains available. Use the deployed site for final
 Google-login verification. The preview binds only to loopback and does not proxy
-admin/debug endpoints. Run `python -m pytest tests/test_preview.py` for its routing check.
+admin/debug endpoints.
 The local preview disables the portal service worker and sends static assets with
 `Cache-Control: no-store`, so ordinary reloads show edited files without repeated
 hard refreshes. Restart `preview.py` after changing Python preview behavior; a page
 already controlled by an older worker is cleaned up when opened through `/portal`.
-automatically. The builder autosaves its working copy and restores the last workspace and conversation on this device after reload.
-
-The waiting panel distinguishes sending the request from waiting for an accepted
-preview job. Its elapsed timer and indeterminate indicator do not represent model
-progress. **Stop waiting** aborts the browser request/polling and restores the
-prompt; it cannot cancel computation already running on the course server.
-
-**New game** opens a focused description prompt. When Muse returns complete code,
-the builder applies it, autosaves it, and opens the playable workspace automatically.
-Follow-up prompts use the current game code and conversation.
-
-### Builder generation latency
-
-The builder now requests Muse with `reasoning_effort="low"`, temperature 1.0,
-and `stream=True`. Streaming is collected on the server, preserving the existing
-`/agent/chat` response format while avoiding Meta's non-streaming generation limit.
-The SDK's automatic retries are disabled; the agent owns retries under one
-120-second budget. Timeouts and truncated/interrupted streams do not trigger
-another hidden paid call. The HTTP endpoint also returns 504 after 120 seconds.
-Attempt timings are logged without game code, credentials, or model reasoning.
-
-These changes must be deployed on the course backend to change live generation
-behavior. Running the local connected preview alone cannot change the remote
-server's reasoning effort or retry policy. Verify after deployment with an actual
-generation and the server's `Builder generation` timing logs. Tests with simulated
-model responses check request options and failure handling; they do not measure
-live Muse latency.
-
-References: https://dev.meta.ai/docs/reasoning and
-https://dev.meta.ai/docs/protocols/chat-completions (reasoning effort, sampling,
-and the non-streaming time limit).
-
-### Building and publishing versions
-
-The web builder is a single playable workspace. **New game** starts with a prompt;
-complete AI responses open the game immediately. The AI assistant becomes a floating
-panel that can be dragged by its header, moved with arrow keys while that header is
-focused, closed, and reopened with **Ask AI**. Closing it does not cancel a request.
-There are no numbered editing tabs, player-settings form, or manual source editor.
-
-The AI infers player counts (1..10) and join/leave rules from prompts and keeps them
-with the matching code. Ask for solo, a specific number of players, or changes to
-mid-match joining/leaving directly. The runtime still validates this metadata.
-Solo games use one human seat; multiplayer previews offer computers or pass and play.
-
-Edits autosave to an authenticated working-copy endpoint after a short debounce.
-A local recovery copy and conversation are also kept per account and game on this
-device. Saves are serialized, use revision checks, and preserve changes made while a
-write is in flight. A failed autosave is visible with **Retry autosave** and blocks
-publication. Account switching clears the old preview and rejects stale responses.
-
-**Publish** is the single release action: it waits for autosave, then creates the
-next public game version. Autosaving an intermediate change does not replace the
-released version or create a version on every keystroke. There is no public/private
-visibility switch, Save draft button, or Unpublish control in the web UI. Version
-history can load an earlier version for further editing; Publish releases those
-changes as the next version. Existing matches remain pinned to their original version.
-**Undo AI change** restores code and game rules together and autosaves that change.
-
-The existing working-copy, publication-state and legacy API routes remain compatible
-with other clients and stored data. This UI change does not publish, delete or
-rewrite previously stored records automatically.
-Keep compatible backups when deploying backend changes.
-
-### Navigation
-
-New game also offers **Start from an existing game**: browse the full public catalog
-or search names and descriptions, then **Use as starting point**. This opens a
-playable independent copy and autosaves it under your account without requesting
-AI generation or changing the original. Ask AI to customize it; Publish releases
-your copy as a new public game.
-
-Builder and Portal retain the shared global top bar, including the account menu
-and links to Portal, Builder, API console, Browse data, Statistics and OpenAPI docs.
-Only the Builder's former three-step tab strip is removed. Portal offline status
-and Retry sync are in its sidebar footer. Existing diagnostic authentication stays
-unchanged. The service-worker shell cache must be bumped with its asset list
-whenever the Portal shell changes.
-
-### Portal
-
-The portal uses the builder's navy, lime, cyan and pink palette below the shared
-top bar. New match is a large central card with a searchable game combobox,
-game details and a direct solo start button. Type a name to filter the catalog;
-use arrow keys/Enter or click a result. The sidebar contains collapsible Your turn, Ongoing, Waiting,
-Finished and Open matches sections. Native disclosure nodes and unchanged list
-buttons stay stable while polling, preserving collapse state and keyboard focus.
-Creating or selecting a match folds the creator to leave room for the game;
-the sidebar New match button opens it again. Player counts normally follow prompts;
-manual generation overrides remain in the builder's collapsed advanced settings.
-Your turn appears only when the signed-in human has a turn to take.
-
-
-### Match replay and builder emulator
-
-The Portal's Previous move / Next move controls browse recorded move states.
-Replay disables game moves; Return to live restores the current match, including
-updates received while browsing. Newly started matches retain their initial state and turn, so replay reaches move
-zero. Older matches without that snapshot start at the first recorded move. Local practice records
-moves on this device; older local sessions can only replay newly recorded moves.
-Online history is cached after opening it for later offline browsing.
-
-The Builder supports Pause / Resume and Step (one accepted move, then pause),
-Undo / Redo, responsive/phone/tablet preview widths, and an expandable JSON state
-inspector. Undo pauses playback so computers cannot immediately overwrite it.
-Making a new move after undo clears the redo branch. Restart resets the session.
-
-### Declarative authoring and recorded tests
-
-Stage the candidate with `POST /game-test/submissions`, run the server check
-and drive the returned board scenes with `POST /game-test/play`. The final
-passing scenario publishes the game by default. Build defers publication
-until independent review. See the
-[authoring API](docs/agent-game-import.md#declarative-play-tests) for requests
-and responses.
-
-## UI tests and CI/CD
-
-Playwright UI tests live in `e2e/` (separate from the Python `tests/`). They start a
-throwaway server with an empty data file (`e2e/start-server.py`) and drive the real pages
-in Chromium (desktop and phone). Use `page.route()` to mock API responses.
-
-### Running the UI tests
-
-Prerequisites: Node.js 18+ and a Python venv with the server's packages. One-time setup,
-from this folder:
-
-```
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-npm install && npx playwright install chromium
-```
-
-The config uses `.venv/bin/python` automatically (CI uses the `python` on PATH). To use a
-different Python, set `E2E_PYTHON` to its real path, e.g. `E2E_PYTHON=/Users/me/venv/bin/python`.
-
-```
-npx playwright test                       # headless, all tests
-npx playwright test --ui                  # interactive, shows each step
-npx playwright test --headed              # visible browser window
-SLOWMO=800 npx playwright test --headed --workers=1 --project=chromium   # watch it slowly
-npx playwright test e2e/portal.spec.ts    # one file
-npx playwright test -g "Log in"           # tests whose name matches
-npx playwright show-report                # HTML report after a run
-```
-
-Every test runs twice: on desktop Chrome and on a phone profile (Pixel 7), except `responsive.spec.ts`, which sets its own screen sizes and runs once. Add new tests as
-`e2e/*.spec.ts`; prefer role/text locators (`getByRole`, `getByText`) and auto-waiting
-`expect(...)` over fixed sleeps. Record/UI mode does not work in remote VS Code or Codespaces.
-
-### What the UI tests cover
-
-| File | Checks |
-|------|--------|
-| `e2e/portal.spec.ts` | Title and "Game platform" heading; logged-out visitors see a "Log in" button; match groups (Your turn, Ongoing, Waiting, Finished) start at 0; the page survives a mocked 500 from `/games` with no JS errors; a mocked game appears under "Browse all games" |
-| `e2e/pages.spec.ts` | `portal`, `browse`, `invites` and `stats` pages each return HTTP 200 and load without JS errors (one parameterized test) |
-| `e2e/login.spec.ts` | Real guest login through the dialog; the name appears in the menu; log out; login survives a reload; the dialog closes with ×; an error shows when account creation fails (mocked 500) |
-| `e2e/play.spec.ts` | Search for a game, open it and play a practice match against the computer (click a square, see X); create an online match |
-| `e2e/multiplayer.spec.ts` | Two players in two separate browsers join one match; a move by one appears for the other |
-| `e2e/responsive.spec.ts` | Desktop-Chrome only: no horizontal scrolling for portal and browse at 360x640, 390x844, 844x390, 820x1180, 1366x768 and 1920x1080; the sidebar drawer opens/closes on phone and laptop; the game frame stays usable and keeps its state when the screen is rotated |
-
-Shared helpers are in `e2e/helpers.ts`: `createUser` and `createGame` call the real API, and
-`loginAs` fakes a logged-in browser through `localStorage`. Tests share one server, so give
-them unique names (`uniqueName`) and mock the API (`page.route`) when you need a known state.
-
-Not covered yet: Google/phone/email login, joining someone else's open match from the lobby,
-the in-builder AI conversation with a real model, publishing/deleting games, and the admin,
-console and privacy pages. `tests/web/match-layout.browser.cjs` has more layout checks.
-
-### UI audit: report what doesn't look right
-
-```
-npm run audit
-```
-
-Unlike the tests, the audit never fails. It opens 8 pages (logged out and logged in) at 6
-screen sizes, from a 360px phone to a 1920px desktop, and writes `audit-report/report.md`
-(also printed in the terminal), plus a full-page screenshot of each in `audit-report/screenshots/`.
-It reports: page-level horizontal scrolling and elements sticking out of the screen (errors),
-wide tables/panels that need sideways scrolling, controls with no accessible name, broken
-images, JavaScript errors, failed HTTP requests (4xx/5xx except 401), tap targets under 40px on
-touch screens, text under 11px, clipped text, and missing `<title>`/`lang`. Identical findings
-are grouped across sizes. The audit is in `audit/audit.spec.ts`; add checks to `inspect()`.
 
 ### CI/CD
 

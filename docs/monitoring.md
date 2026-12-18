@@ -285,14 +285,6 @@ Do this once after setup, and whenever you change thresholds. Tell the people wh
    email), then a flood (`signup_flood`: page). Against the real server add `--allow-remote`, and only
    with its owners' OK: it pages people.
 
-4. **Fake users** (`tools/fake_users`) are the realistic load: browsers that sign up, play and leave.
-   Point them at a server you may stress and raise `users_per_hour` and `max_users` on their control page.
-   They make `server_busy`, rising latency, CPU and memory alerts. They cannot reach the *sign-up* thresholds
-   on one VM: at 90 fake users each staying a few minutes, about 10 new accounts arrive a minute, under the
-   default 30. For a drill with fake users, lower the target's thresholds in its config
-   (e.g. `"signup_surge_per_minute": 5, "signup_flood_per_minute": 12`) and restart it, and put
-   them back afterwards. The alert drill's ramp is the exact way to cross the real thresholds.
-
 ## Investigate a problem
 
 - A user reports something: ask for the time and what they did, or the `request_id` from a failed

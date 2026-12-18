@@ -63,13 +63,11 @@ see [GAME_DEVELOPMENT_GUIDE.md](GAME_DEVELOPMENT_GUIDE.md).
 - Ad campaigns
 - Usable assets for the game builder
 
-### Admin (backoffice)
+### Operations
 
-- Important metrics on usage
-- Searching our data
-- Health of our system/API
-- Invite attribution (invite tree)
-- CI/CD
+- Usage metrics, health and monitoring
+- Retained invite attribution and recruitment history
+- Authenticated VM automation and CI/CD
 
 ### General
 

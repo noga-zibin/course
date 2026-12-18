@@ -1,12 +1,6 @@
 # Query-based storage
 
-> **Status (Nov 9, 2026):** merged (PRs #32, #38, #39) and live in production —
-> the production server runs the query store. Passages below written as an
-> unmerged branch or a pre-cutover plan are historical. Snapshot storage was
-> removed from the code on Nov 9, 2026; the query store is the only Firestore
-> store, and unconfigured local runs use the JSON data file.
-
-This branch implements the first end-to-end release of the backend scaling plan.
+Production runs the Firestore query store. Local runs default to a JSON file.
 A converted namespace in the existing production database requires explicit
 opt-in; see `scaling-production-cutover.md`. The existing QuickJS Game API, generated client/server
 code, deterministic execution checks and random-walk repair loop are preserved.
@@ -15,7 +9,7 @@ Merging this implementation and enabling query storage were separate steps. An
 existing config containing only `firestore.enabled: true` is incomplete: the
 query store requires an explicit `namespace`, and the `(default)` database
 requires `allow_default_database_query`. Neither normal startup nor CI deployment invokes
-synthetic-data generators, the isolated demo wrapper or namespace initialization.
+synthetic-data generators or namespace initialization.
 Test data stays in its explicitly configured database/namespace;
 separate VMs by themselves are not a data-isolation guarantee.
 
@@ -88,15 +82,13 @@ integration tests must pass before upgrading that SDK.
 * `/v2/matches`: authenticated membership; optional status/game filters.
 * `/v2/matches/{id}/history`: authorized, per-player views; `start` and `limit`,
   with `next_start`, `total` and the player's view of the initial state.
-* `/v2/admin/{kind}`: pages for admin sessions or authenticated VM automation when debug
-  tools are enabled; credentials and game source are not included in summaries.
 
 Cursors are opaque query-bound positions ordered by scattered document ID, not
 chronological snapshots. Concurrent changes can affect a later page. They confer
 no authorization. Lists may be shorter than the limit when tombstones or newly
 unpublished games are filtered; follow `next_cursor` even after an empty page.
 
-Portal and Browse negotiate pagination. Detail/source is fetched when
+Portal negotiates pagination. Detail/source is fetched when
 needed. Portal history and offline retry reconciliation use bounded history
 reads, and queued moves retain an idempotency key. Catalog prefix search and
 client-side filtering apply to the current page; this is not a global substring
@@ -112,7 +104,7 @@ or events. The command accepts `--limit` as a per-invocation record-step budget.
 Reports and their deduplication records require an administrative retention policy.
 The offline `dashboard` command adds a resumable report of total records, moves,
 match statuses and new users/games/matches per day for a fixed 30-day window.
-The stats page displays the report's build time. It does not claim a consistent
+The report does not guarantee a consistent
 multi-shard snapshot, daily active-user metrics, rankings, or a global referral tree.
 
 With source writers stopped, run `scaling_tools dashboard --run-id REPORT
@@ -249,5 +241,3 @@ Known limits of the query release:
   and backups, and define rollback that preserves writes made after cutover.
 * Production activation is an explicit maintenance procedure. Merging code alone
   does not convert records or change runtime storage configuration.
-
-The local emulator milestone measurements are in `scaling-validation.md`.

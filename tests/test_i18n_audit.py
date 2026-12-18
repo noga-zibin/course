@@ -2,8 +2,8 @@
 
 tools/find_untranslated_text.py lists the visible texts in static/*.html and static/*.js
 that are not translatable. tools/i18n_untranslated_allowlist.json holds the texts that are
-allowed on purpose and, per file, how many findings are still tolerated (the admin data
-screens and the legal privacy page). A new file, or a new hard-coded text in a converted
+allowed on purpose and, per file, how many findings are still tolerated (the privacy and
+account deletion pages). A new file, or a new hard-coded text in a converted
 file, fails here: translate it (data-i18n* in the HTML, I18n.t in the scripts) and add the
 keys to every locales/*.json. See docs/i18n.md.
 """

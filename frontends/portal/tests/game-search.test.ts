@@ -21,28 +21,28 @@ test('unfinished, multiword, punctuation and long typing yield valid bounded ind
 });
 
 test('suggestions rank exact and starting names, match full typed words, deduplicate and cap results',()=>{
-  const games=[game('other','Silver Quartz'),game('desc','Unrelated'),game('exact','Quartz'),game('prefix','Quartz Club'),game('exact','Quartz'),...Array.from({length:8},(_,i)=>game(`many${i}`,`Quartz Variant ${i}`))];
-  games[1].description='Quartz is mentioned only in this description.';
-  assert.deepEqual(gameSuggestions(games,'quartz').slice(0,2).map(game=>game.id),['exact','prefix']);
-  assert.equal(gameSuggestions(games,'quartz').length,6);
+  const games=[game('other','Silver Coral'),game('desc','Unrelated'),game('exact','Coral'),game('prefix','Coral Club'),game('exact','Coral'),...Array.from({length:8},(_,i)=>game(`many${i}`,`Coral Variant ${i}`))];
+  games[1].description='Coral is mentioned only in this description.';
+  assert.deepEqual(gameSuggestions(games,'coral').slice(0,2).map(game=>game.id),['exact','prefix']);
+  assert.equal(gameSuggestions(games,'coral').length,6);
   assert.deepEqual(gameSuggestions([game('connect','Connect Forks'),game('wrong','Connect Paths')],'connect fo').map(game=>game.id),['connect']);
   assert.deepEqual(gameSuggestions([game('punctuation','Tic-tac-toe')],'tic tac t').map(game=>game.id),['punctuation']);
-  const localized={...game('localized','Éclat'),_sourceText:{name:'Quartz'}};
-  assert.equal(gameSuggestions([localized],'é').length,1);assert.equal(gameSuggestions([localized],'quartz').length,1);
+  const localized={...game('localized','Éclat'),_sourceText:{name:'Coral'}};
+  assert.equal(gameSuggestions([localized],'é').length,1);assert.equal(gameSuggestions([localized],'coral').length,1);
   assert.deepEqual(gameSuggestions(games,'unmatched'),[]);assert.deepEqual(gameSuggestions(games,'?!'),[]);
 });
 
 test('suggestions identify the best matching alternative name',()=>{
-  const quartz={...game('quartz','Quartz'),alternative_names:['Cristal clásico','Cristal','Éclat','Quartz Board']};
+  const coral={...game('coral','Coral'),alternative_names:['Cristal clásico','Cristal','Éclat','Coral Board']};
   const connect={...game('connect','Connect Forks'),alternative_names:['4 Silver Paths','Sentier 4']};
-  assert.deepEqual(gameSuggestions([quartz,connect],'cris'),[quartz]);
-  assert.deepEqual(gameSuggestions([quartz,connect],'e\u0301clat'),[quartz]);
-  assert.deepEqual(gameSuggestions([quartz,connect],'4 silver pa'),[connect]);
-  assert.deepEqual(gameSuggestions([quartz,connect],'sentier paths'),[]);
-  assert.equal(gameSuggestionMatches([quartz],'cristal')[0].alternativeName,'Cristal');
-  assert.equal(gameSuggestionMatches([quartz],'e\u0301clat')[0].alternativeName,'Éclat');
-  assert.equal(gameSuggestionMatches([quartz],'quartz')[0].alternativeName,undefined);
-  const localized={...quartz,name:'Éclat',_sourceText:{name:'Quartz'}};
+  assert.deepEqual(gameSuggestions([coral,connect],'cris'),[coral]);
+  assert.deepEqual(gameSuggestions([coral,connect],'e\u0301clat'),[coral]);
+  assert.deepEqual(gameSuggestions([coral,connect],'4 silver pa'),[connect]);
+  assert.deepEqual(gameSuggestions([coral,connect],'sentier paths'),[]);
+  assert.equal(gameSuggestionMatches([coral],'cristal')[0].alternativeName,'Cristal');
+  assert.equal(gameSuggestionMatches([coral],'e\u0301clat')[0].alternativeName,'Éclat');
+  assert.equal(gameSuggestionMatches([coral],'coral')[0].alternativeName,undefined);
+  const localized={...coral,name:'Éclat',_sourceText:{name:'Coral'}};
   assert.equal(gameSuggestionMatches([localized],'éclat')[0].alternativeName,undefined);
 });
 
@@ -51,7 +51,7 @@ function fixture(){
   const saved:Record<string,string>={};
   Object.defineProperties(saved,{getItem:{value:(key:string)=>saved[key]??null},setItem:{value:(key:string,value:string)=>{saved[key]=String(value);}},removeItem:{value:(key:string)=>{delete saved[key];}}});
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:saved});
-  const catalog=[game('cached','Cobalt Nine')],popular=[game('popular','Quartz Club')],queries:string[]=[];
+  const catalog=[game('cached','Cobalt Nine')],popular=[game('popular','Coral Club')],queries:string[]=[];
   let reply:(url:URL)=>Promise<any>|any=url=>({items:[game('found','Connect Forks')],next_cursor:null});
   globalThis.fetch=(async(input:string|URL|Request)=>{
     const url=new URL(String(input));let value:any=[];
@@ -98,7 +98,7 @@ test('suggestions examine bounded subsequent pages for title matches and retain 
     f.reply(url=>{pages++;return url.searchParams.has('cursor')?{items:[game('later','Connect Forks')],next_cursor:null}:{items:[game('description','Unrelated title')],next_cursor:'next'};});
     assert.equal((await store.actions.suggestGames('connect f'))[0].id,'later');assert.equal(pages,2);
     f.reply(()=>{throw new TypeError('Offline');});
-    assert.equal((await store.actions.suggestGames('quartz'))[0].id,'popular');assert.equal(store.getSnapshot().network,false);assert.equal(store.getSnapshot().error,null);
+    assert.equal((await store.actions.suggestGames('coral'))[0].id,'popular');assert.equal(store.getSnapshot().network,false);assert.equal(store.getSnapshot().error,null);
   }finally{f.restore();}
 });
 
@@ -107,12 +107,12 @@ test('a catalog search gateway timeout preserves local suggestions and allows th
   try{
     const store=new PortalStore();await store.bootstrap('https://catalog-recovery.test');
     f.reply(()=>new Response(JSON.stringify({detail:'Gateway timeout'}),{status:504}));
-    assert.equal((await store.actions.suggestGames('quartz'))[0].id,'popular');
+    assert.equal((await store.actions.suggestGames('coral'))[0].id,'popular');
     assert.equal(store.getSnapshot().network,true);
     assert.equal(store.getSnapshot().error,null);
     f.reply(()=>({items:[game('found','Connect Forks')],next_cursor:null}));
     assert.equal((await store.actions.suggestGames('connect'))[0].id,'found');
-    assert.deepEqual(f.queries,['quartz','connect']);
+    assert.deepEqual(f.queries,['coral','connect']);
   }finally{f.restore();}
 });
 

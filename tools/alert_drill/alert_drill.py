@@ -12,8 +12,7 @@ Run it against a server you may stress (your own laptop, or the VM with its owne
     # 3. Clean up the accounts it made.
     python3 alert_drill.py cleanup --target http://127.0.0.1:8003
 
-It only uses the public sign-up call and the admin endpoints; it never plays games (the
-fake user generator in tools/fake_users does, with real browsers, for realistic load).
+It uses the public signup call and authenticated automation endpoints.
 Every account it makes is named drill-... and written to alert_drill_users.jsonl.
 
 The stages of `ramp` are "RATExSECONDS" pairs: the sign-ups per minute, for that long.

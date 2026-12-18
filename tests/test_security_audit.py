@@ -3,7 +3,6 @@ from unittest.mock import patch
 
 import pytest
 
-from game_platform.oauth import ProviderProfile
 from game_platform.tests.test_server_matches import COUNTER_GAME, _create_game, _start
 
 

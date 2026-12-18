@@ -137,8 +137,8 @@ for `declarative_ui`, `unit_tests`, `tutorial`, `walkthrough`, or `translations`
 `cover` as one `{caption, svg}` object and omit `images`. Runtime state/move/view schemas are
 derived from `unit_tests`; change those schemas through that field.
 A category-only update changes the catalog assignment without recording a
-new play test or incrementing the game version. The PATCH request schema is
-in `/openapi.json`.
+new play test or incrementing the game version. The PATCH request model is
+`GameUpdate` in `agent_import.py`.
 
 The server combines the supplied fields with the current version, compares
 actual values, and validates the fields and dependencies that changed:

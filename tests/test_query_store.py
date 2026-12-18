@@ -1523,30 +1523,6 @@ def test_experiment_hooks_do_not_scan_all_users_or_events(store):
         )
 
 
-def test_portal_catalog_copies_existing_sources_without_regeneration(store):
-    import datetime as dt
-    from pathlib import Path
-    from game_platform.scaling_portal_server import copy_catalog, MonthClock
-
-    clock = MonthClock("2026-09")
-    with pytest.raises(ValueError):
-        clock.set_day(dt.date(2026, 10, 1))
-    catalog = copy_catalog(store, run_id="copies", copies=2, now=clock())
-    assert len(catalog) == 2
-    counts = store.counts()
-    assert copy_catalog(store, run_id="copies", copies=2, now=clock()) == catalog
-    assert store.counts() == counts
-    from game_platform.declarative_ui import client_document
-
-    base = Path(__file__).parents[1] / "games" / "declarative"
-    for item in catalog:
-        game = store.get_game(item["id"])
-        source = json.loads((base / (item["kind"] + ".json")).read_text())
-        assert game.code == client_document(source["declarative_ui"])
-        assert game.server_code == source["server_code"]
-        assert game.is_declarative
-
-
 def test_campaign_signup_metadata_is_queryable_for_match_attribution(store):
     from game_platform.service import CAMPAIGN_EXPERIMENT_ID
 

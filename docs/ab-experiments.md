@@ -5,20 +5,20 @@ Campaigns use the persisted experiment framework in `models.py`, `store.py`, and
 advertisement campaign pilot contains Pilot campaigns A, B, and C, each with a
 $100 budget.
 
-## Admin workflow
+## Campaign reporting
 
-Open **Admin → Statistics** to see campaign results. The dashboard reports
+Use `GET /admin/experiments` through [authenticated VM automation](../README.md#vm-loopback-listener). It reports
 campaign link clicks, attributed signups, match starts, users who started a
 match, and 7-day returning users. A returning user is an attributed signup that
 starts a match during days 7–14 after signup. Conversion rates use unique users;
 match starts count total started matches.
 
-Create campaign links from the campaign form. The key becomes the stable short
+Create links with `POST /admin/experiments/campaign-links`. The key becomes the stable short
 URL `/c/<key>`; use lowercase letters, digits, and hyphens. The budget defaults
 to $100 and cannot exceed that amount. Record actual spend through
 `PATCH /admin/experiments/campaign-links/{variant_id}` with a `spend_usd`
 field. The API report includes cost per signup, match-starting user, and
-returning user; the dashboard shows traffic, conversion rates, and budget.
+returning user.
 Clicks are counted per campaign and day;
 multiple clicks by the same visitor are not deduplicated.
 
@@ -27,7 +27,7 @@ remembered locally until a new account is created. Signups and later match
 starts are attributed only when the user has a recorded campaign signup.
 Existing accounts that click a campaign link do not become campaign signups.
 
-The related admin APIs, available to admins and local automation, are:
+The following operations require authenticated local automation.
 
 - `GET /admin/experiments` — campaign dashboard metrics.
 - `POST /admin/experiments/campaign-links` — create a campaign link and set its

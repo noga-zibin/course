@@ -98,7 +98,7 @@ text, and `fillText`/`strokeText` with anything but `t()`.
 (no translator is set up, or it is failing). The request never fails because of the translator: what
 cannot be translated comes back as written.
 
-**The game's message** (web portal: `static/portal.js` and `I18n.gameText`; every frontend that hosts
+**The game's message** (every frontend that hosts
 games does the same) gains three optional fields, which a game that does not know them ignores:
 
 ```json
@@ -136,7 +136,7 @@ language outgrows ~600 KB, see below), loaded into memory once:
   correction stays in the chunk it was in. All chunks of all languages still load in the one query.
 - The data-file stores keep the same behaviour:
   they already serve translations from memory and save them in the same bundle layout.
-- `GET /admin/translations` (and `/v2/admin/translations`) answer from the memory too, without the old
+- `GET /admin/translations` answers from the memory too, without the old
   limit of 100 rows.
 
 **Migration (run once, on the VM).** Until it is run the server keeps working: when no bundle exists it
