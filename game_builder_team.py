@@ -5,8 +5,8 @@ import json
 from game_platform import game_builder_mechanics as checks
 
 MAX_SPECIALISTS = 10
-MAX_REVIEWS = 2
-MAX_REPAIRS = 5
+MAX_REVIEWS = 3
+MAX_REPAIRS = 10
 SPECIALIST_SECONDS = 300
 
 
@@ -208,7 +208,7 @@ class BuildTeam:
 
     def repair(self):
         if self.repairs >= MAX_REPAIRS:
-            raise ValueError("Five automatic repairs did not resolve the validation errors.")
+            raise ValueError("Ten automatic repairs did not resolve the validation errors.")
         self.repairs += 1
 
     def _write_tests(self, draft, *, additions=""):

@@ -312,7 +312,7 @@ def run(work, sock, args):
         assert previews and events and fraction < STOP_PERCENT / 100 and peak > 0
         assert not interruptions and len(units) == 2 + len(specialists), "Expected one catalog check and author session"
         assert len(specialists) <= 10 and {"tests", "review"} <= set(specialists)
-        assert decisions and decisions[-1] and len(decisions) <= 2 and coverage == {False, True}
+        assert decisions and decisions[-1] and len(decisions) <= builder.MAX_REVIEWS and coverage == {False, True}
         assert "/game-test/publish" in operations
         assert args.players is None or args.players in seats
         note('passed')

@@ -44,7 +44,7 @@ WATCHDOG_SECONDS = 60
 AUTHOR_SESSIONS = 3
 AUTHOR_PLAY_SESSIONS = 6
 CANDIDATE_TESTS = 4
-RULE_ATTEMPTS = 5
+RULE_ATTEMPTS = 9
 VISUAL_REVISIONS = 2
 MAX_PLANNED_PLAY_EVENTS = 512
 GUIDED_PLAY_BATCHES = 2
@@ -1559,6 +1559,10 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "outside that JSON string. Inline each field schema, including nested items. "
                         "There is no shared definitions section. Never use $ref or $defs. For object arrays "
                         "describe each item with explicit properties. Use no comments or markdown in definitions. "
+                        "Check every schema against the terminal state as well as setup. Distinguish zero-based "
+                        "indices, inclusive counts, cumulative totals and sentinel values. For a collection of "
+                        "N items, the completed count can reach N even though the final index is N-1. "
+                        "Do not invent narrow bounds. Use check_json on nested definitions. "
                         "Supply one move_variants entry per distinct legal move shape. Each entry's "
                         "fields must match the exact keys your engine emits, including any required type constant. "
                         "Omit legal_moves from state_fields and view_fields. The worker adds its schema "
@@ -2159,7 +2163,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     diagnostic = diagnostic_fields(str(exc))
                     trace_build(row, "stage_rejected", stage=stage_name, correction=corrections,
                                 error_type=type(exc).__name__, **diagnostic)
-                    max_corrections = {-2: RULE_ATTEMPTS - 1, 0: RULE_ATTEMPTS - 1, 1: 4}.get(phase, 2)
+                    max_corrections = {-2: RULE_ATTEMPTS - 1, 0: RULE_ATTEMPTS - 1, 1: 7}.get(phase, 2)
                     if corrections > max_corrections:
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
                     excerpt = exc.excerpt if isinstance(exc, EditMismatch) else ""
