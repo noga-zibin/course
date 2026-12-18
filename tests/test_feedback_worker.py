@@ -485,7 +485,8 @@ def test_private_review_unit_uses_ledger_run(worker, tmp_path, monkeypatch, row)
                                       api, False, images=images)
 
     assert result == {"state": "pending"}
-    invoke.assert_called_once_with(repo, "prompt", worker.agent.REPORT, thread_file=thread, run=run, images=images)
+    invoke.assert_called_once_with(repo, "prompt", worker.agent.REPORT, thread_file=thread, run=run,
+                                   images=images, security_review=False)
     api.request.assert_not_called()
 
 

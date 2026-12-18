@@ -1563,3 +1563,18 @@ def test_isolated_tutorial_uses_only_host_markup():
     verify_revision(original, {"tutorial": safe})
     with pytest.raises(ValueError, match="static tutorial"):
         verify_revision(original, {"tutorial": {**safe, "html": caption}})
+
+
+def test_private_revision_draft_cannot_claim_success(monkeypatch):
+    agent = BuildAgent("builder", "http://127.0.0.1")
+
+    def respond(_instructions, _prompt, **options):
+        assert options["schema"] == game_builder.REVISION_SCHEMA
+        reply = options["call_tool"]("save_game_draft", {"fields": {"description": "Correction"}})
+        assert reply["published"] is False
+        return json.dumps({"outcome": "answered", "message": "Fixed it!"})
+
+    monkeypatch.setattr(agent, "respond", respond)
+    with pytest.raises(game_builder.BuildError, match="not confirmed"):
+        agent.author({"game_id": "one", "title": "Example"}, [{"role": "user", "text": "Fix typo"}],
+                     None, lambda *a, **kw: None, lambda *a: pytest.fail("Unexpected publication"))
