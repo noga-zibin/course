@@ -909,7 +909,8 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         return {"status": "playing", "revision": 0, "goal": {"type": "finish"},
                 "scene": {"controls": [{"id": "start", "kind": "button"}]}}
 
-    def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort, creation_deadline, advance=None):
+    def respond(instructions, prompt, *, tools, call_tool, schema, web_search, effort, creation_deadline, renew_creation, advance=None):
+        assert callable(renew_creation)
         assert creation_deadline > game_builder.time.monotonic()
         context = json.loads(prompt)
         assert context["catalog_review"] == catalog_review
@@ -1693,3 +1694,38 @@ def test_creation_recovery_cannot_reset_the_authoring_deadline(monkeypatch):
         agent.author({}, [{"role": "user", "text": "Build."}], None,
                      lambda *_: None, lambda *_: pytest.fail("Unexpected publication"), catalog_review={})
     assert deadlines == [3700, 3700]
+
+
+def test_only_real_generation_progress_can_renew_within_the_shared_hour(monkeypatch):
+    from game_platform import game_builder_codex as cli
+
+    session = Session.__new__(Session)
+    now, renewals, deadlines = [0], [], []
+    monkeypatch.setattr(cli, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(session, "initialize", lambda: None)
+    monkeypatch.setattr(session, "send", lambda _: None)
+    monkeypatch.setattr(session, "request", lambda *_: {
+        "thread": {"id": "our-thread"}, "model": MODEL, "approvalPolicy": "never",
+        "sandbox": {"type": "readOnly"}, "runtimeWorkspaceRoots": []})
+    events = iter([
+        (130, "item/agentMessage/delta", {"threadId": "other", "delta": "x"}),
+        (140, "item/reasoning/textDelta", {"threadId": "our-thread", "delta": ""}),
+        (150, "item/reasoning/textDelta", {"threadId": "our-thread", "delta": "x"}),
+        (200, "item/agentMessage/delta", {"threadId": "our-thread", "delta": "y"}),
+        (370, "item/agentMessage/delta", {"threadId": "our-thread", "delta": "z"}),
+        (390, "item/completed", {"item": {"type": "agentMessage", "text": "complete"}}),
+        (395, "turn/completed", {"turn": {"status": "completed"}}),
+    ])
+
+    def read(deadline):
+        now[0], method, params = next(events)
+        deadlines.append(deadline)
+        assert now[0] < deadline
+        return {"method": method, "params": params}
+
+    monkeypatch.setattr(session, "read", read)
+    result = session.run("Instructions", "Build", tools=[{"name": "test_game_draft"}],
+                         creation_deadline=400, renew_creation=lambda: renewals.append(now[0]))
+    assert result == "complete"
+    assert renewals == [150, 370]
+    assert deadlines == [240, 240, 240, 390, 400, 400, 400]

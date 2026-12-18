@@ -148,7 +148,7 @@ class Session:
 
     def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
             web_search=False, effort="medium", advance=None, inputs=(), login=None, timeout_seconds=None,
-            security_review=False, creation_deadline=None):
+            security_review=False, creation_deadline=None, renew_creation=None):
         self.security_review = security_review
         tools = list(tools)
         self.allowed_tools = {tool["name"] for tool in tools}
@@ -168,8 +168,11 @@ class Session:
         thread_id = thread["thread"]["id"]
         author = "test_game_draft" in self.allowed_tools
         seconds = EDIT_SECONDS if author else CATALOG_SECONDS
+        self.renew_creation = None
         if author and creation_deadline is not None:
             seconds = CREATION_SECONDS
+            self.renew_creation = renew_creation
+            self.last_renewal = time.monotonic()
         deadline = time.monotonic() + (min(seconds, timeout_seconds) if timeout_seconds else seconds)
         # A new game's single wall clock includes specialist calls, visual
         # review and recovery. Edits retain their existing review allowance.
@@ -200,8 +203,8 @@ class Session:
         # A turn can begin emitting events as soon as it starts. Handle both
         # its RPC response and its notifications in the same loop.
         self.send({"id": request_id, "method": "turn/start", "params": turn})
-        # Cap uninterrupted generation below the build lease. Each actual tool
-        # call renews that lease. Streaming a long reducer is useful activity.
+        # Generation must stay inside the job lease. Only the creation lead
+        # can check ownership and renew while streaming a long artifact.
         generation_deadline = min(turn_deadline, time.monotonic() + 360)
         deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
         text = ""
@@ -228,7 +231,12 @@ class Session:
                 self.deny(event)
             elif (method in {"item/agentMessage/delta", "item/reasoning/textDelta", "item/reasoning/summaryTextDelta"}
                   and params.get("threadId") == thread_id and params.get("delta")):
-                deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
+                now = time.monotonic()
+                if self.renew_creation and now - self.last_renewal >= 120:
+                    self.renew_creation()
+                    self.last_renewal = now
+                    generation_deadline = min(turn_deadline, now + 360)
+                deadline = min(generation_deadline, now + IDLE_SECONDS)
             elif method == "item/started":
                 item_type = params["item"]["type"]
                 if item_type not in {"userMessage", "agentMessage", "functionCallOutput", "plan",

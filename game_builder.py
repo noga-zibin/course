@@ -2426,7 +2426,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                     staged = catalog_review is not None and not game_id and (
                         pending_stage is not None or (tested is None and not complete_draft))
                     input_context = dict(context)
-                    build_options = {}
+                    build_options = {} if game_id else {"renew_creation": team.refresh}
                     next_inputs = inputs
                     schema = PLAN_STAGE if staged else AUTHOR_SCHEMA
                     if game_id:

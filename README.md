@@ -960,8 +960,10 @@ catalog check, a new game has one hour for authoring, specialist calls,
 visual review, play and automatic repairs combined. A replacement session
 inherits the same deadline. An edit keeps its 30-minute session budget and
 one three-minute visual review allowance. Individual testers have seven
-minutes and other specialists have five. The four-minute idle timeout and
-six-minute continuous generation limit still apply. The new-game lead's
+minutes and other specialists have five. All agents retain the four-minute
+idle timeout. During active generation the creation lead checks ownership
+and renews the job lease every two minutes. Other sessions retain a
+six-minute continuous generation limit. The new-game lead's
 systemd unit expires after 61 minutes to allow cleanup. Other units retain
 their 45-minute ceiling. The host
 separately bounds scratch storage to 16 files of 850,000 bytes each. Git and

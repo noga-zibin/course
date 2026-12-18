@@ -176,7 +176,7 @@ def test_authoring_plan_replays_real_actions_in_fresh_reducer_contexts():
 
 
 @pytest.mark.parametrize("path,problem", [
-    ("[{type:'tap',id:'missing'}]", "not offered at step 1"),
+    ("[{type:'tap',id:'missing'}]", "not offered by the current scene at step 1"),
     ("[{type:'drop',id:'tile',piece_id:'tile',target_id:'place'}]", "must end by emitting"),
     ("[{type:'flip',id:'tile'}]", "must end by emitting"),
     ("[{type:'flip',id:'tile'},{type:'drop',id:'tile',piece_id:'tile',target_id:'place'},"
