@@ -64,7 +64,7 @@ def visible_changes(before, after):
     return changes
 
 
-def replay_hints(seed, selector, turns):
+def replay_hints(seed, selector, turns, indices):
     """Give test authors reproducible examples without copying entire states."""
     first = {}
     repeats = []
@@ -79,6 +79,7 @@ def replay_hints(seed, selector, turns):
     selected = sorted({0, len(turns) - 1, *first.values(), *repeats[:3]})
     return {"seed": seed, "bot": selector, "players": len(turns[0]["ctx"]["players"]),
             "length": len(turns), "same_actor_again_after_ply": repeats[:3],
+            "move_indices": indices if len(indices) <= 200 and None not in indices else [],
             "actions": [{"ply": i, "player": turns[i]["player"], "move": turns[i]["move"]}
                         for i in selected if len(json.dumps(turns[i]["move"])) <= 500],
             "outcome": turns[-1]["after"].get("outcome")}
@@ -123,6 +124,7 @@ def _rehearse(draft, regressions, current):
         initial = logic.call("newMatch", ctx=ctx, seed=seed)
         result = initial
         turns = []
+        indices = []
         visits = Counter()
         checked_move_order = False
         for ply in range(MAX_MOVES_PER_MATCH):
@@ -192,13 +194,14 @@ def _rehearse(draft, regressions, current):
                 if replayed != after:
                     raise ValueError("The result changed when a move's JSON fields were reordered.")
                 checked_move_order = True
+            indices.append(offered.index(move) if isinstance(offered, list) and move in offered else None)
             turns.append({"before": result, "after": after, "move": move, "ctx": ctx, "player": player})
             result = after
         if saved:
             continue
         fresh[seed] = current["moves"]
         if len(turns) >= 4 and result["turn"] is None:
-            hints.append(replay_hints(seed, selector, turns))
+            hints.append(replay_hints(seed, selector, turns, indices))
             if not best or len(turns) < len(best["turns"]):
                 best = {"seed": seed, "turns": turns}
     if best is None:

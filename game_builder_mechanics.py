@@ -190,7 +190,9 @@ def _run_case(case, logic, public, ui, budget, failure):
         ply = ctx["move_count"]
         failure["ply"] = ply
         observation = _observe(logic, public, result, ctx, seed)
-        failure["excerpt"] = _excerpt({"recent": list(recent), "moves": _excerpt(observation["moves"], 700),
+        failure["excerpt"] = _excerpt({"turn": observation["turn"], "outcome": observation["outcome"],
+                                       "player_ids": [p["id"] for p in ctx["players"]],
+                                       "recent": list(recent), "moves": _excerpt(observation["moves"], 700),
                                        "view": _excerpt(observation["view"], 850), "state": result["state"]}, 3000)
         if result["turn"] is not None and (not result["turn"] or observation["moves"] == []):
             raise ValueError("Ongoing position has no active player or an empty legal move list.")

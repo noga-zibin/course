@@ -89,7 +89,11 @@ Use compact deterministic scripts that avoid large searches. Test positive actio
 the player can make in the UI. No UI events are needed yet. If the game lacks required behavior,
 return a concise concrete defect instead of inventing a passing test. Otherwise defect must be empty.
 The sample_play.replays list contains real seeded matches. Use these to reach late decisions
-without guessing. To target action at zero-based ply N, use the supplied seed and player count.
+without guessing. Use the supplied seed and player count. When move_indices is nonempty, replay
+the exact choices by index, e.g. let r=start,before; for(const i of [0,3,2]) {
+before=r; r=yield {move:r.moves[i]}; } then check the actual effect on r against before and the
+rules. Substitute the recorded indices up to and including the decision being tested.
+Otherwise to target action at zero-based ply N, use the supplied seed and player count.
 Play the given opening explicitly if N>0, then yield {bot:...} with that replay's selector
 until r.ply===N. Yield the listed move explicitly, and assert real game semantics using the
 observations before and after. same_actor_again_after_ply lists actions giving another turn.
