@@ -139,3 +139,34 @@ test('extended cover retries abort when scrolled offscreen or when the catalog c
     await Promise.resolve();
   }
 });
+
+test('a visible transport failure retries quickly once, then backs off', async t => {
+  t.mock.timers.enable({apis:['Date','setTimeout']});
+  const queue = new CoverQueue();
+  t.after(() => queue.close());
+  let attempts = 0;
+  queue.row('row', () => [{
+    key:'cover', visible:true, visibleRetryDelays:[2500,5000],
+    load:async () => { attempts++; return 'transport-error'; },
+  }]);
+  async function advance(ms: number) {
+    t.mock.timers.tick(ms);
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+  await advance(16);
+  await advance(16);
+  await advance(233);
+  assert.equal(attempts, 1);
+  await advance(1);
+  await advance(16);
+  assert.equal(attempts, 2);
+  await advance(16);
+  await advance(4983);
+  assert.equal(attempts, 2);
+  await advance(1);
+  await advance(16);
+  assert.equal(attempts, 3);
+  await advance(60000);
+  assert.equal(attempts, 3);
+});

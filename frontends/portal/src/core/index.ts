@@ -349,9 +349,10 @@ export class PortalStore {
       if ((retryTimeout && !retryTimeout()) || (error instanceof ApiError && error.status < 500)) throw error;
       // Startup reads can recover independently. A transport failure on
       // typed search still needs the offline fallback for downloaded titles.
+      const startupProfile = ownProfile && this.state.loading && !this.state.selectedMatch;
       const isolatedDiscoveryFailure = isTransientCatalogError(error) &&
         (error instanceof ApiError || !/[?&]q=/.test(path)) &&
-        /^\/(?:auth\/config|(?:v2\/)?(?:users\/me\/saved-games|games(?:\/(?:popular|carousels(?:\/[^/?]+)?))?))(?:\?|$)/.test(path);
+        (startupProfile || /^\/(?:auth\/config|(?:v2\/)?(?:users\/me\/(?:saved|recent)-games|games(?:\/(?:popular|carousels(?:\/[^/?]+)?))?))(?:\?|$)/.test(path));
       if (!isolatedDiscoveryFailure) {
         if (Date.now() >= this.retryAfter) this.retryAfter = Date.now() + 10000;
         this.patch({network: false});
@@ -388,14 +389,21 @@ export class PortalStore {
     if (kind === 'games' || kind === 'savedGames') items = items.map(localizeGame);
     if (kind === 'myMatches') { const archived = hiddenMatchIds(this.data); items = items.filter((m: Match) => !archived.has(m.id)); }
     this.patch({ [kind]: items, cursors: { ...this.state.cursors, [kind]: preserveTail ? this.state.cursors[kind] : result.next_cursor || null } });
-    if (deferPageCache) { await this.cache(path, result); guard(); }
+    // Each cache write serializes the full account and may trigger quota
+    // recovery. Avoid rewriting unchanged Favorites on every refresh.
+    if (deferPageCache && !equal(this.data.responses[path], result)) {
+      await this.cache(path, result);
+      guard();
+    }
     if (kind === 'myMatches' && more && this.data.responses['/messenger/match-index']) {
       const checkpoint = this.data.responses['/messenger/match-index'];
       await this.cache('/matches',this.matchSummaries(items));
       await this.cache('/messenger/match-index',{...checkpoint,older:result.next_cursor || null});
     }
     // Stable aliases restore useful lists when the next launch is offline.
-    await this.cache(listPaths[kind], kind === 'myMatches' ? this.matchSummaries(items) : items);
+    if (!deferPageCache || !equal(this.data.responses[listPaths[kind]], items)) {
+      await this.cache(listPaths[kind], kind === 'myMatches' ? this.matchSummaries(items) : items);
+    }
   }
   private async retryDiscovery<T>(read: () => Promise<T>): Promise<T> {
     const guard = this.capture();
@@ -732,6 +740,10 @@ export class PortalStore {
       const base = (baseUrl ?? (typeof location !== 'undefined' ? location.origin : process.env.EXPO_PUBLIC_API_URL || 'https://buildplay.fun')).replace(/\/$/, '');
       this.localOnly = localOnly;
       this.api = new PortalApi(base, getLocale, localOnly ? async () => { throw new Error('This test launch runs entirely on this device.'); } : fetch); this.repository = new AccountRepository(base); this.patch({ baseUrl: base, network: !localOnly && isOnline() });
+      // This public read can overlap local account, translation and game
+      // restoration. Apply it only after restoring the cached capabilities.
+      const fetchCapabilities = () => this.api.request('GET','/storage/capabilities');
+      const initialCapabilities = !localOnly && isOnline() ? fetchCapabilities().catch(() => null) : null;
       const [accounts,id,incoming] = await Promise.all([
         loadAccounts(base).catch(error=>{
           if(isQuotaError(error))reportCacheFailure('read',error);
@@ -792,18 +804,20 @@ export class PortalStore {
         if (!this.categoryCarousels) this.patch({gameCategories: [], categoryGames: {}});
       };
       let receivedCapabilities=false;
-      const refreshCapabilities=async()=>{
-        const result=await this.api.request('GET','/storage/capabilities');
+      const refreshCapabilities=async(request=fetchCapabilities())=>{
+        const result=await request;
+        if (!result) return;
         applyCapabilities(result);
         receivedCapabilities=true;
-        await storage.setItem(capabilityKey,JSON.stringify(result)).catch(()=>{});
+        void storage.setItem(capabilityKey,JSON.stringify(result)).catch(()=>{});
       };
       const capabilities=localOnly?Promise.resolve():(async()=>{
         try {
           const saved=await storage.getItem(capabilityKey);
           if(saved)applyCapabilities(JSON.parse(saved));
         }catch{/* An unavailable cache still permits a fresh capability request. */}
-        if(isOnline())await refreshCapabilities();
+        if(initialCapabilities) await refreshCapabilities(initialCapabilities);
+        else if(isOnline()) await refreshCapabilities();
       })().catch(()=>{}).finally(()=>{this.carouselCapabilitiesKnown=true;});
       await localTranslations;
       // The local bundle may have arrived before the account snapshot.

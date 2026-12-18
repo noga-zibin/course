@@ -2,7 +2,7 @@ import {PresenceDot} from './Presence';
 import {GameCardRating, GameRating} from './GameVote';
 import {GameLeaderboard} from './Daily';
 import {visibleErrorMessage} from '../core/account-scope';
-import {ApiError} from '../core/api';
+import {ApiError, OfflineReadError} from '../core/api';
 import {copyText,getDirection,moveCountLabel,playerCountLabel,playerText} from '../platform/i18n';
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {FlatList, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
@@ -94,6 +94,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
       return [{key:`summary:${kind}:${p.loading}`, visible,
         load: () => p.actions.prefetchGamesCarousel(kind as GameCarousel).catch(error => {
           if (error instanceof ApiError && error.status === 504) return 'retry' as const;
+          if (error instanceof TypeError && !(error instanceof OfflineReadError)) return 'transport-error' as const;
           throw error;
         })}];
     }

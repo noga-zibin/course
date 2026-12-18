@@ -4,7 +4,7 @@ export interface CoverTask {
   visible: boolean;
   // Opt in to a retry budget that also cancels in-flight retries offscreen.
   visibleRetryDelays?: readonly number[];
-  load: (signal: AbortSignal) => Promise<'retry' | void>;
+  load: (signal: AbortSignal) => Promise<'retry' | 'transport-error' | void>;
 }
 
 const defaultRetryDelays = [2500];
@@ -69,8 +69,11 @@ export class CoverQueue {
         if (catalogSignal.aborted) return;
         this.active.delete(job.key);
         this.activeRetries.delete(job.key);
-        const delay = (job.visibleRetryDelays ?? defaultRetryDelays)[count];
-        if ((result === 'retry' || signal.aborted) && delay !== undefined) {
+        // A dropped connection can recover immediately. Keep the longer
+        // cooldown for gateway timeouts and all subsequent attempts.
+        const delays = job.visibleRetryDelays ?? defaultRetryDelays;
+        const delay = result === 'transport-error' && count === 0 && delays.length ? 250 : delays[count];
+        if ((result === 'retry' || result === 'transport-error' || signal.aborted) && delay !== undefined) {
           this.retries.set(job.key, {at: Date.now() + delay, count: count + 1});
         } else {
           this.retries.delete(job.key);

@@ -18,8 +18,8 @@ export default defineConfig({
     {name:'chromium',use:{...devices['Desktop Chrome']}},
     {name:'mobile',use:{...devices['Pixel 7']}},
     ...(webkitBoardCI?[{name:'webkit',use:{...devices['iPhone 13']},
-      testMatch:['match-navigation.spec.ts','account-auth.spec.ts'],
-      grep:/match display fits a fixed board|login initially focuses the heading/}]:[]),
+      testMatch:['match-navigation.spec.ts','account-auth.spec.ts','catalog-search.spec.ts'],
+      grep:/match display fits a fixed board|login initially focuses the heading|Favorites covers render while startup reads recover/}]:[]),
   ],
   webServer:process.env.PORTAL_E2E_URL?undefined:{command:`"${python}" "${path.join(root,'e2e/start-server.py')}"`,url:'http://127.0.0.1:8128/health',reuseExistingServer:!process.env.CI,env:{E2E_PORT:'8128'}},
 });

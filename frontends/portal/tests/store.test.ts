@@ -1866,3 +1866,33 @@ test('signed-in sync waits for the move journal while the selected board accepts
     assert.equal(store.getSnapshot().selectedMatch!.cloud_pending,false);
   }finally{releaseJournal();restore();}
 });
+
+test('startup overlaps the public capabilities request with local restoration', async () => {
+  browserStorage(true);
+  const calls: string[] = [];
+  const restore = mockedFetch((url, init) => {
+    calls.push(url.pathname);
+    if (url.pathname === '/storage/capabilities') {
+      assert.equal(new Headers(init.headers).has('X-User-Id'), false);
+      return {pagination:true};
+    }
+    if (url.pathname === '/v2/users/me/saved-games') return {items:[],next_cursor:null};
+    if (url.pathname === '/v2/matches' || url.pathname === '/v2/games') return {items:[],next_cursor:null};
+  });
+  let release!: (url: string | null) => void;
+  const incoming = new Promise<string | null>(resolve => { release = resolve; });
+  const store = new PortalStore(testRuntime());
+  const boot = store.bootstrap('https://local.test', false, incoming);
+  try {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, ['/storage/capabilities']);
+    release(null);
+    await boot;
+    assert.equal(calls.filter(path => path === '/storage/capabilities').length, 1);
+    assert.ok(calls.includes('/v2/users/me/saved-games'));
+  } finally {
+    release(null);
+    await boot;
+    restore();
+  }
+});

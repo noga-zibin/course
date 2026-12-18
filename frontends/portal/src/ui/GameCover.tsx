@@ -19,7 +19,7 @@ export class CatalogCovers extends CoverQueue {
     return () => { listeners.delete(listener); if (!listeners.size) this.listeners.delete(uri); };
   }
 
-  async load(uri: string, signal: AbortSignal, visible = false): Promise<'retry' | void> {
+  async load(uri: string, signal: AbortSignal, visible = false): Promise<'retry' | 'transport-error' | void> {
     try {
       const options: RequestInit & {priority?: 'high' | 'low'} = {signal};
       if (Platform.OS === 'web') options.priority = visible ? 'high' : 'low';
@@ -41,7 +41,7 @@ export class CatalogCovers extends CoverQueue {
     } catch (error) {
       if (signal.aborted) return;
       recordDiagnosticLog('warn','game_cover_load_failed',diagnosticPath(uri));
-      if (error instanceof TypeError) return 'retry';
+      if (error instanceof TypeError) return 'transport-error';
     }
   }
 
