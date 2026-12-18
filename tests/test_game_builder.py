@@ -1477,6 +1477,25 @@ def test_scene_search_understands_boolean_selection_masks():
     assert len(path) == 6 and path[-1]["id"] == "submit"
 
 
+@pytest.mark.parametrize("wanted", [[0, 1], []])
+def test_scene_search_can_clear_preselected_objects_before_confirming(wanted):
+    def reduce(message, local=None):
+        chosen = 0b111101 if local is None else local
+        if "event" in message:
+            key = message["event"]["id"]
+            if key == "submit":
+                return {"make_move": {"items": [i for i in range(6) if chosen & (1 << i)]}}
+            chosen ^= 1 << int(key.split("_")[-1])
+        return {"local_state": chosen, "scene": {"controls": [
+            *({"id": f"item_{i}"} for i in range(6)), {"id": "submit"}]}}
+
+    path = scene_event(SimpleNamespace(reduce=reduce), {}, reduce({}), {"items": wanted},
+                       budget=50, depth=8, return_path=True)
+    assert len(path) == 6 and path[-1]["id"] == "submit"
+    assert {event["id"] for event in path[:-1]} == {
+        f"item_{i}" for i in ({0, 2, 3, 4, 5} ^ set(wanted))}
+
+
 def test_translation_reuse_requires_same_source_keys_text_and_order():
     draft = {"name": "Name", "description": "Description", "rules": "Rules", "ui_instructions": "Tap",
              "walkthrough": {"steps": [{"text": "Intro"}]},

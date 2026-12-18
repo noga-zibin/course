@@ -132,6 +132,20 @@ def ambiguous_event(event, blocked):
     return event["type"] == "tap" and (None, event["id"]) in blocked
 
 
+def selection_difference(requested, emitted):
+    """Identify objects to toggle when the action differs only by one selection."""
+    if not isinstance(requested, dict) or not isinstance(emitted, dict) or requested.keys() != emitted.keys():
+        return set()
+    changed = [key for key in requested if requested[key] != emitted[key]]
+    if len(changed) != 1:
+        return set()
+    before, after = emitted[changed[0]], requested[changed[0]]
+    if not all(isinstance(group, list) and all(type(item) in (str, int, bool) for item in group)
+               for group in (before, after)):
+        return set()
+    return _move_tokens(before) ^ _move_tokens(after)
+
+
 def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=False,
                 diagnose=False, alternatives=None, distinct_targets=False):
     """Find an exact UI path. Only free play may offer alternate legal moves."""
@@ -174,7 +188,7 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     legal = {canonical_json(item) for item in alternatives} if return_path and isinstance(alternatives, list) else set()
     seen = {canonical_json(frame.get("local_state"))}
     order = count()
-    frontier = [(0, next(order), (), frame, frozenset())]
+    frontier = [((1, 0, 0), next(order), (), frame, frozenset())]
     samples = []
     selections_seen = []
     calls = 0
@@ -195,6 +209,8 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
                 f"after {path[-1]['id'][:40]} state={str(current.get('local_state'))[:100]} "
                 f"offers {[e['id'][:40] for e in events[:5]]}"
             )
+        toggles = set()
+        children = []
         for event in events:
             if calls >= budget:
                 break
@@ -207,6 +223,8 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
                 return [*path, event] if return_path else answer
             if emitted is not None and fallback is None and key in legal:
                 fallback = [*path, event]
+            if emitted is not None and not toggles:
+                toggles = selection_difference(move, emitted)
             if diagnose and len(samples) < 12 and (not path or emitted is not None):
                 samples.append(f"{event['type']} {event['id'][:50]} -> {str(emitted)[:70]}")
             key = canonical_json(answer.get("local_state"))
@@ -227,7 +245,13 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
                 priority = (len(path) + 1) * 0.5 + not_likely + minus_matches - len(matched)
                 if len(picked) < len(sequence) and sequence[len(picked)] in matched - picked:
                     priority -= 1
-                heappush(frontier, (priority, next(order), (*path, event), answer, matched))
+                children.append((priority, event, answer, matched))
+        # The confirm button can come after the selectable objects. Its emitted
+        # action reveals the current selection even when local_state is opaque.
+        for priority, event, answer, matched in children:
+            toggle = bool(toggles and id_parts(event["id"]) & toggles)
+            rank = (0, len(toggles), priority) if toggle else (1, 0, priority)
+            heappush(frontier, (rank, next(order), (*path, event), answer, matched))
     if fallback is not None:
         return fallback
     detail = ""
