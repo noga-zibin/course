@@ -1462,10 +1462,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     last_error = error[:2000]
                 return {"error": error}
 
+        private_rules = None
+
         def build_stages():
             phase = -1
             corrections = 0
-            private_rules = None
             private_reviewed = False
             reviewing = None
             revisions = 0
@@ -2276,6 +2277,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             next_inputs = [*inputs, *pending_stage.inputs]
                         else:
                             prompt, schema = pending_stage
+                        input_context["locked_plan"] = team.plan
+                        if schema is PRIVATE_RULES_REVIEW:
+                            # Nothing has been saved to the game draft yet. Keep the
+                            # proposed server code and schemas inside the isolated run.
+                            input_context["pending_private_rules"] = private_rules
                         if repairing is not None:
                             # A fresh session has no record of the rejected output. The saved game
                             # draft may still have an older presentation if validation failed early.

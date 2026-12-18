@@ -1381,3 +1381,27 @@ def test_author_fills_missing_server_messages_before_translation():
     game_builder.add_server_templates(strings, source)
     assert strings == {"server_message_1": "Already here", "server_existing": "Illegal move",
                        "server_message_2": "No cards"}
+
+
+def test_interrupted_private_review_keeps_locked_plan_and_unrehearsed_rules(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    plan = {"mechanics": ["Play a move"]}
+    rules = {"all_state_public": False, "helpers": "function choice() {}"}
+    resumed = []
+
+    def respond(instructions, prompt, *, advance, schema, **options):
+        if schema is game_builder.PLAN_STAGE:
+            assert advance(json.dumps(plan))[1] is game_builder.RULE_STAGE
+            assert advance(json.dumps(rules))[1] is game_builder.PRIVATE_RULES_REVIEW
+            raise game_builder.TransientBuildError("session interrupted")
+        assert schema is game_builder.PRIVATE_RULES_REVIEW
+        context = json.loads(prompt)
+        assert context["pending_private_rules"] == rules and context["locked_plan"] == plan
+        resumed.append(True)
+        raise game_builder.Published()
+
+    monkeypatch.setattr(agent, "read_contract", lambda _: [])
+    monkeypatch.setattr(agent, "respond", respond)
+    agent.author({}, [{"role": "user", "text": "Build."}], None,
+                 lambda *_: None, lambda *_: None, catalog_review={})
+    assert resumed == [True]
