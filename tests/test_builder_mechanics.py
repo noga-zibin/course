@@ -324,3 +324,67 @@ def test_view_checks_render_the_real_waiting_and_spectator_scenes(draft, cases):
         assert view["acting"] is None and view["ply"] == 1
         assert view["actionable_pieces"] == view["drop_choices"] == 0
         assert json.loads(view["piece_types"])
+
+
+def test_local_navigation_and_unavailable_tap_never_replace_a_real_move(draft, cases):
+    draft["declarative_ui"]["ui_code"] += """
+    {
+      const original=gameUI.reduce;
+      gameUI.reduce=function(input,local){
+        const result=original.call(this,input,local);
+        for(const p of result.scene.pieces){
+          p.actions=['tap'];
+          if(input.event?.id===p.id) p.id='detail';
+        }
+        return result;
+      }
+    }
+    """
+    cases[0]["script"] = """
+        const r=yield {move:{cell:4}};
+        for(const viewer of [0,1,null]){
+          const view=yield {view_for:viewer, events:[{type:'tap',id:'piece_4'}],
+                            visible:['detail'], unavailable_tap:'cell_4'};
+          if(view.board[4]!==0) return false;
+        }
+        return r.seat===1;
+    """
+    assert verify(draft, CHECKLIST, cases)["ok"]
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert report["ok"], report
+    evidence = report["evidence"][0]
+    assert evidence["ui_events"] == 1 and evidence["ply"] == 1
+    for record in evidence["views_checked"]:
+        assert record["unavailable_tap_checked"] == "cell_4"
+        assert json.loads(record["visible_checked"])[0]["id"] == "detail"
+    cases[0]["script"] = "yield {view_for:null,unavailable_tap:'cell_4'}; return true;"
+    assert "explicit" in verify(draft, CHECKLIST, cases, ui=True)["error"]
+
+
+@pytest.mark.parametrize("query,reason", [
+    ("unavailable_tap:'cell_4'", "is offered"),
+    ("events:[{type:'tap',id:'cell_4'}]", "cannot submit"),
+    ("events:[{type:'tap',id:'missing'}]", "not offered"),
+    ("visible:['missing']", "missing"),
+    ("events:Array(33).fill({type:'tap',id:'cell_4'})", "1–32"),
+])
+def test_local_view_checks_fail_closed(draft, cases, query, reason):
+    cases[0]["script"] = "yield {view_for:0," + query + "};" + cases[0]["script"]
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert not report["ok"] and reason in report["error"], report
+
+
+def test_unavailable_tap_cannot_emit_a_move(draft, cases):
+    draft["declarative_ui"]["ui_code"] += """
+    {
+      const original=gameUI.reduce;
+      gameUI.reduce=function(input,local){
+        const result=original.call(this,input,local);
+        if(input.event?.id==='disabled') result.make_move={cell:4};
+        return result;
+      }
+    }
+    """
+    cases[0]["script"] = "yield {view_for:0,unavailable_tap:'disabled'};" + cases[0]["script"]
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert not report["ok"] and "unavailable tap emitted" in report["error"], report

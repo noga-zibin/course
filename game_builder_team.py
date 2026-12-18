@@ -82,6 +82,10 @@ put specific requests to the tester in additional_tests. Otherwise leave additio
 The tester asserts rules and views. A supplemental test can also replay explicit UI events
 up to a real move. A successful path emits exactly that move, only at the last event.
 enabled_before_each_event records control IDs and availability before each event in order.
+For local actions, views_checked records the scene after replaying the offered local_path
+for that seat, without submitting a move. visible_checked proves the listed pieces were
+visible. unavailable_tap_checked proves that the tap was not offered and a separate
+synthetic delivery to the reducer emitted no move. Check the actual ID against the UI.
 Verify intermediate choices against the reducer and this evidence. Send UI defects to presentation.
 The host checks candidate.move_schema before calling the game. Negative tests require a
 schema-valid action that is illegal in that position. Edge cases can also verify rejection
@@ -541,7 +545,17 @@ class BuildTeam:
                     "or via your explicit events. Read ui_path and enabled_before_each_event in the "
                     "tool response. In the formal case assert the resulting rules state. The host proves "
                     "the intermediate UI behavior independently during replay. No need to assert UI fields "
-                    "in the generator. Do not invent server actions for intermediate selections.")
+                    "in the generator. Do not invent server actions for intermediate selections. "
+                    "For local-only navigation or an invalid selection use a separate view query, e.g. "
+                    "yield {view_for:null,events:[{type:'tap',id:'next'}],visible:['row_2'],"
+                    "unavailable_tap:'confirm'}. Use any seat index or null. Every query starts fresh. "
+                    "Optional events (1–32) must be offered, change only local UI and emit no move. "
+                    "Optional visible lists 1–16 piece IDs that must be visible after these events. "
+                    "Optional unavailable_tap checks a tap ID is not offered AND that the reducer "
+                    "ignores it without submitting. The host discards the probe frame, returns the usual "
+                    "server view, and records the rendered evidence in views_checked in the UI pass. "
+                    "Use explore_position with one seed to inspect it. Still include a real asserted "
+                    "server move. Repeat the local path from scratch for the valid move.")
             if replacing:
                 instructions += ("\nThe reviewer disqualified specific synthetic setups. Replace EACH entry "
                                  "in invalid_setups with a distinct edge case for the SAME mechanic and "

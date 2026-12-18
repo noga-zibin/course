@@ -246,16 +246,52 @@ def _ui_path(ui, logic, public, case, target, failure):
     return path, controls
 
 
-def _inspect_view(logic, public, ui, result, ctx, seat, seed):
+def _inspect_view(logic, public, ui, result, ctx, seat, seed, request):
     from game_platform.declarative_ui import visible_pieces
-    from game_platform.game_ui_actions import ui_message
+    from game_platform.game_ui_actions import (
+        Action, ambiguous_destinations, ambiguous_event, check_event, offered_events, ui_message,
+    )
 
     message = ui_message(logic, result, ctx, seat, seed, ui.spec.get("strings") if ui else None,
                          public_rules_state=public)
     record = {"ply": ctx["move_count"], "seat": seat}
     if ui is not None:
-        scene = ui.reduce(message)["scene"]
+        frame = ui.reduce(message)
+        # Local navigation starts from the requested seat's real projection.
+        # No frame or local state from this check survives into actual play.
+        events = request.get("events", [])
+        for action in events:
+            event = Action.model_validate(action).model_dump(exclude_none=True)
+            check_event(frame["scene"], event)
+            if ambiguous_event(event, ambiguous_destinations(frame["scene"])):
+                raise ValueError("Overlapping destinations in local UI path.")
+            frame = ui.reduce({"type": "ui_event", "event": event, "state_changed": message},
+                              frame.get("local_state"))
+            if frame.get("make_move") is not None:
+                raise ValueError("Local view events cannot submit a move. Use a real move case instead.")
+        scene = frame["scene"]
+        if "unavailable_tap" in request:
+            # Negative check only. Never forward it to the game, the normal
+            # replay path, a browser, or an API. Discard the resulting frame.
+            tap = {"type": "tap", "id": request["unavailable_tap"]}
+            if tap in offered_events(scene):
+                raise ValueError("The supposedly unavailable tap is offered.")
+            ignored = ui.reduce({"type": "ui_event", "event": tap, "state_changed": message},
+                                frame.get("local_state"))
+            if ignored.get("make_move") is not None:
+                raise ValueError("The unavailable tap emitted a move.")
+            record["unavailable_tap_checked"] = tap["id"]
         pieces = [p for p in visible_pieces(scene).values() if p.get("opacity", 1) > 0]
+        if events or "unavailable_tap" in request:
+            record["local_path"] = _excerpt(events, 600)
+            record["visible_pieces"] = _excerpt([[p["id"], p["type"], p.get("text")] for p in pieces], 1600)
+            record["labels"] = _excerpt([p.get("text") for p in scene.get("labels", [])], 600)
+            record["offered_taps"] = _excerpt([e["id"] for e in offered_events(scene) if e["type"] == "tap"], 600)
+        if "visible" in request:
+            by_id = {p["id"]: p for p in pieces}
+            if set(request["visible"]) - by_id.keys():
+                raise ValueError("Expected visible piece missing after local UI events.")
+            record["visible_checked"] = _excerpt([by_id[key] for key in request["visible"]], 1200)
         record.update(
             acting=message["acting_for_player_index"],
             controls=sum(not c.get("disabled") for c in scene.get("controls", [])),
@@ -322,14 +358,25 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         if target:
             failure["before"] = _excerpt(target[0]["state"], 1000)
         done, request = step(observation)
-        while not done and isinstance(request, dict) and request.keys() == {"view_for"}:
+        while not done and isinstance(request, dict) and "view_for" in request:
+            if request.keys() - {"view_for", "events", "unavailable_tap", "visible"}:
+                raise ValueError("Unsupported view query field.")
             viewer = request["view_for"]
             if viewer is not None and (type(viewer) is not int or not 0 <= viewer < len(ctx["players"])):
                 raise ValueError("Use a synthetic seat index or null for the spectator.")
-            if len(inspected) >= 32 or budget <= 0:
+            if "events" in request:
+                _check_path(request["events"])
+            ids = request.get("visible", [])
+            if not isinstance(ids, list) or len(ids) > 16 or ("visible" in request and not ids):
+                raise ValueError("Specify 1–16 visible piece IDs.")
+            checked_ids = ids + ([request["unavailable_tap"]] if "unavailable_tap" in request else [])
+            if any(not isinstance(k, str) or not 1 <= len(k) <= 80 for k in checked_ids):
+                raise ValueError("Use nonempty UI IDs up to 80 characters.")
+            cost = 1 + len(request.get("events", [])) + int("unavailable_tap" in request)
+            if len(inspected) >= 32 or budget < cost:
                 raise ValueError("Too many view queries. Check only relevant seats and positions.")
-            budget -= 1
-            view, record = _inspect_view(logic, public, ui, result, ctx, viewer, seed)
+            budget -= cost
+            view, record = _inspect_view(logic, public, ui, result, ctx, viewer, seed, request)
             inspected.append(record)
             done, request = step(view)
         if done:
