@@ -118,10 +118,11 @@ Use compact deterministic scripts that avoid large searches. Test positive actio
 the player can make in the UI. No UI events are needed yet. If the game lacks required behavior,
 return a concise concrete defect instead of inventing a passing test. Otherwise defect must be empty.
 The sample_play.replays list contains real seeded matches. Use these to reach late decisions
-without guessing. Use the supplied seed and player count. When move_indices is nonempty, replay
-the exact choices by index, e.g. let r=start,before; for(const i of [0,3,2]) {
-before=r; r=yield {move:r.moves[i]}; } then check the actual effect on r against before and the
-rules. Substitute the recorded indices up to and including the decision being tested.
+without guessing. Use the supplied seed and player count. When move_indices is nonempty, use
+const {before,move,after}=yield* replayTo(N); as the FIRST action to play through the
+zero-based ply N inclusive. Omit N for the final move. The helper yields each explicit move
+through normal validation. Assert its effect using before and after. Do not copy the indices
+or define the helper yourself. This works in cases and single-seed probes.
 Otherwise to target action at zero-based ply N, use the supplied seed and player count.
 Play the given opening explicitly if N>0, then yield {bot:...} with that replay's selector
 until r.ply===N. Yield the listed move explicitly, and assert real game semantics using the
@@ -149,6 +150,34 @@ def diagnostic(report):
 def logic_fields(draft):
     return {k: v for k, v in draft.items() if k in
             ("name", "rules", "allowed_player_counts", "all_state_public", "server_code", "unit_tests")}
+
+
+def bind_replay(case, example):
+    """Freeze a recorded path in the test so later changes cannot replace its setup."""
+    script = case.get("script")
+    if not isinstance(script, str) or "replayTo" not in script or "function* replayTo(" in script:
+        return case
+    for replay in (example or {}).get("replays", []):
+        indices = replay.get("move_indices")
+        if (replay["seed"] == case.get("seed") and replay["players"] == case.get("players")
+                and isinstance(indices, list) and 1 <= len(indices) <= 200
+                and all(type(i) is int and 0 <= i < 2**31 for i in indices)):
+            helper = """
+function* replayTo(end) {
+    const path = PATH_INDICES;
+    if (end === undefined) end = path.length - 1;
+    if (!Number.isInteger(end) || end < 0 || end >= path.length) throw Error("Invalid replay ply");
+    let before, move, after = start;
+    for (let i = 0; i <= end; i++) {
+        before = after;
+        move = before.moves?.[path[i]];
+        if (move === undefined) throw Error("Missing recorded choice at ply " + i);
+        after = yield {move};
+    }
+    return {before, move, after};
+}"""
+            return {**case, "script": script + helper.replace("PATH_INDICES", encode(indices))}
+    raise ValueError("replayTo needs the exact player count and seed of a replay with move_indices.")
 
 
 class SuiteFailure(Exception):
@@ -245,8 +274,12 @@ class BuildTeam:
             probes += 1
             self.trace("test_exploration", number=probes)
             self.refresh()
+            try:
+                bound = bind_replay(args, self.example if args.get("seeds", 1) == 1 else None)
+            except ValueError as exc:
+                return {"error": str(exc)}
             return checks.explore_position(draft, players=args.get("players"), seed=args.get("seed"),
-                                           script=args.get("script"), seeds=args.get("seeds", 1))
+                                           script=bound.get("script"), seeds=args.get("seeds", 1))
 
         def run(raw):
             nonlocal attempts, cases, failed, previous, audited
@@ -256,13 +289,13 @@ class BuildTeam:
                 raise SuiteFailure("Mechanics specialist found a rules defect: " + result["defect"][:1400])
             try:
                 if failed is not None:
-                    cases[failed - 1] = result["replacement"]
+                    cases[failed - 1] = bind_replay(result["replacement"], self.example)
                     failed = None
                 else:
                     if audited and attempts == 1 and not result["cases"]:
                         self.cases = previous
                         return None
-                    cases = previous + result["cases"]
+                    cases = previous + [bind_replay(case, self.example) for case in result["cases"]]
                 if len(cases) == len(previous) or any(case in previous for case in cases[len(previous):]):
                     raise ValueError("Provide new executable cases.")
                 report = checks.verify(draft, self.plan["mechanics"], cases)

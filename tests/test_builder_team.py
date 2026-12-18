@@ -252,3 +252,25 @@ def test_independent_case_repairs_keep_progress_across_multiple_failures(monkeyp
     build.validate({})
     assert build.count == 1
     assert [case["script"] for case in build.cases] == ["0", "1", "2"]
+
+
+def test_replay_helper_freezes_indices_and_requests_real_moves():
+    replay = {"seed": 66, "players": 2, "move_indices": [1, 0]}
+    example = {"replays": [replay]}
+    case = {"seed": 66, "players": 2, "script": """
+        const {before,move,after}=yield* replayTo();
+        return before.ply===1 && move.id===3 && after.ply===2;
+    """}
+    bound = team.bind_replay(case, example)
+    replay["move_indices"].reverse()
+    assert team.bind_replay(bound, example) == bound
+    step = team.checks._generator(bound["script"])
+    assert step({"ply": 0, "moves": [{"id": 1}, {"id": 2}]}) == [False, {"move": {"id": 2}}]
+    assert step({"ply": 1, "moves": [{"id": 3}]}) == [False, {"move": {"id": 3}}]
+    assert step({"ply": 2}) == [True, True]
+    for override in ({"players": 3}, {"seed": 67}):
+        with pytest.raises(ValueError, match="exact player count"):
+            team.bind_replay({**case, **override}, example)
+    replay["move_indices"] = ["invalid"]
+    with pytest.raises(ValueError, match="move_indices"):
+        team.bind_replay(case, example)
