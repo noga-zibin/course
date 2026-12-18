@@ -1154,7 +1154,9 @@ class BuildAgent:
         if operation == "rehearse" and "regressions" in details:
             details["regressions"][:] = result.get("regressions", details["regressions"])
         if "error" in result:
-            raise BuildError(result["error"])
+            error = BuildError(result["error"])
+            error.synthetic_input = result.get("synthetic_input", "")
+            raise error
         return result["result"]
 
     def author(self, row, messages, platform, stage, published, *, catalog_review=None):
@@ -1486,6 +1488,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             error_type=type(exc).__name__, **diagnostic_fields(error))
                 if name not in scratch_tools:
                     last_error = error[:2000]
+                if name == "rehearse_game_draft" and getattr(exc, "synthetic_input", ""):
+                    return {"error": error, "synthetic_input": exc.synthetic_input}
                 return {"error": error}
 
         private_rules = None
@@ -1921,7 +1925,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         review = call_tool("rehearse_game_draft", {})
                         if "error" in review:
                             repairing = original_rules
-                            raise BuildError(review["error"])
+                            failure = BuildError(review["error"])
+                            failure.synthetic_input = review.get("synthetic_input", "")
+                            raise failure
                         if repair_reason and presentation_fields:
                             phase, repairing, corrections = 1, presentation_fields, 0
                             return ("Update the existing UI and walkthrough for the corrected rules. "
@@ -2203,13 +2209,17 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                 "body and view_fields. Keep unchanged code out of changes.", PRIVATE_RULES_REVIEW)
                     guidance = " " + RULE_BODY_BINDINGS if phase == 0 else ""
                     if phase == 0 and repairing is not None:
-                        if "SyntaxError" in str(exc) and "server_code" in draft:
+                        if getattr(exc, "synthetic_input", ""):
+                            excerpt += (" Untrusted synthetic input before failure (possibly truncated): "
+                                        + exc.synthetic_input + " Check argument order and all helper call sites. "
+                                        "For non-numeric results check undefined values and array bounds. ")
+                        if "<input>:" in str(exc) and "server_code" in draft:
                             where = re.search(r"<input>:(\d{1,7}):(\d{1,7})", str(exc))
                             if where:
                                 line, column = map(int, where.groups())
                                 lines = draft["server_code"].splitlines()
                                 if 1 <= line <= len(lines):
-                                    excerpt += (" Generated line near parser error: " +
+                                    excerpt += (" Generated line near error: " +
                                                 json.dumps(lines[line - 1][max(0, column - 240):column + 160]))
                         malformed = [{"field": field["name"], "definition": field["definition"], **error}
                                      for field, error in malformed_definitions(repairing)]

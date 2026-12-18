@@ -89,9 +89,12 @@ def rehearse(draft, *, regressions=None):
     current = {}
     try:
         return _rehearse(draft, regressions or [], current)
-    except (GameLogicError, InvalidMoveError, ValueError):
+    except (GameLogicError, InvalidMoveError, ValueError) as exc:
         if current:
             remember_path(regressions, current["seed"], current["moves"])
+            if "position" in current:
+                # Separate private repair context from the player-facing error.
+                exc.synthetic_input = json.dumps(current["position"], ensure_ascii=False)[:2400]
         raise
 
 
@@ -119,6 +122,7 @@ def _rehearse(draft, regressions, current):
         if seed in fresh and fresh[seed][:len(saved)] == saved:
             continue
         selector = REHEARSAL_SEEDS[seed]
+        current.clear()
         current.update(seed=seed, moves=[])
         ctx = {"players": players, "pot": 0, "move_count": 0}
         initial = logic.call("newMatch", ctx=ctx, seed=seed)
@@ -133,6 +137,8 @@ def _rehearse(draft, regressions, current):
             ctx = {**ctx, "move_count": ply}
             player = result["turn"][0]
             state = result["state"]
+            current["position"] = {"seed": seed, "ply": ply, "actor": player,
+                                   "selector": selector, "action": None, "state": state}
             fingerprint = (player, json.dumps(state, sort_keys=True))
             visits[fingerprint] += 1
             if visits[fingerprint] >= MAX_REHEARSAL_VISITS:
@@ -165,6 +171,7 @@ def _rehearse(draft, regressions, current):
                     break
                 move = saved[ply]["move"]
             current["moves"].append({"player_id": player, "move": move})
+            current["position"]["action"] = move
             try:
                 after = logic.call("applyMove", state, player, move, ctx=ctx, seed=seed + ply + 1)
             except InvalidMoveError as exc:
@@ -201,6 +208,7 @@ def _rehearse(draft, regressions, current):
             result = after
         if saved:
             continue
+        current.pop("position", None)
         fresh[seed] = current["moves"]
         if len(turns) >= 4 and result["turn"] is None:
             hints.append(replay_hints(seed, selector, turns, indices))
@@ -491,6 +499,7 @@ def main():
         print(json.dumps({"result": result}, ensure_ascii=False))
     except Exception as error:
         print(json.dumps({"error": str(error)[:3000],
+                          "synthetic_input": getattr(error, "synthetic_input", ""),
                           **({"regressions": data["regressions"]} if "regressions" in data else {})}))
 
 

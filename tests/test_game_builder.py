@@ -763,6 +763,29 @@ def test_guided_auction_uses_an_offered_bid_when_the_opener_passes():
     assert exercise_opening_bid(passed, None) == passed
 
 
+def test_rehearsal_keeps_failed_position_out_of_player_error(monkeypatch):
+    class Broken:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def call(self, name, state=None, player=None, move=None, *, ctx, seed):
+            if name == "newMatch":
+                return {"state": {"counter": 41}, "turn": [ctx["players"][0]["id"]]}
+            if name == "applyMove":
+                raise game_builder_materials.GameLogicError("Invalid state")
+            return {"type": "advance"}
+
+    monkeypatch.setattr(game_builder_materials, "GameLogic", Broken)
+    draft = {"server_code": "", "allowed_player_counts": [2], "all_state_public": True,
+             "unit_tests": {field + "_schema": {} for field in ("state", "move", "view")}}
+    with pytest.raises(game_builder_materials.GameLogicError) as exc:
+        game_builder_materials.rehearse(draft)
+    assert str(exc.value) == "Invalid state"
+    diagnostic = json.loads(exc.value.synthetic_input)
+    assert diagnostic["state"] == {"counter": 41}
+    assert diagnostic["action"] == {"type": "advance"} and diagnostic["ply"] == 0
+
+
 def test_rehearsal_reports_a_repeated_position_with_its_actor(monkeypatch):
     selectors = set()
 
