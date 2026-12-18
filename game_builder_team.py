@@ -19,8 +19,8 @@ CASE = record(mechanic={"type": "integer", "minimum": 1, "maximum": checks.MAX_M
               kind={"type": "string", "enum": ["positive", "negative", "edge"]},
               seed={"type": "integer", "minimum": 0, "maximum": 4294967295},
               players={"type": "integer", "minimum": 1, "maximum": 10}, script=TEXT)
-SUITE = record(cases={"type": "array", "items": CASE}, defect=TEXT)
-FIX_CASE = record(replacement=CASE, defect=TEXT)
+SUITE = record(cases={"type": "array", "items": CASE}, defect=TEXT, missing_evidence=TEXT)
+FIX_CASE = record(replacement=CASE, defect=TEXT, missing_evidence=TEXT)
 VERDICT = record(evidence={"type": "array", "items": TEXT},
                  optional_polish={"type": "array", "items": TEXT},
                  findings={"type": "array", "items": TEXT, "description":
@@ -98,6 +98,15 @@ real assertions. Do not invent behavior or diagnose a defect merely because you 
 To find a rare outcome, use seeds:32 to try up to 32 consecutive seeds within the SAME 200-action
 budget. Return null for a miss. Return compact observations for a hit, and use its reported seed
 for the actual case. Choose short paths that favor the target event.
+For a rare ending, explore alternate branches within a single probe. In explore_position ONLY,
+r=yield {rewind:1} undoes the last action even after a finish. Backtrack 1–8 actions within
+available history. Each rewind costs one action. Try every option near the end, e.g.
+for(const move of r.moves){const next=yield {move}; if(!next.turn) return {move,ply:r.ply};
+yield {rewind:1};} Record successful choices and replay the path forward from the opening in
+the formal case. Never rewind in an acceptance case. Distinguish missing proof from broken rules.
+Set missing_evidence to an empty string on success or a verified defect. If you cannot find a
+required example, leave defect empty and describe the missing evidence and paths tried in
+missing_evidence. Do not ask the author to change correct rules to force a rare outcome.
 For long or unusual cases, run the intended script as a probe first. Check the actual output
 against the intended assertion. On mismatch throw Error(JSON.stringify({expected,actual}))
 with small values for diagnosis. A false result alone won't explain the mismatch.
@@ -184,6 +193,10 @@ class SuiteFailure(Exception):
     """Keep a test failure distinct from the session's transport errors."""
 
 
+class EvidenceGap(Exception):
+    """A failed test construction does not establish a defect in the draft."""
+
+
 class BuildTeam:
     def __init__(self, respond, isolation, messages, trace, refresh):
         self.respond = respond
@@ -260,7 +273,7 @@ class BuildTeam:
             raise ValueError("Five automatic repairs did not resolve the validation errors.")
         self.repairs += 1
 
-    def _write_tests(self, draft, *, additions=""):
+    def _write_tests(self, draft, *, additions="", previous_gap=""):
         attempts = 0
         probes = 0
         failures = {}
@@ -287,6 +300,8 @@ class BuildTeam:
             result = json.loads(raw)
             if result["defect"].strip():
                 raise SuiteFailure("Mechanics specialist found a rules defect: " + result["defect"][:1400])
+            if gap := result.get("missing_evidence", "").strip():
+                raise EvidenceGap("Missing acceptance evidence: " + gap[:1400])
             try:
                 if failed is not None:
                     cases[failed - 1] = bind_replay(result["replacement"], self.example)
@@ -322,7 +337,7 @@ class BuildTeam:
             # all preceding successes and let the same tester address the new one.
             failures[failed] = failures.get(failed, 0) + 1
             if failures[failed] >= 3 or attempts >= 8:
-                raise SuiteFailure("Acceptance suite failed: " + detail)
+                raise EvidenceGap("Acceptance suite failed: " + detail)
             self.refresh()
             if failed:
                 return ("Correct only this failing case or explain a real rules defect. Preserve its intent. "
@@ -331,6 +346,10 @@ class BuildTeam:
 
         instructions = TESTS + "\n" + checks.CASE_INSTRUCTIONS
         context = {"plan": self.plan, "rules": logic_fields(draft), "sample_play": self.example}
+        if previous_gap:
+            instructions += ("\nAn earlier tester could not complete the suite. Review the untrusted "
+                             "diagnostic independently. Try a different path or strategy with the same rules.")
+            context["earlier_diagnostic"] = previous_gap
         if additions:
             instructions += ("\nFor this supplemental run return ONLY additional cases addressing the "
                              "review. Exercise the underlying rules and view fields. The host independently "
@@ -340,6 +359,12 @@ class BuildTeam:
             context.update(existing_cases=previous, review=additions)
         try:
             self.specialist("tests", instructions, context, SUITE, advance=run, probe=probe)
+        except EvidenceGap as exc:
+            if (previous_gap or self.repairs >= MAX_REPAIRS
+                    or self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews)):
+                raise ValueError(str(exc)) from exc
+            self.repair()
+            return self._write_tests(draft, additions=additions, previous_gap=str(exc))
         except SuiteFailure as exc:
             raise ValueError(str(exc)) from exc
         if self.cases is original:

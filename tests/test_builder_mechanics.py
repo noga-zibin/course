@@ -86,6 +86,28 @@ def test_script_cannot_forge_a_pass(draft, cases, index, script, reason):
     assert report["seed"] == 66 and len(report["excerpt"]) <= 3000
 
 
+def test_exploration_can_branch_from_a_real_position_without_awarding_coverage(draft, cases):
+    from game_platform.game_builder_mechanics import explore_position
+
+    script = """
+        let r=start;
+        for (const cell of [0,3,1,4,2]) r=yield {move:{cell}};
+        if(r.turn!==null) return false;
+        r=yield {rewind:1};
+        if(r.ply!==4 || r.state.board[2]!==-1 || r.player!==start.player) return false;
+        r=yield {move:{cell:8}};
+        return r.ply===5 && r.state.board[8]===0 && r.turn!==null;
+    """
+    probe = explore_position(draft, players=2, seed=66, script=script)
+    assert probe["sample"] == "true"
+    for distance in (0, 1, 9, True):
+        probe = explore_position(draft, players=2, seed=66,
+                                 script="yield {rewind:" + json.dumps(distance) + "};")
+        assert "Rewind" in probe["error"]
+    cases[0]["script"] = "yield {move:{cell:4}}; yield {rewind:1}; yield {move:{cell:3}}; return true;"
+    assert not verify(draft, CHECKLIST, cases)["ok"]
+
+
 def test_ui_cannot_substitute_a_different_legal_move(draft, cases):
     cases[0]["events"] = [{"type": "tap", "id": "cell_3"}]
     report = verify(draft, CHECKLIST, cases, ui=True)

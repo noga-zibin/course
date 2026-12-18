@@ -254,6 +254,33 @@ def test_independent_case_repairs_keep_progress_across_multiple_failures(monkeyp
     assert [case["script"] for case in build.cases] == ["0", "1", "2"]
 
 
+def test_missing_evidence_uses_one_repair_and_a_fresh_tester_on_the_same_draft(monkeypatch):
+    contexts = []
+
+    def respond(instructions, prompt, **options):
+        contexts.append(json.loads(prompt))
+        advance = options["advance"]
+        if len(contexts) == 1:
+            advance('{"cases": [], "defect": "", "missing_evidence": "rare finish"}')
+        assert "rare finish" in contexts[-1]["earlier_diagnostic"]
+        advance('{"cases": [{"script": "verified"}], "defect": "", "missing_evidence": ""}')
+        advance('{"cases": [], "defect": "", "missing_evidence": ""}')
+        return "{}"
+
+    monkeypatch.setattr(team.checks, "verify", lambda *args, **options: {"ok": True})
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    assert build.validate({"server_code": "unchanged"})["ok"]
+    assert contexts[0]["rules"] == contexts[1]["rules"] == {"server_code": "unchanged"}
+    assert build.repairs == 1 and build.count == 2
+    build.cases = []
+    build.count = team.MAX_SPECIALISTS - team.MAX_REVIEWS - 1
+    contexts.clear()
+    with pytest.raises(ValueError, match="rare finish"):
+        build.validate({"server_code": "unchanged"})
+    assert len(contexts) == 1 and build.count == team.MAX_SPECIALISTS - team.MAX_REVIEWS
+
+
 def test_replay_helper_freezes_indices_and_requests_real_moves():
     replay = {"seed": 66, "players": 2, "move_indices": [1, 0]}
     example = {"replays": [replay]}

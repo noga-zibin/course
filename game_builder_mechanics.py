@@ -198,6 +198,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False):
     result = logic.call("newMatch", ctx=ctx, seed=seed)
     step = _generator(case["script"])
     recent = deque(maxlen=4)
+    history = deque(maxlen=8)
     target = None
     negative = case["kind"] == "negative"
     while True:
@@ -220,11 +221,19 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False):
             if target is None or final not in target[3]:
                 raise ValueError(f"End this case with an explicit yield {{{final}:...}} before returning true.")
             break
-        if result["turn"] is None:
-            raise ValueError("Test requested another action after the match ended.")
         if ply >= MAX_MOVES_PER_MATCH or budget <= 0:
             raise ValueError("Too many mechanic actions. Shorten setup.")
         budget -= 1
+        if explore and isinstance(request, dict) and request.keys() == {"rewind"}:
+            distance = request["rewind"]
+            if type(distance) is not int or not 1 <= distance <= len(history):
+                raise ValueError(f"Rewind by 1–8 moves within saved history ({len(history)} available).")
+            for _ in range(distance):
+                result, ctx, recent = history.pop()
+            failure.pop("attempted", None)
+            continue
+        if result["turn"] is None:
+            raise ValueError("Test requested another action after the match ended.")
         if not isinstance(request, dict) or request.keys() not in (
                 {"move"}, {"move", "events"}, {"bot"}, {"reject"}, {"reject", "seat"}):
             raise ValueError("Yield {move:...}, {reject:...} or {bot:'randomMove'|'computerMove'}.")
@@ -258,6 +267,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False):
             break
         if "reject" in request:
             raise ValueError("Expected rejection but game accepted the illegal move.")
+        if explore:
+            history.append((result, ctx, recent.copy()))
         recent.append(_excerpt(move, 180))
         result = after
         ctx = {**ctx, "move_count": ply + 1}
