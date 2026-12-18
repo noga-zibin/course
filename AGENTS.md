@@ -169,6 +169,16 @@ for a revisit. A supported explanation for closing without a change can
 satisfy the request. Keep a timeout described in the report separate from a
 timeout in the worker's own activity.
 
+When a closure contains the standard conversation-limit notice, check whether
+the saved investigation accounts for each issue in the original request and
+any corrections. The worker can save this notice before launching a reviewer,
+including on an audit job when the report already carries the limit flag.
+Use dated turns to distinguish an earlier notice from the run under review.
+Record any issue the closure leaves unresolved and whether the packet
+establishes which limit was reached. A corrective handoff should preserve the
+open checks and identify the need for an authorized investigation that can
+proceed without resuming the limited conversation.
+
 Check the snapshot's finish time even when the packet contains only a queue
 or start event for that run. For a finished job, a queue event records its
 earlier state and the finish time establishes that it ended by the snapshot.
