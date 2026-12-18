@@ -67,7 +67,7 @@ def stop_review(run):
                    capture_output=True, timeout=10)
 
 
-def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=()):
+def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), allow_compaction=False):
     # Never resume a CLI thread. Only trusted direct turns receive their own
     # saved evidence. In particular an approval cannot resume a player session.
     unit = review_unit(run or str(uuid.uuid4()))
@@ -101,7 +101,8 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=()):
             while True:
                 event = session.read(deadline)
                 method, params = event.get("method"), event.get("params", {})
-                check_context(method, params)
+                if not allow_compaction:
+                    check_context(method, params)
                 if method and "id" in event:
                     session.deny(event)
                 elif event.get("error"):

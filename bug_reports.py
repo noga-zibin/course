@@ -428,9 +428,9 @@ def changed_report(row, change, *, changed_by, now):
         # Authorization is checked in the same transaction as appending the message.
         if row.get("automatic") or row.get("reporter_user_id") != change["author_id"]:
             raise HTTPException(404, "Feedback not found")
-        if row.get("too_long"):
+        if row.get("too_long") and not change.get("trusted_reply"):
             raise HTTPException(409, TOO_LONG)
-        return {**row, "platform_proposal": None, "game_approval": False, "resume_game": False,
+        return {**row, "too_long": False, "platform_proposal": None, "game_approval": False, "resume_game": False,
                 "build_stage": None, "reply_to_handled": row["status"] == "handled" or row.get("reply_to_handled", False),
                 "previous_closed_state": row.get("feedback_state") if row["status"] == "handled" else row.get("previous_closed_state"),
                 "status": "open", "feedback_state": None, "feedback_run": None, "investigation_announced": False,
@@ -476,7 +476,7 @@ def changed_report(row, change, *, changed_by, now):
             updates.update(build_stage=None, platform_proposal=feedback.get("platform_proposal"),
                            game_approval=feedback.get("game_approval", False),
                            resume_game=feedback.get("resume_game", False),
-                           too_long=row.get("too_long") or feedback.get("too_long", False))
+                           too_long=feedback.get("too_long", row.get("too_long", False)))
             updates.update(feedback_state=feedback["state"], feedback_run=str(feedback["run"]),
                            score=feedback["score"], score_rationale=feedback["rationale"])
         elif row.get("feedback_state"):
@@ -674,12 +674,17 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
             raise HTTPException(401, "Sign in to see your feedback")
         return user
 
-    def own_report(platform, caller, identifier):
-        user = identity(platform, caller)
+    def own_report(platform, user, identifier):
         row = platform._store.get_bug_report(identifier)
         if not row or row["status"] == "deleted" or row.get("automatic") or row.get("reporter_user_id") != user.id:
             raise HTTPException(404, "Feedback not found")
         return row
+
+    def reporter_view(item, trusted):
+        # Older trusted reviews could hit the isolated runner's cutoff.
+        if trusted and item.get("too_long"):
+            return {**item, "too_long": False}
+        return item
 
     @router.get("/me/feedback")
     def feedback_list(request: Request, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
@@ -687,11 +692,15 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         settings = request.app.state.bug_report_config
         owner = is_feedback_owner(user, settings)
         trusted = can_review_feedback(user, settings)
-        return {"trusted": trusted, "owner": owner, "items": platform._store.user_feedback(user.id)}
+        return {"trusted": trusted, "owner": owner,
+                "items": [reporter_view(item, trusted) for item in platform._store.user_feedback(user.id)]}
 
     @router.get("/me/feedback/{identifier}")
-    def feedback_detail(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
-        return feedback_view(own_report(platform, caller, identifier))
+    def feedback_detail(identifier: str, request: Request, platform=Depends(platform_dependency),
+                        caller=Depends(caller_dependency)):
+        user = identity(platform, caller)
+        row = own_report(platform, user, identifier)
+        return reporter_view(feedback_view(row), can_review_feedback(user, request.app.state.bug_report_config))
 
     @router.delete("/me/feedback/{identifier}")
     def delete_feedback(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
@@ -705,13 +714,13 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         return {"state": "deleted"}
 
     @router.get("/me/feedback/{identifier}/events")
-    def feedback_events(identifier: str, after: int = Query(0, ge=0), platform=Depends(platform_dependency),
+    def feedback_events(identifier: str, request: Request, after: int = Query(0, ge=0), platform=Depends(platform_dependency),
                         caller=Depends(caller_dependency)):
         user = identity(platform, caller)
         result = platform._store.feedback_events(identifier, after, user.id)
         if result is None:
             raise HTTPException(404, "Feedback not found")
-        return result
+        return reporter_view(result, can_review_feedback(user, request.app.state.bug_report_config))
 
     @router.get("/me/feedback/{identifier}/attachments/{message}/{index}", include_in_schema=False)
     def feedback_media(identifier: str, message: str, index: int, platform=Depends(platform_dependency),
@@ -725,10 +734,12 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         reply = await media.read_message(request, FeedbackReply)
 
         def save():
-            user = identity(platform, caller)
-            row = platform._store.set_bug_report_status(identifier, {"portal_reply": reply.text,
-                "event_id": str(reply.id), "author_id": user.id, "attachments": reply.media()},
-                changed_by="reporter", now=utc_now())
+            with platform._lock:
+                user = identity(platform, caller)
+                row = platform._store.set_bug_report_status(identifier, {"portal_reply": reply.text,
+                    "trusted_reply": can_review_feedback(user, request.app.state.bug_report_config),
+                    "event_id": str(reply.id), "author_id": user.id, "attachments": reply.media()},
+                    changed_by="reporter", now=utc_now())
             if row is None:
                 raise HTTPException(404, "Feedback not found")
             wake(identifier)
@@ -932,7 +943,12 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         if isinstance(payload, BugReportStatusChange) and payload.feedback and payload.feedback.game:
             game = platform.get_game(payload.feedback.game.id, include_code=False)
             payload.feedback.game.name = game.name
-        row = platform._store.set_bug_report_status(report_id, payload.model_dump(), changed_by=reviewer_name(request),
+        change = payload.model_dump()
+        if isinstance(payload, BugReportStatusChange) and payload.feedback:
+            # Only an explicit worker decision replaces a previous limit flag.
+            if "too_long" not in payload.feedback.model_fields_set:
+                change["feedback"].pop("too_long")
+        row = platform._store.set_bug_report_status(report_id, change, changed_by=reviewer_name(request),
                                                    now=dt.datetime.now(dt.timezone.utc).isoformat())
         if row is None:
             raise HTTPException(404, "no bug report with that id")

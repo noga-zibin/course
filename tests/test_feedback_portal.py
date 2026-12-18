@@ -287,3 +287,26 @@ def test_ended_build_rejects_replies_but_keeps_history_and_allows_a_fresh_reques
     assert api.request("POST", path + "/messages", as_user=reporter,
                        json={"id": str(uuid.uuid4()), "text": "Another"}).status_code == 409
     assert api.request("POST", "/bug-reports", as_user=reporter, json=body).json()["id"] != identifier
+
+
+def test_previous_limit_follows_current_reporter_trust_until_reopened(api):
+    headers = {"X-Automation-Name": "codex-reviewer"}
+    reporter = verified_user(api, "Reviewer", "email")
+    trust = f"/admin/report-trust/{reporter}"
+    identifier = api.request("POST", "/bug-reports", as_user=reporter, json=payload()).json()["id"]
+    row = api.platform._store.get_bug_report(identifier)
+    path = "/me/feedback/" + identifier
+    assert api.local.post("/admin/bug-reports/" + identifier + "/status", headers=headers, json={
+        "status": "handled", "expected_status": "open", "expected_updated_at": row["updated_at"],
+        "resolution": "Old limit", "feedback": {"run": str(uuid.uuid4()), "state": "closed",
+            "score": 0, "rationale": "Limit", "too_long": True, "message": "Old limit"}}).is_success
+    reply = {"id": str(uuid.uuid4()), "text": "Continue here"}
+    assert api.local.put(trust + "?trusted=true", headers=headers).is_success
+    assert not api.ok("GET", path, as_user=reporter)["too_long"]
+    assert not api.ok("GET", path + "/events", as_user=reporter)["too_long"]
+    assert api.local.put(trust + "?trusted=false", headers=headers).is_success
+    assert api.request("POST", path + "/messages", as_user=reporter, json=reply).status_code == 409
+    assert api.local.put(trust + "?trusted=true", headers=headers).is_success
+    assert api.request("POST", path + "/messages", as_user=reporter, json=reply).is_success
+    assert not api.platform._store.get_bug_report(identifier)["too_long"]
+    assert api.ok("GET", path + "/events", as_user=reporter)["total"] == 2

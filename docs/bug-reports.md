@@ -231,7 +231,13 @@ bound to one game. Missing APIs must be reusable. The trusted platform reviewer
 receives a separate proposal.txt containing kind (bug or feature), major and
 summary. Both workers enforce a 1,024-byte UTF-8 limit for the whole file.
 Verify improvements independently and seek approval for major or uncertain work.
-After verification, a waiting game can resume in isolation. Sessions stop at
+Direct reviews for trusted manual requests allow automatic context compaction.
+They retain the complete paginated conversation in the private evidence file,
+including corrections beyond turn 128. A fresh trusted review can continue
+after an earlier limit notice. The hourly audit snapshot remains bounded.
+
+After verification, a waiting game can resume in isolation. The isolated
+runner and proposal reviewer still stop at
 90% of the smaller of the configured 240,000-token compaction threshold and
 the model window. With the full window the cutoff is 216,000 tokens.
 

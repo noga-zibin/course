@@ -200,7 +200,7 @@ def finish(state, job, delivery=None, *, event="review completed"):
         log_event(db, job["seq"], event)
 
 
-def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=()):
+def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=(), allow_compaction=False):
     # Match a worker-generated rejection and add fixed guidance without passing job error text through.
     if job["error"] == f"review: ReviewResultError: {CLOSURE_ASSESSMENT_ERROR}":
         prompt += (" The worker rejected the previous closure because its score or changes_summary was missing. "
@@ -215,7 +215,8 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     endpoint = "/admin/bug-reports/" + row["id"] + "/events"
     next_check = 0
     with ThreadPoolExecutor(max_workers=1) as pool:
-        turn = pool.submit(agent.invoke, repo, prompt, agent.REPORT, thread_file=thread, run=job["run"], images=images)
+        turn = pool.submit(agent.invoke, repo, prompt, agent.REPORT, thread_file=thread,
+                           run=job["run"], images=images, allow_compaction=allow_compaction)
         while not turn.done():
             if time.monotonic() >= next_check:
                 next_check = time.monotonic() + 5
@@ -405,33 +406,34 @@ def investigate(state, config, job, row, evidence, api):
         policy["explicitly_authorized"] = False
     direct = bool(policy["preauthorized"] and row.get("reporter_user_id") and not row.get("automatic")
                   and not row.get("platform_proposal") and not row.get("game_approval"))
-    try:
+    if direct:
+        # A previous limit notice must not block a fresh trusted investigation.
+        result = trusted_turn(state, config, job, row, evidence, api, policy)
         if row.get("too_long"):
-            raise agent.ConversationLimit()
-        if direct:
-            result = trusted_turn(state, config, job, row, evidence, api, policy)
-        else:
+            result["too_long"] = False
+    else:
+        try:
+            if row.get("too_long"):
+                raise agent.ConversationLimit()
             result = restricted_turn(state, config, job, row, api, policy)
-        if result is None:
-            return None
-    except agent.ConversationLimit:
-        result = disposition(agent.TOO_LONG, too_long=True)
+        except agent.ConversationLimit:
+            result = disposition(agent.TOO_LONG, too_long=True)
+    if result is None:
+        return None
     return {"result": result, "expected": row["updated_at"], "status": row["status"], "trusted": direct}
 
 
 def trusted_turn(state, config, job, row, evidence, api, policy):
     policy["authorization_required"] = policy["authorization_pending"] or policy["authorization_declined"]
     contactable = True
-    if row.get("turn_count", 0) > 128:
-        raise agent.ConversationLimit()
+    # History is a file the agent can read in sections across compactions.
     turns = []
-    after = 0
-    while after < row.get("turn_count", 0):
-        page = api.request("/admin/bug-reports/" + row["id"] + "/events?after=" + str(after))
+    total = row.get("turn_count", 0)
+    while len(turns) < total:
+        page = api.request("/admin/bug-reports/" + row["id"] + "/events?after=" + str(len(turns)))
+        if not page["items"] or page["total"] != total:
+            raise ReviewResultError("Conversation changed during review")
         turns.extend(page["items"])
-        if not page["items"]:
-            break
-        after += len(page["items"])
     thread = None
 
     with queue.database(state) as db:
@@ -465,7 +467,8 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
                           and not row.get("investigation_announced")
                           and job["source"] != "followup")
         result = checked_result(
-            conversation_turn(repo, prompt, thread, row, job, api, initial_update, images=images), contactable,
+            conversation_turn(repo, prompt, thread, row, job, api, initial_update,
+                              images=images, allow_compaction=True), contactable,
             handled_reply=job["source"] == "reply" and (row["status"] == "handled" or row.get("reply_to_handled", False)),
             current_state=row.get("feedback_state"),
         )
