@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -36,6 +37,16 @@ def cases():
             return r.turn===null && r.outcome.winner_ids[0]===start.player;
         """},
     ]
+
+
+@pytest.mark.parametrize("code,status", [(-9, "signal 9"), (1, "status 1")])
+def test_worker_failure_returns_only_numeric_status(monkeypatch, draft, cases, code, status):
+    def fail(command, **kwargs):
+        raise subprocess.CalledProcessError(code, command, output=b"private", stderr=b"private")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    report = verify(draft, CHECKLIST, cases)
+    assert report == {"ok": False, "error": f"Mechanic verification worker stopped with {status}."}
 
 
 def test_verification_plays_from_initial_state_and_matches_ui_events(draft, cases):

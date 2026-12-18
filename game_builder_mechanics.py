@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections import deque
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -145,8 +144,11 @@ def _execute(draft, mechanics, cases, *, ui, explore, checkpoint=None):
         return json.loads(result.stdout)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "Mechanic verification timed out. Shorten setup or specify UI events."}
-    except (OSError, subprocess.CalledProcessError):
-        return {"ok": False, "error": "Mechanic verification process failed or exceeded its resource budget."}
+    except subprocess.CalledProcessError as exc:
+        status = f"signal {-exc.returncode}" if exc.returncode < 0 else f"status {exc.returncode}"
+        return {"ok": False, "error": f"Mechanic verification worker stopped with {status}."}
+    except OSError:
+        return {"ok": False, "error": "The mechanic verification worker could not start."}
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         return {"ok": False, "error": str(exc)[:1500]}
 
@@ -403,20 +405,10 @@ def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None):
 
 
 def _main():
-    import resource
-
-    resource.setrlimit(resource.RLIMIT_AS, (768 * 1024 * 1024,) * 2)
-    resource.setrlimit(resource.RLIMIT_CPU, (50, 51))
     sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
-    if os.geteuid() == 0:
-        # Production can install trusted code and schemas as root-only files.
-        # Load them before dropping privileges, still before reading any input.
-        from game_platform import declarative_ui, game_artifacts, game_contract, game_traces, game_ui_actions, game_walkthrough
-        import pwd
-        nobody = pwd.getpwnam("nobody")
-        os.setgroups([])
-        os.setgid(nobody.pw_gid)
-        os.setuid(nobody.pw_uid)
+    from game_platform.game_builder_worker import restrict
+
+    restrict(cpu_seconds=50)
     try:
         data = json.loads(sys.stdin.buffer.read(MAX_BYTES))
         validate_cases(data["mechanics"], data["cases"], explore=data.get("explore", False))

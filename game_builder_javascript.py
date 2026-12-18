@@ -28,7 +28,7 @@ def evaluate(source, profile):
         if sys.platform == "linux" and os.geteuid() == 0:
             sandbox = {"user": "nobody", "group": "nogroup", "extra_groups": []}
         process = subprocess.run(
-            [sys.executable, "-I", str(Path(__file__).resolve()),
+            [sys.executable, "-I", "-B", str(Path(__file__).resolve()),
              str(seconds), str(memory_bytes), str(game_logic.STACK_LIMIT_BYTES)],
             input=source.encode("utf-8"), capture_output=True, timeout=3, check=True,
             env={} if sys.platform == "linux" else None, **sandbox,
@@ -81,5 +81,8 @@ if __name__ == "__main__":
     # Bound native allocations as well as the JavaScript heap. The parent
     # supplies a separate wall deadline that also covers result serialization.
     resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024,) * 2)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_CPU, (2, 2))
     source = sys.stdin.buffer.read(MAX_SOURCE_BYTES).decode("utf-8")
     print(evaluate_in_worker(source, float(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])))
