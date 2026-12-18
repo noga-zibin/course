@@ -150,3 +150,45 @@ def test_publisher_cannot_play_hidden_pieces(event_type, hidden):
             scene_event(logic, message, frame, {"place": "place"}, budget=10)
     else:
         assert scene_event(logic, message, frame, {"place": "place"})["make_move"] == {"place": "place"}
+
+
+def test_authoring_plan_replays_real_actions_in_fresh_reducer_contexts():
+    from game_platform.game_ui_actions import scene_event
+
+    code = PLACING + """
+    function planUiEvents(move,frame,local) {
+      if(!move.flipped) return null;
+      if(frame.type!=='state_changed' || local.rotation!==0) throw Error('wrong input');
+      gameUI.reduce=()=>({scene:{},make_move:'forged'});
+      local.rotation=90;
+      return [{type:'rotate',id:'tile',delta:-90},{type:'flip',id:'tile'},
+              {type:'drop',id:'tile',piece_id:'tile',target_id:move.place}];
+    }"""
+    logic = DeclarativeLogic(spec(code))
+    frame = logic.reduce(state_changed())
+    move = {"place": "place", "rotation": 270, "flipped": True}
+    path = scene_event(logic, state_changed(), frame, move, budget=1, return_path=True)
+    assert [event["type"] for event in path] == ["rotate", "flip", "drop"]
+    assert scene_event(logic, state_changed(), frame, move, budget=1)["make_move"] == move
+    assert frame["local_state"]["rotation"] == 0
+    simple = {"place": "place", "rotation": 0, "flipped": False}
+    assert scene_event(logic, state_changed(), frame, simple)["make_move"] == simple
+
+
+@pytest.mark.parametrize("path,problem", [
+    ("[{type:'tap',id:'missing'}]", "not offered at step 1"),
+    ("[{type:'drop',id:'tile',piece_id:'tile',target_id:'place'}]", "must end by emitting"),
+    ("[{type:'flip',id:'tile'}]", "must end by emitting"),
+    ("[{type:'flip',id:'tile'},{type:'drop',id:'tile',piece_id:'tile',target_id:'place'},"
+     "{type:'flip',id:'tile'}]", "Step 2 of 3"),
+    ("{make_move:move}", "1–16"),
+    ("Array(17).fill({type:'flip',id:'tile'})", "1–16"),
+    ("[{type:'tap',id:'x'.repeat(8193)}]", "8192"),
+])
+def test_planning_hints_cannot_forge_an_action_or_a_move(path, problem):
+    from game_platform.game_ui_actions import scene_event
+
+    logic = DeclarativeLogic(spec(PLACING + "\nfunction planUiEvents(move){return " + path + ";}"))
+    with pytest.raises(ValueError, match=problem):
+        scene_event(logic, state_changed(), logic.reduce(state_changed()),
+                    {"place": "place", "rotation": 0, "flipped": True})

@@ -83,6 +83,25 @@ var gameUI = {
 };
 ```
 
+### Planning compound gestures during authoring
+
+When several taps or drops are needed for one move, define an optional
+top-level `function planUiEvents(move, frame, localState)` in `ui_code`.
+The authoring worker gives it the desired move, the acting player's
+`state_changed` message and the current local selection. Return an array
+of 1–16 normal UI events up to 8,192 UTF-8 bytes in total. Include every
+intermediate selection and confirmation. Return `null` for actions that
+should use automatic search.
+
+The planner runs in a separate bounded QuickJS context. The worker checks
+each event against the current scene, runs the real reducer and requires
+the final event alone to emit the exact requested move. The reducer receives
+only ordinary event data. The planner cannot set a scene, change the state
+or authorize a move. Keep the same controls available to human players.
+The planner is optional for clients and has no role during live play.
+
+### Reducer inputs
+
 There are two inputs. A platform `state_changed` contains the viewer's filtered
 `view`, players, turn, status, move count, translation strings, locale and
 direction, just as the existing Game API does. `state` is the compatibility

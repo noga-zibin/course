@@ -428,6 +428,34 @@ class DeclarativeLogic:
         except (quickjs.JSException, TypeError, ValueError) as exc:
             raise DeclarativeUIError("Public presentation view could not be inspected") from exc
 
+    def plan_events(self, move, message, local_state):
+        """Get an untrusted gesture hint. The reducer never receives the goal."""
+        source = self.spec["ui_code"]
+        if "planUiEvents" not in source:
+            return None
+        args = _encoded([move, message, local_state], MAX_MESSAGE_BYTES + 2 * MAX_RESULT_BYTES,
+                        "UI planning input")
+        context = self._context()
+        try:
+            context.eval("Math.random = function(){throw new Error('randomness is unavailable in presentation')}; Date = undefined;")
+            context.eval(source)
+            raw = context.eval(
+                "typeof planUiEvents === 'function' ? JSON.stringify(planUiEvents(...JSON.parse("
+                + json.dumps(args) + "))) : 'null'")
+            if not isinstance(raw, str) or len(raw.encode("utf-8")) > 8192:
+                raise DeclarativeUIError("planUiEvents must return null or up to 8192 UTF-8 bytes of events")
+            path = json.loads(raw)
+        except (quickjs.JSException, ValueError, TypeError, RecursionError) as exc:
+            if isinstance(exc, DeclarativeUIError):
+                raise
+            raise DeclarativeUIError("planUiEvents failed or exceeded its execution limits") from exc
+        if path is None:
+            return None
+        if not isinstance(path, list) or not 1 <= len(path) <= 16 or not all(isinstance(e, dict) for e in path):
+            raise DeclarativeUIError("planUiEvents must return null or 1–16 UI events")
+        _encoded(path, 8192, "Planned events")
+        return path
+
     def reduce(self, message, local_state=None):
         message_json = _encoded(message, MAX_MESSAGE_BYTES, "Reducer message")
         _validate(_MESSAGE_VALIDATOR, message, "Reducer message")

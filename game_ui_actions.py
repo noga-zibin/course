@@ -159,6 +159,17 @@ def selection_difference(requested, emitted):
 def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=False,
                 diagnose=False, alternatives=None, distinct_targets=False):
     """Find an exact UI path. Only free play may offer alternate legal moves."""
+    planner = getattr(ui, "plan_events", None)
+    if planner:
+        path = planner(move, message, frame.get("local_state"))
+        if path is not None:
+            # Execute the actual offered interactions in fresh reducer VMs.
+            # No scene, move or state from the planner can serve as evidence.
+            try:
+                response = replay_actions(ui, message, frame, move, path, distinct_targets=distinct_targets)
+            except ValueError as exc:
+                raise ValueError(f"planUiEvents failed for {str(move)[:300]}: {str(exc)[:1000]}") from exc
+            return path if return_path else response
     likely_ids = set()
     if isinstance(move, dict):
         likely_ids.add("_".join(f"{key}_{value}" for key, value in move.items()))
@@ -317,7 +328,11 @@ def replay_actions(ui, message, frame, move, actions, *, distinct_targets=False,
     """Verify an explicit scene path for a move with many possible UI inputs."""
     for index, action in enumerate(actions):
         event = Action.model_validate(action).model_dump(exclude_none=True)
-        check_event(frame["scene"], event)
+        try:
+            check_event(frame["scene"], event)
+        except ValueError as exc:
+            choices = [e["id"] for e in offered_events(frame["scene"], move)[:16]]
+            raise ValueError(f"{exc} at step {index + 1} ({str(event)[:160]}). Offered IDs: {choices!s:.400}") from exc
         if distinct_targets and ambiguous_event(event, ambiguous_destinations(frame["scene"])):
             raise ValueError("Overlapping targets. Select a source and show distinct choices for its destinations.")
         if observe:
@@ -327,5 +342,6 @@ def replay_actions(ui, message, frame, move, actions, *, distinct_targets=False,
         if "make_move" in frame and frame["make_move"] is not None:
             if index == len(actions) - 1 and canonical_json(frame["make_move"]) == canonical_json(move):
                 return frame
-            break
+            raise ValueError(f"the supplied UI path must end by emitting {move!r}. "
+                             f"Step {index + 1} of {len(actions)} emitted {str(frame['make_move'])[:300]}")
     raise ValueError(f"the supplied UI path must end by emitting {move!r}")
