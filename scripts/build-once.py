@@ -307,6 +307,7 @@ def run(work, sock, args):
             verdict = json.loads(raw)
             note("independent_review", area=verdict["repair"], findings=str(verdict["findings"])[:800],
                  approved=verdict["approved"], evidence=len(verdict["evidence"]),
+                 invalid_fixtures=verdict.get("invalid_fixtures", []),
                  additional_tests=verdict["additional_tests"][:500])
         return raw
     agent.respond = respond

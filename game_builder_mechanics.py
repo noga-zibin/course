@@ -42,8 +42,12 @@ install one test fixture: const s=JSON.parse(JSON.stringify(start.state)); /* ar
 const before=yield {fixture:{state:s,seat:0,ply:12,reason:'why this position is plausible'}};
 Use the actual seat and move count. Supply the entire schema-valid nonterminal state,
 including its valid legal_moves when public. The host supplies roster, turn and view.
-Keep all invariants including counts, ownership, resources and prior scores. The host
-will label this synthetic. Do not set the result, winner or consequence you are testing.
+Keep all invariants including counts, ownership, resources and prior scores. Before
+submitting, cross-check the complete legal choices and all recorded history against
+this position. Trace each transfer, removal and score to its recorded owner and check
+that any preceding action was legal given mandatory alternatives. Derive related
+fields together. Prefer replaying a real preceding move over inventing history.
+The host will label this synthetic. Do not set the result, winner or consequence you are testing.
 Explicitly play the triggering move from before, then assert the actual result.
 Fixtures cannot replace positive or rejection cases. They test a transition, not reachability.
 The worker finds UI events automatically. For complex gestures you can supply an
