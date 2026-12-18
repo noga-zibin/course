@@ -1058,7 +1058,7 @@ def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
     assert len(attempts) == 2
 
 
-@pytest.mark.parametrize("structured", [False, True])
+@pytest.mark.parametrize("structured", [False, True, "early_review"])
 def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatch, structured):
     mock_review(monkeypatch)
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
@@ -1066,6 +1066,23 @@ def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatc
     event = {"type": "tap", "id": "play"}
     published = []
     requests = []
+    reviewed = []
+
+    if structured == "early_review":
+        def plan(team, *_):
+            team.lock({"mechanics": [f"Choice {i}" for i in range(12)]})
+
+        def review(team, candidate, play, *, finish_play):
+            assert len(requests) == 1 and not play and team.authorized is None
+            assert finish_play() == [{"moves": 1}]
+            assert len(requests) == 3 and not published
+            # A restarted review must receive the same completed evidence.
+            assert finish_play() == [{"moves": 1}]
+            reviewed.append(candidate)
+            team.authorized = game_builder.digest(candidate)
+
+        monkeypatch.setattr(game_builder.BuildTeam, "check_candidate", plan)
+        monkeypatch.setattr(game_builder.BuildTeam, "review", review)
 
     def respond(_instructions, _prompt, *, call_tool, **_options):
         assert not requests
@@ -1076,13 +1093,15 @@ def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatc
 
     def api(path, *, body):
         if path == "/game-test/publish":
+            if structured == "early_review":
+                assert reviewed == [draft]
             assert body == binding()
             return {"status": "published", "game_id": "example", "name": "Example"}
         assert path == "/game-test/play" and "secret" not in body
         requests.append(body)
         if body.get("events"):
             assert body["events"] == [event] and body["revision"] == 0
-            return {"status": "review", **binding()}
+            return {"status": "review", "completed": [{"moves": 1}], **binding()}
         result = {"status": "playing", "scenario": 0, "revision": 0}
         if body.get("suggest"):
             result["suggested_events"] = [event]

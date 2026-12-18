@@ -1347,10 +1347,14 @@ changes call request_game_approval unless the host supplied approval for that ex
         tool_names = {entry["name"] for entry in author_tools}
         repairing = None
 
-        def call_tool(name, args):
+        class PlayPending(Exception):
+            """An initial review found no blocker but guided play needs a repair."""
+
+        def call_tool(name, args, *, collecting=False):
             nonlocal snapshots, rehearsed_key, visual_key, candidate
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
             check_time()
+            early_review = False
             # A play batch verifies the lease at play_tests below. Do not
             # oscillate between refining and play_tests on every batch.
             if tested is None or name not in {"play_game", "play_suggested"}:
@@ -1528,6 +1532,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                                                                       draft["images"][0]["svg"], snapshots))
                         team.require_repair(candidate)
                         tested = self.stage_tests(body, stage, walk_regressions, row.get("id"))
+                        # On larger games a rejected change can cost minutes
+                        # of unnecessary play. Let the independent reviewer
+                        # inspect the full mechanic evidence before that work.
+                        early_review = not game_id and team.plan and len(team.plan["mechanics"]) >= 12
                         guided_restarts.clear()
                         play_progress = {}
                     args = {}
@@ -1543,17 +1551,39 @@ changes call request_game_approval unless the host supplied approval for that ex
                                  ("status", "scenario", "scenario_count", "move_count", "revision")
                                  if key in report}
                 accepted_play_events += report.get("events_applied", 0)
-                if report["status"] == "review":
+                if report["status"] == "review" or (early_review and report["status"] == "playing"):
                     binding = {"submission_id": tested["submission_id"], "inputs_hash": digest(candidate)}
-                    if any(report.get(k) != v for k, v in binding.items()):
-                        raise BuildError("The completed play tests belong to a different candidate.")
+
+                    def verify_play():
+                        if report.get("status") != "review" or any(report.get(k) != v for k, v in binding.items()):
+                            raise BuildError("The completed play tests belong to a different candidate.")
+
+                    def finish_play():
+                        nonlocal report
+                        if report.get("status") != "review":
+                            report = resume_guided_play(report, collecting=True)
+                        if report.get("status") != "review":
+                            raise PlayPending()
+                        verify_play()
+                        return report.get("completed")
+
+                    if report["status"] == "review":
+                        verify_play()
+                        if collecting:
+                            return report
                     try:
-                        team.review(candidate, report, revision=bool(game_id))
+                        if report["status"] == "playing":
+                            team.review(candidate, {}, finish_play=finish_play)
+                        else:
+                            team.review(candidate, report, revision=bool(game_id))
+                    except PlayPending:
+                        return report
                     except (ValueError, BuildError) as exc:
                         tested = None
                         if team.reviews >= MAX_REVIEWS:
                             raise ReviewFailed(str(exc)) from None
                         raise
+                    verify_play()
                     if team.authorized != binding["inputs_hash"]:
                         raise BuildError("Missing independent approval for this package.")
                     check_time()
@@ -2373,7 +2403,7 @@ changes call request_game_approval unless the host supplied approval for that ex
 
             return advance, review_repair
 
-        def resume_guided_play(report=None):
+        def resume_guided_play(report=None, *, collecting=False):
             # Skip sending intermediate scenes back into the context while the
             # server is making progress. Every batch still uses the checked API.
             while tested is not None:
@@ -2390,12 +2420,13 @@ changes call request_game_approval unless the host supplied approval for that ex
                             or restarts >= GUIDED_SCENARIO_RESTARTS * 4):
                         break
                     guided_restarts[scenario] = restarts + 1
-                    report = call_tool("play_game", {"revision": play_progress["revision"], "restart": True})
+                    report = call_tool("play_game", {"revision": play_progress["revision"], "restart": True},
+                                       collecting=collecting)
                     if report.get("status") != "playing" or report.get("stale_revision"):
                         break
                 elif status == "playing":
                     prior_events = accepted_play_events
-                    report = call_tool("play_suggested", {})
+                    report = call_tool("play_suggested", {}, collecting=collecting)
                     if report.get("stale_revision") or (
                             accepted_play_events == prior_events and report.get("status") != "restart_required"):
                         break

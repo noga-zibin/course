@@ -63,6 +63,47 @@ def test_mechanics_lock_and_validation_cache_track_exact_relevant_inputs(monkeyp
     assert checks == [False, True, True, False, True]
 
 
+@pytest.mark.parametrize("outcome", ["reject", "missing", "premature", "final_reject", "compact", "pass"])
+def test_two_step_review_requires_scenarios_and_a_final_uncompacted_verdict(monkeypatch, outcome):
+    runs = []
+    good = json.dumps({"approved": True, "findings": [], "repair": "none", "evidence": ["Observed"]})
+    bad = json.dumps({"approved": False, "findings": ["Wrong rule"], "repair": "rules", "evidence": []})
+
+    def review(instructions, prompt, *, advance, **options):
+        assert options["security_review"] and not options["tools"]
+        assert json.loads(prompt)["completed_scenarios"] == []
+        if outcome == "reject":
+            assert advance(bad) is None
+            return bad
+        message, schema = advance(good)
+        assert schema == team.VERDICT and "unique-result" in message and build.authorized is None
+        if outcome == "premature":
+            return good
+        if outcome == "compact" and build.reviews == 1:
+            raise team.CompactedReview()
+        decision = bad if outcome == "final_reject" else good
+        assert advance(decision) is None
+        return decision
+
+    def finish():
+        assert build.authorized is None
+        runs.append(build.reviews)
+        return [] if outcome == "missing" else [{"outcome": "unique-result"}]
+
+    build = host(review)
+    build.lock({"mechanics": ["Choice"]})
+    monkeypatch.setattr(build, "validate", lambda *a, **kw: {"ok": True})
+    draft = {"rules": "Candidate"}
+    if outcome in ("pass", "compact"):
+        build.review(draft, {}, finish_play=finish)
+        assert build.authorized == team.digest(draft)
+    else:
+        with pytest.raises(ValueError, match="Wrong rule|Missing completed|Incomplete evidence"):
+            build.review(draft, {}, finish_play=finish)
+        assert build.authorized is None
+    assert runs == ([] if outcome == "reject" else [1, 2] if outcome == "compact" else [1])
+
+
 def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypatch):
     calls = []
 

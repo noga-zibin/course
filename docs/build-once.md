@@ -55,6 +55,11 @@ and `RuntimeMaxSec=3660`. The one-hour authoring budget starts after catalog
 review and includes specialist work, play, repairs and resumed sessions.
 Require both rules and UI mechanic checks, an affirmative
 independent decision and the explicit publish call against the local listener.
+For a new game with 12 or more mechanics, the reviewer can reject the
+candidate before guided play. A `review_requested_play` event means the
+reviewer needs the full scenario results. Only a later `review_decision`
+with approval can authorize publication. An interrupted or compacted review
+cannot authorize anything.
 A proposal, a clarification or an incomplete run never counts as a pass. A correction means the worker asked
 for a revised artifact within the request. An interruption means the session
 stopped early. Report both separately from player follow-ups. Treat timeouts,

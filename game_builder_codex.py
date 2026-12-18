@@ -182,9 +182,14 @@ class Session:
         request_id = 3
         while True:
             text = self.run_turn(thread_id, request_id, prompt, schema, effort, call_tool, web_search, deadline, inputs)
+            host_start = time.monotonic()
             following = advance(text) if advance else None
             if following is None:
                 return text
+            if security_review and creation_deadline is not None:
+                # Host-only guided play may run between review turns. Preserve
+                # the reviewer's own time budget inside the shared creation hour.
+                deadline = min(creation_deadline, deadline + (time.monotonic() - host_start))
             if isinstance(following, ReviewTurn):
                 # One allowance per session, even when the review asks for several revisions.
                 deadline += review_allowance
