@@ -501,3 +501,48 @@ def test_interrupted_tester_resumes_the_same_rules_and_preserves_an_audit(monkey
     build.lock({"mechanics": ["Required choice"]})
     assert build.validate({"server_code": "unchanged"})["ok"]
     assert build.cases == base and len(calls) == 2 and build.repairs == 1
+
+
+def test_large_checklist_keeps_sections_provisional_until_full_replay(monkeypatch):
+    mechanics = [f"Choice {i}" for i in range(15)]
+    assignments = []
+    reports = []
+
+    def respond(instructions, prompt, **options):
+        section = json.loads(prompt)["plan"]["mechanics"]
+        assignments.append(section)
+        assert "Number its mechanics locally" in instructions
+        assert not build.cases and not build.results and build.authorized is None
+        if len(assignments) == 2:
+            options["advance"]('{"defect":"confirmed issue"}')
+        cases = [{"script": item, "mechanic": i} for i, item in enumerate(section, 1)]
+        gap = "Check the uncommon branch" if len(assignments) == 1 else ""
+        advance = options["advance"]
+        assert advance(json.dumps({"cases": cases, "missing_evidence": gap, "defect": ""}))[1] is team.SUITE
+        assert advance('{"cases":[],"defect":""}') is None
+        return "{}"
+
+    def verify(draft, checklist, cases, *, ui=False):
+        assert [case["script"] for case in cases] == checklist
+        assert [case["mechanic"] for case in cases] == list(range(1, len(checklist) + 1))
+        reports.append((len(checklist), draft["server_code"], ui))
+        if len(checklist) == 15 and draft["server_code"] == "incompatible":
+            return {"ok": False, "error": "earlier action no longer works"}
+        return {"ok": True, "steps": len(checklist)}
+
+    monkeypatch.setattr(team.checks, "verify", verify)
+    build = host(respond)
+    build.lock({"mechanics": mechanics})
+    with pytest.raises(ValueError, match="confirmed issue"):
+        build.validate({"server_code": "first"})
+    assert not build.results and not build.cases
+    with pytest.raises(ValueError, match="earlier action"):
+        build.validate({"server_code": "incompatible"})
+    assert not build.results and build.authorized is None
+    draft = {"server_code": "fixed", "declarative_ui": {"ui_code": "render"}}
+    build.validate(draft)
+    build.validate(draft, ui=True)
+    assert assignments == [mechanics[:7], mechanics[7:], mechanics[7:]]
+    assert reports == [(7, "first", False), (8, "incompatible", False),
+                       (15, "incompatible", False), (15, "fixed", False), (15, "fixed", True)]
+    assert build.prior_findings[0]["tester_uncertainties"] == ["Check the uncommon branch"]

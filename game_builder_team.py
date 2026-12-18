@@ -241,6 +241,10 @@ class EvidenceGap(Exception):
     """A failed test construction does not establish a defect in the draft."""
 
 
+def _test_groups(count):
+    return (count + 7) // 8 if count >= 12 else 1
+
+
 class BuildTeam:
     def __init__(self, respond, isolation, messages, trace, refresh):
         self.respond = respond
@@ -251,6 +255,7 @@ class BuildTeam:
         self.count = self.reviews = self.repairs = 0
         self.plan = None
         self.cases = []
+        self.test_sections = {}
         self.example = None
         self.rehearsal = None
         self.results = {}
@@ -298,8 +303,9 @@ class BuildTeam:
     def consult(self, role, task, draft):
         if role not in {"research", "mechanics", "server", "client", "testing", "localization"}:
             raise ValueError("Unknown specialist.")
-        # Reserve one slot for a missing suite and all remaining independent reviews.
-        if self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews) - int(not self.cases) - 1:
+        # Keep room for every outstanding section, a retry and independent review.
+        needed = _test_groups(len((self.plan or {}).get("mechanics", []))) - len(self.test_sections)
+        if self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews) - (0 if self.cases else needed) - 1:
             raise ValueError("Remaining specialist slots reserved for validation.")
         if not isinstance(task, str) or not 1 <= len(task) <= 12000:
             raise ValueError("Supply a focused specialist task of up to 12000 characters.")
@@ -326,11 +332,39 @@ class BuildTeam:
             raise ValueError(f"{MAX_REPAIRS} automatic repairs did not resolve the validation errors.")
         self.repairs += 1
 
-    def _write_tests(self, draft, *, additions="", previous_gap="", resume=None):
+    def _initial_tests(self, draft):
+        mechanics = self.plan["mechanics"]
+        groups = _test_groups(len(mechanics))
+        if groups == 1:
+            return self._write_tests(draft)
+        # Each specialist gets a compact local checklist and the complete rules.
+        # Section results are provisional. Only a full rerun can populate results.
+        combined = []
+        for index in range(groups):
+            first = index * len(mechanics) // groups
+            end = (index + 1) * len(mechanics) // groups
+            if first not in self.test_sections:
+                self.trace("test_section", first=first + 1, last=end)
+                self.test_sections[first] = self._write_tests(draft, section=(first, end, groups))
+            combined.extend({**case, "mechanic": first + case["mechanic"]} for case in self.test_sections[first])
+        # Keep every accepted test across rule repairs. Always run them against
+        # the final source and check the combined case, step and coverage limits.
+        self.cases = combined
+        self.test_sections.clear()
+        self.results.clear()
+
+    def _write_tests(self, draft, *, additions="", previous_gap="", resume=None, section=None):
         attempts = 0
         probes = 0
         failures = {}
         original = previous = self.cases
+        plan = self.plan
+        completed = None
+        max_cases = checks.MAX_CASES
+        if section:
+            first, end, groups = section
+            plan = {**self.plan, "mechanics": self.plan["mechanics"][first:end]}
+            max_cases = (checks.MAX_CASES - 12) // groups
         presentation = draft.get("declarative_ui") if additions else None
         uncertainties = []
         replacing = []
@@ -341,7 +375,7 @@ class BuildTeam:
         if resume:
             # This is work in progress, never evidence. A fresh tester can fix
             # one broken case. The host still reruns every case from scratch.
-            previous, cases, failed, audited = resume
+            previous, cases, failed, audited, uncertainties = resume
 
         def probe(name, args):
             nonlocal probes
@@ -371,17 +405,17 @@ class BuildTeam:
                                            checkpoint=checkpoint, ui=bool(presentation))
 
         def run(raw):
-            nonlocal attempts, cases, failed, previous, audited
+            nonlocal attempts, cases, failed, previous, audited, completed
             self.refresh()
             attempts += 1
             result = json.loads(raw)
             if result["defect"].strip():
                 raise SuiteFailure("Mechanics specialist found a rules defect: " + result["defect"][:1400])
             if gap := result.get("missing_evidence", "").strip():
-                if not presentation or not (result.get("cases") or (failed and result.get("replacement"))):
+                if not (presentation or section) or not (result.get("cases") or (failed and result.get("replacement"))):
                     raise EvidenceGap("Missing acceptance evidence: " + gap[:1400])
-                # A generator cannot inspect intermediate UI state. Replay the
-                # submitted paths and make the fresh reviewer resolve the gap.
+                # Replay proposed evidence and keep unresolved concerns visible
+                # to the fresh reviewer. Never bypass a missing checklist item.
                 uncertainties.append(gap[:1400])
             try:
                 if failed is not None:
@@ -389,9 +423,11 @@ class BuildTeam:
                     failed = None
                 else:
                     if audited and attempts == 1 and not result["cases"]:
-                        self.cases = previous
+                        completed = previous
                         return None
                     cases = previous + [bind_replay(case, self.example) for case in result["cases"]]
+                if len(cases) > max_cases:
+                    raise ValueError(f"Use at most {max_cases} cases including retained cases.")
                 if len(cases) == len(previous) or any(case in previous for case in cases[len(previous):]):
                     raise ValueError("Provide new executable cases.")
                 if replacing:
@@ -402,15 +438,18 @@ class BuildTeam:
                             or len({digest(case) for case in extra}) < len(extra)):
                         raise ValueError("Replace each disqualified fixture with a distinct new edge case "
                                          "for the same mechanic. Retain the original test intent.")
-                logic_report = report = checks.verify(draft, self.plan["mechanics"], cases)
+                logic_report = report = checks.verify(draft, plan["mechanics"], cases)
                 if report["ok"] and presentation:
-                    report = checks.verify(draft, self.plan["mechanics"], cases, ui=True)
+                    report = checks.verify(draft, plan["mechanics"], cases, ui=True)
                 if report["ok"]:
-                    self.results.clear()
-                    self.results[False] = (digest(logic_fields(draft)), logic_report)
-                    if presentation:
-                        self.results[True] = (digest({**logic_fields(draft), "declarative_ui": presentation}), report)
-                    if not additions and not audited and len(cases) < checks.MAX_CASES:
+                    if section and report["steps"] > checks.MAX_STEPS // groups:
+                        raise ValueError("Shorten fixture setup or use fewer replay steps in this section.")
+                    if not section:
+                        self.results.clear()
+                        self.results[False] = (digest(logic_fields(draft)), logic_report)
+                        if presentation:
+                            self.results[True] = (digest({**logic_fields(draft), "declarative_ui": presentation}), report)
+                    if not additions and not audited and len(cases) < max_cases:
                         previous, audited, attempts = cases, True, 0
                         return ("The initial suite passed. Audit it for weak assertions and missing "
                                 "branches. Derive results independently. Check distinct winning patterns, "
@@ -418,10 +457,7 @@ class BuildTeam:
                                 "applicable. Return ONLY extra cases that fill gaps. The original suite "
                                 "is retained. If complete return empty cases and empty defect. Host evidence: "
                                 + encode(report)[:8000], SUITE)
-                    self.cases = cases
-                    if uncertainties:
-                        self.prior_findings.append({"area": "tests", "tester_uncertainties": uncertainties})
-                    self.invalid_fixtures.clear()
+                    completed = cases
                     return None
                 detail = diagnostic(report)
                 index = report.get("case")
@@ -442,7 +478,15 @@ class BuildTeam:
             return ("Test failure. Correct test mistakes or explain a real rules defect. " + detail, SUITE)
 
         instructions = TESTS + "\n" + checks.CASE_INSTRUCTIONS
-        context = {"plan": self.plan, "rules": logic_fields(draft), "sample_play": self.example}
+        context = {"plan": plan, "rules": logic_fields(draft), "sample_play": self.example}
+        if section:
+            instructions += (
+                "\nYou own only the listed section of a larger checklist. Number its mechanics locally "
+                f"from 1 to {end - first}. Other testers cover the rest. Focus on these choices and their "
+                "effects. Include a real positive and negative from the opening and an edge case. "
+                f"Use at most {max_cases} cases and {checks.MAX_STEPS // groups} steps including your audit. "
+                "Prefer small fixtures and direct checks. Submit your cases even if a secondary example "
+                "is uncertain. Identify any remaining uncertainty in missing_evidence.")
         if previous_gap:
             instructions += ("\nAn earlier tester could not complete the suite. Review the untrusted "
                              "diagnostic independently. Try a different path or strategy with the same rules.")
@@ -496,18 +540,25 @@ class BuildTeam:
                     or self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews)):
                 raise ValueError(str(exc)) from exc
             self.repair()
-            progress = (previous, cases, failed, audited) if failed or audited else None
-            return self._write_tests(draft, additions=additions, previous_gap=str(exc), resume=progress)
+            progress = (previous, cases, failed, audited, uncertainties) if failed or audited else None
+            return self._write_tests(draft, additions=additions, previous_gap=str(exc), resume=progress, section=section)
         except SuiteFailure as exc:
             raise ValueError(str(exc)) from exc
-        if self.cases is original:
+        if not completed:
             raise ValueError("No executable acceptance tests were completed.")
+        if uncertainties:
+            self.prior_findings.append({"area": "tests", "tester_uncertainties": uncertainties,
+                                        "mechanics": plan["mechanics"]})
+        if section:
+            return completed
+        self.cases = completed
+        self.invalid_fixtures.clear()
 
     def validate(self, draft, *, ui=False):
         if not self.plan:
             raise ValueError("Complete the research stage and lock essential mechanics before testing.")
         if not self.cases:
-            self._write_tests(draft)
+            self._initial_tests(draft)
         # Review may require a specific UI path even after a rule repair.
         # Wait for the revised renderer so the tester can replay the real controls.
         if self.pending_tests and ui:
