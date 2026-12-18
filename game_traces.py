@@ -1240,7 +1240,10 @@ def make_router(platform_dependency, require_local):
                 )
                 if response["status"] != "complete":
                     if payload.suggest and response["status"] == "playing":
-                        response["suggested_events"] = ui_authoring.suggest_events(body, progress)
+                        failure = {} if deferred else None
+                        response["suggested_events"] = ui_authoring.suggest_events(body, progress, diagnostic=failure)
+                        if failure:
+                            response["suggestion_failure"] = failure
                     return response
                 if deferred:
                     return {**response, "status": "review", "submission_id": submission["id"],

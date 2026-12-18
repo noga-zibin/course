@@ -2048,6 +2048,10 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         result = call_tool("test_game_draft", {})
                         if result.get("status") == "playing":
                             result = resume_guided_play(result)
+                        if not team.repair_request and (failed := result.get("suggestion_failure")):
+                            team.repair_request = (failed["area"], "Guided play stalled. Verify the legal "
+                                                   "move and its exact UI path, including forced actions. "
+                                                   + json.dumps(failed, ensure_ascii=False)[:3000])
                         if not team.repair_request and (problem := result.get("error", "")):
                             if "Server checks failed:" in problem or "[random_walks]" in problem:
                                 team.repair_request = ("rules", problem[:3000])

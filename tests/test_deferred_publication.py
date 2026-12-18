@@ -77,3 +77,21 @@ def test_deferred_edit_rejects_stale_target_and_retries_after_success(api):
     assert released["game_id"] == game["game_id"]
     assert api.ok("POST", publish, json=candidate) == released
     assert api.ok("GET", path)["declarative_ui"] == edit["declarative_ui"]
+
+
+def test_stalled_guided_play_describes_failure_without_advancing(api, monkeypatch):
+    from game_platform import ui_authoring
+
+    def missing_path(*args, **kw):
+        raise ValueError("no action for this move")
+
+    common = {"submission_id": submit(api)["submission_id"]}
+    assert api.ok("POST", "/game-test/server-check", json=common)["passed"]
+    before = api.ok("POST", "/game-test/play", json=common)
+    monkeypatch.setattr(ui_authoring, "scene_event", missing_path)
+    preview = api.ok("POST", "/game-test/play", json={**common, "suggest": True})
+    assert preview["suggested_events"] == []
+    failure = preview["suggestion_failure"]
+    assert failure["area"] == "presentation" and failure["ply"] == 0
+    assert failure["problem"] == "no action for this move"
+    assert api.ok("POST", "/game-test/play", json=common) == before

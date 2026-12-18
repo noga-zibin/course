@@ -219,7 +219,7 @@ def retry_opening(move, choices, attempt, seat, winner):
     return choices[index]
 
 
-def suggest_events(body, progress):
+def suggest_events(body, progress, *, diagnostic=None):
     """Preview a bot's moves as UI events without advancing recorded play."""
     runner = Play(body, deepcopy(progress))
     scenario = runner.progress["index"]
@@ -244,6 +244,7 @@ def suggest_events(body, progress):
         callback = "computerMove" if use_computer else "randomMove"
         if not runner.logic.has(callback):
             callback = "randomMove" if callback == "computerMove" else "computerMove"
+        area = "rules"
         try:
             move = runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
                                      ctx=ctx, seed=(trial["seed"] + move_number) % 2**32)
@@ -254,16 +255,22 @@ def suggest_events(body, progress):
                 if move_number == 0:
                     move = exercise_opening_bid(move, choices)
             frame = {"scene": trial["scene"], "local_state": trial["locals"][seat]}
+            area = "presentation"
             # If the search already found another offered legal move, use
             # that path only when a fresh batch would otherwise stall. Replay
             # still checks every event and the original scenario goal.
             alternatives = view.get("legal_moves") if not events and isinstance(view, dict) else None
             path = scene_event(runner.ui, trial["message"], frame, move, alternatives=alternatives,
-                               budget=180, depth=MAX_PLAY_EVENTS - len(events), return_path=True)
+                               budget=180, depth=MAX_PLAY_EVENTS - len(events), return_path=True,
+                               diagnose=diagnostic is not None and not events)
             if len(events) + len(path) > MAX_PLAY_EVENTS:
                 break
             runner.events(path)
-        except (ValueError, GameLogicError, InvalidMoveError):
+        except (ValueError, GameLogicError, InvalidMoveError) as exc:
+            if diagnostic is not None and not events:
+                diagnostic.update(area=area, actor=seat, ply=move_number, seed=trial["seed"],
+                                  problem=str(exc)[:1200],
+                                  view=json.dumps(progress["message"]["view"], ensure_ascii=False)[:1200])
             break
         events.extend(path)
         if trial["index"] != scenario or trial["failure"]:

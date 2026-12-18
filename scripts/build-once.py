@@ -227,6 +227,8 @@ def run(work, sock, args):
                  moves=result.get('moves_made'), states=result.get('states_visited'))
         if path == '/game-test/play':
             assert result['status'] != 'published'
+            if result.get('suggestion_failure'):
+                note('guided_play_stalled', detail=str(result['suggestion_failure'])[:500])
             if result['status'] == 'review':
                 assert not any(k.startswith('build_once_games/') for k in db.client.docs)
                 reviewed.update({k: result[k] for k in ('submission_id', 'inputs_hash')})
