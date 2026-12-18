@@ -195,12 +195,12 @@ def run(work, sock, args):
             compactions += 1
         return check(method, params)
     cli.is_compaction = usage
-    corrections = interruptions = 0
+    corrections = interruptions = tester_interruptions = 0
     specialists = []
     decisions = []
     coverage = set()
     def trace(row, action, **fields):
-        nonlocal corrections, interruptions
+        nonlocal corrections, interruptions, tester_interruptions
         if action == "specialist":
             specialists.append(fields["role"])
         if action == "review_decision":
@@ -209,6 +209,7 @@ def run(work, sock, args):
             coverage.add(fields["ui"])
         corrections += action == 'stage_rejected'
         interruptions += action == 'session_interrupted'
+        tester_interruptions += action == 'tester_interrupted'
         note(action, peak=peak, **fields)
     builder.trace_build = trace
     def render(*a):
@@ -333,7 +334,7 @@ def run(work, sock, args):
         builder.run_turn(agent, platform, jobs, jobs.claim(identifier))
         result = jobs.poll(identifier, version)
         note('result', stage=result['stage'], sessions=len(units), peak_tokens=peak,
-             interruptions=interruptions, corrections=corrections,
+             interruptions=interruptions, tester_interruptions=tester_interruptions, corrections=corrections,
              compactions=compactions, max_context_percent=round(100*fraction, 2) if fraction else None, previews=previews, play_events=events)
         if result['stage'] != 'ready':
             # Operator-provided test fixtures only. Never run this against a real report.

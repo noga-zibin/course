@@ -79,6 +79,14 @@ def verify_revision(original, candidate):
     return spans
 
 
+class BuildError(Exception):
+    """A safe diagnostic for the game author."""
+
+
+class TransientBuildError(BuildError):
+    """An interrupted session or temporarily unavailable dependency."""
+
+
 class CompactedReview(RuntimeError):
     """The reviewer must see all its evidence at once."""
 

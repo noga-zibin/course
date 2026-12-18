@@ -20,7 +20,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from pydantic import ValidationError
 
 from game_platform.build_policy import (
-    GENERAL_API, ONE_GAME, PROPOSAL_FIELDS, REVISION_FIELDS, proposal_bytes,
+    BuildError, GENERAL_API, ONE_GAME, PROPOSAL_FIELDS, REVISION_FIELDS, TransientBuildError, proposal_bytes,
     verify_revision, verify_tutorial,
 )
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
@@ -618,14 +618,6 @@ class NoRedirects(HTTPRedirectHandler):
 
 # Keep authoring requests on the local listener, including when a proxy is configured.
 HTTP = build_opener(ProxyHandler({}), NoRedirects())
-
-
-class BuildError(Exception):
-    """A safe diagnostic for the game author."""
-
-
-class TransientBuildError(BuildError):
-    """An interrupted session or temporarily unavailable dependency."""
 
 
 class PublicationUnconfirmed(BuildError):

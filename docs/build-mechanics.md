@@ -71,7 +71,11 @@ mechanic. The tester sees the original intent and the reviewer verifies it
 again. Array sums beside bounded state excerpts help both agents check counts.
 Ordinary opening and rejection tests cannot be removed. The combined suite must then pass rules and UI verification and receive independent approval. A change in the candidate or the evidence invalidates the previous review decision.
 
-The host starts at most sixteen specialists per authoring request. It reserves room for tests, additional evidence and up to four independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no publishing tools or delegation rights and get at most five minutes each within the overall request deadline. The host binds approval to the exact candidate before requesting publication.
+The host starts at most sixteen specialists per authoring request. It reserves room for tests, additional evidence and up to four independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no publishing tools or delegation rights and get at most five minutes each within the overall request deadline.
+The acceptance tester has up to seven minutes for its suite and audit.
+A specialist interruption can retry the identical draft with a fresh tester.
+If the suite already passed, the next tester receives those cases to finish the audit.
+The final reviewer always runs separately at high reasoning effort. The host binds approval to the exact candidate before requesting publication.
 
 Only the acceptance tester can use `explore_position`. It runs a generator against a synthetic match in the same constrained interpreter. It can inspect up to 200 actions across 1–32 consecutive seeds per probe with a 12-second subprocess deadline. Each tester may request up to six probes within its five minutes. The host returns a bounded observation. Probes supply no coverage or authorization. The formal suite always runs separately.
 

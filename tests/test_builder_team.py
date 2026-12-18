@@ -465,3 +465,32 @@ def test_only_actual_reviewed_fixtures_can_be_replaced(monkeypatch, flag):
     build.review(draft, {})
     assert runs == [(True, [opening, invalid]), (False, expected), (True, expected)]
     assert build.cases == expected and build.authorized == team.digest(draft)
+
+
+@pytest.mark.parametrize("after_suite", [False, True])
+def test_interrupted_tester_resumes_the_same_rules_and_preserves_an_audit(monkeypatch, after_suite):
+    calls = []
+    base = [{"script": "accepted"}]
+
+    def respond(_instructions, prompt, **options):
+        data = json.loads(prompt)
+        assert data["rules"]["server_code"] == "unchanged"
+        assert options["timeout_seconds"] == team.TESTER_SECONDS
+        advance = options["advance"]
+        calls.append(data)
+        if len(calls) == 1:
+            if after_suite:
+                assert advance(json.dumps({"cases": base, "defect": ""}))[1] == team.SUITE
+            raise team.TransientBuildError("interrupted")
+        if after_suite:
+            assert data["existing_cases"] == base
+        else:
+            assert advance(json.dumps({"cases": base, "defect": ""}))[1] == team.SUITE
+        assert advance('{"cases":[],"defect":""}') is None
+        return "{}"
+
+    monkeypatch.setattr(team.checks, "verify", lambda *a, **kw: {"ok": True})
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    assert build.validate({"server_code": "unchanged"})["ok"]
+    assert build.cases == base and len(calls) == 2 and build.repairs == 1
