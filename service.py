@@ -20,6 +20,7 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
+from functools import cache
 from typing import Any, Final, Literal
 from urllib.parse import parse_qs, urlsplit
 
@@ -2644,6 +2645,25 @@ class GamePlatform:
         code = i18n.normalize_locale(locale)
         if code is None:
             raise NotFoundError(f"language not supported: {locale}")
+        return self._render_translation_bundle(
+            code, *self._bundle_sources(), request_translation=request_translation,
+        )
+
+    def startup_bundle_renderer(self) -> Callable[[str], TranslationBundle]:
+        """Share one source snapshot across locales in a single offline preload.
+
+        Keep the cache local to this batch. A later preload or live refresh must
+        read current publication and translation metadata. Failed loads retry
+        on the next locale.
+        """
+        sources = cache(self._bundle_sources)
+
+        def render(code: str) -> TranslationBundle:
+            return self._render_translation_bundle(code, *sources(), request_translation=False)
+
+        return render
+
+    def _bundle_sources(self) -> tuple[list[Game], dict[str, dict[str, str] | None]]:
         with self._bundle_source_lock:
             games = self._bundle_published_games()
             prefetch = getattr(self._store, 'prefetch_game_versions', None)
@@ -2651,7 +2671,12 @@ class GamePlatform:
                        if not game.code and (game.id, game.version) not in self._bundle_tables]
             if prefetch is not None and missing:
                 self._plain_read(lambda: prefetch(missing))
-            tables = {game.id: self._bundle_table(game) for game in games}
+            return games, {game.id: self._bundle_table(game) for game in games}
+
+    def _render_translation_bundle(
+        self, code: str, games: list[Game], tables: dict[str, dict[str, str] | None],
+        *, request_translation: bool,
+    ) -> TranslationBundle:
         prepared = {game.id: self._prepared_translation(game, code, tables[game.id]) for game in games}
         wanted = [
             text

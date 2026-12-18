@@ -61,8 +61,9 @@ def prepare(config_path, revision):
                 games = list(platform.game_catalog().games.values())
                 archive.writestr("catalog", _catalog_games.dump_json(games))
                 partial = []
+                render = platform.startup_bundle_renderer()
                 for code in i18n.LOCALE_CODES:
-                    bundle = platform.translation_bundle(code, request_translation=False)
+                    bundle = render(code)
                     archive.writestr(code, _encode_game_bundle(bundle, code).body)
                     if bundle.status in ("partial", "unavailable"):
                         partial.append(code)

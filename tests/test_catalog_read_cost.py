@@ -59,7 +59,9 @@ def test_startup_preloads_all_public_bundles_without_calling_translator():
         owner = api.new_user("Bundle owner")
         game_id = api.new_game(owner=owner)
         store.clear_cache()
-        assert preload_language_bundles(api.platform) == len(i18n.LOCALE_CODES)
+        with patch.object(store, "list_games_without_code", wraps=store.list_games_without_code) as scan:
+            assert preload_language_bundles(api.platform) == len(i18n.LOCALE_CODES)
+            scan.assert_called_once_with()
         assert not translator.method_calls
 
         scheduled = []
@@ -77,6 +79,13 @@ def test_startup_preloads_all_public_bundles_without_calling_translator():
                 }).status_code == 304
         assert scheduled
         assert not translator.method_calls
+
+        # Neither the next live read nor the next preload can reuse the
+        # earlier batch's snapshot after a visibility change.
+        api.ok("POST", f"/games/{game_id}/unpublish", as_user=owner)
+        assert game_id not in api.platform.translation_bundle("en", request_translation=False).games
+        render = api.platform.startup_bundle_renderer()
+        assert game_id not in render("es").games
     finally:
         store.close()
 

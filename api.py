@@ -2551,9 +2551,10 @@ def preload_language_bundles(platform: GamePlatform) -> int:
     if seed is None or platform._bundle_games_ttl_seconds <= 0:
         return 0
     loaded = 0
+    render = platform.startup_bundle_renderer()
     for code in i18n.LOCALE_CODES:
         try:
-            bundle = platform.translation_bundle(code, request_translation=False)
+            bundle = render(code)
             seed(code, _encode_game_bundle(bundle, code),
                  refresh_on_read=(platform._translation.enabled
                                   and bundle.status in ("partial", "unavailable")))
