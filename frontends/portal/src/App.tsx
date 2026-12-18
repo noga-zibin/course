@@ -4,9 +4,8 @@ import {AccountScopeChangedError,visibleErrorMessage} from './core/account-scope
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
 import {copyText} from './platform/i18n';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Linking, Platform, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
-import {StatusBar} from 'expo-status-bar';
 import {usePortal} from './core';
 import {readIncomingShare} from './platform/chat-share';
 import type {IncomingShare} from './platform/chat-share-types';
@@ -673,7 +672,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   }} : undefined;
   return <Context.Provider value={{p,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
     <SafeAreaView style={[s.safe,{direction:getDirection()}]} edges={['top','bottom','left','right']}>
-      <StatusBar style="light" />
+      <StatusBar barStyle="light-content" />
       {loginRequired ? (!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>) : <>
         {!matchFocused&&!fullChats&&<View style={{height:headerHeight}}/>}
         {!boardVisible&&<Dialog drawer instant visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
