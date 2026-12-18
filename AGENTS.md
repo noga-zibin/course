@@ -149,8 +149,17 @@ due time, priority, finish and delivery describe the job at the packet
 snapshot. A trusted report snapshot can be shared by several runs. Compare
 dated turns with the event timeline before attributing an update to a run.
 Treat the saved resolution and status as the report's snapshot state and
-state when an earlier run's result cannot be reconstructed. A completion-only
-record establishes that the worker finished the run. The attempt total alone
+state when an earlier run's result cannot be reconstructed. Compare the
+report's update time with the worker events. An update within a run can
+support associating the saved investigation with that run even when the
+latest reply predates it. The report API suppresses repeat conversation
+entries in the same verification state. An older reply alone does not
+establish that a follow-up missed an update. For pending verification,
+compare the results already recorded with the remaining check and its
+scheduled follow-up. A completed poll can leave verification open.
+
+A completion-only record establishes that the worker finished the run.
+The attempt total alone
 cannot establish the retry cause, elapsed review time or whether a timeout
 occurred. A start-to-finish interval measures elapsed time since the recorded
 worker start. The worker records this start only once, before the investigation
