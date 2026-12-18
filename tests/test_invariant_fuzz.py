@@ -92,7 +92,8 @@ def test_seeded_merge_chains_flatten_and_preserve_ownership(seed: int) -> None:
         replaced.append(survivor)
         survivor = target
         assert_store_valid(store, f"merge seed={seed}")
-        user = api.ok("GET", f"/users/{survivor}")
+        assert api.ok("GET", f"/users/{survivor}")["replaced_user_ids"] == []
+        user = api.ok("GET", f"/users/{survivor}", as_user=survivor)
         assert set(user["replaced_user_ids"]) == set(replaced), f"seed={seed}"
         assert user["replaced_by_user_id"] is None
         for alias in replaced:

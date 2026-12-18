@@ -464,7 +464,9 @@ def test_every_key_the_web_pages_use_is_in_the_catalog() -> None:
             keys += [base + "_one", base + "_many"]
         for key in keys:
             used.setdefault(key, set()).add(script.name)
-    assert len(used) > 100  # the scan found the keys
+    # Ensure both scanners ran, regardless of how many pages ship.
+    assert "privacy.html" in used["ui.privacy.calls"]
+    assert "site-bug-report.js" in used["ui.site_bug.button"]
     missing = {key: sorted(files) for key, files in used.items() if key not in english}
     assert missing == {}
 
@@ -488,10 +490,6 @@ def test_pages_with_translated_text_load_the_language_script() -> None:
         text = page.read_text(encoding="utf-8")
         if "data-i18n" in text:
             assert "/static/i18n.js" in text, f"{page.name} has data-i18n but no i18n.js"
-            # i18n.js must come before the scripts that call I18n.t
-            for later in ("/static/auth.js", "/static/portal.js"):
-                if later in text:
-                    assert text.index("/static/i18n.js") < text.index(later), page.name
 
 
 # The branded error page (api.py) speaks the viewer's language

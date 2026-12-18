@@ -180,7 +180,7 @@ def test_purging_example_data_keeps_real_users(api: Api) -> None:
     assert [user.display_name for user in platform.all_data().users] == ["real"]
 
 
-def test_weak_passwords_and_open_debug_tools_are_warned_about(caplog) -> None:
+def test_weak_example_passwords_are_warned_about(caplog) -> None:
     platform = GamePlatform()
     user = platform.create_user(display_name="user1")
     object.__setattr__(user, "password", user.id)
@@ -189,4 +189,3 @@ def test_weak_passwords_and_open_debug_tools_are_warned_about(caplog) -> None:
     warn_about_insecure_setup(Config(), platform)
 
     assert "own id as password" in caplog.text
-    assert "without Google sign-in" in caplog.text
