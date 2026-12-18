@@ -62,7 +62,8 @@ what should happen. Give precise, actionable repairs for
 confirmed material defects. Include one short evidence
 entry per locked mechanic in order, citing observed behavior. With no checklist, summarize change
 evidence in one entry. Approve only with all essential actions supported and findings empty.
-Choose repair=none when approving. Use repair=tests if the game is sound but a key action needs
+Choose repair=none and additional_tests="" when approving. If rejecting, list the blocking
+findings explicitly, including missing evidence. Use repair=tests if the game is sound but a key action needs
 additional demonstration. Do not require exhaustive permutations of equivalent positions. A terminal
 outcome with turn=null prevents further play in the host. Never demand moves after termination.
 Reject with repair=rules for server or textual rules defects,
@@ -352,12 +353,13 @@ class BuildTeam:
             package["declarative_ui"] = {k: v for k, v in package["declarative_ui"].items() if k != "assets"}
         frames, images = self.frames or ([], [])
         self.reviews += 1
-        decision = self.specialist("review", REVIEW, {
+        expected = 1 if revision else len(self.plan["mechanics"])
+        instructions = REVIEW + f" Provide exactly {expected} evidence entries."
+        decision = self.specialist("review", instructions, {
             "player_messages": self.messages, "revision": revision, "research": self.plan,
             "candidate": package, "cases": self.cases, "coverage": report,
             "completed_scenarios": play.get("completed", []), "frames": frames,
         }, VERDICT, inputs=images, search=True)
-        expected = 1 if revision else len(self.plan["mechanics"])
         more = decision.get("additional_tests", "").strip()[:2000]
         approved = (decision.get("approved") is True and decision.get("findings") == [] and not more
                     and decision.get("repair") == "none"
@@ -365,10 +367,10 @@ class BuildTeam:
         self.trace("review_decision", approved=approved, round=self.reviews)
         if not approved:
             self.rejected.add(evidence_key)
-            reason = " ".join(decision["findings"])[:3000] or "Incomplete evidence for the checklist."
+            reason = " ".join(decision["findings"])[:3000] or more or "Incomplete evidence for the checklist."
             if not revision and decision["repair"] == "tests" and self.reviews < MAX_REVIEWS:
                 self.repair()
-                self._write_tests(draft, additions=more or reason)
+                self._write_tests(draft, additions=reason + (" " + more if more and more != reason else ""))
                 return self.review(draft, play)
             if not revision:
                 self.pending_tests = more
