@@ -67,7 +67,7 @@ def test_every_history_admin_api_requires_admin_authorization(api, path):
     assert api.client.get(path).status_code == 401
     assert api.client.get(path, headers=player).status_code == 401
     assert api.client.get(path, auth=("admin", "wrong")).status_code == 401
-    # Browser requests require a pinned Google admin session even with API Basic.
+    # Browser requests cannot use the VM automation routes.
     assert api.client.get(path, headers={"Sec-Fetch-Mode": "cors"},
                           auth=("admin", "obsolete")).status_code == 401
     response = api.request("GET", path)

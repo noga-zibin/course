@@ -125,8 +125,7 @@ See [the match contract](docs/match-kinds.md).
   later additions per §2.)
 - Accounts can be linked and merged; a merged-away account keeps working
   and resolves to the surviving one.
-- Invite links carry attribution, forming an invite tree (who brought
-  whom) that the backoffice can report on.
+- Invite links preserve who invited whom for attribution reports.
 
 ## 7. Publishing games
 
@@ -162,11 +161,11 @@ HTML matches and their histories are removed, and new ones are rejected.
 - **Storage:** Firestore, read through bounded, paginated queries
   (production namespace `production_v3`); the API returns only what the
   calling client needs.
-- **Backoffice** (admin session or direct loopback with the VM master password): usage metrics, data
-  search, system/API health, invite attribution.
+- **Operations** require a direct loopback connection and the VM master
+  password for usage metrics, system health and invite attribution.
 - **Delivery:** CI/CD — tests run on every push, and a green main deploys
   itself. No long-lived branches.
 - **Notifications:** web push plus in-app notifications (e.g. when it
   becomes your turn).
 - **Experiments and ad campaigns** run through the platform's campaign
-  system, with results visible in the backoffice.
+  system, with results available through the operations API.

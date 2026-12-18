@@ -2940,7 +2940,7 @@ def admin_game_input_metrics() -> list[dict[str, str | int]]:
 
 @debug_router.get("/admin/stats", dependencies=[AdminAccess])
 def admin_stats(platform: Platform) -> dict[str, JsonValue]:
-    """Counts about users, games and matches (the backoffice's statistics page)."""
+    """Aggregate user, game and match counts for operations."""
     return platform.stats()
 
 
@@ -3443,7 +3443,11 @@ class _PrivateResponseCacheMiddleware:
             and scope["method"] not in ("GET", "HEAD", "OPTIONS")
             or path == "/batch"
             or any(path == prefix or path.startswith(prefix + "/")
-                   for prefix in ("/auth", "/matches", "/v2/matches", "/admin", "/v2/admin", "/feedback", "/invites", "/bug-reports", "/me", "/messenger", "/users/me", "/v2/users/me"))
+                   for prefix in (
+                       "/auth", "/matches", "/v2/matches", "/admin", "/v2/admin",
+                       "/feedback", "/invites", "/game-test", "/game-server-bugs",
+                       "/bug-reports", "/me", "/messenger", "/users/me", "/v2/users/me",
+                   ))
         )
 
         async def send_private(message: Message) -> None:

@@ -75,7 +75,7 @@ def test_feedback_on_a_user_a_game_a_match_and_the_platform(api: Api) -> None:
     assert rows["game"]["context"] == {"game_version": 1, "page": "/static/portal.html#match=x"}
     assert rows["match"]["context"] == {"game_id": game, "game_version": 1, "move_count": 1, "page": "/static/portal.html#match=x"}
     assert (rows["user"]["target_name"], rows["game"]["target_name"], rows["platform"]["target_name"]) == ("bob", "Amber", "Platform")
-    assert rows["match"]["target_name"] == ""  # the admin page looks up the match's game
+    assert rows["match"]["target_name"] == ""  # the record stores the game reference
     assert {r["reporter_name"] for r in rows.values()} == {"ann"}
     # The platform needs no target id.
     assert api.request("POST", "/feedback", as_user=bob,
@@ -201,7 +201,7 @@ def test_nobody_else_can_list_feedback() -> None:
     client = TestClient(create_app(platform, master_password=TEST_MASTER))
     headers = {"X-User-Id": ann, "X-User-Password": platform._store.get_user(ann).password}
     feedback(platform, ann, "user", bob, text="bad name")
-    # A logged-in user (even the sender) gets neither the admin page nor its data.
+    # Even the sender cannot list private feedback.
     assert client.get("/feedback", headers=headers, follow_redirects=False).status_code == 405
     assert client.get("/admin/feedback", headers=headers).status_code == 401
     # And there's no public way to list feedback.

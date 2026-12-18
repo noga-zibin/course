@@ -93,7 +93,7 @@ def test_credentials_private_profiles_and_admin_errors_are_never_http_cached():
     private = api.client.get("/auth/me", headers={"X-User-Id": user["id"], "X-User-Password": user["password"]})
     assert private.headers["cache-control"] == "private, no-store"
     assert private.json()["password"] == user["password"]
-    for path in ("/matches/unknown", "/v2/matches/unknown/history", "/admin/stats", "/v2/admin/users"):
+    for path in ("/matches/unknown", "/v2/matches/unknown/history", "/game-test/status", "/admin/stats", "/v2/admin/users"):
         assert api.client.get(path).headers["cache-control"] == "private, no-store"
 
 
