@@ -139,6 +139,6 @@ def test_import_walks_allow_complete_board_games_without_relaxing_failure_checks
     assert '1 walks, 350 moves' in result['details']
     assert calls == [(SOURCE, {
         'game_schemas': {name: CONTRACT[name + '_schema'] for name in ('state', 'move', 'view')},
-        'rules': rules, 'contract': CONTRACT, 'public_rules_state': False, 'budget_seconds': 8,
-        'first_walk_budget_seconds': 60, 'max_walks': 1000,
+        'rules': rules, 'contract': CONTRACT, 'public_rules_state': False, 'build_regressions': None,
+        'budget_seconds': 8, 'first_walk_budget_seconds': 60, 'max_walks': 1000,
     })]
