@@ -32,6 +32,8 @@ Immediately before pushing a report fix, after integrating upstream, check the l
 
 Review units have a ten-minute runtime limit. Once a fix is on main and the next useful check depends on CI or deployment, return the pending_verification result while the worker can still save it. Record the latest observed CI or deployment state and the first check for the follow-up. On retry, use the current revision and existing portal turns to resume at that check and avoid repeating an initial assessment.
 
+On a scheduled follow-up, check the saved prerequisite early. If it is still blocked and no independent check can advance the review, record the observed state and return the appropriate pending result so the worker can schedule the next check. Before starting a long replay, allow time to save the observations and remaining steps within the review limit.
+
 When revising a handoff, start with the last complete next_steps and change the observations that new evidence resolved or the prerequisites that changed. For a gateway timeout, build a short private checklist from the original capture and the last complete handoff before applying a correction. Include the following:
 
 1. The triggering read and the submission under review. Compare the report's creation time with the capture and match it to a recorded POST if possible. If the report was saved after the capture and no recorded POST belongs to it, give it its own receipt and outbox disposition even if the capture contains no writes.
@@ -347,6 +349,8 @@ For a provider redirect failure, verify the full sequence on the reported browse
 For an opaque browser error near a visibility change, carry the last relevant action and the observed hide and resume sequence into the replay. If a conversation send preceded repeated foregrounding, use a disposable conversation and preserve the accepted send and the repeated foregrounding as conditions. Record the observed interval from the final resume to the error and how long to watch the screen. Keep requests that completed before the exception separate from later activity so the handoff does not imply the affected tab recovered.
 
 For a packet-only activity audit, follow AGENTS.md and use the supplied evidence set. Guidance below about live services, journals, the ledger and other report history applies only to separately authorized operational investigations. When repeated closure validation failures occur, check the result contract on main, record the fields the rejection implicates, and leave the submitted values and running revision open if absent from the packet.
+
+If main already contains a retry improvement for the recorded rejection, identify that revision and what it changes. Give a conditional rollout handoff when the packet lacks the running revision. Continued rejections after the commit date alone cannot establish whether the worker loaded the change.
 
 When auditing retries, use the event kind and timestamp for each recorded failure. The packet joins historical events to the current job row, so the saved result and attempt total can reflect later work. Confirm a timeout from explicit evidence and record an unexplained interruption as such. In an authorized live investigation, compare start times with the worker and review-unit journals and check the serving worker's restart time and runtime checkout history against the validation rules on main. The agent instructions come from a fresh checkout, while the running worker can still be using older rules.
 
