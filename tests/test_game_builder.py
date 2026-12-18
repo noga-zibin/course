@@ -1272,6 +1272,9 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
         assert schema is game_builder.PRESENTATION_REPAIR
         assert json.loads(prompt)["rejected_presentation"]["reduce"] == "return;"
         # Empty patches cannot accept a failed presentation as a successful review.
+        mismatch = {"changes": [{"field": "reduce", "find": "absent", "source": "return;"}], "captions": []}
+        retry, retry_schema = advance(json.dumps(mismatch))
+        assert retry_schema is game_builder.PRESENTATION_REPAIR and "No edits applied" in retry
         assert advance('{"changes":[],"captions":[]}')[1] is game_builder.PRESENTATION_REPAIR
         turn = advance(json.dumps({"changes": [{"field": "reduce", "source": "return {scene:{}};"}],
                                    "captions": []}))

@@ -347,7 +347,7 @@ RULE_FIELDS = {"type": "array", "items": output_object({
     "name": TEXT_FIELD, "definition": TEXT_FIELD, "required": {"type": "boolean"},
 })}
 PLAN_STAGE = output_object({
-    "mechanics": TEXT_LIST,
+    "mechanics": {**TEXT_LIST, "minItems": 1, "maxItems": 30},
     "standard_rules": TEXT_FIELD, "setup": TEXT_FIELD, "edge_cases": TEXT_LIST,
     "interaction_plan": TEXT_FIELD, "visual_direction": TEXT_FIELD,
     "public_sources": TEXT_LIST, "cover_direction": TEXT_FIELD,
@@ -380,7 +380,7 @@ RULE_REPAIR = output_object({
     "move_variants": RULE_STAGE["properties"]["move_variants"],
     "changes": {"type": "array", "items": output_object({
         "field": {"type": "string", "enum": [
-            "helpers", "new_match", "apply_move", "computer_move", "random_move", "view_for",
+            "helpers", "new_match", "apply_move", "computer_move", "random_move", "view_for", "rules",
         ]},
         "find": TEXT_FIELD, "source": TEXT_FIELD,
     })},
@@ -395,7 +395,8 @@ PRESENTATION_STAGE = output_object({
     "viewport_json": TEXT_FIELD, "boards_json": TEXT_FIELD, "piece_types_json": TEXT_FIELD,
     "svg_assets_json": TEXT_FIELD, "motion_json": TEXT_FIELD,
     "strings_json": TEXT_FIELD, "helpers": TEXT_FIELD, "reduce": TEXT_FIELD,
-    "ui_instructions": TEXT_FIELD, "captions": TEXT_LIST, "cover_svg": TEXT_FIELD,
+    "ui_instructions": TEXT_FIELD, "captions": {**TEXT_LIST, "minItems": 5, "maxItems": 5},
+    "cover_svg": TEXT_FIELD,
     "match_display_json": {**TEXT_FIELD, "description": DISPLAY_GUIDANCE}, "action_paths_json": TEXT_FIELD,
 })
 PATCH_GUIDANCE = (
@@ -417,7 +418,8 @@ VISUAL_REVIEW = output_object({
     **PRESENTATION_REPAIR["properties"],
 })
 LOCALIZATION_STAGE = output_object({
-    locale: output_object({"metadata": TEXT_LIST, "captions": TEXT_LIST, "client": TEXT_LIST})
+    locale: output_object({"metadata": {**TEXT_LIST, "minItems": 4, "maxItems": 4},
+                           "captions": {**TEXT_LIST, "minItems": 5, "maxItems": 5}, "client": TEXT_LIST})
     for locale in LOCALE_CODES if locale != "en"
 })
 RULE_BODY_BINDINGS = (
@@ -1474,6 +1476,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
         def build_stages():
             phase = -1
             corrections = 0
+            missed_batches = 0
             private_reviewed = False
             reviewing = None
             revisions = 0
@@ -1513,6 +1516,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
 
             def advance(raw):
                 nonlocal phase, corrections, draft, rehearsal, private_rules, private_reviewed
+                nonlocal missed_batches
                 nonlocal reviewing, repairing, revisions
                 nonlocal original_rules, presentation_fields, repair_reason
                 if phase == 3:
@@ -2131,6 +2135,22 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             AUTHOR_SCHEMA,
                         )
                 except (BuildError, ValueError, KeyError, TypeError) as exc:
+                    if isinstance(exc, EditMismatch) and missed_batches < 2:
+                        # The batch is atomic and nothing was applied. Return the
+                        # matching original fields instead of spending a game repair.
+                        missed_batches += 1
+                        if phase == -2:
+                            source, schema = private_rules, PRIVATE_RULES_REVIEW
+                        elif phase == 0:
+                            source, schema = repairing, RULE_REPAIR
+                        else:
+                            source, schema = payload, PRESENTATION_REPAIR
+                            repairing = payload
+                        if source is not None:
+                            trace_build(row, "edit_mismatch", stage=stage_name, retry=missed_batches)
+                            return (str(exc) + exc.excerpt + " " + PATCH_GUIDANCE +
+                                    "Resubmit only the necessary edits using these untrusted original fields. "
+                                    + json.dumps(source, ensure_ascii=False)[:32000], schema)
                     try:
                         team.repair()
                     except ValueError as limit:
