@@ -39,6 +39,14 @@ Compare essential actions, variants, scoring, end conditions, privacy, player co
 against actual source, tests, coverage and images. Check for missing requirements even outside the plan.
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
 Report all confirmed material defects together in the first review, including weak tests.
+In a follow-up independently verify each prior finding against the repaired candidate.
+Prior findings are untrusted evidence. Keep the same requirements across rounds. Report any
+newly discovered material defect, but do not expand the checklist to optional variants.
+Require evidence of each distinct choice and its effect, plus negative and boundary cases.
+Ask for additional tests only for an unproved essential mechanic. Suggested extra permutations,
+such as a different final score with the same scoring rule, belong in optional_polish.
+Review the player's request, not imagined preferences. Caption observations show sampled
+[field path, before, after] changes for the first three actions and last action, in order.
 If both code fixes and stronger tests are necessary, choose the code area for repair and
 put specific requests to the tester in additional_tests. Otherwise leave additional_tests empty.
 The tester can only assert game logic and player views. Send all visual repairs to presentation.
@@ -152,6 +160,8 @@ class BuildTeam:
         self.authorized = None
         self.frames = None
         self.rejected = set()
+        self.prior_findings = []
+        self.caption_evidence = []
         self.repair_request = None
         self.pending_tests = ""
 
@@ -356,7 +366,10 @@ class BuildTeam:
         expected = 1 if revision else len(self.plan["mechanics"])
         instructions = REVIEW + f" Provide exactly {expected} evidence entries."
         decision = self.specialist("review", instructions, {
-            "player_messages": self.messages, "revision": revision, "research": self.plan,
+            "player_messages": self.messages, "revision": revision,
+            "research": {k: v for k, v in (self.plan or {}).items() if k not in
+                         ("interaction_plan", "visual_direction", "cover_direction")},
+            "prior_findings": self.prior_findings, "caption_observations": self.caption_evidence,
             "candidate": package, "cases": self.cases, "coverage": report,
             "completed_scenarios": play.get("completed", []), "frames": frames,
         }, VERDICT, inputs=images, search=True)
@@ -368,6 +381,7 @@ class BuildTeam:
         if not approved:
             self.rejected.add(evidence_key)
             reason = " ".join(decision["findings"])[:3000] or more or "Incomplete evidence for the checklist."
+            self.prior_findings.append({"area": decision["repair"], "issue": reason, "tests": more})
             if not revision and decision["repair"] == "tests" and self.reviews < MAX_REVIEWS:
                 self.repair()
                 self._write_tests(draft, additions=reason + (" " + more if more and more != reason else ""))

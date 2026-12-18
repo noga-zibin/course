@@ -69,6 +69,9 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
         assert options["tools"] == [] and not options.get("call_tool")
         evidence = json.loads(prompt)
         assert evidence["player_messages"][0]["text"] == "original request"
+        assert "interaction_plan" not in evidence["research"]
+        if calls:
+            assert evidence["prior_findings"][0]["issue"] == "missing choice"
         assert evidence["completed_scenarios"] == [{"moves": 4}]
         assert evidence["candidate"]["walkthrough"]["steps"][1] == {"move": 2}
         assert evidence["coverage"]["ok"] and options["inputs"] == ["frame"]
@@ -77,7 +80,7 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
                            "evidence": ["move observed"]})
 
     build = host(review)
-    build.lock({"mechanics": ["Required choice"]})
+    build.lock({"mechanics": ["Required choice"], "interaction_plan": "suggestions"})
     monkeypatch.setattr(build, "validate", lambda *a, **kw: {"ok": True})
     build.frames = ([], ["frame"])
     draft = {"rules": "draft", "walkthrough": {"steps": [{"move": 1, "text": "first"}, {"move": 2}]}}

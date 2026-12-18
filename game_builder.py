@@ -1316,6 +1316,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     input_draft["all_state_public"] = draft.get("all_state_public", False)
                     rehearsal = self.draft_materials("rehearse", input_draft, regressions=rehearsal_regressions)
                     turns = rehearsal["turns"]
+                    team.caption_evidence = rehearsal.get("caption_evidence", [])
                     team.example = {"seed": rehearsal.get("seed"), "moves": len(turns),
                                     "replays": rehearsal.get("replays", []),
                                     "opening": [turn["move"] for turn in turns[:3]],
