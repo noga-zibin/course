@@ -59,6 +59,6 @@ test('LoadingSpinner announces loading when it stands on its own', async () => {
 
 test('native name effects keep combined characters together and apply the equipped tint', async () => {
   await render(<CosmeticName color="#4fd1c5" effect="effect-opal">Áda</CosmeticName>);
-  expect(screen.getByText('Á')).toHaveStyle({color:'#4fd1c5'});
-  expect(screen.getByText('a')).toHaveStyle({color:'#f5d7df'});
+  expect(screen.getByText('Á')).toHaveStyle({color:'rgb(79,209,197)'});
+  expect(screen.getByText('a')).toHaveStyle({color:'rgb(245,215,223)'});
 });
