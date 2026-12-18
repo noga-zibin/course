@@ -1,6 +1,7 @@
 """Server-owned declarative play tests for a recorded game submission."""
 
 import json
+import time
 from copy import deepcopy
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -219,11 +220,58 @@ def retry_opening(move, choices, attempt, seat, winner):
     return choices[index]
 
 
+def winning_continuation(runner):
+    """Try bounded selector variations for a simulated pass-and-play retry.
+
+    Return moves, never a result. The recorded play must still realize each move
+    through the actual UI and meet the original goal at the original seed.
+    """
+    progress = runner.progress
+    winner = runner.current.get("winner")
+    if winner is None or not progress["attempt"] or progress["ctx"]["move_count"] >= 80:
+        return {}
+    desired = progress["ctx"]["players"][winner]["id"]
+    deadline = time.monotonic() + 1.5
+    budget = 200
+    try:
+        for variation in range(6):
+            trial = runner.progress = {**progress, "ctx": dict(progress["ctx"])}
+            moves = {}
+            while trial["result"]["turn"] is not None:
+                if budget <= 0 or len(moves) >= 80 or time.monotonic() >= deadline:
+                    return {}
+                budget -= 1
+                seat = runner.seat()
+                ctx = trial["ctx"]
+                ply = ctx["move_count"]
+                computer = variation % 3 == 0 and seat == winner
+                if variation % 3 == 2:
+                    computer = seat != winner
+                callback = "computerMove" if computer else "randomMove"
+                if not runner.logic.has(callback):
+                    callback = "randomMove" if computer else "computerMove"
+                seed = (trial["seed"] + ply + 7919 * variation) % 2**32
+                move = runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
+                                         ctx=ctx, seed=seed)
+                moves[ply] = move
+                runner.apply_move(seat, move)
+            outcome = trial["result"].get("outcome") or {}
+            if outcome.get("kind") == "win" and desired in outcome.get("winner_ids", []):
+                return moves
+    except (ValueError, GameLogicError, InvalidMoveError):
+        # The normal guided path supplies diagnostics for the actual move.
+        return {}
+    finally:
+        runner.progress = progress
+    return {}
+
+
 def suggest_events(body, progress, *, diagnostic=None):
     """Preview a bot's moves as UI events without advancing recorded play."""
     runner = Play(body, deepcopy(progress))
     scenario = runner.progress["index"]
     desired_winner = runner.current.get("winner")
+    plan = winning_continuation(runner) if diagnostic is not None else {}
     events = []
     while len(events) < MAX_PLAY_EVENTS:
         trial = runner.progress
@@ -246,10 +294,13 @@ def suggest_events(body, progress, *, diagnostic=None):
             callback = "randomMove" if callback == "computerMove" else "computerMove"
         area = "rules"
         try:
-            move = runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
-                                     ctx=ctx, seed=(trial["seed"] + move_number) % 2**32)
+            if move_number in plan:
+                move = plan[move_number]
+            else:
+                move = runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
+                                         ctx=ctx, seed=(trial["seed"] + move_number) % 2**32)
             view = trial["message"]["view"]
-            if not round_number and desired_winner is not None and isinstance(view, dict):
+            if move_number not in plan and not round_number and desired_winner is not None and isinstance(view, dict):
                 choices = view.get("legal_moves")
                 move = retry_opening(move, choices, trial["attempt"], seat, desired_winner)
                 if move_number == 0:
@@ -259,7 +310,7 @@ def suggest_events(body, progress, *, diagnostic=None):
             # If the search already found another offered legal move, use
             # that path only when a fresh batch would otherwise stall. Replay
             # still checks every event and the original scenario goal.
-            alternatives = view.get("legal_moves") if not events and isinstance(view, dict) else None
+            alternatives = view.get("legal_moves") if not events and not plan and isinstance(view, dict) else None
             path = scene_event(runner.ui, trial["message"], frame, move, alternatives=alternatives,
                                budget=180, depth=MAX_PLAY_EVENTS - len(events), return_path=True,
                                diagnose=diagnostic is not None and not events)

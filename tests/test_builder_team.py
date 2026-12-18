@@ -189,3 +189,36 @@ def test_preview_warns_about_grid_indices_used_as_screen_coordinates():
 
     assert len(grid_warnings(spec, points(1), points(1))) == 2
     assert not grid_warnings(spec, points(100), [])
+
+
+def test_guided_retry_finds_legal_continuation_without_changing_recorded_position():
+    from game_platform.ui_authoring import winning_continuation
+
+    class Trial:
+        current = {"winner": 1}
+        progress = {"attempt": 1, "seed": 49, "result": {"turn": ["a"], "state": {}},
+                    "ctx": {"players": [{"id": "a"}, {"id": "b"}], "move_count": 0}}
+
+        def __init__(self):
+            self.logic = self
+
+        def has(self, callback):
+            return True
+
+        def seat(self):
+            return 0
+
+        def call(self, callback, state, player, *, ctx, seed):
+            return {"choice": seed == 49 + 7919}
+
+        def apply_move(self, seat, move):
+            winner = "b" if move["choice"] else "a"
+            self.progress["ctx"]["move_count"] += 1
+            self.progress["result"] = {"turn": None, "outcome": {"kind": "win", "winner_ids": [winner]}}
+
+    trial = Trial()
+    initial = json.loads(json.dumps(trial.progress))
+    assert winning_continuation(trial) == {0: {"choice": True}}
+    assert trial.progress == initial
+    trial.progress["attempt"] = 0
+    assert winning_continuation(trial) == {}
