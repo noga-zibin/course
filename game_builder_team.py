@@ -73,7 +73,10 @@ Review the player's request, not imagined preferences. Caption observations show
 [field path, before, after] changes for the first three actions and last action, in order.
 If both code fixes and stronger tests are necessary, choose the code area for repair and
 put specific requests to the tester in additional_tests. Otherwise leave additional_tests empty.
-The tester can only assert game logic and player views. Send all visual repairs to presentation.
+The tester asserts rules and views. A supplemental test can also replay explicit UI events
+up to a real move. A successful path emits exactly that move, only at the last event.
+enabled_before_each_event records control IDs and availability before each event in order.
+Verify intermediate choices against the reducer and this evidence. Send UI defects to presentation.
 The host checks candidate.move_schema before calling the game. Negative tests require a
 schema-valid action that is illegal in that position. Never ask for a game rejection of a
 shape excluded by the schema. If the player should have that choice and cannot make it, flag
@@ -155,7 +158,8 @@ For geometric goals exercise each direction and orientation, including mirrored 
 Test the final action and immediate outcome. For multi-stage games check decisions within
 each phase and the transitions between phases.
 Use compact deterministic scripts that avoid large searches. Test positive actions via moves that
-the player can make in the UI. No UI events are needed yet. If the game lacks required behavior,
+the player can make in the UI. Omit UI events unless testing a specific gesture in a supplemental
+review. If the game lacks required behavior,
 return a concise concrete defect instead of inventing a passing test. Otherwise defect must be empty.
 The sample_play.replays list contains real seeded matches. Use these to reach late decisions
 without guessing. Use the supplied seed and player count. When move_indices is nonempty, use
