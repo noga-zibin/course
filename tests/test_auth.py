@@ -541,7 +541,13 @@ def test_linking_a_login_owned_by_someone_else_merges_the_accounts(
     match_id = api.new_match(game_id=game_id, owner=google_id)
     bob = api.new_user("bob")
     # Bob is a guest, so the Google account survives and Bob is replaced by it.
-    response = api.ok("POST", "/auth/google", json={"id_token": "token"}, as_user=bob)
+    decision = api.ok("POST", "/auth/google", json={"id_token": "token"}, as_user=bob)
+    assert set(decision) == {"merge_ticket", "display_name", "token_balance"}
+    assert api.platform.get_user(bob).id == bob
+    proof = {"ticket": decision["merge_ticket"], "action": "merge"}
+    assert api.request("POST", "/auth/link/resolve", json=proof, as_user=google_id).status_code == 409
+    response = api.ok("POST", "/auth/link/resolve", json=proof, as_user=bob)
+    assert api.request("POST", "/auth/link/resolve", json=proof, as_user=bob).status_code == 409
     assert response["user_id"] == google_id
     assert response["merged_from_user_id"] == bob
     # Bob's account was not deleted: every use of it resolves to the survivor.
@@ -553,6 +559,52 @@ def test_linking_a_login_owned_by_someone_else_merges_the_accounts(
         (account["kind"], account["identifier"])
         for account in response["linked_accounts"]
     ]
+
+
+@pytest.mark.parametrize("action", ["keep", "switch", "merge"])
+def test_spent_wallet_with_matches_requires_choice(monkeypatch, action):
+    api = _google_api(monkeypatch)
+    other = _track(api, api.ok("POST", "/auth/google", json={"id_token": "token"}))
+    match = api.new_match(game_id=api.new_game(owner=other), owner=other)
+    store = api.platform._store
+    store.put_user(replace(store.get_user(other), token_balance=0))
+    current = api.new_user("Current", tokens=7)
+    decision = api.ok("POST", "/auth/google", json={"id_token": "token"}, as_user=current)
+    assert decision["token_balance"] == 0
+    assert store.get_user(current).token_balance == 7
+    result = api.ok("POST", "/auth/link/resolve", as_user=current,
+                    json={"ticket": decision["merge_ticket"], "action": action})
+    if action == "merge":
+        assert result["merged_from_user_id"] == current
+        assert store.get_user(other).token_balance == 7
+    else:
+        assert store.get_user(other).token_balance == 0
+        assert store.get_user(current).token_balance == 7
+        assert api.platform.get_user(current).id == current
+        if action == "keep":
+            assert result is None
+        else:
+            assert result["user_id"] == other
+            assert result["merged_from_user_id"] is None
+    assert store.get_match(match).owner_user_id == other
+
+
+def test_browser_link_proves_control_and_unlink_invalidates_pending_merge(monkeypatch):
+    api = _google_api(monkeypatch)
+    current = api.new_user("Current")
+    other = _track(api, api.ok("POST", "/auth/google", json={"id_token": "token"}))
+    body = {"user_id": other, "password": "wrong"}
+    assert api.request("POST", "/auth/link/browser", as_user=current, json=body).status_code == 401
+    body["password"] = api.passwords_by_user_id[other]
+    decision = api.ok("POST", "/auth/link/browser", as_user=current, json=body)
+    unlink = {"kind": "google", "identifier": "sub-1"}
+    assert api.request("POST", "/auth/unlink", as_user=current, json=unlink).status_code == 404
+    assert not api.ok("POST", "/auth/unlink", as_user=other, json=unlink)["is_verified"]
+    assert api.request("POST", "/auth/link/resolve", as_user=current,
+                       json={"ticket": decision["merge_ticket"], "action": "merge"}).status_code == 409
+    assert api.platform.get_user(other).token_balance == 10
+    fresh = api.ok("POST", "/auth/google", json={"id_token": "token"})
+    assert fresh["user_id"] not in (current, other)
 
 
 def test_merge_moves_everything_and_marks_the_source_replaced(
@@ -870,12 +922,14 @@ def test_email_user_merging_with_google_user_replaces_the_email_user() -> None:
         kind="email", identifier="em@example.com", display_name="Em"
     )[0]
     # The email user links the Google credential owned by the Google user.
-    survivor, merged_from = platform.login_with_linked_account(
+    decision, _ = platform.login_with_linked_account(
         kind="google",
         identifier="sub-1",
         display_name="Gina",
         as_user_id=email_user.id,
     )
+    survivor, merged_from = platform.resolve_link(
+        caller_id=email_user.id, ticket=decision.merge_ticket, action="merge")
     assert survivor.id == google_user.id
     assert merged_from == email_user.id
     assert platform.get_user(email_user.id).id == google_user.id

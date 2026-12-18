@@ -127,12 +127,47 @@ def test_guest_login_merging_into_rewarded_account_does_not_duplicate_bonus(plat
     rewarded = login(platform)
     platform._store.put_user(replace(rewarded, token_balance=3))
     guest = platform.create_user(display_name="Guest")
-    merged, replaced_id = platform.login_with_linked_account(
+    decision, _ = platform.login_with_linked_account(
         kind="google", identifier="subject", display_name="Player", as_user_id=guest.id,
     )
+    merged, replaced_id = platform.resolve_link(caller_id=guest.id, ticket=decision.merge_ticket, action="merge")
     assert replaced_id == guest.id
     assert merged.id == rewarded.id
     assert merged.token_balance == 3
+
+
+def test_empty_verified_account_links_without_prompt_and_unlink_is_per_identity(platform):
+    current = login(platform, "email", "first@example.test")
+    empty = login(platform, "email", "second@example.test")
+    platform._store.put_user(replace(empty, token_balance=0))
+    merged = login(platform, "email", "second@example.test", as_user_id=current.id)
+    assert merged.id == current.id and merged.token_balance == 10
+    assert len(merged.linked_accounts) == 2
+    updated = platform.unlink_login(caller_id=current.id, kind="email", identifier="second@example.test")
+    assert [a.identifier for a in updated.linked_accounts] == ["first@example.test"]
+    assert platform._find_by_linked_account("email", "second@example.test") is None
+    assert login(platform, "email", "first@example.test").id == current.id
+    relinked = login(platform, "email", "second@example.test", as_user_id=current.id)
+    assert relinked.id == current.id and relinked.token_balance == 10
+    assert len(relinked.linked_accounts) == 2
+
+
+def test_code_consumed_before_merge_and_balances_added_once(platform):
+    current = login(platform)
+    other = login(platform, "email", "other@example.test")
+    verification_id, code, _ = platform.start_verification(kind="email", identifier="other@example.test")
+    proof = dict(verification_id=verification_id, code=code, as_user_id=current.id)
+    decision, _ = platform.verify_code(**proof)
+    with pytest.raises(NotFoundError):
+        platform.verify_code(**proof)
+    assert platform.get_user(current.id).token_balance == platform.get_user(other.id).token_balance == 10
+    merged, source = platform.resolve_link(caller_id=current.id, ticket=decision.merge_ticket, action="merge")
+    assert source == other.id and merged.token_balance == 20
+    assert platform._find_by_linked_account("email", "other@example.test").id == current.id
+    platform.unlink_login(caller_id=current.id, kind="email", identifier="other@example.test")
+    assert platform.get_user(other.id).id == current.id
+    assert platform.get_user(current.id).token_balance == 20
+    assert login(platform, "email", "other@example.test").id not in {current.id, other.id}
 
 
 def test_bonus_and_marker_survive_file_restart(tmp_path):

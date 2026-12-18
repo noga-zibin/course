@@ -68,10 +68,10 @@ const Auth = (() => {
    * Drops the merged-away account from the local list, if the login merged one:
    * it still exists server-side, marked as replaced by the surviving account,
    * so keeping a separate local entry would just duplicate the survivor. */
-  function upsert(response) {
+  function upsert(response, signOutId = null) {
     const rest = load().filter(
       (account) =>
-        account.id !== response.user_id && account.id !== response.merged_from_user_id
+        account.id !== signOutId && account.id !== response.user_id && account.id !== response.merged_from_user_id
     );
     rest.push({
       id: response.user_id,
@@ -307,21 +307,8 @@ const Auth = (() => {
     box._timer = setTimeout(() => (box.hidden = true), 6000);
   }
 
-  function methodLabel(kind, identifier) {
-    switch (kind) {
-      case "google":
-        return "Google";
-      case "phone":
-        return `text ${identifier}`;
-      case "email":
-        return identifier;
-      default:
-        return identifier;
-    }
-  }
-
   /** Opens the login dialog. In "link" mode the credential is linked to the current
-   * account instead of logging in (merging whichever account already holds it). */
+   * account instead of logging in. Existing progress requires a separate decision. */
   function openDialog(mode = "login") {
     closeDialog();
     const account = current();
@@ -372,7 +359,7 @@ const Auth = (() => {
     }
     if (mode === "link") {
       box.append(
-        el("p", { class: "muted", textContent: I18n.t("ui.auth.merge_note", {}, "If this login belongs to another of your accounts, that account is merged into this one.") })
+        el("p", { class: "muted", textContent: "If the other account has matches or tokens, you’ll choose whether to merge after verification." })
       );
     }
     const methods = el("div", { class: "auth-methods" });
@@ -470,6 +457,39 @@ const Auth = (() => {
 
   function finishLogin(dialog, response) {
     if (!dialogActive(dialog)) return;
+    if (response.merge_ticket) {
+      const methods = dialog.root.querySelector(".auth-methods");
+      const title = dialog.root.querySelector("h2");
+      title.textContent = "Merge these accounts?";
+      const choose = async action => {
+        if (!dialogActive(dialog) || dialog.resolving) return;
+        dialog.resolving = true;
+        const result = apiRequest("POST", "/auth/link/resolve", {
+          user: dialog.account, body: {ticket: response.merge_ticket, action},
+        });
+        if (action === "keep") {
+          closeDialog();
+          result.catch(() => {});
+          return;
+        }
+        try {
+          const auth = await result;
+          if (dialogActive(dialog)) upsert(auth, action === "switch" ? dialog.account.id : null);
+        } catch (error) {
+          dialogFailed(dialog, error);
+          dialog.resolving = false;
+        }
+      };
+      const stay = el("button", {textContent: "Stay on current account", onclick: () => choose("keep")});
+      methods.replaceChildren(
+        el("p", {textContent: `Merging ${dialog.account.display_name} and ${response.display_name} combines all matches, logins and token balances. This cannot be undone.`}),
+        el("button", {textContent: "Merge accounts permanently", onclick: () => choose("merge")}),
+        stay,
+        el("button", {textContent: "Sign out and switch accounts", onclick: () => choose("switch")})
+      );
+      stay.focus();
+      return;
+    }
     upsert(response);
     if (pendingDialog === dialog) closeDialog();
     if (response.merged_from_user_id) {
@@ -714,9 +734,21 @@ const Auth = (() => {
         panel.append(
           el("div", { class: "auth-menu-section" },
             el("div", { class: "muted", textContent: I18n.t("ui.auth.linked_logins", {}, "Linked logins") }),
-            ...account.linked.map((link) =>
-              el("div", { class: "auth-linked", textContent: methodLabel(link.kind, link.identifier) })
-            )
+            ...account.linked.map(({kind, identifier, google_email}) => {
+              const name = kind === "google" ? "Google" : kind;
+              const label = name + " · " + (google_email || identifier);
+              const unlink = async () => {
+                if (!window.confirm(`Unlink ${label}? Your matches and tokens stay here. Signing in with this login will create a new account. To link it back, choose “Link a login method” below.` +
+                    (account.linked.length === 1 ? " Link another login before signing out or you may lose access." : ""))) return;
+                const revision = selectionRevision;
+                try {
+                  const result = await apiRequest("POST", "/auth/unlink", {user: account, body: {kind, identifier}});
+                  if (revision === selectionRevision && current()?.id === account.id) upsert(result);
+                } catch (error) { toast(error.message); }
+              };
+              return el("div", {class: "auth-linked"}, label,
+                identifier && kind !== "review" ? el("button", {type:"button", "aria-label":"Unlink " + label, textContent:"×", onclick:unlink}) : null);
+            })
           )
         );
       }

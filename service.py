@@ -471,6 +471,23 @@ def _refresh_profile_from_provider(
     return replace(user, **updates) if updates else user
 
 
+@dataclass(frozen=True)
+class LinkDecision:
+    merge_ticket: str
+    display_name: str
+    token_balance: int
+
+
+@dataclass(frozen=True)
+class _PendingLink:
+    caller_id: str
+    other_id: str
+    deadline: float
+    # Bind the proof to the verified identity, including its link generation.
+    identities: tuple[tuple[str, str, dt.datetime], ...]
+    finish: Callable[[User], User]
+
+
 @dataclass(kw_only=True)
 class _Verification:
     """A pending login-code check. Kept in memory only: a restart invalidates codes,
@@ -628,6 +645,8 @@ class GamePlatform:
         # Consecutive computer-chain timeouts per match, so a stalled chain
         # is re-armed a bounded number of times instead of dying silently.
         self._chain_timeout_retries: dict[str, int] = {}
+        self._link_lock = threading.Lock()
+        self._pending_links: dict[str, _PendingLink] = {}
         self._verifications: dict[str, _Verification] = {}
         # Join code redeem attempts, by limiter key, as monotonic timestamps
         # inside the rolling window (see _check_join_code_redeem_limit).
@@ -1620,7 +1639,7 @@ class GamePlatform:
         invite_token: str | None = None,
         campaign_code: str | None = None,
         visitor_id: str | None = None,
-    ) -> tuple[User, str | None]:
+    ) -> tuple[User | LinkDecision, str | None]:
         with self._lock:
             entry = self._external_phone_pending(verification_id)
             if not approved:
@@ -1651,7 +1670,7 @@ class GamePlatform:
         invite_token: str | None = None,
         campaign_code: str | None = None,
         visitor_id: str | None = None,
-    ) -> tuple[User, str | None]:
+    ) -> tuple[User | LinkDecision, str | None]:
         """Checks a login code, then logs the owner in (see
         [login_with_linked_account]). Returns (user, merged_from_user_id)."""
         with self._lock:
@@ -1729,13 +1748,14 @@ class GamePlatform:
         invite_token: str | None = None,
         campaign_code: str | None = None,
         visitor_id: str | None = None,
-    ) -> tuple[User, str | None]:
+    ) -> tuple[User | LinkDecision, str | None]:
         """Logs in with a verified provider identity, phone number or email.
 
         With [as_user_id] None this is a plain login: a new user is created on first
         use. With [as_user_id] set (the caller is logged in as that user) the
         credential is linked to that account instead; if it already belongs to a
-        different user, the two accounts merge, and the one with the stronger
+        different user with tokens or matches, return a decision before merging.
+        When merging, the one with the stronger
         login method survives (google > phone > email > guest). Each social
         login keeps its own provider profile, independent of the player's
         chosen name and avatar. A shared match can recruit either a new account
@@ -1779,6 +1799,9 @@ class GamePlatform:
             if account.trusted_reporter is None and contact.strip().lower() in self._trusted_reporter_contacts:
                 account = replace(account, trusted_reporter=True, updated_at=self._clock())
                 self._store.put_user(account)
+            if kind == "google" and email and getattr(self._store, "scalable", False):
+                from game_platform.messenger import update_google_contact
+                update_google_contact(self, account.id, identifier, email)
             return self._grant_verified_login_bonus(account)
 
         with self._lock:
@@ -1843,14 +1866,88 @@ class GamePlatform:
                     self._store.put_user(refreshed)
                 refreshed = self._attribute_recruitment(refreshed, invite_token=invite_token, invite_match_id=invite_match_id, visitor_id=visitor_id)
                 return finish_login(refreshed), None
-            target = self._require_user(as_user_id)
-            source, into = self._merge_pair(
-                user, target, prefer_first_as_source=True
+            def finish_link(account: User) -> User:
+                account = self._attribute_recruitment(account, invite_token=invite_token,
+                                                     invite_match_id=invite_match_id, visitor_id=visitor_id)
+                return finish_login(account)
+
+            links = tuple(a for a in user.linked_accounts if (a.kind, a.identifier) == (kind, identifier))
+            return self._link_existing(as_user_id, user, links, finish_link)
+
+    def link_browser_account(self, *, caller_id: str, user_id: str, password: str):
+        """The app browser has already completed sign-in and issued a session."""
+        with self._lock:
+            other = self.authenticate(user_id=user_id, password=password)
+            if other.id == caller_id:
+                return other, None
+            return self._link_existing(caller_id, other, other.linked_accounts, lambda user: user)
+
+    def _link_existing(self, caller_id: str, other: User, links: tuple[LinkedAccount, ...],
+                       finish: Callable[[User], User]) -> tuple[User | LinkDecision, str | None]:
+        current = self._require_user(caller_id)
+        if current.replaced_by_user_id or not links:
+            raise ConflictError("Account changed. Verify the login again.")
+        self._check_merge_deletion(current, other)
+        # Check before any sign-in reward. Include hidden and completed matches.
+        if not other.token_balance and not self._has_link_history(other.id):
+            return self._merge_link(current, other, finish)
+
+        # Like OAuth callback tickets, these proofs are process-local, short
+        # lived and single use. Never send the other session to the client.
+        with self._link_lock:
+            now = time.monotonic()
+            self._pending_links = {k: v for k, v in self._pending_links.items() if v.deadline > now}
+            if len(self._pending_links) >= 1000:
+                raise ConflictError("Too many pending logins. Try again shortly.")
+            ticket = secrets.token_urlsafe(32)
+            self._pending_links[ticket] = _PendingLink(
+                current.id, other.id, now + 600,
+                tuple((a.kind, a.identifier, a.linked_at) for a in links), finish,
             )
-            merged_from = source.id
-            merged = self._merge_locked(source=source, into=into)
-            merged = self._attribute_recruitment(merged, invite_token=invite_token, invite_match_id=invite_match_id, visitor_id=visitor_id)
-            return finish_login(merged), merged_from
+        return LinkDecision(ticket, other.display_name, other.token_balance), None
+
+    def _has_link_history(self, user_id: str) -> bool:
+        return bool(self._store.list_matches_involving(user_id))
+
+    def _merge_link(self, current: User, other: User, finish: Callable[[User], User]):
+        source, into = self._merge_pair(other, current, prefer_first_as_source=True)
+        return finish(self._merge_locked(source=source, into=into)), source.id
+
+    def resolve_link(self, *, caller_id: str, ticket: str, action: Literal["keep", "switch", "merge"]):
+        with self._link_lock:
+            pending = self._pending_links.get(ticket)
+            if not pending or pending.caller_id != caller_id or pending.deadline <= time.monotonic():
+                raise ConflictError("This link request expired or was already used. Verify the login again.")
+            del self._pending_links[ticket]
+        if action == "keep":
+            return None
+        with self._lock:
+            current = self._require_user(caller_id)
+            other = self._require_user(pending.other_id)
+            identities = {(a.kind, a.identifier, a.linked_at) for a in other.linked_accounts}
+            if (current.replaced_by_user_id or other.replaced_by_user_id
+                    or not identities.issuperset(pending.identities)):
+                raise ConflictError("Account changed. Verify the login again.")
+            if action == "switch":
+                return pending.finish(other), None
+            if action != "merge":
+                raise InvalidRequestError("Unknown link action")
+            return self._merge_link(current, other, pending.finish)
+
+    def unlink_login(self, *, caller_id: str, kind: str, identifier: str) -> User:
+        with self._lock:
+            user = self._require_user(caller_id)
+            if user.replaced_by_user_id or any(a.kind == "review" for a in user.linked_accounts):
+                raise ConflictError("Cannot unlink this login")
+            remaining = tuple(a for a in user.linked_accounts if (a.kind, a.identifier) != (kind, identifier))
+            if len(remaining) == len(user.linked_accounts):
+                raise NotFoundError("Login is no longer linked to this account")
+            updated = replace(user, linked_accounts=remaining, updated_at=self._clock())
+            self._store.put_user(updated)
+            if kind == "google" and getattr(self._store, "scalable", False):
+                from game_platform.messenger import update_google_contact
+                update_google_contact(self, user.id, identifier, "")
+            return updated
 
     def _grant_verified_login_bonus(self, user: User) -> User:
         """Award one verified-login reward per UTC day, with the lock held.

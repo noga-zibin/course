@@ -125,6 +125,7 @@ from game_platform.service import (
     ConflictError,
     ForbiddenError,
     GamePlatform,
+    LinkDecision,
     GameMessageError,
     InvalidRequestError,
     NotFoundError,
@@ -1036,6 +1037,48 @@ def daily_login(platform: Platform, caller_id: CallerId) -> UserOut:
     return UserOut.of(platform.claim_daily_login(caller_id=caller_id), own=True)
 
 
+def _login_response(user: User | LinkDecision, merged_from: str | None) -> AuthResponse | LinkDecision:
+    if isinstance(user, LinkDecision):
+        return user
+    return AuthResponse.of(user, merged_from_user_id=merged_from)
+
+
+class UnlinkLogin(BaseModel):
+    kind: str
+    identifier: str = Field(min_length=1)
+
+
+@auth_router.post("/unlink")
+def unlink_login(platform: Platform, caller_id: CallerId, body: UnlinkLogin) -> AuthResponse:
+    return AuthResponse.of(platform.unlink_login(caller_id=caller_id, kind=body.kind, identifier=body.identifier))
+
+
+class BrowserAccount(BaseModel):
+    user_id: str
+    password: str
+
+
+@auth_router.post("/link/browser")
+def link_browser(platform: Platform, caller_id: CallerId, body: BrowserAccount) -> AuthResponse | LinkDecision:
+    return _login_response(*platform.link_browser_account(
+        caller_id=caller_id, user_id=body.user_id, password=body.password
+    ))
+
+
+class LinkAction(BaseModel):
+    ticket: str
+    action: Literal["keep", "switch", "merge"]
+
+
+@auth_router.post("/link/resolve")
+def resolve_link(platform: Platform, caller_id: CallerId, body: LinkAction) -> AuthResponse | None:
+    result = platform.resolve_link(caller_id=caller_id, ticket=body.ticket, action=body.action)
+    if result is None:
+        return None
+    user, merged_from = result
+    return AuthResponse.of(user, merged_from_user_id=merged_from)
+
+
 def _login_or_link(
     platform: Platform,
     *,
@@ -1052,7 +1095,7 @@ def _login_or_link(
     invite_token: str | None = None,
     campaign_code: str | None = None,
     visitor_id: str | None = None,
-) -> AuthResponse:
+) -> AuthResponse | LinkDecision:
     user, merged_from = platform.login_with_linked_account(
         kind=kind,
         apple_grant=apple_grant,
@@ -1068,10 +1111,7 @@ def _login_or_link(
         campaign_code=campaign_code,
         visitor_id=visitor_id,
     )
-    if kind == "google" and getattr(platform._store, "scalable", False):
-        from game_platform.messenger import update_google_contact
-        update_google_contact(platform, user.id, identifier, email)
-    return AuthResponse.of(user, merged_from_user_id=merged_from)
+    return _login_response(user, merged_from)
 
 
 @auth_router.post("/google")
@@ -1082,7 +1122,7 @@ def auth_google(
     body: GoogleLogin,
     x_campaign_code: Annotated[str | None, Header()] = None,
     x_visitor_id: Annotated[str | None, Header()] = None,
-) -> AuthResponse:
+) -> AuthResponse | LinkDecision:
     """Logs in with a Google ID token from the website's Sign in with Google button.
     Pass the caller's headers to link Google to the current account instead."""
     client_id = _auth_config_of(request).google.client_id
@@ -1100,7 +1140,7 @@ def auth_google(
 def _google_login(
     platform: Platform, profile: oauth_providers.ProviderProfile, caller_id: str | None,
     attribution: GoogleLoginAttribution, campaign_code: str | None, visitor_id: str | None,
-) -> AuthResponse:
+) -> AuthResponse | LinkDecision:
     return _login_or_link(
         platform,
         kind="google",
@@ -1186,7 +1226,7 @@ def google_redirect_exchange(
     platform: Platform, request: Request, response: Response, caller_id: LoginCaller, body: GoogleRedirectLogin,
     x_campaign_code: Annotated[str | None, Header()] = None,
     x_visitor_id: Annotated[str | None, Header()] = None,
-) -> AuthResponse:
+) -> AuthResponse | LinkDecision:
     try:
         pending = request.app.state.oauth_state_store.consume(body.ticket, "google-redirect", nonce=body.nonce)
     except ProviderError as error:
@@ -1282,7 +1322,7 @@ def phone_verify(
     caller_id: LoginCaller, body: VerifyCode,
     x_campaign_code: Annotated[str | None, Header()] = None,
     x_visitor_id: Annotated[str | None, Header()] = None,
-) -> AuthResponse:
+) -> AuthResponse | LinkDecision:
     if _auth_config_of(request).sms.provider == "verify":
         number = platform.pending_external_phone(body.verification_id)
         client = request.app.state.verify_client
@@ -1320,9 +1360,7 @@ def phone_verify(
             campaign_code=x_campaign_code,
             visitor_id=x_visitor_id,
         )
-    return AuthResponse.of(
-        user, merged_from_user_id=merged_from
-    )
+    return _login_response(user, merged_from)
 
 
 @auth_router.post("/email/start")
@@ -1363,7 +1401,7 @@ def email_verify(
     body: VerifyCode,
     x_campaign_code: Annotated[str | None, Header()] = None,
     x_visitor_id: Annotated[str | None, Header()] = None,
-) -> AuthResponse:
+) -> AuthResponse | LinkDecision:
     """Logs in with an emailed code. Pass the caller's headers to link the address to
     the current account instead."""
     user, merged_from = platform.verify_code(
@@ -1377,7 +1415,7 @@ def email_verify(
         campaign_code=x_campaign_code,
         visitor_id=x_visitor_id,
     )
-    return AuthResponse.of(user, merged_from_user_id=merged_from)
+    return _login_response(user, merged_from)
 
 
 # Generic OAuth providers (oauth_providers.py) and email magic links
@@ -1475,7 +1513,8 @@ def oauth_link_complete(platform: Platform, request: Request, provider: str, cal
     profile = pending.profile
     assert profile is not None
     auth = _oauth_profile_login(platform, provider, profile, caller_id)
-    return JSONResponse(auth.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+    return JSONResponse(TypeAdapter(AuthResponse | LinkDecision).dump_python(auth, mode="json"),
+                        headers={"Cache-Control": "no-store"})
 
 
 class NativeProviderStart(BaseModel):
@@ -1599,7 +1638,7 @@ def _complete_oauth(platform: Platform, request: Request, provider: str, code: s
     return _auth_result(_oauth_profile_login(platform, provider, profile, None), request)
 
 
-def _oauth_profile_login(platform: Platform, provider: str, profile: oauth_providers.ProviderProfile, caller_id: str | None) -> AuthResponse:
+def _oauth_profile_login(platform: Platform, provider: str, profile: oauth_providers.ProviderProfile, caller_id: str | None) -> AuthResponse | LinkDecision:
     name = profile.display_name
     if not name and provider not in ("apple", "github", "discord"):
         name = profile.identifier
@@ -1672,7 +1711,7 @@ def _consume_magic_link(
     invite_user_code: str | None = None,
     invite_match_id: str | None = None,
     invite_token: str | None = None,
-) -> AuthResponse:
+) -> AuthResponse | LinkDecision:
     store: MagicLinkStore = request.app.state.magic_link_store
     try:
         email = store.consume(token, caller_id=as_user_id, require_bound=require_bound)
@@ -1711,7 +1750,7 @@ def magic_link_consume_post(
     caller_id: LoginCaller,
     body: MagicLinkConsume,
     link: bool = False,
-) -> AuthResponse:
+) -> AuthResponse | LinkDecision:
     return _consume_magic_link(
         platform,
         request,

@@ -40,7 +40,7 @@ import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCa
 export * from './types';
 export { t } from '../platform/i18n';
 
-const initial = (): PortalState => ({ attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 const validList = (value: any, format: ListFormat) => {
@@ -1371,18 +1371,58 @@ export class PortalStore {
     });
     this.accountSelectionWrites=write.catch(()=>{});return write;
   }
-  private async saveLogin(response: any, removeIds: string[] = [], intentGuard?:()=>void) {
+  private async unlinkLogin(kind: string, identifier: string) {
+    const account = this.state.account, guard = this.capture();
+    if (!account) throw new Error('Log in first');
+    const result = await this.request('POST', '/auth/unlink', {kind, identifier});
+    guard();
+    if (!Array.isArray(result.linked_accounts)) throw new Error('Invalid account response');
+    const fields = {linked: result.linked_accounts, linked_accounts: result.linked_accounts, is_verified: result.is_verified};
+    const accounts = this.state.accounts.map(a => a.id === account.id ? {...a, ...fields} : a);
+    this.patch({accounts, account: {...this.state.account!, ...fields},
+      profile: this.state.profile && {...this.state.profile, is_verified: result.is_verified}});
+    try { await saveAccounts(accounts, this.state.baseUrl); }
+    catch { guard(); this.patch({storageError: copyText('Login removed. This device could not save the change.')}); }
+  }
+
+  private async resolveLink(action: 'keep' | 'switch' | 'merge') {
+    const {pendingLink, account} = this.state;
+    if (!account || !pendingLink) return;
+    const body = {ticket: pendingLink.merge_ticket, action};
+    if (action === 'keep') {
+      this.patch({pendingLink: null});
+      // Dismissing works offline too. Unused tickets expire on the server.
+      void this.request('POST', '/auth/link/resolve', body).catch(() => {});
+      return;
+    }
+    const response = await this.request('POST', '/auth/link/resolve', body);
+    if (this.state.pendingLink !== pendingLink) return;
+    await this.saveLogin(response, undefined, action === 'switch');
+  }
+
+  private async saveLogin(response: any, intentGuard?:()=>void, signOutPrevious = false) {
     let selectionCommitted=false;
     const sessionGuard = this.capture(),guard=()=>{sessionGuard();if(!selectionCommitted)intentGuard?.();};guard();
+    if (this.state.account && response?.merge_ticket) {
+      const {merge_ticket, display_name, token_balance} = response;
+      this.patch({pendingLink: {merge_ticket, display_name, token_balance}});
+      return false;
+    }
     const matchAttribution=await this.attribution();guard();
     const id = response.user_id || response.id; if (!id || !response.password) throw new Error('Invalid account response');
     const account: Account = { ...withoutPersonalReferral(response), id, linked: response.linked_accounts ?? response.linked ?? [] };
-    const sourceIds = [...new Set([...removeIds, response.merged_from_user_id, ...(!this.state.account ? ['visitor'] : [])].filter((value): value is string => typeof value === 'string' && !!value && value !== id))];
+    // Switching signs out the previous account without transferring any of
+    // its local matches, queued moves or credentials into the new account.
+    const previous = this.state.account;
+    const signOut = (a: Account) => signOutPrevious && previous &&
+      (a.canonical_user_id || a.id) === (previous.canonical_user_id || previous.id);
+    const merged = signOutPrevious ? null : response.merged_from_user_id;
+    const sourceIds = [...new Set([merged, ...(merged && previous ? [previous.id] : []), ...(!this.state.account ? ['visitor'] : [])].filter((value): value is string => typeof value === 'string' && !!value && value !== id))];
     // This durable write precedes removing an alias from either account index.
     // A failed write leaves the old login and every original namespace intact.
     try { await this.repository.preserveMergedAccounts(id, sourceIds); } catch (error) { guard(); this.patch({ storageError: 'Linked account data could not be copied. The previous account remains selectable and its saved games and pending actions were kept.' }); throw error; }
     guard();
-    const accounts = [...this.state.accounts.filter(a => a.id !== id && a.id !== response.merged_from_user_id && !removeIds.includes(a.id)), account];
+    const accounts = [...this.state.accounts.filter(a => a.id !== id && !sourceIds.includes(a.id) && !signOut(a)), account];
     try {
       if (sourceIds.length) {
         // Keep aliases during the two-key credential/index commit. Failure at
@@ -1472,7 +1512,7 @@ export class PortalStore {
     const saved=await this.attribution();
     return (typeof location!=='undefined'&&appLoginAttribution(location.href,this.state.baseUrl,this.state.accounts))||saved;
   }
-  async guest(name: string,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.(); const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', '/users', { display_name: name.trim() || 'Player', locale: getLocale(), ...attribution }); guard();intentGuard?.(); await this.saveLogin(result,[],intentGuard); }
+  async guest(name: string,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.(); const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', '/users', { display_name: name.trim() || 'Player', locale: getLocale(), ...attribution }); guard();intentGuard?.(); return this.saveLogin(result,intentGuard); }
   async requestCode(method: 'email' | 'phone', value: string, delivery = 'sms', country?: CountryCode) {
     if(method==='email')return this.api.request('POST','/auth/email/start',{email:value});
     const number=phoneLoginNumber(value,country);
@@ -1480,8 +1520,8 @@ export class PortalStore {
     const result=await this.api.request('POST','/auth/phone/start',{phone_number:number,delivery_method:delivery});
     return {...result,phone_number:number};
   }
-  async verifyCode(method: 'email' | 'phone', verificationId: string, code: string, name?: string, link = false,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.();const account = this.state.account; const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', `/auth/${method}/verify`, { verification_id: verificationId, code, ...(name ? { display_name: name } : {}), ...attribution }, link ? account : null); guard();intentGuard?.(); await this.saveLogin(result,[],intentGuard); }
-  async google(idToken: string, link = false,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.(); const account = this.state.account; const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', '/auth/google', { id_token: idToken, ...attribution }, link ? account : null); guard();intentGuard?.(); await this.saveLogin(result,[],intentGuard); }
+  async verifyCode(method: 'email' | 'phone', verificationId: string, code: string, name?: string, link = false,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.();const account = this.state.account; const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', `/auth/${method}/verify`, { verification_id: verificationId, code, ...(name ? { display_name: name } : {}), ...attribution }, link ? account : null); guard();intentGuard?.(); return this.saveLogin(result,intentGuard); }
+  async google(idToken: string, link = false,intentGuard?:()=>void) { const guard = this.capture();intentGuard?.(); const account = this.state.account; const attribution = await this.signupAttribution(); guard();intentGuard?.(); const result = await this.api.request('POST', '/auth/google', { id_token: idToken, ...attribution }, link ? account : null); guard();intentGuard?.(); return this.saveLogin(result,intentGuard); }
   async browserLogin(link = false,intentGuard?:()=>void,verifiedOnly=false) {
     if (this.localOnly) throw new Error('This test launch runs entirely on this device.');
     const guard = this.capture();intentGuard?.(); const previous = this.state.account;
@@ -1492,13 +1532,10 @@ export class PortalStore {
     const linked=response.linked_accounts??response.linked;
     if(verifiedOnly&&(!Array.isArray(linked)||!linked.length))throw new Error(copyText('Use a verified login in your browser to continue.'));
     if (link && previous && (previous.canonical_user_id || previous.id) !== id) {
-      // Request the original account as survivor on ties, just like provider linking.
-      await this.api.request('POST', `/users/${encodeURIComponent(id)}/merge`, { into_user_id: previous.id, into_password: previous.password }, {...response,id}); guard();intentGuard?.();
-      // The backend chooses the stronger login as survivor. Either input's
-      // credentials remain an alias; ask for the canonical account before saving.
-      response = await this.api.request('GET', '/auth/me', undefined, { ...response, id }); guard();intentGuard?.();
-      await this.saveLogin(response, [previous.id, id],intentGuard);
-    } else await this.saveLogin(response,[],intentGuard);
+      response = await this.request('POST', '/auth/link/browser', {user_id: id, password: response.password});
+      guard();intentGuard?.();
+    }
+    return this.saveLogin(response,intentGuard);
   }
   async updateProfile(patch: any) { const guard = this.capture(); const account = this.state.account; if (!account) throw new Error('Log in first'); const profile = await this.request('PATCH', `/users/${encodeURIComponent(account.id)}`, patch); const accounts = this.state.accounts.map(a => a.id === account.id ? { ...a, ...profile, id: a.id, password: a.password, canonical_user_id: profile.id } : a); await saveAccounts(accounts, this.state.baseUrl); guard(); this.patch({ account: accounts.find(a => a.id === account.id)!, accounts, profile }); }
   private async refreshProfile() { const account = this.state.account; if (!account) return; const guard = this.capture(), revision = this.profileRevision; const profile = await this.read(`/users/${encodeURIComponent(account.id)}`); guard(); if (revision === this.profileRevision) this.patch({ profile, account: {...this.state.account!, canonical_user_id: profile?.id, picture_url: profile?.picture_url ?? this.state.account!.picture_url} }); }
@@ -2398,6 +2435,8 @@ export class PortalStore {
     loadMore: (kind: ListKind) => kind === 'savedGames'
       ? this.list(kind, true)
       : this.perform(() => this.list(kind, true)),
+    unlinkLogin: (kind:string, identifier:string) => this.perform(() => this.unlinkLogin(kind,identifier), false),
+    resolveLink: (action:'keep'|'switch'|'merge') => this.perform(() => this.resolveLink(action), false),
     completeEmailLink: (token:string) => this.perform(async()=>{
       const guard=this.capture();
       const auth=await this.request('POST','/auth/email/magic/consume?link=true',{token});
@@ -2422,7 +2461,7 @@ export class PortalStore {
       intentGuard?.();
       const auth=await this.request('POST','/auth/oauth/'+encodeURIComponent(provider)+'/link/complete',{ticket});
       guard();intentGuard?.();
-      await this.saveLogin(auth,[],intentGuard);
+      return this.saveLogin(auth,intentGuard);
     }),
     selectGame: (id: string) => this.perform(() => this.selectGame(id)), selectMatch: (id: string, initialMatch?: Match) => this.perform(() => this.selectMatch(id, undefined, initialMatch)), clearMatch: () => this.clearMatch(), clearGame: () => this.clearGame(), importLogin: (response: any) => this.perform(async()=>{
       // Only an explicit link flow may change a signed-in account.

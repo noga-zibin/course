@@ -688,7 +688,12 @@ class ScalablePlatform(GamePlatform):
         review = super().review_player
         return self._retry_transaction(lambda: review(store))
 
-    def login_with_linked_account(self, **kwargs) -> tuple[User, str | None]:
+    def _has_link_history(self, user_id: str) -> bool:
+        return bool(self._store._query(
+            "matches", [("historical_participants", "array_contains", user_id)], limit=1
+        ))
+
+    def login_with_linked_account(self, **kwargs):
         login = super().login_with_linked_account
         return self._retry_transaction(lambda: login(**kwargs))
 

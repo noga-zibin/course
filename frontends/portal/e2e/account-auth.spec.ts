@@ -286,19 +286,73 @@ test('verified-account Google linking requires confirmation, ignores closed call
   await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
 });
 
-test('linked logins include configured and previously linked OAuth providers',async({page,request})=>{
+test('linked logins omit unused providers and unlink only the selected identity',async({page,request})=>{
   const user=await createUser(request,'OAuth linked logins fixture');
-  user.linked=[{kind:'google'},{kind:'github',identifier:'github-fixture'},{kind:'microsoft',identifier:'microsoft-fixture'}];
+  user.linked=[{kind:'google',identifier:'one',google_email:'one@example.test'},{kind:'google',identifier:'two',google_email:'two@example.test'},{kind:'github',identifier:'github-fixture'},{kind:'microsoft',identifier:'microsoft-fixture'}];
+  const removed:any[]=[];
+  await page.route('**/auth/unlink',route=>{
+    const body=route.request().postDataJSON();
+    removed.push(body);
+    user.linked=user.linked.filter((login:any)=>login.identifier!==body.identifier);
+    return route.fulfill({json:{...user,user_id:user.id,linked_accounts:user.linked,is_verified:true}});
+  });
   await seedAccounts(page,[user]);
   await verifiedSignInFixtures(page,[user]);
   await page.route('**/auth/config',route=>route.fulfill({json:{oauth_providers:['github','discord']}}));
   await page.goto('/portal');
   await selectDrawerItem(page,'account');
-  for(const label of ['Google (1)','Email (0)','Phone number (0)','GitHub (1)','Discord (0)','Microsoft (1)']){
+  await expect(page.getByText(/^(Email|Phone number|Discord) \(0\)$/)).toHaveCount(0);
+  for(const label of ['Google (2)','GitHub (1)','Microsoft (1)']){
     await expect(page.getByText(label,{exact:true})).toBeVisible();
   }
   await expect(page.getByText('github-fixture',{exact:true})).toBeVisible();
   await expect(page.getByText('microsoft-fixture',{exact:true})).toBeVisible();
+  const remove=page.getByRole('button',{name:'Unlink Google · two@example.test'});
+  await remove.click();
+  await expect(page.getByRole('dialog')).toContainText('create a new account');
+  await expect(page.getByRole('dialog')).toContainText('Link a verified login');
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(removed).toEqual([]);
+  await remove.click();
+  await page.getByRole('button',{name:'Unlink login',exact:true}).click();
+  await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
+  expect(removed).toEqual([{kind:'google',identifier:'two'}]);
+  await expect(page.getByText('one@example.test',{exact:true})).toBeVisible();
+  await expect(remove).toHaveCount(0);
+});
+
+test('verified link asks before merging and lets the player stay or switch without merging',async({page,request})=>{
+  const alice=await createUser(request,'Current account fixture'),bob=await createUser(request,'Second account fixture');
+  alice.linked=[{kind:'email',identifier:'current@example.test'}];
+  bob.linked=[{kind:'google',identifier:'other'}];
+  await seedAccounts(page,[alice]);await verifiedSignInFixtures(page,[alice,bob]);
+  const actions:string[]=[];
+  await page.route('**/auth/google',route=>route.fulfill({json:{merge_ticket:'decision',display_name:bob.display_name,token_balance:17}}));
+  await page.route('**/auth/link/resolve',route=>{
+    const {action}=route.request().postDataJSON();
+    actions.push(action);
+    return route.fulfill({contentType:'application/json',body:JSON.stringify(action==='keep'?null:{...bob,user_id:bob.id,linked_accounts:bob.linked})});
+  });
+  await page.goto('/portal');
+  await page.evaluate(()=>(window as any).__testGoogle.token='other');
+  for(const [index,label] of ['Stay on current account','Sign out and switch accounts'].entries()){
+    await selectDrawerItem(page,'account');
+    await page.getByRole('button',{name:'Link a verified login',exact:true}).click();
+    await page.getByRole('button',{name:'Confirm link',exact:true}).click();
+    await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'Merge these accounts?'});
+    await expect(dialog).toContainText('cannot be undone');
+    await expect(dialog).toContainText(bob.display_name);
+    await expect(dialog.getByRole('button',{name:'Merge accounts permanently'})).toBeVisible();
+    expect(actions).toHaveLength(index);
+    expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(alice.id);
+    await dialog.getByRole('button',{name:label}).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(()=>actions.length).toBe(index+1);
+  }
+  expect(actions).toEqual(['keep','switch']);
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(bob.id);
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((user:any)=>user.id))).toEqual([bob.id]);
 });
 
 test('switching saved accounts requires logout and explicit signed-out state survives reload',async({page,request})=>{

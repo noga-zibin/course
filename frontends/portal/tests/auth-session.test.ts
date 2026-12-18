@@ -277,3 +277,27 @@ for(const method of ['google','email','phone'] as const)test(`a late ${method} v
     assert.equal(store.getSnapshot().error,null);
   }finally{response.resolve({});f.restore();}
 });
+
+for(const action of ['switch','merge'] as const)test(`verified link only transfers local matches on merge, not ${action==='merge'?'before approval':'on switch'}`,async()=>{
+  const f=fixture((url,init)=>{
+    if(url.pathname==='/auth/email/verify')return {merge_ticket:'one-time',display_name:'Bob',token_balance:3};
+    if(url.pathname==='/auth/link/resolve'){
+      assert.deepEqual(JSON.parse(init.body as string),{ticket:'one-time',action});
+      return {...accounts[1],user_id:'bob',merged_from_user_id:action==='merge'?'alice':null};
+    }
+  });
+  try{
+    const store=new PortalStore(runtime);await store.bootstrap(base);
+    await store.actions.startPractice('bundled-tictactoe',{humans:2,computers:0});
+    const id=store.getSnapshot().selectedMatch!.id;
+    await store.actions.verifyCode('email','id','654321','Alice',true);
+    assert.equal(store.getSnapshot().pendingLink?.display_name,'Bob');
+    assert.equal(store.getSnapshot().account?.id,'alice');
+    assert.ok(!JSON.stringify(f.saved).includes('one-time'));
+    await store.actions.resolveLink(action);
+    assert.equal(store.getSnapshot().account?.id,'bob');
+    assert.equal(store.getSnapshot().pendingLink,null);
+    assert.deepEqual(store.getSnapshot().accounts.map(a=>a.id),['bob']);
+    assert.equal(store.getSnapshot().localMatches.some(match=>match.id===id),action==='merge');
+  }finally{f.restore();}
+});

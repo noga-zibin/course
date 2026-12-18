@@ -383,6 +383,10 @@ def test_oauth_link_preserves_verified_account(monkeypatch, already_registered, 
     assert result["link-oauth"] == [provider]
     proof = {"ticket": result["ticket"][0]}
     auth = api.ok("POST", path + "/complete", as_user=owner, json=proof)
+    if already_registered:
+        assert "password" not in auth
+        auth = api.ok("POST", "/auth/link/resolve", as_user=owner,
+                      json={"ticket": auth["merge_ticket"], "action": "merge"})
     assert auth["user_id"] == owner
     assert auth["display_name"] == "Original player"
     assert {a["kind"] for a in auth["linked_accounts"]} == {"google", "email", provider}
@@ -571,7 +575,9 @@ def test_emailed_link_joins_accounts_only_with_the_requesting_session() -> None:
     path = "/auth/email/magic/consume?link=true"
     assert api.client.get("/auth/email/magic/consume", params={"token": token}).status_code == 400
     assert api.request("POST", path, as_user=api.new_user("Different account"), json={"token": token}).status_code == 400
-    result = api.ok("POST", path, as_user=owner, json={"token": token})
+    decision = api.ok("POST", path, as_user=owner, json={"token": token})
+    result = api.ok("POST", "/auth/link/resolve", as_user=owner,
+                    json={"ticket": decision["merge_ticket"], "action": "merge"})
     assert result["user_id"] == owner
     assert result["merged_from_user_id"] == secondary.id
     assert {item["kind"] for item in result["linked_accounts"]} == {"email", "google"}

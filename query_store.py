@@ -1556,6 +1556,12 @@ class QueryStore:
             # Profile/lifecycle/inbox writes must not re-write hundreds of
             # unchanged identity reservations and exhaust the transaction cap.
             old_accounts = {(a.kind, a.identifier) for a in old_user.linked_accounts} if old_user else set()
+            # Merges already transfer the reservations to the survivor.
+            if old_accounts and not user.replaced_by_user_id:
+                for identity in old_accounts - {(a.kind, a.identifier) for a in user.linked_accounts}:
+                    ref = self.ref("identities", json.dumps(identity))
+                    if (self.raw_get(ref) or {}).get("user_id") == user.id:
+                        self.raw_put(ref, None)
             for account in user.linked_accounts:
                 if (account.kind, account.identifier) in old_accounts:
                     continue

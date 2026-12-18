@@ -24,7 +24,7 @@ import {accountDeletion} from '../core/account-deletion';
 import {AccountDeletionStatus} from './AccountDeletion';
 import {InactiveSignInError} from '../core/api';
 import {AvatarPicker} from './AvatarPicker';
-import {configuredOAuthProviders, oauthStartUrl, OAUTH_PROVIDER_LABELS, OAUTH_PROVIDER_ORDER} from '../core/feature-bundle';
+import {configuredOAuthProviders, oauthStartUrl, OAUTH_PROVIDER_LABELS} from '../core/feature-bundle';
 import {phoneLoginCountries, phoneLoginCallingCode, type CountryCode} from '../core/phone-login';
 
 type LinkedLogin = {kind:string; identifier?:string; google_email?:string};
@@ -92,6 +92,8 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
   const [codeRequestError,setCodeRequestError]=useState('');
   const [editing,setEditing]=useState(false),[error,setError]=useState(''),[confirmLink,setConfirmLink]=useState<number|null>(null),[approvedLink,setApprovedLink]=useState<number|null>(null);
+  const [unlink,setUnlink]=useState<{epoch:number;kind:string;identifier:string;description:string}|null>(null);
+  const [deciding,setDeciding]=useState(false);
   const [confirmDeletion,setConfirmDeletion]=useState(false),[privacy,setPrivacy]=useState(false),[magicSent,setMagicSent]=useState(false);
   const scope=JSON.stringify([p.baseUrl,p.account?.id]),current=useRef({scope,visible,epoch:0,dialog:0}),revision=useRef(0);
   if(current.current.scope!==scope||current.current.visible!==visible)current.current={scope,visible,epoch:current.current.epoch+1,dialog:current.current.dialog+(current.current.visible!==visible?1:0)};
@@ -112,6 +114,12 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     return ()=>{active=false;};
   },[epoch,p.network,savedLinks]);
   const linked:LinkedLogin[]=fresh?.epoch===epoch&&fresh.source===savedLinks?fresh.links:savedLinks??[];
+  useEffect(()=>{
+    if(!p.pendingLink)return;
+    ++revision.current;
+    setIdentifier('');setCode('');setVerification('');setApprovedLink(null);setConfirmLink(null);
+    setMagicSent(false);setSuccess('');setError('');setUnlink(null);
+  },[p.pendingLink]);
   const deletion=accountDeletion(p.account,p.profile);
   const close=()=>{++revision.current;setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);onClose();};
   const openResource=(url:string)=>act(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(url):Linking.openURL(url));
@@ -179,7 +187,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       if(result.type!=='success')return;
       const callback=new URL(result.url),ticket=callback.searchParams.get('ticket');
       if(callback.protocol!=='buildplay:'||callback.hostname!=='oauth-link'||callback.searchParams.get('state')!==state||callback.searchParams.get('provider')!==provider||!ticket)throw new Error('Unexpected account link response.');
-      await p.actions.completeOAuthLink(provider,ticket,guard);
+      if(await p.actions.completeOAuthLink(provider,ticket,guard)===false)return;
       setSuccess(copyText('Login verified and linked.'));
       setApprovedLink(null);
     });
@@ -224,6 +232,51 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     <Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/>
     <Button disabled={!name.trim()||!p.network} onPress={()=>authenticate(guard=>p.actions.guest(name.trim(),guard))}>{t('ui.auth.continue_guest','Continue as guest')}</Button>
   </>;
+  const decide=async(task:()=>Promise<unknown>)=>{
+    if(deciding)return;
+    setDeciding(true);
+    try{await act(task);}finally{setDeciding(false);}
+  };
+  if(p.account&&p.pendingLink){
+    const other=p.pendingLink;
+    const choose=(action:'keep'|'switch'|'merge')=>decide(async()=>{
+      await p.actions.resolveLink(action);
+      onClose();
+    });
+    return <Dialog key="account" visible={visible} title={copyText('Merge these accounts?')} onClose={deciding?undefined:()=>void choose('keep')}>
+      <Card>
+        <Copy muted small>{copyText('Current account')}</Copy>
+        <Title small>{p.account.display_name}</Title>
+        <Copy muted small>{copyText('Verified login')}</Copy>
+        <Title small>{other.display_name}</Title>
+        {other.token_balance>0&&<Copy>{other.token_balance} {copyText('tokens')}</Copy>}
+      </Card>
+      <Copy>{copyText('Merging adds both token balances and combines all matches and logins into one account. This cannot be undone, even if you unlink a login later.')}</Copy>
+      {!linked.length&&<Notice>{copyText('If you switch, you may lose access to this guest account.')}</Notice>}
+      {error&&<Notice error>{error}</Notice>}
+      <Button danger disabled={deciding||!p.network} onPress={()=>choose('merge')}>{copyText('Merge accounts permanently')}</Button>
+      <Button secondary disabled={deciding} onPress={()=>choose('keep')}>{copyText('Stay on current account')}</Button>
+      <Button secondary disabled={deciding||!p.network} onPress={()=>choose('switch')}>{copyText('Sign out and switch accounts')}</Button>
+    </Dialog>;
+  }
+  if(p.account&&unlink?.epoch===epoch){
+    const cancel=()=>{setUnlink(null);setError('');};
+    return <Dialog key="account" visible={visible} title={copyText('Unlink this login?')} onClose={deciding?undefined:cancel}>
+      <Title small>{unlink.description}</Title>
+      <Copy>{copyText('Your matches and tokens stay here. Signing in with this login after unlinking will create a new account.')}</Copy>
+      <Copy>{copyText('To link it back, choose “Link a verified login” below and verify it again.')}</Copy>
+      {linked.length===1&&<Notice>{copyText('This is your last login. Link another before signing out or you may lose access.')}</Notice>}
+      {error&&<Notice error>{error}</Notice>}
+      <Button danger disabled={deciding||!p.network} onPress={()=>decide(async()=>{
+        await p.actions.unlinkLogin(unlink.kind,unlink.identifier);
+        if(current.current.epoch===epoch){setUnlink(null);setSuccess(copyText('Login unlinked.'));}
+      })}>{copyText('Unlink login')}</Button>
+      <Button secondary disabled={deciding} onPress={cancel}>{copyText('Cancel')}</Button>
+    </Dialog>;
+  }
+  const providerLabels:Record<string,string>={
+    google:'Google',email:t('ui.auth.email','Email'),phone:t('ui.auth.phone','Phone number'),...OAUTH_PROVIDER_LABELS,
+  };
   // Keep the same native modal open when logout switches it to required login.
   return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required}
     headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
@@ -253,24 +306,34 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     {p.account&&<AvatarPicker key={p.account.id}/>}
 
     {!required&&savedAccounts}
-    {p.account&&!sharedReview&&<><Title small>{copyText('Link a verified login')}</Title><Copy small muted>{copyText('To use a different BuildPlay account, log out first.')}</Copy>
+    {p.account&&!sharedReview&&<>
       {success&&<Notice>{success}</Notice>}
-      <Card><Title small>{t('ui.auth.linked_logins','Linked logins')}</Title>
-        {[
-          {name:'google',label:'Google'},
-          {name:'email',label:t('ui.auth.email','Email')},
-          {name:'phone',label:t('ui.auth.phone','Phone number')},
-          ...OAUTH_PROVIDER_ORDER
-            .filter(name=>oauthProviders.some(provider=>provider.name===name)||linked.some(login=>login.kind===name))
-            .map(name=>({name,label:OAUTH_PROVIDER_LABELS[name]})),
-        ].map(({name:kind,label})=>{
-          const entries=linked.filter(login=>login.kind===kind);
-          return <View key={kind} style={{gap:4}}><Copy>{label} ({entries.length})</Copy>
-            {entries.map((login,index)=><Copy key={login.identifier??index} small muted>{login.google_email||login.identifier}</Copy>)}
+      {linked.length>0&&<Card><Title small>{t('ui.auth.linked_logins','Linked logins')}</Title>
+        {[...new Set(linked.map(login=>login.kind))].map(kind=>{
+          const entries=linked.filter(login=>login.kind===kind),label=providerLabels[kind]||kind;
+          return <View key={kind} style={{gap:4}}>
+            <Copy>{label} ({entries.length})</Copy>
+            {entries.map(({identifier,google_email},index)=>{
+              const description=label+' · '+(google_email||identifier);
+              return <Row key={identifier??index} style={{flexWrap:'nowrap'}}>
+                <Copy small muted style={{flex:1}}>{google_email||identifier}</Copy>
+                {identifier&&<Pressable accessibilityRole="button" disabled={!p.network}
+                  accessibilityLabel={copyText('Unlink {v0}',{v0:description})}
+                  style={({pressed})=>({height:44,width:44,alignItems:'center',justifyContent:'center',
+                    borderRadius:8,backgroundColor:pressed?colors.raised:colors.surface,opacity:p.network?1:0.5})}
+                  onPress={()=>{
+                    ++revision.current;
+                    setApprovedLink(null);setConfirmLink(null);setVerification('');setCode('');setMagicSent(false);
+                    setSuccess('');setError('');setUnlink({epoch,kind,identifier,description});
+                  }}>
+                  <Text style={{fontSize:22,color:colors.muted}}>×</Text>
+                </Pressable>}
+              </Row>;
+            })}
           </View>;
         })}
-      </Card>
-      {hasVerifiedLogin&&!allowed&&<>{confirmLink===epoch?<Card testID="confirm-login-link"><Title small>{copyText('Link this login to your current account?')}</Title><Copy>{copyText('All linked login methods open the same BuildPlay account, with the same profile, matches and tokens.')}</Copy><Row><Button onPress={()=>{if(current.current.epoch===epoch&&current.current.visible){setApprovedLink(epoch);setConfirmLink(null);}}}>{copyText('Confirm link')}</Button><Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button></Row></Card>:<Button secondary onPress={()=>{setSuccess('');setConfirmLink(epoch);}}>{copyText('Link a verified login')}</Button>}</>}
+      </Card>}
+      {hasVerifiedLogin&&!allowed&&<>{confirmLink===epoch?<Card testID="confirm-login-link"><Title small>{copyText('Link this login to your current account?')}</Title><Copy>{copyText('All linked login methods open the same BuildPlay account, with the same profile, matches and tokens.')}</Copy><Copy small muted>{copyText('If the other account has matches or tokens, you’ll choose whether to merge after verification.')}</Copy><Row><Button onPress={()=>{if(current.current.epoch===epoch&&current.current.visible){setApprovedLink(epoch);setConfirmLink(null);}}}>{copyText('Confirm link')}</Button><Button secondary onPress={()=>setConfirmLink(null)}>{copyText('Cancel')}</Button></Row></Card>:<Button secondary onPress={()=>{setSuccess('');setConfirmLink(epoch);}}>{copyText('Link a verified login')}</Button>}</>}
       {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
     </>}
     {!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
@@ -288,7 +351,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
           const token=await getToken();
           if(token===null)return false;
           guard();
-          await p.actions.google(token,Boolean(p.account),guard);
+          return p.actions.google(token,Boolean(p.account),guard);
         },googleSuccess)}
       />}
       {required&&providerButtons}
