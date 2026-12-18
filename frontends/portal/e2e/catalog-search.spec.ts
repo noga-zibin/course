@@ -304,8 +304,11 @@ test('Favorites covers render while startup reads recover from a transport failu
   }finally{release();}
   await expect(page.getByRole('heading',{name:'Classical Board Games'})).toBeVisible();
   await expect.poll(()=>matchReads).toBeGreaterThan(0);
+  // Include the first catalog poll after bootstrap, with profile reads still failing.
+  await expect.poll(()=>favoritesReads,{timeout:10000}).toBeGreaterThan(2);
   await expect.poll(()=>page.evaluate(()=>Object.values(Reflect.get(window,'catalogDeniedWrites') as Record<string,number>)
     .every(count=>count>0))).toBe(true);
+  expect(coverReads).toBe(2);
   const notices=await page.evaluate(()=>Reflect.get(window,'catalogStartupNotices') as string[]);
   expect(notices.filter(text=>/failed to fetch|load failed|could not load games|quota|pending saves/i.test(text))).toEqual([]);
 });

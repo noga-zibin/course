@@ -349,10 +349,12 @@ export class PortalStore {
       if ((retryTimeout && !retryTimeout()) || (error instanceof ApiError && error.status < 500)) throw error;
       // Startup reads can recover independently. A transport failure on
       // typed search still needs the offline fallback for downloaded titles.
-      const startupProfile = ownProfile && this.state.loading && !this.state.selectedMatch;
+      // Profile polling outlives the startup spinner. One dropped poll must
+      // not discard loaded covers or suppress unrelated catalog requests.
+      const catalogProfile = ownProfile && !this.state.selectedMatch;
       const isolatedDiscoveryFailure = isTransientCatalogError(error) &&
         (error instanceof ApiError || !/[?&]q=/.test(path)) &&
-        (startupProfile || /^\/(?:auth\/config|(?:v2\/)?(?:users\/me\/(?:saved|recent)-games|games(?:\/(?:popular|carousels(?:\/[^/?]+)?))?))(?:\?|$)/.test(path));
+        (catalogProfile || /^\/(?:auth\/config|(?:v2\/)?(?:users\/me\/(?:saved|recent)-games|games(?:\/(?:popular|carousels(?:\/[^/?]+)?))?))(?:\?|$)/.test(path));
       if (!isolatedDiscoveryFailure) {
         if (Date.now() >= this.retryAfter) this.retryAfter = Date.now() + 10000;
         this.patch({network: false});
