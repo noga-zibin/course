@@ -74,6 +74,9 @@ Audit each assertion before submission. Comparing fields derived from the same v
 r.player and r.turn[0], proves nothing. Make sure a faulty implementation would fail.
 Do not mock game functions, mutate state, hardcode seeds in game code, or silently weaken requirements.
 Avoid redundant cases. Demonstrate distinct ways to win and boundary conditions where relevant.
+For geometric goals exercise each direction and orientation, including mirrored diagonals.
+Test the final action and immediate outcome. For multi-stage games check decisions within
+each phase and the transitions between phases.
 Use compact deterministic scripts that avoid large searches. Test positive actions via moves that
 the player can make in the UI. No UI events are needed yet. If the game lacks required behavior,
 return a concise concrete defect instead of inventing a passing test. Otherwise defect must be empty.
@@ -176,11 +179,11 @@ class BuildTeam:
 
     def _write_tests(self, draft, *, additions=""):
         attempts = 0
-        previous = self.cases
-        cases, failed = [], None
+        original = previous = self.cases
+        cases, failed, audited = [], None, False
 
         def run(raw):
-            nonlocal attempts, cases, failed
+            nonlocal attempts, cases, failed, previous, audited
             attempts += 1
             result = json.loads(raw)
             if result["defect"].strip():
@@ -190,14 +193,25 @@ class BuildTeam:
                     cases[failed - 1] = result["replacement"]
                     failed = None
                 else:
+                    if audited and attempts == 1 and not result["cases"]:
+                        self.cases = previous
+                        return None
                     cases = previous + result["cases"]
                 if len(cases) == len(previous) or any(case in previous for case in cases[len(previous):]):
                     raise ValueError("Provide new executable cases.")
                 report = checks.verify(draft, self.plan["mechanics"], cases)
                 if report["ok"]:
-                    self.cases = cases
                     self.results.clear()
                     self.results[False] = (digest(logic_fields(draft)), report)
+                    if not additions and not audited and len(cases) < checks.MAX_CASES:
+                        previous, audited, attempts = cases, True, 0
+                        return ("The initial suite passed. Audit it for weak assertions and missing "
+                                "branches. Derive results independently. Check distinct winning patterns, "
+                                "orientations, special moves, skipped turns, ties and exact scores where "
+                                "applicable. Return ONLY extra cases that fill gaps. The original suite "
+                                "is retained. If complete return empty cases and empty defect. Host evidence: "
+                                + encode(report)[:8000], SUITE)
+                    self.cases = cases
                     return None
                 detail = diagnostic(report)
                 index = report.get("case")
@@ -224,7 +238,7 @@ class BuildTeam:
             self.specialist("tests", instructions, context, SUITE, advance=run)
         except SuiteFailure as exc:
             raise ValueError(str(exc)) from exc
-        if self.cases is previous:
+        if self.cases is original:
             raise ValueError("No executable acceptance tests were completed.")
 
     def validate(self, draft, *, ui=False):

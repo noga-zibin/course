@@ -130,3 +130,27 @@ def test_review_can_require_more_tests_without_replacing_accepted_cases(monkeypa
     assert build.authorized == team.digest(draft)
     assert runs == [(True, 1), (False, 2), (False, 2), (True, 2)]
     assert build.reviews == 2 and build.repairs == 1
+
+
+@pytest.mark.parametrize("extra", [[], [{"script": "boundary"}]])
+def test_initial_tester_audits_real_results_and_can_only_append(monkeypatch, extra):
+    base = [{"script": "original"}]
+    runs = []
+
+    def respond(instructions, prompt, **options):
+        advance = options["advance"]
+        ask, schema = advance(json.dumps({"cases": base, "defect": ""}))
+        assert schema is team.SUITE and "actual evidence" in ask
+        assert advance(json.dumps({"cases": extra, "defect": ""})) is None
+        return "{}"
+
+    def verify(draft, mechanics, cases, **options):
+        runs.append(cases)
+        return {"ok": True, "evidence": ["actual evidence"]}
+
+    monkeypatch.setattr(team.checks, "verify", verify)
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    assert build.validate({})["ok"]
+    assert build.cases == base + extra
+    assert runs == ([base, base + extra] if extra else [base])
