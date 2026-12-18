@@ -840,10 +840,10 @@ def translation_source(draft):
             "client": list(draft["declarative_ui"]["strings"].values())}
 
 
-def localization_stage(draft):
+def localization_stage(draft, source=None):
     fields = output_object({
         name: {**TRANSLATED_LIST, "minItems": len(items), "maxItems": len(items)}
-        for name, items in translation_source(draft).items()
+        for name, items in (source if source is not None else translation_source(draft)).items()
     })
     return output_object({locale: fields for locale in LOCALE_CODES if locale != draft.get("language", "en")})
 
@@ -852,6 +852,51 @@ def translation_key(draft):
     # The response arrays are positional. Keep the order and identity of each key.
     return digest([draft.get("language", "en"), translation_source(draft),
                    list(draft["declarative_ui"]["strings"])])
+
+
+class TranslationBatch:
+    """Reuse only saved translations of identical fields within one creation."""
+
+    def __init__(self, draft, previous=None):
+        self.key = translation_key(draft)
+        self.language = draft.get("language", "en")
+        self.locales = set(LOCALE_CODES) - {self.language}
+        self.source = translation_source(draft)
+        self.identities = {
+            "metadata": ["name", "description", "rules", "ui_instructions"],
+            "captions": self.source["captions"],
+            "client": list(draft["declarative_ui"]["strings"]),
+        }
+        self.positions = {}
+        self.pending = {}
+        for field, texts in self.source.items():
+            old = {}
+            if previous and previous.language == self.language:
+                old = {pair: i for i, pair in enumerate(zip(
+                    previous.identities[field], previous.source[field], strict=True))}
+            positions = [old.get(pair) for pair in zip(self.identities[field], texts, strict=True)]
+            self.positions[field] = positions
+            self.pending[field] = [text for text, pos in zip(texts, positions, strict=True) if pos is None]
+
+    def merge(self, draft, supplied, saved):
+        if self.key != translation_key(draft):
+            raise BuildError("The draft changed during translation.")
+        if not isinstance(supplied, dict) or set(supplied) != self.locales:
+            raise BuildError("Supply the requested locales exactly once.")
+        merged = {}
+        for locale, row in supplied.items():
+            if not isinstance(row, dict) or set(row) != set(self.pending):
+                raise BuildError(f"Supply all arrays for {locale}.")
+            merged[locale] = {}
+            for field, texts in self.pending.items():
+                if not isinstance(row[field], list) or len(row[field]) != len(texts):
+                    raise BuildError(f"Supply exactly {len(texts)} entries in {locale}.{field}.")
+                fresh = iter(row[field])
+                merged[locale][field] = [
+                    next(fresh) if pos is None else saved[locale][field][pos]
+                    for pos in self.positions[field]
+                ]
+        return merged
 
 
 def add_server_templates(strings, server_code):
@@ -1551,7 +1596,7 @@ changes call request_game_approval unless the host supplied approval for that ex
             phase = -1
             corrections = 0
             missed_batches = 0
-            translated_key = translated_raw = None
+            batch = saved_batch = saved_locales = None
             private_reviewed = False
             reviewing = None
             revisions = 0
@@ -1579,22 +1624,27 @@ changes call request_game_approval unless the host supplied approval for that ex
                         RULE_REPAIR if phase == 0 else PRESENTATION_REPAIR)
 
             def localize():
-                if translated_raw is not None and translated_key == translation_key(draft):
-                    trace_build(row, "translations_reused")
-                    return advance(translated_raw)
+                nonlocal batch
+                batch = TranslationBatch(draft, saved_batch)
+                pending = sum(map(len, batch.pending.values()))
+                reused = sum(map(len, batch.source.values())) - pending
+                if reused:
+                    trace_build(row, "translations_reused", reused=reused, pending=pending)
+                if not pending:
+                    return advance(json.dumps({locale: batch.pending for locale in batch.locales}))
                 return (
                     "Stage 4 of this same build: return all seven actual translations as structured output. "
                     "The worker calls save_game_localizations once for you. Do not call it yourself. "
-                    "metadata translates the four metadata entries in order. "
-                    "captions and client translate the matching arrays in order. Preserve placeholders. "
+                    "Translate only the entries below in the given order in each array. Leave empty arrays "
+                    "empty. The worker restores unchanged entries from the last pass. Preserve placeholders. "
                     "Every item must contain text. Keep symbols, numbers and invariant strings unchanged. "
-                    + json.dumps(translation_source(draft), ensure_ascii=False),
-                    localization_stage(draft),
+                    + json.dumps(batch.pending, ensure_ascii=False),
+                    localization_stage(draft, batch.pending),
                 )
 
             def advance(raw):
                 nonlocal phase, corrections, draft, rehearsal, private_rules, private_reviewed
-                nonlocal missed_batches, translated_key, translated_raw
+                nonlocal missed_batches, saved_batch, saved_locales
                 nonlocal reviewing, repairing, revisions
                 nonlocal original_rules, presentation_fields, repair_reason
                 if phase == 3:
@@ -2200,10 +2250,11 @@ changes call request_game_approval unless the host supplied approval for that ex
                             VISUAL_REVIEW, images,
                         )
                     else:
-                        saved = call_tool("save_game_localizations", {"locales": payload})
+                        locales = batch.merge(draft, payload, saved_locales)
+                        saved = call_tool("save_game_localizations", {"locales": locales})
                         if saved.get("error") or saved.get("remaining_locales"):
                             raise BuildError(saved.get("error") or "Some required translations are missing.")
-                        translated_key, translated_raw = translation_key(draft), raw
+                        saved_batch, saved_locales = batch, locales
                         # Use the same bounded candidate checks and normal event API. Avoid
                         # filling the model context with scenes it need not act on.
                         result = call_tool("test_game_draft", {})
@@ -2315,7 +2366,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                                 "reduce(input, localState). Keep the other fields intact.", PRESENTATION_REPAIR)
                     return ("Complete the same stage again, returning the full corrected result. "
                             "The worker was unable to use your stage output: " + str(exc)[:3000] + guidance,
-                            localization_stage(draft) if phase == 2 else (RULE_STAGE, PRESENTATION_STAGE)[phase])
+                            localization_stage(draft, batch.pending) if phase == 2 else (RULE_STAGE, PRESENTATION_STAGE)[phase])
                 phase += 1
                 corrections = 0
                 return following

@@ -1540,6 +1540,40 @@ def test_translation_reuse_requires_same_source_keys_text_and_order():
     assert game_builder.translation_key(draft) != original
 
 
+def test_repaired_translations_follow_field_identity_and_source_text():
+    draft = {"name": "Name", "description": "Desc", "rules": "Rules", "ui_instructions": "Tap",
+             "walkthrough": {"steps": [{"text": "Start"}, {"text": "End"}]},
+             "declarative_ui": {"strings": {"a": "A", "b": "A", "c": "C"}}}
+    initial = game_builder.TranslationBatch(draft)
+    rows = {locale: {"metadata": [locale, "d", "r", "t"], "captions": ["s", "e"],
+                     "client": ["first", "second", "third"]} for locale in initial.locales}
+    saved = initial.merge(draft, rows, None)
+    draft["rules"] = "Updated"
+    draft["walkthrough"]["steps"].reverse()
+    draft["declarative_ui"]["strings"] = {"b": "A", "x": "A", "a": "A", "c": "Changed"}
+    update = game_builder.TranslationBatch(draft, initial)
+    assert update.pending == {"metadata": ["Updated"], "captions": [], "client": ["A", "Changed"]}
+    schema = game_builder.localization_stage(draft, update.pending)
+    assert schema["properties"]["es"]["properties"]["captions"]["maxItems"] == 0
+    patch = {locale: {"metadata": ["r2"], "captions": [], "client": ["new", "edited"]}
+             for locale in initial.locales}
+    complete = update.merge(draft, patch, saved)
+    for locale, row in complete.items():
+        assert row == {"metadata": [locale, "d", "r2", "t"], "captions": ["e", "s"],
+                       "client": ["second", "new", "first", "edited"]}
+    unchanged = game_builder.TranslationBatch(draft, update)
+    assert unchanged.merge(draft, {k: unchanged.pending for k in complete}, complete) == complete
+    with pytest.raises(game_builder.BuildError, match="locales"):
+        update.merge(draft, {}, saved)
+    patch["es"]["client"].pop()
+    with pytest.raises(game_builder.BuildError, match="exactly 2"):
+        update.merge(draft, patch, saved)
+    draft["language"] = "es"
+    with pytest.raises(game_builder.BuildError, match="draft changed"):
+        update.merge(draft, patch, saved)
+    assert game_builder.TranslationBatch(draft, update).pending == game_builder.translation_source(draft)
+
+
 def test_builder_play_never_forwards_a_supplied_target_or_credentials(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     monkeypatch.setattr(agent, "game_api", lambda *a, **kw: pytest.fail("Unexpected request"))
