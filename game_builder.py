@@ -1336,7 +1336,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     rehearsal = self.draft_materials("rehearse", input_draft, regressions=rehearsal_regressions)
                     turns = rehearsal["turns"]
                     team.caption_evidence = rehearsal.get("caption_evidence", [])
+                    team.rehearsal = (team.rules_key(draft), turns)
                     team.example = {"seed": rehearsal.get("seed"), "moves": len(turns),
+                                    "players": len(turns[0].get("ctx", {}).get("players", [])),
                                     "replays": rehearsal.get("replays", []),
                                     "opening": [turn["move"] for turn in turns[:3]],
                                     "finish": turns[-1]["move"],
@@ -2371,6 +2373,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             "before continuing. Keep the completed rules and presentation work. " + prompt)
                     elif staged:
                         input_context["authoring_stage"] = (
+                            "Define match scope before listing mechanics. For independently scored deals, "
+                            "lock exactly one deal and its full scoring. Omit cumulative series targets and "
+                            "redeals unless explicitly requested. Keep all phases needed to score a deal. "
                             "The mechanics array must list essential player choices and observable effects "
                             "demonstrable with legal actions. This is a locked acceptance checklist, 1–30 "
                             "concise strings. Include every distinctive compound action, special move and "

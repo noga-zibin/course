@@ -74,6 +74,8 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
             assert evidence["prior_findings"][0]["issue"] == "missing choice"
         assert evidence["completed_scenarios"] == [{"moves": 4}]
         assert evidence["candidate"]["walkthrough"]["steps"][1] == {"move": 2}
+        assert evidence["candidate"]["move_schema"] == {"required": ["cell"]}
+        assert "unit_tests" not in evidence["candidate"]
         assert evidence["coverage"]["ok"] and options["inputs"] == ["frame"]
         calls.append(evidence["candidate"]["rules"])
         return json.dumps({"approved": True, "repair": "none", "findings": ["missing choice"] if len(calls) == 1 else [],
@@ -83,7 +85,8 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
     build.lock({"mechanics": ["Required choice"], "interaction_plan": "suggestions"})
     monkeypatch.setattr(build, "validate", lambda *a, **kw: {"ok": True})
     build.frames = ([], ["frame"])
-    draft = {"rules": "draft", "walkthrough": {"steps": [{"move": 1, "text": "first"}, {"move": 2}]}}
+    draft = {"rules": "draft", "walkthrough": {"steps": [{"move": 1, "text": "first"}, {"move": 2}]},
+             "unit_tests": {"move_schema": {"required": ["cell"]}, "examples": []}}
     play = {"completed": [{"moves": 4}]}
     with pytest.raises(ValueError, match="missing choice"):
         build.review(draft, play)
@@ -279,6 +282,35 @@ def test_missing_evidence_uses_one_repair_and_a_fresh_tester_on_the_same_draft(m
     with pytest.raises(ValueError, match="rare finish"):
         build.validate({"server_code": "unchanged"})
     assert len(contexts) == 1 and build.count == team.MAX_SPECIALISTS - team.MAX_REVIEWS
+
+
+def test_only_host_rehearsal_can_supply_a_probe_position(monkeypatch):
+    draft = {"server_code": "first"}
+    turn = {"ctx": {"move_count": 1}, "before": {"state": {"value": 42}}}
+    attempts = []
+
+    def respond(instructions, prompt, **options):
+        probe = options["call_tool"]
+        request = {"seed": 21, "players": 2, "start_ply": 1, "script": "return start.ply;"}
+        for change in ({"seed": 66}, {"players": 3}, {"start_ply": 2}, {"seeds": 2}):
+            assert "error" in probe("explore_position", {**request, **change})
+        assert probe("explore_position", {**request, "checkpoint": {"state": "fake"}}) == {"sample": "1"}
+        draft["server_code"] = "second"
+        assert "error" in probe("explore_position", request)
+        options["advance"]('{"defect": "stop here"}')
+
+    def explore(draft, **kwargs):
+        attempts.append(kwargs["checkpoint"])
+        return {"sample": "1"}
+
+    monkeypatch.setattr(team.checks, "explore_position", explore)
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    build.example = {"seed": 21, "players": 2}
+    build.rehearsal = (build.rules_key(draft), [{}, turn])
+    with pytest.raises(ValueError, match="stop here"):
+        build.validate(draft)
+    assert attempts == [{"ctx": turn["ctx"], "result": turn["before"]}]
 
 
 def test_replay_helper_freezes_indices_and_requests_real_moves():

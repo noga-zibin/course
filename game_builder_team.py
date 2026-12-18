@@ -32,6 +32,7 @@ ADVICE = record(answer=TEXT)
 EXPLORE = {"type": "function", "name": "explore_position",
            "description": "Try a case generator on a synthetic seeded match. Return compact JSON observations.",
            "inputSchema": {**record(players={"type": "integer"}, seed={"type": "integer"}, script=TEXT,
+                                     start_ply={"type": "integer", "minimum": 0, "maximum": 999},
                                      seeds={"type": "integer", "minimum": 1, "maximum": 32}),
                            "required": ["players", "seed", "script"]}}
 
@@ -54,6 +55,12 @@ Review the player's request, not imagined preferences. Caption observations show
 If both code fixes and stronger tests are necessary, choose the code area for repair and
 put specific requests to the tester in additional_tests. Otherwise leave additional_tests empty.
 The tester can only assert game logic and player views. Send all visual repairs to presentation.
+The host checks candidate.move_schema before calling the game. Negative tests require a
+schema-valid action that is illegal in that position. Never ask for a game rejection of a
+shape excluded by the schema. If the player should have that choice and cannot make it, flag
+the missing choice as a rules defect. For automatic transitions verify that the triggering
+action causes the right transition, and that an ineligible player cannot act. Do not demand
+a separate manual action when the rules give no choice.
 Check the actual public rules and observed transitions. A forced acknowledgement and an automatic
 transition can implement the same public rule unless timing changes the result, adds a choice,
 blocks play, violates the player's request or contradicts the game's explicit instructions.
@@ -97,10 +104,14 @@ Up to six probes per tester. Explorations do not count as tests. Provide a separ
 real assertions. Do not invent behavior or diagnose a defect merely because you lack an example.
 For short paths only, set seeds to try consecutive seeds within the SAME 200-action budget.
 Keep seeds times expected path length below 200, at most 32 seeds. Return null for a miss.
-For rare finishes FIRST use the built-in findBranch in a single-seed probe. For example, with
-a length 60 replay, use the matching seed and player count and try the last five decisions:
-const {after:r}=yield* replayTo(54);
-return yield* findBranch(r,5,(before,move,after)=>!after.turn && after.ply<60);
+For long matches and rare finishes FIRST use a single-seed probe with start_ply. The host
+can resume BEFORE any action in sample_play with its exact top-level seed and players.
+For the final choice use start_ply=sample_play.moves-1 and inspect start. For example, for a
+length 60 sample_play, set start_ply=55 and search the last five decisions with this script:
+return yield* findBranch(start,5,(before,move,after)=>!after.turn && after.ply<60);
+Probes from a checkpoint cannot use replayTo. Formal cases always start at the opening and
+must replay the prefix (e.g. through action 54). The 12-second probe deadline does not apply
+to the formal suite, which has 70 seconds. Try the actual case if a long probe times out.
 Adapt the predicate to the required event. The helper tries listed moves to depth 1–8 within
 200 requests, returning null or {indices,move,ply,outcome}. Try other rehearsals or a different
 starting ply on a miss. To prove a hit, replay the same prefix in the case, then use
@@ -216,6 +227,7 @@ class BuildTeam:
         self.plan = None
         self.cases = []
         self.example = None
+        self.rehearsal = None
         self.results = {}
         self.authorized = None
         self.frames = None
@@ -295,12 +307,25 @@ class BuildTeam:
             probes += 1
             self.trace("test_exploration", number=probes)
             self.refresh()
+            offset = args.get("start_ply", 0)
+            checkpoint = None
+            if type(offset) is not int or offset < 0:
+                return {"error": "start_ply must be a nonnegative integer."}
+            if offset:
+                if (not self.rehearsal or not self.example or self.rehearsal[0] != self.rules_key(draft)
+                        or args.get("seeds", 1) != 1 or offset >= len(self.rehearsal[1])
+                        or args.get("seed") != self.example["seed"] or args.get("players") != self.example["players"]
+                        or "replayTo" in str(args.get("script"))):
+                    return {"error": "Use a sample_play action number, its seed and player count, without replayTo."}
+                turn = self.rehearsal[1][offset]
+                checkpoint = {"ctx": turn["ctx"], "result": turn["before"]}
             try:
                 bound = bind_replay(args, self.example if args.get("seeds", 1) == 1 else None)
             except ValueError as exc:
                 return {"error": str(exc)}
             return checks.explore_position(draft, players=args.get("players"), seed=args.get("seed"),
-                                           script=bound.get("script"), seeds=args.get("seeds", 1))
+                                           script=bound.get("script"), seeds=args.get("seeds", 1),
+                                           checkpoint=checkpoint)
 
         def run(raw):
             nonlocal attempts, cases, failed, previous, audited
@@ -361,6 +386,9 @@ class BuildTeam:
         if additions:
             instructions += ("\nFor this supplemental run return ONLY additional cases addressing the "
                              "review. Exercise the underlying rules and view fields. The host independently "
+                             "rejects actions outside the move schema. For mandatory automatic transitions "
+                             "assert the transition directly and try an otherwise valid move at a forbidden "
+                             "time or from the wrong seat. Do not fabricate a manual action. The host "
                              "checks the UI and the reviewer checks visible messages. You do not need "
                              "the UI source or screenshots. The host preserves the original suite. Suite size and "
                              "coverage requirements apply to the combined suite.")
@@ -438,6 +466,8 @@ class BuildTeam:
         package = {k: draft[k] for k in ("name", "rules", "description", "server_code", "allowed_player_counts",
                                          "all_state_public", "ui_instructions", "declarative_ui", "walkthrough")
                    if k in draft}
+        if isinstance(draft.get("unit_tests"), dict):
+            package["move_schema"] = draft["unit_tests"].get("move_schema")
         # The reviewer receives rendered frames. Keep silent moves between captions.
         if package.get("declarative_ui"):
             package["declarative_ui"] = {k: v for k, v in package["declarative_ui"].items() if k != "assets"}

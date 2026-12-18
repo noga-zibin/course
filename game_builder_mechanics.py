@@ -83,7 +83,7 @@ def validate_cases(mechanics, cases, *, explore=False):
 BRANCH_SEARCH = """
 function* findBranch(root, depth, matches) {
     if (!Number.isInteger(depth) || depth < 1 || depth > 8) throw Error("Choose depth 1 to 8");
-    let left = 200 - root.ply;
+    let left = 200 - (root.ply - start.ply);
     function* visit(before, path) {
         if (!before.turn || path.length >= depth) return null;
         if (!Array.isArray(before.moves)) throw Error("Branch search needs listed choices");
@@ -102,13 +102,13 @@ function* findBranch(root, depth, matches) {
 """
 
 
-def explore_position(draft, *, players, seed, script, seeds=1):
+def explore_position(draft, *, players, seed, script, seeds=1, checkpoint=None):
     if type(seeds) is not int or not 1 <= seeds <= 32:
         return {"error": "Choose 1 to 32 consecutive seeds."}
     if isinstance(script, str) and "findBranch" in script:
         script += "\n" + BRANCH_SEARCH
     case = dict(mechanic=1, kind="positive", players=players, seed=seed, script=script)
-    result = _execute(draft, ["Explore"], [case], ui=False, explore=seeds)
+    result = _execute(draft, ["Explore"], [case], ui=False, explore=seeds, checkpoint=checkpoint)
     return {k: result[k] for k in ("sample", "seed", "error", "ply", "excerpt") if k in result}
 
 
@@ -116,7 +116,7 @@ def verify(draft, mechanics, cases, *, ui=False):
     return _execute(draft, mechanics, cases, ui=ui, explore=False)
 
 
-def _execute(draft, mechanics, cases, *, ui, explore):
+def _execute(draft, mechanics, cases, *, ui, explore, checkpoint=None):
     """Never execute untrusted tests, rules or rendering in the host process."""
     try:
         validate_cases(mechanics, cases, explore=explore)
@@ -124,7 +124,8 @@ def _execute(draft, mechanics, cases, *, ui, explore):
         candidate = {key: draft[key] for key in fields if key in draft}
         if ui:
             candidate["declarative_ui"] = draft["declarative_ui"]
-        data = json.dumps(dict(draft=candidate, mechanics=mechanics, cases=cases, ui=ui, explore=explore),
+        data = json.dumps(dict(draft=candidate, mechanics=mechanics, cases=cases, ui=ui, explore=explore,
+                               checkpoint=checkpoint),
                           allow_nan=False, ensure_ascii=False).encode()
         if len(data) > MAX_BYTES:
             raise ValueError("Mechanic verification input exceeds 8 MiB.")
@@ -212,14 +213,19 @@ def _ui_path(ui, logic, public, case, target, failure):
     return path
 
 
-def _run_case(case, logic, public, ui, budget, failure, *, explore=False):
+def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkpoint=None):
     from game_platform.game_logic import InvalidMoveError
     from game_platform.game_traces import MAX_MOVES_PER_MATCH
     from game_platform.game_walkthrough import _players
 
     seed = case["seed"]
-    ctx = {"players": _players(case["players"]), "pot": 0, "move_count": 0}
-    result = logic.call("newMatch", ctx=ctx, seed=seed)
+    if checkpoint is not None:
+        if not explore or explore != 1:
+            raise ValueError("Only single-seed exploration can resume a rehearsal.")
+        ctx, result = checkpoint["ctx"], checkpoint["result"]
+    else:
+        ctx = {"players": _players(case["players"]), "pot": 0, "move_count": 0}
+        result = logic.call("newMatch", ctx=ctx, seed=seed)
     step = _generator(case["script"])
     recent = deque(maxlen=4)
     history = deque(maxlen=8)
@@ -305,7 +311,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False):
     return evidence, budget
 
 
-def _run(draft, mechanics, cases, ui, explore=False):
+def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None):
     from game_platform.declarative_ui import DeclarativeLogic
     from game_platform.game_contract import ContractLogic
 
@@ -323,7 +329,7 @@ def _run(draft, mechanics, cases, ui, explore=False):
             if case["players"] not in draft["allowed_player_counts"]:
                 raise ValueError("Unsupported case player count.")
             record, budget = _run_case(case, logic, draft.get("all_state_public", False), renderer, budget, failure,
-                                       explore=explore)
+                                       explore=explore, checkpoint=checkpoint)
             if explore:
                 if record["sample"] == "null" and index < len(cases) and budget > 0:
                     continue

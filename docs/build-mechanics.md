@@ -61,7 +61,9 @@ If a case fails while the tester is writing the suite, the host requests a corre
 
 The host starts at most ten specialists per authoring request. It reserves room for tests, additional evidence and two independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no publishing tools or delegation rights and get at most five minutes each within the overall request deadline. The host binds approval to the exact candidate before requesting publication.
 
-Only the acceptance tester can use `explore_position`. It runs a generator against a fresh synthetic match in the same constrained interpreter. It can inspect up to 200 actions across 1–32 consecutive seeds per probe with a 12-second subprocess deadline. Each tester may request up to six probes within its five minutes. The host returns a bounded observation. Probes supply no coverage or authorization. The formal suite always runs separately.
+Only the acceptance tester can use `explore_position`. It runs a generator against a synthetic match in the same constrained interpreter. It can inspect up to 200 actions across 1–32 consecutive seeds per probe with a 12-second subprocess deadline. Each tester may request up to six probes within its five minutes. The host returns a bounded observation. Probes supply no coverage or authorization. The formal suite always runs separately.
+
+For a long match, use `start_ply` to start a single-seed probe immediately before a recorded walkthrough action. The host supplies the position from its rehearsal of the same rules, seed and player count. The tester cannot supply state. A formal case always plays from the opening.
 
 In a probe, `yield {rewind: 1}` returns the observation before the last action, including after a finish. The host keeps up to eight recent positions. A rewind costs one action and discards the abandoned branch. Acceptance cases must play forward from the start. If a tester cannot demonstrate a required choice, one fresh tester may try the unchanged draft within the existing repair and specialist limits. Both review slots stay reserved until used.
 

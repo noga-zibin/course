@@ -108,6 +108,13 @@ def test_exploration_can_branch_from_a_real_position_without_awarding_coverage(d
     assert not verify(draft, CHECKLIST, cases)["ok"]
 
 
+def test_checkpoint_cannot_seed_a_formal_case(draft, cases):
+    from game_platform.game_builder_mechanics import _execute
+
+    report = _execute(draft, CHECKLIST, cases, ui=False, explore=False, checkpoint={})
+    assert not report["ok"] and "single-seed exploration" in report["error"]
+
+
 def test_branch_probe_reports_replayable_indices_after_backtracking():
     from game_platform.game_builder_mechanics import BRANCH_SEARCH, _generator
 
