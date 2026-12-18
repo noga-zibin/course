@@ -22,13 +22,13 @@ def test_specialists_cannot_delegate_or_consume_the_review_reserve():
         return '{"answer":"advice"}'
 
     build = host(consult)
-    for role in ["research"] + ["client"] * 6:
+    for role in ["research"] + ["client"] * 5:
         assert build.consult(role, "task", {}) == {"answer": "advice"}
     with pytest.raises(ValueError, match="reserved"):
         build.consult("server", "more", {})
     with pytest.raises(ValueError, match="Unknown"):
         build.consult("publish", "release", {})
-    assert calls == [True] + [False] * 6
+    assert calls == [True] + [False] * 5
     build.count = 10
     with pytest.raises(ValueError, match="limit"):
         build.specialist("review", "", {}, team.VERDICT)
@@ -95,3 +95,38 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
     with pytest.raises(ValueError, match="limit"):
         build.review(draft, play)
     assert calls == ["draft", "fixed"]
+
+
+def test_review_can_require_more_tests_without_replacing_accepted_cases(monkeypatch):
+    original, extra = {"script": "accepted"}, {"script": "new"}
+    runs = []
+
+    def respond(instructions, prompt, **options):
+        context = json.loads(prompt)
+        if options["schema"] is team.SUITE:
+            assert context["existing_cases"] == [original]
+            advance = options["advance"]
+            _, schema = advance(json.dumps({"cases": [{"script": "mistake"}], "defect": ""}))
+            assert schema is team.FIX_CASE
+            assert advance(json.dumps({"replacement": extra, "defect": ""})) is None
+            return "{}"
+        passed = context["cases"] == [original, extra]
+        return json.dumps({"approved": passed, "repair": "none" if passed else "tests",
+                           "findings": [] if passed else ["test the boundary"], "evidence": ["checked"]})
+
+    def verify(draft, mechanics, cases, *, ui=False):
+        assert cases[0] == original
+        runs.append((ui, len(cases)))
+        if cases[-1]["script"] == "mistake":
+            return {"ok": False, "case": 2}
+        return {"ok": True}
+
+    monkeypatch.setattr(team.checks, "verify", verify)
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    build.cases = [original]
+    draft = {"declarative_ui": {}}
+    build.review(draft, {})
+    assert build.authorized == team.digest(draft)
+    assert runs == [(True, 1), (False, 2), (False, 2), (True, 2)]
+    assert build.reviews == 2 and build.repairs == 1

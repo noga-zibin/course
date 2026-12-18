@@ -1279,9 +1279,13 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     input_draft = {key: draft[key] for key in ("server_code", "allowed_player_counts", "unit_tests")}
                     input_draft["all_state_public"] = draft.get("all_state_public", False)
                     rehearsal = self.draft_materials("rehearse", input_draft, regressions=rehearsal_regressions)
+                    turns = rehearsal["turns"]
+                    team.example = {"seed": rehearsal.get("seed"), "moves": len(turns),
+                                    "opening": [turn["move"] for turn in turns[:3]],
+                                    "finish": turns[-1]["move"],
+                                    "initial_view_excerpt": json.dumps(rehearsal["initial_view"])[:5000]}
                     team.validate(draft)
                     rehearsed_key = team.rules_key(draft)
-                    turns = rehearsal["turns"]
                     return {
                         "move_count": len(turns), "first_three": [turn["move"] for turn in turns[:3]],
                         "last_move": turns[-1]["move"], "outcome": turns[-1]["after"]["outcome"],

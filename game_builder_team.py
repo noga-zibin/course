@@ -18,8 +18,9 @@ TEXT = {"type": "string"}
 CASE = record(mechanic={"type": "integer"}, kind={"type": "string", "enum": ["positive", "negative", "edge"]},
               seed={"type": "integer"}, players={"type": "integer"}, script=TEXT)
 SUITE = record(cases={"type": "array", "items": CASE}, defect=TEXT)
+FIX_CASE = record(replacement=CASE, defect=TEXT)
 VERDICT = record(approved={"type": "boolean"}, findings={"type": "array", "items": TEXT},
-                 repair={"type": "string", "enum": ["none", "rules", "presentation"]},
+                 repair={"type": "string", "enum": ["none", "rules", "presentation", "tests"]},
                  evidence={"type": "array", "items": TEXT})
 ADVICE = record(answer=TEXT)
 
@@ -43,7 +44,10 @@ emphasis and aesthetic preferences are not release criteria. Give precise, actio
 confirmed material defects. Include one short evidence
 entry per locked mechanic in order, citing observed behavior. With no checklist, summarize change
 evidence in one entry. Approve only with all essential actions supported and findings empty.
-Choose repair=none when approving. Reject with repair=rules for server or textual rules defects,
+Choose repair=none when approving. Use repair=tests if the game is sound but a key action needs
+additional demonstration. Do not require exhaustive permutations of equivalent positions. A terminal
+outcome with turn=null prevents further play in the host. Never demand moves after termination.
+Reject with repair=rules for server or textual rules defects,
 or repair=presentation for UI-only defects. Standard platform limits: one complete scored hand is
 a match unless the user asks for a series. The walkthrough illustrates a game, not every variation.
 Only five walkthrough steps carry captions. All intermediate silent moves count. The host has
@@ -57,6 +61,7 @@ Use actual reachable situations. Exercise every listed decision and distinctive 
 combinations, phases and constraints. Assert semantic effects, e.g. ownership, cards used, score or
 winner, not just that a function returned. Include a meaningful illegal move and an edge case.
 Do not mock game functions, mutate state, hardcode seeds in game code, or silently weaken requirements.
+Avoid redundant cases. Demonstrate distinct ways to win and boundary conditions where relevant.
 Use compact deterministic scripts that avoid large searches. Test positive actions via moves that
 the player can make in the UI. No UI events are needed yet. If the game lacks required behavior,
 return a concise concrete defect instead of inventing a passing test. Otherwise defect must be empty.
@@ -83,6 +88,10 @@ def logic_fields(draft):
             ("name", "rules", "allowed_player_counts", "all_state_public", "server_code", "unit_tests")}
 
 
+class SuiteFailure(Exception):
+    """Keep a test failure distinct from the session's transport errors."""
+
+
 class BuildTeam:
     def __init__(self, respond, isolation, messages, trace, refresh):
         self.respond = respond
@@ -93,6 +102,7 @@ class BuildTeam:
         self.count = self.reviews = self.repairs = 0
         self.plan = None
         self.cases = []
+        self.example = None
         self.results = {}
         self.authorized = None
         self.frames = None
@@ -118,7 +128,7 @@ class BuildTeam:
         if role not in {"research", "mechanics", "server", "client", "testing", "localization"}:
             raise ValueError("Unknown specialist.")
         # Reserve one slot for a missing suite and all remaining independent reviews.
-        if self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews) - int(not self.cases):
+        if self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews) - int(not self.cases) - 1:
             raise ValueError("Remaining specialist slots reserved for validation.")
         if not isinstance(task, str) or not 1 <= len(task) <= 12000:
             raise ValueError("Supply a focused specialist task of up to 12000 characters.")
@@ -145,33 +155,57 @@ class BuildTeam:
             raise ValueError("Five automatic repairs did not resolve the validation errors.")
         self.repairs += 1
 
-    def _write_tests(self, draft):
+    def _write_tests(self, draft, *, additions=""):
         attempts = 0
+        previous = self.cases
+        cases, failed = [], None
 
         def run(raw):
-            nonlocal attempts
+            nonlocal attempts, cases, failed
             attempts += 1
             result = json.loads(raw)
             if result["defect"].strip():
-                raise ValueError("Mechanics specialist found a rules defect: " + result["defect"][:1400])
+                raise SuiteFailure("Mechanics specialist found a rules defect: " + result["defect"][:1400])
             try:
-                cases = result["cases"]
+                if failed is not None:
+                    cases[failed - 1] = result["replacement"]
+                    failed = None
+                else:
+                    cases = previous + result["cases"]
+                if len(cases) == len(previous) or any(case in previous for case in cases[len(previous):]):
+                    raise ValueError("Provide new executable cases.")
                 report = checks.verify(draft, self.plan["mechanics"], cases)
                 if report["ok"]:
                     self.cases = cases
+                    self.results.clear()
                     self.results[False] = (digest(logic_fields(draft)), report)
                     return None
                 detail = diagnostic(report)
+                index = report.get("case")
+                if type(index) is int and len(previous) < index <= len(cases):
+                    failed = index
             except (ValueError, KeyError, TypeError) as exc:
                 detail = str(exc)[:1200]
             if attempts >= 3:
-                raise ValueError("Acceptance suite failed: " + detail)
+                raise SuiteFailure("Acceptance suite failed: " + detail)
             self.refresh()
+            if failed:
+                return ("Correct only this failing case or explain a real rules defect. Preserve its intent. "
+                        + detail + "\nCase: " + encode(cases[failed - 1]), FIX_CASE)
             return ("Test failure. Correct test mistakes or explain a real rules defect. " + detail, SUITE)
 
-        self.specialist("tests", TESTS + "\n" + checks.CASE_INSTRUCTIONS,
-                        {"plan": self.plan, "rules": logic_fields(draft)}, SUITE, advance=run)
-        if not self.cases:
+        instructions = TESTS + "\n" + checks.CASE_INSTRUCTIONS
+        context = {"plan": self.plan, "rules": logic_fields(draft), "sample_play": self.example}
+        if additions:
+            instructions += ("\nFor this supplemental run return ONLY additional cases addressing the "
+                             "review. The host preserves and runs the original suite too. Suite size and "
+                             "coverage requirements apply to the combined suite.")
+            context.update(existing_cases=previous, review=additions)
+        try:
+            self.specialist("tests", instructions, context, SUITE, advance=run)
+        except SuiteFailure as exc:
+            raise ValueError(str(exc)) from exc
+        if self.cases is previous:
             raise ValueError("No executable acceptance tests were completed.")
 
     def validate(self, draft, *, ui=False):
@@ -222,7 +256,8 @@ class BuildTeam:
 
     def review(self, draft, play, *, revision=False):
         fingerprint = digest(draft)
-        if fingerprint in self.rejected:
+        evidence_key = (fingerprint, digest(self.cases))
+        if evidence_key in self.rejected:
             raise ValueError("Repair the rejected candidate before requesting review again.")
         if self.reviews >= MAX_REVIEWS:
             raise ValueError("Independent review limit reached. No game was published.")
@@ -246,8 +281,12 @@ class BuildTeam:
                     and len(decision["evidence"]) == expected and all(s.strip() for s in decision["evidence"]))
         self.trace("review_decision", approved=approved, round=self.reviews)
         if not approved:
-            self.rejected.add(fingerprint)
+            self.rejected.add(evidence_key)
             reason = " ".join(decision["findings"])[:3000] or "Incomplete evidence for the checklist."
+            if not revision and decision["repair"] == "tests" and self.reviews < MAX_REVIEWS:
+                self.repair()
+                self._write_tests(draft, additions=reason)
+                return self.review(draft, play)
             if not revision:
                 self.repair_request = (decision["repair"], reason)
             raise ValueError("Independent review requires a repair. " + reason)
