@@ -97,6 +97,11 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const [confirmDeletion,setConfirmDeletion]=useState(false),[privacy,setPrivacy]=useState(false),[magicSent,setMagicSent]=useState(false);
   const scope=JSON.stringify([p.baseUrl,p.account?.id]),current=useRef({scope,visible,epoch:0,dialog:0}),revision=useRef(0);
   if(current.current.scope!==scope||current.current.visible!==visible)current.current={scope,visible,epoch:current.current.epoch+1,dialog:current.current.dialog+(current.current.visible!==visible?1:0)};
+  // Required login can unmount as soon as the account is selected, before
+  // refresh finishes. Its completion must not close a newly opened profile.
+  React.useLayoutEffect(()=>()=>{
+    current.current={...current.current,dialog:current.current.dialog+1};
+  },[]);
   const epoch=current.current.epoch;
   useEffect(()=>{++revision.current;setMethod('');setName(p.account?.display_name||'');setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');setConfirmDeletion(false);setConfirmLink(null);setApprovedLink(null);setPrivacy(false);setMagicSent(false);},[visible,scope]);
   const [success,setSuccess]=useState('');
