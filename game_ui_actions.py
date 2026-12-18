@@ -100,6 +100,9 @@ def _move_tokens(value):
     if isinstance(value, dict):
         return {token for item in value.values() for token in _move_tokens(item)}
     if isinstance(value, list):
+        if value and all(type(item) is bool for item in value):
+            # An ordered selection mask names objects by index.
+            return {str(index) for index, selected in enumerate(value) if selected}
         return {token for item in value for token in _move_tokens(item)}
     return {str(value).lower()}
 
@@ -144,9 +147,14 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     tokens = _move_tokens(move)
     selections = {item for value in move.values() if isinstance(value, (list, dict))
                   for item in _move_tokens(value)} if isinstance(move, dict) else set()
+    mask = isinstance(move, dict) and any(
+        isinstance(value, list) and value and all(type(item) is bool for item in value)
+        for value in move.values())
 
     def id_parts(identifier):
         identifier = identifier.lower()
+        if mask and (index := re.search(r"[0-9]+$", identifier)):
+            return {identifier, index[0]}
         # Retain whole object IDs such as x12 inside prefixed UI IDs, along
         # with their individual parts for moves that use numeric indices.
         parts = re.split(r"[-_:.]", identifier)

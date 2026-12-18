@@ -1405,3 +1405,21 @@ def test_interrupted_private_review_keeps_locked_plan_and_unrehearsed_rules(monk
     agent.author({}, [{"role": "user", "text": "Build."}], None,
                  lambda *_: None, lambda *_: None, catalog_review={})
     assert resumed == [True]
+
+
+def test_scene_search_understands_boolean_selection_masks():
+    def reduce(message, local=None):
+        mask = list(local or [False] * 6)
+        if "event" in message:
+            key = message["event"]["id"]
+            if key == "submit":
+                return {"make_move": {"mask": mask}}
+            index = int(key.rsplit("_", 1)[-1])
+            mask[index] = not mask[index]
+        return {"local_state": mask, "scene": {"controls": [{"id": "submit"}] +
+                [{"id": f"choice_1_{i}"} for i in range(6)]}}
+
+    expected = {"mask": [True, False, True, True, True, True]}
+    path = scene_event(SimpleNamespace(reduce=reduce), {}, reduce({}), expected,
+                       budget=80, depth=16, return_path=True)
+    assert len(path) == 6 and path[-1]["id"] == "submit"
