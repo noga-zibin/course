@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 import re
-import resource
 import sys
 from collections import Counter
 from html import escape
 
+from game_platform.build_policy import static_tutorial
 from game_platform.declarative_ui import DeclarativeLogic, visible_pieces
 from game_platform.game_artifacts import validate_cover
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
@@ -473,8 +473,7 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
         walk.append({**({"text": caption} if caption else {}), "move": entry["move"]})
 
     return {
-        "tutorial": {"text": captions[0], "html": '<meta name="viewport" content="width=device-width">'
-                     f'<p>{escape(captions[0])}</p>'},
+        "tutorial": static_tutorial(captions[0]),
         "walkthrough": {"seed": rehearsal["seed"], "vary_seed": True, "steps": walk},
         "unit_tests": {**draft["unit_tests"], "cases": cases},
         "images": [
@@ -488,7 +487,8 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
 
 
 def main():
-    resource.setrlimit(resource.RLIMIT_AS, (768 * 1024 * 1024,) * 2)
+    from game_platform.game_builder_worker import restrict
+    restrict(cpu_seconds=65)
     data = json.load(sys.stdin)
     try:
         if data["operation"] == "rehearse":

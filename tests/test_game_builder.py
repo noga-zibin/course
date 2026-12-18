@@ -1375,6 +1375,7 @@ def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
         assert "read-only catalog" in instructions and "send mail" in instructions
         context = json.loads(prompt)
         assert context["report"]["diagnostics"] == payload()["diagnostics"]
+        assert set(context["report"]["user"]).issubset({"locale", "is_guest"})
         assert context["latest_player_message"] == payload()["text"]
         assert options["inputs"][-1]["url"] == payload()["screenshot"]
         call = options["call_tool"]
@@ -1531,3 +1532,17 @@ def test_isolated_revision_protects_mechanics_and_translated_rules():
                   {"translations": {"es": {**locale, "game_logic_rules": "changed"}}}):
         with pytest.raises(ValueError, match="presentation"):
             verify_presentation_edit(original, {**original, **patch})
+
+
+def test_isolated_tutorial_uses_only_host_markup():
+    from game_platform.build_policy import static_tutorial, verify_presentation_edit, verify_tutorial
+
+    original = {"tutorial": {"text": "legacy", "html": "<p>legacy</p>"}}
+    verify_presentation_edit(original, dict(original))
+    caption = "<script>arbitrary()</script>"
+    safe = static_tutorial(caption)
+    assert "<script" not in safe["html"]
+    verify_tutorial(safe)
+    verify_presentation_edit(original, {"tutorial": safe})
+    with pytest.raises(ValueError, match="static tutorial"):
+        verify_presentation_edit(original, {"tutorial": {**safe, "html": caption}})

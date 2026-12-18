@@ -85,3 +85,31 @@ def test_builder_transport_rejects_unrelated_requests(monkeypatch, method, path)
         game_builder.request_json("http://127.0.0.1:8003", path, method=method)
     with pytest.raises(game_builder.BuildError):
         game_builder.request_json("https://example.test", "/games/schema")
+
+
+def test_build_check_worker_has_no_inherited_credentials_or_network(monkeypatch):
+    import subprocess
+    import sys
+
+    from game_platform.game_builder_worker import environment
+
+    monkeypatch.setenv("TEST_SERVICE_TOKEN", "sentinel")
+    assert "TEST_SERVICE_TOKEN" not in environment()
+    if sys.platform != "linux":
+        pytest.skip("Linux process policy")
+    code = """
+import os, socket, resource
+from game_platform.game_builder_worker import restrict
+restrict(cpu_seconds=20)
+assert 'TEST_SERVICE_TOKEN' not in os.environ
+assert os.geteuid() != 0
+assert resource.getrlimit(resource.RLIMIT_FSIZE) == (0, 0)
+assert resource.getrlimit(resource.RLIMIT_AS)[0] <= 768 * 1024**2
+try:
+    socket.socket()
+except PermissionError:
+    pass
+else:
+    raise AssertionError('socket opened')
+"""
+    subprocess.run([sys.executable, "-c", code], env=environment(), timeout=30, check=True)

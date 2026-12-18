@@ -538,6 +538,7 @@ def prepare(body, *, changed_fields=None, build_regressions=None):
 
 
 def verify_submission(body, *, changed_fields=None, capture_regressions=False):
+    from game_platform.game_builder_worker import environment
     submission = body.model_dump_json() if changed_fields is None else json.dumps({
         'body': body.model_dump(), 'changed_fields': sorted(changed_fields)})
     command = [sys.executable, '-m', 'game_platform.agent_import']
@@ -545,6 +546,7 @@ def verify_submission(body, *, changed_fields=None, capture_regressions=False):
         command.append('--build-regressions')
     try:
         result = subprocess.run(command,
+                                **({"env": environment()} if capture_regressions else {}),
                                 input=submission, text=True,
                                 capture_output=True, timeout=200, check=False)
     except subprocess.TimeoutExpired as exc:
@@ -783,6 +785,9 @@ if __name__ == '__main__':
     # Only a deferred Build request needs repair evidence. This switch is
     # outside the game package so no authored field can turn it on.
     regressions = [] if '--build-regressions' in sys.argv[1:] else None
+    if regressions is not None:
+        from game_platform.game_builder_worker import restrict
+        restrict(cpu_seconds=190)
     try:
         # Update envelopes are created by the server after bounded PATCH parsing.
         # Merging can expand a small PATCH beyond its upload size, so bound this

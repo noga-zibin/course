@@ -113,7 +113,10 @@ class ReportBuild:
         first = {"id": "initial", "role": "user", "text": report["text"],
                  "attachments": report.get("attachments", []),
                  "report": {key: report.get(key) for key in (
-                     "automatic", "created_at", "diagnostics", "user", "status", "changes_summary", "commit")}}
+                     "automatic", "created_at", "diagnostics", "status", "changes_summary", "commit")}}
+        # Account identity and balances are unnecessary even for a diagnostic.
+        user = report.get("user") or {}
+        first["report"]["user"] = {key: user[key] for key in ("locale", "is_guest") if key in user}
         if not report.get("diagnostics") and not report.get("screenshot"):
             first["report"] = {}
         if row.get("approved_game_change"):

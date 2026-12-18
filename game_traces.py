@@ -295,9 +295,13 @@ def run_server_checks(body, *, regressions=None):
 def run_server_checks_subprocess(body, *, regressions=None):
     """run_server_checks in a subprocess, so a hanging game cannot hang the
     request (mirrors agent_import.verify_submission)."""
+    from game_platform.game_builder_worker import environment
+    command = [sys.executable, "-m", "game_platform.game_traces"]
+    if regressions is not None:
+        command.append("--build-check")
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "game_platform.game_traces"],
+            command, **({"env": environment()} if regressions is not None else {}),
             input=json.dumps({"body": body.model_dump(), "regressions": regressions}),
             text=True,
             capture_output=True,
@@ -1561,8 +1565,11 @@ def _compact_checks(checks):
 
 if __name__ == "__main__":
     try:
-        request = json.loads(sys.stdin.read())
         from game_platform.agent_import import GameImport
+        if "--build-check" in sys.argv[1:]:
+            from game_platform.game_builder_worker import restrict
+            restrict(cpu_seconds=SERVER_CHECK_TIMEOUT_SECONDS)
+        request = json.loads(sys.stdin.read())
 
         report = run_server_checks(GameImport.model_validate(request["body"]),
                                    regressions=request.get("regressions"))

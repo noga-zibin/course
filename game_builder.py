@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from game_platform.build_policy import (
     ConversationLimit, GENERAL_API, ONE_GAME, PROPOSAL_FIELDS, TOO_LONG, UI_FIELDS, proposal_bytes,
-    verify_presentation_edit,
+    verify_presentation_edit, verify_tutorial,
 )
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized
@@ -30,6 +30,7 @@ from game_platform.game_builder_javascript import MAX_SOURCE_BYTES
 from game_platform.game_builder_preview import review_input
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository, CoreSourceError
 from game_platform.game_builder_team import MAX_REVIEWS, BuildTeam, digest
+from game_platform.game_builder_worker import environment as worker_environment
 from game_platform.game_traces import traces_supported
 from game_platform.game_ui_actions import offered_events
 from game_platform.i18n import LOCALE_CODES
@@ -1142,6 +1143,7 @@ class BuildAgent:
                     raise BuildError("The revision contains no changes.")
             else:
                 body = GameSubmission.model_validate(payload)
+                verify_tutorial(body.tutorial)
                 changed = PRESENTATION_FIELDS
         except ValidationError as exc:
             raise BuildError(json.dumps(exc.errors(include_input=False, include_context=False))[:16000]) from None
@@ -1153,6 +1155,7 @@ class BuildAgent:
         payload = {"operation": operation, "draft": draft, **details}
         try:
             process = subprocess.run([sys.executable, "-m", "game_platform.game_builder_materials"],
+                                     env=worker_environment(),
                                      input=json.dumps(payload), text=True, capture_output=True,
                                      check=False, timeout=70)
         except subprocess.TimeoutExpired as exc:

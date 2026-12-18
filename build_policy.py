@@ -1,4 +1,5 @@
 """Shared contract for the isolated Build runner and the standalone review service."""
+from html import escape
 import json
 
 # Pin the CLI threshold below both configured models' effective windows. Use
@@ -23,6 +24,18 @@ UI_FIELDS = frozenset({"declarative_ui", "translations", "images", "cover", "ui_
                        "walkthrough", "tutorial"})
 
 
+def static_tutorial(text):
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Supply a plain-text tutorial caption.")
+    return {"text": text, "html": '<meta name="viewport" content="width=device-width">'
+            f'<p>{escape(text)}</p>'}
+
+
+def verify_tutorial(value):
+    if not isinstance(value, dict) or value != static_tutorial(value.get("text")):
+        raise ValueError("Use the generated static tutorial. Custom HTML is unavailable in Build.")
+
+
 def verify_presentation_edit(original, candidate):
     """Compare complete packages. New fields default to protected."""
     def protected(package):
@@ -33,6 +46,8 @@ def verify_presentation_edit(original, candidate):
             for locale, values in package.get("translations", {}).items()}
         return json.dumps(fields, sort_keys=True, allow_nan=False)
 
+    if original.get("tutorial") != candidate.get("tutorial"):
+        verify_tutorial(candidate.get("tutorial"))
     if protected(original) != protected(candidate):
         raise ValueError("Only presentation changes are permitted in isolated revisions. "
                          "Game rules, visibility, identity and catalog settings require trusted authoring.")
