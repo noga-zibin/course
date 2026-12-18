@@ -285,7 +285,7 @@ def _main():
     if os.geteuid() == 0:
         # Production can install trusted code and schemas as root-only files.
         # Load them before dropping privileges, still before reading any input.
-        from game_platform import declarative_ui, game_artifacts, game_contract, game_ui_actions, game_walkthrough
+        from game_platform import declarative_ui, game_artifacts, game_contract, game_traces, game_ui_actions, game_walkthrough
         import pwd
         nobody = pwd.getpwnam("nobody")
         os.setgroups([])

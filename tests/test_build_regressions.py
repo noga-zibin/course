@@ -180,6 +180,8 @@ def test_only_deferred_import_errors_return_repair_paths(monkeypatch):
         assert deferred.status_code == 201
         candidate = {k: deferred.json()[k] for k in ("submission_id", "inputs_hash")}
         store.raw_put(ui_authoring.progress_ref(store, candidate["submission_id"]), {"complete": True})
+        game_traces.record_row(store, {"kind": "server_check", "submission_id": candidate["submission_id"],
+                                       "passed": True})
         failed = api.builder.post("/game-test/publish", json=candidate)
         assert failed.status_code == 422
         assert game_testing.import_failure(failed.text) == ("failed", paths)

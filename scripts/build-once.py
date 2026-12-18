@@ -204,20 +204,33 @@ def run(work, sock, args):
     builder.review_input = render
     operations = set()
     scenarios = set()
+    reviewed = {}
     call = agent.game_api
     def game_api(path, **kwargs):
         nonlocal events
         assert agent.origin == origin
+        assert path.startswith('/game-test/') or path == '/games/schema'
+        if path == '/game-test/publish':
+            assert decisions and decisions[-1] and kwargs['body'] == reviewed
+            assert coverage == {False, True}
         if path not in operations:
             note('api', path=path if path.startswith('/game-test/') else 'other')
         try:
             result = call(path, **kwargs)
         except builder.BuildError as exc:
-            if path in {'/game-test/submissions', '/game-test/server-check'}:
+            if path in {'/game-test/submissions', '/game-test/server-check', '/game-test/publish'}:
                 note('validation_failed', detail=str(exc)[:600])
             raise
         operations.add(path)
+        if path == '/game-test/server-check':
+            note('server_check', passed=result['passed'], walks=result.get('walks_completed'),
+                 moves=result.get('moves_made'), states=result.get('states_visited'))
         if path == '/game-test/play':
+            assert result['status'] != 'published'
+            if result['status'] == 'review':
+                assert not any(k.startswith('build_once_games/') for k in db.client.docs)
+                reviewed.update({k: result[k] for k in ('submission_id', 'inputs_hash')})
+                note('awaiting_review', completed=len(result['completed']))
             events += len(kwargs['body'].get('events', []))
             if 'scenario' in result and result['scenario'] not in scenarios:
                 scenarios.add(result['scenario'])
@@ -234,6 +247,8 @@ def run(work, sock, args):
         if call_tool:
             def measured_tool(name, arguments):
                 result = call_tool(name, arguments)
+                if name in {'test_game_draft', 'test_game', 'make_game_materials'} and 'error' in result:
+                    note('tool_diagnostic', name=name, detail=result['error'][:500])
                 if name not in dynamic_tools and not (isinstance(result, dict) and 'error' in result):
                     dynamic_tools.add(name)
                     note('tool', name=name)
