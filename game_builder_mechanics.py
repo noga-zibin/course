@@ -28,7 +28,12 @@ from a fresh seeded newMatch. start is {state,turn,view,moves,player,seat,
 players,outcome,ply}. state is full synthetic state, turn is player IDs or null, view
 is first actor's view, moves is its legal_moves (or legal when present), player is
 the actor ID, seat its zero-based index, players the roster, ply the move count.
-Each yield gets the resulting observation. Example for a game that rotates turns:
+For simultaneous privacy checks, const other = yield {view_for:1}; returns just
+the view for synthetic seat 1 at the current ply. Use {view_for:null} for a spectator.
+Compare visible fields against hidden information immediately after a private action,
+before the turn passes. Up to 32 view queries per case, including after the final
+move. Queries do not advance play or count as moves. Each move yields the resulting
+observation. Example for a game that rotates turns:
 let r=start; const m=r.moves[0]; r=yield {move:m}; return r.seat===(start.seat+1)%r.players.length;
 Use your game's real mechanics. Return boolean true only on success. Positive and edge must
 end with an explicit {move:...}. Its exact move must also work via the UI. Negative
@@ -278,6 +283,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     target = None
     negative = case["kind"] == "negative"
     rejected = []
+    inspected = []
     fixture = None
     while True:
         ply = ctx["move_count"]
@@ -292,6 +298,18 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         if target:
             failure["before"] = _excerpt(target[0]["state"], 1000)
         done, request = step(observation)
+        while not done and isinstance(request, dict) and request.keys() == {"view_for"}:
+            viewer = request["view_for"]
+            if viewer is not None and (type(viewer) is not int or not 0 <= viewer < len(ctx["players"])):
+                raise ValueError("Use a synthetic seat index or null for the spectator.")
+            if len(inspected) >= 32 or budget <= 0:
+                raise ValueError("Too many view queries. Check only relevant seats and positions.")
+            budget -= 1
+            player_id = None if viewer is None else ctx["players"][viewer]["id"]
+            view = result["state"] if public else logic.call(
+                "viewFor", result["state"], player_id, ctx=ctx, seed=seed)
+            inspected.append({"ply": ply, "seat": viewer})
+            done, request = step(view)
         if done:
             if explore:
                 sample = {"sample": _excerpt(request, 5000), "ply": ply}
@@ -309,7 +327,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             raise ValueError("Too many mechanic actions. Shorten setup.")
         budget -= 1
         if isinstance(request, dict) and request.keys() == {"fixture"}:
-            if (not explore and case["kind"] != "edge") or target is not None or fixture is not None:
+            if (not explore and case["kind"] != "edge") or target is not None or fixture is not None or inspected:
                 raise ValueError("Only an edge case or probe may start with one fixture.")
             fixture = request["fixture"]
             result, ctx = _fixture(fixture, ctx, logic, MAX_MOVES_PER_MATCH)
@@ -376,6 +394,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
 
     evidence = {"seat": target[2], "ply": ctx["move_count"], "move": failure["attempted"],
                 "recent": list(recent), "terminal": result["turn"] is None}
+    if inspected:
+        evidence["views_checked"] = inspected
     if rejected:
         evidence["rejected"] = rejected
     if fixture:

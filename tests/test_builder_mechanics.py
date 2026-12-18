@@ -275,3 +275,35 @@ def test_edge_rejections_require_real_setup_and_a_playable_continuation(draft, c
         cases[2]["script"] = bad
         result = verify(draft, CHECKLIST, cases)
         assert not result["ok"] and error in result["error"], result
+
+
+def test_synthetic_views_use_same_position_and_cannot_replace_moves(draft, cases):
+    from game_platform.public_game_state import IDENTITY_VIEW
+
+    draft["all_state_public"] = False
+    draft["server_code"] = draft["server_code"].replace(IDENTITY_VIEW.strip(), """
+        game.viewFor = (state,id,ctx) => ({...state,
+            scores:[ctx.players.findIndex(p=>p.id===id)+1, state.turns]});
+    """)
+    cases[0]["script"] = """
+        const r=yield {move:{cell:4}};
+        const owner=yield {view_for:0};
+        const other=yield {view_for:1};
+        const spectator=yield {view_for:null};
+        return owner.scores[0]===1 && other.scores[0]===2 && spectator.scores[0]===0 &&
+            [owner,other,spectator].every(v=>v.scores[1]===r.ply && v.board[4]===0);
+    """
+    report = verify(draft, CHECKLIST, cases)
+    assert report["ok"], report
+    assert report["evidence"][0]["views_checked"] == [{"ply": 1, "seat": i} for i in (0, 1, None)]
+    assert report["steps"] == 11
+    for script, message in (
+        ("yield {view_for:null}; return true;", "explicit"),
+        ("yield {view_for:'id'}; return true;", "synthetic seat"),
+        ("yield {view_for:true}; return true;", "synthetic seat"),
+        ("yield {view_for:2}; return true;", "synthetic seat"),
+        ("for(let i=0;i<33;i++) yield {view_for:0}; return true;", "Too many view"),
+    ):
+        cases[0]["script"] = script
+        result = verify(draft, CHECKLIST, cases)
+        assert not result["ok"] and message in result["error"], result

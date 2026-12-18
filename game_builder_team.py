@@ -50,6 +50,8 @@ Check the request and conventional public rules independently. Use public search
 Compare essential actions, variants, scoring, end conditions, privacy, player counts and actionable UI
 against actual source, tests, coverage and images. Check for missing requirements even outside the plan.
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
+views_checked records synthetic seats queried at each ply, with null for a spectator.
+Verify the actual assertions about who could see hidden choices at that point.
 Coverage entries labeled fixture are synthetic boundary tests. Audit their setup, conservation,
 turn, legal choices and independent expectations against the actual source and rules. Reject
 impossible or circular setups. Use host-recorded setup and result excerpts and array totals,
@@ -150,6 +152,8 @@ Exercise every listed decision and distinctive action, including
 combinations, phases and constraints. Assert semantic effects, e.g. ownership, cards used, score or
 winner, not just that a function returned. Include a meaningful illegal move and an edge case.
 Derive expected actors and results independently from BEFORE the action and the published rules.
+For a private action use view_for to compare the actual views of its owner, another
+seat and a spectator at the same ply, including any last-action or history fields.
 For a skipped turn identify the seat that must act and why the skipped player cannot act.
 For scoring compute the expected winner or tie from the pieces, points or resources.
 Audit each assertion before submission. Comparing fields derived from the same value, such as
