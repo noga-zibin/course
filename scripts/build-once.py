@@ -64,11 +64,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('prompt', help="One short, synthetic player request")
     parser.add_argument('--store', type=Path, help='Save in a new private .sexp file outside the checkout')
-    parser.add_argument('--repair-fixture', action='store_true',
+    repair = parser.add_mutually_exclusive_group()
+    repair.add_argument('--repair-fixture', action='store_true',
                         help='Check a description typo fix on the bundled generic example')
+    repair.add_argument('--repair-server-fixture', nargs=2, metavar=('CORRECT', 'BROKEN'),
+                        help='Seed one server typo in the synthetic example and require exact restoration')
     parser.add_argument('--players', type=int, help='Require this supported seat count')
     parser.add_argument('--app', type=Path, default=Path('/opt/game-platform/game_platform/static/app'))
     args = parser.parse_args()
+    args.revision = args.repair_fixture or bool(args.repair_server_fixture)
     if args.store:
         args.store = args.store.absolute()
         if args.store.suffix != '.sexp' or args.store.resolve().is_relative_to(ROOT):
@@ -234,7 +238,7 @@ def run(work, sock, args):
         assert path.startswith('/game-test/') or path == '/games/schema'
         if path == '/game-test/publish':
             assert decisions and decisions[-1] and kwargs['body'] == reviewed
-            if not args.repair_fixture:
+            if not args.revision:
                 assert coverage == {False, True}
         if path not in operations:
             note('api', path=path if path.startswith('/game-test/') else 'other')
@@ -256,8 +260,9 @@ def run(work, sock, args):
             if result.get('suggestion_failure'):
                 note('guided_play_stalled', detail=str(result['suggestion_failure'])[:500])
             if result['status'] == 'review':
-                if args.repair_fixture:
-                    assert db.get_game(original.id).description == typo
+                if args.revision:
+                    stored = db.get_game(original.id)
+                    assert stored.description == seeded.description and stored.server_code == seeded.server_code
                 else:
                     assert not any(k.startswith('build_once_games/') for k in db.client.docs)
                 reviewed.update({k: result[k] for k in ('submission_id', 'inputs_hash')})
@@ -327,11 +332,20 @@ def run(work, sock, args):
     db.seed_game_catalog(GameCatalog({}, {}))
     platform = ScalablePlatform(store=db, computer_move_delay_seconds=0)
     app.state.platform = platform
-    if args.repair_fixture:
-        from game_platform.agent_import import GameSubmission, publish_new_game
+    if args.revision:
+        from game_platform.agent_import import GameSubmission, publish_new_game, verify_submission
         fixture = GameSubmission.model_validate_json((ROOT / 'examples/agent-game.json').read_text())
-        typo = fixture.description[0] + fixture.description
-        original = publish_new_game(platform, fixture.model_copy(update={'description': typo}))
+        if args.repair_server_fixture:
+            correct, broken = args.repair_server_fixture
+            if not correct or correct == broken or fixture.server_code.count(correct) != 1:
+                raise ValueError('Change one unique server fragment in the example.')
+            # Simulate a legacy defect only in the synthetic store. The replacement
+            # has to pass the real server, play, review and publication checks.
+            seeded = fixture.model_copy(update={'server_code': fixture.server_code.replace(correct, broken)})
+            original = publish_new_game(platform, seeded, package=verify_submission(fixture))
+        else:
+            seeded = fixture.model_copy(update={'description': fixture.description[0] + fixture.description})
+            original = publish_new_game(platform, seeded)
         note('seeded_example', players=fixture.allowed_player_counts)
     jobs = ReportBuild(db)
     version = db.get_bug_report(identifier)['updated_at']
@@ -357,16 +371,17 @@ def run(work, sock, args):
         assert {'/game-test/submissions','/game-test/server-check','/game-test/play'} <= operations
         assert 'read_contract' in dynamic_tools, "Agent did not read the authoring contract"
         assert events and peak > 0
-        if args.repair_fixture:
+        if args.revision:
             assert game.id == original.id and game.description == fixture.description
             assert game.server_code == fixture.server_code and game.rules == fixture.game_rules()
             assert game.import_package['unit_tests'] == fixture.unit_tests
+            assert game.import_package['declarative_ui'] == fixture.declarative_ui
             for locale, text in fixture.translations.items():
                 assert game.import_package['translations'][locale] == text.model_dump()
             assert 'read_current_game' in dynamic_tools
         else:
             assert previews and coverage == {False, True} and 'tests' in specialists
-        assert creation_units == ([] if args.repair_fixture else [units[1]])
+        assert creation_units == ([] if args.revision else [units[1]])
         assert len(models) == len(units)
         assert not interruptions and len(units) == 2 + len(specialists), "Expected one catalog check and author session"
         assert len(specialists) <= builder.MAX_SPECIALISTS and "review" in specialists

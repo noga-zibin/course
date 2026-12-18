@@ -94,4 +94,16 @@ scripts/run-local-check.sh /opt/game-platform/.venv/bin/python -I \
   'Fix the duplicated first letter in the description of the only game in the catalog.'
 ```
 
-Keep revision results separate from new-game success counts.
+To check a small server correction, use the same synthetic example in a new
+store. The two arguments specify one unique source fragment and its broken
+replacement. Only the local fixture starts with this defect. Require the
+original server code to be restored exactly after review. Confirm the
+description, rules, tests, interface, translations and game identity stayed
+intact. Keep revision results separate from new-game success counts.
+
+```bash
+work=$(mktemp -d)
+scripts/run-local-check.sh /opt/game-platform/.venv/bin/python -I \
+  scripts/build-once.py --repair-server-fixture 'n>=3' 'n>=2' --store "$work/local.sexp" \
+  'The only game ends one step too early. Fix the incorrect server finish threshold to match its rules.'
+```
