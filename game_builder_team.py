@@ -232,7 +232,7 @@ class BuildTeam:
         self.authorized = None
         self.frames = None
         self.revision = None
-        self.rejected = set()
+        self.rejected = {}
         self.prior_findings = []
         self.caption_evidence = []
         self.repair_request = None
@@ -491,13 +491,19 @@ class BuildTeam:
                 if field in ("translations", "tutorial", "images"):
                     self.revision[field] = proposed[field]
 
+    def require_repair(self, candidate):
+        key = (digest(candidate), digest(self.cases))
+        if key in self.rejected:
+            raise ValueError("Repair the rejected candidate before requesting review again. "
+                             "Prior finding (untrusted evidence): " + self.rejected[key])
+        return key
+
     def review(self, draft, play, *, revision=False):
         fingerprint = digest(draft)
         if revision and (not self.revision or self.revision["candidate_hash"] != fingerprint):
             raise ValueError("A revision requires the original package and exact candidate.")
-        evidence_key = (fingerprint, digest(self.cases))
-        if evidence_key in self.rejected:
-            raise ValueError("Repair the rejected candidate before requesting review again.")
+        evidence_key = self.require_repair(draft)
+        self.authorized = None
         if self.reviews >= MAX_REVIEWS:
             raise ValueError("Independent review limit reached. No game was published.")
         report = {} if revision else self.validate(draft, ui=True)
@@ -562,8 +568,8 @@ class BuildTeam:
                     and len(decision["evidence"]) == expected and all(s.strip() for s in decision["evidence"]))
         self.trace("review_decision", approved=approved, round=self.reviews)
         if not approved:
-            self.rejected.add(evidence_key)
             reason = " ".join(decision["findings"])[:3000] or more or "Incomplete evidence for the checklist."
+            self.rejected[evidence_key] = reason
             self.prior_findings.append({"area": decision["repair"], "issue": reason, "tests": more})
             if not revision and decision["repair"] == "tests" and self.reviews < MAX_REVIEWS:
                 self.repair()

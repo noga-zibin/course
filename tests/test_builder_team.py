@@ -91,7 +91,9 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
     play = {"completed": [{"moves": 4}]}
     with pytest.raises(ValueError, match="missing choice"):
         build.review(draft, play)
-    with pytest.raises(ValueError, match="rejected"):
+    with pytest.raises(ValueError, match="missing choice"):
+        build.require_repair(draft)
+    with pytest.raises(ValueError, match="rejected.*missing choice"):
         build.review(draft, play)
     assert build.authorized is None
     draft["rules"] = "fixed"

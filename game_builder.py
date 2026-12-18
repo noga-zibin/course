@@ -1449,6 +1449,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                             team.check_candidate(candidate, draft, call_tool, rehearsed_key, visual_key,
                                                  lambda: review_input(draft["declarative_ui"],
                                                                       draft["images"][0]["svg"], snapshots))
+                        team.require_repair(candidate)
                         tested = self.stage_tests(body, stage, walk_regressions, row.get("id"))
                         guided_restarts.clear()
                         play_progress = {}
