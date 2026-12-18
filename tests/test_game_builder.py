@@ -1252,6 +1252,11 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
             turn = advance(json.dumps(presentation))
             assert isinstance(turn, ReviewTurn), turn
             assert turn.inputs == preview
+            # A complete saved draft must not bypass the in-flight review or
+            # discard its structured callback when the CLI is interrupted.
+            if last_edit:
+                saved = call_tool("save_game_draft", {"fields": {"translations": {}}})
+                assert {"declarative_ui", "walkthrough", "translations"} <= set(saved["saved_fields"])
             raise game_builder.TransientBuildError("Lost session")
         assert schema is game_builder.VISUAL_REVIEW and inputs == preview
         revised = advance(json.dumps({"changes": [{"field": "ui_instructions", "source": "Tap a square."}],

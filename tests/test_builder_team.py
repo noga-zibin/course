@@ -108,7 +108,8 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
     assert calls == ["draft", "fixed"]
 
 
-def test_review_can_require_more_tests_without_replacing_accepted_cases(monkeypatch):
+@pytest.mark.parametrize("ui_error", [False, True])
+def test_review_can_require_more_tests_without_replacing_accepted_cases(monkeypatch, ui_error):
     original, extra = {"script": "accepted"}, {"script": "new"}
     runs = []
 
@@ -116,6 +117,8 @@ def test_review_can_require_more_tests_without_replacing_accepted_cases(monkeypa
         context = json.loads(prompt)
         if options["schema"] is team.SUITE:
             assert context["existing_cases"] == [original]
+            assert context["presentation"] == {"ui_code": "render"}
+            assert "premature" in instructions
             advance = options["advance"]
             _, schema = advance(json.dumps({"cases": [{"script": "mistake"}], "defect": ""}))
             assert schema is team.FIX_CASE
@@ -128,7 +131,7 @@ def test_review_can_require_more_tests_without_replacing_accepted_cases(monkeypa
     def verify(draft, mechanics, cases, *, ui=False):
         assert cases[0] == original
         runs.append((ui, len(cases)))
-        if cases[-1]["script"] == "mistake":
+        if ui == ui_error and cases[-1]["script"] == "mistake":
             return {"ok": False, "case": 2}
         return {"ok": True}
 
@@ -136,10 +139,10 @@ def test_review_can_require_more_tests_without_replacing_accepted_cases(monkeypa
     build = host(respond)
     build.lock({"mechanics": ["Required choice"]})
     build.cases = [original]
-    draft = {"declarative_ui": {}}
+    draft = {"declarative_ui": {"ui_code": "render", "assets": {"large": "image"}}}
     build.review(draft, {})
     assert build.authorized == team.digest(draft)
-    assert runs == [(True, 1), (False, 2), (False, 2), (True, 2)]
+    assert runs == [(True, 1), (False, 2)] + [(True, 2)] * ui_error + [(False, 2), (True, 2)]
     assert build.reviews == 2 and build.repairs == 1
 
 

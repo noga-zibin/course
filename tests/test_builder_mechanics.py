@@ -48,6 +48,18 @@ def test_verification_plays_from_initial_state_and_matches_ui_events(draft, case
     assert report["evidence"][1]["ply"] == 1
     assert report["evidence"][2]["terminal"]
     assert "cell_2" in report["evidence"][2]["path"]
+    assert len(json.loads(report["evidence"][0]["enabled_before_each_event"])) == 1
+
+
+def test_supplemental_path_must_emit_the_first_move_only_at_the_end(draft, cases):
+    cases[0]["script"] = """
+        const tap={type:"tap",id:"cell_4"};
+        const r=yield {move:{cell:4},events:[tap,tap]};
+        return r.state.board[4]===0;
+    """
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert not report["ok"] and report["case"] == 1
+    assert "must end by emitting" in report["error"]
 
 
 def test_bot_setup_and_private_view_obey_the_game_contract(draft, cases):
