@@ -94,4 +94,6 @@ def test_stalled_guided_play_describes_failure_without_advancing(api, monkeypatc
     failure = preview["suggestion_failure"]
     assert failure["area"] == "presentation" and failure["ply"] == 0
     assert failure["problem"] == "no action for this move"
+    assert failure["replay"]["message"]["view"] == before["view"]
+    assert "move" in failure["replay"]
     assert api.ok("POST", "/game-test/play", json=common) == before

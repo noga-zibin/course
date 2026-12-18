@@ -606,6 +606,11 @@ def test_generated_materials_replay_original_rules(public):
     assert replay["length"] == len(rehearsal["turns"])
     assert replay["actions"][-1]["move"] == rehearsal["turns"][-1]["move"]
     assert replay["actions"][-1]["ply"] == replay["length"] - 1
+    from game_platform.game_ui_actions import ui_message
+    opening = rehearsal["turns"][0]
+    view = ui_message(None, {"state": rehearsal["initial_view"], "turn": [opening["player"]]},
+                      opening["ctx"], 0, rehearsal["seed"], public_rules_state=True)
+    rehearsal["ui_regressions"] = [{"message": view, "move": opening["move"]}]
     material = game_builder_materials.complete(
         draft, rehearsal,
         ["Make a line of three.", "Take a square.", "Block a line.", "Make another threat.", "End the game."],

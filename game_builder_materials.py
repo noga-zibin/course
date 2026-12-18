@@ -313,6 +313,16 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
     steps = rehearsal["turns"]
     spec = draft["declarative_ui"]
     ui = DeclarativeLogic(spec, draft_diagnostics=True)
+    for regression in rehearsal.get("ui_regressions", []):
+        message = {**regression["message"], "strings": spec.get("strings", {})}
+        try:
+            frame = ui.reduce(message)
+            actions = scene_event(ui, message, frame, regression["move"], budget=180,
+                                  depth=16, return_path=True, diagnose=True, distinct_targets=True)
+            replay_actions(ui, message, frame, regression["move"], actions, distinct_targets=True)
+        except ValueError as exc:
+            raise ValueError(f"Previous guided play failure at ply {message['move_count']}, "
+                             f"seat {message['my_player_index']}: {exc}") from exc
     card_game = draft.get("category") in CARD_CATEGORIES
     public = draft["all_state_public"]
     schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}

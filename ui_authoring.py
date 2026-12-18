@@ -322,6 +322,11 @@ def suggest_events(body, progress, *, diagnostic=None):
                 diagnostic.update(area=area, actor=seat, ply=move_number, seed=trial["seed"],
                                   problem=str(exc)[:1200],
                                   view=json.dumps(progress["message"]["view"], ensure_ascii=False)[:1200])
+                if area == "presentation" and "no offered UI action" in str(exc):
+                    # Only synthetic player-visible input, never hidden server state.
+                    replay = {"message": progress["message"], "move": move}
+                    if len(json.dumps(replay)) <= 128_000:
+                        diagnostic["replay"] = replay
             break
         events.extend(path)
         if trial["index"] != scenario or trial["failure"]:

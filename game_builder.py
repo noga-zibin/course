@@ -2141,6 +2141,14 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         if result.get("status") == "playing":
                             result = resume_guided_play(result)
                         if not team.repair_request and (failed := result.get("suggestion_failure")):
+                            replay = failed.pop("replay", None)
+                            if replay and rehearsal is not None:
+                                regressions = rehearsal.setdefault("ui_regressions", [])
+                                if replay not in regressions and len(regressions) < CANDIDATE_TESTS:
+                                    regressions.append(replay)
+                            if attempts >= CANDIDATE_TESTS:
+                                raise ReviewFailed("Guided play still cannot complete the action. " +
+                                                   str(failed["problem"])[:1000])
                             team.repair_request = (failed["area"], "Guided play stalled. Verify the legal "
                                                    "move and its exact UI path, including forced actions. "
                                                    + json.dumps(failed, ensure_ascii=False)[:3000])
@@ -2405,7 +2413,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                 return {"outcome": "incomplete", "message": "The build ended before the game was published."}
             return reply
         except ReviewFailed as exc:
-            raise BuildError("Independent review still found problems: " + str(exc)[:1500]) from None
+            raise BuildError("Build validation still found problems: " + str(exc)[:1500]) from None
         except Published:
             return {"message": ("Your game has been updated. Keep chatting here to revise it."
                                 if game_id else "Your game is ready. Keep chatting here to revise it.")}
