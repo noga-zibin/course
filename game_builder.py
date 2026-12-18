@@ -1933,7 +1933,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             "Check the first three actions with test_javascript when selection is complex. "
                             "Make all legal choices reachable through the scene, including rolls, passes "
                             "and special actions. Use the rendered pieces, cards and destinations for "
-                            "choices involving those objects. Show game information "
+                            "choices involving those objects. "
+                            "Render the next choices in the SAME reducer call that saves a selection. "
+                            "No state_changed arrives until a move is made. When a selected object has "
+                            "only one legal action, tap can emit that exact move directly. For multiple "
+                            "actions show destinations or a contextual choice. Show the information "
                             "players need to decide, such as whose turn it is and any remaining resources. "
                             "Explain automatic actions and skipped turns. Show who won or drew and the final "
                             "scores where applicable. Use actual player-visible state, never assume the "
@@ -2093,6 +2097,14 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                 "body and view_fields. Keep unchanged code out of changes.", PRIVATE_RULES_REVIEW)
                     guidance = " " + RULE_BODY_BINDINGS if phase == 0 else ""
                     if phase == 0 and repairing is not None:
+                        if "SyntaxError" in str(exc) and "server_code" in draft:
+                            where = re.search(r"<input>:(\d{1,7}):(\d{1,7})", str(exc))
+                            if where:
+                                line, column = map(int, where.groups())
+                                lines = draft["server_code"].splitlines()
+                                if 1 <= line <= len(lines):
+                                    excerpt += (" Generated line near parser error: " +
+                                                json.dumps(lines[line - 1][max(0, column - 240):column + 160]))
                         malformed = [{"field": field["name"], "definition": field["definition"], **error}
                                      for field, error in malformed_definitions(repairing)]
                         if malformed:

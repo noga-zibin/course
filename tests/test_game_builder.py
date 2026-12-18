@@ -696,6 +696,14 @@ def test_rehearsal_diagnostics_report_what_a_tap_emitted():
         scene_event(ui, {}, frame, "expected", diagnose=True)
 
 
+def test_rehearsal_diagnostics_include_choices_after_selection():
+    frame = {"scene": {"controls": [{"id": "select"}]}}
+    selected = {"scene": {"controls": [{"id": "confirm"}]}, "local_state": "chosen"}
+    ui = SimpleNamespace(reduce=lambda message, local: selected if not local else {"make_move": "wrong"})
+    with pytest.raises(ValueError, match="tap confirm -> wrong.*after select state=chosen"):
+        scene_event(ui, {}, frame, "expected", diagnose=True)
+
+
 def test_free_play_fallback_must_be_offered_legal_and_prefer_the_exact_move():
     ui = SimpleNamespace(reduce=lambda message, _: {"make_move": message["event"]["id"]})
     frame = {"scene": {"controls": [{"id": "one"}, {"id": "two"}]}}

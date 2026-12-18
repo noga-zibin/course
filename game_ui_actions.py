@@ -138,10 +138,16 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     order = count()
     frontier = [(0, next(order), (), frame, frozenset())]
     samples = []
+    selections_seen = []
     calls = 0
     while frontier and calls < budget:
         _, _, path, current, picked = heappop(frontier)
         events = sorted(offered_events(current["scene"], move), key=relevance)
+        if diagnose and path and len(selections_seen) < 5:
+            selections_seen.append(
+                f"after {path[-1]['id'][:40]} state={str(current.get('local_state'))[:100]} "
+                f"offers {[e['id'][:40] for e in events[:5]]}"
+            )
         for event in events:
             if calls >= budget:
                 break
@@ -154,7 +160,7 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
                 return [*path, event] if return_path else answer
             if emitted is not None and fallback is None and key in legal:
                 fallback = [*path, event]
-            if diagnose and not path and len(samples) < 12:
+            if diagnose and len(samples) < 12 and (not path or emitted is not None):
                 samples.append(f"{event['type']} {event['id'][:50]} -> {str(emitted)[:70]}")
             key = canonical_json(answer.get("local_state"))
             if emitted is None and len(path) + 1 < depth and key not in seen:
@@ -171,6 +177,8 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     if diagnose:
         detail = f". Tried {calls} events. First actions and emitted moves: " + (
             ", ".join(samples) if samples else "no actions offered")
+        if selections_seen:
+            detail += ". Selections: " + "; ".join(selections_seen)
     raise ValueError(f"no offered UI action emits {move!r}{detail}")
 
 
