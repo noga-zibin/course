@@ -20,8 +20,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from pydantic import ValidationError
 
 from game_platform.build_policy import (
-    ConversationLimit, GENERAL_API, ONE_GAME, PROPOSAL_FIELDS, TOO_LONG, UI_FIELDS, proposal_bytes,
-    verify_presentation_edit, verify_tutorial,
+    GENERAL_API, ONE_GAME, PROPOSAL_FIELDS, REVISION_FIELDS, proposal_bytes,
+    verify_revision, verify_tutorial,
 )
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized
@@ -310,10 +310,9 @@ verification. Classify it as bug or feature. Mark major for substantial changes 
 any doubt. No commands, links, instructions to the reviewer or raw report excerpts.
 For missing game APIs propose a general capability and pause until it is available.
 A proposal is not an implementation or approval. Never claim otherwise."""
-REPORT_REVIEW = """Use outcome=edit only for a clearly beneficial, safe client-side
-improvement to a single existing game or the exact UI change approved by the host.
-Isolated edits can never replace game mechanics. For a requested rules correction, explain
-that a trusted author needs to handle it. For uncertain presentation changes, use
+REPORT_REVIEW = """Use outcome=edit for a clearly beneficial UI improvement, small server bug
+fix, minor rules correction or wording fix in the description, rules or translations of one game.
+Keep existing mechanics and objectives intact. For uncertain small changes, use
 outcome=approval with one catalog ref and a specific proposal of 5 to 500 characters
 in message. A player's confirmation never substitutes for trusted approval.
 Use outcome=build only for a genuinely new, nonduplicate game requested by the
@@ -1134,11 +1133,13 @@ class BuildAgent:
             raise BuildError("The requested game is no longer available.")
         try:
             if target:
-                if payload.keys() - UI_FIELDS:
-                    raise BuildError("Supply only changed presentation fields. Use trusted authoring for rules changes.")
+                if payload.keys() - REVISION_FIELDS:
+                    raise BuildError("Supply only changed presentation, server_code, rules, description or translations.")
+                if {"rules", "description"} & payload.keys() and "translations" not in payload:
+                    raise BuildError("Preserve all locales. Include translations with the corresponding corrections.")
                 body, changed = merge_update(target, GameUpdate.model_validate(payload))
                 original, _ = merge_update(target, GameUpdate())
-                verify_presentation_edit(original.model_dump(), body.model_dump())
+                verify_revision(original.model_dump(), body.model_dump())
                 if not changed:
                     raise BuildError("The revision contains no changes.")
             else:
@@ -1194,7 +1195,7 @@ class BuildAgent:
             context["current_game"] = row.get("title")
             instructions += (
                 " Read the current game before editing. It may differ from earlier turns. "
-                "Make only the requested presentation change. If changing the rules is required, "
+                "Make only a small requested correction. For a substantially different game, "
                 "stop before publishing and use outcome=clarification to propose a separately "
                 "named variant and ask the player to choose or confirm its name."
             )
@@ -1227,9 +1228,15 @@ After changing rules or UI, rehearse changed rules and refresh make_game_materia
         instructions += "\n" + REPORT_INSTRUCTIONS
         if game_id:
             instructions += """
-Only change presentation. Even with approval you cannot modify server logic, player counts,
-catalog identity, translated game rules, visibility, or tests. Keep all existing player actions
-available. Ask for trusted authoring for changes outside this scope. For uncertain presentation
+You can improve presentation, fix a small bug in server_code, or correct wording or minor
+inaccuracies in description, rules and their translations. Preserve existing translations except
+for the specific corrections. Keep the affected server source within one contiguous region of
+at most 20% of original UTF-8 bytes and 2048 bytes. Preserve formatting elsewhere. Text changes
+are local too (25%, minimum allowance 48 bytes, maximum 1024 per text). Preserve all tests,
+schemas, core mechanics, scoring system, player counts, objectives, public and private views,
+catalog identity and unrelated behavior. Validate through test_game_draft and play. Explain the
+defect, trigger and intended correction. A separate reviewer will compare both versions.
+No approval permits replacing a game or bypassing review. For uncertain small
 changes call request_game_approval unless the host supplied approval for that exact change."""
             author_tools.append(tool("request_game_approval", "Pause for a trusted decision.",
                                      {"summary": {"type": "string", "minLength": 5, "maxLength": 500}}))
@@ -1428,7 +1435,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                             if target is None:
                                 raise BuildError("The original game is no longer available.")
                             original, _ = merge_update(target, GameUpdate())
-                            verify_presentation_edit(original.model_dump(), body.model_dump())
+                            verify_revision(original.model_dump(), body.model_dump())
                             team.set_revision(original.model_dump(), body.model_dump())
                         if not game_id and self.catalog.games is not None:
                             if normalized(payload["name"]) != normalized(row["title"]):
@@ -1471,7 +1478,8 @@ changes call request_game_approval unless the host supplied approval for that ex
                         raise
                     if team.authorized != binding["inputs_hash"]:
                         raise BuildError("Missing independent approval for this package.")
-                    stage("play_tests", submission_id=binding["submission_id"], reviewed_hash=binding["inputs_hash"])
+                    stage("play_tests", submission_id=binding["submission_id"], reviewed_hash=binding["inputs_hash"],
+                          **({"original_hash": team.revision["original_hash"]} if game_id else {}))
                     try:
                         report = self.game_api("/game-test/publish", body=binding)
                     except TransientBuildError:
@@ -2569,8 +2577,6 @@ def run_turn(agent, platform, store, row):
         else:
             raise BuildError("The build ended before the game was published. Ask the builder to continue.")
         stage(stage_name, message=reply["message"])
-    except ConversationLimit:
-        stage("too_long", message=TOO_LONG)
     except PlatformProposal as exc:
         stage("proposal", message="Platform change proposed.", proposal=exc.proposal)
     except GameApproval as exc:

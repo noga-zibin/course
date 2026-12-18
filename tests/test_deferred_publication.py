@@ -135,3 +135,41 @@ def test_build_release_must_own_the_live_job_and_consumes_its_authorization(api)
     assert store.raw_get(header)["game_id"] == result["game_id"]
     assert jobs.stage(row) == "ready"
     assert api.ok("POST", path, json=binding) == result
+
+
+def test_isolated_small_server_edit_binds_both_versions_and_keeps_tests(api):
+    from game_platform.agent_import import GameUpdate, merge_update
+    from game_platform.game_builder import BuildAgent
+    from game_platform.game_builder_team import digest
+    from game_platform.report_build import ReportBuild
+
+    original = submit(api)
+    complete(api, original)
+    path = "/game-test/publish"
+    identifier = api.ok("POST", path, json=original)["game_id"]
+    platform = api.client.app.state.platform
+    store = platform._store
+    source, _ = merge_update(platform.find_game_by_id(identifier), GameUpdate())
+    report_id = "e" * 32
+    store.raw_put(store.ref("bug_reports", report_id),
+                  {"id": report_id, "status": "open", "updated_at": "v2",
+                   "reporter_user_id": "synthetic", "game_id": identifier})
+    jobs = ReportBuild(store)
+    jobs.poll(report_id, "v2")
+    row = jobs.claim(report_id)
+    revised = source.server_code + "\n// clarified"
+    agent = BuildAgent("builder", "http://127.0.0.1")
+    body, _, changed = agent.prepare_candidate({"package": {"server_code": revised}}, identifier, platform)
+    assert changed == {"server_code"} and body.unit_tests == source.unit_tests
+    submission = api.ok("POST", "/game-test/submissions", json={
+        "build_id": report_id, "game_name": body.name, "body": body.model_dump(exclude_none=True),
+        "defer_publication": True})
+    binding = {key: submission[key] for key in ("submission_id", "inputs_hash")}
+    complete(api, binding)
+    authorization = dict(stage="play_tests", submission_id=binding["submission_id"],
+                         reviewed_hash=binding["inputs_hash"])
+    jobs.update(row, **authorization, original_hash="wrong")
+    assert api.request("POST", path, json=binding).status_code == 409
+    jobs.update(row, **authorization, original_hash=digest(source.model_dump()))
+    assert api.ok("POST", path, json=binding)["game_id"] == identifier
+    assert platform.find_game_by_id(identifier).server_code == revised

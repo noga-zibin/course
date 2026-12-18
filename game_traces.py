@@ -1290,9 +1290,11 @@ def make_router(platform_dependency, require_local):
                     jobs = ReportBuild(store)
                     job = jobs.publication_job(submission["build_id"], submission)
                     if target:
-                        from game_platform.build_policy import verify_presentation_edit
+                        from game_platform.build_policy import verify_revision
                         original, _ = merge_update(target, GameUpdate())
-                        verify_presentation_edit(original.model_dump(), merged.model_dump())
+                        if job.get("original_hash") != _submission_hash(original.model_dump(), deferred=True):
+                            raise ConflictError("The original game differs from the version examined by the reviewer")
+                        verify_revision(original.model_dump(), merged.model_dump())
                 if target is None:
                     game = publish_new_game(platform, candidate, verified)
                 elif changed:

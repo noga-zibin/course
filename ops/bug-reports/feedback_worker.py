@@ -276,13 +276,14 @@ def finish(state, job, delivery=None, *, event="review completed"):
         log_event(db, job["seq"], event)
 
 
-def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=(), allow_compaction=False):
+def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=(), security_review=False):
     # Match a worker-generated rejection and add fixed guidance without passing job error text through.
     if job["error"] == f"review: ReviewResultError: {CLOSURE_ASSESSMENT_ERROR}":
         prompt += (" The worker rejected the previous closure because its score or changes_summary was missing. "
                    + CLOSURE_ASSESSMENT_INSTRUCTIONS)
     if row.get("automatic") or not row.get("reporter_user_id"):
-        return agent.invoke(repo, prompt, agent.REPORT, thread_file=thread, run=job["run"], images=images)
+        return agent.invoke(repo, prompt, agent.REPORT, thread_file=thread, run=job["run"], images=images,
+                            security_review=security_review)
     path = repo.parent / "public-analysis.txt"
     if live_updates:
         prompt += (f" Before lengthy work, write one short player-facing initial assessment to {path}. "
@@ -292,7 +293,7 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     next_check = 0
     with ThreadPoolExecutor(max_workers=1) as pool:
         turn = pool.submit(agent.invoke, repo, prompt, agent.REPORT, thread_file=thread,
-                           run=job["run"], images=images, allow_compaction=allow_compaction)
+                           run=job["run"], images=images, security_review=security_review)
         while not turn.done():
             if time.monotonic() >= next_check:
                 next_check = time.monotonic() + 5
@@ -412,7 +413,7 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game)
             f"{CLOSURE_ASSESSMENT_INSTRUCTIONS} "
             "Always supply investigation, rationale, a concise public message "
             "and next_steps for pending work. Leave game_id empty.")
-        result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False), True,
+        result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False, security_review=True), True,
                                 current_state=row.get("feedback_state"))
         if result.get("game_id") or result["scope"] == "game_change":
             raise ReviewResultError("Platform review cannot change a game")
@@ -463,7 +464,7 @@ def restricted_turn(state, config, job, row, api, policy):
         finish(state, job, event="review superseded")
         return None
     if stage == "too_long":
-        raise agent.ConversationLimit()
+        return disposition("You can continue in this conversation.", state="pending_user", too_long=False)
     if stage == "proposal":
         return platform_review(state, config, job, row, api, policy, reply["proposal"],
                                bool(reply.get("game_id") or reply.get("draft_name")))
@@ -485,17 +486,11 @@ def investigate(state, config, job, row, evidence, api):
     direct = bool(policy["preauthorized"] and row.get("reporter_user_id") and not row.get("automatic")
                   and not row.get("platform_proposal") and not row.get("game_approval"))
     if direct:
-        # A previous limit notice must not block a fresh trusted investigation.
         result = trusted_turn(state, config, job, row, evidence, api, policy)
-        if row.get("too_long"):
-            result["too_long"] = False
     else:
-        try:
-            if row.get("too_long"):
-                raise agent.ConversationLimit()
-            result = restricted_turn(state, config, job, row, api, policy)
-        except agent.ConversationLimit:
-            result = disposition(agent.TOO_LONG, too_long=True)
+        result = restricted_turn(state, config, job, row, api, policy)
+    if result is not None and row.get("too_long"):
+        result["too_long"] = False
     if result is None:
         return None
     return {"result": result, "expected": row["updated_at"], "status": row["status"], "trusted": direct}
@@ -546,7 +541,7 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
                           and job["source"] != "followup")
         result = checked_result(
             conversation_turn(repo, prompt, thread, row, job, api, initial_update,
-                              images=images, allow_compaction=True), contactable,
+                              images=images), contactable,
             handled_reply=job["source"] == "reply" and (row["status"] == "handled" or row.get("reply_to_handled", False)),
             current_state=row.get("feedback_state"),
         )

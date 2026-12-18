@@ -93,7 +93,6 @@ def main():
 def run(work, sock, args):
     from game_platform import game_builder as builder, game_builder_codex as cli, game_builder_preview as preview
     from game_platform.api import create_app
-    from game_platform.build_policy import COMPACT_AT, STOP_PERCENT
     from game_platform.game_catalog import GameCatalog
     from game_platform.game_builder_source import CoreRepository, CoreSnapshot
     from game_platform.report_build import ReportBuild
@@ -169,16 +168,20 @@ def run(work, sock, args):
 
     # Collect bounded operational measurements, never authentication or game packages.
     peak, fraction, previews, events = 0, 0, 0, 0
-    check = cli.check_context
+    compactions = 0
+    check = cli.is_compaction
     def usage(method, params):
-        nonlocal peak, fraction
+        nonlocal peak, fraction, compactions
         if method == 'thread/tokenUsage/updated':
             used = params['tokenUsage']
             size = used['last']['totalTokens']
-            limit = min(COMPACT_AT, used.get('modelContextWindow') or COMPACT_AT)
-            peak, fraction = max(peak, size), max(fraction, size / limit)
-        check(method, params)
-    cli.check_context = usage
+            peak = max(peak, size)
+            if limit := used.get('modelContextWindow'):
+                fraction = max(fraction, size / limit)
+        if method == 'thread/compacted':
+            compactions += 1
+        return check(method, params)
+    cli.is_compaction = usage
     corrections = interruptions = 0
     specialists = []
     decisions = []
@@ -277,8 +280,7 @@ def run(work, sock, args):
                  additional_tests=verdict["additional_tests"][:500])
         return raw
     agent.respond = respond
-    note('local', port=port, commit=commit, store=type(db.client).__name__, compact_at=COMPACT_AT,
-         stop_percent=STOP_PERCENT)
+    note('local', port=port, commit=commit, store=type(db.client).__name__)
     req = Request(origin+'/bug-reports', data=json.dumps({'text':args.prompt,'build':True}).encode(),
                   headers={'Content-Type':'application/json','X-User-Id':user.id,'X-User-Password':user.password})
     with build_opener(ProxyHandler({})).open(req, timeout=10) as response:
@@ -297,7 +299,7 @@ def run(work, sock, args):
         result = jobs.poll(identifier, version)
         note('result', stage=result['stage'], sessions=len(units), peak_tokens=peak,
              interruptions=interruptions, corrections=corrections,
-             max_context_percent=round(100*fraction, 2), previews=previews, play_events=events)
+             compactions=compactions, max_context_percent=round(100*fraction, 2) if fraction else None, previews=previews, play_events=events)
         if result['stage'] != 'ready':
             # Operator-provided test fixtures only. Never run this against a real report.
             note('diagnostic', detail=result.get('message','')[:600])
@@ -312,7 +314,7 @@ def run(work, sock, args):
         assert game.import_package['walkthrough'] and game.import_package['declarative_ui']
         assert {'/game-test/submissions','/game-test/server-check','/game-test/play'} <= operations
         assert 'read_contract' in dynamic_tools, "Agent did not read the authoring contract"
-        assert previews and events and fraction < STOP_PERCENT / 100 and peak > 0
+        assert previews and events and peak > 0
         assert not interruptions and len(units) == 2 + len(specialists), "Expected one catalog check and author session"
         assert len(specialists) <= builder.MAX_SPECIALISTS and {"tests", "review"} <= set(specialists)
         assert decisions and decisions[-1] and len(decisions) <= builder.MAX_REVIEWS and coverage == {False, True}

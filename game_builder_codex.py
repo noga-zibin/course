@@ -13,9 +13,9 @@ import time
 import uuid
 
 if __package__:
-    from .build_policy import COMPACT_AT, check_context
+    from .build_policy import CompactedReview, is_compaction
 else:  # Standalone feedback service, outside the web package.
-    from build_policy import COMPACT_AT, check_context
+    from build_policy import CompactedReview, is_compaction
 
 MODEL = "gpt-6-luna"
 IDLE_SECONDS = 240
@@ -79,7 +79,6 @@ def command(unit, *, web_search=False):
         arguments.extend(["--disable", feature])
     search_mode = "live" if web_search else "disabled"
     arguments.extend([
-        "-c", f"model_auto_compact_token_limit={COMPACT_AT}",
         "-c", 'approval_policy="never"', "-c", 'sandbox_mode="read-only"',
         "-c", f'web_search="{search_mode}"', "-c", "mcp_servers={}", "-c", "memory.enabled=false",
         "--enable", "skip_host_skill_discovery",
@@ -89,6 +88,8 @@ def command(unit, *, web_search=False):
 
 class Session:
     """Read only the JSON-RPC events needed for an ephemeral authoring thread."""
+
+    security_review = False
 
     def __init__(self, process):
         self.process = process
@@ -145,7 +146,9 @@ class Session:
         self.send({"method": "initialized"})
 
     def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
-            web_search=False, effort="medium", advance=None, inputs=(), login=None, timeout_seconds=None):
+            web_search=False, effort="medium", advance=None, inputs=(), login=None, timeout_seconds=None,
+            security_review=False):
+        self.security_review = security_review
         tools = list(tools)
         self.allowed_tools = {tool["name"] for tool in tools}
         self.initialize()
@@ -197,7 +200,10 @@ class Session:
         while True:
             event = self.read(deadline)
             method, params = event.get("method"), event.get("params", {})
-            check_context(method, params)
+            if is_compaction(method, params):
+                if self.security_review:
+                    raise CompactedReview("Review context was compacted. A fresh review is required.")
+                continue
             if method is None and event.get("id") == request_id and "error" in event:
                 raise CodexError("Codex could not start the build turn. Try again in this chat.")
             if method == "item/tool/call" and call_tool and params.get("threadId") == thread_id:

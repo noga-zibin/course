@@ -11,7 +11,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parents[1]))
-from build_policy import COMPACT_AT, ConversationLimit, GENERAL_API, TOO_LONG, check_context, proposal_bytes
+from build_policy import CompactedReview, GENERAL_API, is_compaction, proposal_bytes
 from game_builder_codex import Session
 
 MODEL = "gpt-6.2-sol"
@@ -67,7 +67,7 @@ def stop_review(run):
                    capture_output=True, timeout=10)
 
 
-def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), allow_compaction=False):
+def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), security_review=False):
     # Never resume a CLI thread. Only trusted direct turns receive their own
     # saved evidence. In particular an approval cannot resume a player session.
     unit = review_unit(run or str(uuid.uuid4()))
@@ -76,7 +76,7 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), all
             "-p", "CPUQuota=75%", "-p", "TasksMax=128", "-p", "Nice=10", "-p", "UMask=0077",
             "-p", "RuntimeMaxSec=600", "-p", "TimeoutStopSec=3", "-p", "KillMode=control-group",
             "--working-directory", str(repo), "codex", "app-server", "--listen", "stdio://",
-            "-c", f"model_auto_compact_token_limit={COMPACT_AT}", "--disable", "multi_agent",
+            "--disable", "multi_agent",
             "--disable", "multi_agent_v2"]
     parent = os.environ.get("BUILDPLAY_FEEDBACK_PARENT")
     if parent in ("buildplay-feedback.service", "buildplay-feedback-evaluation.service"):
@@ -101,8 +101,8 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), all
             while True:
                 event = session.read(deadline)
                 method, params = event.get("method"), event.get("params", {})
-                if not allow_compaction:
-                    check_context(method, params)
+                if security_review and is_compaction(method, params):
+                    raise CompactedReview("Retry proposal review with fresh context")
                 if method and "id" in event:
                     session.deny(event)
                 elif event.get("error"):

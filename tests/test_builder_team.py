@@ -335,3 +335,44 @@ def test_replay_helper_freezes_indices_and_requests_real_moves():
     replay["move_indices"] = ["invalid"]
     with pytest.raises(ValueError, match="move_indices"):
         team.bind_replay(case, example)
+
+
+def test_revision_requires_a_fresh_review_of_the_original_and_the_exact_change():
+    original = {"declarative_ui": {}, "server_code": "function allowed(n) { return n > 10; }",
+                "rules": "At least ten.", "description": "A gme."}
+    changed = {**original, "server_code": original["server_code"].replace(">", ">="), "description": "A game."}
+    requests = []
+
+    def review(instructions, prompt, **options):
+        assert options["security_review"] and not options["tools"]
+        data = json.loads(prompt)
+        assert data["comparison"]["original_server_code"] == original["server_code"]
+        assert data["comparison"]["original_description"] == original["description"]
+        assert data["candidate"]["server_code"] == changed["server_code"]
+        requests.append(data)
+        if len(requests) == 1:
+            raise team.CompactedReview()
+        return json.dumps({"approved": True, "repair": "none", "findings": [],
+                           "evidence": ["Boundary is now inclusive as documented."]})
+
+    build = host(review)
+    build.set_revision(original, changed)
+    with pytest.raises(ValueError, match="exact candidate"):
+        build.review(original, {}, revision=True)
+    build.review(changed, {}, revision=True)
+    assert len(requests) == 2 and requests[0] == requests[1]
+    assert build.authorized == team.digest(changed)
+    assert build.revision["original_hash"] == team.digest(original)
+
+
+def test_compacted_reviews_cannot_authorize_even_after_all_retries():
+    def review(*args, **options):
+        raise team.CompactedReview()
+
+    build = host(review)
+    original = {"declarative_ui": {}, "rules": "One"}
+    changed = {**original, "rules": "One."}
+    build.set_revision(original, changed)
+    with pytest.raises(ValueError, match="fresh context"):
+        build.review(changed, {}, revision=True)
+    assert build.authorized is None and build.count == team.MAX_REVIEWS

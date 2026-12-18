@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from game_platform import agent_attachments as media, observability
-from game_platform.build_policy import ONE_GAME, TOO_LONG, proposal_bytes
+from game_platform.build_policy import ONE_GAME, proposal_bytes
 from game_platform.paging import decode_cursor, encode_cursor, page_size
 
 
@@ -453,8 +453,6 @@ def changed_report(row, change, *, changed_by, now):
         # Authorization is checked in the same transaction as appending the message.
         if row.get("automatic") or row.get("reporter_user_id") != change["author_id"]:
             raise HTTPException(404, "Feedback not found")
-        if row.get("too_long") and not change.get("trusted_reply"):
-            raise HTTPException(409, TOO_LONG)
         return {**row, "too_long": False, "platform_proposal": None, "game_approval": False, "resume_game": False,
                 "build_stage": None, "reply_to_handled": row["status"] == "handled" or row.get("reply_to_handled", False),
                 "previous_closed_state": row.get("feedback_state") if row["status"] == "handled" else row.get("previous_closed_state"),
@@ -707,9 +705,9 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
             raise HTTPException(404, "Feedback not found")
         return row
 
-    def reporter_view(item, trusted):
-        # Older trusted reviews could hit the isolated runner's cutoff.
-        if trusted and item.get("too_long"):
+    def reporter_view(item):
+        # Reopen conversations closed by the retired context limit, including on older clients.
+        if item.get("too_long"):
             return {**item, "too_long": False}
         return item
 
@@ -720,14 +718,14 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         owner = is_feedback_owner(user, settings)
         trusted = can_review_feedback(user, settings)
         return {"trusted": trusted, "owner": owner,
-                "items": [reporter_view(item, trusted) for item in platform._store.user_feedback(user.id)]}
+                "items": [reporter_view(item) for item in platform._store.user_feedback(user.id)]}
 
     @router.get("/me/feedback/{identifier}")
     def feedback_detail(identifier: str, request: Request, platform=Depends(platform_dependency),
                         caller=Depends(caller_dependency)):
         user = identity(platform, caller)
         row = own_report(platform, user, identifier)
-        return reporter_view(feedback_view(row), can_review_feedback(user, request.app.state.bug_report_config))
+        return reporter_view(feedback_view(row))
 
     @router.delete("/me/feedback/{identifier}")
     def delete_feedback(identifier: str, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
@@ -747,7 +745,7 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         result = platform._store.feedback_events(identifier, after, user.id)
         if result is None:
             raise HTTPException(404, "Feedback not found")
-        return reporter_view(result, can_review_feedback(user, request.app.state.bug_report_config))
+        return reporter_view(result)
 
     @router.get("/me/feedback/{identifier}/attachments/{message}/{index}", include_in_schema=False)
     def feedback_media(identifier: str, message: str, index: int, platform=Depends(platform_dependency),
@@ -764,7 +762,6 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
             with platform._lock:
                 user = identity(platform, caller)
                 row = platform._store.set_bug_report_status(identifier, {"portal_reply": reply.text,
-                    "trusted_reply": can_review_feedback(user, request.app.state.bug_report_config),
                     "event_id": str(reply.id), "author_id": user.id, "attachments": reply.media()},
                     changed_by="reporter", now=utc_now())
             if row is None:

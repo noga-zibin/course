@@ -6,7 +6,6 @@ import time
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from game_platform import agent_attachments as media
-from game_platform.build_policy import ConversationLimit
 from game_platform.game_builder_catalog import normalized
 
 
@@ -107,9 +106,6 @@ class ReportBuild:
         if not current(report, row["report_version"]):
             self.update(row, stage="superseded", message="")
             raise BuildDeleted()
-        # Never silently drop the initial request or earlier corrections.
-        if report.get("turn_count", 0) > 128:
-            raise ConversationLimit()
         first = {"id": "initial", "role": "user", "text": report["text"],
                  "attachments": report.get("attachments", []),
                  "report": {key: report.get(key) for key in (
@@ -127,11 +123,18 @@ class ReportBuild:
             first["media"] = [{"name": "Report screenshot", "contents": [
                 {"type": "image", "url": report["screenshot"]}]}]
         messages = [first]
-        while len(messages) <= report.get("turn_count", 0):
-            page = self.store.feedback_events(identifier, len(messages) - 1, None)
+        # Bound host memory and initial prompt size independently of conversation age.
+        total = report.get("turn_count", 0)
+        after = max(0, total - 32)
+        if after:
+            messages.append({"id": "gap", "role": "assistant", "attachments": [],
+                             "text": f"[{after} earlier turns omitted. Never infer approval or new scope.]"})
+        while after < total:
+            page = self.store.feedback_events(identifier, after, None)
             if not page or not page["items"]:
                 self.update(row, stage="superseded", message="")
                 raise BuildDeleted()
+            after += len(page["items"])
             for turn in page["items"]:
                 messages.append({"id": turn["id"], "attachments": turn.get("attachments", []),
                                  "role": "user" if turn["role"] == "reporter" else "assistant",

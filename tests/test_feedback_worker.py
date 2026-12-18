@@ -622,13 +622,16 @@ def test_trusted_review_continues_after_limit_with_complete_history(worker, tmp_
     api.request.side_effect = page
     saved = worker.investigate(tmp_path, {}, job, row, {}, api)
     assert saved["trusted"] and saved["result"]["too_long"] is False
-    assert invoke.call_args.kwargs["allow_compaction"] is True
+    assert invoke.call_args.kwargs["security_review"] is False
     assert json.loads((tmp_path / "evidence.json").read_text())["portal_conversation"] == turns
 
     policy["preauthorized"] = False
     policy["explicitly_authorized"] = True
+    restricted = Mock(return_value=worker.disposition("Ready."))
+    monkeypatch.setattr(worker, "restricted_turn", restricted)
     limited = worker.investigate(tmp_path, {}, job, row, {}, api)
-    assert not limited["trusted"] and limited["result"]["too_long"]
+    assert not limited["trusted"] and not limited["result"]["too_long"]
+    restricted.assert_called_once()
     invoke.assert_called_once()
 
 
@@ -652,11 +655,13 @@ def test_compaction_events_do_not_interrupt_direct_reviews(worker, tmp_path, mon
     ]
     contract = agent.schema({"answer": agent.STRING})
     session.read.side_effect = events
-    assert agent.invoke(tmp_path, "review", contract, allow_compaction=True) == {"answer": "ok"}
-    for event in events[:4]:
+    assert agent.invoke(tmp_path, "review", contract) == {"answer": "ok"}
+    session.read.side_effect = events[:1] + events[4:]
+    assert agent.invoke(tmp_path, "proposal", contract, security_review=True) == {"answer": "ok"}
+    for event in events[1:4]:
         session.read.side_effect = [event]
-        with pytest.raises(agent.ConversationLimit):
-            agent.invoke(tmp_path, "proposal", contract)
+        with pytest.raises(agent.CompactedReview):
+            agent.invoke(tmp_path, "proposal", contract, security_review=True)
 
 
 def test_concurrent_related_approvals_keep_one_decision_and_private_duplicate_history(worker):

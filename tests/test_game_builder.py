@@ -1392,19 +1392,28 @@ def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
     assert jobs.poll(identifier, version)["stage"] == "superseded"
 
 
-@pytest.mark.parametrize("window,tokens,stop", [
-    (500000, 120000, False), (500000, 215999, False), (500000, 216000, True),
-    (100000, 89999, False), (100000, 90000, True), (None, 216000, True),
-])
-def test_build_stops_at_ninety_percent_before_dispatching_more_tools(window, tokens, stop):
-    from game_platform.build_policy import check_context, ConversationLimit
-    params = {"tokenUsage": {"modelContextWindow": window, "last": {"totalTokens": tokens},
-                             "total": {"totalTokens": 2000000}}}
-    if stop:
-        with pytest.raises(ConversationLimit):
-            check_context("thread/tokenUsage/updated", params)
+@pytest.mark.parametrize("review", [False, True])
+def test_build_compaction_only_invalidates_a_security_review(monkeypatch, review):
+    from game_platform.build_policy import CompactedReview
+    session = Session.__new__(Session)
+    thread = {"thread": {"id": "thread"}, "model": MODEL, "approvalPolicy": "never",
+              "sandbox": {"type": "readOnly"}, "runtimeWorkspaceRoots": []}
+    events = iter([
+        {"method": "thread/tokenUsage/updated", "params": {"tokenUsage": {"last": {"totalTokens": 300000}}}},
+        {"method": "item/started", "params": {"item": {"type": "contextCompaction"}}},
+        {"method": "thread/compacted"},
+        {"method": "item/completed", "params": {"item": {"type": "contextCompaction"}}},
+        {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "Done"}}},
+        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+    ])
+    monkeypatch.setattr(session, "request", lambda *args: thread)
+    monkeypatch.setattr(session, "send", lambda event: None)
+    monkeypatch.setattr(session, "read", lambda deadline: next(events))
+    if review:
+        with pytest.raises(CompactedReview):
+            session.run("Instructions", "Check", security_review=True)
     else:
-        check_context("thread/tokenUsage/updated", params)
+        assert session.run("Instructions", "Check") == "Done"
 
 
 def test_mechanic_replay_cannot_choose_an_obscured_target_by_identifier():
@@ -1519,30 +1528,38 @@ def test_builder_play_never_forwards_a_supplied_target_or_credentials(monkeypatc
             agent.play_events({"submission_id": "mine"}, {field: "other", "events": []})
 
 
-def test_isolated_revision_protects_mechanics_and_translated_rules():
-    from game_platform.build_policy import verify_presentation_edit
+def test_isolated_revision_accepts_local_corrections_and_protects_the_contract():
+    from game_platform.build_policy import verify_revision
 
     locale = {"display_name": "Title", "game_logic_rules": "Rules", "game_ui_rules": "Tap"}
-    original = {"game_id": "one", "server_code": "logic", "all_state_public": False,
+    original = {"game_id": "one", "server_code": "function threshold(n) { return n > 4; }",
+                "rules": "Win at four.", "description": "A gme.", "all_state_public": False,
                 "translations": {"es": locale}, "declarative_ui": {"version": 1}}
-    verify_presentation_edit(original, {**original, "translations": {"es": {**locale, "game_ui_rules": "Drag"}}})
+    verify_revision(original, {**original, "translations": {"es": {**locale, "game_ui_rules": "Drag"}}})
+    changes = {"server_code": original["server_code"].replace(">", ">="),
+               "description": "A game.", "rules": "Win at four!",
+               "translations": {"es": {**locale, "game_logic_rules": "Rules!"}}}
+    assert set(verify_revision(original, {**original, **changes})) == {
+        "server_code", "rules", "description", "es.game_logic_rules"}
     for patch in ({"game_id": "two"}, {"server_code": "other"}, {"unit_tests": {}},
                   {"all_state_public": True}, {"all_state_public": 0}, {"alternative_names": []},
                   {"unknown": True}, {"translations": {}},
-                  {"translations": {"es": {**locale, "game_logic_rules": "changed"}}}):
-        with pytest.raises(ValueError, match="presentation"):
-            verify_presentation_edit(original, {**original, **patch})
+                  {"translations": {"es": {**locale, "display_name": "changed"}}},
+                  {"translations": {"es": {**locale, "game_logic_rules": "界" * 17}}},
+                  {"server_code": " " + original["server_code"] + " "}):
+        with pytest.raises(ValueError):
+            verify_revision(original, {**original, **patch})
 
 
 def test_isolated_tutorial_uses_only_host_markup():
-    from game_platform.build_policy import static_tutorial, verify_presentation_edit, verify_tutorial
+    from game_platform.build_policy import static_tutorial, verify_revision, verify_tutorial
 
     original = {"tutorial": {"text": "legacy", "html": "<p>legacy</p>"}}
-    verify_presentation_edit(original, dict(original))
+    verify_revision(original, dict(original))
     caption = "<script>arbitrary()</script>"
     safe = static_tutorial(caption)
     assert "<script" not in safe["html"]
     verify_tutorial(safe)
-    verify_presentation_edit(original, {"tutorial": safe})
+    verify_revision(original, {"tutorial": safe})
     with pytest.raises(ValueError, match="static tutorial"):
-        verify_presentation_edit(original, {"tutorial": {**safe, "html": caption}})
+        verify_revision(original, {"tutorial": {**safe, "html": caption}})

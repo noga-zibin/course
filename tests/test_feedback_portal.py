@@ -269,7 +269,7 @@ def test_delete_stops_writes_and_preserves_private_evidence(api):
     assert all(n.read_at for n in api.platform._store.get_user(reporter).notifications if n.event == "feedback")
 
 
-def test_ended_build_rejects_replies_but_keeps_history_and_allows_a_fresh_request(api):
+def test_old_context_limit_allows_replies_and_a_fresh_request(api):
     reporter = api.new_user("Reporter")
     body = {"build": True, "text": "Help"}
     identifier = api.request("POST", "/bug-reports", as_user=reporter, json=body).json()["id"]
@@ -282,14 +282,14 @@ def test_ended_build_rejects_replies_but_keeps_history_and_allows_a_fresh_reques
                          "too_long": True, "message": "This conversation is too long."}})
     assert status.is_success
     path = "/me/feedback/" + identifier
-    assert api.ok("GET", path, as_user=reporter)["too_long"]
-    assert api.ok("GET", path + "/events", as_user=reporter)["too_long"]
+    assert not api.ok("GET", path, as_user=reporter)["too_long"]
+    assert not api.ok("GET", path + "/events", as_user=reporter)["too_long"]
     assert api.request("POST", path + "/messages", as_user=reporter,
-                       json={"id": str(uuid.uuid4()), "text": "Another"}).status_code == 409
+                       json={"id": str(uuid.uuid4()), "text": "Another"}).is_success
     assert api.request("POST", "/bug-reports", as_user=reporter, json=body).json()["id"] != identifier
 
 
-def test_previous_limit_follows_current_reporter_trust_until_reopened(api):
+def test_previous_limit_stays_reopened_when_trust_changes(api):
     headers = {"X-Automation-Name": "codex-reviewer"}
     reporter = verified_user(api, "Reviewer", "email")
     trust = f"/admin/report-trust/{reporter}"
@@ -305,8 +305,6 @@ def test_previous_limit_follows_current_reporter_trust_until_reopened(api):
     assert not api.ok("GET", path, as_user=reporter)["too_long"]
     assert not api.ok("GET", path + "/events", as_user=reporter)["too_long"]
     assert api.local.put(trust + "?trusted=false", headers=headers).is_success
-    assert api.request("POST", path + "/messages", as_user=reporter, json=reply).status_code == 409
-    assert api.local.put(trust + "?trusted=true", headers=headers).is_success
     assert api.request("POST", path + "/messages", as_user=reporter, json=reply).is_success
     assert not api.platform._store.get_bug_report(identifier)["too_long"]
     assert api.ok("GET", path + "/events", as_user=reporter)["total"] == 2

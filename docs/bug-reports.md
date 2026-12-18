@@ -233,7 +233,8 @@ the public catalog, search and scoped game APIs. It receives only its own report
 and conversation. An approval never upgrades an account or resumes an old agent.
 
 The restricted agent may publish a nonduplicate new game or a beneficial UI edit.
-Other edits and doubtful proposals pause for a trusted decision. Game work stays
+It can also make [small reviewed corrections](build-mechanics.md#reviewing-changes-to-an-existing-game)
+to server code, descriptions, rules and translations. Uncertain requests pause for a trusted decision. Game work stays
 bound to one game. Missing APIs must be reusable. The trusted platform reviewer
 receives a separate proposal.txt containing kind (bug or feature), major and
 summary. Both workers enforce a 1,024-byte UTF-8 limit for the whole file.
@@ -243,10 +244,11 @@ They retain the complete paginated conversation in the private evidence file,
 including corrections beyond turn 128. A fresh trusted review can continue
 after an earlier limit notice. The hourly audit snapshot remains bounded.
 
-After verification, a waiting game can resume in isolation. The isolated
-runner and proposal reviewer still stop at
-90% of the smaller of the configured 240,000-token compaction threshold and
-the model window. With the full window the cutoff is 216,000 tokens.
+After verification, a waiting game can resume in isolation. All conversations can
+continue after compaction or an old limit notice. A fresh isolated session sees
+the initial request and up to 32 recent turns, with omissions marked. The
+host retains the game binding separately. A security review must read its full
+input in one context. Discard and retry a compacted review.
 
 Before adding an approval, the review worker checks all pages of pending
 proposals. Matching requests share one review. It closes the duplicate with
