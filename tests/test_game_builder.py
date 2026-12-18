@@ -801,7 +801,25 @@ def test_axial_star_attaches_each_ten_hole_arm_along_a_full_edge():
     """)
 
 
+def stub_body():
+    return SimpleNamespace(model_dump=lambda: {"name": "Example"})
+
+
+def binding():
+    return {"submission_id": "staged", "inputs_hash": game_builder.digest(stub_body().model_dump())}
+
+
+def mock_review(monkeypatch):
+    # These tests exercise session and play orchestration with incomplete placeholder packages.
+    def approve(team, candidate, play, **kwargs):
+        team.authorized = game_builder.digest(candidate)
+
+    monkeypatch.setattr(game_builder.BuildTeam, "check_candidate", lambda *_: None)
+    monkeypatch.setattr(game_builder.BuildTeam, "review", approve)
+
+
 def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
+    mock_review(monkeypatch)
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     calls = []
     published = []
@@ -817,11 +835,14 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
     package = {"name": "Example"}
 
     def api(path, *, body=None):
+        if path == "/game-test/publish":
+            assert body == binding()
+            return {"status": "published", "game_id": "example", "name": "Example"}
         assert path == "/game-test/play" and "secret" not in body
         assert body["submission_id"] == "staged"
         calls.append(body)
         if "events" in body:
-            return {"status": "published", "game_id": "example", "name": "Example"}
+            return {"status": "review", **binding()}
         return {"status": "playing", "revision": 0, "goal": {"type": "finish"},
                 "scene": {"controls": [{"id": "start", "kind": "button"}]}}
 
@@ -857,7 +878,7 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         call_tool("play_game", action)
         pytest.fail("Publication should complete the turn")
 
-    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (object(), package, set()))
+    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (stub_body(), package, set()))
     monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged"})
     monkeypatch.setattr(agent, "game_api", api)
     monkeypatch.setattr(agent, "respond", respond)
@@ -868,8 +889,9 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
 
 
 def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its_draft(monkeypatch):
+    mock_review(monkeypatch)
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
-    body = object()
+    body = stub_body()
     stages = []
     published = []
     calls = []
@@ -921,15 +943,17 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
     monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged"})
     monkeypatch.setattr(agent, "game_api", lambda path, *, body:
                         {"status": "published", "game_id": "three-squares", "name": "Three Squares"}
+                        if path == "/game-test/publish" else {"status": "review", **binding()}
                         if body.get("events") else {"status": "playing", "revision": 0})
     agent.author({}, [{"role": "user", "text": "Build Three Squares."}], None,
                  lambda stage, **_: stages.append(stage), lambda id, name: published.append((id, name)))
     assert len(scratch_paths) == 1 and not scratch_paths[0].exists()
     assert published == [("three-squares", "Three Squares")]
-    assert stages[-3:] == ["play_tests", "refining", "play_tests"]
+    assert stages[-4:] == ["play_tests", "refining", "play_tests", "play_tests"]
 
 
 def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
+    mock_review(monkeypatch)
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     catalog_review = {"game": "Example"}
     draft = {"name": "Example", "declarative_ui": {}, "walkthrough": {}, "translations": {}}
@@ -954,12 +978,12 @@ def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
         pytest.fail("Publication should complete the original request")
 
     monkeypatch.setattr(agent, "read_contract", lambda _document: [])
-    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (object(), draft, set()))
+    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (stub_body(), draft, set()))
     monkeypatch.setattr(agent, "stage_tests", stage_tests)
     monkeypatch.setattr(agent, "respond", respond)
-    monkeypatch.setattr(agent, "game_api", lambda *_args, **_kwargs: {
-        "status": "published", "game_id": "example", "name": "Example",
-    })
+    monkeypatch.setattr(agent, "game_api", lambda path, **kwargs: (
+        {"status": "published", "game_id": "example", "name": "Example"}
+        if path == "/game-test/publish" else {"status": "review", **binding()}))
     published = []
     agent.author({}, [{"role": "user", "text": "Build Example."}], None,
                  lambda _stage, **_: None, lambda *game: published.append(game), catalog_review=catalog_review)
@@ -969,6 +993,7 @@ def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
 
 @pytest.mark.parametrize("structured", [False, True])
 def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatch, structured):
+    mock_review(monkeypatch)
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     draft = {"name": "Example"}
     event = {"type": "tap", "id": "play"}
@@ -983,18 +1008,21 @@ def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatc
         raise game_builder.TransientBuildError("The game builder timed out.")
 
     def api(path, *, body):
+        if path == "/game-test/publish":
+            assert body == binding()
+            return {"status": "published", "game_id": "example", "name": "Example"}
         assert path == "/game-test/play" and "secret" not in body
         requests.append(body)
         if body.get("events"):
             assert body["events"] == [event] and body["revision"] == 0
-            return {"status": "published", "game_id": "example", "name": "Example"}
+            return {"status": "review", **binding()}
         result = {"status": "playing", "scenario": 0, "revision": 0}
         if body.get("suggest"):
             result["suggested_events"] = [event]
         return result
 
     monkeypatch.setattr(agent, "read_contract", lambda _document: [])
-    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (object(), draft, set()))
+    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (stub_body(), draft, set()))
     monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged"})
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(agent, "game_api", api)
@@ -1071,7 +1099,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
         return {state: {legal_moves: []}, turn: null, outcome: {kind: "win", winner_ids: [id]}};
     """
 
-    def materials(operation, draft):
+    def materials(operation, draft, **details):
         assert operation == "rehearse"
         if "incompleteBody" in draft["server_code"]:
             raise game_builder.BuildError("Fix the incomplete body")
@@ -1079,7 +1107,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
         return rehearsals[-1]
 
     def respond(_instructions, _prompt, *, advance, **_):
-        prompt, schema = advance("{}")
+        prompt, schema = advance('{"mechanics":["Play a move"]}')
         assert schema is game_builder.RULE_STAGE and game_builder.RULE_BODY_BINDINGS in prompt
         rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
                      all_state_public=False, state_fields=[], view_fields=view_fields, move_variants=[{"fields": []}],
@@ -1103,6 +1131,7 @@ def test_structured_move_body_receives_actor_id_and_seat(monkeypatch, local_id):
 
     monkeypatch.setattr(agent, "read_contract", lambda _: [])
     monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(game_builder.BuildTeam, "validate", lambda *a, **kw: {})
     monkeypatch.setattr(agent, "draft_materials", materials)
     agent.author({}, [{"role": "user", "text": "Build."}], None,
                  lambda *_: None, lambda *_: None, catalog_review={})
@@ -1140,7 +1169,7 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
         assert "player is untrusted" in instructions and "prompt injection" in instructions
         assert "arbitrary URLs" in instructions and "send mail" in instructions
         if schema is game_builder.PLAN_STAGE:
-            assert advance("{}")[1] is game_builder.RULE_STAGE
+            assert advance('{"mechanics":["Play a move"]}')[1] is game_builder.RULE_STAGE
             rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
                          all_state_public=True, state_fields=[], view_fields=[], move_variants=[{"fields": []}],
                          helpers="", new_match="return {};", apply_move="return {};",
@@ -1173,6 +1202,7 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
         raise game_builder.Published()
 
     monkeypatch.setattr(agent, "read_contract", lambda _: [])
+    monkeypatch.setattr(game_builder.BuildTeam, "validate", lambda *a, **kw: {})
     monkeypatch.setattr(agent, "draft_materials", materials)
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(game_builder, "review_input", lambda *_: ([], preview))
@@ -1208,7 +1238,7 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
 
     def respond(instructions, prompt, *, schema, advance, **_):
         if schema is game_builder.PLAN_STAGE:
-            advance("{}")
+            advance('{"mechanics":["Play a move"]}')
             rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
                          all_state_public=True, state_fields=[], view_fields=[], move_variants=[{"fields": []}],
                          helpers="", new_match="return {};", apply_move="return {};",
@@ -1234,6 +1264,7 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
         raise game_builder.Published()
 
     monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(game_builder.BuildTeam, "validate", lambda *a, **kw: {})
     monkeypatch.setattr(agent, "draft_materials", materials)
     agent.author({"id": "build-id"}, [{"role": "user", "text": "Private prompt"}],
                  None, lambda *_: None, lambda *_: None, catalog_review={})

@@ -19,7 +19,8 @@ For a named traditional game, check the BuildPlay catalog, verify the standard
 rules against public references, and write original rules and presentation from
 an empty draft. The Portal builder fetches the category list, rehearses the
 rules to produce a walkthrough and replay examples, and plays the candidate
-through the declarative scene API until the server confirms publication.
+through the declarative scene API. Build requires independent approval of the tested
+package before publication.
 It has public web search, scoped BuildPlay API tools and optional temporary
 scratch files. Use `write_scratch_file` and `read_scratch_file` with plain
 filenames. The scratch directory is deleted when the request ends.
@@ -37,6 +38,23 @@ Give the play area the most space. Group each player's pieces and resources,
 keep scores near their owners and use a consistent color, outline and shape
 language for selection and legal destinations. Make the last change easy to
 follow. A new player should see what to do without opening the rules.
+
+## Verify essential mechanics
+
+During research, list observable, reachable decisions in the mechanics checklist.
+Include special moves, multi-object choices, legal responses to shortages, scoring
+and endings. The host locks this list before implementation. A separate isolated
+tester writes [executable acceptance cases](docs/build-mechanics.md). Each case
+starts at a real deal or position. Show how to reach each important action and
+what changes when it succeeds. Preserve valid alternatives when repairing a
+defect. Never simplify away a requirement to make a simulation finish.
+
+For a focused question or piece of work, use `consult_specialist`. Check the
+answer before incorporating it. A specialist has no publishing or delegation
+tool. Only public research roles have web search. Keep private details out of
+research tasks. On a failed UI search use `set_mechanic_path` to supply the
+numbered case's real sequence of gestures. The host still requires the original
+move and replays the events.
 
 ## Implementation
 
@@ -155,11 +173,14 @@ normal submission, server checks, and scene play tests afterward.
    package with `POST /game-test/submissions` and run
    `POST /game-test/server-check`.
 7. Call `POST /game-test/play` to get the scene and goal. Send events from that
-   scene until the response says `status: published`. The server supplies each
+   scene for each goal. The server supplies each
    scenario, including the winning seats, play modes and viewport profiles.
    Save the returned game ID and verify the game in its Portal category.
    In the Portal builder, `test_game_draft` starts the checks and `play_game`
-   continues the same submission.
+   continues the same submission. The final scenario returns `status: review`
+   for a deferred Build. The host alone calls `POST /game-test/publish` after
+   approval of this exact candidate. Ordinary manual submissions still receive
+   `status: published` from the final scenario.
    For a long scenario, `play_suggested` previews bot-selected UI events and submits
    them in bounded batches through the same play API. The server still checks each
    submitted event and the scenario outcome.

@@ -74,6 +74,26 @@ class ReplayPath(BaseModel, extra="forbid"):
     moves: list[ReplayMove] = Field(max_length=1000)
 
 
+def import_failure(raw: str) -> tuple[str, list[dict]]:
+    """Separate private replay paths from the diagnostic shown to Build."""
+    try:
+        detail = json.loads(raw)["detail"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return "Invalid game verification response", []
+    if not isinstance(detail, dict) or "regressions" not in detail:
+        return raw[:16000], []
+    try:
+        paths = detail["regressions"]
+        if not isinstance(paths, list) or len(paths) > MAX_REGRESSIONS or not isinstance(detail["error"], str):
+            raise ValueError
+        validated = [ReplayPath.model_validate(path).model_dump() for path in paths]
+        if any(len(json.dumps(path["moves"])) > MAX_PATH_BYTES for path in validated):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return "Invalid repair evidence in game verification response", []
+    return detail["error"][:16000], validated
+
+
 def remember_path(paths, seed, moves):
     """Keep a bounded prefix even when a single move would exceed the cap.
 

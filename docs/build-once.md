@@ -45,8 +45,10 @@ Keep saved snapshots and diagnostic output private. Delete them after investigat
 
 Require exit status zero and a final `passed` event. The `result` line reports
 peak context as a percentage of the smaller of the configured compaction
-threshold and the model window. The runner stops at 90%. Catalog review and
-authoring must each complete in one session. A correction means the worker asked
+threshold and the model window. The runner stops at 90%. Expect one catalog session and one lead author session, plus up to ten fresh
+sandboxed specialists. Require both rules and UI mechanic checks, an affirmative
+independent decision and the explicit publish call against the local listener.
+A proposal, a clarification or an incomplete run never counts as a pass. A correction means the worker asked
 for a revised artifact within the request. An interruption means the session
 stopped early. Report both separately from player follow-ups. Treat timeouts,
 missing previews, extra sessions and near-limit runs as signals to investigate.
@@ -56,3 +58,16 @@ request with a new store. Keep validation, resource and conversation limits in
 force. Do not add game-specific branches, commit generated content or publish
 these local games. Passing shows the authoring path worked for that run. It
 does not establish rule accuracy for every situation or usability on every device.
+
+
+## Sampling a release
+
+Choose public titles from the catalog by name only. Use a fresh store and a
+single short request for each title. Start with a small deterministic board,
+then cover branching moves, multi-step choices, imperfect information, chance,
+partnerships and long matches. Select conventional variants with clear public
+rules. Do not import existing game packages. Check the expected seat count,
+mechanic totals, case counts, repair reasons, review outcome and final state.
+Count every attempt, including failed builds. After changing an affected stage,
+repeat the failure and a simpler baseline. A sample can reveal defects but
+cannot certify the whole catalog. Keep these trials manual and serial.

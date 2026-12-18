@@ -366,7 +366,7 @@ def _validate_translations(body, table, tutorial_vocab):
     return translations
 
 
-def prepare(body, *, changed_fields=None):
+def prepare(body, *, changed_fields=None, build_regressions=None):
     """Validate without writes. Run in a killable process, including user schemas."""
     creating = changed_fields is None
     changed = set(GameImport.model_fields) if creating else set(changed_fields)
@@ -507,7 +507,8 @@ def prepare(body, *, changed_fields=None):
         selected.add('localization')
     from game_platform.game_checks import CHECKS
     checks = run_checks(body.client_code, body.server_code,
-                       {**values, 'public_rules_state': public_rules_state}, body.game_rules(),
+                       {**values, 'public_rules_state': public_rules_state,
+                        'build_regressions': build_regressions}, body.game_rules(),
                        skip={name for name, _ in CHECKS} - selected) if selected else {}
     failed = [name for name, result in checks.items() if not result['passed']]
     if failed:
@@ -536,11 +537,14 @@ def prepare(body, *, changed_fields=None):
     return package
 
 
-def verify_submission(body, *, changed_fields=None):
+def verify_submission(body, *, changed_fields=None, capture_regressions=False):
     submission = body.model_dump_json() if changed_fields is None else json.dumps({
         'body': body.model_dump(), 'changed_fields': sorted(changed_fields)})
+    command = [sys.executable, '-m', 'game_platform.agent_import']
+    if capture_regressions:
+        command.append('--build-regressions')
     try:
-        result = subprocess.run([sys.executable, '-m', 'game_platform.agent_import'],
+        result = subprocess.run(command,
                                 input=submission, text=True,
                                 capture_output=True, timeout=200, check=False)
     except subprocess.TimeoutExpired as exc:
@@ -549,6 +553,9 @@ def verify_submission(body, *, changed_fields=None):
         raise HTTPException(422, 'Game validation failed; check schemas, images and code')
     response = json.loads(result.stdout)
     if 'error' in response:
+        if capture_regressions and response.get('regressions'):
+            raise HTTPException(422, {'error': response['error'][:16000],
+                                      'regressions': response['regressions']})
         raise HTTPException(422, response['error'])
     return response['package']
 
@@ -773,6 +780,9 @@ def make_router(platform_dependency, require_local):
 
 
 if __name__ == '__main__':
+    # Only a deferred Build request needs repair evidence. This switch is
+    # outside the game package so no authored field can turn it on.
+    regressions = [] if '--build-regressions' in sys.argv[1:] else None
     try:
         # Update envelopes are created by the server after bounded PATCH parsing.
         # Merging can expand a small PATCH beyond its upload size, so bound this
@@ -785,12 +795,13 @@ if __name__ == '__main__':
             if values.get('walkthrough') is not None:
                 values['walkthrough'] = Walkthrough.model_validate(values['walkthrough'])
             prepared = prepare(GameImport.model_construct(**values),
+                               build_regressions=regressions,
                                changed_fields=set(submission['changed_fields']))
         else:
-            prepared = prepare(GameImport.model_validate(submission))
+            prepared = prepare(GameImport.model_validate(submission), build_regressions=regressions)
         print(json.dumps({'package': prepared}))
     except InvalidRequestError as exc:
-        print(json.dumps({'error': str(exc)}))
+        print(json.dumps({'error': str(exc), **({'regressions': regressions} if regressions else {})}))
     except Exception:
         # Never echo submitted code, paths, credentials or internal exception details.
         print(json.dumps({'error': 'Invalid game artifacts or failed verification; check the game schemas, images and code against the game development guide'}))

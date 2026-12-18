@@ -1,9 +1,12 @@
 """Builder repairs must exercise an old failing path as well as fresh play."""
+from io import BytesIO
 import json
+from types import SimpleNamespace
+from urllib.error import HTTPError
 
 import pytest
 
-from game_platform import game_builder_materials, game_testing, game_traces
+from game_platform import agent_import, game_builder, game_builder_materials, game_testing, game_traces
 from game_platform.models import GameRules
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api, run_unrestricted_server_code
@@ -121,3 +124,72 @@ def test_replay_evidence_is_bounded_and_only_sent_to_requested_validation(monkey
     finally:
         api.client.close()
         store.close()
+
+
+def test_initial_import_failure_captures_reproducible_walk_before_server_check(monkeypatch):
+    store = query_store("build_import_regression")
+    api = Api(store=store)
+    try:
+        game = payload()
+        game["server_code"] = game["server_code"].replace(
+            "const n=state.n+1", "if(state.n===1)throw Error('failed transition');const n=state.n+1",
+        )
+        path = "/game-test/submissions"
+        response = api.builder.post(path, json={
+            "game_name": game["name"], "body": game, "defer_publication": True,
+        })
+        assert response.status_code == 422
+
+        def failed(*args, **kwargs):
+            raise HTTPError(path, 422, "Invalid", {}, BytesIO(response.content))
+
+        monkeypatch.setattr(game_builder, "request_json", failed)
+        agent = game_builder.BuildAgent("builder", "http://127.0.0.1")
+        with pytest.raises(game_builder.BuildError) as error:
+            agent.game_api(path, body={})
+        assert "regressions" not in str(error.value)
+        paths = error.value.regressions
+        assert paths and len(paths[0]["moves"]) == 2
+        assert paths[0]["moves"][-1] == {"player_id": "human-1", "move": {"add": 1}}
+    finally:
+        api.client.close()
+        store.close()
+
+
+def test_only_deferred_import_errors_return_repair_paths(monkeypatch):
+    from game_platform import ui_authoring
+
+    paths = [{"seed": 1, "moves": [{"player_id": "human-1", "move": {"add": 1}}]}]
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        result = {"package": {}} if len(commands) == 2 else {"error": "failed", "regressions": paths}
+        return SimpleNamespace(returncode=0, stdout=json.dumps(result))
+
+    monkeypatch.setattr(agent_import, "subprocess", SimpleNamespace(run=run))
+    store = query_store("build_publish_regression")
+    api = Api(store=store)
+    try:
+        game = payload()
+        body = {"game_name": game["name"], "body": game}
+        path = "/game-test/submissions"
+        manual = api.builder.post(path, json=body)
+        assert manual.status_code == 422 and "regressions" not in manual.text
+        deferred = api.builder.post(path, json={**body, "defer_publication": True})
+        assert deferred.status_code == 201
+        candidate = {k: deferred.json()[k] for k in ("submission_id", "inputs_hash")}
+        store.raw_put(ui_authoring.progress_ref(store, candidate["submission_id"]), {"complete": True})
+        failed = api.builder.post("/game-test/publish", json=candidate)
+        assert failed.status_code == 422
+        assert game_testing.import_failure(failed.text) == ("failed", paths)
+        assert ["--build-regressions" in command for command in commands] == [False, True, True]
+    finally:
+        api.client.close()
+        store.close()
+
+
+def test_malformed_evidence_cannot_enter_repair_history():
+    raw = json.dumps({"detail": {"error": "failure", "regressions": [{"seed": -1, "moves": []}]}})
+    message, paths = game_testing.import_failure(raw)
+    assert not paths and "Invalid repair evidence" in message

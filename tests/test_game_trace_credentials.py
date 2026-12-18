@@ -25,7 +25,7 @@ def test_builder_stages_over_loopback_without_credentials(monkeypatch):
         return result.json()
 
     monkeypatch.setattr(game_builder, "request_json", send)
-    monkeypatch.setattr("game_platform.agent_import.verify_submission", lambda body: {})
+    monkeypatch.setattr("game_platform.agent_import.verify_submission", lambda body, **kwargs: {})
     monkeypatch.setattr(game_traces, "run_server_checks_subprocess", lambda body: {"passed": True})
     try:
         common = agent.stage_tests(body, lambda stage: None)

@@ -53,6 +53,7 @@ def random_walks(code, server, spec, rules):
         rules=rules,
         contract=test_schemas,
         public_rules_state=spec.get('public_rules_state', False),
+        build_regressions=spec.get('build_regressions'),
         # Keep ordinary verification at 8s. A long first complete board game
         # may use the same bounded allowance as the authoring server check. Further
         # walks retain the 8s deadline and all existing failure assertions.

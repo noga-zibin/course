@@ -249,7 +249,11 @@ def run(work, sock, args):
                             note('correction', detail=result[0].partition(marker)[2][:400])
                 return result
             options['advance'] = measure
-        return original_respond(*a, **options)
+        raw = original_respond(*a, **options)
+        if "findings" in options.get("schema", {}).get("properties", {}):
+            verdict = json.loads(raw)
+            note("independent_review", area=verdict["repair"], findings=str(verdict["findings"])[:800])
+        return raw
     agent.respond = respond
     note('local', port=port, commit=commit, store=type(db.client).__name__, compact_at=COMPACT_AT,
          stop_percent=STOP_PERCENT)

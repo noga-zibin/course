@@ -1133,7 +1133,8 @@ def make_router(platform_dependency, require_local):
         from game_platform.agent_import import game_edit_target, verify_submission
 
         target = game_edit_target(platform, body.game_id) if body.game_id else None
-        verified = verify_submission(body)
+        verified = (verify_submission(body, capture_regressions=True)
+                    if payload.defer_publication else verify_submission(body))
         row = record_submission(
             store,
             game_name=payload.game_name,
@@ -1254,10 +1255,11 @@ def make_router(platform_dependency, require_local):
                     raise ConflictError("The merged edit differs from the reviewed candidate")
                 if not publishing and changed and target_revision != progress.get("target_revision"):
                     raise ConflictError("The game changed during testing; submit the new candidate")
-                verified = verify_submission(merged, changed_fields=changed) if changed else None
+                verified = verify_submission(merged, changed_fields=changed,
+                                             capture_regressions=publishing) if changed else None
             else:
                 candidate = GameSubmission.model_validate(body.model_dump())
-                verified = verify_submission(candidate)
+                verified = verify_submission(candidate, capture_regressions=publishing)
             with store.atomic():
                 row = store.raw_get(ref)
                 if not row or not row.get("complete"):
