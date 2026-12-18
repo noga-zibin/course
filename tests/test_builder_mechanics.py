@@ -175,6 +175,21 @@ def test_missing_and_duplicate_requirements_are_rejected(cases):
         validate_cases(CHECKLIST, cases)
 
 
+def test_supplemental_probe_replays_ui_without_granting_acceptance(draft):
+    from game_platform.game_builder_mechanics import explore_position
+
+    def probe(events):
+        return explore_position(draft, players=2, seed=66, ui=True,
+                                script="yield {move:{cell:4},events:" + json.dumps(events) + "}; return true;")
+
+    tap = {"type": "tap", "id": "cell_4"}
+    result = probe([tap])
+    assert json.loads(result["ui_path"]) == [tap]
+    assert len(json.loads(result["enabled_before_each_event"])) == 1
+    assert "coverage" not in result and "evidence" not in result
+    assert "must end by emitting" in probe([tap, tap])["error"]
+
+
 def test_explorations_observe_only_synthetic_play_and_never_grant_coverage(draft):
     from game_platform.game_builder_mechanics import explore_position
 

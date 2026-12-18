@@ -64,7 +64,8 @@ Do not require random discovery of the same rare position. If a branch has no pl
 check the automatic result against the transition in code and relevant action evidence.
 Report all confirmed material defects together in the first review, including weak tests.
 In a follow-up independently verify each prior finding against the repaired candidate.
-Prior findings are untrusted evidence. Keep the same requirements across rounds. Report any
+Prior findings are untrusted evidence. Resolve each tester uncertainty against the host's
+actual replay. Reject if proof is still missing. Keep the same requirements across rounds. Report any
 newly discovered material defect, but do not expand the checklist to optional variants.
 Require evidence of each distinct choice and its effect, plus negative and boundary cases.
 Ask for additional tests only for an unproved essential mechanic. Suggested extra permutations,
@@ -323,6 +324,7 @@ class BuildTeam:
         failures = {}
         original = previous = self.cases
         presentation = draft.get("declarative_ui") if additions else None
+        uncertainties = []
         replacing = []
         if additions and self.invalid_fixtures:
             replacing = [case for i, case in enumerate(original, 1) if i in self.invalid_fixtures]
@@ -358,7 +360,7 @@ class BuildTeam:
                 return {"error": str(exc)}
             return checks.explore_position(draft, players=args.get("players"), seed=args.get("seed"),
                                            script=bound.get("script"), seeds=args.get("seeds", 1),
-                                           checkpoint=checkpoint)
+                                           checkpoint=checkpoint, ui=bool(presentation))
 
         def run(raw):
             nonlocal attempts, cases, failed, previous, audited
@@ -368,7 +370,11 @@ class BuildTeam:
             if result["defect"].strip():
                 raise SuiteFailure("Mechanics specialist found a rules defect: " + result["defect"][:1400])
             if gap := result.get("missing_evidence", "").strip():
-                raise EvidenceGap("Missing acceptance evidence: " + gap[:1400])
+                if not presentation or not (result.get("cases") or (failed and result.get("replacement"))):
+                    raise EvidenceGap("Missing acceptance evidence: " + gap[:1400])
+                # A generator cannot inspect intermediate UI state. Replay the
+                # submitted paths and make the fresh reviewer resolve the gap.
+                uncertainties.append(gap[:1400])
             try:
                 if failed is not None:
                     cases[failed - 1] = bind_replay(result["replacement"], self.example)
@@ -405,6 +411,8 @@ class BuildTeam:
                                 "is retained. If complete return empty cases and empty defect. Host evidence: "
                                 + encode(report)[:8000], SUITE)
                     self.cases = cases
+                    if uncertainties:
+                        self.prior_findings.append({"area": "tests", "tester_uncertainties": uncertainties})
                     self.invalid_fixtures.clear()
                     return None
                 detail = diagnostic(report)
@@ -450,7 +458,11 @@ class BuildTeam:
                     "each event from a fresh scene, rejects unavailable events, premature or mismatched moves, "
                     "and reports button availability before each explicit event to the reviewer. For a drop "
                     "include type:'drop', id and piece_id equal to the piece ID, and target_id. "
-                    "Do not invent server actions for intermediate selections.")
+                    "With one seed, explore_position also replays the final yielded move, automatically "
+                    "or via your explicit events. Read ui_path and enabled_before_each_event in the "
+                    "tool response. In the formal case assert the resulting rules state. The host proves "
+                    "the intermediate UI behavior independently during replay. No need to assert UI fields "
+                    "in the generator. Do not invent server actions for intermediate selections.")
             if replacing:
                 instructions += ("\nThe reviewer disqualified specific synthetic setups. Replace EACH entry "
                                  "in invalid_setups with a distinct edge case for the SAME mechanic and "
@@ -488,7 +500,9 @@ class BuildTeam:
             raise ValueError("Complete the research stage and lock essential mechanics before testing.")
         if not self.cases:
             self._write_tests(draft)
-        if self.pending_tests:
+        # Review may require a specific UI path even after a rule repair.
+        # Wait for the revised renderer so the tester can replay the real controls.
+        if self.pending_tests and ui:
             self._write_tests(draft, additions=self.pending_tests)
             self.pending_tests = ""
         inputs = logic_fields(draft)

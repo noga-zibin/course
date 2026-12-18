@@ -114,14 +114,15 @@ function* findBranch(root, depth, matches) {
 """
 
 
-def explore_position(draft, *, players, seed, script, seeds=1, checkpoint=None):
+def explore_position(draft, *, players, seed, script, seeds=1, checkpoint=None, ui=False):
     if type(seeds) is not int or not 1 <= seeds <= 32:
         return {"error": "Choose 1 to 32 consecutive seeds."}
     if isinstance(script, str) and "findBranch" in script:
         script += "\n" + BRANCH_SEARCH
     case = dict(mechanic=1, kind="positive", players=players, seed=seed, script=script)
-    result = _execute(draft, ["Explore"], [case], ui=False, explore=seeds, checkpoint=checkpoint)
-    return {k: result[k] for k in ("sample", "seed", "error", "ply", "excerpt") if k in result}
+    result = _execute(draft, ["Explore"], [case], ui=ui and seeds == 1, explore=seeds, checkpoint=checkpoint)
+    return {k: result[k] for k in ("sample", "seed", "error", "ply", "excerpt", "ui_path",
+                                     "enabled_before_each_event", "offered_events", "target_move") if k in result}
 
 
 def verify(draft, mechanics, cases, *, ui=False):
@@ -222,12 +223,11 @@ def _ui_path(ui, logic, public, case, target, failure):
 
     try:
         path = case.get("events", action.get("events"))
-        explicit = path is not None
         if path is None:
             path = scene_event(ui, message, frame, move, budget=800, depth=16, return_path=True,
                                diagnose=True, distinct_targets=True)
         replay_actions(ui, message, frame, move, path, distinct_targets=True,
-                       observe=observe if explicit else None)
+                       observe=observe)
     except Exception:
         failure["offered_events"] = _excerpt(offered_events(frame["scene"], move)[:32], 1600)
         failure["target_move"] = _excerpt(move, 600)
@@ -289,7 +289,11 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         done, request = step(observation)
         if done:
             if explore:
-                return {"sample": _excerpt(request, 5000), "ply": ply}, budget
+                sample = {"sample": _excerpt(request, 5000), "ply": ply}
+                if ui is not None and target and "move" in target[3]:
+                    path, controls = _ui_path(ui, logic, public, case, target, failure)
+                    sample.update(ui_path=_excerpt(path, 2000), enabled_before_each_event=_excerpt(controls, 2000))
+                return sample, budget
             if request is not True:
                 raise ValueError("Mechanic assertion failed. Return boolean true after checking the result.")
             final = "reject" if negative else "move"
@@ -312,6 +316,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                 raise ValueError(f"Rewind by 1–8 moves within saved history ({len(history)} available).")
             for _ in range(distance):
                 result, ctx, recent = history.pop()
+            target = None
             failure.pop("attempted", None)
             continue
         if result["turn"] is None:
@@ -371,7 +376,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     if ui is not None and not negative:
         actions, controls = _ui_path(ui, logic, public, case, target, failure)
         evidence.update(ui_events=len(actions), path=_excerpt(actions, 300))
-        if controls:
+        if len(actions) > 1 or "events" in target[3] or "events" in case:
             evidence["enabled_before_each_event"] = _excerpt(controls, 1600)
     return evidence, budget
 

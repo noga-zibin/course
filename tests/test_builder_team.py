@@ -122,9 +122,12 @@ def test_review_can_require_more_tests_without_replacing_accepted_cases(monkeypa
             advance = options["advance"]
             _, schema = advance(json.dumps({"cases": [{"script": "mistake"}], "defect": ""}))
             assert schema is team.FIX_CASE
-            assert advance(json.dumps({"replacement": extra, "defect": ""})) is None
+            assert advance(json.dumps({"replacement": extra, "defect": "",
+                                       "missing_evidence": "check control state"})) is None
             return "{}"
         passed = context["cases"] == [original, extra]
+        if passed:
+            assert context["prior_findings"][-1]["tester_uncertainties"] == ["check control state"]
         return json.dumps({"approved": passed, "repair": "none" if passed else "tests",
                            "findings": [] if passed else ["test the boundary"], "evidence": ["checked"]})
 
@@ -189,6 +192,7 @@ def test_combined_review_requests_tests_against_the_corrected_rules(monkeypatch)
     assert not requests and build.authorized is None
     draft["server_code"] = "fixed"
     build.validate(draft)
+    assert not requests
     build.validate(draft, ui=True)
     assert requests == [("fixed", "assert final points")]
 
