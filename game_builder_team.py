@@ -31,6 +31,7 @@ Check the request and conventional public rules independently. Use public search
 Compare essential actions, variants, scoring, end conditions, privacy, player counts and actionable UI
 against actual source, tests, coverage and images. Check for missing requirements even outside the plan.
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
+Report all confirmed material defects together in the first review, including weak tests.
 A test that passes by dropping a choice, selecting a forced default instead of a player decision,
 or just counting steps is insufficient. Random walks and wins alone do not prove coverage.
 Require ordinary users to be able to make the important decisions via the rendered controls.
@@ -60,6 +61,11 @@ TESTS = """Independently write executable acceptance tests for the locked mechan
 Use actual reachable situations. Exercise every listed decision and distinctive action, including
 combinations, phases and constraints. Assert semantic effects, e.g. ownership, cards used, score or
 winner, not just that a function returned. Include a meaningful illegal move and an edge case.
+Derive expected actors and results independently from BEFORE the action and the published rules.
+For a skipped turn identify the seat that must act and why the skipped player cannot act.
+For scoring compute the expected winner or tie from the pieces, points or resources.
+Audit each assertion before submission. Comparing fields derived from the same value, such as
+r.player and r.turn[0], proves nothing. Make sure a faulty implementation would fail.
 Do not mock game functions, mutate state, hardcode seeds in game code, or silently weaken requirements.
 Avoid redundant cases. Demonstrate distinct ways to win and boundary conditions where relevant.
 Use compact deterministic scripts that avoid large searches. Test positive actions via moves that

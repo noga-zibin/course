@@ -50,3 +50,11 @@ Positive and edge tests must finish with an explicit move and return boolean tru
 A failed case reports its index, mechanic, seed, move count and a bounded excerpt of the simulated position. A failed UI search also includes a sample of offered events. Keep this evidence inside the isolated Build process. A successful run records counts and the tested move and UI path for each case. A reviewer checks whether that evidence actually supports the requirement. Passing a test alone cannot establish that its assertion is meaningful or that every variation works.
 
 The verifier runs in a subprocess with a 70-second wall deadline, CPU and address-space limits. Each generator has a separate 32 MiB QuickJS heap, 256 KiB stack and 100 ms per invocation. It has no host callbacks, game functions, clock or independent random source. Rules and UI calls retain their usual VM budgets.
+
+## Reproducing a decision
+
+The tester receives compact examples from the three rehearsal seeds. Each example identifies the player count, selector, opening move, a few key actions indexed from zero and the result. To reach a late decision, replay the recorded opening, advance with the same selector up to that action, then explicitly play it. Derive expected changes from the prior position and the rules. Comparing two fields computed from the same returned value cannot establish correctness.
+
+If a case fails while the tester is writing the suite, the host requests a correction for that specific case. The tester can instead report a rules defect to the author. Once accepted, the suite stays in place. A reviewer can request additional tests. The combined suite must then pass rules and UI verification and receive independent approval. A change in the candidate or the evidence invalidates the previous review decision.
+
+The host starts at most ten specialists per authoring request. It reserves room for tests, additional evidence and two independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no authoring tools or delegation rights and get at most five minutes each within the overall request deadline. The host binds approval to the exact candidate before requesting publication.
