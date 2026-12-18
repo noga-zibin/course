@@ -300,13 +300,18 @@ def absorb_unshown_strings(code: str) -> tuple[str, list[str]]:
     return prune_unshown_strings(code)
 
 
-def server_text_problems(table: dict[str, str], server_code: str) -> list[str]:
+def missing_server_templates(table: dict[str, str], server_code: str) -> list[str]:
     """The texts the server code writes that no `server_` template of [table] matches."""
     templates = game_messages.compile_templates(table)
     missing: list[str] = []
     for found in game_server_texts.extract(server_code).found:
         if game_messages.match(templates, found.template) is None and found.template not in missing:
             missing.append(found.template)
+    return missing
+
+
+def server_text_problems(table: dict[str, str], server_code: str) -> list[str]:
+    missing = missing_server_templates(table, server_code)
     if not missing:
         return []
     shown = ", ".join(repr(text[:50]) for text in missing[:3])

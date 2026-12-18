@@ -1372,3 +1372,12 @@ def test_mechanic_replay_cannot_choose_an_obscured_target_by_identifier():
     piece["move_targets"].append("b")
     with pytest.raises(ValueError, match="Overlapping targets"):
         replay_actions(ui, {}, frame, "chosen", path, distinct_targets=True)
+
+
+def test_author_fills_missing_server_messages_before_translation():
+    strings = {"server_message_1": "Already here", "server_existing": "Illegal move"}
+    source = "function apply() { throw new InvalidMove('Illegal move'); } function draw() { throw new InvalidMove('No cards'); }"
+    game_builder.add_server_templates(strings, source)
+    game_builder.add_server_templates(strings, source)
+    assert strings == {"server_message_1": "Already here", "server_existing": "Illegal move",
+                       "server_message_2": "No cards"}

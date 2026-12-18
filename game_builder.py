@@ -823,6 +823,18 @@ def revise_fields(previous, patch, schema):
     return revised
 
 
+def add_server_templates(strings, server_code):
+    """Complete the English table before the author translates all seven locales."""
+    from game_platform.game_text import missing_server_templates
+
+    index = 1
+    for template in missing_server_templates(strings, server_code):
+        while f"server_message_{index}" in strings:
+            index += 1
+        strings[f"server_message_{index}"] = template
+        index += 1
+
+
 def authored_display(raw):
     """Recover misplaced draft metadata only at the structured authoring boundary."""
     try:
@@ -2019,6 +2031,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             }
                         presentation["motion"] = json.loads(payload["motion_json"])
                         from game_platform.declarative_ui import localization_errors, validate_spec
+                        validate_spec(presentation)
+                        add_server_templates(presentation["strings"], draft["server_code"])
                         validate_spec(presentation)
                         language_errors = localization_errors(presentation, draft["server_code"])
                         if language_errors:
