@@ -234,6 +234,14 @@ def _fixture(value, ctx, logic, limit):
     return {"state": state, "turn": [ctx["players"][seat]["id"]]}, {**ctx, "move_count": ply}
 
 
+def _array_totals(state):
+    # Arithmetic evidence only. Which fields, if any, represent conserved
+    # quantities depends on the rules and must be checked independently.
+    return {key: sum(values) for key, values in list(state.items())[:24]
+            if len(key) <= 40 and isinstance(values, list) and values
+            and all(type(n) is int and abs(n) <= 2**31 for n in values)}
+
+
 def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkpoint=None):
     from game_platform.game_logic import InvalidMoveError
     from game_platform.game_traces import MAX_MOVES_PER_MATCH
@@ -340,7 +348,10 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                 "recent": list(recent), "terminal": result["turn"] is None}
     if fixture:
         evidence["fixture"] = {"reason": fixture["reason"], "seat": fixture["seat"], "ply": fixture["ply"],
-                               "setup_excerpt": _excerpt(fixture["state"], 1000)}
+                               "setup_excerpt": _excerpt(fixture["state"], 1000),
+                               "result_excerpt": _excerpt(result["state"], 1000),
+                               "setup_array_sums": _array_totals(fixture["state"]),
+                               "result_array_sums": _array_totals(result["state"])}
     if not negative:
         evidence["outcome"] = result.get("outcome")
         evidence["next_seat"] = observation["seat"]

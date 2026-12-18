@@ -63,7 +63,13 @@ The tester receives compact examples from the three rehearsal seeds. Each exampl
 
 When the example includes move indices, start the case or single-seed probe with `const {before, move, after} = yield* replayTo(n)`. Use the same player count and seed. The helper plays through zero-based action `n` inclusive, or the last action if omitted. The worker saves the original choice indices in the test. Every move still goes through the game and counts against the action budget. The test must independently check the result.
 
-If a case fails while the tester is writing the suite, the host requests a correction for that specific case. The tester can instead report a rules defect to the author. Once accepted, the suite stays in place. A reviewer can request additional tests. The combined suite must then pass rules and UI verification and receive independent approval. A change in the candidate or the evidence invalidates the previous review decision.
+If a case fails while the tester is writing the suite, the host requests a correction for that specific case. The tester can instead report a rules defect to the author. Once accepted, the suite stays in place. A reviewer can request additional tests.
+If a reviewer identifies an invalid synthetic setup, the host checks the case
+number against its own execution records. Only a confirmed fixture can be
+replaced. Each replacement requires a distinct new edge case for the same
+mechanic. The tester sees the original intent and the reviewer verifies it
+again. Array sums beside bounded state excerpts help both agents check counts.
+Ordinary opening and rejection tests cannot be removed. The combined suite must then pass rules and UI verification and receive independent approval. A change in the candidate or the evidence invalidates the previous review decision.
 
 The host starts at most sixteen specialists per authoring request. It reserves room for tests, additional evidence and up to four independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no publishing tools or delegation rights and get at most five minutes each within the overall request deadline. The host binds approval to the exact candidate before requesting publication.
 

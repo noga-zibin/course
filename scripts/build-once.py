@@ -273,6 +273,8 @@ def run(work, sock, args):
             def measure(raw):
                 result = advance(raw)
                 if isinstance(result, tuple):
+                    if result[0].startswith(("Test failure.", "Correct only this failing case")):
+                        note('case_diagnostic', detail=result[0][:600])
                     for marker in ('The worker reported: ', 'unable to use your stage output: '):
                         if marker in result[0]:
                             note('correction', detail=result[0].partition(marker)[2][:400])

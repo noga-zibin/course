@@ -1,4 +1,5 @@
 """Per-request Build specialists and evidence. Only the host can advance a gate."""
+from collections import Counter
 import hashlib
 import json
 
@@ -26,6 +27,8 @@ VERDICT = record(evidence={"type": "array", "items": TEXT},
                  optional_polish={"type": "array", "items": TEXT},
                  findings={"type": "array", "items": TEXT, "description":
                            "Blocking failures only. Cite the violated requirement, observed and expected behavior."},
+                 invalid_fixtures={"type": "array", "items": {"type": "integer", "minimum": 1,
+                                                               "maximum": checks.MAX_CASES}},
                  additional_tests=TEXT,
                  repair={"type": "string", "enum": ["none", "rules", "presentation", "tests"]},
                  approved={"type": "boolean"})
@@ -48,7 +51,12 @@ against actual source, tests, coverage and images. Check for missing requirement
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
 Coverage entries labeled fixture are synthetic boundary tests. Audit their setup, conservation,
 turn, legal choices and independent expectations against the actual source and rules. Reject
-impossible or circular setups. A plausible fixture followed by a real move, checked effect and
+impossible or circular setups. Use host-recorded setup and result excerpts and array totals,
+not assumptions about the initial state. An excerpt may be truncated. Identify the exact affected
+fields and show the calculation for any discrepancy. An unusual distribution alone is not a defect.
+For a demonstrably invalid synthetic setup put its 1-based case number in invalid_fixtures,
+choose repair=tests, and specify the corrected test needed. Otherwise use an empty array.
+Do not list ordinary tests. A plausible fixture followed by a real move, checked effect and
 UI replay is valid evidence for a rare transition. It cannot establish reachability or replace
 normal play. Use the full seeded walkthrough and play scenarios for normal play evidence.
 Do not require random discovery of the same rare position. If a branch has no player choice,
@@ -237,6 +245,7 @@ class BuildTeam:
         self.caption_evidence = []
         self.repair_request = None
         self.pending_tests = ""
+        self.invalid_fixtures = set()
 
     def specialist(self, role, instructions, context, schema, *, advance=None, inputs=(), search=False, probe=None):
         if self.count >= MAX_SPECIALISTS:
@@ -305,6 +314,10 @@ class BuildTeam:
         probes = 0
         failures = {}
         original = previous = self.cases
+        replacing = []
+        if additions and self.invalid_fixtures:
+            replacing = [case for i, case in enumerate(original, 1) if i in self.invalid_fixtures]
+            previous = [case for i, case in enumerate(original, 1) if i not in self.invalid_fixtures]
         cases, failed, audited = [], None, False
         if resume:
             # This is work in progress, never evidence. A fresh tester can fix
@@ -357,6 +370,14 @@ class BuildTeam:
                     cases = previous + [bind_replay(case, self.example) for case in result["cases"]]
                 if len(cases) == len(previous) or any(case in previous for case in cases[len(previous):]):
                     raise ValueError("Provide new executable cases.")
+                if replacing:
+                    extra = cases[len(previous):]
+                    needed = Counter(case["mechanic"] for case in replacing)
+                    supplied = Counter(case["mechanic"] for case in extra if case["kind"] == "edge")
+                    if (needed - supplied or any(case in replacing for case in extra)
+                            or len({digest(case) for case in extra}) < len(extra)):
+                        raise ValueError("Replace each disqualified fixture with a distinct new edge case "
+                                         "for the same mechanic. Retain the original test intent.")
                 report = checks.verify(draft, self.plan["mechanics"], cases)
                 if report["ok"]:
                     self.results.clear()
@@ -370,6 +391,7 @@ class BuildTeam:
                                 "is retained. If complete return empty cases and empty defect. Host evidence: "
                                 + encode(report)[:8000], SUITE)
                     self.cases = cases
+                    self.invalid_fixtures.clear()
                     return None
                 detail = diagnostic(report)
                 index = report.get("case")
@@ -405,6 +427,12 @@ class BuildTeam:
                              "the UI source or screenshots. The host preserves the original suite. Suite size and "
                              "coverage requirements apply to the combined suite.")
             context.update(existing_cases=previous, review=additions)
+            if replacing:
+                instructions += ("\nThe reviewer disqualified specific synthetic setups. Replace EACH entry "
+                                 "in invalid_setups with a distinct edge case for the SAME mechanic and "
+                                 "intent. Check conservation from the actual initial state and compute the "
+                                 "expected effects independently. All other cases are retained.")
+                context["invalid_setups"] = replacing
         if failed:
             instructions += ("\nReturn one replacement for failing_case. Preserve its intent. Recompute the "
                              "expected result independently and check the proposed script with a probe. "
@@ -546,7 +574,7 @@ class BuildTeam:
             nonlocal clarified
             verdict = json.loads(raw)
             if not clarified and verdict.get("approved") is True and (
-                    verdict.get("findings") or verdict.get("repair") != "none"
+                    verdict.get("findings") or verdict.get("invalid_fixtures") or verdict.get("repair") != "none"
                     or verdict.get("additional_tests", "").strip()
                     or len(verdict.get("evidence", [])) != expected
                     or not all(item.strip() for item in verdict["evidence"])):
@@ -567,13 +595,19 @@ class BuildTeam:
             "completed_scenarios": play.get("completed", []), "frames": frames,
         }, VERDICT, inputs=images, search=not revision, advance=clarify)
         more = decision.get("additional_tests", "").strip()[:2000]
-        approved = (decision.get("approved") is True and decision.get("findings") == [] and not more
+        flagged = decision.get("invalid_fixtures", [])
+        approved = (not flagged and decision.get("approved") is True and decision.get("findings") == [] and not more
                     and decision.get("repair") == "none"
                     and len(decision["evidence"]) == expected and all(s.strip() for s in decision["evidence"]))
         self.trace("review_decision", approved=approved, round=self.reviews)
         if not approved:
             reason = " ".join(decision["findings"])[:3000] or more or "Incomplete evidence for the checklist."
             self.rejected[evidence_key] = reason
+            if flagged and not revision:
+                actual = {item["case"] for item in report.get("evidence", []) if "fixture" in item}
+                if all(type(i) is int and i in actual for i in flagged):
+                    self.invalid_fixtures = set(flagged)
+                    more = more or reason
             self.prior_findings.append({"area": decision["repair"], "issue": reason, "tests": more})
             if not revision and decision["repair"] == "tests" and self.reviews < MAX_REVIEWS:
                 self.repair()

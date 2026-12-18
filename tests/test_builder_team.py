@@ -427,3 +427,41 @@ def test_contradictory_approval_requires_reviewer_clarification_and_can_still_fa
         build.review(changed, {}, revision=True)
     assert build.authorized is None
     assert build.reviews == 1
+
+
+@pytest.mark.parametrize("flag", [1, 2])
+def test_only_actual_reviewed_fixtures_can_be_replaced(monkeypatch, flag):
+    opening = {"mechanic": 1, "kind": "positive", "script": "accepted"}
+    invalid = {"mechanic": 1, "kind": "edge", "script": "bad setup"}
+    extra = {"mechanic": 1, "kind": "edge", "script": "conserving setup"}
+    expected = [opening, extra] if flag == 2 else [opening, invalid, extra]
+    runs = []
+
+    def respond(instructions, prompt, **options):
+        context = json.loads(prompt)
+        if options["schema"] is team.SUITE:
+            assert context["existing_cases"] == expected[:-1]
+            if flag == 2:
+                assert context["invalid_setups"] == [invalid]
+                wrong = {**extra, "mechanic": 2}
+                correction = options["advance"](json.dumps({"cases": [wrong], "defect": ""}))
+                assert "same mechanic" in correction[0]
+            assert options["advance"](json.dumps({"cases": [extra], "defect": ""})) is None
+            return "{}"
+        passed = context["cases"] == expected
+        return json.dumps({"approved": passed, "repair": "none" if passed else "tests",
+                           "findings": [] if passed else ["Check the setup"], "evidence": ["checked"],
+                           "invalid_fixtures": [] if passed else [flag]})
+
+    def verify(draft, mechanics, cases, *, ui=False):
+        runs.append((ui, cases))
+        return {"ok": True, "evidence": [{"case": 1}, {"case": 2, "fixture": {"ply": 2}}]}
+
+    monkeypatch.setattr(team.checks, "verify", verify)
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    build.cases = [opening, invalid]
+    draft = {"declarative_ui": {}}
+    build.review(draft, {})
+    assert runs == [(True, [opening, invalid]), (False, expected), (True, expected)]
+    assert build.cases == expected and build.authorized == team.digest(draft)
