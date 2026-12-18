@@ -42,7 +42,6 @@ def cloud_errors(project, start, end):
         ["gcloud", "logging", "read", query, f"--project={project}", "--freshness=30d",
          "--format=json", "--quiet"],
         capture_output=True, text=True, timeout=90,
-        env={**os.environ, "DD_TRACE_ENABLED": "false", "DD_REMOTE_CONFIGURATION_ENABLED": "false"},
     )
     if result.returncode:
         raise RuntimeError("Cloud Logging read failed; check the project's gcloud access")

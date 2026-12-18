@@ -9,8 +9,6 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/game-platform
 Environment=PYTHONDONTWRITEBYTECODE=1
-Environment=DD_INJECT_NATIVE=never
-Environment=DD_INSTRUMENT_SERVICE_WITH_APM=false
 ExecStart=/opt/game-platform/.venv/bin/python -m game_platform.account_deletion_worker --config /opt/game-platform/config.json
 TimeoutStartSec=35min
 UMask=0077

@@ -55,13 +55,9 @@ their installation or edit its owning checkout. From `frontends/portal`:
 source /home/yoav_zibin/.local/share/buildplay-mobile/android-env.sh
 export BUILDPLAY_VARIANT=debug
 npx expo prebuild --platform android --no-install --no-clean
-DD_INSTRUMENT_SERVICE_WITH_APM=false DD_INJECT_NATIVE=never \
-  bash android/gradlew --project-dir android --no-daemon --max-workers=2 \
+bash android/gradlew --project-dir android --no-daemon --max-workers=2 \
   -Pandroid.enableMinifyInReleaseBuilds=false :app:assembleRelease
 ```
-
-The per-command Datadog flags prevent this VM's automatic instrumentation from
-inserting JVM diagnostics into Android Gradle's prefab protocol.
 
 `android/app/build/outputs/apk/release/app-release.apk` is standalone: its
 JavaScript and assets are embedded. `npx expo run:android` builds a development

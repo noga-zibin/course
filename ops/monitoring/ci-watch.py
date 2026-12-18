@@ -60,7 +60,6 @@ def check(state_dir, thread_id, *, dry_run):
     result = subprocess.run(
         ["/usr/bin/codex", "queue", "--thread", str(thread_id), "--message", prompt, "--resume"],
         capture_output=True, text=True, timeout=60,
-        env={**os.environ, "DD_TRACE_ENABLED": "false", "DD_REMOTE_CONFIGURATION_ENABLED": "false"},
     )
     if result.returncode or "warn" in (result.stdout + result.stderr).lower():
         raise RuntimeError("Could not confirm that Codex queued and resumed the CI repair")

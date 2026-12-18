@@ -10,7 +10,6 @@ import argparse
 from functools import partial
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -159,7 +158,6 @@ def main():
     parser.add_argument('--game', action='append')
     parser.add_argument('--submit-only', action='store_true')
     args = parser.parse_args()
-    env = {**os.environ, 'DD_TRACE_ENABLED': 'false', 'DD_REMOTE_CONFIGURATION_ENABLED': 'false'}
     state = json.loads(args.state_file.read_text()) if args.state_file.exists() else {}
     rows = json.loads(args.manifest.read_text())['games']
     entries = [
@@ -179,7 +177,7 @@ def main():
         try:
             if token is None or time.monotonic() - token_time > 2700:
                 token = subprocess.run(['gcloud', 'auth', 'print-access-token', '--quiet'],
-                                       capture_output=True, check=True, text=True, env=env).stdout.strip()
+                                       capture_output=True, check=True, text=True).stdout.strip()
                 token_time = time.monotonic()
             result = publish(entry, json.loads(trace.read_text()), token, state,
                              args.state_file, submit_only=args.submit_only)

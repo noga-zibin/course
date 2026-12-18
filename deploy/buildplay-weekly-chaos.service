@@ -10,10 +10,6 @@ WorkingDirectory=/home/yoav_zibin/.local/share/buildplay-weekly-chaos/game_platf
 Environment=HOME=/home/yoav_zibin
 Environment=CODEX_HOME=/home/yoav_zibin/.codex
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
-Environment=DD_INJECT_NATIVE=never
-Environment=DD_INSTRUMENT_SERVICE_WITH_APM=false
-Environment=DD_TRACE_ENABLED=false
-Environment=DD_TRACE_STARTUP_LOGS=false
 ExecStart=/usr/local/lib/buildplay-weekly-chaos/run-weekly-chaos.sh /home/yoav_zibin/.local/share/buildplay-weekly-chaos/game_platform /home/yoav_zibin/.local/state/buildplay-weekly-chaos /usr/local/lib/buildplay-weekly-chaos/weekly-chaos-codex.md
 TimeoutStartSec=12h
 KillMode=control-group

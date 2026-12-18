@@ -74,7 +74,6 @@ def run_browser(candidate):
         "--setenv=XDG_CACHE_HOME=/tmp/cache", "--setenv=XDG_CONFIG_HOME=/tmp/config",
         "--setenv=E2E_PYTHON=" + PYTHON,
         "--setenv=PLAYWRIGHT_BROWSERS_PATH=" + str(DEPOT / "browsers"),
-        "--setenv=DD_INJECT_NATIVE=never", "--setenv=DD_INSTRUMENT_SERVICE_WITH_APM=false",
         "--setenv=PYTHONDONTWRITEBYTECODE=1",
         PYTHON, str(repo / "audit/submission-browser.py"), "vm-candidate",
     ], input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=1230)
