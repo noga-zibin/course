@@ -164,8 +164,9 @@ def _ui_path(ui, logic, public, case, target, failure):
     try:
         path = case.get("events", action.get("events"))
         if path is None:
-            path = scene_event(ui, message, frame, move, budget=800, depth=16, return_path=True, diagnose=True)
-        replay_actions(ui, message, frame, move, path)
+            path = scene_event(ui, message, frame, move, budget=800, depth=16, return_path=True,
+                               diagnose=True, distinct_targets=True)
+        replay_actions(ui, message, frame, move, path, distinct_targets=True)
     except Exception:
         failure["offered_events"] = _excerpt(offered_events(frame["scene"], move)[:32], 1600)
         failure["target_move"] = _excerpt(move, 600)

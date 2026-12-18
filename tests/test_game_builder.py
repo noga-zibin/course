@@ -1352,3 +1352,23 @@ def test_build_stops_at_ninety_percent_before_dispatching_more_tools(window, tok
             check_context("thread/tokenUsage/updated", params)
     else:
         check_context("thread/tokenUsage/updated", params)
+
+
+def test_mechanic_replay_cannot_choose_an_obscured_target_by_identifier():
+    from game_platform.game_ui_actions import replay_actions
+
+    targets = [{"id": key, "board": "board", "position": {"x": 50, "y": 30}} for key in ("a", "b")]
+    scene = {"targets": targets, "pieces": []}
+    frame = {"scene": scene}
+    ui = SimpleNamespace(reduce=lambda *_: {"make_move": "chosen"})
+    with pytest.raises(ValueError, match="Overlapping targets"):
+        scene_event(ui, {}, frame, "chosen", diagnose=True, distinct_targets=True)
+    with pytest.raises(ValueError, match="Overlapping targets"):
+        replay_actions(ui, {}, frame, "chosen", [{"type": "tap", "id": "a"}], distinct_targets=True)
+    piece = {"id": "source", "move_targets": ["a"]}
+    scene["pieces"].append(piece)
+    path = scene_event(ui, {}, frame, "chosen", return_path=True, distinct_targets=True)
+    assert path[0]["type"] == "drop"
+    piece["move_targets"].append("b")
+    with pytest.raises(ValueError, match="Overlapping targets"):
+        replay_actions(ui, {}, frame, "chosen", path, distinct_targets=True)

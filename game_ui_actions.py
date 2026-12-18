@@ -104,8 +104,33 @@ def _move_tokens(value):
     return {str(value).lower()}
 
 
+def ambiguous_destinations(scene):
+    """Coincident destinations require a source-specific drop or a changed scene."""
+    groups = {}
+    for target in scene.get("targets", []):
+        if target.get("disabled") or "position" not in target:
+            continue
+        key = (target.get("board"), canonical_json(target["position"]))
+        groups.setdefault(key, []).append(target["id"])
+    overlap = {item: ids for ids in groups.values() if len(ids) > 1 for item in ids}
+    blocked = {(None, item) for item in overlap}
+    if overlap:
+        for piece in scene.get("pieces", []):
+            destinations = set(piece.get("move_targets", []))
+            for item in destinations & overlap.keys():
+                if len(destinations.intersection(overlap[item])) > 1:
+                    blocked.add((piece["id"], item))
+    return blocked
+
+
+def ambiguous_event(event, blocked):
+    if event["type"] == "drop":
+        return (event["piece_id"], event["target_id"]) in blocked
+    return event["type"] == "tap" and (None, event["id"]) in blocked
+
+
 def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=False,
-                diagnose=False, alternatives=None):
+                diagnose=False, alternatives=None, distinct_targets=False):
     """Find an exact UI path. Only free play may offer alternate legal moves."""
     likely_ids = set()
     if isinstance(move, dict):
@@ -143,6 +168,10 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     while frontier and calls < budget:
         _, _, path, current, picked = heappop(frontier)
         events = sorted(offered_events(current["scene"], move), key=relevance)
+        if distinct_targets and (overlap := ambiguous_destinations(current["scene"])):
+            events = [e for e in events if not ambiguous_event(e, overlap)]
+            if diagnose and not path:
+                samples.append("Overlapping targets. Select a source and show distinct choices for its destinations.")
         if diagnose and path and len(selections_seen) < 5:
             selections_seen.append(
                 f"after {path[-1]['id'][:40]} state={str(current.get('local_state'))[:100]} "
@@ -222,11 +251,13 @@ def check_event(scene, event):
     raise ValueError("The event is not offered by the current scene")
 
 
-def replay_actions(ui, message, frame, move, actions):
+def replay_actions(ui, message, frame, move, actions, *, distinct_targets=False):
     """Verify an explicit scene path for a move with many possible UI inputs."""
     for index, action in enumerate(actions):
         event = Action.model_validate(action).model_dump(exclude_none=True)
         check_event(frame["scene"], event)
+        if distinct_targets and ambiguous_event(event, ambiguous_destinations(frame["scene"])):
+            raise ValueError("Overlapping targets. Select a source and show distinct choices for its destinations.")
         frame = ui.reduce({"type": "ui_event", "event": event, "state_changed": message},
                           frame.get("local_state"))
         if "make_move" in frame and frame["make_move"] is not None:

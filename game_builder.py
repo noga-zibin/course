@@ -1960,6 +1960,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             "Do not draw a path for every empty hole or every available move. "
                             "Do not enable another player's pieces. Generate target IDs that identify both the "
                             "source and the action when several legal moves share a destination. "
+                            "Never stack different tap choices at one location. Select the source, then "
+                            "show only its destinations or present distinct contextual options. "
                             "For moves with a source and destination, include both move values in the "
                             "target ID, such as from_12_to_42, and append a discriminator when needed. "
                             "The guided tester uses those values to find the offered event quickly. "
@@ -2158,7 +2160,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                 status = play_progress.get("status")
                 if status == "restart_required":
                     restarts = guided_restarts.get(scenario, 0)
-                    if restarts >= GUIDED_SCENARIO_RESTARTS:
+                    # A hard seat can reuse unused restarts from earlier scenarios.
+                    # Keep the same cumulative allowance and bound any single goal.
+                    count = min(scenario + 1, play_progress.get("scenario_count", 1))
+                    if (sum(guided_restarts.values()) >= GUIDED_SCENARIO_RESTARTS * count
+                            or restarts >= GUIDED_SCENARIO_RESTARTS * 4):
                         break
                     guided_restarts[scenario] = restarts + 1
                     report = call_tool("play_game", {"revision": play_progress["revision"], "restart": True})
