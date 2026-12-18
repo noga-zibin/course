@@ -41,7 +41,7 @@ import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCa
 export * from './types';
 export { t } from '../platform/i18n';
 
-const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 const validList = (value: any, format: ListFormat) => {
@@ -1486,14 +1486,25 @@ export class PortalStore {
     const latest=await newAccountAttribution(this.state.accounts);guard();
     if(linkCompleted&&equal(latest,target))await forgetMatchAttribution();
   }
-  private async acceptChatInvite(code: string) {
+  private async acceptChatInvite(code: string): Promise<string | null> {
+    const ownInvite = () => {
+      this.actions.notifyStatus(copyText('You can’t invite yourself. Send this link to a friend instead.'));
+      return null;
+    };
+    if (code === this.state.profile?.user_code || code === this.state.account?.user_code) return ownInvite();
+
+    // The profile may still be loading, or the link may use a merged account's code.
     const path = '/friends/' + encodeURIComponent(code);
     try {
-      return await this.request('POST', path);
+      const sender = await this.request('POST', path).catch(error => {
+        // An OTA update can reach the app before the matching server release.
+        if (!(error instanceof ApiError) || error.status !== 405) throw error;
+        return this.request('PUT', path);
+      });
+      return sender.self_invite || sender.id === this.turnIdentity() ? ownInvite() : sender.id;
     } catch (error) {
-      // An OTA update can reach the app before the matching server release.
-      if (!(error instanceof ApiError) || error.status !== 405) throw error;
-      return this.request('PUT', path);
+      if (error instanceof ApiError && error.status === 400 && error.code === 'choose_another_player_code') return ownInvite();
+      throw error;
     }
   }
   private async completeLinkLogin(target:MatchAttribution){
@@ -2539,6 +2550,7 @@ export class PortalStore {
     dailySeedToday: () => this.read('/daily-seed/today'),
     dailySeedLeaderboard: (day: string) => this.read(`/daily-seed/leaderboard?day=${encodeURIComponent(day)}`),
     startDailySeedChallenge: () => this.perform(() => this.startDailySeedChallenge()),
+    notifyStatus: (statusMessage: string) => this.patch({ statusMessage }),
     clearError: () => this.patch({ error: null }),
   };
 }

@@ -1249,8 +1249,6 @@ class GamePlatform:
         if player.blocked_user_ids.intersection((inviter.id, *inviter.replaced_user_ids)) or (
                 inviter.blocked_user_ids.intersection((player.id, *player.replaced_user_ids))):
             raise ForbiddenError("friend unavailable")
-        if inviter.id == player.id:
-            raise InvalidRequestError("choose another player's code")
         return inviter
 
     @staticmethod
@@ -1266,6 +1264,8 @@ class GamePlatform:
         with self._lock:
             owner = self._resolve_replaced(self._require_user(caller_id))
             friend = self._chat_inviter(owner, code)
+            if friend.id == owner.id:
+                raise InvalidRequestError("choose another player's code")
             if add and (saved := self._with_friend(owner, friend)) is not owner:
                 self._store.put_user(saved)
             return friend
@@ -1283,13 +1283,16 @@ class GamePlatform:
             return player
         try:
             inviter = self._chat_inviter(player, code)
-        except (NotFoundError, ForbiddenError, InvalidRequestError):
-            # A stale, self, or blocked invite cannot prevent sign-in.
+        except (NotFoundError, ForbiddenError):
+            # A stale or blocked invite cannot prevent sign-in.
             return player
         return self._connect_chat_invite(player, inviter)
 
     def _connect_chat_invite(self, player: User, inviter: User) -> User:
         """Save both sides and the sender's notice in the caller's transaction."""
+        # Opening one's own link (including a merged account's code) is a no-op.
+        if player.id == inviter.id:
+            return player
         saved_player = self._with_friend(player, inviter)
         if saved_player is not player:
             self._store.put_user(saved_player)

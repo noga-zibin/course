@@ -145,12 +145,12 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const content = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealSharedDraft=useCallback(()=>content.current?.scrollToEnd({animated:false}),[]);
   const [notice, setNotice] = useState('');
-  const [statusMessage, notifyStatus] = useState('');
+  const {statusMessage, actions: {notifyStatus}} = p;
   useEffect(()=>{
     if (!statusMessage) return;
     const timer=setTimeout(()=>notifyStatus(''),5000);
     return ()=>clearTimeout(timer);
-  },[statusMessage]);
+  },[statusMessage,notifyStatus]);
   const [inbox,setInbox] = useState<boolean|null>(null), [notificationBanner,setNotificationBanner] = useState<InAppNotification|null>(null);
   const observedNotifications = useRef<{scope:string; ids:Set<string>; initialized:boolean}>({scope:'',ids:new Set(),initialized:false});
   const [appSession,setAppSession] = useState('');

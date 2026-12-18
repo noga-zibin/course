@@ -175,6 +175,35 @@ test('Google contact import retries an interrupted upload and shows matched cont
   expect(deletes).toBe(2);
 });
 
+test('opening your own chat link explains who to send it to without accepting or reporting it', async ({page,request})=>{
+  const sender=await createUser(request,uniqueName('Invite sender'));
+  await loginAs(page,sender);
+  const unexpected:string[]=[];
+  page.on('request',req=>{
+    const path=new URL(req.url()).pathname;
+    if(path.startsWith('/friends/')||['/messenger/rooms','/bug-reports','/client-errors'].includes(path))unexpected.push(path);
+  });
+  await page.goto('/user/'+sender.user_code);
+  const notice=page.getByRole('status').filter({hasText:'You can’t invite yourself. Send this link to a friend instead.'});
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole('button',{name:'Invite friends',exact:true})).toBeVisible();
+  await expect(page.getByText("choose another player's code")).toHaveCount(0);
+  await expect(page.getByRole('dialog',{name:'Send automatic error reports?'})).toHaveCount(0);
+  expect(unexpected).toEqual([]);
+});
+
+test('signing in as the sender explains the invite even after leaving the link URL', async ({page,request})=>{
+  const sender=await createUser(request,uniqueName('Returning sender'));
+  await page.goto('/user/'+sender.user_code);
+  await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
+  await page.evaluate(async user=>{
+    await (window as any).BuildPlayStorage.setItem('game-platform.auth-response',JSON.stringify(user));
+  },sender);
+  await page.goto('/portal');
+  await expect(page.getByRole('status').filter({hasText:'You can’t invite yourself.'})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem('game-platform.chat-invite.v1'))).toBeNull();
+});
+
 test('a shared user link adds a friend and opens their conversation', async ({page,request})=>{
   const owner=await createUser(request,uniqueName('Link recipient'));
   const friend=await createUser(request,uniqueName('Link sender'));

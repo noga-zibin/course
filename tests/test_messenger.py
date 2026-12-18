@@ -269,6 +269,18 @@ def test_chat_invite_connects_accounts_and_notifies_sender_once():
     assert {person["id"] for person in people if person["is_friend"]} == {guest["id"], again.id}
 
 
+def test_opening_own_chat_invite_is_a_no_op():
+    api = Api(store=query_store("own_chat_invite"))
+    host = api.new_user("Host")
+    path = "/friends/" + api.platform.get_user(host).user_code
+    assert api.ok("POST", path, as_user=host) == {"id": host, "self_invite": True}
+    for method in ("GET", "PUT"):
+        response = api.request(method, path, as_user=host)
+        assert response.status_code == 400 and response.json()["code"] == "choose_another_player_code"
+    assert not api.platform.get_user(host).friend_ids
+    assert not api.ok("GET", "/users/me/notifications", as_user=host)["items"]
+
+
 def test_chat_invite_accepts_a_signed_in_player_but_preserves_blocks():
     api = Api(store=query_store("chat_link_blocks"))
     host, viewer, blocked = [api.new_user(name) for name in ("Host", "Viewer", "Blocked")]

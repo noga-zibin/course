@@ -2148,10 +2148,18 @@ def preview_friend(platform: Platform, caller_id: CallerId, user_code: str) -> U
     return UserOut.of(platform.friend_by_code(caller_id, user_code, add=False))
 
 
+class OwnChatInvite(BaseModel):
+    id: str  # Older clients also skip opening a chat when the sender is the caller.
+    self_invite: Literal[True] = True
+
+
 @router.post("/friends/{user_code}")
-def accept_chat_invite(platform: Platform, caller_id: CallerId, user_code: str) -> UserOut:
-    """Accept the shared chat link and open a direct chat with its sender."""
-    return UserOut.of(platform.accept_chat_invite(caller_id, user_code))
+def accept_chat_invite(platform: Platform, caller_id: CallerId, user_code: str) -> UserOut | OwnChatInvite:
+    """Connect two players, or identify the caller's own link without adding a friend."""
+    sender = platform.accept_chat_invite(caller_id, user_code)
+    if sender.id == caller_id:
+        return OwnChatInvite(id=caller_id)
+    return UserOut.of(sender)
 
 
 @router.put("/friends/{user_code}")

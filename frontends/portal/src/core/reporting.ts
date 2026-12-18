@@ -67,8 +67,8 @@ export function isMatchReactionRateLimit(method:string,path:string,status:number
   return status===429&&method.toUpperCase()==='POST'&&/^\/matches\/[^/]+\/reactions\/?$/.test(path);
 }
 
-export function isFriendPreviewBadRequest(method:string,path:string,status:number) {
-  return status===400&&method.toUpperCase()==='GET'&&/^\/friends\/[^/]+\/?$/.test(path);
+export function isFriendCodeBadRequest(method:string,path:string,status:number) {
+  return status===400&&['GET','POST','PUT'].includes(method.toUpperCase())&&/^\/friends\/[^/]+\/?$/.test(path);
 }
 
 export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown}) {
@@ -97,13 +97,10 @@ export function reportHttpError(method:string,url:string,status:number,response?
       return;
     }
   }
-  if(isFriendPreviewBadRequest(verb,path,status)){
+  if(isFriendCodeBadRequest(verb,path,status)){
     // PortalApi distinguishes self-code validation from unexpected bad requests.
     if(!response)return;
-    if(response.code==='choose_another_player_code'){
-      recordDiagnosticLog('warn',message);
-      return;
-    }
+    if(response.code==='choose_another_player_code')return;
   }
   if(status===409&&verb==='POST'&&/^\/(?:users\/me\/cosmetics\/[^/]+|store\/purchase)\/?$/.test(path)){
     // The Store refreshes the wallet and reports conflicts it cannot explain.

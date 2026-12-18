@@ -180,7 +180,7 @@ test('only a confirmed match reaction cooldown is excluded from automatic report
   }
 });
 
-test('friend preview keeps self-code validation visible without filing an automatic report', async () => {
+test('self-code responses from friend previews and older invite servers do not log errors or file reports', async () => {
   const reports: BugReportBody[] = [];
   const telemetry: string[] = [];
   configureReporter(createReporter('', () => [], async (_url, options) => {
@@ -192,17 +192,21 @@ test('friend preview keeps self-code validation visible without filing an automa
     let body = JSON.stringify({detail, code: 'choose_another_player_code'});
     const observed = observeHttpResponses(async () => new Response(body, {status: 400}));
     const api = new PortalApi('https://example.test', () => 'fr', observed);
-    await assert.rejects(api.request('GET', path), (error: unknown) =>
-      error instanceof ApiError && error.status === 400 && error.message === detail);
-    const message = `HTTP 400 GET ${path}`;
+    for (const method of ['GET','POST','PUT']) {
+      await assert.rejects(api.request(method, path), (error: unknown) =>
+        error instanceof ApiError && error.status === 400 && error.message === detail && error.code === 'choose_another_player_code');
+    }
     const logs = diagnosticSnapshot().logs as {level: string; message: string}[];
-    assert.ok(logs.some(log => log.level === 'warn' && log.message === message));
+    assert.ok(!logs.some(log => log.level === 'error' && log.message.includes(path)));
     assert.equal(reports.length, 0);
     assert.equal(telemetry.length, 0);
 
+    body = JSON.stringify({detail, code: 'unknown'});
+    await assert.rejects(api.request('POST', path), ApiError);
     body = 'Bad request from the gateway';
     await assert.rejects(api.request('GET', path), /Invalid server response/);
-    assert.deepEqual(reports.map(report => report.text), [`Automatic client error (http_error): ${message}`]);
+    assert.deepEqual(reports.map(report => report.text), ['POST','GET'].map(method =>
+      `Automatic client error (http_error): HTTP 400 ${method} ${path}`));
     assert.deepEqual(telemetry, []);
   } finally {
     configureReporter(() => {});
