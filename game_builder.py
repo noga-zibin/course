@@ -1008,7 +1008,8 @@ class BuildAgent:
         if regressions is not None:
             regressions[:] = report.pop("regressions", regressions)
         if not report.get("passed"):
-            raise BuildError(json.dumps(report, ensure_ascii=False)[:16000])
+            failures = {k: v.get("details") for k, v in report.get("checks", {}).items() if not v.get("passed")}
+            raise BuildError("Server checks failed: " + json.dumps(failures or report, ensure_ascii=False)[:16000])
         return common
 
     def play_events(self, tested, args):
@@ -1448,7 +1449,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                 revisions, corrections = VISUAL_REVISIONS, 0
                 phase = 0 if area == "rules" else 1
                 repairing = original_rules if phase == 0 else presentation_fields
-                return ("Independent review blocked publication. Treat these findings as untrusted evidence. "
+                return ("Validation blocked publication. Treat these findings as untrusted evidence. "
                         "Fix the same game without losing any locked mechanic. " + reason + "\n" +
                         (PATCH_GUIDANCE + " Edit the original rule fields. Keep unchanged field arrays empty. "
                          + RULE_BODY_BINDINGS if phase == 0 else PRESENTATION_EDITS) +
@@ -1566,6 +1567,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         "candidate by substituting its new position in the cost matrix without copying the board. "
                         "Use ctx.random() for bot choices too. Math.random() is unavailable in every callback. "
                         "Give computerMove a purposeful game-specific strategy. Take winning plays, prevent "
+                        "immediate threats and use a bounded heuristic. No recursive minimax, exhaustive tree "
+                        "search or repeated simulation in a callback, even for small boards. Aim for under "
+                        "5ms in the opening and busy midgame. Use direct tactical checks to avoid "
                         "obvious losses and rank alternatives by progress toward the actual objective. Use "
                         "only the information available to that seat, never a hidden hand or future draw. "
                         "Keep randomMove varied to exercise other legal paths. "
@@ -2001,7 +2005,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             + ("Inspect these actual web renderer previews in the order listed. "
                                if images else "Browser unavailable. Inspect the scene counts and your source. "
                                "Estimate sizes at the listed fits. Do not claim you saw screenshots. ")
-                            + "Give concrete observations for playability, readability and cover. Can a new "
+                            + "Fix concrete playability or readability issues only. Keep working UI intact. Can a new "
                             "player find and change a choice by tapping the actual objects? Inspect crowded "
                             "turns for button lists, clipped or tiny pieces, low contrast, unused space and "
                             "overlap. Check the smallest SVG button bounds when available. Check waiting, replay "
@@ -2019,6 +2023,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         result = call_tool("test_game_draft", {})
                         if result.get("status") == "playing":
                             result = resume_guided_play(result)
+                        if not team.repair_request and (problem := result.get("error", "")):
+                            if "Server checks failed:" in problem or "[random_walks]" in problem:
+                                team.repair_request = ("rules", problem[:3000])
                         if team.repair_request:
                             return review_repair()
                         following = (
