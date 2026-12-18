@@ -7,6 +7,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 
 from game_platform import agent_attachments as media
 from game_platform.build_policy import ConversationLimit
+from game_platform.game_builder_catalog import normalized
 
 
 LEASE_SECONDS = 480
@@ -149,6 +150,25 @@ class ReportBuild:
             raise BuildDeleted()
         return job["stage"]
 
+    def publication_job(self, identifier, submission):
+        """Called inside the same transaction that will save the game and conversation."""
+        job = self.store.raw_get(self.ref(identifier))
+        report = self.store.raw_get(self.store.ref("bug_reports", identifier))
+        target = submission.get("game_id")
+        if (not job or not job.get("lease") or job.get("lease_until", 0) <= time.time()
+                or job.get("stage") != "play_tests" or job.get("read_only", True)
+                or not current(report, job["report_version"])
+                or report.get("automatic") or not report.get("reporter_user_id")
+                or report.get("game_id") != target or job.get("game_id") != target
+                or job.get("submission_id") != submission["id"]
+                or job.get("reviewed_hash") != submission["inputs_hash"]
+                or job.get("reviewed_lease") != job["lease"]):
+            raise ValueError("The reviewed submission no longer belongs to an active Build request.")
+        if target is None and (not report.get("draft_name")
+                               or normalized(report["draft_name"]) != normalized(submission["game_name"])):
+            raise ValueError("The new game does not match the Build conversation.")
+        return job
+
     def update(self, row, *, stage, message=None, links=None, **changes):
         job = self.ref(row["id"])
         header = self.store.ref("bug_reports", row["id"])
@@ -159,6 +179,8 @@ class ReportBuild:
             report = self.store.raw_get(header)
             if current(report, row["report_version"]):
                 previous = active["stage"]
+                if "reviewed_hash" in changes:
+                    changes["reviewed_lease"] = active["lease"]
                 if changes.get("game_id"):
                     if report.get("game_id") and report["game_id"] != changes["game_id"]:
                         raise BuildDeleted()

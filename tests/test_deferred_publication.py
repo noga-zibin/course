@@ -97,3 +97,41 @@ def test_stalled_guided_play_describes_failure_without_advancing(api, monkeypatc
     assert failure["replay"]["message"]["view"] == before["view"]
     assert "move" in failure["replay"]
     assert api.ok("POST", "/game-test/play", json=common) == before
+
+
+def test_build_release_must_own_the_live_job_and_consumes_its_authorization(api):
+    from game_platform.report_build import ReportBuild
+
+    store = api.client.app.state.platform._store
+    identifier = "a" * 32
+    header = store.ref("bug_reports", identifier)
+    report = {"id": identifier, "status": "open", "updated_at": "v1",
+              "reporter_user_id": "synthetic", "draft_name": BODY["name"]}
+    store.raw_put(header, report)
+    jobs = ReportBuild(store)
+    jobs.poll(identifier, "v1")
+    row = jobs.claim(identifier)
+    submitted = api.ok("POST", "/game-test/submissions", json={
+        "build_id": identifier, "game_name": BODY["name"], "body": BODY, "defer_publication": True,
+    })
+    binding = {k: submitted[k] for k in ("submission_id", "inputs_hash")}
+    complete(api, binding)
+    path = "/game-test/publish"
+    assert api.request("POST", path, json=binding).status_code == 422
+    jobs.update(row, stage="play_tests", submission_id=binding["submission_id"],
+                reviewed_hash=binding["inputs_hash"])
+    job = store.raw_get(jobs.ref(identifier))
+    for override in ({"lease": "lost"}, {"lease_until": 0}, {"read_only": True},
+                     {"reviewed_hash": "x"}, {"submission_id": "other"}, {"game_id": "other"}):
+        store.raw_put(jobs.ref(identifier), {**job, **override})
+        assert api.request("POST", path, json=binding).status_code == 422
+    store.raw_put(jobs.ref(identifier), job)
+    for override in ({"game_id": "other"}, {"updated_at": "v2"}, {"tombstone": True},
+                     {"draft_name": "other"}, {"automatic": True}):
+        store.raw_put(header, {**report, **override})
+        assert api.request("POST", path, json=binding).status_code == 422
+    store.raw_put(header, report)
+    result = api.ok("POST", path, json=binding)
+    assert store.raw_get(header)["game_id"] == result["game_id"]
+    assert jobs.stage(row) == "ready"
+    assert api.ok("POST", path, json=binding) == result

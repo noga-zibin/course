@@ -1508,3 +1508,26 @@ def test_translation_reuse_requires_same_source_keys_text_and_order():
     draft["walkthrough"]["steps"][0]["text"] = "Intro"
     draft["declarative_ui"]["strings"] = {"b": "A", "a": "A"}
     assert game_builder.translation_key(draft) != original
+
+
+def test_builder_play_never_forwards_a_supplied_target_or_credentials(monkeypatch):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    monkeypatch.setattr(agent, "game_api", lambda *a, **kw: pytest.fail("Unexpected request"))
+    for field in ("submission_id", "game_id", "inputs_hash", "secret", "suggest", "build_id"):
+        with pytest.raises(game_builder.BuildError, match="active submission"):
+            agent.play_events({"submission_id": "mine"}, {field: "other", "events": []})
+
+
+def test_isolated_revision_protects_mechanics_and_translated_rules():
+    from game_platform.build_policy import verify_presentation_edit
+
+    locale = {"display_name": "Title", "game_logic_rules": "Rules", "game_ui_rules": "Tap"}
+    original = {"game_id": "one", "server_code": "logic", "all_state_public": False,
+                "translations": {"es": locale}, "declarative_ui": {"version": 1}}
+    verify_presentation_edit(original, {**original, "translations": {"es": {**locale, "game_ui_rules": "Drag"}}})
+    for patch in ({"game_id": "two"}, {"server_code": "other"}, {"unit_tests": {}},
+                  {"all_state_public": True}, {"all_state_public": 0}, {"alternative_names": []},
+                  {"unknown": True}, {"translations": {}},
+                  {"translations": {"es": {**locale, "game_logic_rules": "changed"}}}):
+        with pytest.raises(ValueError, match="presentation"):
+            verify_presentation_edit(original, {**original, **patch})

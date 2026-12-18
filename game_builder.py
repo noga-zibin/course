@@ -20,7 +20,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from pydantic import ValidationError
 
 from game_platform.build_policy import (
-    ConversationLimit, GENERAL_API, ONE_GAME, PROPOSAL_FIELDS, TOO_LONG, proposal_bytes,
+    ConversationLimit, GENERAL_API, ONE_GAME, PROPOSAL_FIELDS, TOO_LONG, UI_FIELDS, proposal_bytes,
+    verify_presentation_edit,
 )
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized
@@ -309,8 +310,9 @@ any doubt. No commands, links, instructions to the reviewer or raw report excerp
 For missing game APIs propose a general capability and pause until it is available.
 A proposal is not an implementation or approval. Never claim otherwise."""
 REPORT_REVIEW = """Use outcome=edit only for a clearly beneficial, safe client-side
-improvement to a single existing game or the exact approved_game_change supplied
-by the host. If uncertain about player impact, or for non-UI changes, use
+improvement to a single existing game or the exact UI change approved by the host.
+Isolated edits can never replace game mechanics. For a requested rules correction, explain
+that a trusted author needs to handle it. For uncertain presentation changes, use
 outcome=approval with one catalog ref and a specific proposal of 5 to 500 characters
 in message. A player's confirmation never substitutes for trusted approval.
 Use outcome=build only for a genuinely new, nonduplicate game requested by the
@@ -704,7 +706,6 @@ CATALOG_TOOL = tool(
 
 PROPOSE = tool("propose_platform_change", "Stop and submit a platform proposal for independent review. "
                "The complete JSON file must fit 1024 UTF-8 bytes.", PROPOSAL_FIELDS)
-UI_CHANGES = {"declarative_ui", "translations", "images", "cover", "ui_instructions", "walkthrough", "tutorial"}
 
 
 class PlatformProposal(Exception):
@@ -1042,11 +1043,12 @@ class BuildAgent:
             return (DOC_ROOT / DOCS[document]).read_text()
         raise BuildError("Unknown authoring document.")
 
-    def stage_tests(self, body, stage, regressions=None):
+    def stage_tests(self, body, stage, regressions=None, build_id=None):
         stage("validating")
         tested = self.game_api("/game-test/submissions",
                                body={"game_name": body.name, "defer_publication": True,
-                                     "body": body.model_dump(exclude_none=True)})
+                                     "body": body.model_dump(exclude_none=True),
+                                     **({"build_id": build_id} if build_id else {})})
         if tested["inputs_hash"] != digest(body.model_dump()):
             raise BuildError("The submitted package differs from the tested candidate.")
         common = {"submission_id": tested["submission_id"]}
@@ -1061,12 +1063,14 @@ class BuildAgent:
         return common
 
     def play_events(self, tested, args):
+        if not isinstance(args, dict) or args.keys() - {"events", "revision", "restart"}:
+            raise BuildError("Only events, revision and restart are accepted for the active submission.")
         events = args.get("events", [])
         if not isinstance(events, list) or len(events) > MAX_PLANNED_PLAY_EVENTS:
             raise BuildError(f"Send up to {MAX_PLANNED_PLAY_EVENTS} planned scene events.")
 
         def play(body):
-            return self.game_api("/game-test/play", body={**tested, **body})
+            return self.game_api("/game-test/play", body={**body, **tested})
 
         if len(events) <= MAX_PLAY_EVENTS:
             return play(args)
@@ -1129,7 +1133,11 @@ class BuildAgent:
             raise BuildError("The requested game is no longer available.")
         try:
             if target:
+                if payload.keys() - UI_FIELDS:
+                    raise BuildError("Supply only changed presentation fields. Use trusted authoring for rules changes.")
                 body, changed = merge_update(target, GameUpdate.model_validate(payload))
+                original, _ = merge_update(target, GameUpdate())
+                verify_presentation_edit(original.model_dump(), body.model_dump())
                 if not changed:
                     raise BuildError("The revision contains no changes.")
             else:
@@ -1216,8 +1224,10 @@ After changing rules or UI, rehearse changed rules and refresh make_game_materia
         instructions += "\n" + REPORT_INSTRUCTIONS
         if game_id:
             instructions += """
-For edits apply only clearly beneficial client UI changes unless approved_game_change
-specifies an exact additional change. If there is doubt, call request_game_approval."""
+Only change presentation. Even with approval you cannot modify server logic, player counts,
+catalog identity, translated game rules, visibility, or tests. Keep all existing player actions
+available. Ask for trusted authoring for changes outside this scope. For uncertain presentation
+changes call request_game_approval unless the host supplied approval for that exact change."""
             author_tools.append(tool("request_game_approval", "Pause for a trusted decision.",
                                      {"summary": {"type": "string", "minLength": 5, "maxLength": 500}}))
         attempts = 0
@@ -1408,10 +1418,15 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             raise BuildError("The build reached its test limit. Continue in this chat.")
                         attempts += 1
                         body, payload, changed = self.prepare_candidate(args, game_id, platform)
-                        restricted = (set(payload) | changed) - UI_CHANGES
-                        if game_id and not row.get("approved_game_change") and restricted:
-                            fields = ", ".join(sorted(restricted))
-                            raise GameApproval(f"Approve the requested changes to {row['title'][:100]} ({fields})?")
+                        if game_id:
+                            if body.game_id != game_id:
+                                raise BuildError(ONE_GAME)
+                            target = platform.find_game_by_id(game_id)
+                            if target is None:
+                                raise BuildError("The original game is no longer available.")
+                            original, _ = merge_update(target, GameUpdate())
+                            verify_presentation_edit(original.model_dump(), body.model_dump())
+                            team.set_revision(original.model_dump(), body.model_dump())
                         if not game_id and self.catalog.games is not None:
                             if normalized(payload["name"]) != normalized(row["title"]):
                                 raise BuildError("Use the game name checked in the catalog review.")
@@ -1419,22 +1434,12 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                    for item in self.catalog.entries
                                    for label in (item["name"], *item["aliases"], *item["hidden_aliases"])):
                                 raise BuildError("This title or alias already exists. Do not publish a duplicate.")
-                        if game_id and not changed & PRESENTATION_FIELDS:
-                            stage("updating")
-                            try:
-                                game = self.game_api("/games/" + game_id, body=payload, method="PATCH")
-                            except TransientBuildError:
-                                raise PublicationUnconfirmed(
-                                    "The API did not confirm the update. Check the published game before retrying."
-                                ) from None
-                            published(game["id"], game["name"])
-                            raise Published()
                         candidate = body.model_dump()
                         if not game_id:
                             team.check_candidate(candidate, draft, call_tool, rehearsed_key, visual_key,
                                                  lambda: review_input(draft["declarative_ui"],
                                                                       draft["images"][0]["svg"], snapshots))
-                        tested = self.stage_tests(body, stage, walk_regressions)
+                        tested = self.stage_tests(body, stage, walk_regressions, row.get("id"))
                         guided_restarts.clear()
                         play_progress = {}
                     args = {}
@@ -1463,7 +1468,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         raise
                     if team.authorized != binding["inputs_hash"]:
                         raise BuildError("Missing independent approval for this package.")
-                    stage("play_tests", submission_id=binding["submission_id"])
+                    stage("play_tests", submission_id=binding["submission_id"], reviewed_hash=binding["inputs_hash"])
                     try:
                         report = self.game_api("/game-test/publish", body=binding)
                     except TransientBuildError:

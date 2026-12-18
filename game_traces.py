@@ -126,7 +126,8 @@ def submission_by_id(store, submission_id):
 
 
 def record_submission(store, *, game_name, body_dict, browser_version=None, runtime_schemas=None,
-                      public_rules_state=False, ui_required=False, defer_publication=False, target_revision=None):
+                      public_rules_state=False, ui_required=False, defer_publication=False, target_revision=None,
+                      build_id=None):
     """Step 1: store the exact import payload under test, chunked like a
     game body, and return the submission row."""
     submission_id = secrets.token_hex(16)
@@ -150,6 +151,8 @@ def record_submission(store, *, game_name, body_dict, browser_version=None, runt
     if defer_publication:
         row["defer_publication"] = True
         row["target_revision"] = target_revision
+        if build_id:
+            row["build_id"] = build_id
     with store.atomic():
         for i, part in enumerate(parts):
             store.raw_put(
@@ -1019,6 +1022,7 @@ def make_router(platform_dependency, require_local):
         game_name: str = Field(min_length=1, max_length=200)
         body: dict
         defer_publication: bool = Field(default=False, strict=True)
+        build_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
     class PublishIn(BaseModel, extra="forbid"):
         submission_id: str = Field(pattern=r"^[0-9a-f]{32}$")
@@ -1133,6 +1137,8 @@ def make_router(platform_dependency, require_local):
         from game_platform.agent_import import game_edit_target, verify_submission
 
         target = game_edit_target(platform, body.game_id) if body.game_id else None
+        if payload.build_id and (not payload.defer_publication or payload.game_name != body.name):
+            raise HTTPException(422, "Build requires deferred review of the named candidate")
         verified = (verify_submission(body, capture_regressions=True)
                     if payload.defer_publication else verify_submission(body))
         row = record_submission(
@@ -1142,6 +1148,7 @@ def make_router(platform_dependency, require_local):
             public_rules_state=verified.get("public_rules_state", False),
             ui_required=not body.game_id or payload.defer_publication,
             defer_publication=payload.defer_publication,
+            build_id=payload.build_id,
             target_revision=[target.version, _iso(target.updated_at)] if target else None,
         )
         return {
@@ -1274,12 +1281,22 @@ def make_router(platform_dependency, require_local):
                     steps, _ = evaluate(store, body, submission_id=submission["id"])
                     if not steps.get("ui", {}).get("done"):
                         raise ConflictError("Publication requires successful server and play checks")
+                if submission.get("build_id"):
+                    from game_platform.report_build import ReportBuild
+                    jobs = ReportBuild(store)
+                    job = jobs.publication_job(submission["build_id"], submission)
+                    if target:
+                        from game_platform.build_policy import verify_presentation_edit
+                        original, _ = merge_update(target, GameUpdate())
+                        verify_presentation_edit(original.model_dump(), merged.model_dump())
                 if target is None:
                     game = publish_new_game(platform, candidate, verified)
                 elif changed:
                     game = publish_game_update(platform, target, merged, changed, verified)
                 else:
                     game = GameOut.of(target)
+                if submission.get("build_id"):
+                    jobs.update(job, stage="ready", game_id=game.id, title=game.name, draft_name=None)
                 store.raw_put(ref, {**row, "game_id": game.id, "version": game.version})
             return {**response, "status": "published", "game_id": game.id, "version": game.version, "name": game.name}
         except ConflictError as exc:
