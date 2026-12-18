@@ -1417,6 +1417,20 @@ def test_online_merge_preserves_signin_balances_library_and_logic_ids_without_gl
     )
 
 
+def test_link_history_includes_hidden_matches_but_skips_deleted_records(store):
+    api = api_for(store)
+    platform = api.client.app.state.platform
+    owner = api.new_user("Player")
+    match_id = api.new_match(owner=owner, game_id=api.new_game(owner=owner))
+    with store.atomic():
+        store.put_match(replace(store.get_match(match_id), hidden_for_user_ids=frozenset({owner})))
+    with store.atomic():
+        assert platform._has_link_history(owner)
+        store.delete_match(match_id)
+    with store.atomic():
+        assert not platform._has_link_history(owner)
+
+
 def test_online_merge_waits_for_shared_live_match_before_any_changes(store):
     api = api_for(store)
     alice, bob = (api.new_user(x) for x in ("alice", "bob"))

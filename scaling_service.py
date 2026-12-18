@@ -689,9 +689,17 @@ class ScalablePlatform(GamePlatform):
         return self._retry_transaction(lambda: review(store))
 
     def _has_link_history(self, user_id: str) -> bool:
-        return bool(self._store._query(
-            "matches", [("historical_participants", "array_contains", user_id)], limit=1
-        ))
+        # Deleted matches keep participant metadata until cleanup. Usually a
+        # single indexed read is enough, and no moves or saves are loaded.
+        after, limit = None, 1
+        while True:
+            docs = self._store._query("matches", [("historical_participants", "array_contains", user_id)],
+                                      limit=limit, after=after)
+            if any(not doc.to_dict().get("tombstone") for doc in docs):
+                return True
+            if len(docs) < limit:
+                return False
+            after, limit = docs[-1].id, 25
 
     def login_with_linked_account(self, **kwargs):
         login = super().login_with_linked_account
