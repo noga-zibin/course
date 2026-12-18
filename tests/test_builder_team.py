@@ -177,3 +177,15 @@ def test_combined_review_requests_tests_against_the_corrected_rules(monkeypatch)
     build.validate(draft)
     build.validate(draft, ui=True)
     assert requests == [("fixed", "assert final points")]
+
+
+def test_preview_warns_about_grid_indices_used_as_screen_coordinates():
+    from game_platform.game_builder_preview import grid_warnings
+
+    spec = {"boards": [{"id": "surface", "kind": "grid", "columns": 3, "rows": 3,
+                        "width": 300, "height": 300}]}
+    def points(scale):
+        return [{"board": "surface", "position": {"x": x * scale, "y": x * scale}} for x in range(3)]
+
+    assert len(grid_warnings(spec, points(1), points(1))) == 2
+    assert not grid_warnings(spec, points(100), [])

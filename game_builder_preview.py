@@ -40,6 +40,25 @@ def preview_command():
     ]
 
 
+def grid_warnings(spec, pieces, targets):
+    warnings = []
+    for board in spec.get("boards", []):
+        if board["kind"] != "grid":
+            continue
+        for kind, objects in (("pieces", pieces), ("targets", targets)):
+            points = {(p["position"]["x"], p["position"]["y"]) for p in objects
+                      if p.get("board") == board["id"] and "x" in p.get("position", {})
+                      and not p.get("parent") and not p.get("hand")}
+            if len(points) < 3:
+                continue
+            xs, ys = zip(*points)
+            width, height = board["width"] / board["columns"], board["height"] / board["rows"]
+            if max(xs) - min(xs) < width and max(ys) - min(ys) < height:
+                warnings.append(f'{len(points)} distinct {kind} positions on {board["id"]} fit inside '
+                                f'one cell. Check for indices used as x,y instead of board-relative centers.')
+    return warnings[:4]
+
+
 def review_input(spec, cover, snapshots):
     # Bind only precomputed scenes to a fixed reducer. Never pass authored JS, the
     # rules state, conversation, URLs or a game credential to the browser.
@@ -50,6 +69,7 @@ def review_input(spec, cover, snapshots):
         scene = message["view"]
         pieces = [p for p in scene.get("pieces", []) if not p.get("hidden")]
         controls = scene.get("controls", [])
+        warnings = grid_warnings(spec, pieces, scene.get("targets", []))
         sizes = [(360, 540), (640, 300)] if label == "busy turn" else [(360, 540)]
         for width, height in sizes:
             frames.append({"message": message, "width": width, "height": height})
@@ -57,6 +77,8 @@ def review_input(spec, cover, snapshots):
                            "actionable_pieces": sum(bool(p.get("actions")) for p in pieces),
                            "destinations": len(scene.get("targets", [])), "controls": len(controls),
                            "first_controls": [str(c.get("label", ""))[:60] for c in controls[:4]]})
+            if warnings:
+                report[-1]["geometry_warnings"] = warnings
     payload = json.dumps({"document": client_document(static), "cover": cover, "frames": frames}).encode()
     try:
         if len(payload) > 4_000_000:
