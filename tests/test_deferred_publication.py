@@ -83,7 +83,7 @@ def test_stalled_guided_play_describes_failure_without_advancing(api, monkeypatc
     from game_platform import ui_authoring
 
     def missing_path(*args, **kw):
-        raise ValueError("no action for this move")
+        raise ValueError("no offered UI action for this move")
 
     common = {"submission_id": submit(api)["submission_id"]}
     assert api.ok("POST", "/game-test/server-check", json=common)["passed"]
@@ -93,7 +93,7 @@ def test_stalled_guided_play_describes_failure_without_advancing(api, monkeypatc
     assert preview["suggested_events"] == []
     failure = preview["suggestion_failure"]
     assert failure["area"] == "presentation" and failure["ply"] == 0
-    assert failure["problem"] == "no action for this move"
+    assert failure["problem"] == "no offered UI action for this move"
     assert failure["replay"]["message"]["view"] == before["view"]
     assert "move" in failure["replay"]
     assert api.ok("POST", "/game-test/play", json=common) == before

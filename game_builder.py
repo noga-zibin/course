@@ -44,7 +44,7 @@ WATCHDOG_SECONDS = 60
 AUTHOR_SESSIONS = 3
 AUTHOR_PLAY_SESSIONS = 6
 CANDIDATE_TESTS = 4
-RULE_ATTEMPTS = 9
+RULE_ATTEMPTS = 5
 VISUAL_REVISIONS = 2
 MAX_PLANNED_PLAY_EVENTS = 512
 GUIDED_PLAY_BATCHES = 2
@@ -2192,7 +2192,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     diagnostic = diagnostic_fields(str(exc))
                     trace_build(row, "stage_rejected", stage=stage_name, correction=corrections,
                                 error_type=type(exc).__name__, **diagnostic)
-                    max_corrections = {-2: RULE_ATTEMPTS - 1, 0: RULE_ATTEMPTS - 1, 1: 7}.get(phase, 2)
+                    max_corrections = {-2: RULE_ATTEMPTS - 1, 0: RULE_ATTEMPTS - 1, 1: 4}.get(phase, 2)
                     if corrections > max_corrections:
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
                     excerpt = exc.excerpt if isinstance(exc, EditMismatch) else ""
