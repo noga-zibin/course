@@ -832,6 +832,18 @@ def random_selector(public):
             "return choices[Math.floor(ctx.random() * choices.length)];")
 
 
+def translation_source(draft):
+    return {"metadata": [draft[k] for k in ("name", "description", "rules", "ui_instructions")],
+            "captions": [s["text"] for s in draft["walkthrough"]["steps"] if "text" in s],
+            "client": list(draft["declarative_ui"]["strings"].values())}
+
+
+def translation_key(draft):
+    # The response arrays are positional. Keep the order and identity of each key.
+    return digest([draft.get("language", "en"), translation_source(draft),
+                   list(draft["declarative_ui"]["strings"])])
+
+
 def add_server_templates(strings, server_code):
     """Complete the English table before the author translates all seven locales."""
     from game_platform.game_text import missing_server_templates
@@ -1482,6 +1494,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
             phase = -1
             corrections = 0
             missed_batches = 0
+            translated_key = translated_raw = None
             private_reviewed = False
             reviewing = None
             revisions = 0
@@ -1509,20 +1522,21 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         RULE_REPAIR if phase == 0 else PRESENTATION_REPAIR)
 
             def localize():
+                if translated_raw is not None and translated_key == translation_key(draft):
+                    trace_build(row, "translations_reused")
+                    return advance(translated_raw)
                 return (
                     "Stage 4 of this same build: return all seven actual translations as structured output. "
                     "The worker calls save_game_localizations once for you. Do not call it yourself. "
                     "metadata translates the four metadata entries in order. "
                     "captions and client translate the matching arrays in order. Preserve placeholders. "
-                    + json.dumps({"metadata": [draft[k] for k in ("name", "description", "rules", "ui_instructions")],
-                                  "captions": [s["text"] for s in draft["walkthrough"]["steps"] if "text" in s],
-                                  "client": list(draft["declarative_ui"]["strings"].values())}, ensure_ascii=False),
+                    + json.dumps(translation_source(draft), ensure_ascii=False),
                     LOCALIZATION_STAGE,
                 )
 
             def advance(raw):
                 nonlocal phase, corrections, draft, rehearsal, private_rules, private_reviewed
-                nonlocal missed_batches
+                nonlocal missed_batches, translated_key, translated_raw
                 nonlocal reviewing, repairing, revisions
                 nonlocal original_rules, presentation_fields, repair_reason
                 if phase == 3:
@@ -2120,6 +2134,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         saved = call_tool("save_game_localizations", {"locales": payload})
                         if saved.get("error") or saved.get("remaining_locales"):
                             raise BuildError(saved.get("error") or "Some required translations are missing.")
+                        translated_key, translated_raw = translation_key(draft), raw
                         # Use the same bounded candidate checks and normal event API. Avoid
                         # filling the model context with scenes it need not act on.
                         result = call_tool("test_game_draft", {})

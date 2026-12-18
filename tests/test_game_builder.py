@@ -1447,3 +1447,17 @@ def test_scene_search_understands_boolean_selection_masks():
     path = scene_event(SimpleNamespace(reduce=reduce), {}, reduce({}), expected,
                        budget=80, depth=16, return_path=True)
     assert len(path) == 6 and path[-1]["id"] == "submit"
+
+
+def test_translation_reuse_requires_same_source_keys_text_and_order():
+    draft = {"name": "Name", "description": "Description", "rules": "Rules", "ui_instructions": "Tap",
+             "walkthrough": {"steps": [{"text": "Intro"}]},
+             "declarative_ui": {"strings": {"a": "A", "b": "A"}}}
+    original = game_builder.translation_key(draft)
+    draft["server_code"] = "adjusted"
+    assert game_builder.translation_key(draft) == original
+    draft["walkthrough"]["steps"][0]["text"] = "Changed"
+    assert game_builder.translation_key(draft) != original
+    draft["walkthrough"]["steps"][0]["text"] = "Intro"
+    draft["declarative_ui"]["strings"] = {"b": "A", "a": "A"}
+    assert game_builder.translation_key(draft) != original

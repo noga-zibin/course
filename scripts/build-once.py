@@ -225,6 +225,9 @@ def run(work, sock, args):
         if path == '/game-test/server-check':
             note('server_check', passed=result['passed'], walks=result.get('walks_completed'),
                  moves=result.get('moves_made'), states=result.get('states_visited'))
+            if not result['passed']:
+                failures = {k: v.get('details') for k, v in result.get('checks', {}).items() if not v.get('passed')}
+                note('server_failure', detail=str(failures)[:600])
         if path == '/game-test/play':
             assert result['status'] != 'published'
             if result.get('suggestion_failure'):
