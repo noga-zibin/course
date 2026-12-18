@@ -205,6 +205,11 @@ test('shop claims existing pass goals and refreshes ownership',async({page,reque
 
 test('shop backgrounds preview safely and saved looks survive reload before explicit application',async({page,request,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw Error('Local shop fixtures only');
+  await page.route('**/storage/capabilities',async route=>{
+    const response=await route.fetch();
+    const settings=await response.json();
+    await route.fulfill({response,json:{...settings,portal:{...settings.portal,newStoreItems:['background-woodland']}}});
+  });
   const user=await createUser(request,'Background review');await loginAs(page,user);
   let wallet={token_balance:500,owned_cosmetic_ids:[] as string[],equipped_cosmetic_ids:[] as string[]};
   let applied=0;
@@ -221,6 +226,7 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   for(const tier of ['Common','Uncommon','Rare','Super Rare','Legendary'])await expect(page.getByRole('button',{name:`${tier} (5)`,exact:true})).toBeVisible();
   const woodland=page.getByTestId('store-item-background-woodland');
   await expect(woodland.getByText('New',{exact:true})).toBeVisible();
+  await expect(page.getByTestId('store-item-background-sunny-meadow').getByText('New',{exact:true})).toHaveCount(0);
   await woodland.getByRole('button',{name:'Preview: Woodland clearing',exact:true}).click();
   await closeCompactPreview(page);
   await expect(page.getByTestId('store-preview').getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
