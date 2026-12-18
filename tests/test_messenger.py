@@ -557,3 +557,30 @@ def test_safety_reports_require_participation_and_send_only_references(monkeypat
     assert api.request("POST", path, as_user=alice, json=body).status_code == 429
     assert len(sent) == 5 and sent[0][0] == "admin@buildplay.fun"
     assert room["id"] in sent[0][2] and "private" not in sent[0][2]
+
+
+def test_other_player_sees_current_store_look_in_existing_chats_and_people():
+    api = Api(store=query_store("chat_appearance"))
+    viewer = api.new_user("Viewer")
+    peer = api.new_user("Peer", tokens=1000)
+    code = api.platform.ensure_user_code(api.platform.get_user(peer)).user_code
+    api.ok("PUT", f"/friends/{code}", as_user=viewer)
+    room = api.ok("POST", "/messenger/rooms", as_user=viewer, json={"members": [peer]})
+    api.ok("POST", "/users/me/store/look", as_user=peer, json={
+        "cosmetic_ids": ["avatar-animal-ant", "frame-tide", "name-aqua", "effect-aurora", "background-woodland"],
+        "buy_missing": True,
+    })
+    expected = {
+        "picture_url": "/static/avatars/shop/ant.png", "frame": "frame-tide",
+        "name_color": "#4fd1c5", "name_effect": "effect-aurora", "background": "/static/backgrounds/woodland.png",
+    }
+    assert peer in api.ok("GET", f"/messenger/rooms/{room['id']}/info", as_user=viewer)["members"]
+    for path in (f"/users?ids={peer}", "/messenger/people"):
+        row, = api.ok("GET", path, as_user=viewer)
+        assert row["id"] == peer
+        assert expected.items() <= row.items()
+        assert row.get("token_balance") is None and row.get("original_picture_url") is None
+        assert "owned_cosmetic_ids" not in row
+    api.ok("DELETE", "/users/me/equipped/frame-tide", as_user=peer)
+    assert api.ok("GET", f"/users?ids={peer}", as_user=viewer)[0]["frame"] == ""
+    assert api.ok("GET", "/messenger/people", as_user=viewer)[0]["frame"] == ""

@@ -6,7 +6,9 @@ import {PhotoPaste} from './PhotoPaste';
 import {ChatAttachment} from './ChatAttachment';
 import {uploadFile} from '../platform/chat-share';
 import {MAX_CHAT_ATTACHMENT_BYTES,type DraftItem} from '../platform/chat-share-types';
-import {PresenceDot} from './Presence';
+import {PlayerIdentity, PlayerName} from './PlayerIdentity';
+import {usePlayerProfiles} from './usePlayerProfiles';
+import type {PublicAppearance} from '../core/types';
 import {friendInviteUrl} from '../core/links';
 import {notificationTarget} from '../core/notifications';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
@@ -170,20 +172,11 @@ type TranscriptRow =
   | {key:string;stamp:number;kind:'message';item:Item}
   | {key:string;stamp:number;kind:'match';match:Match}
   | {key:string;stamp:number;kind:'draft';draft:ChatDraft};
-function Avatar({label,index=0,id,picture,size=40}:{label:string;index?:number;id?:string;picture?:string;size?:number}){
-  const [failedPicture,setFailedPicture]=useState<string>();
-  const dimensions={width:size,height:size,borderRadius:size/2};
-  return <View style={[s.avatar,dimensions,{backgroundColor:['#bacbff','#b3eddf','#efc5e9','#f5d4a1'][index%4]}]}>
-    {picture&&picture!==failedPicture?<Image accessible={false} source={{uri:picture}} style={dimensions} onError={()=>setFailedPicture(picture)}/>:
-      <Copy style={{color:'#192438',fontWeight:'800',...(size>40&&{fontSize:size/2})}}>{label.trim().slice(0,1).toUpperCase()}</Copy>}
-    <PresenceDot id={id} overlay/>
-  </View>;
-}
 type ShareProps={matchReactionId?:string;shared?:DraftItem[];removeShared?:(id?:string)=>Promise<void>;revealSharedDraft?:()=>void;endedCalls?:ReadonlySet<string>};
 function FriendCode({open}:{open:(ids:string[])=>Promise<void>}){
   const {p,run}=useApp(),api=p.actions.messengerRequest;
   const [code,setCode]=useState(''),[error,setError]=useState('');
-  const [person,setPerson]=useState<{id:string;display_name:string;picture_url:string;name_color:string}|null>(null);
+  const [person,setPerson]=useState<(PublicAppearance & {id:string;display_name:string})|null>(null);
   const {pending,perform}=usePendingAction();
   useEffect(()=>{
     if(!/^[a-z]{4,128}$/.test(code))return;
@@ -196,8 +189,8 @@ function FriendCode({open}:{open:(ids:string[])=>Promise<void>}){
   return <View style={{gap:8}}><Field label={copyText('Friend’s user code')} autoCapitalize="none" autoCorrect={false} maxLength={128}
     value={code} onChangeText={value=>{setPerson(null);setError('');setCode(value.trim().toLowerCase());}}/>
     {!!error&&<Notice error>{error}</Notice>}
-    {person&&<Row>{person.picture_url?<Image accessibilityLabel={person.display_name} source={{uri:new URL(person.picture_url,p.baseUrl).href}} style={{width:40,height:40,borderRadius:20}}/>:<Avatar label={person.display_name}/>}
-      <PresenceDot id={person.id}/><Copy style={{color:person.name_color||colors.text}}>{person.display_name}</Copy>
+    {person&&<Row>
+      <PlayerIdentity profile={person} label={person.display_name} presence={person.id} style={{flex:1}}/>
       <Button compact disabled={pending} onPress={()=>perform(()=>run(async()=>{
         const friend=await api('PUT','/friends/'+code);await open([friend.id]);
       }))}>{copyText('Start chat')}</Button></Row>}
@@ -435,7 +428,9 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   }
   timeline.sort((a,b)=>a.stamp-b.stamp);
   const today=useToday();
-  const heading=name(room,me);
+  const profileFor=usePlayerProfiles(Object.keys(room.members),true);
+  const direct=peer(room,me),profile=profileFor(direct);
+  const heading=profile?.display_name||name(room,me);
   const web=Platform.OS==='web';
   const renderMatchEvent=(item:Item)=>{
     const match=referencedMatch(item,p.myMatches);
@@ -466,12 +461,13 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       </View>;
     }
     const i=row.item;
-    const own=i.sender===me;
+    const own=i.sender===me,sender=profileFor(i.sender);
     const message=i.kind==='text'&&i.text.split(/(https?:\/\/[^\s]+)/gi).map((part,index)=>/^https?:\/\//i.test(part)
       ? <Text accessibilityRole="link" key={index} onPress={()=>run(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(part):Linking.openURL(part))} style={{textDecorationLine:'underline'}}>{part}</Text>
       : part);
     return <View collapsable={false} ref={view=>{if(view)bubbles.current.set(messageKey(i),view);else bubbles.current.delete(messageKey(i));}} style={[s.bubble,own?s.mine:s.theirs]}>
-        {group&&!own&&<Copy small numberOfLines={1} style={{color:colors.blue,fontWeight:'700'}}>{room.members[i.sender]}</Copy>}
+        {group&&!own&&<PlayerName singleLine profile={sender} label={sender?.display_name||room.members[i.sender]}
+          style={{fontSize:13,...(!sender?.name_color&&!sender?.name_effect&&{color:colors.blue})}}/>}
         {['photo','movie','file'].includes(i.kind)?<ChatAttachment name={i.text} kind={i.kind} url={p.baseUrl+path+'/attachments/'+encodeURIComponent(i.sender)+'/'+i.id}/>:
         i.kind==='text'?<Copy selectable style={{writingDirection:'auto',textAlign:'auto'}}>
           {Platform.OS==='web'?<span dir="auto" style={{display:'block',textAlign:'start',overflowWrap:'anywhere'}}>{message}</span>:message}
@@ -543,8 +539,8 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       <Pressable accessibilityRole="button" accessibilityLabel={heading} accessibilityHint={copyText('Conversation options')}
         accessibilityState={{expanded:settings}} style={s.chatIdentity}
         onPress={()=>{setGroupName(room.title||'');setSettings(true);}}>
-        <Avatar id={peer(room,me)} label={heading}/>
-        <Copy numberOfLines={1} style={s.chatName}>{heading}</Copy>
+        <PlayerIdentity profile={profile} label={heading} presence={direct} singleLine
+          style={{flex:1}} nameStyle={{fontWeight:'800'}}/>
         {muted&&<NavigationGlyph kind="bellOff" color={colors.muted} size={16}/>}
       </Pressable>
       <ChatIcon label={copyText('Audio call')} onPress={()=>run(()=>send('audio'))}><NavigationGlyph kind="calls"/></ChatIcon>
@@ -564,7 +560,9 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
           onPress={()=>run(()=>rename(groupName.trim()))}>{copyText('Save group name')}</Button>
       </View>}
       <Title small>{copyText('Participants')}</Title>
-      {Object.entries(room.members).map(([id,label])=><Row key={id}><PresenceDot id={id}/><Copy style={{flex:1}}>{label}</Copy>
+      {Object.entries(room.members).map(([id,label])=><Row key={id}>
+        <PlayerIdentity presence={id} profile={profileFor(id)} label={profileFor(id)?.display_name||label}
+          style={{flex:1,minWidth:116}}/>
         {id!==me&&<SafetyReport reference={room.id} player={id}/>}
         {id!==me&&<Button compact secondary onPress={()=>run(async()=>{
           await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id));
@@ -674,19 +672,9 @@ function CallInfo({item,me,record,close,message,start,pending}:{
 }){
   const {p}=useApp();
   const id=peer(item.room,me),label=name(item.room,me),outgoing=item.sender===me;
-  const [profile,setProfile]=useState<{display_name:string;picture_url:string}>();
+  const profileFor=usePlayerProfiles(Object.keys(item.room.members),true);
   const [showProfile,setShowProfile]=useState(false);
-  useEffect(()=>{
-    if(!id)return;
-    let live=true;
-    void p.actions.messengerRequest('GET','/users/'+encodeURIComponent(id)).then(
-      ({display_name,picture_url})=>{if(live)setProfile({display_name,picture_url});},()=>{});
-    return()=>{live=false;};
-  },[id,p.actions]);
-  const profileName=profile?.display_name||label;
-  const pictureHref=profile?.picture_url||(id?p.profiles[id]?.picture_url:undefined);
-  let picture:string|undefined;
-  try{if(pictureHref)picture=new URL(pictureHref,p.baseUrl).href;}catch{}
+  const profile=profileFor(id),profileName=profile?.display_name||label;
   const outcome=record?.outcome;
   const status=outcome==='answered'?'Answered':outcome==='unanswered'?(outgoing?'No answer':'Missed'):
     outcome==='ringing'?'Ringing':'Outcome unavailable';
@@ -698,10 +686,7 @@ function CallInfo({item,me,record,close,message,start,pending}:{
       <Copy accessibilityRole="header" style={s.callInfoHeading}>{copyText('Call info')}</Copy>
     </View>
     <ScrollView style={s.fill} contentContainerStyle={s.callInfoContent}>
-      <View style={s.callInfoProfile}>
-        <Avatar label={profileName} picture={picture} size={96}/>
-        <Title>{profileName}</Title>
-      </View>
+      <PlayerIdentity stacked profile={profile} label={profileName} size={96} nameStyle={{fontSize:26}}/>
       <View style={s.callActions}>
         <Button compact secondary icon={<NavigationGlyph kind="chats" size={18}/>} onPress={message}>{copyText('Message')}</Button>
         <Button compact secondary icon={<NavigationGlyph kind="calls" size={18}/>} disabled={pending} onPress={()=>start(false)}>{copyText('Audio')}</Button>
@@ -722,12 +707,10 @@ function CallInfo({item,me,record,close,message,start,pending}:{
       </View>
     </ScrollView>
     {showProfile&&<Dialog visible title={copyText('Profile')} onClose={()=>setShowProfile(false)}>
-      <View style={s.callInfoProfile}>
-        <Avatar label={profileName} picture={picture} size={72}/>
-        <Title small>{profileName}</Title>
-        {!id&&Object.entries(item.room.members).filter(([member])=>member!==me)
-          .map(([member,displayName])=><Copy key={member}>{displayName}</Copy>)}
-      </View>
+      <PlayerIdentity stacked profile={profile} label={profileName} size={72} nameStyle={{fontSize:21}}/>
+      {!id&&Object.entries(item.room.members).filter(([member])=>member!==me)
+        .map(([member,displayName])=><PlayerIdentity key={member} profile={profileFor(member)}
+          label={profileFor(member)?.display_name||displayName} presence={member}/>)}
     </Dialog>}
   </>;
 }
@@ -740,6 +723,7 @@ function CallList({onCall,onMessage}:Parameters<typeof Calls>[0]){
   const today=useToday();
   const [compose,setCompose]=useState(false);
   const [selected,setSelected]=useState<Item|null>(null);
+  const profileFor=usePlayerProfiles(selected?[]:calls.map(item=>peer(item.room,me)));
   const records=useCallRecords(calls,selected,p.actions.messengerRequest);
   const {pending,perform}=usePendingAction();
   const start=async(video:boolean,room?:Room,recipients?:Recipients)=>{
@@ -767,22 +751,22 @@ function CallList({onCall,onMessage}:Parameters<typeof Calls>[0]){
     {feed.error&&<Notice error>{feed.error}</Notice>}
     {!calls.length&&<Copy muted>{copyText('No recent calls')}</Copy>}
     {calls.map((item,index)=>{
-      const label=name(item.room,me),outgoing=item.sender===me;
+      const id=peer(item.room,me),profile=profileFor(id);
+      const label=profile?.display_name||name(item.room,me),outgoing=item.sender===me;
       const video=item.kind==='video',glyph=video?'video':'calls';
       const unanswered=records.get(messageKey(item))?.outcome==='unanswered';
       const status=copyText(outgoing?unanswered?'No answer':'Outgoing':unanswered?'Missed':'Incoming');
       const statusColor=unanswered?colors.error:colors.muted;
       return <View key={messageKey(item)} style={s.callRow}>
-        <Avatar id={peer(item.room,me)} label={label} index={index}/>
         <View style={[s.callDetails,{borderColor:colors.border}]}>
-          <View style={s.callIdentity}>
-            <Copy numberOfLines={1} style={[s.conversationName,unanswered&&!outgoing&&{color:colors.error}]}>{label}</Copy>
+          <PlayerIdentity presence={id} label={label} profile={profile} index={index} style={{flex:1}} singleLine
+            nameStyle={unanswered&&!outgoing&&!profile?.name_color&&!profile?.name_effect?{color:colors.error}:undefined}>
             <View style={s.callStatus} accessible accessibilityLabel={`${status} · ${copyText(summary(item))}`}>
               <NavigationGlyph kind={outgoing?'outgoing':'incoming'} size={12} color={statusColor}/>
               <NavigationGlyph kind={glyph} size={16} color={statusColor}/>
               <Copy small style={[s.callStatusText,{color:statusColor}]}>{status}</Copy>
             </View>
-          </View>
+          </PlayerIdentity>
           <Copy muted small>{formatActivityTimestamp(item.stamp,p.locale,{today})}</Copy>
           <Pressable accessibilityRole="button" accessibilityLabel={copyText('Call info for {name}',{name:label})}
             onPress={()=>setSelected(item)}
@@ -865,6 +849,10 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
     const title=m.players.filter(seat=>seat.user_id&&seat.user_id!==me).map(seat=>p.profiles[seat.user_id!]?.display_name||seat.name||'Player').join(', ');
     existing.push({id:key,ids:ids.filter(id=>id!==me),title,game:matchGameName(m,p)||'Multiplayer game'});
   }
+  const profileFor=usePlayerProfiles(compose||(!wide&&room)?[]:[
+    ...inbox.page.items.map(item=>peer(item.room,me)),
+    ...existing.map(r=>r.ids.length===1?r.ids[0]:undefined),
+  ]);
   if(openingRoster)return <>
     {matchNavigation&&<MatchChatBar navigation={matchNavigation}/>}
     <Copy muted>{copyText('Loading…')}</Copy>
@@ -893,27 +881,33 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
         {[...inbox.page.items].reverse().map((i,j)=>{
           const info=inbox.page.summaries?.[i.room.id],unread=info?.unread??0;
           const checks=info?.latest===i.id&&info.sender===me?info.status:i.status;
-          const label=name(currentRoom(i.room),me),call=i.kind==='audio'||i.kind==='video';
+          const id=peer(i.room,me),profile=profileFor(id);
+          const label=profile?.display_name||name(currentRoom(i.room),me),call=i.kind==='audio'||i.kind==='video';
           const match=i.kind==='match'?referencedMatch(i,p.myMatches):undefined;
           const gameName=(match&&matchGameName(match,p))||i.game_name;
           const preview=(i.sender!==me&&Object.keys(i.room.members).length>2?i.room.members[i.sender]+': ':'')+(gameName?gameName+' · ':'')+(i.kind==='text'?i.text:copyText(summary(i)));
           return <Pressable key={i.room.id} accessibilityRole="button" onPress={()=>setRoom(i.room)} onLongPress={()=>setOptions(i.room)} style={[s.conversation,i.room.id===room?.id&&s.active]}>
-            <Avatar id={peer(i.room,me)} label={label} index={j}/>
-            <View style={s.previewColumn}><View style={s.previewLine}>
-              <Copy numberOfLines={1} style={s.conversationName}>{label}</Copy>
-              <Copy small style={{color:unread?'#62d999':colors.muted}}>{formatActivityTimestamp(i.stamp,p.locale)}</Copy>
-            </View><View style={s.previewLine}>
-              {i.sender===me&&<Checks status={checks}/>}
-              {call&&<NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={16} color={colors.muted}/>}
-              <Copy muted numberOfLines={2} style={{flex:1}}>{preview}</Copy>
-              {info?.muted&&<View accessible accessibilityLabel={copyText('Muted')}><NavigationGlyph kind="bellOff" size={17} color={colors.muted}/></View>}
-              {unread>0&&<View accessible accessibilityLabel={copyText('{v0} unread messages',{v0:unread})} style={s.unread}>
-                <Copy small style={{color:'#062416',fontWeight:'800'}}>{String(unread)}</Copy></View>}
-            </View></View>
+            <PlayerIdentity presence={id} profile={profile} label={label} index={j} singleLine style={{flex:1}}
+              trailing={<Copy small style={{color:unread?'#62d999':colors.muted}}>{formatActivityTimestamp(i.stamp,p.locale)}</Copy>}>
+              <View style={s.previewLine}>
+                {i.sender===me&&<Checks status={checks}/>}
+                {call&&<NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={16} color={colors.muted}/>}
+                <Copy muted numberOfLines={2} style={{flex:1}}>{preview}</Copy>
+                {info?.muted&&<View accessible accessibilityLabel={copyText('Muted')}><NavigationGlyph kind="bellOff" size={17} color={colors.muted}/></View>}
+                {unread>0&&<View accessible accessibilityLabel={copyText('{v0} unread messages',{v0:unread})} style={s.unread}>
+                  <Copy small style={{color:'#062416',fontWeight:'800'}}>{String(unread)}</Copy></View>}
+              </View>
+            </PlayerIdentity>
           </Pressable>;
         })}
-        {existing.map((r,j)=><Pressable key={r.id} accessibilityRole="button" onPress={()=>void run(()=>open(r.ids))} style={s.thread}>
-          <Avatar id={r.ids.length===1?r.ids[0]:undefined} label={r.title} index={j}/><View style={{flex:1}}><Copy style={{fontWeight:'700'}}>{r.title}</Copy><Copy muted small>{r.game}</Copy></View></Pressable>)}
+        {existing.map((r,j)=>{
+          const id=r.ids.length===1?r.ids[0]:undefined,profile=profileFor(id);
+          return <Pressable key={r.id} accessibilityRole="button" onPress={()=>void run(()=>open(r.ids))} style={s.thread}>
+            <PlayerIdentity presence={id} profile={profile} label={profile?.display_name||r.title} index={j} style={{flex:1}}>
+              <Copy muted small>{r.game}</Copy>
+            </PlayerIdentity>
+          </Pressable>;
+        })}
         {!!inbox.page.older&&<Button compact secondary onPress={()=>run(inbox.older)}>{copyText('Earlier conversations')}</Button>}</>}
   </>;
   return <View style={[s.layout,fill&&s.fill,wide&&s.split]}>
@@ -961,22 +955,20 @@ const s=StyleSheet.create({
   callListContent:{paddingHorizontal:16,paddingBottom:16},
   callRow:{flexDirection:'row',alignItems:'center',gap:12},
   callDetails:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:8,minHeight:57,paddingVertical:6,borderBottomWidth:StyleSheet.hairlineWidth},
-  callIdentity:{flex:1,minWidth:0},
   callStatus:{flexDirection:'row',alignItems:'center',gap:3},
   callStatusText:{flexShrink:1},
   callButton:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:22},
   callInfoBar:{flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,paddingVertical:6,borderBottomWidth:StyleSheet.hairlineWidth},
   callInfoHeading:{fontSize:18,fontWeight:'700'},
   callInfoContent:{paddingHorizontal:16,paddingVertical:20,gap:20},
-  callInfoProfile:{alignItems:'center',gap:12},
   callActions:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:8},
   callRecord:{padding:14,borderRadius:14,borderWidth:StyleSheet.hairlineWidth,gap:6},
   callRecordHeading:{flexDirection:'row',alignItems:'center',gap:8},
   callRecordFields:{flexDirection:'row',flexWrap:'wrap',gap:10,paddingTop:10,marginTop:4,borderTopWidth:StyleSheet.hairlineWidth},
   callDuration:{marginStart:'auto'},
   conversation:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,paddingHorizontal:4,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.border},
-  previewColumn:{flex:1,minWidth:0,gap:4},previewLine:{flexDirection:'row',alignItems:'center',gap:5},
-  conversationName:{flex:1,fontWeight:'700',fontSize:16},unread:{minWidth:22,height:22,paddingHorizontal:5,borderRadius:11,alignItems:'center',justifyContent:'center',backgroundColor:'#62d999'},
+  previewLine:{flexDirection:'row',alignItems:'center',gap:5},
+  unread:{minWidth:22,height:22,paddingHorizontal:5,borderRadius:11,alignItems:'center',justifyContent:'center',backgroundColor:'#62d999'},
   layout:{gap:14,alignItems:'stretch'},panel:{flexGrow:1,flexShrink:1,minWidth:0,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:20,padding:16,gap:14},
   fill:{flex:1,minHeight:0},
   split:{flexDirection:'row',gap:0},
@@ -985,12 +977,11 @@ const s=StyleSheet.create({
   chatBar:{minHeight:62,flexShrink:0,flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:8,borderBottomWidth:StyleSheet.hairlineWidth},
   chatIcon:{width:44,height:44,borderRadius:14,alignItems:'center',justifyContent:'center'},
   chatIdentity:{flex:1,minWidth:0,minHeight:44,flexDirection:'row',alignItems:'center',gap:8},
-  chatName:{flex:1,fontSize:16,fontWeight:'800'},
   listContent:{gap:14},
   threadOptions:{flexGrow:0,flexShrink:1,maxHeight:'35%'},
   optionsContent:{padding:12},
   thread:{flexDirection:'row',alignItems:'center',padding:10,gap:12,borderRadius:12},active:{backgroundColor:colors.raised},
-  avatar:{width:40,height:40,borderRadius:20,alignItems:'center',justifyContent:'center'},empty:{alignItems:'center',justifyContent:'center',minHeight:320},
+  empty:{alignItems:'center',justifyContent:'center',minHeight:320},
   dateHeader:{alignSelf:'center',paddingVertical:4,
     ...(Platform.OS==='web'?{position:'sticky' as ViewStyle['position'],top:0,zIndex:1}:{})},
   datePill:{borderRadius:16,paddingHorizontal:12,paddingVertical:4,backgroundColor:colors.raised},

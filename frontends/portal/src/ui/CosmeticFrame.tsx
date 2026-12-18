@@ -37,7 +37,7 @@ export function CosmeticFrame({id,size,style,children,shopPreview=false}:{id?:st
   const phase=useRef(new Animated.Value(0)).current;
   const [reduced,setReduced]=useState(true);
   const moving=['frame-flame','frame-orbit','frame-eclipse','frame-phoenix','frame-dragon'].includes(id||'')&&size>=44;
-  useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(active)setReduced(value);}).catch(()=>{});const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduced);return()=>{active=false;sub.remove();};},[]);
+  useEffect(()=>{if(!moving)return;let active=true;AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(active)setReduced(value);}).catch(()=>{});const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduced);return()=>{active=false;sub.remove();};},[moving]);
   useEffect(()=>{phase.setValue(0);if(!moving||reduced)return;const loop=Animated.loop(Animated.sequence([Animated.timing(phase,{toValue:1,duration:id==='frame-flame'?1400:2600,useNativeDriver:Platform.OS!=='web',isInteraction:false}),Animated.timing(phase,{toValue:0,duration:2200,useNativeDriver:Platform.OS!=='web',isInteraction:false})]));loop.start();return()=>loop.stop();},[id,moving,reduced,phase]);
   const kind=id?.replace('frame-','')||'';
   const source=ART[kind],fit=FIT[kind];

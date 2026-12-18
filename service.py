@@ -35,7 +35,7 @@ from game_platform import daily_seed, game_messages, game_text, i18n, observabil
 from game_platform import avatars
 from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
 from game_platform import core_rewards
-from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics
+from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics, public_appearance
 from game_platform.models import (
     Experiment,
     ExperimentEvent,
@@ -3581,6 +3581,7 @@ class GamePlatform:
                         "rank": entry.rank,
                         "user_id": entry.result.user_id,
                         "display_name": user.display_name if user else "",
+                        **(public_appearance(user) if user else {}),
                         "kind": entry.result.kind,
                         "margin": entry.result.margin,
                         "moves": entry.result.moves,
@@ -7707,7 +7708,7 @@ class GamePlatform:
                     and user.deletion_started_at is None and user.id not in hidden)
 
         def shown(rank, user, points):
-            return {"rank": rank, "display_name": user.display_name, "picture_url": display_picture(user),
+            return {"rank": rank, "display_name": user.display_name, **public_appearance(user),
                     "points": points, "you": caller is not None and user.id == caller.id}
 
         # Both boards can include the same people. Share reads within this response.
@@ -7806,7 +7807,7 @@ class GamePlatform:
             if you:
                 you_rank = rank
             if len(entries) < engagement.LEADERBOARD_SHOWN:
-                entries.append({"rank": rank, "display_name": user.display_name, "picture_url": display_picture(user),
+                entries.append({"rank": rank, "display_name": user.display_name, **public_appearance(user),
                                 "rating": row["rating"], "matches": row["matches"], "you": you})
             elif caller is None:
                 break
@@ -8020,7 +8021,7 @@ class GamePlatform:
                 rows.append({
                     "user_id": row.user_id,
                     "display_name": user.display_name if user else "",
-                    "picture_url": display_picture(user) if user else "",
+                    **(public_appearance(user) if user else {"picture_url": ""}),
                     "wins": row.wins, "losses": row.losses, "draws": row.draws,
                     "matches_played": row.matches_played,
                     "tokens_earned": row.tokens_earned,
@@ -8054,7 +8055,7 @@ class GamePlatform:
             return {
                 "user_id": user.id,
                 "display_name": user.display_name,
-                "picture_url": user.picture_url,
+                **public_appearance(user),
                 "wins": stats.wins,
                 "losses": stats.losses,
                 "draws": stats.draws,

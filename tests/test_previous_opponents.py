@@ -77,6 +77,7 @@ def test_backfill_and_invite_resolve_aliases_and_skip_missing_accounts(api):
     assert api.request("POST", path + "/invite-opponent", as_user=host, json={"user_id": stranger}).status_code == 404
     assert api.ok("GET", path + "/previous-opponents", as_user=host) == [
         {"user_id": survivor, "display_name": "Survivor", "picture_url": stored_survivor.picture_url,
+         "frame": "", "name_color": "", "name_effect": "", "background": "",
          "user_code": stored_survivor.user_code, "rating": 1430, "invited": False, "is_friend": True},
     ]
     assert alias in store.get_user(host).friend_ids

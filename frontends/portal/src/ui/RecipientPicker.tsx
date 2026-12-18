@@ -1,5 +1,6 @@
+import {PlayerIdentity} from './PlayerIdentity';
+import type {PublicAppearance} from '../core/types';
 import {copyText} from '../platform/i18n';
-import {PresenceDot} from './Presence';
 import {visibleErrorMessage} from '../core/account-scope';
 import {friendInviteUrl} from '../core/links';
 import React, {useEffect, useState} from 'react';
@@ -8,7 +9,7 @@ import {Button, Copy, Field, Notice, Row, Title} from './components';
 import {useApp} from './context';
 
 export type Recipients = {members: string[]};
-type Person = {id: string; name: string; blocked?: boolean; is_friend?: boolean};
+type Person = PublicAppearance & {id: string; name: string; blocked?: boolean; is_friend?: boolean};
 
 export function RecipientPicker({actions}: {
   actions: (recipients: Recipients, disabled: boolean) => React.ReactNode;
@@ -82,7 +83,7 @@ export function RecipientPicker({actions}: {
       return visible.length > 0 && <View key={label} style={{gap: 6}}>
         <Title small>{copyText(label)}</Title>
         {visible.map(person => <Row key={person.id}>
-          <PresenceDot id={person.id}/><Copy>{person.name}</Copy>
+          <PlayerIdentity profile={person} label={person.name} presence={person.id} size={32} style={{flex:1,minWidth:110}}/>
           {person.blocked ? <Button compact secondary onPress={() => run(async () => {
             await api('PUT','/messenger/blocks/'+encodeURIComponent(person.id)+'?blocked=false'); reload(n => n+1);
           })}>{copyText('Unblock')}</Button> : <Button compact secondary onPress={() => toggle(person)}>

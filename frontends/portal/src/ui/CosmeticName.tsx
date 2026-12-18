@@ -1,17 +1,52 @@
 import React, {type ReactNode, useEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, Animated, Platform, type StyleProp, type TextStyle} from 'react-native';
+import {AccessibilityInfo, Animated, Platform, Text, type StyleProp, type TextStyle} from 'react-native';
 import {colors} from './components';
 
-export function CosmeticName({effect,color,children,style,testID}:{effect?:string;color?:string;children:ReactNode;style?:StyleProp<TextStyle>;testID?:string}) {
+// Native Text has no background-clip. Keep a single accessible, truncatable
+// line and distribute the effect colors over whole graphemes.
+const gradients: Record<string, string[]> = {
+  'effect-sunset':['#fff2cc','#ffa77e','#ee9ac8','#ffcd96'],
+  'effect-arcade':['#91eac3','#d3ffe7','#91eac3'],
+  'effect-pulse':['#a3b9ed','#f2d7ff','#ffffff','#94e7de','#b19adf'],
+  'effect-royal':['#efc76c','#fff2bf','#bb8c40','#fce4a4'],
+  'effect-aurora':['#84e6c3','#9ec9f5','#d4acf0','#8be8cc'],
+  'effect-inferno':['#ff9169','#ffe2a4','#fff7db','#ed8845'],
+  'effect-cosmic':['#a5b7ee','#e5c2f3','#ffffff','#a2ebed','#c9b6ef'],
+  'effect-moonstone':['#fff5c9','#d0c3f5','#ad9bda','#eee5ff'],
+  'effect-opal':['#a0e4d6','#f9e7cb','#d8b7ed','#b4dbf2','#f5d7df'],
+  'effect-rose-quartz':['#fff0ee','#f2b5c8','#eab2d6','#ffd7d5'],
+  'effect-jade':['#e6ffe1','#8fdcb8','#a4e8bd','#d9f9bf'],
+  'effect-frosted':['#ffffff','#cceafb','#96bddc','#eefaff','#b2d5ec'],
+};
+
+function gradientName(name: ReactNode, effect?: string, color?: string) {
+  const stops = gradients[effect || ''];
+  if (!stops || typeof name !== 'string') return name;
+  const parts = typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter().segment(name), part => part.segment)
+    : /^[\x20-\x7e]+$/.test(name) ? Array.from(name) : [name];
+  if (parts.length < 2) return name;
+  const palette = color ? [color, ...stops] : stops;
+  return parts.map((part, i) => {
+    const at = i * (palette.length - 1) / (parts.length - 1);
+    const left = Math.floor(at), mix = at - left;
+    const a = parseInt(palette[left].slice(1), 16), b = parseInt(palette[Math.ceil(at)].slice(1), 16);
+    const rgb = [16,8,0].map(shift => Math.round(((a >> shift) & 255)*(1-mix) + ((b >> shift) & 255)*mix));
+    return <Text key={i} style={{color:'rgb('+rgb.join(',')+')'}}>{part}</Text>;
+  });
+}
+
+export function CosmeticName({effect,color,children,style,testID,numberOfLines}:{effect?:string;color?:string;children:ReactNode;style?:StyleProp<TextStyle>;testID?:string;numberOfLines?:number}) {
   const phase=useRef(new Animated.Value(0)).current;
   const [reduce,setReduce]=useState(true);
   const moving=['effect-pulse','effect-aurora','effect-inferno','effect-cosmic'].includes(effect||'');
   useEffect(()=>{
+    if(!moving)return;
     let active=true;
     AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(active)setReduce(value);}).catch(()=>{});
     const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduce);
     return()=>{active=false;sub.remove();};
-  },[]);
+  },[moving]);
   useEffect(()=>{
     phase.setValue(0);
     if(!moving||reduce)return;
@@ -48,9 +83,10 @@ export function CosmeticName({effect,color,children,style,testID}:{effect?:strin
     'effect-inferno':{fontFamily:serif,fontStyle:'italic',color:color||'#ffd59c',...shadow('#ed7547',10,0,-2)},
     'effect-cosmic':{fontFamily:mono,fontWeight:'700',letterSpacing:1,color:color||'#b9dfff',...shadow('#916dd7',10)},
   };
+  const content=React.useMemo(()=>gradientName(children,effect,color),[children,effect,color]);
   const animatedTint=effect==='effect-aurora'?['#9bf4d5','#cca9ff']:effect==='effect-inferno'?['#ffde9e','#ff9169']:['#b9dfff','#e0b4ff'];
-  return <Animated.Text testID={testID} style={[
+  return <Animated.Text testID={testID} numberOfLines={numberOfLines} style={[
     {color:color||colors.text,fontWeight:'700'},style,styles[effect||''],
-    moving&&!reduce&&(effect==='effect-pulse'?{opacity:phase.interpolate({inputRange:[0,1],outputRange:[1,.65]})}:{color:color||phase.interpolate({inputRange:[0,1],outputRange:animatedTint})}),
-  ]}>{children}</Animated.Text>;
+    moving&&!reduce&&(effect==='effect-pulse'?{opacity:phase.interpolate({inputRange:[0,1],outputRange:[1,.65]})}:{textShadowColor:phase.interpolate({inputRange:[0,1],outputRange:animatedTint})}),
+  ]}>{content}</Animated.Text>;
 }

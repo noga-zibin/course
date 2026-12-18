@@ -1,3 +1,4 @@
+import {PlayerIdentity} from './PlayerIdentity';
 // The home page's streak badge and daily missions, and a game page's leaderboard.
 import React, {useEffect, useRef, useState} from 'react';
 import {AppState, Pressable, StyleSheet, View} from 'react-native';
@@ -140,7 +141,7 @@ export function WeeklyBadge() {
       {rows?.length === 0 && <Copy muted>{copyText('No points yet this week.')}</Copy>}
       {rows?.map(row => <Row key={`${displayedScope}:${row.rank}`} style={row.you ? [styles.row, styles.mine] : styles.row}>
         <Copy style={styles.rank}>{row.rank <= 3 && row.points > 0 ? ['🥇', '🥈', '🥉'][row.rank - 1] : `#${row.rank}`}</Copy>
-        <Copy numberOfLines={1} style={{flex: 1, fontWeight: row.you ? '800' : '400'}}>{playerText(row.display_name)}</Copy>
+        <PlayerIdentity profile={row} label={playerText(row.display_name)} singleLine size={32} style={{flex:1}} nameStyle={{fontWeight:row.you?'800':'400'}}/>
         <Copy style={{fontWeight: '800'}}>{String(row.points)}</Copy>
       </Row>)}
       {board?.you && <Copy style={{color: colors.blue}}>{copyText('Your points this week: {count}', {count: board.you.points})}</Copy>}
@@ -162,7 +163,7 @@ export function GameLeaderboard({gameId}: {gameId: string}) {
     {rows.length === 0 && <Copy muted>{copyText('No ranked players yet.')}</Copy>}
     {rows.map(row => <Row key={row.rank} style={row.you ? [styles.row, styles.mine] : styles.row}>
       <Copy style={styles.rank}>{row.rank <= 3 ? ['🥇', '🥈', '🥉'][row.rank - 1] : `#${row.rank}`}</Copy>
-      <Copy numberOfLines={1} style={{flex: 1, fontWeight: row.you ? '800' : '400'}}>{playerText(row.display_name)}</Copy>
+      <PlayerIdentity profile={row} label={playerText(row.display_name)} singleLine size={32} style={{flex:1}} nameStyle={{fontWeight:row.you?'800':'400'}}/>
       <Copy style={{fontWeight: '800'}}>{String(row.rating)}</Copy>
     </Row>)}
     {board.entries.length > SHOWN && <Row><Button compact secondary expanded={all} onPress={() => setAll(value => !value)}>

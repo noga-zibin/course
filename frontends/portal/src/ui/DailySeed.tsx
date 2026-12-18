@@ -1,10 +1,11 @@
+import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useMemo, useState} from 'react';
 import {View} from 'react-native';
 import {Button, Card, Choices, Copy, Dialog, Row, Title, colors} from './components';
 import {CatalogCovers, CoversContext, GameCover} from './GameCover';
 import {useApp} from './context';
 import {copyText} from '../platform/i18n';
-import type {LocalMatch, Match} from '../core/types';
+import type {LocalMatch, Match, PublicAppearance} from '../core/types';
 
 // Daily Seed: one game and one seed for everyone each day (midnight ET).
 // The card reads GET /daily-seed/today; Play goes through
@@ -30,11 +31,11 @@ export interface DailySeedToday {
 export interface DailySeedBoard {
   date: string; game_id: string | null; game_name: string | null;
   finalized: boolean;
-  entries: {
+  entries: (PublicAppearance & {
     rank: number; user_id: string; display_name: string; kind: string;
     margin: number | null; moves: number; prize_tokens: number;
     is_caller: boolean;
-  }[];
+  })[];
 }
 
 function resultLabel(kind: string): string {
@@ -183,9 +184,8 @@ export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean
       {board.entries.map(entry => (
         <View key={entry.user_id} style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
           <Copy style={{fontWeight: '800', minWidth: 34}}>#{entry.rank}</Copy>
-          <Copy style={{flex: 1, fontWeight: entry.is_caller ? '800' : '400'}}>
-            {entry.display_name}{entry.is_caller ? copyText(' (you)') : ''}
-          </Copy>
+          <PlayerIdentity profile={entry} label={entry.display_name+(entry.is_caller?copyText(' (you)'):'')}
+            size={28} style={{flex:1}} nameStyle={{fontWeight:entry.is_caller?'800':'400'}}/>
           <Copy muted>{resultLabel(entry.kind)}</Copy>
           <Copy muted>{entry.margin === null ? '—' : entry.margin}</Copy>
           <Copy muted>{copyText('{v0} moves', {v0: entry.moves})}</Copy>

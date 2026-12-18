@@ -20,8 +20,15 @@ export type CategoryCarousel = `category-${string}`;
 export type GameCarousel = 'recentGames' | 'popularGames' | CategoryCarousel;
 export type GameCategory = {id: string; title: string; titles?: Record<string,string>; custom?: boolean};
 export type MatchDeletion = {done: number; total: number; deleted: number; failures: number; running: boolean};
+export interface PublicAppearance {
+  picture_url?: string;
+  frame?: string;
+  name_color?: string;
+  name_effect?: string;
+  background?: string;
+}
 export interface SavedAddressBook {
-  found: {id: string; name: string}[];
+  found: (PublicAppearance & {id: string; name: string})[];
   unmatched: {name: string; identifiers: string[]}[];
 }
 export type AttentionCounts = {matches: number; feedback: number; approvals?: number};

@@ -2,6 +2,7 @@ import React from 'react';
 import {expect, jest, test} from '@jest/globals';
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react-native';
 import {Button, Choices, Field} from '../../src/ui/components';
+import {CosmeticName} from '../../src/ui/CosmeticName';
 import {LoadingSpinner} from '../../src/ui/LoadingSpinner';
 
 jest.mock('../../src/ui/NativeGestureRoot', () => ({NativeGestureRoot: require('react').Fragment}));
@@ -54,4 +55,10 @@ test('Field exposes its accessible label and hint and reports text changes', asy
 test('LoadingSpinner announces loading when it stands on its own', async () => {
   await render(<LoadingSpinner/>);
   expect(screen.getByRole('progressbar', {name: 'Loading…'})).toBeVisible();
+});
+
+test('native name effects keep combined characters together and apply the equipped tint', async () => {
+  await render(<CosmeticName color="#4fd1c5" effect="effect-opal">Áda</CosmeticName>);
+  expect(screen.getByText('Á')).toHaveStyle({color:'#4fd1c5'});
+  expect(screen.getByText('a')).toHaveStyle({color:'#f5d7df'});
 });

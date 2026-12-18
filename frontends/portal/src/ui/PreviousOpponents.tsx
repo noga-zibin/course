@@ -1,13 +1,13 @@
-import {PresenceDot} from './Presence';
+import {PlayerIdentity} from './PlayerIdentity';
 import {NavigationGlyph} from './NavigationGlyph';
 import React, {useEffect, useState} from 'react';
-import {Image, View} from 'react-native';
-import type {Match} from '../core/types';
+import {View} from 'react-native';
+import type {Match, PublicAppearance} from '../core/types';
 import {copyText} from '../platform/i18n';
 import {Button, Copy, Notice, Row, Title} from './components';
 import {useApp} from './context';
 
-type Opponent = {
+type Opponent = PublicAppearance & {
   user_id: string;
   display_name: string;
   picture_url: string;
@@ -59,12 +59,10 @@ export function PreviousOpponents({match}: {match: Match}) {
       return group.length > 0 && <View key={String(isFriend)} style={{gap: 8}}>
         <Title small>{copyText(isFriend ? 'Friends' : 'Random opponents')}</Title>
         {group.map(opponent => <Row key={opponent.user_id}>
-            {!!opponent.picture_url && <Image source={{uri: new URL(opponent.picture_url, p.baseUrl).href}}
-              style={{width: 32, height: 32, borderRadius: 16}} />}
-            <View style={{flex: 1, minWidth: 100}}>
-              <Row><PresenceDot id={opponent.user_id}/><Copy>{opponent.display_name}</Copy></Row>
+            <PlayerIdentity profile={opponent} label={opponent.display_name} presence={opponent.user_id}
+              size={32} style={{flex:1,minWidth:130}}>
               <Copy small muted>{copyText('{v0} Elo', {v0: opponent.rating})}</Copy>
-            </View>
+            </PlayerIdentity>
             {opponent.invited ? <Copy small muted>{copyText('Invited')}</Copy>
               : <Button icon={<NavigationGlyph kind="plus"/>} compact secondary disabled={sending || !p.network || p.loading} onPress={() => invite(opponent.user_id)}>
                 {autoAccept ? copyText('Add to match') : copyText('Send invite')}

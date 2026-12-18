@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from game_platform import messenger_feed as feed, messenger_inbox as previews
+from game_platform.cosmetics import public_appearance
 from game_platform.models import UserNotification
 from game_platform.push import PushMessage, private_chat_alert
 from game_platform.query_store import retry_transaction
@@ -116,7 +117,7 @@ def contact_matches(platform, owner, identifiers):
                 if user and not any(a.kind == "google" and a.identifier == verified["subject"] for a in user.linked_accounts):
                     user = None
         if user and not user.deletion_started_at and user.id != owner.id and owner.id not in user.blocked_user_ids and user.id not in owner.blocked_user_ids:
-            found[value] = {"id": user.id, "name": user.display_name, "identifier": value}
+            found[value] = {"id": user.id, "name": user.display_name, "identifier": value, **public_appearance(user)}
     return list(found.values())
 
 
@@ -425,7 +426,7 @@ def install(app):
                 continue
             aliases = {person.id, *person.replaced_user_ids}
             people[person.id] = {
-                "id": person.id, "name": person.display_name,
+                "id": person.id, "name": person.display_name, **public_appearance(person),
                 "user_code": platform.ensure_user_code(person).user_code,
                 "is_friend": bool(user.friend_ids & aliases), "blocked": bool(user.blocked_user_ids & aliases),
             }

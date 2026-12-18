@@ -1,5 +1,6 @@
+import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useState} from 'react';
-import {Image, StyleSheet, View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
 import {useApp, text} from './context';
 import {copyText} from '../platform/i18n';
@@ -111,13 +112,6 @@ export function Record() {
     </Card>;
   };
 
-  let picture = '';
-  try {
-    picture = data?.picture_url ? new URL(data.picture_url, p.baseUrl).href : '';
-  } catch {
-    picture = '';
-  }
-
   const daily = data?.daily;
   const pass = data?.pass;
   const claimable = pass ? claimableTiers(pass) : [];
@@ -144,13 +138,9 @@ export function Record() {
           ? <Copy muted>{copyText('Loading…')}</Copy>
           : <>
             <Card style={s.entry}>
-              <Row>
-                {picture ? <Image source={{uri: picture}} accessibilityLabel={data.display_name} style={s.picture} /> : <View style={s.picture} />}
-                <View style={{flex: 1, gap: 2}}>
-                  <Copy style={{fontWeight: '700'}}>{data.display_name}</Copy>
-                  <Copy small muted>{copyText('{tokens} tokens earned', {tokens: data.tokens_earned})}</Copy>
-                </View>
-              </Row>
+              <PlayerIdentity profile={data} label={data.display_name} size={44}>
+                <Copy small muted>{copyText('{tokens} tokens earned', {tokens: data.tokens_earned})}</Copy>
+              </PlayerIdentity>
               <View style={s.tiles}>
                 {renderStat(String(data.wins), copyText('Wins'))}
                 {renderStat(String(data.losses), copyText('Losses'))}
@@ -247,7 +237,6 @@ const s = StyleSheet.create({
   page: {padding: 16, gap: 14, width: '100%', maxWidth: 960, alignSelf: 'center'},
   entry: {gap: 8},
   note: {gap: 8},
-  picture: {width: 44, height: 44, borderRadius: 22, backgroundColor: colors.border},
   formMark: {width: 28, height: 28, borderRadius: 14, borderWidth: 2, alignItems: 'center', justifyContent: 'center'},
   tiles: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   tile: {flexGrow: 1, minWidth: 64, alignItems: 'center', paddingVertical: 8, paddingHorizontal: 4, backgroundColor: colors.raised, borderRadius: 10},

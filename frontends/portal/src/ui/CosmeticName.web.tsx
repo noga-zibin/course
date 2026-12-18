@@ -35,9 +35,9 @@ const CSS=`
 @media(prefers-reduced-motion:reduce){.bp-name{animation:none!important}}
 `;
 function install(){if(typeof document==='undefined'||document.getElementById('bp-name-effects'))return;const tag=document.createElement('style');tag.id='bp-name-effects';tag.textContent=CSS;document.head.appendChild(tag);}
-export function CosmeticName({effect,color,children,style,testID}:{effect?:string;color?:string;children:ReactNode;style?:StyleProp<TextStyle>;testID?:string}){
+export function CosmeticName({effect,color,children,style,testID,numberOfLines}:{effect?:string;color?:string;children:ReactNode;style?:StyleProp<TextStyle>;testID?:string;numberOfLines?:number}){
   useEffect(install,[]);
   const flat=StyleSheet.flatten(style)||{};
   const {textShadowColor,textShadowOffset,textShadowRadius,...rest}=flat;
-  return <span data-testid={testID} className={`bp-name ${effect||''}`} style={{...rest,color:effect?undefined:color||colors.text,'--name-color':color||colors.text} as React.CSSProperties}>{children}</span>;
+  return <span data-testid={testID} className={`bp-name ${effect||''}`} style={{...rest,...(numberOfLines===1&&{whiteSpace:'nowrap',textOverflow:'ellipsis',overflow:'hidden'}),color:effect?undefined:color||colors.text,'--name-color':color||colors.text} as React.CSSProperties}>{children}</span>;
 }

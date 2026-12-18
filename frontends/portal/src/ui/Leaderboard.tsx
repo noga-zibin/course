@@ -1,5 +1,6 @@
+import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useState} from 'react';
-import {Image, StyleSheet, View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {Button, Card, Choices, Copy, Notice, Row, Title} from './components';
 import {useApp} from './context';
 import {copyText} from '../platform/i18n';
@@ -36,20 +37,12 @@ export function Leaderboard() {
   }, [scope, p.baseUrl, p.account?.id, needsSignIn, version]);
 
   const renderEntry = (entry: LeaderboardEntry, index: number) => {
-    let picture = '';
-    try {
-      picture = entry.picture_url ? new URL(entry.picture_url, p.baseUrl).href : '';
-    } catch {
-      picture = '';
-    }
     return <Card key={entry.user_id} testID={`leaderboard-entry-${entry.user_id}`} style={s.entry}>
       <Row>
         <Copy style={s.rank}>{index + 1}</Copy>
-        {picture ? <Image source={{uri: picture}} accessibilityLabel={entry.display_name} style={s.picture}/> : <View style={s.picture}/>}
-        <View style={{flex: 1, gap: 2}}>
-          <Copy style={{fontWeight: '700'}}>{entry.display_name}</Copy>
+        <PlayerIdentity profile={entry} label={entry.display_name} style={{flex:1, minWidth:130}}>
           <Copy small muted>{copyText('{wins} wins · {losses} losses · {draws} draws', {wins: entry.wins, losses: entry.losses, draws: entry.draws})}</Copy>
-        </View>
+        </PlayerIdentity>
         <Copy small muted>{copyText('{tokens} tokens earned', {tokens: entry.tokens_earned})}</Copy>
       </Row>
     </Card>;
@@ -98,5 +91,4 @@ const s = StyleSheet.create({
   note: {gap: 12},
   entry: {padding: 14},
   rank: {fontWeight: '800', minWidth: 28},
-  picture: {width: 40, height: 40, borderRadius: 20, backgroundColor: '#26321c'},
 });

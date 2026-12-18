@@ -26,9 +26,11 @@ test('call history shows relative dates and opens private call details',async({p
       return {outcome:statuses[index],duration_ms:index===0?321000:0};
     })}});
   });
-  await page.route('**/users/'+peer.id,r=>r.fulfill({json:{
+  await page.route('**/users?ids='+peer.id,r=>r.fulfill({json:[{
     id:peer.id,display_name:peer.display_name,email:'private@example.test',phone:'+12125550123',
-  }}));
+    picture_url:'/static/avatars/shop/ant.png',frame:'frame-tide',background:'/static/backgrounds/woodland.png',
+    name_effect:'effect-aurora',name_color:'#4fd1c5',
+  }]}));
   const thread='/messenger/rooms/'+room.id;
   await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{items:[],older:null,room}}));
@@ -47,6 +49,7 @@ test('call history shows relative dates and opens private call details',async({p
     await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
   }
   await page.getByRole('button',{name:'Profile',exact:true}).click();
+  await expect(page.getByRole('dialog').getByTestId('cosmetic-frame-frame-tide')).toBeVisible();
   await expect(page.getByText('private@example.test',{exact:true})).toHaveCount(0);
   await expect(page.getByText('+12125550123',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -57,6 +60,16 @@ test('call history shows relative dates and opens private call details',async({p
   await page.getByRole('button',{name:'Message',exact:true}).click();
   await expect(page).toHaveURL(new RegExp('#chat='+room.id+'$'));
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
+  const bar=page.getByTestId('chat-bar');
+  await expect(bar.getByTestId('cosmetic-frame-frame-tide').getByTestId('player-picture').locator('img'))
+    .toHaveAttribute('src',/shop\/ant\.png/);
+  await expect(bar.getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
+  const name=bar.locator('.bp-name.effect-aurora');
+  await expect(name).toHaveText(peer.display_name);
+  await expect(name).toHaveCSS('background-image',/linear-gradient/);
+  expect(await name.evaluate(el=>getComputedStyle(el).getPropertyValue('--name-color'))).toBe('#4fd1c5');
+  await bar.getByRole('button',{name:peer.display_name,exact:true}).click();
+  await expect(page.getByRole('dialog').getByTestId('cosmetic-frame-frame-tide')).toBeVisible();
 });
 
 test('chat creation requires another player and sends each recipient once',async({page,request})=>{

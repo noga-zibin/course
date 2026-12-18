@@ -4,7 +4,7 @@ import {AccountScopeChangedError,visibleErrorMessage} from './core/account-scope
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
 import {copyText} from './platform/i18n';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Linking, Platform, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {usePortal} from './core';
 import {readIncomingShare} from './platform/chat-share';
@@ -12,6 +12,7 @@ import type {IncomingShare} from './platform/chat-share-types';
 import {nativeLaunch} from './nativeLaunch';
 import {Button, Card, Copy, Dialog, Notice, Row, Title, applyTheme, colors} from './ui/components';
 import {Context, Screen, text} from './ui/context';
+import {ChatViewport} from './ui/ChatViewport';
 import {PresenceProvider} from './ui/Presence';
 import type {Call} from './ui/CallOverlay';
 import {DailySeedPage} from './ui/DailySeed';
@@ -682,8 +683,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
         <View style={{flex:1,flexDirection:'row',minHeight:0,marginBottom:Platform.OS!=='web'&&call?.owner===chatScope?callControlsHeight:0}}>
           {(Build||Approvals)&&feedbackId&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
           fixedFrame||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
-          fullChats?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} enabled={Platform.OS==='ios'}
-            style={{flex:1,minWidth:0,minHeight:0,marginBottom:Platform.OS==='web'&&call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</KeyboardAvoidingView>:
+          fullChats?<ChatViewport callHeight={call?.owner===chatScope?callControlsHeight:0}>{contentBody}</ChatViewport>:
           fullCalls?<View style={{flex:1,minWidth:0,marginBottom:Platform.OS==='web'&&call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</View>:
           <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
             contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:width<600?14:28}]}

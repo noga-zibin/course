@@ -1,3 +1,4 @@
+import type {PublicAppearance} from './types';
 // Daily missions, streaks and leaderboards: the server's answers and the wording
 // chosen from them. Kept free of React so it can be tested directly.
 
@@ -15,12 +16,12 @@ export interface DailyStatus {
 /** GET /games/{id}/leaderboard */
 export interface Leaderboard {
   game_id: string; placement_matches: number;
-  entries: { rank: number; display_name: string; picture_url: string; rating: number; matches: number; you: boolean }[];
+  entries: (PublicAppearance & { rank: number; display_name: string; picture_url: string; rating: number; matches: number; you: boolean })[];
   you: { rank: number | null; rating: number | null; matches: number } | null;
 }
 
 /** GET /leaderboards/weekly. [friends] and [you] are null for visitors. */
-export interface WeeklyRow { rank: number; display_name: string; picture_url: string; points: number; you: boolean }
+export interface WeeklyRow extends PublicAppearance { rank: number; display_name: string; picture_url: string; points: number; you: boolean }
 export interface WeeklyBoard {
   week_start: string; everyone: WeeklyRow[]; friends: WeeklyRow[] | null;
   you: { rank: number | null; points: number } | null;

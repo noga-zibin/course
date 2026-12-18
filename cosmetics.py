@@ -161,6 +161,17 @@ def display_picture(user: User) -> str:
     return avatar.picture if avatar is not None else user.picture_url
 
 
+def public_appearance(user: User) -> dict[str, str]:
+    """Only the currently worn look, shared by profiles and compact player rows."""
+    return {
+        "picture_url": display_picture(user),
+        "frame": worn_frame_id(user),
+        "name_color": worn_name_color(user),
+        "name_effect": worn_name_effect(user),
+        "background": worn_background(user),
+    }
+
+
 def merged_cosmetics(into: User, source: User) -> tuple[tuple[str, ...], tuple[str, ...], int]:
     """What the surviving account [into] holds once [source] is merged into it: the
     cosmetics it owns, the cosmetics it wears (its own wear wins for each kind), and the

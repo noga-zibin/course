@@ -948,7 +948,7 @@ export class PortalStore {
   }
   private async loadAddressBook() {
     const guard = this.capture(), revision = ++this.addressBookRevision;
-    const found = new Map<string, {id:string; name:string}>();
+    const found = new Map<string, NonNullable<PortalState['savedAddressBook']>['found'][number]>();
     const unmatched: PhoneContact[] = [];
     let after: string | null = null;
     do {
@@ -957,7 +957,8 @@ export class PortalStore {
       if (revision !== this.addressBookRevision) return;
       const matched = new Set<string>();
       for (const person of page.matches) {
-        found.set(person.id, {id: person.id, name: person.name});
+        const {id, name, picture_url, frame, name_color, name_effect, background} = person;
+        found.set(id, {id, name, picture_url, frame, name_color, name_effect, background});
         matched.add(person.identifier);
       }
       for (const row of page.contacts as PhoneContact[]) {

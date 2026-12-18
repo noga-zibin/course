@@ -1,4 +1,5 @@
-import {PresenceDot} from './Presence';
+import {usePlayerProfiles} from './usePlayerProfiles';
+import {PlayerIdentity} from './PlayerIdentity';
 import React,{useEffect,useRef,useState} from 'react';
 import {Animated,PanResponder,View,useWindowDimensions} from 'react-native';
 import {Video} from '../platform/call-media';
@@ -34,6 +35,7 @@ function Tile({stream,label,local,index,headerClearance}:{stream:any;label:strin
 export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,hangup,play,onControlsHeight}:CallOverlayProps) {
   const {p,notify}=useApp();
   const me=p.account?.canonical_user_id||p.account!.id;
+  const profileFor=usePlayerProfiles(Object.keys(call.members),true);
   const [minimized,setMinimized]=useState(false);
   const [streams,setStreams]=useState<Record<string,any>>({});
   const [muted,setMuted]=useState(false),[camera,setCamera]=useState(call.video);
@@ -72,9 +74,12 @@ export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,han
       <View style={{flex:1,flexDirection:'row',flexWrap:'wrap',alignContent:'center',justifyContent:'center',gap:10,paddingBottom:64}}>
       {entries.map(([id,stream])=><View key={id} style={{width:entries.length===1?'94%':'46%',height:entries.length>4?'25%':'40%',
         minHeight:84,backgroundColor:colors.raised,borderRadius:18,overflow:'hidden'}}>
-        {call.video?<View style={{flex:1}}><Video stream={stream} local={id===me}/></View>:<View style={{flex:1,alignItems:'center',justifyContent:'center'}}><Title>{call.members[id]?.slice(0,1)}</Title>
-          <View style={{position:'absolute',width:1,height:1,opacity:0}}><Video stream={stream} local={id===me}/></View></View>}
-        <Row><PresenceDot id={id}/><Copy style={{paddingHorizontal:10,paddingVertical:4}}>{id===me?'You':call.members[id]}</Copy></Row></View>)}
+        {call.video?<View style={{flex:1}}><Video stream={stream} local={id===me}/></View>:
+          <View style={{position:'absolute',width:1,height:1,opacity:0}}><Video stream={stream} local={id===me}/></View>}
+        <PlayerIdentity profile={profileFor(id)} presence={id} singleLine
+          label={id===me?'You':profileFor(id)?.display_name||call.members[id]||''}
+          size={call.video?28:40} style={{padding:6,...(!call.video&&{flex:1})}}/>
+      </View>)}
       </View></>}
 
     {compact&&entries.map(([id,stream],i)=><Tile key={id} stream={stream} local={id===me} label={id===me?'You':call.members[id]||'Participant'} index={i} headerClearance={headerClearance}/>)}

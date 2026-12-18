@@ -1,3 +1,4 @@
+import type {PublicAppearance} from './types';
 // Client contract for the feature bundle: leaderboard, daily panel, avatar
 // picker, store v1 catalog, join codes and the expanded login surface. The
 // shapes mirror the backend responses exactly. This module is pure data and
@@ -5,7 +6,7 @@
 
 import type {DailyStatus} from './daily';
 
-export interface LeaderboardEntry {
+export interface LeaderboardEntry extends PublicAppearance {
   user_id: string;
   display_name: string;
   picture_url: string;
@@ -61,7 +62,7 @@ export interface RecordGameEntry {
   matches: number;
 }
 
-export interface RecordData {
+export interface RecordData extends PublicAppearance {
   user_id: string;
   display_name: string;
   picture_url: string;

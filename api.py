@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform import i18n, observability, ratings
-from game_platform.cosmetics import display_picture
+from game_platform.cosmetics import public_appearance
 from game_platform.game_input_metrics import game_input_metrics
 from game_platform.public_payload import PublicPayload, cached_public_payload
 from game_platform.models import Match, MatchStatus, User
@@ -2173,7 +2173,7 @@ def list_match_opponents(platform: Platform, caller_id: CallerId, match_id: str,
     response.headers["Cache-Control"] = "private, no-store"
     return [
         PreviousOpponentOut(user_id=user.id, user_code=platform.ensure_user_code(user).user_code,
-                            display_name=user.display_name, picture_url=display_picture(user),
+                            display_name=user.display_name, **public_appearance(user),
                             rating=rating, invited=invited, is_friend=is_friend)
         for user, rating, invited, is_friend in platform.list_match_opponents(caller_id=caller_id, match_id=match_id)
     ]

@@ -46,10 +46,7 @@ from game_platform.cosmetics import (
     catalog as current_cosmetics,
     Cosmetic,
     display_picture,
-    worn_frame_id,
-    worn_name_color,
-    worn_name_effect,
-    worn_background,
+    public_appearance,
 )
 from game_platform.i18n import LOCALE_CODES, Locale, get_locale, normalize_locale
 from game_platform.service import GameStrings, TranslationBundle
@@ -175,11 +172,18 @@ class UserUpdate(_Request):
         return self
 
 
-class UserOut(BaseModel):
+class PublicAppearance(BaseModel):
+    picture_url: str = ""
+    frame: str = ""
+    name_color: str = ""
+    name_effect: str = ""
+    background: str = ""
+
+
+class UserOut(PublicAppearance):
     user_code: str = ""
     id: str
     display_name: str
-    picture_url: str = ""
     # The user's preferred language code; empty if they haven't chosen one.
     locale: str = ""
     # The user's chosen portal theme key; empty means the default theme.
@@ -197,12 +201,6 @@ class UserOut(BaseModel):
     # responses about the caller's own account; None for other users.
     token_balance: int | None = None
     last_token_grant_day: str | None = None
-    # The store cosmetics the user wears, for everyone to see: the frame id and the
-    # name color ("" for none). The picture above already shows a worn avatar.
-    frame: str = ""
-    name_color: str = ""
-    name_effect: str = ""
-    background: str = ""
     original_picture_url: str | None = None
     free_tokens_granted: int | None = None
     is_verified: bool | None = None
@@ -228,17 +226,13 @@ class UserOut(BaseModel):
             deletion_scheduled_at=user.deletion_scheduled_at if own else None,
             deletion_started_at=user.deletion_started_at if own else None,
             display_name=user.display_name,
-            picture_url=display_picture(user),
+            **public_appearance(user),
             locale=user.locale if own else "",
             theme=user.theme if own else "",
             token_balance=user.token_balance if own else None,
             last_token_grant_day=user.last_token_grant_day if own else None,
             free_tokens_granted=(user.free_tokens_granted if user.free_tokens_granted is not None else 1000 if user.verified_login_bonus_granted else 0) if own else None,
             is_verified=bool(user.linked_accounts) if own else None,
-            frame=worn_frame_id(user),
-            name_color=worn_name_color(user),
-            name_effect=worn_name_effect(user),
-            background=worn_background(user),
             original_picture_url=user.picture_url if own else None,
             replaced_by_user_id=user.replaced_by_user_id if own else None,
             replaced_user_ids=list(user.replaced_user_ids) if own else [],
@@ -292,7 +286,7 @@ class DailySeedStartOut(DailySeedTodayOut):
     has_cloud_save: bool = False
 
 
-class DailySeedEntryOut(BaseModel):
+class DailySeedEntryOut(PublicAppearance):
     rank: int
     user_id: str
     display_name: str
@@ -1349,12 +1343,11 @@ class OpponentInvite(_Request):
     user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
-class PreviousOpponentOut(BaseModel):
+class PreviousOpponentOut(PublicAppearance):
     user_code: str
     is_friend: bool
     user_id: str
     display_name: str
-    picture_url: str
     rating: int
     invited: bool
 
