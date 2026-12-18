@@ -227,3 +227,29 @@ def test_guided_retry_finds_legal_continuation_without_changing_recorded_positio
     assert trial.progress == initial
     trial.progress["attempt"] = 0
     assert winning_continuation(trial) == {}
+
+
+def test_independent_case_repairs_keep_progress_across_multiple_failures(monkeypatch):
+    def respond(instructions, prompt, **options):
+        assert [tool["name"] for tool in options["tools"]] == ["explore_position"]
+        advance = options["advance"]
+        result = advance(json.dumps({"cases": [{"script": "broken"}] * 3, "defect": ""}))
+        for n in range(3):
+            assert result[1] is team.FIX_CASE
+            result = advance(json.dumps({"replacement": {"script": str(n)}, "defect": ""}))
+        assert result[1] is team.SUITE
+        assert advance('{"cases": [], "defect": ""}') is None
+        return "{}"
+
+    def verify(draft, mechanics, cases, **options):
+        for index, case in enumerate(cases):
+            if case["script"] == "broken":
+                return {"ok": False, "case": index + 1}
+        return {"ok": True}
+
+    monkeypatch.setattr(team.checks, "verify", verify)
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    build.validate({})
+    assert build.count == 1
+    assert [case["script"] for case in build.cases] == ["0", "1", "2"]

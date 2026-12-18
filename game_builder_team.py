@@ -15,8 +15,10 @@ def record(**fields):
 
 
 TEXT = {"type": "string"}
-CASE = record(mechanic={"type": "integer"}, kind={"type": "string", "enum": ["positive", "negative", "edge"]},
-              seed={"type": "integer"}, players={"type": "integer"}, script=TEXT)
+CASE = record(mechanic={"type": "integer", "minimum": 1, "maximum": checks.MAX_MECHANICS},
+              kind={"type": "string", "enum": ["positive", "negative", "edge"]},
+              seed={"type": "integer", "minimum": 0, "maximum": 4294967295},
+              players={"type": "integer", "minimum": 1, "maximum": 10}, script=TEXT)
 SUITE = record(cases={"type": "array", "items": CASE}, defect=TEXT)
 FIX_CASE = record(replacement=CASE, defect=TEXT)
 VERDICT = record(evidence={"type": "array", "items": TEXT},
@@ -91,6 +93,9 @@ r=yield {bot:'computerMove'};} return {h,outcome:r.outcome}; Inspect the choices
 or other specific state changes needed. Identify reproducible seeds and paths for rare actions.
 Up to six probes per tester. Explorations do not count as tests. Provide a separate suite with
 real assertions. Do not invent behavior or diagnose a defect merely because you lack an example.
+For long or unusual cases, run the intended script as a probe first. Check the actual output
+against the intended assertion. On mismatch throw Error(JSON.stringify({expected,actual}))
+with small values for diagnosis. A false result alone won't explain the mismatch.
 Use actual reachable situations. Exercise every listed decision and distinctive action, including
 combinations, phases and constraints. Assert semantic effects, e.g. ownership, cards used, score or
 winner, not just that a function returned. Include a meaningful illegal move and an edge case.
@@ -224,6 +229,7 @@ class BuildTeam:
     def _write_tests(self, draft, *, additions=""):
         attempts = 0
         probes = 0
+        failures = {}
         original = previous = self.cases
         cases, failed, audited = [], None, False
 
@@ -274,7 +280,10 @@ class BuildTeam:
                     failed = index
             except (ValueError, KeyError, TypeError) as exc:
                 detail = str(exc)[:1200]
-            if attempts >= 3:
+            # A previous correction can uncover a different failing case. Preserve
+            # all preceding successes and let the same tester address the new one.
+            failures[failed] = failures.get(failed, 0) + 1
+            if failures[failed] >= 3 or attempts >= 8:
                 raise SuiteFailure("Acceptance suite failed: " + detail)
             self.refresh()
             if failed:
