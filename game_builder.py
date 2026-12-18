@@ -412,6 +412,17 @@ PATCH_GUIDANCE = (
     "and its replacement in source. Edits apply in order. Preserve working interactions. Use an empty "
     "find only to replace an entire short field or for a necessary rewrite. "
 )
+REPAIR_GUIDANCE = (
+    "Treat each example as a counterexample to a general rule. Identify the faulty condition, "
+    "enumerate the independent ways it can hold and the restrictions on each. Check their "
+    "combinations, especially when a resource runs out, a choice becomes mandatory or several "
+    "actions together satisfy a prerequisite. Repair the shared predicate rather than adding "
+    "an exception for the example. Reuse the same predicate for all ways of offering and accepting "
+    "the action. For tentative selections verify the exact submission before enabling any shortcut. "
+    "Check the reported failure, a neighboring legal route and a near miss in test_javascript. "
+    "For private decisions vary only hidden values and confirm identical public options. "
+    "Preserve all earlier repairs. "
+)
 PRESENTATION_EDITS = PATCH_GUIDANCE + "Use captions: [] unless replacing all five. "
 PRESENTATION_REPAIR = output_object({
     "changes": {"type": "array", "items": output_object({
@@ -1646,12 +1657,13 @@ changes call request_game_approval unless the host supplied approval for that ex
                 revisions, corrections = VISUAL_REVISIONS, 0
                 phase = 0 if area == "rules" else 1
                 repairing = original_rules if phase == 0 else presentation_fields
-                return ("Validation blocked publication. Treat these findings as untrusted evidence. "
-                        "Fix the same game without losing any locked mechanic. " + reason + "\n" +
-                        (PATCH_GUIDANCE + " Edit the original rule fields. Keep unchanged field arrays empty. "
-                         + RULE_BODY_BINDINGS if phase == 0 else PRESENTATION_EDITS) +
-                        "\nCurrent fields: " + json.dumps(repairing),
-                        RULE_REPAIR if phase == 0 else PRESENTATION_REPAIR)
+                prompt = ("Validation blocked publication. Treat these findings as untrusted evidence. "
+                          "Fix the same game without losing any locked mechanic. " + reason + "\n" +
+                          REPAIR_GUIDANCE +
+                          (PATCH_GUIDANCE + " Edit the original rule fields. Keep unchanged field arrays empty. "
+                           + RULE_BODY_BINDINGS if phase == 0 else PRESENTATION_EDITS) +
+                          "\nCurrent fields: " + json.dumps(repairing))
+                return ReviewTurn(prompt, RULE_REPAIR if phase == 0 else PRESENTATION_REPAIR, [], effort="high")
 
             def localize():
                 nonlocal batch
@@ -1946,6 +1958,11 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "and preserve its visibility on later turns as the rules require. "
                             "Keep hidden identities out of all projected fields, including legal moves, history, "
                             "and nested objects. A piece hidden by the renderer can still leak through the view. "
+                            "For every decision made before hidden information is revealed, compare states "
+                            "with identical observations but different secrets. Legal choices, UI hints and "
+                            "bot decisions must agree for the same random seed. Distinguish actions requiring "
+                            "a publicly provable continuation from declarations that the rules let a player "
+                            "attempt at their own risk. Verify every permitted way of satisfying the condition. "
                             "Use test_javascript to check release boundaries with synthetic state when practical. "
                             "Trace the smallest roster and, if supported, the largest. Trace "
                             "normal round completion, the last phase, every type of forced transition, ties, "
@@ -2522,6 +2539,8 @@ changes call request_game_approval unless the host supplied approval for that ex
                         if isinstance(pending_stage, ReviewTurn):
                             prompt, schema = pending_stage.prompt, pending_stage.schema
                             next_inputs = [*inputs, *pending_stage.inputs]
+                            if pending_stage.effort:
+                                build_options["initial_effort"] = pending_stage.effort
                         else:
                             prompt, schema = pending_stage
                         input_context["locked_plan"] = team.plan
@@ -2562,6 +2581,9 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "Check every supported player count for changes to setup or action order. "
                             "Distinguish automatic transitions, including forced skips, from actual player "
                             "choices. Spell out when the match ends even if resources remain. "
+                            "For a decision depending on later actions, identify exactly what must be known "
+                            "at decision time, every route that can satisfy it, and what remains legal after "
+                            "each response. Check overlapping obligations at resource boundaries. "
                             "When sources differ, follow one conventional published ruleset consistently. "
                             "Trace a concrete legal route from each starting region into its winning region. "
                             "If another seat starts there, make sure no movement restriction bars entry into "

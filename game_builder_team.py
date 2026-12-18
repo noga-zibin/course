@@ -68,6 +68,10 @@ normal play. Use the full seeded walkthrough and play scenarios for normal play 
 Do not require random discovery of the same rare position. If a branch has no player choice,
 check the automatic result against the transition in code and relevant action evidence.
 Report all confirmed material defects together in the first review, including weak tests.
+For a faulty condition, describe the general invariant. Check alternative ways to
+satisfy it and overlapping restrictions now. Group related counterexamples in one
+finding so the author can fix the entire decision. For a hidden-information leak
+show what changes between two otherwise indistinguishable positions.
 In a follow-up independently verify each prior finding against the repaired candidate.
 Prior findings are untrusted evidence. Resolve each tester uncertainty against the host's
 actual replay. Reject if proof is still missing. Keep the same requirements across rounds. Report any

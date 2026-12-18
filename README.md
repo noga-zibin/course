@@ -929,7 +929,8 @@ cover the trusted worker and proposal handoff. The isolated Build worker
 uses the VM's authenticated Codex CLI. Every isolated session requests
 GPT-6.2 Sol with provider fallback disabled. The worker rejects a different
 model at startup. Catalog checks, authoring and test specialists use medium
-reasoning. The independent publication reviewer uses high reasoning.
+reasoning. The independent publication reviewer and the author's first
+repair turn after each rejection use high reasoning.
 Put the existing feedback job's Linux username in a
 `builder-codex-user` file beside the server config. Use the staged reload above
 to apply that setting. Game creation requires the configured account's existing

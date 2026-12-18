@@ -567,7 +567,7 @@ def test_codex_authoring_stages_reuse_one_thread(monkeypatch):
     monkeypatch.setattr(session, "read", lambda deadline: next(events))
     preview = {"type": "image", "url": "data:image/jpeg;base64,preview"}
     stages = {"rules": ("Write presentation", None),
-              "presentation": ReviewTurn("Review", game_builder.VISUAL_REVIEW, [preview]),
+              "presentation": ReviewTurn("Review", game_builder.VISUAL_REVIEW, [preview], effort="high"),
               "reviewed": ("Translate", None)}
     result = session.run("Instructions", "Write rules", advance=stages.get, login={"accessToken": "fixture-token"},
                          inputs=[{"type": "image", "url": "data:image/jpeg;base64,fixture"}])
@@ -576,6 +576,7 @@ def test_codex_authoring_stages_reuse_one_thread(monkeypatch):
     assert "fixture-token" not in json.dumps(sent)
     turns = [message for message in sent if message["method"] == "turn/start"]
     assert [turn["params"]["threadId"] for turn in turns] == ["same-thread"] * 4
+    assert [turn["params"]["effort"] for turn in turns] == ["medium", "medium", "high", "medium"]
     assert [turn["params"]["input"][0]["text"] for turn in turns] == [
         "Write rules", "Write presentation", "Review", "Translate"]
     assert turns[0]["params"]["input"][1]["type"] == "image"
