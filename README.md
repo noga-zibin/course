@@ -926,8 +926,11 @@ Players can choose a country for local phone numbers or enter a number with
 **Build** handles bug reports, platform suggestions and game work in one
 conversation list. [Report routing and approvals](docs/bug-reports.md#feedback-handling-on-the-review-vm)
 cover the trusted worker and proposal handoff. The isolated Build worker
-uses the VM's authenticated Codex CLI with GPT-6 Luna. Catalog checks
-use medium reasoning and authoring uses high reasoning. Put the existing feedback job's Linux username in a
+uses the VM's authenticated Codex CLI. Every isolated session requests
+GPT-6.2 Sol with provider fallback disabled. The worker rejects a different
+model at startup. Catalog checks, authoring and test specialists use medium
+reasoning. The independent publication reviewer uses high reasoning.
+Put the existing feedback job's Linux username in a
 `builder-codex-user` file beside the server config. Use the staged reload above
 to apply that setting. Game creation requires the configured account's existing
 Codex login. Existing conversations remain readable while the runner is disabled.
@@ -970,12 +973,18 @@ The host handles the Codex login and
 mediates a fixed set of game API calls. The runner cannot access the login
 owner's home, the VM config or the review credentials. The builder reads the
 authoring contracts, validates its draft and plays the returned declarative
-scenes through the game API. The server publishes when the scenarios pass.
+scenes through the game API. Publication also requires a fresh independent
+review of the exact package. The lead can continue after compaction. A
+compacted review is discarded and must restart with the complete evidence.
+
 Each conversation is bound to at most one game. Check the catalog for
-duplicates. A clearly beneficial client-side change can proceed, while
-other edits and uncertain requests go to Approvals. A substantially
-different game needs a separate conversation. Keep shared APIs general. The worker
-uses the VM listener and stores the published game ID in the conversation.
+duplicates. Beneficial UI changes and small corrections to server logic,
+descriptions and rules can proceed after review. The host bounds the edited
+region and preserves identity, player counts, schemas, tests and visibility.
+The reviewer compares both versions for changes to core mechanics and
+regressions. Escalate uncertain requests to Approvals. Approval cannot
+override these limits. Keep shared APIs general. The worker uses the VM
+listener and stores the published game ID in the conversation.
 
 Use the [manual one-request check](docs/build-once.md) to exercise game creation
 with a local S-expression store, a synthetic account and the real isolated agent.
@@ -988,9 +997,10 @@ corrections, tool errors and elapsed time. Walkthrough failures can include
 the move number, reducer input type and measured response size. These events
 omit prompts, code, tool arguments, raw errors and credentials. A rejected
 presentation stays in worker memory so the next attempt can replace just the
-affected fields. The worker validates the entire result again before review. Rules and presentation
-each allow up to five attempts per structured stage. A request has four candidate
-tests. The same context and elapsed time limits apply across repairs in a session.
+affected fields. The worker validates the entire result again before review.
+Each request allows up to six candidate tests, ten automatic repairs and
+sixteen sandboxed specialists, including up to four independent review rounds.
+Repairs share the elapsed time limit of the current session.
 
 ## Agent game imports
 
