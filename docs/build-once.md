@@ -45,7 +45,7 @@ Keep saved snapshots and diagnostic output private. Delete them after investigat
 
 Require exit status zero and a final `passed` event. The `result` line reports
 peak context as a percentage of the smaller of the configured compaction
-threshold and the model window. The runner stops at 90%. Expect one catalog session and one lead author session, plus up to ten fresh
+threshold and the model window. The runner stops at 90%. Expect one catalog session and one lead author session, plus up to sixteen fresh
 sandboxed specialists. Require both rules and UI mechanic checks, an affirmative
 independent decision and the explicit publish call against the local listener.
 A proposal, a clarification or an incomplete run never counts as a pass. A correction means the worker asked

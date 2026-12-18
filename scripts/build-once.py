@@ -314,7 +314,7 @@ def run(work, sock, args):
         assert 'read_contract' in dynamic_tools, "Agent did not read the authoring contract"
         assert previews and events and fraction < STOP_PERCENT / 100 and peak > 0
         assert not interruptions and len(units) == 2 + len(specialists), "Expected one catalog check and author session"
-        assert len(specialists) <= 10 and {"tests", "review"} <= set(specialists)
+        assert len(specialists) <= builder.MAX_SPECIALISTS and {"tests", "review"} <= set(specialists)
         assert decisions and decisions[-1] and len(decisions) <= builder.MAX_REVIEWS and coverage == {False, True}
         assert "/game-test/publish" in operations
         assert args.players is None or args.players in seats

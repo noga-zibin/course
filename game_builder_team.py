@@ -4,9 +4,9 @@ import json
 
 from game_platform import game_builder_mechanics as checks
 
-MAX_SPECIALISTS = 10
-MAX_REVIEWS = 2
-MAX_REPAIRS = 5
+MAX_SPECIALISTS = 16
+MAX_REVIEWS = 4
+MAX_REPAIRS = 10
 SPECIALIST_SECONDS = 300
 
 
@@ -108,34 +108,17 @@ fixture as described below. Try a fixture before reporting missing evidence. Pre
 move from a well-explained plausible situation to a long search or a guessed sequence.
 An edge fixture tests the actual transition under its stated preconditions. Never put it in
 the game code or claim that a seeded run reached that particular situation.
-Use explore_position before reporting defects or guessing reachable paths. It runs the same
-generator body with start and yield, up to 200 actions. Return any small JSON value for inspection,
-e.g. let r=start,h=[]; while(r.turn && r.ply<100){h.push([r.ply,r.seat,r.moves?.length]);
-r=yield {bot:'computerMove'};} return {h,outcome:r.outcome}; Inspect the choices, phase, scores
-or other specific state changes needed. Identify reproducible seeds and paths for rare actions.
-Up to six probes per tester. Explorations do not count as tests. Provide a separate suite with
-real assertions. Do not invent behavior or diagnose a defect merely because you lack an example.
-For short paths only, set seeds to try consecutive seeds within the SAME 200-action budget.
-Keep seeds times expected path length below 200, at most 32 seeds. Return null for a miss.
-For long matches and rare finishes FIRST use a single-seed probe with start_ply. The host
-can resume BEFORE any action in sample_play with its exact top-level seed and players.
-For the final choice use start_ply=sample_play.moves-1 and inspect start. For example, for a
-length 60 sample_play, set start_ply=55 and search the last five decisions with this script:
-return yield* findBranch(start,5,(before,move,after)=>!after.turn && after.ply<60);
-Probes from a checkpoint cannot use replayTo. Formal cases always start at the opening and
-must replay the prefix (e.g. through action 54). The 12-second probe deadline does not apply
-to the formal suite, which has 70 seconds. Try the actual case if a long probe times out.
-Adapt the predicate to the required event. The helper tries listed moves to depth 1–8 within
-200 requests, returning null or {indices,move,ply,outcome}. Try other rehearsals or a different
-starting ply on a miss. To prove a hit, replay the same prefix in the case, then use
-let b; for(const i of indices){b=r;r=yield {move:r.moves[i]};} with the actual returned indices
-and a mutable r. Independently check the effect. findBranch is only available in exploration.
-For a rare ending, explore alternate branches within a single probe. In explore_position ONLY,
-r=yield {rewind:1} undoes the last action even after a finish. Backtrack 1–8 actions within
-available history. Each rewind costs one action. Try every option near the end, e.g.
-for(const move of r.moves){const next=yield {move}; if(!next.turn) return {move,ply:r.ply};
-yield {rewind:1};} Record successful choices and replay the path forward from the opening in
-the formal case. Never rewind in an acceptance case. Distinguish missing proof from broken rules.
+Use explore_position to confirm defects or inspect a position. It runs the same generator body
+with start and yield. Return a small JSON observation, e.g. return {actor:start.seat,m:start.moves?.[0]}.
+A probe can also try an edge fixture. Six probes total, each up to 200 actions in 12 seconds.
+For short probes only, seeds tries up to 32 consecutive seeds sharing the 200 actions, return null
+for a miss. For long matches use a single seed and start_ply to resume just BEFORE a recorded
+walkthrough action at the top-level sample_play seed and players. Checkpoints cannot use replayTo.
+Probe-only options: yield {rewind:1} undoes 1–8 recent actions, even after a finish. Or try
+return yield* findBranch(start,3,(before,move,after)=>!after.turn);
+to explore listed choices to depth 1–8. It returns null or {indices,move,ply,outcome}.
+Replay any successful path from the opening in the formal case. No checkpoints or rewinds there.
+Probes never count as tests. For rare branches prefer an edge fixture to further searches.
 Set missing_evidence to an empty string on success or a verified defect. If you cannot find a
 required example, leave defect empty and describe the missing evidence and paths tried in
 missing_evidence. Do not ask the author to change correct rules to force a rare outcome.
@@ -305,7 +288,7 @@ class BuildTeam:
 
     def repair(self):
         if self.repairs >= MAX_REPAIRS:
-            raise ValueError("Five automatic repairs did not resolve the validation errors.")
+            raise ValueError(f"{MAX_REPAIRS} automatic repairs did not resolve the validation errors.")
         self.repairs += 1
 
     def _write_tests(self, draft, *, additions="", previous_gap=""):

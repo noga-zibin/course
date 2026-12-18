@@ -22,14 +22,15 @@ def test_specialists_cannot_delegate_or_consume_the_review_reserve():
         return '{"answer":"advice"}'
 
     build = host(consult)
-    for role in ["research"] + ["client"] * 5:
+    optional = team.MAX_SPECIALISTS - team.MAX_REVIEWS - 2
+    for role in ["research"] + ["client"] * (optional - 1):
         assert build.consult(role, "task", {}) == {"answer": "advice"}
     with pytest.raises(ValueError, match="reserved"):
         build.consult("server", "more", {})
     with pytest.raises(ValueError, match="Unknown"):
         build.consult("publish", "release", {})
-    assert calls == [True] + [False] * 5
-    build.count = 10
+    assert calls == [True] + [False] * (optional - 1)
+    build.count = team.MAX_SPECIALISTS
     with pytest.raises(ValueError, match="limit"):
         build.specialist("review", "", {}, team.VERDICT)
 
@@ -98,7 +99,8 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
     assert build.authorized == team.digest(draft)
     draft["description"] = "changed"
     assert build.authorized != team.digest(draft)
-    assert build.reviews == team.MAX_REVIEWS
+    assert build.reviews == 2
+    build.reviews = team.MAX_REVIEWS
     with pytest.raises(ValueError, match="limit"):
         build.review(draft, play)
     assert calls == ["draft", "fixed"]
