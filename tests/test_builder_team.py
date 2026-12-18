@@ -374,6 +374,32 @@ def test_revision_requires_a_fresh_review_of_the_original_and_the_exact_change()
     assert build.revision["original_hash"] == team.digest(original)
 
 
+def test_revision_shows_changed_artwork_even_outside_sampled_frames():
+    svg = {"media_type": "image/svg+xml", "uri": "data:image/svg+xml;base64,PHN2Zy8+"}
+    png = {"media_type": "image/png", "uri": "data:image/png;base64,iVBORw0KGgo="}
+    original = {"declarative_ui": {"assets": {"remove": svg, "replace": png, "keep": png}}}
+    candidate = {"declarative_ui": {"assets": {"new": png, "replace": svg, "keep": png}}}
+
+    def review(_instructions, prompt, **options):
+        assert json.loads(prompt)["comparison"]["changed_artwork"] == {
+            "new": {"before": None, "after": {"image_number": 1}},
+            "remove": {"before": {"svg": "<svg/>"}, "after": None},
+            "replace": {"before": {"image_number": 2}, "after": {"svg": "<svg/>"}},
+        }
+        assert options["inputs"] == [{"type": "image", "url": png["uri"]}] * 2
+        return json.dumps({"approved": False, "repair": "presentation", "findings": ["Missing symbol"]})
+
+    build = host(review)
+    build.set_revision(original, candidate)
+    with pytest.raises(ValueError, match="Missing symbol"):
+        build.review(candidate, {}, revision=True)
+    assert build.authorized is None
+    candidate["declarative_ui"]["assets"]["new"] = {**png, "uri": "https://example.invalid/"}
+    with pytest.raises(ValueError, match="inline game image"):
+        build.set_revision(original, candidate)
+    assert build.revision is None
+
+
 def test_compacted_reviews_cannot_authorize_even_after_all_retries():
     def review(*args, **options):
         raise team.CompactedReview()
