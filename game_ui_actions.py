@@ -132,6 +132,11 @@ def ambiguous_event(event, blocked):
     return event["type"] == "tap" and (None, event["id"]) in blocked
 
 
+def _bitmask(key, value):
+    return (isinstance(key, str) and key.lower().endswith("mask")
+            and type(value) is int and 0 <= value < 1 << 64)
+
+
 def selection_difference(requested, emitted):
     """Identify objects to toggle when the action differs only by one selection."""
     if not isinstance(requested, dict) or not isinstance(emitted, dict) or requested.keys() != emitted.keys():
@@ -140,6 +145,11 @@ def selection_difference(requested, emitted):
     if len(changed) != 1:
         return set()
     before, after = emitted[changed[0]], requested[changed[0]]
+    if _bitmask(changed[0], before) and _bitmask(changed[0], after):
+        # Use differing bits solely to rank the next visible selection. A
+        # path succeeds only if the reducer emits the exact requested move.
+        delta = before ^ after
+        return {str(i) for i in range(delta.bit_length()) if delta & (1 << i)}
     if not all(isinstance(group, list) and all(type(item) in (str, int, bool) for item in group)
                for group in (before, after)):
         return set()
@@ -162,8 +172,8 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     selections = {item for value in move.values() if isinstance(value, (list, dict))
                   for item in _move_tokens(value)} if isinstance(move, dict) else set()
     mask = isinstance(move, dict) and any(
-        isinstance(value, list) and value and all(type(item) is bool for item in value)
-        for value in move.values())
+        _bitmask(key, value) or (isinstance(value, list) and value and all(type(item) is bool for item in value))
+        for key, value in move.items())
     sequences = [v for v in move.values() if isinstance(v, list) and v
                  and all(type(item) in (str, int) for item in v)] if isinstance(move, dict) else []
     sequence = [str(item).lower() for item in sequences[0]] if len(sequences) == 1 else []

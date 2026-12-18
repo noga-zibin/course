@@ -1595,3 +1595,22 @@ def test_isolated_builder_pins_sol_and_rejects_provider_substitution(monkeypatch
     monkeypatch.setattr(session, "send", lambda event: None)
     with pytest.raises(CodexError, match="unexpected permission or model"):
         session.run("Instructions", "Check")
+
+
+@pytest.mark.parametrize(("initial", "target"), [(0, 0b111011), (0b111101, 0)])
+def test_scene_search_follows_integer_selection_masks_within_normal_budget(initial, target):
+    def reduce(message, local=None):
+        bits = initial if local is None else local
+        if "event" in message:
+            key = message["event"]["id"]
+            if key == "confirm":
+                return {"make_move": {"kind": "choose", "selectedMask": bits}}
+            bits ^= 1 << int(key.split("_")[-1])
+        return {"local_state": bits, "scene": {"controls": [
+            *({"id": f"slot_1_{i}"} for i in range(6)), {"id": "confirm"}]}}
+
+    path = scene_event(SimpleNamespace(reduce=reduce), {}, reduce({}),
+                       {"kind": "choose", "selectedMask": target}, budget=50, depth=8, return_path=True)
+    assert path[-1]["id"] == "confirm" and len(path) == 6
+    assert {int(e["id"].split("_")[-1]) for e in path[:-1]} == {
+        i for i in range(6) if (initial ^ target) & (1 << i)}
