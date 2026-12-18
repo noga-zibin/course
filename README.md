@@ -204,12 +204,11 @@ authenticating, at the cost of no longer being able to read passwords back from 
 
 ### Third-party login
 
-Besides guest accounts, users can log in with Google, a phone number (texted
-code) or an email address (emailed code). Each method links a verified credential to
-the account: a Google subject id, an E.164 phone number, or a lowercased email
-address. The website's login dialog offers whichever methods are configured (see
-[config file](#config-file)); all of them return the same credential pair (`user_id` +
-`password`) as `POST /users`, so the rest of the API works unchanged.
+The login dialog offers the providers enabled in the [config file](#config-file).
+A successful sign-in returns the same credential pair (`user_id` and `password`)
+as `POST /users`. The account screen lists each linked identity separately.
+For example, Google and an email code are separate logins even when they use
+the same email address.
 
 | Endpoint | Auth | Description |
 |----------|------|-------------|
@@ -220,12 +219,27 @@ address. The website's login dialog offers whichever methods are configured (see
 | `POST /auth/phone/verify` |  | Log in with `{verification_id, code}` |
 | `POST /auth/email/start` |  | Email a login code to `{email}` |
 | `POST /auth/email/verify` |  | Log in with `{verification_id, code}` |
+| `POST /auth/link/browser` | yes | Link a verified app browser session with `{user_id, password}` |
+| `POST /auth/link/resolve` | yes | Resolve a pending choice with `{ticket, action}` |
+| `POST /auth/unlink` | yes | Remove the exact `{kind, identifier}` from your account |
 
-Passing your own `X-User-Id`/`X-User-Password` headers to a login endpoint *links* the
-credential to your current account instead of logging in. If that credential already
-belongs to a different account, the two are merged (see below) and the response's
-`merged_from_user_id` tells you which account was merged away (it is kept, marked
-as replaced, and its old credentials keep working as an alias of the survivor).
+When linking, pass the current account’s `X-User-Id` and `X-User-Password` headers.
+A new login links directly. An existing account with zero tokens and no matches
+merges immediately. If the verified account has any tokens or matches, verification
+returns `merge_ticket`, `display_name` and `token_balance` without changing either
+account. Keep the ticket in memory. It is single-use, expires after ten minutes
+and becomes invalid on server restart. Send it as `ticket` from the same account
+with one of these actions.
+
+- `keep` discards the request and leaves the current login selected.
+- `switch` returns the other account’s credentials. Sign out the previous account
+  on this device and keep its saved matches separate.
+- `merge` permanently combines token balances, matches and logins. The response
+  identifies the surviving account and the `merged_from_user_id`.
+
+Unlinking leaves the current session, tokens and matches in place. Signing in
+with the removed login creates a new account unless the player first links it
+again from the account screen. Removing a login cannot reverse a merge.
 
 Codes are 6 digits, expire after 10 minutes, die after 5 wrong guesses, and can be
 re-requested at most 5 times an hour per phone number or address. One client (IP
@@ -238,15 +252,13 @@ which is fine for development and useless for real users.
 
 #### Merging accounts
 
-`POST /users/{id}/merge` `{into_user_id, into_password}` merges one account into
-another: every match (owner, seats, hidden flags, and move authors),
-and linked login of the URL's user moves to `into_user_id`; platform games remain unchanged. The URL's user is marked
-as replaced (its old credentials keep working as an alias of the survivor). The caller
-must control both accounts: authenticate as the merged-away user, and send the surviving
-account's password as `into_password` (a wrong one is a 403). Otherwise anyone could
-merge their own account into someone else's public user id and act as them. Merging a
-user into itself is a 400. The website uses this when you link a login that belongs to
-another of your accounts.
+The explicit `POST /users/{id}/merge` endpoint requires the URL account’s
+credentials and the other account’s `{into_user_id, into_password}`. It performs
+the merge immediately. Use the verification and choice flow above for account
+linking. The stronger login method determines which account survives. On a tie,
+the requested target survives. The other account becomes an alias, so its
+existing credentials still work. Match ownership, seats, hidden flags and move
+authors follow the survivor. Shared unfinished matches block merging.
 
 #### Invite links (referrals)
 
