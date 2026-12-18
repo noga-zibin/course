@@ -70,6 +70,7 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
         evidence = json.loads(prompt)
         assert evidence["player_messages"][0]["text"] == "original request"
         assert evidence["completed_scenarios"] == [{"moves": 4}]
+        assert evidence["candidate"]["walkthrough"]["steps"][1] == {"move": 2}
         assert evidence["coverage"]["ok"] and options["inputs"] == ["frame"]
         calls.append(evidence["candidate"]["rules"])
         return json.dumps({"approved": True, "repair": "none", "findings": ["missing choice"] if len(calls) == 1 else [],
@@ -79,7 +80,7 @@ def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypat
     build.lock({"mechanics": ["Required choice"]})
     monkeypatch.setattr(build, "validate", lambda *a, **kw: {"ok": True})
     build.frames = ([], ["frame"])
-    draft = {"rules": "draft"}
+    draft = {"rules": "draft", "walkthrough": {"steps": [{"move": 1, "text": "first"}, {"move": 2}]}}
     play = {"completed": [{"moves": 4}]}
     with pytest.raises(ValueError, match="missing choice"):
         build.review(draft, play)
