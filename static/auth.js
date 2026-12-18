@@ -359,7 +359,7 @@ const Auth = (() => {
     }
     if (mode === "link") {
       box.append(
-        el("p", { class: "muted", textContent: "If the other account has matches or tokens, you’ll choose whether to merge after verification." })
+        el("p", { class: "muted", textContent: I18n.t("ui.auth.merge_note", {}, "If the other account has matches or tokens, you’ll choose whether to merge after verification.") })
       );
     }
     const methods = el("div", { class: "auth-methods" });
@@ -460,7 +460,7 @@ const Auth = (() => {
     if (response.merge_ticket) {
       const methods = dialog.root.querySelector(".auth-methods");
       const title = dialog.root.querySelector("h2");
-      title.textContent = "Merge these accounts?";
+      title.textContent = I18n.t("ui.auth.merge_title", {}, "Merge these accounts?");
       const choose = async action => {
         if (!dialogActive(dialog) || dialog.resolving) return;
         dialog.resolving = true;
@@ -480,12 +480,14 @@ const Auth = (() => {
           dialog.resolving = false;
         }
       };
-      const stay = el("button", {textContent: "Stay on current account", onclick: () => choose("keep")});
+      const stay = el("button", {textContent: I18n.t("ui.auth.merge_stay", {}, "Stay on current account"), onclick: () => choose("keep")});
       methods.replaceChildren(
-        el("p", {textContent: `Merging ${dialog.account.display_name} and ${response.display_name} combines all matches, logins and token balances. This cannot be undone.`}),
-        el("button", {textContent: "Merge accounts permanently", onclick: () => choose("merge")}),
+        el("p", {textContent: dialog.account.display_name + " + " + response.display_name}),
+        el("p", {textContent: I18n.t("ui.auth.merge_warning", {}, "Merging adds both token balances and combines all matches and logins into one account. This cannot be undone, even if you unlink a login later.")}),
+        ...(!dialog.account.linked?.length ? [el("p", {textContent: I18n.t("ui.auth.switch_guest", {}, "If you switch, you may lose access to this guest account.")})] : []),
+        el("button", {textContent: I18n.t("ui.auth.merge_confirm", {}, "Merge accounts permanently"), onclick: () => choose("merge")}),
         stay,
-        el("button", {textContent: "Sign out and switch accounts", onclick: () => choose("switch")})
+        el("button", {textContent: I18n.t("ui.auth.merge_switch", {}, "Sign out and switch accounts"), onclick: () => choose("switch")})
       );
       stay.focus();
       return;
@@ -735,11 +737,16 @@ const Auth = (() => {
           el("div", { class: "auth-menu-section" },
             el("div", { class: "muted", textContent: I18n.t("ui.auth.linked_logins", {}, "Linked logins") }),
             ...account.linked.map(({kind, identifier, google_email}) => {
-              const name = kind === "google" ? "Google" : kind;
-              const label = name + " · " + (google_email || identifier);
+              const name = kind === "google" ? "Google" : kind === "phone" ? I18n.t("ui.auth.phone", {}, "Phone number")
+                : kind === "email" ? I18n.t("ui.auth.email", {}, "Email") : kind;
+              const label = [name, google_email || identifier].filter(Boolean).join(" · ");
+              const canUnlink = identifier && kind !== "review";
               const unlink = async () => {
-                if (!window.confirm(`Unlink ${label}? Your matches and tokens stay here. Signing in with this login will create a new account. To link it back, choose “Link a login method” below.` +
-                    (account.linked.length === 1 ? " Link another login before signing out or you may lose access." : ""))) return;
+                const warning = [
+                  I18n.t("ui.auth.unlink_title", {}, "Unlink this login?"), label, I18n.t("ui.auth.unlink_new", {}, "Your matches and tokens stay here. Signing in with this login after unlinking will create a new account."), I18n.t("ui.auth.unlink_again", {}, "To link it back, choose “Link a login method” below and verify it again."),
+                  account.linked.length === 1 ? I18n.t("ui.auth.unlink_last", {}, "This is your last login. Link another before signing out or you may lose access.") : "",
+                ].filter(Boolean).join("\n\n");
+                if (!window.confirm(warning)) return;
                 const revision = selectionRevision;
                 try {
                   const result = await apiRequest("POST", "/auth/unlink", {user: account, body: {kind, identifier}});
@@ -747,7 +754,7 @@ const Auth = (() => {
                 } catch (error) { toast(error.message); }
               };
               return el("div", {class: "auth-linked"}, label,
-                identifier && kind !== "review" ? el("button", {type:"button", "aria-label":"Unlink " + label, textContent:"×", onclick:unlink}) : null);
+                canUnlink ? el("button", {type:"button", "aria-label":I18n.t("ui.auth.unlink_label", {name:label}, "Unlink {name}"), textContent:"×", onclick:unlink}) : null);
             })
           )
         );
