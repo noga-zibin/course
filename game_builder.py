@@ -28,6 +28,7 @@ from game_platform.game_builder_codex import CodexError, CodexInterrupted, Revie
 from game_platform.game_builder_javascript import MAX_SOURCE_BYTES
 from game_platform.game_builder_preview import review_input
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository, CoreSourceError
+from game_platform.game_builder_team import BuildTeam, digest
 from game_platform.game_traces import traces_supported
 from game_platform.game_ui_actions import offered_events
 from game_platform.i18n import LOCALE_CODES
@@ -346,6 +347,7 @@ RULE_FIELDS = {"type": "array", "items": output_object({
     "name": TEXT_FIELD, "definition": TEXT_FIELD, "required": {"type": "boolean"},
 })}
 PLAN_STAGE = output_object({
+    "mechanics": TEXT_LIST,
     "standard_rules": TEXT_FIELD, "setup": TEXT_FIELD, "edge_cases": TEXT_LIST,
     "interaction_plan": TEXT_FIELD, "visual_direction": TEXT_FIELD,
     "public_sources": TEXT_LIST, "cover_direction": TEXT_FIELD,
@@ -627,7 +629,7 @@ def request_json(base, path, *, body=None, method=None, timeout=220):
         or (verb == "PATCH" and path.startswith("/games/") and ID.fullmatch(path[7:]))
         or (verb == "POST" and path in {
             "/game-test/submissions", "/game-test/server-check", "/game-test/play",
-            "/game-test/javascript", "/games", "/games/declarative",
+            "/game-test/javascript", "/game-test/publish", "/games", "/games/declarative",
         })
     ):
         raise BuildError("Unavailable game authoring operation.")
@@ -752,7 +754,7 @@ TOOLS = [
          "Copy a complete event from offered_events, or use change for a numeric or text control. "
          "Known event sequences are sent in batches, stopping when the scenario changes. "
          "Use empty events to read the scene, or restart=true to replay the current scenario. "
-         "The last passing scenario publishes automatically.",
+         "After play the host requests independent review before publication.",
          {"revision": {"type": "integer", "minimum": 0},
           "events": {"type": "array", "items": {"type": "object", "additionalProperties": True},
                      "maxItems": MAX_PLANNED_PLAY_EVENTS},
@@ -982,14 +984,19 @@ class BuildAgent:
             return (DOC_ROOT / DOCS[document]).read_text()
         raise BuildError("Unknown authoring document.")
 
-    def stage_tests(self, body, stage):
+    def stage_tests(self, body, stage, regressions=None):
         stage("validating")
         tested = self.game_api("/game-test/submissions",
-                               body={"game_name": body.name,
+                               body={"game_name": body.name, "defer_publication": True,
                                      "body": body.model_dump(exclude_none=True)})
+        if tested["inputs_hash"] != digest(body.model_dump()):
+            raise BuildError("The submitted package differs from the tested candidate.")
         common = {"submission_id": tested["submission_id"]}
         stage("server_checks")
-        report = self.game_api("/game-test/server-check", body=common)
+        report = self.game_api("/game-test/server-check", body=common if regressions is None else
+                               {**common, "regressions": regressions})
+        if regressions is not None:
+            regressions[:] = report.pop("regressions", regressions)
         if not report.get("passed"):
             raise BuildError(json.dumps(report, ensure_ascii=False)[:16000])
         return common
@@ -1086,6 +1093,8 @@ class BuildAgent:
         if process.returncode or not process.stdout:
             raise BuildError("The draft materials runner could not complete.")
         result = json.loads(process.stdout)
+        if operation == "rehearse" and "regressions" in details:
+            details["regressions"][:] = result.get("regressions", details["regressions"])
         if "error" in result:
             raise BuildError(result["error"])
         return result["result"]
@@ -1125,6 +1134,16 @@ class BuildAgent:
         author_tools = [entry for entry in TOOLS if game_id or entry["name"] != "read_current_game"]
         instructions += "\n" + GENERAL_API + " Read the development contract before authoring."
         author_tools.append(PROPOSE)
+        author_tools.append(tool("consult_specialist", "Delegate a task to a fresh isolated specialist. "
+                                 "Original code or advice only. Up to 10 including required tests and review.",
+                                 {"role": {"type": "string", "enum": ["research", "mechanics", "server", "client",
+                                                                     "testing", "localization"]},
+                                  "task": {"type": "string", "maxLength": 12000}}))
+        instructions += """
+Delegate focused subtasks to consult_specialist when helpful. Verify all advice. The host commissions
+acceptance tests and independent review. The checklist is locked before rules. Never drop a decision
+to pass a check. Preserve valid choices and legal continuations. Repair review findings and resubmit.
+After changing rules or UI, rehearse changed rules and refresh make_game_materials before testing."""
         instructions += "\n" + REPORT_INSTRUCTIONS
         if game_id:
             instructions += """
@@ -1142,6 +1161,29 @@ specifies an exact additional change. If there is doubt, call request_game_appro
         rehearsal = None
         snapshots = {}
         rehearsals = 0
+        rehearsal_regressions, walk_regressions = [], []
+        candidate = rehearsed_key = visual_key = None
+        team = BuildTeam(self.respond, ISOLATION + "\n" + GENERAL_API, context["conversation"],
+                         lambda event, **kw: trace_build(row, event, **kw),
+                         lambda: stage("refining" if attempts else "designing"))
+
+        def rules_key(fields):
+            return digest([fields.get(k) for k in ("server_code", "allowed_player_counts", "all_state_public")])
+
+        def verify_candidate(body):
+            nonlocal candidate
+            candidate = body.model_dump()
+            if not game_id:
+                if rehearsed_key != rules_key(candidate):
+                    result = call_tool("rehearse_game_draft", {})
+                    if "error" in result:
+                        raise BuildError(result["error"])
+                team.validate(candidate, ui=True)
+                if visual_key != digest(draft["declarative_ui"]):
+                    raise BuildError("Recreate the walkthrough and preview with make_game_materials for this UI.")
+                if not team.frames:
+                    team.frames = review_input(draft["declarative_ui"], draft["images"][0]["svg"], snapshots)
+
         if not game_id:
             context["categories"] = self.read_contract("categories")
             if self.catalog.games is not None:
@@ -1162,13 +1204,15 @@ specifies an exact additional change. If there is doubt, call request_game_appro
         repairing = None
 
         def call_tool(name, args):
-            nonlocal snapshots
+            nonlocal snapshots, rehearsed_key, visual_key
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
             # A play batch verifies the lease at play_tests below. Do not
             # oscillate between refining and play_tests on every batch.
             if tested is None or name not in {"play_game", "play_suggested"}:
                 stage("refining" if attempts else "designing")
             try:
+                if name == "consult_specialist":
+                    return team.consult(args["role"], args["task"], draft)
                 if name == "search_catalog" and not game_id and self.catalog.games is not None:
                     return self.catalog.search(args)
                 if name == "request_game_approval" and name in tool_names:
@@ -1231,7 +1275,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     rehearsals += 1
                     input_draft = {key: draft[key] for key in ("server_code", "allowed_player_counts", "unit_tests")}
                     input_draft["all_state_public"] = draft.get("all_state_public", False)
-                    rehearsal = self.draft_materials("rehearse", input_draft)
+                    rehearsal = self.draft_materials("rehearse", input_draft, regressions=rehearsal_regressions)
+                    team.validate(draft)
+                    rehearsed_key = rules_key(draft)
                     turns = rehearsal["turns"]
                     return {
                         "move_count": len(turns), "first_three": [turn["move"] for turn in turns[:3]],
@@ -1249,6 +1295,9 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                                      captions=args["captions"], cover_svg=args["cover_svg"],
                                                      action_paths=args.get("action_paths"))
                     snapshots = additions.pop("_review_scenes")
+                    team.validate(draft, ui=True)
+                    visual_key = digest(draft["declarative_ui"])
+                    team.frames = None
                     updated = {**draft, **additions}
                     self.check_candidate_fields(updated)
                     tested = None
@@ -1313,7 +1362,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                 ) from None
                             published(game["id"], game["name"])
                             raise Published()
-                        tested = self.stage_tests(body, stage)
+                        verify_candidate(body)
+                        tested = self.stage_tests(body, stage, walk_regressions)
                         play_progress = {}
                     args = {}
                     name = "play_game"
@@ -1328,9 +1378,28 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                  ("status", "scenario", "scenario_count", "move_count", "revision")
                                  if key in report}
                 accepted_play_events += report.get("events_applied", 0)
-                if report["status"] == "published":
+                if report["status"] == "review":
+                    binding = {"submission_id": tested["submission_id"], "inputs_hash": digest(candidate)}
+                    if any(report.get(k) != v for k, v in binding.items()):
+                        raise BuildError("The completed play tests belong to a different candidate.")
+                    try:
+                        team.review(candidate, report, revision=bool(game_id))
+                    except (ValueError, BuildError):
+                        tested = None
+                        raise
+                    if team.authorized != binding["inputs_hash"]:
+                        raise BuildError("Missing independent approval for this package.")
+                    stage("play_tests", submission_id=binding["submission_id"])
+                    try:
+                        report = self.game_api("/game-test/publish", body=binding)
+                    except TransientBuildError:
+                        report = self.game_api("/game-test/publish", body=binding)
+                    if report["status"] != "published":
+                        raise PublicationUnconfirmed("Publication could not be confirmed.")
                     published(report["game_id"], report["name"])
                     raise Published()
+                if report["status"] == "published":
+                    raise BuildError("Play returned an unexpected publication without review.")
                 last_error = ""
                 if report.get("scene") is not None:
                     report["offered_events"] = offered_events(report["scene"])
@@ -1380,6 +1449,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             output_bytes=len(raw.encode("utf-8")))
                 payload = json.loads(raw)
                 if phase == -1:
+                    try:
+                        team.lock(payload)
+                    except (KeyError, ValueError) as exc:
+                        team.repair()
+                        return ("Correct the essential mechanics checklist: " + str(exc), PLAN_STAGE)
                     phase = 0
                     return (
                         "Stage 2: Implement the complete original rules you just researched. Return the requested "
@@ -1869,11 +1943,12 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             raise BuildError(prepared["error"])
                         # Each review can submit changes. Once the last edit passes the
                         # same checks, translate it without asking for an unusable edit.
+                        report, images = review_input(presentation, draft["images"][0]["svg"], snapshots)
+                        team.frames = report, images
                         if revisions >= VISUAL_REVISIONS:
                             phase = 2
                             corrections = 0
                             return localize()
-                        report, images = review_input(presentation, draft["images"][0]["svg"], snapshots)
                         reviewing = payload
                         return ReviewTurn(
                             "Stage 3 visual review before translation. "
@@ -1904,11 +1979,15 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             "both move selectors before retrying. There are four submission attempts in total. "
                             "Repair validation errors and retest with test_game_draft. If play needs a "
                             "decision, call play_game with empty events for the latest scene and pursue "
-                            "its goal. The final passing scenario publishes the game. Result: "
+                            "its goal. Only independent approval permits publication. Result: "
                             + json.dumps({"progress": play_progress, "error": result.get("error", "")[:3000]}),
                             AUTHOR_SCHEMA,
                         )
                 except (BuildError, ValueError, KeyError, TypeError) as exc:
+                    try:
+                        team.repair()
+                    except ValueError as limit:
+                        raise BuildError(f"{limit} {str(exc)[:1200]}") from None
                     corrections += 1
                     diagnostic = diagnostic_fields(str(exc))
                     trace_build(row, "stage_rejected", stage=stage_name, correction=corrections,
@@ -2060,6 +2139,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                             "before continuing. Keep the completed rules and presentation work. " + prompt)
                     elif staged:
                         input_context["authoring_stage"] = (
+                            "The mechanics array must list essential player choices and observable effects "
+                            "demonstrable with legal actions. This is a locked acceptance checklist, 1–30 "
+                            "concise strings. Include every distinctive compound action, special move and "
+                            "scoring condition. Group closely related decisions. Exclude cosmetic features "
+                            "and setup facts. A separate tester must prove each item through actual play. "
                             "Stage 1: Look up authoritative public rules online for the requested game. "
                             "Return the standard rules, exact initial layout and coordinate conventions, important "
                             "legal edge cases, and actual rules source URLs. In interaction_plan map each "
@@ -2088,7 +2172,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     raw = self.respond(instructions, json.dumps(input_context, ensure_ascii=False),
                                        tools=author_tools, call_tool=dispatch_tool,
                                        schema=schema,
-                                       web_search=True, effort="xhigh" if staged else "high",
+                                       web_search=True, effort="high",
                                        **({"inputs": next_inputs} if next_inputs else {}), **build_options)
                     reply = json.loads(raw)
                 except (TransientBuildError, json.JSONDecodeError) as exc:

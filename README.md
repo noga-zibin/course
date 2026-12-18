@@ -1294,7 +1294,8 @@ Making a new move after undo clears the redo branch. Restart resets the session.
 
 Stage the candidate with `POST /game-test/submissions`, run the server check
 and drive the returned board scenes with `POST /game-test/play`. The final
-passing scenario publishes the game. See the
+passing scenario publishes the game by default. Build defers publication
+until independent review. See the
 [authoring API](docs/agent-game-import.md#declarative-play-tests) for requests
 and responses.
 

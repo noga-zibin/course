@@ -1,0 +1,79 @@
+"""The isolated Build host explicitly releases a tested package after review."""
+
+from copy import deepcopy
+
+from game_platform import game_traces as traces
+from game_platform.tests.test_game_test_api import BODY, api
+
+
+def submit(api, body=BODY, *, deferred=True):
+    result = api.ok("POST", "/game-test/submissions", json={
+        "game_name": body["name"], "body": body, "defer_publication": deferred,
+    })
+    return {key: result[key] for key in ("submission_id", "inputs_hash")}
+
+
+def complete(api, candidate):
+    common = {"submission_id": candidate["submission_id"]}
+    assert api.ok("POST", "/game-test/server-check", json=common)["passed"]
+    result = api.ok("POST", "/game-test/play", json=common)
+    for _ in traces.RESOLUTIONS:
+        assert result["status"] == "playing"
+        result = api.ok("POST", "/game-test/play", json={
+            **common, "revision": result["revision"], "events": [{"type": "tap", "id": "add"}] * 3,
+        })
+    assert result["status"] == "review"
+    assert all(result[k] == value for k, value in candidate.items())
+    assert len(result["completed"]) == len(traces.RESOLUTIONS)
+    assert api.ok("POST", "/game-test/play", json=common)["status"] == "review"
+
+
+def test_deferred_play_needs_explicit_release_and_does_not_replace_manual_evidence(api):
+    publish = "/game-test/publish"
+    manual = submit(api, deferred=False)
+    candidate = submit(api)
+    assert candidate["submission_id"] != manual["submission_id"]
+    assert api.client.post(publish, json=candidate).status_code == 401
+    assert api.request("POST", publish, json=manual).status_code == 409
+    assert api.request("POST", publish, json=candidate).status_code == 409
+    complete(api, candidate)
+    assert api.request("POST", "/games", json=BODY).status_code == 422
+    store = api.client.app.state.platform._store
+    assert traces.matching_submission(store, None, None)["id"] == manual["submission_id"]
+
+    changed = submit(api, {**BODY, "alternative_names": ["A different alias"]})
+    assert changed["inputs_hash"] != candidate["inputs_hash"]
+    assert api.request("POST", publish, json={
+        **candidate, "inputs_hash": changed["inputs_hash"],
+    }).status_code == 409
+    assert api.request("POST", publish, json=changed).status_code == 409
+    check = {"kind": "server_check", "submission_id": candidate["submission_id"]}
+    traces.record_row(store, {**check, "passed": False})
+    assert api.request("POST", publish, json=candidate).status_code == 409
+    traces.record_row(store, {**check, "passed": True})
+    released = api.ok("POST", publish, json=candidate)
+    assert released["status"] == "published"
+    assert api.ok("POST", publish, json=candidate) == released
+    assert api.ok("GET", "/games/" + released["game_id"])["name"] == BODY["name"]
+
+
+def test_deferred_edit_rejects_stale_target_and_retries_after_success(api):
+    publish = "/game-test/publish"
+    original = submit(api)
+    complete(api, original)
+    game = api.ok("POST", publish, json=original)
+    edit = deepcopy(BODY)
+    edit["game_id"] = game["game_id"]
+    edit["declarative_ui"]["piece_types"]["token"]["color"] = "#abcdef"
+    candidate = submit(api, edit)
+    complete(api, candidate)
+    path = "/games/" + game["game_id"]
+    assert api.ok("GET", path)["version"] == game["version"]
+    api.ok("PATCH", path, json={"popularity_score": 35})
+    assert api.request("POST", publish, json=candidate).status_code == 409
+    candidate = submit(api, {**edit, "popularity_score": 35})
+    complete(api, candidate)
+    released = api.ok("POST", publish, json=candidate)
+    assert released["game_id"] == game["game_id"]
+    assert api.ok("POST", publish, json=candidate) == released
+    assert api.ok("GET", path)["declarative_ui"] == edit["declarative_ui"]

@@ -1,0 +1,52 @@
+# Executable Build acceptance cases
+
+The Build host locks an ordered checklist of 1–30 essential mechanics during planning. A separate specialist writes small deterministic tests against the game package. The mechanic names, tests and run evidence belong to the build. Keep them out of shared game logic, catalogs and source control.
+
+## Case format
+
+The suite contains 3–60 cases. Every checklist entry needs at least one successful positive or edge case. The suite must include all three kinds.
+
+| Field | Meaning |
+| --- | --- |
+| `mechanic` | One-based index into the locked checklist |
+| `kind` | `positive` for a normal action, `edge` for a boundary condition, `negative` for a forbidden action |
+| `players` | An integer supported by the draft |
+| `seed` | An unsigned 32-bit integer for the initial deal |
+| `script` | A JavaScript generator body, up to 8,192 UTF-8 bytes |
+
+The host creates a new match for each case. The generator receives a JSON copy of the initial observation as `start`. Each `yield` sends one request to the host and receives another observation. The host executes the actual game rules using a separate VM and the original authoritative position. A test cannot construct a position by assigning values to its copy.
+
+An observation contains the synthetic rules `state`, `players` roster, `turn` (array of player IDs or null), the first acting `player` ID, zero-based `seat`, projected `view`, `moves` (the view's legal move list if present), `ply` (accepted move count), and `outcome`. For a public game the view is the rules state. A game can derive its move list in the UI, in which case supply the desired move directly. At a terminal position there is no active player.
+
+A test can request a move using `yield {move: action}` or use `yield {bot: 'randomMove'}` or `yield {bot: 'computerMove'}` for setup. The host uses the initial seed plus the one-based action number, modulo 2³², for selection and execution. Prefer short paths. The host limits each case to 1,000 requests and the suite to 2,000.
+
+For example, the offline starter can test that the player taking the center gains that square and passes the turn.
+
+```js
+const after = yield {move: {cell: 4}};
+return after.state.board[4] === start.seat && after.seat !== start.seat;
+```
+
+An edge case can check the outcome on the first possible winning turn.
+
+```js
+let r = start;
+for (const cell of [0, 3, 1, 4, 2]) r = yield {move: {cell}};
+return r.turn === null && r.outcome.winner_ids.includes(start.player);
+```
+
+A negative case must end with `yield {reject: action}`. A schema error, timeout or unrelated exception fails the test. The game itself must reject the action with `InvalidMove`. For an out-of-turn test, include the zero-based seat in the rejection request. A successful rejection returns the unchanged observation.
+
+```js
+const before = yield {move: {cell: 4}};
+const after = yield {reject: {cell: 4}};
+return after.ply === before.ply && after.state.board[4] === start.seat;
+```
+
+## UI verification and repairs
+
+Positive and edge tests must finish with an explicit move and return boolean true. The host repeats the suite on the presentation candidate and exercises the final move through the acting player's real UI. It searches offered events for a path that emits the exact move, then replays the path. For complex interactions the final request may include `events`, an array of 1–32 UI events. An explicit path supplied on the case takes precedence.
+
+A failed case reports its index, mechanic, seed, move count and a bounded excerpt of the simulated position. A failed UI search also includes a sample of offered events. Keep this evidence inside the isolated Build process. A successful run records counts and the tested move and UI path for each case. A reviewer checks whether that evidence actually supports the requirement. Passing a test alone cannot establish that its assertion is meaningful or that every variation works.
+
+The verifier runs in a subprocess with a 70-second wall deadline, CPU and address-space limits. Each generator has a separate 32 MiB QuickJS heap, 256 KiB stack and 100 ms per invocation. It has no host callbacks, game functions, clock or independent random source. Rules and UI calls retain their usual VM budgets.

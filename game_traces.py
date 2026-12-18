@@ -71,6 +71,14 @@ def inputs_hash(body_dict) -> str:
     return hashlib.sha256(canonical_json(body_dict).encode("utf-8")).hexdigest()
 
 
+def _submission_hash(body_dict, *, deferred):
+    # Manual test evidence tolerates catalog-only edits. A Build review is
+    # tied to the exact stored package, including its target and metadata.
+    if deferred:
+        return hashlib.sha256(canonical_json(body_dict).encode("utf-8")).hexdigest()
+    return inputs_hash(body_dict)
+
+
 def move_md5(state, view, move) -> str:
     return hashlib.md5(
         canonical_json([state, view, move]).encode("utf-8"), usedforsecurity=False
@@ -118,7 +126,7 @@ def submission_by_id(store, submission_id):
 
 
 def record_submission(store, *, game_name, body_dict, browser_version=None, runtime_schemas=None,
-                      public_rules_state=False, ui_required=False):
+                      public_rules_state=False, ui_required=False, defer_publication=False, target_revision=None):
     """Step 1: store the exact import payload under test, chunked like a
     game body, and return the submission row."""
     submission_id = secrets.token_hex(16)
@@ -130,7 +138,7 @@ def record_submission(store, *, game_name, body_dict, browser_version=None, runt
         "submission_id": submission_id,
         "game_name": game_name,
         "game_id": body_dict.get("game_id"),
-        "inputs_hash": inputs_hash(body_dict),
+        "inputs_hash": _submission_hash(body_dict, deferred=defer_publication),
         "chunks": len(parts),
         "created_at": _now(),
         "created_ns": time.time_ns(),
@@ -139,16 +147,21 @@ def record_submission(store, *, game_name, body_dict, browser_version=None, runt
         row["public_rules_state"] = True
     if ui_required:
         row["ui_required"] = True
+    if defer_publication:
+        row["defer_publication"] = True
+        row["target_revision"] = target_revision
     with store.atomic():
         for i, part in enumerate(parts):
             store.raw_put(
                 ref.collection("chunks").document(f"{i:06}"), {"text": part}
             )
         store.raw_put(ref, row)
+        # Only manual submissions may provide evidence to POST/PATCH /games.
         # A missing digest points to the latest draft for mismatch diagnostics.
-        store.raw_put(candidate_ref(store, row["game_id"], None), {"submission_id": submission_id})
-        store.raw_put(candidate_ref(store, row["game_id"], row["inputs_hash"]),
-                      {"submission_id": submission_id})
+        if not defer_publication:
+            store.raw_put(candidate_ref(store, row["game_id"], None), {"submission_id": submission_id})
+            store.raw_put(candidate_ref(store, row["game_id"], row["inputs_hash"]),
+                          {"submission_id": submission_id})
         if browser_version is not None:
             from game_platform.game_browser_audit import enqueue
             enqueue(store, row, body=body_dict, version=browser_version, runtime_schemas=runtime_schemas)
@@ -166,7 +179,8 @@ def load_submission_body(store, row):
     body = json.loads("".join(parts))
     # A pending browser audit may still refer to a pre-migration body.
     body.pop("game_addition_request_id_and_secret", None)
-    if "secret_hash" not in row and inputs_hash(body) != row["inputs_hash"]:
+    if ("secret_hash" not in row
+            and _submission_hash(body, deferred=row.get("defer_publication")) != row["inputs_hash"]):
         raise ValueError("submission body does not match its recorded inputs")
     return body
 
@@ -213,7 +227,7 @@ def rows_for_submission(store, submission_id, *, kind=None):
 # ---------------------------------------------------------------------------
 
 
-def run_server_checks(body):
+def run_server_checks(body, *, regressions=None):
     """The four server-side platform checks (localization is a client-text
     lint and runs at import). Returns the report dict recorded in step 2's
     trace row. Game bugs surface as failed checks, not exceptions."""
@@ -256,6 +270,7 @@ def run_server_checks(body):
         public_rules_state=body.all_state_public,
         budget_seconds=24,
         first_walk_budget_seconds=game_checks.FIRST_WALK_BUDGET_SECONDS,
+        build_regressions=regressions,
         max_walks=1000,
     )
     checks["random_walks"] = {
@@ -270,16 +285,17 @@ def run_server_checks(body):
         "moves_made": report.moves_made,
         "states_visited": report.states_visited,
         "terminal_states": report.terminal_states,
+        **({"regressions": regressions} if regressions is not None else {}),
     }
 
 
-def run_server_checks_subprocess(body):
+def run_server_checks_subprocess(body, *, regressions=None):
     """run_server_checks in a subprocess, so a hanging game cannot hang the
     request (mirrors agent_import.verify_submission)."""
     try:
         result = subprocess.run(
             [sys.executable, "-m", "game_platform.game_traces"],
-            input=json.dumps({"body": body.model_dump()}),
+            input=json.dumps({"body": body.model_dump(), "regressions": regressions}),
             text=True,
             capture_output=True,
             timeout=SERVER_CHECK_TIMEOUT_SECONDS,
@@ -829,14 +845,20 @@ def evaluate(store, body, *, submission_id=None):
         "game_name": latest.get("game_name"),
         "created_at": _iso(latest.get("created_at")),
     }
-    if latest.get("inputs_hash") != inputs_hash(body.model_dump()):
+    if latest.get("inputs_hash") != _submission_hash(body.model_dump(), deferred=latest.get("defer_publication")):
         return steps, [
             "the submitted payload does not match the selected tested inputs — "
             "the code changed after step 1; restart the test flow at step 1"
         ]
     submission_id = latest["id"]
     checks = rows_for_submission(store, submission_id, kind="server_check")
-    steps["step2"] = {"done": any(row.get("passed") for row in checks)}
+    if latest.get("defer_publication"):
+        # Rechecking a Build candidate can reveal a new regression. Do not
+        # release it on the strength of an earlier successful walk.
+        passed = max(checks, key=lambda row: row["created_ns"], default={}).get("passed", False)
+    else:
+        passed = any(row.get("passed") for row in checks)
+    steps["step2"] = {"done": passed}
     ui_test = store.raw_get(store.ref(TRACE_KIND, "ui:" + submission_id))
     if ui_test is not None:
         complete = bool(ui_test and ui_test["complete"] and steps["step2"]["done"])
@@ -929,6 +951,8 @@ def assert_complete(platform, body, *, submission_id=None):
     expected = body.model_dump()
     row = (submission_by_id(store, submission_id) if submission_id is not None
            else matching_submission(store, body.game_id, inputs_hash(expected)))
+    if row and row.get("defer_publication"):
+        raise InvalidRequestError("This submission requires explicit publication after Build review.")
     if row is None and body.game_id and (alternate := matching_submission(store, body.game_id, None)):
         raise InvalidRequestError(
             "Game testing is incomplete: " + _merged_edit_mismatch(store, alternate, expected)
@@ -960,6 +984,7 @@ def make_router(platform_dependency, require_local):
 
     from game_platform.agent_import import GameImport, GameSubmission
     from game_platform import game_builder_javascript
+    from game_platform.game_testing import MAX_PATH_BYTES, MAX_REGRESSIONS, ReplayPath
 
     router = APIRouter(dependencies=[Depends(require_local)])
 
@@ -993,9 +1018,15 @@ def make_router(platform_dependency, require_local):
     class SubmissionIn(BaseModel, extra="forbid"):
         game_name: str = Field(min_length=1, max_length=200)
         body: dict
+        defer_publication: bool = Field(default=False, strict=True)
+
+    class PublishIn(BaseModel, extra="forbid"):
+        submission_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+        inputs_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
 
     class ServerCheckIn(BaseModel):
         submission_id: str
+        regressions: list[ReplayPath] | None = Field(default=None, max_length=MAX_REGRESSIONS)
 
     class MoveIn(BaseModel):
         submission_id: str
@@ -1101,15 +1132,16 @@ def make_router(platform_dependency, require_local):
         # artifacts and all the code checks) before anything is recorded.
         from game_platform.agent_import import game_edit_target, verify_submission
 
-        if body.game_id:
-            game_edit_target(platform, body.game_id)
+        target = game_edit_target(platform, body.game_id) if body.game_id else None
         verified = verify_submission(body)
         row = record_submission(
             store,
             game_name=payload.game_name,
             body_dict=body.model_dump(),
             public_rules_state=verified.get("public_rules_state", False),
-            ui_required=not body.game_id,
+            ui_required=not body.game_id or payload.defer_publication,
+            defer_publication=payload.defer_publication,
+            target_revision=[target.version, _iso(target.updated_at)] if target else None,
         )
         return {
             "submission_id": row["id"],
@@ -1133,7 +1165,13 @@ def make_router(platform_dependency, require_local):
         store = store_of(platform)
         row = require_submission(store, payload.submission_id)
         body = stored_body(store, row)
-        report = run_server_checks_subprocess(body)
+        if payload.regressions is None:
+            report = run_server_checks_subprocess(body)
+        else:
+            paths = [path.model_dump() for path in payload.regressions]
+            if any(len(json.dumps(path["moves"])) > MAX_PATH_BYTES for path in paths):
+                raise HTTPException(422, "Regression path too large")
+            report = run_server_checks_subprocess(body, regressions=paths)
         record = {
             "kind": "server_check",
             "submission_id": payload.submission_id,
@@ -1153,6 +1191,13 @@ def make_router(platform_dependency, require_local):
 
     @router.post("/game-test/play", dependencies=[Depends(validation_slot)])
     def play_candidate(request: Request, payload: PlayIn, platform=Depends(platform_dependency)):
+        return play_or_publish(platform, payload)
+
+    @router.post("/game-test/publish", dependencies=[Depends(validation_slot)])
+    def publish_candidate(request: Request, payload: PublishIn, platform=Depends(platform_dependency)):
+        return play_or_publish(platform, payload)
+
+    def play_or_publish(platform, payload):
         from game_platform import ui_authoring
         from game_platform.agent_import import (
             GameUpdate, game_edit_target, merge_update, publish_game_update,
@@ -1164,37 +1209,66 @@ def make_router(platform_dependency, require_local):
 
         store = store_of(platform)
         submission = require_submission(store, payload.submission_id)
+        deferred = submission.get("defer_publication", False)
+        publishing = isinstance(payload, PublishIn)
+        ref = ui_authoring.progress_ref(store, submission["id"])
         body = stored_body(store, submission)
+        if publishing:
+            if not deferred or payload.inputs_hash != submission["inputs_hash"]:
+                raise HTTPException(409, "Publication requires the exact deferred submission")
+            with store.atomic():
+                row = store.raw_get(ref)
+                if not row or not row.get("complete"):
+                    raise HTTPException(409, "Finish the declarative scenarios before publication")
+                if row.get("game_id"):
+                    # A retry may see the new target revision after a successful edit.
+                    return {"status": "published", "game_id": row["game_id"],
+                            "version": row["version"], "name": body.name}
         target = None
         if body.game_id:
             target = game_edit_target(platform, body.game_id)
         try:
             target_revision = [target.version, _iso(target.updated_at)] if target else None
-            progress, response = ui_authoring.play(
-                store, submission, body, payload, target_revision=target_revision,
-            )
-            if response["status"] != "complete":
-                if payload.suggest and response["status"] == "playing":
-                    response["suggested_events"] = ui_authoring.suggest_events(body, progress)
-                return response
+            if publishing:
+                if target_revision != submission["target_revision"]:
+                    raise ConflictError("The game changed after submission; submit the new candidate")
+                response = {}
+            else:
+                progress, response = ui_authoring.play(
+                    store, submission, body, payload, target_revision=target_revision,
+                )
+                if response["status"] != "complete":
+                    if payload.suggest and response["status"] == "playing":
+                        response["suggested_events"] = ui_authoring.suggest_events(body, progress)
+                    return response
+                if deferred:
+                    return {**response, "status": "review", "submission_id": submission["id"],
+                            "inputs_hash": submission["inputs_hash"]}
 
             # Finish expensive checks outside the transaction. Commit the game
             # and its play result together so a lost reply cannot create a second game.
             if target is not None:
                 candidate = GameUpdate.model_validate(body.model_dump(exclude_none=True))
                 merged, changed = merge_update(target, candidate)
-                if changed and target_revision != progress.get("target_revision"):
+                if publishing and _submission_hash(merged.model_dump(), deferred=True) != submission["inputs_hash"]:
+                    raise ConflictError("The merged edit differs from the reviewed candidate")
+                if not publishing and changed and target_revision != progress.get("target_revision"):
                     raise ConflictError("The game changed during testing; submit the new candidate")
                 verified = verify_submission(merged, changed_fields=changed) if changed else None
             else:
                 candidate = GameSubmission.model_validate(body.model_dump())
                 verified = verify_submission(candidate)
-            ref = ui_authoring.progress_ref(store, submission["id"])
             with store.atomic():
                 row = store.raw_get(ref)
+                if not row or not row.get("complete"):
+                    raise ConflictError("The completed play result is no longer available")
                 if row.get("game_id"):
                     return {**response, "status": "published", "game_id": row["game_id"],
                             "version": row["version"], "name": body.name}
+                if publishing:
+                    steps, _ = evaluate(store, body, submission_id=submission["id"])
+                    if not steps.get("ui", {}).get("done"):
+                        raise ConflictError("Publication requires successful server and play checks")
                 if target is None:
                     game = publish_new_game(platform, candidate, verified)
                 elif changed:
@@ -1468,7 +1542,8 @@ if __name__ == "__main__":
         request = json.loads(sys.stdin.read())
         from game_platform.agent_import import GameImport
 
-        report = run_server_checks(GameImport.model_validate(request["body"]))
+        report = run_server_checks(GameImport.model_validate(request["body"]),
+                                   regressions=request.get("regressions"))
         print(json.dumps({"report": report}, default=str))
     except Exception:
         # Like agent_import's runner: never echo submitted code or internals.

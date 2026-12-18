@@ -11,6 +11,7 @@ from html import escape
 from game_platform.declarative_ui import DeclarativeLogic, visible_pieces
 from game_platform.game_artifacts import validate_cover
 from game_platform.game_logic import GameLogic, GameLogicError, InvalidMoveError
+from game_platform.game_testing import remember_path
 from game_platform.game_traces import MAX_MOVES_PER_MATCH
 from game_platform.game_walkthrough import _players
 from game_platform.game_ui_actions import exercise_opening_bid, replay_actions, scene_event, ui_message
@@ -36,7 +37,20 @@ def check_card_choices(scene, choices):
                          "Select cards directly, then use one contextual action. Keep pass or confirm separate.")
 
 
-def rehearse(draft):
+REHEARSAL_SEEDS = {21: "computerMove", 66: "randomMove", 117: "computerMove"}
+
+
+def rehearse(draft, *, regressions=None):
+    current = {}
+    try:
+        return _rehearse(draft, regressions or [], current)
+    except (GameLogicError, InvalidMoveError, ValueError):
+        if current:
+            remember_path(regressions, current["seed"], current["moves"])
+        raise
+
+
+def _rehearse(draft, regressions, current):
     schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
     logic = GameLogic(draft["server_code"], game_schemas=schemas)
     counts = sorted(draft["allowed_player_counts"])
@@ -50,16 +64,23 @@ def rehearse(draft):
     best = None
     # Only bounded, deterministic matches. This is authoring material, not
     # evidence for the publication gate, which independently checks the draft.
-    # Exercise both selectors before authoring UI for long games. Keep the
-    # same three bounded seeds and the shortest complete walkthrough.
-    for seed, selector in ((21, "computerMove"), (66, "randomMove"), (117, "computerMove")):
+    # A shorter walkthrough does not prove a longer branch is playable.
+    # Exercise all three seeds to the same bound on every repair and replay
+    # any failing prefixes the new selectors stopped choosing.
+    fresh = {}
+    for seed, saved in [*((seed, []) for seed in REHEARSAL_SEEDS),
+                        *((row["seed"], row["moves"]) for row in regressions)]:
+        if seed in fresh and fresh[seed][:len(saved)] == saved:
+            continue
+        selector = REHEARSAL_SEEDS[seed]
+        current.update(seed=seed, moves=[])
         ctx = {"players": players, "pot": 0, "move_count": 0}
         initial = logic.call("newMatch", ctx=ctx, seed=seed)
         result = initial
         turns = []
         visits = Counter()
         checked_move_order = False
-        for ply in range(len(best["turns"]) - 1 if best else MAX_MOVES_PER_MATCH):
+        for ply in range(MAX_MOVES_PER_MATCH):
             if result["turn"] is None:
                 break
             ctx = {**ctx, "move_count": ply}
@@ -89,9 +110,19 @@ def rehearse(draft):
                                  "offered moves for players and bots. Generate chance outcomes in applyMove.")
             if ply == 0:
                 move = exercise_opening_bid(move, offered)
+            if ply < len(saved):
+                if saved[ply]["player_id"] != player:
+                    # A corrected transition may change the next actor.
+                    break
+                move = saved[ply]["move"]
+            current["moves"].append({"player_id": player, "move": move})
             try:
                 after = logic.call("applyMove", state, player, move, ctx=ctx, seed=seed + ply + 1)
             except InvalidMoveError as exc:
+                if ply < len(saved) and (not isinstance(offered, list) or move not in offered):
+                    # Disallowing a formerly legal action can fix a dead end.
+                    # The whole seed already ran with current legal choices.
+                    break
                 seat = next(i for i, entry in enumerate(players) if entry["id"] == player)
                 raise ValueError(f"applyMove rejected the rehearsed move {ply + 1}, seed {seed}, "
                                  f"seat {seat}: {move!r}. {str(exc)[:250]} "
@@ -118,10 +149,11 @@ def rehearse(draft):
                 checked_move_order = True
             turns.append({"before": result, "after": after, "move": move, "ctx": ctx, "player": player})
             result = after
-        if len(turns) >= 4 and result["turn"] is None:
+        if saved:
+            continue
+        fresh[seed] = current["moves"]
+        if len(turns) >= 4 and result["turn"] is None and (not best or len(turns) < len(best["turns"])):
             best = {"seed": seed, "turns": turns}
-            if len(turns) <= 24:
-                break
     if best is None:
         repeated = max(visits.values(), default=0)
         progress = (
@@ -135,6 +167,7 @@ def rehearse(draft):
                          f"Initial state: {json.dumps(initial['state'])[:700]}. "
                          f"Last six moves: {json.dumps([entry['move'] for entry in turns[-6:]])[:500]}. "
                          f"Last state: {json.dumps(result['state'])[:900]}.")
+    current.update(seed=best["seed"], moves=fresh[best["seed"]])
     last = best["turns"][-1]
     # The walkthrough itself is free. Exercise the same terminal transition
     # with stakes before spending time on presentation and localization.
@@ -379,13 +412,14 @@ def main():
     data = json.load(sys.stdin)
     try:
         if data["operation"] == "rehearse":
-            result = rehearse(data["draft"])
+            result = rehearse(data["draft"], regressions=data.get("regressions"))
         else:
             result = complete(data["draft"], data["rehearsal"], data["captions"],
                               cover_svg=data["cover_svg"], action_paths=data.get("action_paths"))
         print(json.dumps({"result": result}, ensure_ascii=False))
     except Exception as error:
-        print(json.dumps({"error": str(error)[:3000]}))
+        print(json.dumps({"error": str(error)[:3000],
+                          **({"regressions": data["regressions"]} if "regressions" in data else {})}))
 
 
 if __name__ == "__main__":

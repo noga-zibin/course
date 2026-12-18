@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Final
 
-from pydantic import JsonValue
+from pydantic import BaseModel, Field, JsonValue
 
 from game_platform.game_logic import (
     GameLogic,
@@ -57,6 +57,39 @@ _EVENT_CHANCE: Final = 0.02
 
 # How many distinct failures a report keeps.
 MAX_FAILURES: Final = 10
+
+# Private, per-request repair evidence. Keep a representative failure for
+# each distinct diagnostic, never game states or whole validation reports.
+MAX_REGRESSIONS: Final = 10
+MAX_PATH_BYTES: Final = 64 * 1024
+
+
+class ReplayMove(BaseModel, extra="forbid"):
+    player_id: str = Field(min_length=1, max_length=100)
+    move: JsonValue
+
+
+class ReplayPath(BaseModel, extra="forbid"):
+    seed: int = Field(strict=True, ge=0, lt=2**32)
+    moves: list[ReplayMove] = Field(max_length=1000)
+
+
+def remember_path(paths, seed, moves):
+    """Keep a bounded prefix even when a single move would exceed the cap.
+
+    The seed always remains available to replay the whole simulation.
+    """
+    if paths is None or len(paths) >= MAX_REGRESSIONS:
+        return
+    path = {"seed": seed, "moves": []}
+    remaining = MAX_PATH_BYTES
+    for entry in moves:
+        remaining -= len(json.dumps(entry)) + 2
+        if remaining < 0:
+            break
+        path["moves"].append(entry)
+    if path not in paths:
+        paths.append(path)
 
 # Stakes the walk's humans randomly play for; the pot is their sum.
 _STAKES: Final = (0, 1, 10, 25, 100)
@@ -132,6 +165,7 @@ def test_server_code(
     game_id: str = "unsaved",
     rules: GameRules,
     regression_seeds: tuple[int, ...] = (),
+    build_regressions: list[dict] | None = None,
     budget_seconds: float = 10.0,
     first_walk_budget_seconds: float | None = None,
     max_walks: int = 1000,
@@ -144,27 +178,25 @@ def test_server_code(
     """Tests [server_code] under [rules] with random walks, replaying
     [regression_seeds] first. Never raises for a broken game: every game
     bug becomes a failure in the report."""
-    if contract:
-        from game_platform.game_contract import ContractLogic
-        logic = ContractLogic(
-            server_code,
-            contract,
-            game_schemas=game_schemas,
-            game_id=game_id,
-            isolate_calls=False,
-        )
-    else:
-        logic = GameLogic(
-            server_code,
-            game_schemas=game_schemas,
-            game_id=game_id,
-            isolate_calls=False,
-        )
+    def make_logic():
+        if contract:
+            from game_platform.game_contract import ContractLogic
+            return ContractLogic(server_code, contract, game_schemas=game_schemas,
+                                 game_id=game_id, isolate_calls=False)
+        return GameLogic(server_code, game_schemas=game_schemas, game_id=game_id, isolate_calls=False)
     public_rules_state = (
         (uses_public_rules_state(True, server_code) if public_rules_state is None else public_rules_state)
         and game_schemas.get("state") == game_schemas.get("view")
         and (not contract or contract["state_schema"] == contract["view_schema"])
     )
+    # Replays are extra checks, never credited as fresh walks. In particular
+    # an HTTP client cannot supply a short winning path to replace exploration.
+    replay_failures = _check_paths(
+        make_logic(), rules, public_rules_state, build_regressions, max_moves_per_walk,
+        time.monotonic() + budget_seconds,
+    ) if build_regressions else []
+    # No JavaScript globals from replays may influence the fresh checks.
+    logic = make_logic()
     master = random.Random(run_seed)
     started = time.monotonic()
     deadline = started + budget_seconds
@@ -175,9 +207,9 @@ def test_server_code(
         *regression_seeds,
         *(master.getrandbits(32) for _ in range(max_walks)),
     ]
-    failures: list[TestFailure] = []
+    failures: list[TestFailure] = list(replay_failures)
     seen: set[tuple[str, str]] = set()
-    failed_seeds: list[int] = []
+    failed_seeds: list[int] = [failure.seed for failure in replay_failures]
     walks_completed = 0
     moves_made = 0
     states_seen: set[str] = set()
@@ -206,6 +238,8 @@ def test_server_code(
             if key not in seen and len(failures) < MAX_FAILURES:
                 seen.add(key)
                 failures.append(failure)
+                if build_regressions is not None:
+                    remember_path(build_regressions, seed, walk.actions)
         if walk.failures and seed not in failed_seeds:
             failed_seeds.append(seed)
     too_slow = walks_completed == 0
@@ -232,6 +266,24 @@ def test_server_code(
         failures=tuple(failures),
         failed_seeds=tuple(failed_seeds),
     )
+
+
+def _check_paths(logic, rules, public, paths, max_moves, deadline):
+    for path in paths:
+        for moves in (path["moves"], ()):
+            replay = _Walk(logic, rules=rules, seed=path["seed"], deadline=deadline,
+                           public_rules_state=public, replay_moves=moves)
+            if time.monotonic() >= deadline or not replay.run(max_moves):
+                return [TestFailure(
+                    function="test", message="Repair replay exceeded its time budget",
+                    seed=path["seed"], player_count=0, move_number=replay.move_count)]
+            if replay.failures:
+                return replay.failures
+            # If bot behavior changed, also exercise the same seed with the
+            # new selectors. Otherwise this replay already did both jobs.
+            if not replay.overrode_move:
+                break
+    return []
 
 
 def format_failure(failure: TestFailure) -> str:
@@ -306,6 +358,7 @@ class _Walk:
         deadline: float,
         sample_observer: Callable[[str, tuple[Any, ...], Any], None] | None = None,
         public_rules_state: bool = False,
+        replay_moves: list | tuple = (),
     ) -> None:
         self._logic = logic
         self._rules = rules
@@ -319,7 +372,9 @@ class _Walk:
         self.states_seen: set[str] = set()
         self.terminal_states: set[str] = set()
         self._call_number = 0
-        self._last_moves: list[JsonValue] = []
+        self.actions: list[JsonValue] = []
+        self._replay_moves = replay_moves
+        self.overrode_move = False
         self._next_human = 1
         self._next_computer = 1
         count = self._rng.choice(rules.allowed_player_counts)
@@ -396,7 +451,7 @@ class _Walk:
                 state=state,
                 player_id=player_id,
                 move=move,
-                last_moves=tuple(self._last_moves[-5:]),
+                last_moves=tuple(self.actions[-5:]),
                 ctx=ctx if ctx is not None else self._ctx(),
                 arguments=arguments,
                 result=result if result is not None else logic.last_call_result,
@@ -566,7 +621,7 @@ class _Walk:
         self._pot -= sum((result.get("payouts") or {}).values())
         leaver["active"] = False
         self.move_count += 1
-        self._last_moves.append({"player_id": leaver["id"], "move": {"type": "player_left"}})
+        self.actions.append({"player_id": leaver["id"], "move": {"type": "player_left"}})
         new_state = result.get("state")
         new_turn = result.get("turn")
         if not self._check_views(new_state):
@@ -625,9 +680,32 @@ class _Walk:
             return False, state, turn
         if not self._check_deterministic(source, move, state, mover, state=state):
             return False, state, turn
+        historical = False
+        if self.move_count < len(self._replay_moves):
+            saved = self._replay_moves[self.move_count]
+            if saved["player_id"] != mover:
+                # A corrected transition changed whose turn it is.
+                self._replay_moves = ()
+            elif saved["move"] != move:
+                self.overrode_move = True
+                historical = True
+                move = saved["move"]
         try:
             result = self._call("applyMove", state, mover, move)
         except InvalidMoveError as error:
+            if historical:
+                # A repair may disallow a previously accepted move. Stop the
+                # historical branch only if it is no longer offered. The
+                # outer loop also runs this seed with today's selectors.
+                view = state
+                if not self._public_rules_state:
+                    ok, view = self._call_or_fail("viewFor", state, mover, state=state, player_id=mover)
+                    if not ok:
+                        return False, state, turn
+                offered = view.get("legal_moves") if isinstance(view, dict) else None
+                if not isinstance(offered, list) or move not in offered:
+                    return True, state, None
+                source = "offered regression"
             # The game's own move generator produced a move its applyMove
             # rejects: a game bug, not a player's fault.
             self._fail(
@@ -640,6 +718,7 @@ class _Walk:
             )
             return False, state, turn
         except GameLogicError as error:
+            self.actions.append({"player_id": mover, "move": move})
             self._fail(
                 "applyMove",
                 str(error),
@@ -657,7 +736,7 @@ class _Walk:
             return False, state, turn
         self._pot -= sum((result.get("payouts") or {}).values())
         self.move_count += 1
-        self._last_moves.append({"player_id": mover, "move": move})
+        self.actions.append({"player_id": mover, "move": move})
         new_state: JsonValue = result.get("state")
         new_turn: list[str] | None = result.get("turn")
         if not self._check_views(new_state):

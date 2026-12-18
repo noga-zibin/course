@@ -145,7 +145,7 @@ class Session:
         self.send({"method": "initialized"})
 
     def run(self, instructions, prompt, *, tools=(), call_tool=None, schema=None,
-            web_search=False, effort="medium", advance=None, inputs=(), login=None):
+            web_search=False, effort="medium", advance=None, inputs=(), login=None, timeout_seconds=None):
         tools = list(tools)
         self.allowed_tools = {tool["name"] for tool in tools}
         self.initialize()
@@ -163,7 +163,7 @@ class Session:
             raise CodexError("Codex returned an unexpected permission or model configuration.")
         thread_id = thread["thread"]["id"]
         seconds = AUTHOR_SECONDS if "test_game_draft" in self.allowed_tools else CATALOG_SECONDS
-        deadline = time.monotonic() + seconds
+        deadline = time.monotonic() + (min(seconds, timeout_seconds) if timeout_seconds else seconds)
         review_allowance = REVIEW_SECONDS
         request_id = 3
         while True:

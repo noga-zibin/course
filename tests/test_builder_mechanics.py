@@ -1,0 +1,110 @@
+"""Acceptance checks must exercise the actual rules and presentation."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from game_platform.game_builder_mechanics import validate_cases, validate_mechanics, verify
+
+
+CHECKLIST = ["A legal placement changes ownership and passes the turn", "A complete line ends the match"]
+
+
+@pytest.fixture
+def draft():
+    source = Path(__file__).parents[1] / "games" / "declarative" / "tictactoe.json"
+    return json.loads(source.read_text())
+
+
+@pytest.fixture
+def cases():
+    base = {"players": 2, "seed": 66, "mechanic": 1}
+    return [
+        {**base, "kind": "positive", "script": """
+            const r = yield {move:{cell:4}};
+            return r.state.board[4]===0 && r.seat===1 && start.state.board[4]===-1;
+        """},
+        {**base, "kind": "negative", "script": """
+            const r = yield {move:{cell:4}};
+            const same = yield {reject:{cell:4}};
+            return r.ply===same.ply && same.state.board[4]===0;
+        """},
+        {**base, "kind": "edge", "mechanic": 2, "script": """
+            let r=start;
+            for (const cell of [0,3,1,4,2]) r=yield {move:{cell}};
+            return r.turn===null && r.outcome.winner_ids[0]===start.player;
+        """},
+    ]
+
+
+def test_verification_plays_from_initial_state_and_matches_ui_events(draft, cases):
+    cases[0]["events"] = [{"type": "tap", "id": "cell_4"}]
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert report["ok"], report
+    assert report["coverage"] == [{"positive": 1, "negative": 1, "edge": 0, "ui": 1},
+                                  {"positive": 0, "negative": 0, "edge": 1, "ui": 1}]
+    assert report["steps"] == 8
+    assert report["evidence"][1]["ply"] == 1
+    assert report["evidence"][2]["terminal"]
+    assert "cell_2" in report["evidence"][2]["path"]
+
+
+def test_bot_setup_and_private_view_obey_the_game_contract(draft, cases):
+    # Use the starter's identity viewFor through the projected-state path.
+    draft["all_state_public"] = False
+    cases[0]["script"] = """
+        if (typeof game!=='undefined' || typeof process!=='undefined' ||
+            typeof require!=='undefined' || typeof fetch!=='undefined') return false;
+        const r=yield {bot:'randomMove'};
+        const cell=r.view.board.indexOf(-1);
+        const after=yield {move:{cell}};
+        return after.view.board[cell]===1;
+    """
+    cases[1]["script"] = "yield {reject:{cell:0},seat:1}; return true;"
+    report = verify(draft, CHECKLIST, cases)
+    assert report["ok"], report
+    assert report["evidence"][0]["ply"] == 2
+    assert report["evidence"][1]["seat"] == 1
+    assert all(item["ui"] == 0 for item in report["coverage"])
+
+
+@pytest.mark.parametrize("index,script,reason", [
+    (0, "return true;", "explicit"),
+    (0, "yield {bot:'computerMove'}; return true;", "explicit"),
+    (0, "yield {move:{cell:4}}; return false;", "assertion failed"),
+    (0, "yield {move:{cell:4}}; start.state.board[4]=-1; yield {move:{cell:4}}; return true;", "rejected"),
+    (1, "yield {reject:{cell:0}}; return true;", "accepted"),
+    (1, "yield {reject:{other:1}}; return true;", "schema"),
+    (1, "yield {move:{cell:1}}; return true;", "explicit"),
+])
+def test_script_cannot_forge_a_pass(draft, cases, index, script, reason):
+    cases[index]["script"] = script
+    report = verify(draft, CHECKLIST, cases)
+    assert not report["ok"] and reason in report["error"], report
+    assert report["case"] == index + 1 and report["mechanic"] == 1
+    assert report["seed"] == 66 and len(report["excerpt"]) <= 3000
+
+
+def test_ui_cannot_substitute_a_different_legal_move(draft, cases):
+    cases[0]["events"] = [{"type": "tap", "id": "cell_3"}]
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert not report["ok"] and "must end by emitting" in report["error"], report
+    assert "cell_4" in report["offered_events"] and report["case"] == 1
+
+
+def test_missing_and_duplicate_requirements_are_rejected(cases):
+    with pytest.raises(ValueError, match="distinct"):
+        validate_mechanics(["Trade", " trade "])
+    with pytest.raises(ValueError, match="distinct"):
+        validate_mechanics([str(i) for i in range(31)])
+    with pytest.raises(ValueError, match="3–60"):
+        validate_cases(CHECKLIST, cases * 21)
+    with pytest.raises(ValueError, match="Missing positive or edge"):
+        validate_cases([*CHECKLIST, "Another essential action"], cases)
+    cases[1]["kind"] = "positive"
+    with pytest.raises(ValueError, match="negative"):
+        validate_cases(CHECKLIST, cases)
+    cases[1]["mechanic"] = True
+    with pytest.raises(ValueError, match="Invalid mechanic case 2"):
+        validate_cases(CHECKLIST, cases)

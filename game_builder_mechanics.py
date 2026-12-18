@@ -1,0 +1,303 @@
+"""Run Build mechanic cases in a bounded process against real game and UI VMs.
+
+A separate JS generator requests one move at a time. Its only inputs are copies
+of host observations. It cannot replace the game functions, inject a starting
+state or award itself coverage.
+"""
+from __future__ import annotations
+
+from collections import deque
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+MAX_MECHANICS = 30
+MAX_CASES = 60
+MAX_STEPS = 2000
+MAX_BYTES = 8 * 1024 * 1024
+KINDS = ("positive", "negative", "edge")
+
+CASE_INSTRUCTIONS = """Supply 3–60 cases. Fields: mechanic (1-based checklist index), kind
+(positive, negative or edge), players (supported count), seed (integer 0..4294967295),
+script (JS generator BODY up to 8192 UTF-8 bytes). Cover EACH mechanic with at least
+one positive or edge case. Include all three kinds across the suite. Use actual rule
+fields and assert a specific consequence of the tested mechanic, including boundaries.
+No fabricated states, server helpers, independent randomness or clock. The host plays
+every step from a fresh seeded newMatch. start is {state,turn,view,moves,player,seat,
+players,outcome,ply}. state is full synthetic state, turn is player IDs or null, view
+is first actor's view, moves is its legal_moves (or legal when present), player is
+the actor ID, seat its zero-based index, players the roster, ply the move count.
+Each yield gets the resulting observation. Example for a game that rotates turns:
+let r=start; const m=r.moves[0]; r=yield {move:m}; return r.seat===(start.seat+1)%r.players.length;
+Use your game's real mechanics. Return boolean true only on success. Positive and edge must
+end with an explicit {move:...}. Its exact move must also work via the UI. Negative
+must end with yield {reject:...} for a SCHEMA-VALID illegal move, then return true
+after checking the rejection position. For out-of-turn use {reject:move,seat:index}.
+Rejection leaves the observation unchanged. For setup only, yield {bot:'randomMove'}
+or {bot:'computerMove'} or explicit moves. No more than 1000 requests per case,
+2000 total. Prefer short paths. Each action uses (seed + ply + 1) modulo 2^32.
+The worker finds UI events automatically. For complex gestures you can supply an
+explicit events array of 1–32 UI events with the final move."""
+
+
+def validate_mechanics(mechanics):
+    if (not isinstance(mechanics, list) or not 1 <= len(mechanics) <= MAX_MECHANICS
+            or any(not isinstance(m, str) or not m.strip() or len(m) > 500 for m in mechanics)
+            or len({" ".join(m.casefold().split()) for m in mechanics}) != len(mechanics)):
+        raise ValueError("Supply 1–30 distinct nonempty mechanics of up to 500 characters each.")
+
+
+def _check_path(events):
+    if not isinstance(events, list) or not 1 <= len(events) <= 32 or not all(isinstance(e, dict) for e in events):
+        raise ValueError("Supply 1–32 UI event objects in events or omit it.")
+
+
+def validate_cases(mechanics, cases):
+    validate_mechanics(mechanics)
+    if not isinstance(cases, list) or not 3 <= len(cases) <= MAX_CASES:
+        raise ValueError("Supply 3–60 mechanic cases.")
+    required = {"mechanic", "kind", "players", "seed", "script"}
+    for index, case in enumerate(cases, 1):
+        if (not isinstance(case, dict) or case.keys() - {"events"} != required
+                or type(case["mechanic"]) is not int or not 1 <= case["mechanic"] <= len(mechanics)
+                or case["kind"] not in KINDS
+                or type(case["players"]) is not int or not 1 <= case["players"] <= 10
+                or type(case["seed"]) is not int or not 0 <= case["seed"] <= 0xffffffff
+                or not isinstance(case["script"], str) or not case["script"].strip()
+                or len(case["script"].encode("utf-8")) > 8192):
+            raise ValueError(f"Invalid mechanic case {index}. Check index, kind, players, seed and script.")
+        if "events" in case:
+            _check_path(case["events"])
+    missing = set(range(1, len(mechanics) + 1)) - {c["mechanic"] for c in cases if c["kind"] != "negative"}
+    if missing:
+        raise ValueError(f"Missing positive or edge cases for mechanics {sorted(missing)}.")
+    kinds = set(KINDS) - {c["kind"] for c in cases}
+    if kinds:
+        raise ValueError(f"Missing case kinds: {sorted(kinds)}.")
+
+
+def verify(draft, mechanics, cases, *, ui=False):
+    """Never execute untrusted tests, rules or rendering in the host process."""
+    try:
+        validate_cases(mechanics, cases)
+        fields = ("server_code", "allowed_player_counts", "all_state_public", "unit_tests")
+        candidate = {key: draft[key] for key in fields if key in draft}
+        if ui:
+            candidate["declarative_ui"] = draft["declarative_ui"]
+        data = json.dumps(dict(draft=candidate, mechanics=mechanics, cases=cases, ui=ui),
+                          allow_nan=False, ensure_ascii=False).encode()
+        if len(data) > MAX_BYTES:
+            raise ValueError("Mechanic verification input exceeds 8 MiB.")
+        result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).absolute())],
+                                env={} if sys.platform == "linux" else None,
+                                input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=70, check=True)
+        return json.loads(result.stdout)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "Mechanic verification timed out. Shorten setup or specify UI events."}
+    except (OSError, subprocess.CalledProcessError):
+        return {"ok": False, "error": "Mechanic verification process failed or exceeded its resource budget."}
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
+        return {"ok": False, "error": str(exc)[:1500]}
+
+
+def _generator(script):
+    import quickjs
+    from game_platform.game_logic import STACK_LIMIT_BYTES
+
+    vm = quickjs.Context()
+    vm.set_memory_limit(32 * 1024 * 1024)
+    vm.set_max_stack_size(STACK_LIMIT_BYTES)
+    vm.set_time_limit(.1)
+    # No Python callbacks. Compile only the generator body, outside the
+    # lexical scope of the driver. Advance it with serialized copies.
+    create = vm.eval("""(source => {
+        Date = undefined;
+        Math.random = () => { throw Error("Use the seeded game"); };
+        const parse = JSON.parse, encode = JSON.stringify;
+        const run = new (function*(){}).constructor("start", '"use strict";\\n' + source);
+        let iterator;
+        return packet => {
+            const step = parse(packet);
+            if (!iterator) iterator = run(step);
+            const {done, value} = iterator.next(step);
+            return encode([done, value]);
+        };
+    })""")
+    advance = create(script)
+
+    def step(observation):
+        packet = json.dumps(observation, allow_nan=False, separators=(",", ":"))
+        if len(packet) > MAX_BYTES:
+            raise ValueError("Observation too large for a mechanic case.")
+        raw = advance(packet)
+        if not isinstance(raw, str) or len(raw.encode()) > 65536:
+            raise ValueError("Each generator request must fit in 64 KiB.")
+        return json.loads(raw)
+    return step
+
+
+def _observe(logic, public, result, ctx, seed):
+    state, turn = result["state"], result["turn"]
+    player = turn[0] if turn else None
+    seat = [p["id"] for p in ctx["players"]].index(player) if player else None
+    view = state if public else (logic.call("viewFor", state, player, ctx=ctx, seed=seed) if player else None)
+    moves = view.get("legal_moves", view.get("legal")) if isinstance(view, dict) else None
+    return dict(state=state, turn=turn, view=view, moves=moves, player=player, seat=seat,
+                players=ctx["players"], outcome=result.get("outcome"), ply=ctx["move_count"])
+
+
+def _excerpt(value, size):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))[:size]
+
+
+def _ui_path(ui, logic, public, case, target, failure):
+    from game_platform.game_ui_actions import offered_events, replay_actions, scene_event, ui_message
+
+    before, ctx, seat, action = target
+    message = ui_message(logic, before, ctx, seat, case["seed"], ui.spec.get("strings"),
+                         public_rules_state=public)
+    frame = ui.reduce(message)
+    move = action["move"]
+    try:
+        path = case.get("events", action.get("events"))
+        if path is None:
+            path = scene_event(ui, message, frame, move, budget=800, depth=16, return_path=True, diagnose=True)
+        replay_actions(ui, message, frame, move, path)
+    except Exception:
+        failure["offered_events"] = _excerpt(offered_events(frame["scene"], move)[:32], 1600)
+        failure["target_move"] = _excerpt(move, 600)
+        raise
+    return path
+
+
+def _run_case(case, logic, public, ui, budget, failure):
+    from game_platform.game_logic import InvalidMoveError
+    from game_platform.game_traces import MAX_MOVES_PER_MATCH
+    from game_platform.game_walkthrough import _players
+
+    seed = case["seed"]
+    ctx = {"players": _players(case["players"]), "pot": 0, "move_count": 0}
+    result = logic.call("newMatch", ctx=ctx, seed=seed)
+    step = _generator(case["script"])
+    recent = deque(maxlen=4)
+    target = None
+    negative = case["kind"] == "negative"
+    while True:
+        ply = ctx["move_count"]
+        failure["ply"] = ply
+        observation = _observe(logic, public, result, ctx, seed)
+        failure["excerpt"] = _excerpt({"recent": list(recent), "moves": _excerpt(observation["moves"], 700),
+                                       "view": _excerpt(observation["view"], 850), "state": result["state"]}, 3000)
+        if result["turn"] is not None and (not result["turn"] or observation["moves"] == []):
+            raise ValueError("Ongoing position has no active player or an empty legal move list.")
+        done, request = step(observation)
+        if done:
+            if request is not True:
+                raise ValueError("Mechanic assertion failed. Return boolean true after checking the result.")
+            final = "reject" if negative else "move"
+            if target is None or final not in target[3]:
+                raise ValueError(f"End this case with an explicit yield {{{final}:...}} before returning true.")
+            break
+        if result["turn"] is None:
+            raise ValueError("Test requested another action after the match ended.")
+        if ply >= MAX_MOVES_PER_MATCH or budget <= 0:
+            raise ValueError("Too many mechanic actions. Shorten setup.")
+        budget -= 1
+        if not isinstance(request, dict) or request.keys() not in (
+                {"move"}, {"move", "events"}, {"bot"}, {"reject"}, {"reject", "seat"}):
+            raise ValueError("Yield {move:...}, {reject:...} or {bot:'randomMove'|'computerMove'}.")
+        if "events" in request:
+            _check_path(request["events"])
+        seat = request.get("seat", observation["seat"])
+        if type(seat) is not int or not 0 <= seat < case["players"]:
+            raise ValueError("Seat must be a zero-based player index.")
+        player = ctx["players"][seat]["id"]
+        next_seed = (seed + ply + 1) & 0xffffffff
+        if "bot" in request:
+            if request["bot"] not in ("randomMove", "computerMove"):
+                raise ValueError("Use a supported move selector.")
+            move = logic.call(request["bot"], result["state"], player, ctx=ctx, seed=next_seed)
+        else:
+            move = request.get("reject", request.get("move"))
+        failure["attempted"] = _excerpt(move, 500)
+        target = result, ctx, seat, request
+        try:
+            after = logic.call("applyMove", result["state"], player, move, ctx=ctx, seed=next_seed)
+        except InvalidMoveError as exc:
+            if "reject" not in request:
+                raise ValueError(f"Game rejected a requested move: {str(exc)[:500]}") from exc
+            if exc.rejected_call_report is None:
+                raise ValueError("Negative example must pass move schema and be rejected by game rules.") from exc
+            if not negative:
+                raise ValueError("Only negative cases can request rejection.")
+            done, answer = step(observation)
+            if not done or answer is not True:
+                raise ValueError("Return true after the expected rejection. No further moves allowed.")
+            break
+        if "reject" in request:
+            raise ValueError("Expected rejection but game accepted the illegal move.")
+        recent.append(_excerpt(move, 180))
+        result = after
+        ctx = {**ctx, "move_count": ply + 1}
+
+    evidence = {"seat": target[2], "ply": ctx["move_count"], "move": failure["attempted"],
+                "recent": list(recent), "terminal": result["turn"] is None}
+    if ui is not None and not negative:
+        actions = _ui_path(ui, logic, public, case, target, failure)
+        evidence.update(ui_events=len(actions), path=_excerpt(actions, 300))
+    return evidence, budget
+
+
+def _run(draft, mechanics, cases, ui):
+    from game_platform.declarative_ui import DeclarativeLogic
+    from game_platform.game_contract import ContractLogic
+
+    logic = ContractLogic(draft["server_code"], draft["unit_tests"])
+    renderer = DeclarativeLogic(draft["declarative_ui"]) if ui else None
+    coverage = [dict(positive=0, negative=0, edge=0, ui=0) for _ in mechanics]
+    evidence = []
+    budget = MAX_STEPS
+    for index, case in enumerate(cases, 1):
+        context = {"case": index, "mechanic": case["mechanic"], "seed": case["seed"], "kind": case["kind"]}
+        failure = dict(context)
+        try:
+            if case["players"] not in draft["allowed_player_counts"]:
+                raise ValueError("Unsupported case player count.")
+            record, budget = _run_case(case, logic, draft.get("all_state_public", False), renderer, budget, failure)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:1500], **failure, "coverage": coverage, "evidence": evidence}
+        count = coverage[case["mechanic"] - 1]
+        count[case["kind"]] += 1
+        count["ui"] += int(bool(record.get("ui_events")))
+        evidence.append({**context, **record})
+    return {"ok": True, "coverage": coverage, "evidence": evidence, "steps": MAX_STEPS - budget}
+
+
+def _main():
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_AS, (768 * 1024 * 1024,) * 2)
+    resource.setrlimit(resource.RLIMIT_CPU, (50, 51))
+    sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
+    if os.geteuid() == 0:
+        # Production can install trusted code and schemas as root-only files.
+        # Load them before dropping privileges, still before reading any input.
+        from game_platform import declarative_ui, game_artifacts, game_contract, game_ui_actions, game_walkthrough
+        import pwd
+        nobody = pwd.getpwnam("nobody")
+        os.setgroups([])
+        os.setgid(nobody.pw_gid)
+        os.setuid(nobody.pw_uid)
+    try:
+        data = json.loads(sys.stdin.buffer.read(MAX_BYTES))
+        validate_cases(data["mechanics"], data["cases"])
+        print(json.dumps(_run(**data), allow_nan=False))
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)[:1500]}))
+
+
+if __name__ == "__main__":
+    _main()

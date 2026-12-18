@@ -4,7 +4,8 @@ For writing a game, start with [GAME_DEVELOPMENT_GUIDE.md](../GAME_DEVELOPMENT_G
 this document is the endpoint reference.
 
 For new authoring, follow [Declarative play tests](#declarative-play-tests).
-The final passing `POST /game-test/play` publishes the staged package.
+By default, the final passing `POST /game-test/play` publishes the staged
+package. The isolated builder uses [deferred publication](#deferred-publication).
 `POST /games` and its alias `POST /games/declarative` remain available for
 complete packages that already satisfy the recorded verification requirements.
 Both POST routes create games only. Use `PATCH /games/{game_id}` to update an
@@ -421,10 +422,29 @@ revision returns the current state with `stale_revision: true`, so a retry
 cannot play the same event twice. If you change the candidate, stage it and
 run the server check again.
 
-The final passing call publishes the stored package and returns
+By default the final passing call publishes the stored package and returns
 `status: published`, `game_id` and `version`. Read the published game with
 `GET /games/{game_id}` and verify the chosen carousel. Updates use the existing
 game and version rules.
+
+### Deferred publication
+
+The Build worker sends `defer_publication: true` alongside `game_name` and
+`body` in step 2. Keep the returned `submission_id` and `inputs_hash`.
+In this mode the hash covers the complete normalized package, including
+catalog metadata and the edit target. The submission is separate from the
+manual evidence used by `POST /games` and `PATCH /games/{game_id}`.
+
+The final passing play response has `status: review`, the same submission ID
+and hash, and `completed` entries with each scenario's index, move count and
+outcome. Reading the play status again cannot publish the package. The host
+checks the independent review against this candidate before calling
+`POST /game-test/publish` with just `submission_id` and `inputs_hash`.
+The loopback endpoint requires successful server checks and completed
+declarative play for that submission. The host owns the review decision.
+Changing the package or updating the target while review is pending requires
+a fresh submission and checks. A retry after publication returns the same
+`game_id` and `version`.
 
 ## Instructions for a game-writing agent
 

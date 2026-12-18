@@ -180,8 +180,17 @@ def run(work, sock, args):
         check(method, params)
     cli.check_context = usage
     corrections = interruptions = 0
+    specialists = []
+    decisions = []
+    coverage = set()
     def trace(row, action, **fields):
         nonlocal corrections, interruptions
+        if action == "specialist":
+            specialists.append(fields["role"])
+        if action == "review_decision":
+            decisions.append(fields["approved"])
+        if action == "mechanics_passed":
+            coverage.add(fields["ui"])
         corrections += action == 'stage_rejected'
         interruptions += action == 'session_interrupted'
         note(action, peak=peak, **fields)
@@ -278,7 +287,10 @@ def run(work, sock, args):
         assert {'/game-test/submissions','/game-test/server-check','/game-test/play'} <= operations
         assert 'read_contract' in dynamic_tools, "Agent did not read the authoring contract"
         assert previews and events and fraction < STOP_PERCENT / 100 and peak > 0
-        assert not interruptions and len(units) == 2, "Expected one review and one uninterrupted author session"
+        assert not interruptions and len(units) == 2 + len(specialists), "Expected one catalog check and author session"
+        assert len(specialists) <= 10 and {"tests", "review"} <= set(specialists)
+        assert decisions and decisions[-1] and len(decisions) <= 2 and coverage == {False, True}
+        assert "/game-test/publish" in operations
         assert args.players is None or args.players in seats
         note('passed')
     finally:
