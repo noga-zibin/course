@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform import i18n, observability, ratings
+from game_platform.cosmetics import display_picture
 from game_platform.game_input_metrics import game_input_metrics
 from game_platform.public_payload import PublicPayload, cached_public_payload
 from game_platform.models import Match, MatchStatus, User
@@ -207,9 +208,7 @@ def _get_caller_id_or_none(
     x_user_id: Annotated[str | None, Header()] = None,
     x_user_password: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """The caller's id when it authenticated, else None. Login endpoints use this:
-    an authenticated call links the new credential to that account (merging another
-    account that already holds it); an anonymous call logs in or signs up."""
+    """Read public data anonymously unless the credentials verify."""
     try:
         return _get_authenticated_user(platform, request, x_user_id, x_user_password).id
     except AccountDeletionInProgressError:
@@ -219,19 +218,6 @@ def _get_caller_id_or_none(
 
 
 OptionalCallerId = Annotated[str | None, Depends(_get_caller_id_or_none)]
-
-
-def _login_caller(
-    platform: Platform, request: Request,
-    x_user_id: Annotated[str | None, Header()] = None,
-    x_user_password: Annotated[str | None, Header()] = None,
-) -> str | None:
-    if x_user_id is None and x_user_password is None:
-        return None
-    return _get_authenticated_user(platform, request, x_user_id, x_user_password).id
-
-
-LoginCaller = Annotated[str | None, Depends(_login_caller)]
 
 
 def _get_caller_id_or_anonymous(
@@ -245,6 +231,9 @@ def _get_caller_id_or_anonymous(
     if x_user_id is None and x_user_password is None:
         return None
     return _get_authenticated_user(platform, request, x_user_id, x_user_password).id
+
+
+LoginCaller = Annotated[str | None, Depends(_get_caller_id_or_anonymous)]
 
 
 def _is_local_automation(request: Request) -> bool:
@@ -2176,7 +2165,7 @@ def list_match_opponents(platform: Platform, caller_id: CallerId, match_id: str,
     response.headers["Cache-Control"] = "private, no-store"
     return [
         PreviousOpponentOut(user_id=user.id, user_code=platform.ensure_user_code(user).user_code,
-                            display_name=user.display_name, picture_url=user.picture_url,
+                            display_name=user.display_name, picture_url=display_picture(user),
                             rating=rating, invited=invited, is_friend=is_friend)
         for user, rating, invited, is_friend in platform.list_match_opponents(caller_id=caller_id, match_id=match_id)
     ]
@@ -2669,8 +2658,7 @@ def push_test(platform: Platform, caller_id: CallerId) -> None:
     platform.send_test_push(caller_id=caller_id)
 
 
-# Debugging tools: an API console and a browser of all data. They're hidden from the
-# OpenAPI schema because they're not part of the product API.
+# Portal resources and operational endpoints.
 
 _STATIC_DIR: Final = Path(__file__).parent / "static"
 
@@ -2678,7 +2666,6 @@ debug_router = APIRouter(include_in_schema=False)
 
 
 AdminAccess = Depends(_require_admin_automation)
-MaintenanceAutomation = Depends(_require_admin_automation)
 
 
 def _maintenance_store(platform: Platform):
@@ -2688,7 +2675,7 @@ def _maintenance_store(platform: Platform):
     return store
 
 
-@router.get("/admin/maintenance", dependencies=[MaintenanceAutomation], include_in_schema=False)
+@router.get("/admin/maintenance", dependencies=[AdminAccess], include_in_schema=False)
 def maintenance_health(platform: Platform):
     store = _maintenance_store(platform)
     if store.health() is not None:
@@ -2698,7 +2685,7 @@ def maintenance_health(platform: Platform):
 
 
 @router.delete("/admin/maintenance/game-versions/{game_id}/{version}",
-               dependencies=[MaintenanceAutomation], include_in_schema=False,
+               dependencies=[AdminAccess], include_in_schema=False,
                status_code=HTTPStatus.NO_CONTENT)
 def retire_old_game_version(platform: Platform, game_id: str, version: int) -> None:
     store = _maintenance_store(platform)
@@ -2714,7 +2701,7 @@ def retire_old_game_version(platform: Platform, game_id: str, version: int) -> N
             raise HTTPException(HTTPStatus.CONFLICT, str(exc)) from exc
 
 
-@router.post("/admin/maintenance/account-deletions", dependencies=[MaintenanceAutomation],
+@router.post("/admin/maintenance/account-deletions", dependencies=[AdminAccess],
              include_in_schema=False)
 def maintenance_account_deletions(
     platform: Platform,
@@ -2728,7 +2715,7 @@ def maintenance_account_deletions(
     return sweep(platform, limit=limit, max_steps=max_steps, max_seconds=max_seconds)
 
 
-@router.post("/admin/maintenance/match-codes", dependencies=[MaintenanceAutomation],
+@router.post("/admin/maintenance/match-codes", dependencies=[AdminAccess],
              include_in_schema=False)
 def backfill_match_codes(platform: Platform, cursor: str | None = None):
     store = _maintenance_store(platform)
@@ -3616,7 +3603,7 @@ def create_app(
     app.include_router(make_proposals_router(_get_platform, _require_admin_automation))
     from game_platform.bug_reports import make_router as make_bug_reports_router
     app.include_router(make_bug_reports_router(
-        _get_platform, _require_admin_automation, _get_caller_id_or_anonymous, _require_admin_automation))
+        _get_platform, _require_admin_automation, _get_caller_id_or_anonymous))
     from game_platform.safety_reports import install as install_safety_reports
     install_safety_reports(app)
     from game_platform.game_builder import install as install_game_builder

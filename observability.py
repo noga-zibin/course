@@ -606,7 +606,7 @@ class Monitor:
                 self._counts["slow"] += 1
 
     def snapshot(self) -> dict[str, Any]:
-        """What the monitor sees right now (for the admin page and the alert drill)."""
+        """What the monitor sees right now (for authenticated automation and the alert drill)."""
         now = self._clock()
         with self._lock:
             signups = sum(1 for at, _ in self._signups if now - at <= 60)

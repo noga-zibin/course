@@ -129,7 +129,7 @@ class GameSchemas(_Request):
 
 
 def _example(example: dict[str, JsonValue]) -> ConfigDict:
-    """Config adding an example body to the OpenAPI schema, used by the API console."""
+    """Attach an example body to the request schema."""
     return ConfigDict(json_schema_extra={"examples": [example]})
 
 
@@ -186,7 +186,7 @@ class UserOut(BaseModel):
     theme: str = ""
     # Set when this account was merged into another one; every use of it
     # resolves to the surviving user. (get_user/authenticate always return the
-    # survivor, so this is None there; debug tools may surface it.)
+    # survivor, so this is None there.)
     replaced_by_user_id: str | None = None
     # Ids of every user this account replaced, oldest first. Empty for replaced
     # users.

@@ -7060,8 +7060,7 @@ class GamePlatform:
         if target_type == "match":
             if not isinstance(record, Match):
                 raise missing
-            # A match's name needs its game: the admin page looks the games up, so
-            # sending feedback doesn't need another read.
+            # Record the game reference without reading the package.
             return record.id, "", {
                 "game_id": record.game_id,
                 "game_version": record.game_version,
@@ -7290,8 +7289,7 @@ class GamePlatform:
             )
 
     def admin_set_feedback_status(self, *, feedback_id: str, status: str, changed_by: str) -> dict:
-        """Marks one feedback open, reviewed or dismissed, recording who ([changed_by], the
-        name typed in the admin login box) and when; returns it as the admin listing does."""
+        """Record the feedback status, automation identity and time."""
         status, changed_by = self._feedback_status_change(status, changed_by)
         with self._lock:
             feedback = self._store.get_feedback(feedback_id)
@@ -7699,7 +7697,7 @@ class GamePlatform:
                     and user.deletion_started_at is None and user.id not in hidden)
 
         def shown(rank, user, points):
-            return {"rank": rank, "display_name": user.display_name, "picture_url": user.picture_url,
+            return {"rank": rank, "display_name": user.display_name, "picture_url": display_picture(user),
                     "points": points, "you": caller is not None and user.id == caller.id}
 
         # Both boards can include the same people. Share reads within this response.
@@ -7798,7 +7796,7 @@ class GamePlatform:
             if you:
                 you_rank = rank
             if len(entries) < engagement.LEADERBOARD_SHOWN:
-                entries.append({"rank": rank, "display_name": user.display_name, "picture_url": user.picture_url,
+                entries.append({"rank": rank, "display_name": user.display_name, "picture_url": display_picture(user),
                                 "rating": row["rating"], "matches": row["matches"], "you": you})
             elif caller is None:
                 break
@@ -8012,7 +8010,7 @@ class GamePlatform:
                 rows.append({
                     "user_id": row.user_id,
                     "display_name": user.display_name if user else "",
-                    "picture_url": user.picture_url if user else "",
+                    "picture_url": display_picture(user) if user else "",
                     "wins": row.wins, "losses": row.losses, "draws": row.draws,
                     "matches_played": row.matches_played,
                     "tokens_earned": row.tokens_earned,

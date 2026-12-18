@@ -585,7 +585,7 @@ def clean_diagnostics(value):
     return strings(observability.redact(value, keep_long_strings=True))
 
 
-def make_router(platform_dependency, admin_dependency, caller_dependency, automation_dependency):
+def make_router(platform_dependency, automation_dependency, caller_dependency):
     router = APIRouter()
     # Fast wakeups carry identifiers only. The durable report list covers restarts,
     # a rolled-over buffer, and a submission interrupted after the store commits.
@@ -829,9 +829,9 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         return {"decision": choice.decision}
 
     private = APIRouter(include_in_schema=False,
-                        dependencies=[Depends(admin_dependency)])
+                        dependencies=[Depends(automation_dependency)])
 
-    @private.post("/admin/bug-reports/{identifier}/build", dependencies=[Depends(automation_dependency)])
+    @private.post("/admin/bug-reports/{identifier}/build")
     def restricted_build(identifier: str, request: Request,
                          version: Annotated[str, Body(min_length=1, max_length=100)],
                          approve_game: Annotated[bool, Body(strict=True)] = False,
@@ -845,7 +845,7 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
             wake_build.set()
         return result
 
-    @private.post("/admin/bug-reports/{identifier}/investigation", dependencies=[Depends(automation_dependency)])
+    @private.post("/admin/bug-reports/{identifier}/investigation")
     def start_investigation(identifier: str, version: Annotated[str, Body(embed=True, min_length=1, max_length=100)],
                             platform=Depends(platform_dependency)):
         row = platform._store.set_bug_report_status(identifier, {"start_investigation": True,
@@ -858,7 +858,7 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
     def private_events(identifier: str, after: int = Query(0, ge=0), platform=Depends(platform_dependency)):
         return platform._store.feedback_events(identifier, after, None)
 
-    @private.get("/admin/bug-reports/{identifier}/audit", dependencies=[Depends(automation_dependency)])
+    @private.get("/admin/bug-reports/{identifier}/audit")
     def audit_evidence(identifier: str, request: Request, platform=Depends(platform_dependency)):
         """Return only text needed to compare a trusted manual report with its handling."""
         store = platform._store
@@ -897,7 +897,7 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
         item = media.require_media(platform._store.feedback_attachment(identifier, message, index, None))
         return {"name": item["name"], "contents": media.model_content(item)}
 
-    @private.post("/admin/bug-reports/{identifier}/events", dependencies=[Depends(automation_dependency)])
+    @private.post("/admin/bug-reports/{identifier}/events")
     def record_event(identifier: str, event: ReviewEvent, platform=Depends(platform_dependency)):
         row = platform._store.set_bug_report_status(identifier, {"timeline": event.model_dump(mode="json"),
             "event_id": "agent-" + str(event.id), "expected_updated_at": event.expected_updated_at},
@@ -951,7 +951,7 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
                 if a.kind == "email" and a.linked_at <= submitted), None)
         return result
 
-    @private.put("/admin/report-trust/{user_id}", dependencies=[Depends(automation_dependency)])
+    @private.put("/admin/report-trust/{user_id}")
     def set_trust(user_id: uuid.UUID, trusted: bool, platform=Depends(platform_dependency)):
         with platform._lock:
             user = platform._store.get_user(str(user_id))
@@ -988,7 +988,7 @@ def make_router(platform_dependency, admin_dependency, caller_dependency, automa
                        platform=Depends(platform_dependency)):
         return update_review(report_id, payload, request, platform)
 
-    @private.post("/admin/bug-reports/{report_id}/authorization", dependencies=[Depends(automation_dependency)])
+    @private.post("/admin/bug-reports/{report_id}/authorization")
     def set_authorization(report_id: str, payload: BugReportAuthorizationChange, request: Request,
                           platform=Depends(platform_dependency)):
         return update_review(report_id, payload, request, platform)

@@ -556,3 +556,25 @@ def test_ten_games_pass_grants_capybara_once_and_can_be_worn():
     assert platform._store.get_user(alice).owned_cosmetic_ids.count('avatar-animal-capybara') == 1
     api.ok('PUT', '/users/me/equipped/avatar-animal-capybara', as_user=alice)
     assert api.ok('GET', f'/users/{alice}')['picture_url'] == '/static/avatars/shop/capybara.png'
+
+
+def test_rankings_use_the_visible_avatar_and_do_not_expose_the_original_picture():
+    from game_platform import engagement
+
+    api = Api()
+    player = api.new_user("Collector")
+    store = api.platform._store
+    avatar = "avatar-animal-capybara"
+    user = store.get_user(player)
+    store.put_user(replace(user, owned_cosmetic_ids=(avatar,), equipped_cosmetic_ids=(avatar,)))
+    game = api.new_game(owner=player)
+    store.put_player_stats(PlayerStats(user_id=player, wins=1, matches_played=1))
+    store.put_leaderboard(game, [{"user_id": player, "rating": 1350, "matches": 5}])
+    week = engagement.week_of(api.platform._utc_today())
+    store.put_leaderboard("weekly:" + week, [{"user_id": player, "points": 5}])
+    for path, key in (("/leaderboard", "entries"), ("/leaderboards/weekly", "everyone"),
+                      (f"/games/{game}/leaderboard", "entries")):
+        entry, = api.ok("GET", path)[key]
+        assert entry["picture_url"] == "/static/avatars/shop/capybara.png"
+        assert "original_picture_url" not in entry
+    assert api.ok("GET", f"/users/{player}", as_user=player)["original_picture_url"] == user.picture_url
