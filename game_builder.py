@@ -1532,7 +1532,13 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     phase = 0
                     return (
                         "Stage 2: Implement the complete original rules you just researched. Return the requested "
-                        "metadata, schema fields and original JavaScript in this response. Use search_catalog "
+                        "metadata, schema fields and original JavaScript in this response. For games with "
+                        "blocked turns, multi-step moves, hidden information or nontrivial scoring, call "
+                        "consult_specialist with role server before drafting. Delegate the hardest pure "
+                        "helper, e.g. legal choices and transitions or scoring. Supply exact data shapes "
+                        "and request short original JavaScript and concrete edge cases. Check the helper "
+                        "in test_javascript. Verify all code, including the pass, finish and draw branches. "
+                        "Use search_catalog "
                         "to compare similar games and browse their category with queries=[]. Choose an assignable "
                         "category and a popularity_score from 0 through 100 relative to those games. A null score "
                         "means unrated. For each rules field supply "
@@ -1881,6 +1887,10 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                     + "\nPresentation: " + json.dumps(presentation_fields), PRESENTATION_REPAIR)
                         following = (
                             "Stage 3 of this same build: create the complete original native presentation. "
+                            "For multi-step interactions, use consult_specialist with role client to design "
+                            "the scene and gesture logic. Request concise selection and move-emission code "
+                            "for the trickiest choice, with your actual view shape and precise reducer API. "
+                            "Verify the recommendations against the contract. "
                             "Follow the tabletop interaction requirements in the authoring instructions. "
                             "Return viewport_json, boards_json, piece_types_json and strings_json as individually "
                             "encoded JSON, JavaScript helper declarations, the JavaScript body of "
