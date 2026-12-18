@@ -696,6 +696,25 @@ def test_rehearsal_diagnostics_report_what_a_tap_emitted():
         scene_event(ui, {}, frame, "expected", diagnose=True)
 
 
+@pytest.mark.parametrize("visible", [True, False])
+def test_group_selection_can_follow_visible_text_instead_of_slot_ids(visible):
+    pieces = [{"id": f"slot_{i}", "text": f"item {i}", "actions": ["tap"]} for i in range(20)]
+
+    def reduce(message, local=None):
+        chosen = list(local["selected"]) if local else []
+        if "event" in message:
+            index = int(message["event"]["id"].split("_")[-1])
+            chosen.append(pieces[index]["text"])
+        if len(chosen) == 3:
+            return {"make_move": {"items": chosen}}
+        scene = pieces if visible else [{**piece, "text": ""} for piece in pieces]
+        return {"scene": {"pieces": scene}, "local_state": {"selected": chosen}}
+
+    target = {"items": ["item 19", "item 15", "item 17"]}
+    path = scene_event(SimpleNamespace(reduce=reduce), {}, reduce({}), target, return_path=True, budget=65)
+    assert [event["id"] for event in path] == ["slot_19", "slot_15", "slot_17"]
+
+
 def test_rehearsal_diagnostics_include_choices_after_selection():
     frame = {"scene": {"controls": [{"id": "select"}]}}
     selected = {"scene": {"controls": [{"id": "confirm"}]}, "local_state": "chosen"}

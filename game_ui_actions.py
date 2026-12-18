@@ -150,6 +150,10 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     mask = isinstance(move, dict) and any(
         isinstance(value, list) and value and all(type(item) is bool for item in value)
         for value in move.values())
+    sequences = [v for v in move.values() if isinstance(v, list) and v
+                 and all(type(item) in (str, int) for item in v)] if isinstance(move, dict) else []
+    sequence = [str(item).lower() for item in sequences[0]] if len(sequences) == 1 else []
+    labels = {}
 
     def id_parts(identifier):
         identifier = identifier.lower()
@@ -158,7 +162,8 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
         # Retain whole object IDs such as x12 inside prefixed UI IDs, along
         # with their individual parts for moves that use numeric indices.
         parts = re.split(r"[-_:.]", identifier)
-        return {identifier, *parts, *re.split(r"[-_:.]|(?<=[a-z])(?=[0-9])", identifier)}
+        return {identifier, *parts, *re.split(r"[-_:.]|(?<=[a-z])(?=[0-9])", identifier),
+                *labels.get(identifier, ())}
 
     def relevance(event):
         ident = event.get("target_id", event["id"])
@@ -175,6 +180,11 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     calls = 0
     while frontier and calls < budget:
         _, _, path, current, picked = heappop(frontier)
+        # Visible text can identify a requested object even when its ID is an
+        # opaque hand slot. Only rank events. The emitted move must still match.
+        labels = {item["id"].lower(): (str(item.get("text") or item.get("label")).strip().lower(),)
+                  for group in ("pieces", "targets", "controls") for item in current["scene"].get(group, [])
+                  if not item.get("hidden") and (item.get("text") or item.get("label"))}
         events = sorted(offered_events(current["scene"], move), key=relevance)
         if distinct_targets and (overlap := ambiguous_destinations(current["scene"])):
             events = [e for e in events if not ambiguous_event(e, overlap)]
@@ -205,8 +215,18 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
                 # For a group selection, favor paths that have touched more of its
                 # distinct object IDs. Every event and the final move are still verified.
                 matched = picked | (id_parts(event["id"]) & selections) if selections else picked
+                local = answer.get("local_state")
+                if sequence and isinstance(local, dict):
+                    # A reducer can store literal selections while showing only
+                    # artwork. Read small selection arrays, never traverse history.
+                    for items in local.values():
+                        if isinstance(items, list) and 0 < len(items) <= len(sequence):
+                            matched |= selections.intersection(str(item).lower() for item in items
+                                                               if type(item) in (int, str))
                 not_likely, minus_matches, _ = relevance(event)
                 priority = (len(path) + 1) * 0.5 + not_likely + minus_matches - len(matched)
+                if len(picked) < len(sequence) and sequence[len(picked)] in matched - picked:
+                    priority -= 1
                 heappush(frontier, (priority, next(order), (*path, event), answer, matched))
     if fallback is not None:
         return fallback
