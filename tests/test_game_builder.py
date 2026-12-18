@@ -600,6 +600,10 @@ def test_generated_materials_replay_original_rules(public):
         view_schema["required"].remove("turns")
     rehearsal = game_builder_materials.rehearse(draft)
     assert ("turns" in rehearsal["initial_view"]) is public
+    replay = next(row for row in rehearsal["replays"] if row["seed"] == rehearsal["seed"])
+    assert replay["length"] == len(rehearsal["turns"])
+    assert replay["actions"][-1]["move"] == rehearsal["turns"][-1]["move"]
+    assert replay["actions"][-1]["ply"] == replay["length"] - 1
     material = game_builder_materials.complete(
         draft, rehearsal,
         ["Make a line of three.", "Take a square.", "Block a line.", "Make another threat.", "End the game."],
@@ -644,11 +648,13 @@ def test_generated_card_game_materials_reject_an_opening_without_cards():
 @pytest.mark.parametrize("needle", ["ambiguous", "missing"])
 def test_presentation_edits_require_unique_matches_and_apply_atomically(needle):
     before = {"reduce": "ambiguous ambiguous", "helpers": "old", "captions": []}
-    with pytest.raises(game_builder.BuildError, match="No edits applied"):
+    with pytest.raises(game_builder.BuildError, match="No edits applied") as failure:
         game_builder.revise_fields(before, {"captions": [], "changes": [
             {"field": "helpers", "find": "old", "source": "new"},
             {"field": "reduce", "find": needle, "source": "replacement"},
         ]}, game_builder.PRESENTATION_REPAIR)
+    assert "ambiguous ambiguous" in failure.value.excerpt
+    assert "ambiguous ambiguous" not in str(failure.value)
     assert before["helpers"] == "old"
 
 

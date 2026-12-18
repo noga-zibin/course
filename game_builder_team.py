@@ -65,7 +65,14 @@ Avoid redundant cases. Demonstrate distinct ways to win and boundary conditions 
 Use compact deterministic scripts that avoid large searches. Test positive actions via moves that
 the player can make in the UI. No UI events are needed yet. If the game lacks required behavior,
 return a concise concrete defect instead of inventing a passing test. Otherwise defect must be empty.
-Return the complete suite each time. The host runs it and can return diagnostics to correct *test*
+The sample_play.replays list contains real seeded matches. Use these to reach late decisions
+without guessing. To target action at zero-based ply N, use the supplied seed and player count.
+Play the given opening explicitly if N>0, then yield {bot:...} with that replay's selector
+until r.ply===N. Yield the listed move explicitly, and assert real game semantics using the
+observations before and after. same_actor_again_after_ply lists actions giving another turn.
+Never assume a particular path occurs with other seeds or selectors. A hard-to-reach position
+is not evidence of a rules defect. Include a working suite and keep defect empty on success.
+Return the complete suite initially. The host runs it and can return diagnostics to correct *test*
 mistakes. Never change expected behavior to accommodate an implementation defect."""
 
 

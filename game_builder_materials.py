@@ -40,6 +40,26 @@ def check_card_choices(scene, choices):
 REHEARSAL_SEEDS = {21: "computerMove", 66: "randomMove", 117: "computerMove"}
 
 
+def replay_hints(seed, selector, turns):
+    """Give test authors reproducible examples without copying entire states."""
+    first = {}
+    repeats = []
+    for ply, row in enumerate(turns):
+        move = row["move"]
+        kind = str(move.get("type", ""))[:60] if isinstance(move, dict) else ""
+        phase = str(row["before"]["state"].get("phase", ""))[:60]
+        if len(first) < 12:
+            first.setdefault((phase, kind), ply)
+        if row["after"]["turn"] and row["after"]["turn"][0] == row["player"]:
+            repeats.append(ply)
+    selected = sorted({0, len(turns) - 1, *first.values(), *repeats[:3]})
+    return {"seed": seed, "bot": selector, "players": len(turns[0]["ctx"]["players"]),
+            "length": len(turns), "same_actor_again_after_ply": repeats[:3],
+            "actions": [{"ply": i, "player": turns[i]["player"], "move": turns[i]["move"]}
+                        for i in selected if len(json.dumps(turns[i]["move"])) <= 500],
+            "outcome": turns[-1]["after"].get("outcome")}
+
+
 def rehearse(draft, *, regressions=None):
     current = {}
     try:
@@ -68,6 +88,7 @@ def _rehearse(draft, regressions, current):
     # Exercise all three seeds to the same bound on every repair and replay
     # any failing prefixes the new selectors stopped choosing.
     fresh = {}
+    hints = []
     for seed, saved in [*((seed, []) for seed in REHEARSAL_SEEDS),
                         *((row["seed"], row["moves"]) for row in regressions)]:
         if seed in fresh and fresh[seed][:len(saved)] == saved:
@@ -152,8 +173,10 @@ def _rehearse(draft, regressions, current):
         if saved:
             continue
         fresh[seed] = current["moves"]
-        if len(turns) >= 4 and result["turn"] is None and (not best or len(turns) < len(best["turns"])):
-            best = {"seed": seed, "turns": turns}
+        if len(turns) >= 4 and result["turn"] is None:
+            hints.append(replay_hints(seed, selector, turns))
+            if not best or len(turns) < len(best["turns"]):
+                best = {"seed": seed, "turns": turns}
     if best is None:
         repeated = max(visits.values(), default=0)
         progress = (
@@ -168,6 +191,7 @@ def _rehearse(draft, regressions, current):
                          f"Last six moves: {json.dumps([entry['move'] for entry in turns[-6:]])[:500]}. "
                          f"Last state: {json.dumps(result['state'])[:900]}.")
     current.update(seed=best["seed"], moves=fresh[best["seed"]])
+    best["replays"] = hints
     last = best["turns"][-1]
     # The walkthrough itself is free. Exercise the same terminal transition
     # with stakes before spending time on presentation and localization.

@@ -787,9 +787,19 @@ TOOLS = [
 ]
 
 
+class EditMismatch(BuildError):
+    """Give only the author a bounded source excerpt from the failed batch."""
+
+    def __init__(self, mismatches, excerpt):
+        super().__init__("No edits applied. " + ", ".join(mismatches[:20]) +
+                         ". Resubmit the batch with short unique exact matches.")
+        self.excerpt = excerpt
+
+
 def revise_fields(previous, patch, schema):
     revised = previous.copy()
     mismatches = []
+    excerpt = ""
     allowed = schema["properties"]["changes"]["items"]["properties"]["field"]["enum"]
     for index, edit in enumerate(patch["changes"], 1):
         field, find, source = edit["field"], edit.get("find", ""), edit["source"]
@@ -799,13 +809,17 @@ def revise_fields(previous, patch, schema):
             old = revised.get(field, "")
             count = old.count(find)
             if count != 1:
+                if not mismatches:
+                    anchors = [find[:64], find[:16], find[-16:]]
+                    pos = next((old.index(key) for key in anchors if key in old), 0)
+                    excerpt = (f" Current {field} before edit {index}, untrusted excerpt: " +
+                               json.dumps(old[max(0, pos - 180):pos + 460], ensure_ascii=False))
                 mismatches.append(f"edit {index} in {field} matched {count} times")
                 continue
             source = old.replace(find, source, 1)
         revised[field] = source
     if mismatches:
-        raise BuildError("No edits applied. " + ", ".join(mismatches[:20]) +
-                         ". Resubmit the batch with short unique exact matches.")
+        raise EditMismatch(mismatches, excerpt)
     return revised
 
 
@@ -1281,6 +1295,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     rehearsal = self.draft_materials("rehearse", input_draft, regressions=rehearsal_regressions)
                     turns = rehearsal["turns"]
                     team.example = {"seed": rehearsal.get("seed"), "moves": len(turns),
+                                    "replays": rehearsal.get("replays", []),
                                     "opening": [turn["move"] for turn in turns[:3]],
                                     "finish": turns[-1]["move"],
                                     "initial_view_excerpt": json.dumps(rehearsal["initial_view"])[:5000]}
@@ -2057,10 +2072,11 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     max_corrections = {-2: RULE_ATTEMPTS - 1, 0: RULE_ATTEMPTS - 1, 1: 4}.get(phase, 2)
                     if corrections > max_corrections:
                         raise BuildError("The authoring stage could not finish: " + str(exc)[:1200]) from None
+                    excerpt = exc.excerpt if isinstance(exc, EditMismatch) else ""
                     if phase == -2:
                         # Keep the reviewed draft intact when a proposed edit misses.
                         return ("Retry the private review against the original rules. The worker reported: "
-                                + str(exc)[:1200] + " " + PATCH_GUIDANCE + "Include the complete view_for "
+                                + str(exc)[:1200] + excerpt + " " + PATCH_GUIDANCE + "Include the complete view_for "
                                 "body and view_fields. Keep unchanged code out of changes.", PRIVATE_RULES_REVIEW)
                     guidance = " " + RULE_BODY_BINDINGS if phase == 0 else ""
                     if phase == 0 and repairing is not None:
@@ -2071,7 +2087,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                                     "as a string for each entry in order. Keep constraints and fields unchanged. "
                                     "Check each corrected string with check_json before returning. "
                                     + json.dumps(malformed), SCHEMA_REPAIR)
-                        return ("Repair the latest rules. The worker reported: " + str(exc)[:1500] + " "
+                        return ("Repair the latest rules. The worker reported: " + str(exc)[:1500] + excerpt + " "
                                 + PATCH_GUIDANCE + "Read server_code and unit_tests from read_game_draft if needed. "
                                 "Edit original fields only. Return only new or changed state_fields and view_fields "
                                 "with definition as a JSON object encoded as a string. Leave move_variants empty "
@@ -2091,7 +2107,7 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                         # A repair must pass the full checks again, including an empty edit.
                         repairing = payload
                         return ("Repair the Stage 3 presentation. The worker reported: " + str(exc)[:3000] +
-                                guidance + " " + PRESENTATION_EDITS + "The reduce field is only the body of "
+                                excerpt + guidance + " " + PRESENTATION_EDITS + "The reduce field is only the body of "
                                 "reduce(input, localState). Keep the other fields intact.", PRESENTATION_REPAIR)
                     return ("Complete the same stage again, returning the full corrected result. "
                             "The worker was unable to use your stage output: " + str(exc)[:3000] + guidance,
