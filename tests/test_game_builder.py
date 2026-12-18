@@ -1216,6 +1216,19 @@ def test_structured_display_recovers_metadata_but_validates_host_options():
             game_builder.authored_display(raw)
 
 
+def test_localization_stage_counts_each_distinct_caption_and_every_client_string():
+    draft = {"language": "es", "name": "A", "description": "B", "rules": "C", "ui_instructions": "D",
+             "walkthrough": {"steps": [{"text": "First"}, {}, {"text": "First"}, {"text": "Last"}]},
+             "declarative_ui": {"strings": {"a": "one", "b": "two", "c": "two"}}}
+    assert game_builder.translation_source(draft)["captions"] == ["First", "Last"]
+    schema = game_builder.localization_stage(draft)
+    assert set(schema["required"]) == set(game_builder.LOCALE_CODES) - {"es"}
+    for fields in schema["properties"].values():
+        for key, length in (("metadata", 4), ("captions", 2), ("client", 3)):
+            entry = fields["properties"][key]
+            assert entry["minItems"] == entry["maxItems"] == length
+
+
 @pytest.mark.parametrize("last_edit", [False, True])
 def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypatch, last_edit):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
@@ -1264,7 +1277,7 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
         assert isinstance(revised, ReviewTurn)
         changes = [{"field": "ui_instructions", "find": "a square", "source": "an empty square"}] if last_edit else []
         prompt, schema = advance(json.dumps({"changes": changes, "captions": []}))
-        assert schema is game_builder.LOCALIZATION_STAGE
+        assert schema["properties"]["es"]["properties"]["captions"]["minItems"] == 5
         assert ("Tap an empty square." if last_edit else "Tap a square.") in prompt
         assert call_tool("read_game_draft", {"fields": ["match_display", "name", "description", "rules"]}) == {
             "match_display": {"fixed_frame": True}, "name": "Example", "description": "Desc", "rules": "Rules"}
@@ -1333,7 +1346,7 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
         turn = advance(json.dumps({"changes": [{"field": "reduce", "source": "return {scene:{}};"}],
                                    "captions": []}))
         assert isinstance(turn, ReviewTurn)
-        assert advance('{"changes":[],"captions":[]}')[1] is game_builder.LOCALIZATION_STAGE
+        assert advance('{"changes":[],"captions":[]}')[1]["properties"]["es"]["properties"]["client"]["minItems"] >= 1
         raise game_builder.Published()
 
     monkeypatch.setattr(agent, "respond", respond)

@@ -426,11 +426,6 @@ VISUAL_REVIEW = output_object({
     **PRESENTATION_REPAIR["properties"],
 })
 TRANSLATED_LIST = {"type": "array", "items": {"type": "string", "minLength": 1}}
-LOCALIZATION_STAGE = output_object({
-    locale: output_object({"metadata": {**TRANSLATED_LIST, "minItems": 4, "maxItems": 4},
-                           "captions": {**TRANSLATED_LIST, "minItems": 5, "maxItems": 5}, "client": TRANSLATED_LIST})
-    for locale in LOCALE_CODES if locale != "en"
-})
 RULE_BODY_BINDINGS = (
     "In structured rules new_match has only ctx. After building the initial state, explicitly "
     "return {state: initialState, turn: [firstSeat]} with the actual starting seat. Both new_match and "
@@ -835,10 +830,22 @@ def random_selector(public):
             "return choices[Math.floor(ctx.random() * choices.length)];")
 
 
+def translation_captions(draft):
+    return list(dict.fromkeys(step["text"] for step in draft["walkthrough"]["steps"] if step.get("text")))
+
+
 def translation_source(draft):
     return {"metadata": [draft[k] for k in ("name", "description", "rules", "ui_instructions")],
-            "captions": [s["text"] for s in draft["walkthrough"]["steps"] if "text" in s],
+            "captions": translation_captions(draft),
             "client": list(draft["declarative_ui"]["strings"].values())}
+
+
+def localization_stage(draft):
+    fields = output_object({
+        name: {**TRANSLATED_LIST, "minItems": len(items), "maxItems": len(items)}
+        for name, items in translation_source(draft).items()
+    })
+    return output_object({locale: fields for locale in LOCALE_CODES if locale != draft.get("language", "en")})
 
 
 def translation_key(draft):
@@ -1403,15 +1410,16 @@ changes call request_game_approval unless the host supplied approval for that ex
                         raise BuildError("Save the walkthrough and presentation before localizing them.")
                     locales = set(LOCALE_CODES) - {draft.get("language", "en")}
                     translations = dict(draft.get("translations", {}))
-                    captions = list(dict.fromkeys(step["text"] for step in draft["walkthrough"]["steps"]
-                                                 if step.get("text")))
+                    captions = translation_captions(draft)
                     keys = tuple(draft["declarative_ui"].get("strings", {}))
                     for locale, values in args["locales"].items():
                         if locale not in locales:
                             raise BuildError("Use a supported translation language other than the source.")
-                        if any(not isinstance(value, str) or not value.strip()
-                               for key in ("metadata", "captions", "client") for value in values[key]):
-                            raise BuildError(f"Every translated field for {locale} needs text.")
+                        for key, count in (("metadata", 4), ("captions", len(captions)), ("client", len(keys))):
+                            if not isinstance(values[key], list) or len(values[key]) != count:
+                                raise BuildError(f"Supply exactly {count} entries in {locale}.{key} in source order.")
+                            if any(not isinstance(value, str) or not value.strip() for value in values[key]):
+                                raise BuildError(f"Every translated field in {locale}.{key} needs text.")
                         translations[locale] = {
                             **dict(zip(("display_name", "short_description", "game_logic_rules", "game_ui_rules"),
                                        values["metadata"], strict=True)),
@@ -1563,7 +1571,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                     "captions and client translate the matching arrays in order. Preserve placeholders. "
                     "Every item must contain text. Keep symbols, numbers and invariant strings unchanged. "
                     + json.dumps(translation_source(draft), ensure_ascii=False),
-                    LOCALIZATION_STAGE,
+                    localization_stage(draft),
                 )
 
             def advance(raw):
@@ -2280,7 +2288,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                                 "reduce(input, localState). Keep the other fields intact.", PRESENTATION_REPAIR)
                     return ("Complete the same stage again, returning the full corrected result. "
                             "The worker was unable to use your stage output: " + str(exc)[:3000] + guidance,
-                            (RULE_STAGE, PRESENTATION_STAGE, LOCALIZATION_STAGE)[phase])
+                            localization_stage(draft) if phase == 2 else (RULE_STAGE, PRESENTATION_STAGE)[phase])
                 phase += 1
                 corrections = 0
                 return following
