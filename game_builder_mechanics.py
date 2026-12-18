@@ -273,7 +273,7 @@ def _run(draft, mechanics, cases, ui, explore=False):
     from game_platform.game_contract import ContractLogic
 
     logic = ContractLogic(draft["server_code"], draft["unit_tests"])
-    renderer = DeclarativeLogic(draft["declarative_ui"]) if ui else None
+    renderer = DeclarativeLogic(draft["declarative_ui"], draft_diagnostics=True) if ui else None
     coverage = [dict(positive=0, negative=0, edge=0, ui=0) for _ in mechanics]
     evidence = []
     budget = 200 if explore else MAX_STEPS

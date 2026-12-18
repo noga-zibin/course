@@ -312,7 +312,7 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
     validate_cover(cover)
     steps = rehearsal["turns"]
     spec = draft["declarative_ui"]
-    ui = DeclarativeLogic(spec)
+    ui = DeclarativeLogic(spec, draft_diagnostics=True)
     card_game = draft.get("category") in CARD_CATEGORIES
     public = draft["all_state_public"]
     schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}

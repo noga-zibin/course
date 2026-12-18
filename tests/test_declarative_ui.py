@@ -423,3 +423,12 @@ def test_last_move_animation_hook_remains_inside_bounded_presentation_vm():
         ui = spec('const gameUI={reduce(){return {scene:{}};},getLastMoveAnimations(){'+body+'}};')
         with pytest.raises(DeclarativeUIError):
             DeclarativeLogic(ui).reduce(state_changed())
+
+
+def test_only_synthetic_draft_diagnostics_expose_reducer_errors():
+    broken = spec("const gameUI = {reduce() {throw new Error('internal detail')}};")
+    with pytest.raises(DeclarativeUIError) as error:
+        DeclarativeLogic(broken).reduce(state_changed())
+    assert "internal detail" not in str(error.value)
+    with pytest.raises(DeclarativeUIError, match="Draft reducer failed for state_changed.*internal detail"):
+        DeclarativeLogic(broken, draft_diagnostics=True).reduce(state_changed())

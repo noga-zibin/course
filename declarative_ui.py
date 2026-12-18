@@ -388,8 +388,9 @@ def validate_move_animations(spec, scene, animations):
 class DeclarativeLogic:
     """Stateless presentation VM; local state crosses the boundary only as JSON."""
 
-    def __init__(self, spec):
+    def __init__(self, spec, *, draft_diagnostics=False):
         validate_spec(spec)
+        self._draft_diagnostics = draft_diagnostics
         # Detach caller mutations so validation and execution use the same source.
         self.spec = json.loads(_encoded(spec, MAX_SPEC_BYTES, "Declarative package"))
 
@@ -460,6 +461,11 @@ class DeclarativeLogic:
         except (quickjs.JSException, ValueError, TypeError, RecursionError) as exc:
             if isinstance(exc, DeclarativeUIError):
                 raise
+            if self._draft_diagnostics and isinstance(exc, quickjs.JSException):
+                # Only isolated authoring against synthetic states opts in.
+                raise DeclarativeUIError(
+                    f"Draft reducer failed for {message['type']}: {str(exc)[:600]}"
+                ) from exc
             raise DeclarativeUIError("Presentation reducer failed or exceeded its time/memory limit") from exc
         validate_response(self.spec, response)
         if "make_move" in response:

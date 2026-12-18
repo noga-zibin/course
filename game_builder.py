@@ -1506,7 +1506,8 @@ specifies an exact additional change. If there is doubt, call request_game_appro
 
             def localize():
                 return (
-                    "Stage 4 of this same build: return all seven actual translations. "
+                    "Stage 4 of this same build: return all seven actual translations as structured output. "
+                    "The worker calls save_game_localizations once for you. Do not call it yourself. "
                     "metadata translates the four metadata entries in order. "
                     "captions and client translate the matching arrays in order. Preserve placeholders. "
                     + json.dumps({"metadata": [draft[k] for k in ("name", "description", "rules", "ui_instructions")],
