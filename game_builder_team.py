@@ -19,9 +19,12 @@ CASE = record(mechanic={"type": "integer"}, kind={"type": "string", "enum": ["po
               seed={"type": "integer"}, players={"type": "integer"}, script=TEXT)
 SUITE = record(cases={"type": "array", "items": CASE}, defect=TEXT)
 FIX_CASE = record(replacement=CASE, defect=TEXT)
-VERDICT = record(approved={"type": "boolean"}, findings={"type": "array", "items": TEXT},
+VERDICT = record(evidence={"type": "array", "items": TEXT},
+                 optional_polish={"type": "array", "items": TEXT},
+                 findings={"type": "array", "items": TEXT, "description":
+                           "Blocking failures only. Cite the violated requirement, observed and expected behavior."},
                  repair={"type": "string", "enum": ["none", "rules", "presentation", "tests"]},
-                 evidence={"type": "array", "items": TEXT})
+                 approved={"type": "boolean"})
 ADVICE = record(answer=TEXT)
 
 REVIEW = """You independently decide whether the exact candidate faithfully implements the player's game.
@@ -41,7 +44,10 @@ styling. Reject a UI defect when it prevents or misrepresents an essential actio
 the specific affected action and verify the symptom against the reducer and observed events. The
 renderer scales logical coordinates to fit. Never infer clipping or target sizes from logical units.
 Waiting frames show the active player's turn even to observers. Optional decoration, board styling,
-emphasis and aesthetic preferences are not release criteria. Give precise, actionable repairs for
+emphasis and aesthetic preferences belong in optional_polish. Approve with empty findings and
+repair=none if these are the only concerns. A correct, readable result does not require additional
+highlighting. For every blocking finding name the specific requirement, what goes wrong and
+what should happen. Give precise, actionable repairs for
 confirmed material defects. Include one short evidence
 entry per locked mechanic in order, citing observed behavior. With no checklist, summarize change
 evidence in one entry. Approve only with all essential actions supported and findings empty.
