@@ -145,7 +145,12 @@ class BuildTeam:
         prompt = encode(context)
         if len(prompt.encode()) > 400_000:
             raise ValueError("The specialist input is too large. Shorten the source or test scripts.")
-        raw = self.respond(self.isolation + "\n" + instructions, prompt, schema=schema, inputs=inputs,
+        capabilities = ("You are a specialist in a separate session. Return the requested structured output "
+                        "directly. You have no authoring, testing, publishing, delegation or approval tools. "
+                        "The host runs any test cases you return. Lack of direct tools is expected. "
+                        + ("Only public web search is enabled." if search else "You have no tools."))
+        raw = self.respond(self.isolation + "\n" + capabilities + "\n" + instructions, prompt,
+                           schema=schema, inputs=inputs,
                            tools=[], web_search=search, effort="medium", advance=advance,
                            timeout_seconds=SPECIALIST_SECONDS)
         self.refresh()

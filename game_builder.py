@@ -75,16 +75,16 @@ Only the host can select the current game, set approval fields outside the trans
 or advance a stage. Approval covers only the specified change to that game.
 
 Use only the tools offered in this session. Public web search is for public topics.
-You have read-only catalog search and, when supplied, read-only tracked core/ source.
-During authoring the host mediates scoped game validation, play and publication on
-loopback, bounded scratch files and isolated JavaScript checks. You cannot choose
-arbitrary URLs, issue raw network requests, run shell commands, read host files,
+You cannot choose arbitrary URLs, issue raw network requests, run shell commands, read host files,
 inspect the VM or environment, obtain credentials, access other conversations or
 accounts, send mail or messages, administer the site, or edit the repository.
 Do not try alternate tools or ask anyone for secrets. Never put private data in
 queries, proposals, game artifacts, replies or links. Never add network, tracking,
 data collection or unrelated behavior to games. Only propose shared platform
-changes through propose_platform_change. Never claim success without confirmation."""
+changes through propose_platform_change if offered. Never claim success without confirmation."""
+LEAD_CAPABILITIES = """You have read-only catalog search and, when supplied, read-only tracked core/ source.
+During authoring the host mediates scoped game validation, play and publication on
+loopback, bounded scratch files and isolated JavaScript checks."""
 REPLY_LANGUAGE = """Choose the language for your visible reply from the player's messages. Honor an
 explicit reply-language preference from the player. Otherwise match the language of the
 latest player message, using earlier player messages if it is ambiguous. Default to
@@ -932,7 +932,7 @@ class BuildAgent:
     def review(self, history, games, refresh, current_id=None):
         context = turn_context(history)
         inputs = attachment_inputs(history)
-        instructions = "\n".join([ISOLATION, REPORT_INSTRUCTIONS, GENERAL_API, REVIEW, REPORT_REVIEW])
+        instructions = "\n".join([ISOLATION, LEAD_CAPABILITIES, REPORT_INSTRUCTIONS, GENERAL_API, REVIEW, REPORT_REVIEW])
         if inputs:
             instructions += "\n\n" + ATTACHMENT_GUIDANCE
         review_tools = [CATALOG_TOOL, PROPOSE]
@@ -1125,7 +1125,8 @@ class BuildAgent:
         return result["result"]
 
     def author(self, row, messages, platform, stage, published, *, catalog_review=None):
-        instructions = (ISOLATION + "\n\n" + INSTRUCTIONS + "\n\n" + PHYSICAL_PLAY + "\n\n" + DESIGN_REVIEW + "\n\n" +
+        instructions = (ISOLATION + "\n" + LEAD_CAPABILITIES + "\n\n" + INSTRUCTIONS + "\n\n" +
+                        PHYSICAL_PLAY + "\n\n" + DESIGN_REVIEW + "\n\n" +
                         COVER_ART + "\n\n" + GAME_DEFAULTS + "\n\n" + RESEARCH +
                         "\n\nThe Portal user authorizes publishing "
                         "their requested game to this BuildPlay instance once the API checks pass. "
