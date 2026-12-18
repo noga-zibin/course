@@ -114,7 +114,8 @@ test('retrying previous opponents keeps the button visible and prevents a second
   await loginAs(page,owner);
   await page.goto(`/portal#match=${match.id}`);
   const retry=page.getByRole('button',{name:'Retry',exact:true});
-  await page.getByRole('button',{name:'Don’t send',exact:true}).click();
+  await expect(retry).toBeVisible();
+  await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
   await retry.click();
   await expect(spinner(retry)).toBeVisible({timeout:1000});
   await expect(retry).toBeDisabled();

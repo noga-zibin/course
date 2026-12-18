@@ -190,7 +190,7 @@ test('a failed direct game load offers a return to the catalog',async({page,requ
   const back=page.getByRole('button',{name:'Back to games',exact:true});
   await expect(back).toBeVisible();
   await expect(page.getByText('Loading game…',{exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:'Don’t send',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
   await back.click();
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
 });
