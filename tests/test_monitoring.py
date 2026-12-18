@@ -210,15 +210,18 @@ def test_ordinary_requests_and_client_mistakes_are_not_logged_as_problems(
 
 
 def test_slow_requests_are_logged_and_very_slow_ones_are_a_minor_alert(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    clock = Clock()
+    timer = SimpleNamespace(**vars(time))
+    timer.perf_counter = clock
+    monkeypatch.setattr(observability, "time", timer)
+
     def nap(seconds: float = 0.0) -> dict[str, float]:
-        time.sleep(seconds)
+        clock.now += seconds
         return {"slept": seconds}
 
     client, _ = client_for(MonitoringConfig(slow_request_ms=250, very_slow_request_ms=900), nap=nap)
-    client.get("/__nap?seconds=0.0")  # the first request of a new app is slower than the rest
-    caplog.clear()
     client.get("/__nap?seconds=0.0")
     assert events(caplog) == []
     client.get("/__nap?seconds=0.4")
@@ -226,7 +229,7 @@ def test_slow_requests_are_logged_and_very_slow_ones_are_a_minor_alert(
     slow, very_slow = events(caplog, "request_slow"), events(caplog, "request_very_slow")
     assert [(e["level"], e["alert"], e["query"]) for e in slow] == [("WARNING", None, {"seconds": "0.4"})]
     assert [(e["level"], e["alert"], e["query"]) for e in very_slow] == [("ERROR", "minor", {"seconds": "1.0"})]
-    assert slow[0]["duration_ms"] >= 400 and very_slow[0]["duration_ms"] >= 1000
+    assert (slow[0]["duration_ms"], very_slow[0]["duration_ms"]) == (400, 1000)
 
 
 def test_a_request_that_never_finishes_is_reported_once_with_every_threads_stack(
