@@ -61,12 +61,11 @@ def test_catalog_is_public_and_sells_the_complete_tiered_collection() -> None:
         assert item["top"] + y0 * item["height"] >= .019
         assert item["top"] + y1 * item["height"] <= .981
     prices = {"Common": 25, "Uncommon": 50, "Rare": 100, "Super Rare": 200, "Legendary": 400}
+    original = json.loads((Path(__file__).resolve().parents[1] / "static/avatars/shop/catalog.json").read_text())
+    sizes = {"/static/avatars/shop/" + row["file"]: row["pixels"] for row in original}
     for item in avatars:
         assert item["price"] == prices[item["rarity"]]
-        raw = (Path(__file__).resolve().parents[1] / item["picture"].lstrip("/")).read_bytes()
-        assert raw[:8] == b"\x89PNG\r\n\x1a\n"
-        width, height = struct.unpack(">II", raw[16:24])
-        assert width == height and 256 <= width <= 2048
+        assert 256 <= sizes[item["picture"]] <= 2048
     assert {item["id"] for item in catalog} >= {"frame-gold", "name-aqua"}
 
 

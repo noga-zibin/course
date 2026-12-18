@@ -1,0 +1,35 @@
+// The service controls presentation only. Handlers, permission checks and
+// routes come from this binary, including when an older app sees a new ID.
+export const drawerItems = ['chats','calls','games','matches','daily-seed','streak','leaderboard',
+  'record','notifications','store','account','build','approvals'] as const;
+export type DrawerItemId = typeof drawerItems[number];
+export type Presentation = {
+  menu: DrawerItemId[];
+  showWelcome: boolean;
+  showSearch: boolean;
+  showProposal: boolean;
+  showFavorites: boolean;
+  showRecent: boolean;
+  carouselPageSize: number;
+  rollingRows: string[];
+};
+
+export function presentation(raw: unknown): Presentation {
+  const config = raw && typeof raw === 'object' ? raw as Record<string,unknown> : {};
+  const hidden = new Set(Array.isArray(config.hidden) ? config.hidden : []);
+  const order = Array.isArray(config.menu) ? config.menu : [];
+  const known = (id: unknown): id is DrawerItemId => drawerItems.some(item => item === id);
+  // A partial order moves the named items to the top. Only hidden suppresses an item.
+  const menu = [...new Set([...order.filter(known), ...drawerItems])].filter(id => !hidden.has(id));
+  const size = config.carouselPageSize;
+  return {
+    menu: menu.length ? menu : [...drawerItems],
+    showWelcome: config.showWelcome !== false,
+    showSearch: config.showSearch !== false,
+    showProposal: config.showProposal !== false,
+    showFavorites: config.showFavorites !== false,
+    showRecent: config.showRecent !== false,
+    carouselPageSize: typeof size === 'number' && Number.isInteger(size) && size >= 4 && size <= 40 ? size : 10,
+    rollingRows: Array.isArray(config.rollingRows) ? config.rollingRows.filter(id => typeof id === 'string') : [],
+  };
+}

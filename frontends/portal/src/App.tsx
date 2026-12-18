@@ -555,7 +555,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     gamesLabel:t('ui.portal.nav_games','Games'),matchesLabel:t('ui.portal.nav_matches','Matches'),
     onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onApprovals:()=>openApproval(''),onChats:()=>{setFriendCode('');setFriend('');setChat('');if(fullChats)setShareSession(n=>n+1);navigate('chats');},
   };
-  const drawerItems=<PortalDrawerItems baseUrl={p.baseUrl} account={p.account} unread={p.unreadNotifications} ready={p.ready}
+  const drawerItems=<PortalDrawerItems menu={p.presentation?.menu} baseUrl={p.baseUrl} account={p.account} unread={p.unreadNotifications} ready={p.ready}
         {...navigationProps} attention={p.attentionCounts} selected={gameVisible||screen==='local'?'matches':screen}
         onAccount={()=>openHeaderDialog('account')} onNotifications={()=>openHeaderDialog('inbox')} onStore={()=>navigate('store')}/>;
   const chatBanner=notificationBanner&&chatReceipt(notificationBanner.url,p.baseUrl);

@@ -2518,6 +2518,7 @@ def _encode_game_bundle(bundle, code: str) -> PublicPayload:
         locale=code,
         direction=i18n.get_locale(code).direction,
         version=i18n.catalog_version(code),
+        interface_copy=i18n.interface_copy(code),
         messages=i18n.messages(code),
     )
     body = json.dumps(
@@ -2552,6 +2553,7 @@ def get_catalog(
 def _catalog_payload(code: str, prefix: str, fallback: bool) -> tuple[PublicPayload, str]:
     version = i18n.catalog_version(code, fallback=fallback, prefix=prefix)
     body = CatalogOut(locale=code, direction=i18n.get_locale(code).direction, version=version,
+                      interface_copy={} if prefix else i18n.interface_copy(code),
                       messages=i18n.messages(code, fallback=fallback, prefix=prefix))
     return PublicPayload.build(body.model_dump_json().encode()), version
 
@@ -2742,6 +2744,23 @@ def index() -> FileResponse:
 @debug_router.get("/auth/app-login", include_in_schema=False)
 def portal() -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/index.html")
+
+
+@debug_router.get("/static/avatars/{filename:path}", include_in_schema=False)
+def avatar_png(request: Request, filename: str) -> Response:
+    from game_platform import avatars
+    catalog = avatars.current
+    row = catalog.images.get(filename)
+    if row is None:
+        if catalog.blobs is None and "/static/avatars/" + filename in avatars.LOCAL_PATHS:
+            # Local demos without Firestore have no user data or production artwork.
+            return FileResponse(_STATIC_DIR / "portal-icon-192.png")
+        raise HTTPException(404)
+    etag = f'"{row.sha256}"'
+    headers = {"ETag": etag, "Cache-Control": "public, no-cache", "X-Content-Type-Options": "nosniff"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(avatars.read_png(catalog, row), media_type="image/png", headers=headers)
 
 
 @debug_router.get("/portal-entry.json", include_in_schema=False)

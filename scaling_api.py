@@ -8,7 +8,7 @@ from google.api_core.exceptions import DeadlineExceeded, ServiceUnavailable
 from game_platform.schemas import (
     CursorPageOut, GameSummaryOut, MatchOut, UserOut, MoveOut,
 )
-from game_platform.game_catalog import game_categories
+from game_platform import app_content
 from game_platform.move_history import history_prefix
 from game_platform.paging import decode_cursor, encode_cursor
 from game_platform.public_payload import PublicPayload, cached_public_payload
@@ -40,6 +40,7 @@ def install(app):
     def capabilities(platform: Platform):
         enabled = getattr(platform._store, "scalable", False)
         return {
+            "portal": app_content.portal.settings(),
             "pagination": enabled,
             "messenger_delta": enabled,
             "saved_contacts": enabled,
@@ -51,9 +52,6 @@ def install(app):
         }
 
     game_page_out = CursorPageOut[GameSummaryOut]
-    category_manifest = PublicPayload.build(JSONResponse(
-        [{"id": row.id, "title": row.title} for row in game_categories()]
-    ).body)
 
     @app.get("/v2/games/popular", response_model=game_page_out)
     def popular_games(request: Request, platform: Platform, limit: int = Query(8, ge=1, le=100),
@@ -75,7 +73,8 @@ def install(app):
 
     @app.get("/v2/games/carousels")
     def catalog_carousels(request: Request):
-        return category_manifest.response(request)
+        rows = [row.public() for row in app_content.portal.categories if row.visible]
+        return PublicPayload.build(JSONResponse(rows).body).response(request, headers={"Cache-Control": "no-cache"})
 
     @app.get("/v2/games/carousels/{category}", response_model=game_page_out)
     def category_games(request: Request, platform: Platform, category: str,

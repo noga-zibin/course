@@ -261,3 +261,18 @@ test('game details and browsing share the left drawer without a full-screen butt
     await expect(focus).toHaveCount(0);
   }
 });
+
+test('server order, hidden links and English wording apply to the left menu',async({page})=>{
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{
+    portal:{menu:['matches','chats','approvals'],hidden:['calls','store'],showProposal:false},
+  }}));
+  await page.route('**/i18n/bundle/en',route=>route.fulfill({json:{
+    catalog:{messages:{},interface_copy:{Chats:'Messages'}},games:{},
+  }}));
+  await page.goto('/portal');
+  await openMatchMenu(page);
+  const actions=page.getByTestId('drawer-items').getByRole('button');
+  await expect(actions.nth(0)).toHaveAttribute('data-testid','header-matches');
+  await expect(actions.nth(1)).toHaveAccessibleName('Messages');
+  for(const hidden of ['calls','store','approvals'])await expect(page.getByTestId('header-'+hidden)).toHaveCount(0);
+});

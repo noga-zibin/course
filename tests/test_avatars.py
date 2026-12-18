@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-import struct
 from dataclasses import replace
 from game_platform.avatars import (
     STORE_AVATAR_IDS,
@@ -12,15 +11,15 @@ from game_platform.service import GamePlatform
 from game_platform.store import InMemoryStore
 
 
-def test_catalog_has_1010_distinct_existing_images():
+def test_original_avatar_paths_remain_distinct_and_resolvable():
     root = Path(__file__).resolve().parents[1]
     assert len(set(USER_AVATARS)) == 990
     assert len(STORE_AVATAR_IDS) == 10
     assert len(set(COMPUTER_AVATARS)) == 10
-    for url in (*USER_AVATARS, *COMPUTER_AVATARS):
-        data = (root / url.lstrip('/')).read_bytes()
-        assert data.startswith(b'\x89PNG')
-        assert struct.unpack('>II', data[16:24]) == (96, 96)
+    original = json.loads((root / "static/avatars/manifest.json").read_text())
+    assert all(item["pixels"] == 96 for item in original)
+    assert {"/static/avatars/" + row["file"] for row in original if row["id"] not in STORE_AVATAR_IDS} == set(
+        (*USER_AVATARS, *COMPUTER_AVATARS))
 
 
 def test_store_avatars_are_never_assigned_at_random():

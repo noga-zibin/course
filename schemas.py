@@ -43,7 +43,7 @@ from game_platform.models import (
     WebPushSubscription,
 )
 from game_platform.cosmetics import (
-    COSMETICS,
+    catalog as current_cosmetics,
     Cosmetic,
     display_picture,
     worn_frame_id,
@@ -362,7 +362,7 @@ class CosmeticOut(BaseModel):
 
 
 def cosmetics_catalog() -> list[CosmeticOut]:
-    return [CosmeticOut.of(cosmetic) for cosmetic in COSMETICS if cosmetic.available]
+    return [CosmeticOut.of(cosmetic) for cosmetic in current_cosmetics() if cosmetic.available]
 
 
 class StoreLookRequest(_Request):
@@ -1318,6 +1318,7 @@ class CatalogOut(BaseModel):
     # Changes exactly when a text does; also the ETag, so clients can cache the catalog.
     version: str
     messages: dict[str, str]
+    interface_copy: dict[str, str] = {}
 
 
 # Invites and referrals

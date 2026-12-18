@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from game_platform import avatars
 from game_platform.avatars import STORE_AVATAR_IDS
 from game_platform.models import User
 
@@ -131,7 +132,17 @@ COSMETICS = (*_BACKGROUNDS, *_FRAMES, *_NAME_COLORS, *_NAME_EFFECTS, *_AVATARS, 
 _BY_ID = {cosmetic.id: cosmetic for cosmetic in COSMETICS}
 
 
+def catalog():
+    shop = avatars.current.shop
+    if shop is None:
+        return COSMETICS
+    return (*_BACKGROUNDS, *_FRAMES, *_NAME_COLORS, *_NAME_EFFECTS, *shop.values(), *_LEGACY_AVATARS)
+
+
 def find_cosmetic(cosmetic_id: str) -> Cosmetic | None:
+    shop = avatars.current.shop
+    if shop is not None and cosmetic_id in shop:
+        return shop[cosmetic_id]
     return _BY_ID.get(cosmetic_id)
 
 

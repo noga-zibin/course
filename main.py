@@ -166,6 +166,7 @@ def main() -> None:
     )
     monitor = observability.Monitor(config.monitoring)
     store: SavingStore
+    content = None
     prepared = None
     ram_client = None
     if config.firestore.enabled:
@@ -186,6 +187,9 @@ def main() -> None:
         )
         from game_platform import deployment_cache
 
+        from game_platform.app_content import Content
+        content = Content(client, config.firestore.namespace)
+        content.load()
         prepared = deployment_cache.open_prepared(args.config, config.firestore)
         if standby and prepared is None:
             raise RuntimeError("Standby requires a prepared cache for this revision")
@@ -336,9 +340,8 @@ def main() -> None:
             for store_key in NAMES:
                 platform.review_player(store_key)
         # Finish seeding public responses before workers can invalidate them.
-        if config.firestore.enabled:
-            from game_platform import offline_copy
-            offline_copy.install(app, client, config.firestore.namespace)
+        if content is not None:
+            content.follow(store)
         if config.monitoring.cloud_metrics_enabled:
             reporter.start()
         monitor.start()
@@ -376,6 +379,8 @@ def main() -> None:
         else:
             uvicorn.run(app, **options)
     finally:
+        if content is not None:
+            content.close()
         if prepared is not None:
             prepared.close()
         monitor.stop()

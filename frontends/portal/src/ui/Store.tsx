@@ -84,7 +84,7 @@ export function Store() {
           me ? p.actions.request('GET', `/users/${encodeURIComponent(me)}`) : null,
         ]);
         if (!current) return;
-        setCatalog(items);
+        setCatalog(items.map((item:Cosmetic)=>({...item,name:copyText(item.name)})));
         setWallet({scope, value: owned});
         setProfile(record);
         setError('');
@@ -93,7 +93,7 @@ export function Store() {
       }
     })();
     return () => {current = false;};
-  }, [me, p.baseUrl, scope]);
+  }, [me, p.baseUrl, scope, p.locale]);
 
   useEffect(()=>{
     let active=true;setFavorites([]);setDetail(null);setReviewOpen(false);

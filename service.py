@@ -32,7 +32,8 @@ from game_platform.paging import Page, decode_cursor, encode_cursor, page_size
 import logging
 
 from game_platform import daily_seed, game_messages, game_text, i18n, observability
-from game_platform.avatars import user_avatar, USER_AVATARS, STORE_AVATARS, computer_avatar
+from game_platform import avatars
+from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
 from game_platform import core_rewards
 from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics
 from game_platform.models import (
@@ -1194,8 +1195,7 @@ class GamePlatform:
                     raise InvalidRequestError("unknown theme")
                 changes["theme"] = theme
             if picture_url is not None and picture_url != user.picture_url:
-                if picture_url not in core_rewards.CATALOG_AVATARS:
-                    raise InvalidRequestError("picture_url is not a catalog avatar")
+                self._check_avatar(user, picture_url)
                 changes["picture_url"] = picture_url
             if message_previews_enabled is not None:
                 changes["message_previews_enabled"] = message_previews_enabled
@@ -2872,15 +2872,20 @@ class GamePlatform:
     def page_game_category(self, category: str, *, limit: int, cursor: str | None,
                            catalog: GameCatalog | None = None) -> Page[Game]:
         page_size(limit)
+        from game_platform.app_content import sources_for
+        sources = sources_for(category)
         scope = ["game-category", category]
+        if sources != (category,):
+            scope.append(list(sources))
         start = int(decode_cursor(scope, cursor) or 0)
         if start < 0:
             raise ValueError("invalid game category cursor")
         if catalog is None:
             catalog = self.game_catalog()
-        if category not in catalog.rows:
+        if any(key not in catalog.rows for key in sources):
             raise NotFoundError("game category not found")
-        ids = catalog.category_ids(category, now=self._clock())
+        now = self._clock()
+        ids = tuple(dict.fromkeys(game for key in sources for game in catalog.category_ids(key, now=now)))
         return self._page_catalog_games(catalog, ids, scope, start, limit)
 
     @staticmethod
@@ -6513,6 +6518,8 @@ class GamePlatform:
             user = self._require_user(caller_id)
             if cosmetic.id in user.owned_cosmetic_ids:
                 raise ConflictError("you already own this cosmetic")
+            if not cosmetic.available:
+                raise ConflictError("this cosmetic is no longer for sale")
             if user.token_balance < cosmetic.price:
                 raise ConflictError("you don't have enough tokens")
             self._record_token_movement(user, -cosmetic.price, reason="cosmetic_purchase")
@@ -8248,22 +8255,25 @@ class GamePlatform:
                 "picture_url": user.picture_url,
                 "catalog": [
                     {"picture_url": picture,
-                     "owned": picture in USER_AVATARS or picture in owned_pictures,
+                     "owned": picture in avatars.current.users or picture in owned_pictures,
                      "selected": picture == user.picture_url}
-                    for picture in core_rewards.CATALOG_AVATARS
+                    for picture in (*avatars.current.users, *STORE_AVATARS)
                 ],
             }
+
+    def _check_avatar(self, user, picture_url):
+        if picture_url in avatars.current.users:
+            return
+        if picture_url not in STORE_AVATARS:
+            raise InvalidRequestError("picture_url is not a catalog avatar")
+        item = core_rewards._avatar_item_id(picture_url)
+        if item not in user.owned_store_item_ids and item not in user.owned_cosmetic_ids:
+            raise ConflictError("you don't own this avatar")
 
     def choose_avatar(self, *, caller_id: str, picture_url: str) -> User:
         """Persist an allow-list avatar choice on the caller's record."""
         with self._lock:
             user = self._resolve_replaced(self._require_user(caller_id))
-            if picture_url not in core_rewards.CATALOG_AVATARS:
-                raise InvalidRequestError("picture_url is not a catalog avatar")
-            if picture_url in STORE_AVATARS:
-                panel = self.avatar_panel(caller_id=caller_id)
-                owned = {row["picture_url"] for row in panel["catalog"] if row["owned"]}
-                if picture_url not in owned:
-                    raise ConflictError("you don't own this avatar")
+            self._check_avatar(user, picture_url)
             return self.update_user(
                 caller_id=caller_id, user_id=user.id, picture_url=picture_url)

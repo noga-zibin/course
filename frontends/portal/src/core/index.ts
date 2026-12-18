@@ -1,3 +1,4 @@
+import {presentation} from './presentation';
 import {readTurnFeedback, turnFeedbackText, type TurnFeedback} from '../game/matchBoardLayout';
 import {requiresPassAndPlayHandoff, usesPublicRulesState} from './public-game-state';
 import {matchPlayerLabel} from './player-label';
@@ -29,7 +30,7 @@ import {cachedMatchIds, cachedMatchId, reconcileMatchCache, removeCachedMatches}
 import * as storage from '../platform/storage';
 import { loadAccounts, saveAccounts, loadCurrentAccount, saveCurrentAccount } from '../platform/credentials';
 import { isOnline, watchConnectivity } from '../platform/connectivity';
-import { configureI18n, setLocale, getLocale, getDirection, gameTexts, localizeGame, subscribeI18n, t, copyText } from '../platform/i18n';
+import { refreshInterface, configureI18n, setLocale, getLocale, getDirection, gameTexts, localizeGame, subscribeI18n, t, copyText } from '../platform/i18n';
 import bundledV1 from './bundled-tictactoe.json';
 import bundledUpdate from './bundled-tictactoe-outcome.json';
 import bundledPublic from './bundled-tictactoe-public.json';
@@ -125,6 +126,8 @@ export class PortalStore {
   private addressBookRevision = 0;
   private paginatedCarousels = false;
   private categoryCarousels = false;
+  private refreshPresentation?: () => Promise<void>;
+  private presentationAfter = 0;
   private carouselCapabilitiesKnown = false;
   private categoryRefresh: {generation: number; after: number} | undefined;
   private carouselRequests = new Map<string, {cursor: string | null; load: Promise<void>}>();
@@ -496,7 +499,7 @@ export class PortalStore {
       // card can be added or the server signals the end.
       do {
         visited.add(cursor);
-        const params = new URLSearchParams({limit: String(CAROUSEL_PAGE_SIZE)});
+        const params = new URLSearchParams({limit: String(this.state.presentation?.carouselPageSize ?? CAROUSEL_PAGE_SIZE)});
         if (cursor) params.set('cursor', cursor);
         const response = await this.read(`/v2${path}?${params}`, false, undefined, false);
         guard();
@@ -506,8 +509,9 @@ export class PortalStore {
     }
     guard();
     if (!Array.isArray(items)) throw new Error('Invalid game carousel response');
-    // The rolling New Games window can expire cards from any previously loaded page.
-    const keepTail = !more && paged && kind !== categoryKey('new') && kind !== categoryKey('popular') &&
+    // Rolling rows can lose cards from any previously loaded page.
+    const rolling = this.state.presentation?.rollingRows.some(id=>kind===categoryKey(id));
+    const keepTail = !more && paged && !rolling &&
       this.expandedCarouselGeneration[kind] === this.generation;
     const refreshedIds = new Set(items.map(game => game.id));
     const games = (more ? unique([...previous, ...items]) :
@@ -800,7 +804,7 @@ export class PortalStore {
       const applyCapabilities=(result:Record<string,unknown>)=>{
         this.paginated=result.pagination===true;
         this.messengerDelta=result.messenger_delta===true;
-        this.patch({messengerAvailable:this.messengerDelta, supportsSavedContacts:result.saved_contacts===true});
+        this.patch({presentation:presentation(result.portal), messengerAvailable:this.messengerDelta, supportsSavedContacts:result.saved_contacts===true});
         this.paginatedCarousels=result.game_carousels===true;
         this.categoryCarousels=result.catalog_carousels===true;
         if (!this.categoryCarousels) this.patch({gameCategories: [], categoryGames: {}});
@@ -813,6 +817,12 @@ export class PortalStore {
         receivedCapabilities=true;
         void storage.setItem(capabilityKey,JSON.stringify(result)).catch(()=>{});
       };
+      this.refreshPresentation = async()=>{
+        if(localOnly || !isOnline() || this.state.baseUrl!==base || Date.now()<this.presentationAfter)return;
+        this.presentationAfter=Date.now()+60_000;
+        await Promise.all([refreshCapabilities().catch(()=>{}),refreshInterface()]);
+      };
+      this.presentationAfter=Date.now()+60_000;
       const capabilities=localOnly?Promise.resolve():(async()=>{
         try {
           const saved=await storage.getItem(capabilityKey);
@@ -849,7 +859,10 @@ export class PortalStore {
     const guard = this.capture();
     const pending = (async () => {
       if(capabilities)await capabilities;
-      if(!startup)await this.reloadData();
+      if(!startup) {
+        await this.reloadData();
+        void this.refreshPresentation?.().catch(()=>{});
+      }
       guard();
       if (this.localOnly) { this.patch({ network: false }); return; }
       const syncAccountWork = () => this.state.account && isOnline()

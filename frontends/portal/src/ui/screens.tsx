@@ -116,7 +116,8 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
     games.length,uris,viewport]);
   const loadMore = () => {if (near && p.cursors[kind]) void (savedGamesRow ? p.actions.loadMore('savedGames') : p.actions.loadMoreGames(kind as GameCarousel)).catch(()=>{});};
   const prefetch = useRef({loadMore, index: 0});
-  prefetch.current = {loadMore, index: games.length >= CAROUSEL_PAGE_SIZE ? games.length - CAROUSEL_PAGE_SIZE / 2 - 1 : Infinity};
+  const pageSize = p.presentation?.carouselPageSize ?? CAROUSEL_PAGE_SIZE;
+  prefetch.current = {loadMore, index: games.length >= pageSize ? games.length - pageSize / 2 - 1 : Infinity};
   const onViewableItemsChanged = useRef(({viewableItems}: {viewableItems: {index?: number | null}[]}) => {
     const {index, loadMore} = prefetch.current;
     if (viewableItems.some(item => typeof item.index === 'number' && item.index >= index)) loadMore();
@@ -168,23 +169,26 @@ function GameCardSeparator() {return <View style={{width:GAME_CARD_GAP}}/>;}
 
 export function Catalog({viewport}: {viewport: CatalogViewport}) {
   const {p,navigate,openAccount} = useApp(), t=useText();
-  const personalRowCount=(p.account?1:0)+(p.account&&p.savedGames.length?1:0);
+  const settings=p.presentation;
+  const favorites=!!p.account&&p.savedGames.length>0&&settings?.showFavorites!==false;
+  const recent=!!p.account&&settings?.showRecent!==false;
+  const personalRowCount=Number(favorites)+Number(recent);
   const covers=useMemo(()=>new CatalogCovers(),[p.baseUrl,p.account?.id,p.network]);
   useEffect(()=>()=>covers.close(),[covers]);
   useEffect(()=>viewport.subscribe(covers.schedule),[viewport,covers]);
   return <CoversContext.Provider value={covers}>
     <View style={{gap:10}}><Title>{t('ui.games.title','Let’s play.')}</Title><Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy></View>
-    <GameSearch/>
-    {!p.account && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}
-    {p.account&&p.savedGames.length>0&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={t('ui.games.favorites','Favorites')}/>}
-    {p.account&&<GameCarouselRow viewport={viewport} rowIndex={p.savedGames.length?1:0} kind="recentGames" title={t('ui.games.recent','Recently played')}/>}
+    {settings?.showSearch!==false&&<GameSearch/>}
+    {!p.account && settings?.showWelcome!==false && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}
+    {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={t('ui.games.favorites','Favorites')}/>}
+    {recent&&<GameCarouselRow viewport={viewport} rowIndex={favorites?1:0} kind="recentGames" title={t('ui.games.recent','Recently played')}/>}
     {p.gameCategories.length ? p.gameCategories.map((row,index) =>
-      <GameCarouselRow viewport={viewport} key={row.id} rowIndex={index+personalRowCount} kind={categoryKey(row.id)} title={t(`ui.games.category.${row.id}`,row.title)}/>)
+      <GameCarouselRow viewport={viewport} key={row.id} rowIndex={index+personalRowCount} kind={categoryKey(row.id)} title={row.titles?.[p.locale]??(row.custom?copyText(row.title):t(`ui.games.category.${row.id}`,row.title))}/>)
       : <GameCarouselRow viewport={viewport} rowIndex={personalRowCount} kind="popularGames" title={t('ui.games.popular','Popular games')}/>}
-    <Card>
+    {settings?.showProposal!==false&&<Card>
       <Title small>{t('ui.proposal.title','Missing a game? Propose it')}</Title>
       <Row><Button secondary onPress={()=>navigate('build')}>{t('ui.proposal.submit','Propose a game')}</Button></Row>
-    </Card>
+    </Card>}
     {Platform.OS === 'web' && <a href="/privacy" style={{color:colors.blue,alignSelf:'flex-start'}}>{copyText('Privacy')}</a>}
   </CoversContext.Provider>;
 }

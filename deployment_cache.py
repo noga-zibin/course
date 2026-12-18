@@ -32,7 +32,7 @@ def _fingerprint(client, namespace):
     # Legacy namespaces can still read individual translation rows.
     digest = hashlib.sha256()
     meta = client.collection(f"{namespace}_meta").document("translations").get()
-    kinds = ["games", "translation_bundles"]
+    kinds = ["games", "translation_bundles", "app_content"]
     if not (meta.to_dict() or {}).get("bundled"):
         kinds.append("translations")
     for kind in kinds:
@@ -52,6 +52,8 @@ def prepare(config_path, revision):
     path = config_path.with_suffix(".startup.zip")
     try:
         fingerprint = _fingerprint(client, db.namespace)
+        from game_platform.app_content import Content
+        Content(client, db.namespace).load()
         # Construction runs the normal schema diagnostic. No writer, HTTP server,
         # notification delivery, translation provider or game worker is started.
         platform = GamePlatform(store=store)

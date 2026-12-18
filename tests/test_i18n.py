@@ -96,8 +96,7 @@ def _error_messages_in_the_code() -> list[tuple[str, int, str]]:
 
 
 def test_every_error_message_in_the_code_has_a_catalog_entry() -> None:
-    """When this fails, add an `error.*` entry to every locales/*.json file for the new
-    message (the English text must match what the code raises)."""
+    """Add the English error contract and publish translations through Firestore."""
     messages = _error_messages_in_the_code()
     assert len(messages) > 30  # the scan found the errors
     untranslated = [
@@ -154,10 +153,10 @@ def test_the_response_language_prefers_explicit_then_saved_then_accept_language(
 
 
 def test_translate_fills_placeholders_and_falls_back_to_english() -> None:
-    assert i18n.translate("ui.match.moves_count", "de", count=3) == "Züge: 3"
-    assert i18n.translate("ui.match.moves_count", "en", count=3) == "Moves: 3"
+    assert i18n.translate("ui.match.player_n", "de", number=3) == "Spieler 3"
+    assert i18n.translate("ui.match.player_n", "en", number=3) == "Player 3"
     assert i18n.translate("no.such.key", "fr") == "no.such.key"
-    assert i18n.translate("ui.match.waiting_for", "es") == "Esperando a {name}"
+    assert i18n.translate("ui.match.won", "es") == "{name} ganó"
 
 
 def test_errors_are_translated_by_matching_their_english_text() -> None:
@@ -520,3 +519,11 @@ def test_every_error_page_text_exists_in_every_language() -> None:
             page = _error_page_content(status, code)
             assert str(status) in page
             assert "ui.error_page" not in page, f"{code} {status}: a key is missing"
+
+
+def test_every_translation_has_a_consumer():
+    from game_platform.tools.translation_usage import COPY, unused
+
+    unused_keys, unused_copy = unused(_catalog("en"), json.loads(COPY.read_text()))
+    assert sorted(unused_keys) == [], "Remove obsolete platform messages from Firestore and the English contract"
+    assert sorted(unused_copy) == [], "Remove unused Portal copy and refresh the pinned dictionary"

@@ -1,842 +1,107 @@
 [
-  {
-    "id": "avatar-animal-ant",
-    "animal": "ant",
-    "name": "Ant",
-    "rarity": "Common",
-    "price": 25,
-    "file": "ant.png"
-  },
-  {
-    "id": "avatar-animal-bat",
-    "animal": "bat",
-    "name": "Bat",
-    "rarity": "Common",
-    "price": 25,
-    "file": "bat.png"
-  },
-  {
-    "id": "avatar-animal-bee",
-    "animal": "bee",
-    "name": "Bee",
-    "rarity": "Common",
-    "price": 25,
-    "file": "bee.png"
-  },
-  {
-    "id": "avatar-animal-butterfly",
-    "animal": "butterfly",
-    "name": "Butterfly",
-    "rarity": "Common",
-    "price": 25,
-    "file": "butterfly.png"
-  },
-  {
-    "id": "avatar-animal-canary",
-    "animal": "canary",
-    "name": "Canary",
-    "rarity": "Common",
-    "price": 25,
-    "file": "canary.png"
-  },
-  {
-    "id": "avatar-animal-chicken",
-    "animal": "chicken",
-    "name": "Chicken",
-    "rarity": "Common",
-    "price": 25,
-    "file": "chicken.png"
-  },
-  {
-    "id": "avatar-animal-cow",
-    "animal": "cow",
-    "name": "Cow",
-    "rarity": "Common",
-    "price": 25,
-    "file": "cow.png"
-  },
-  {
-    "id": "avatar-animal-crab",
-    "animal": "crab",
-    "name": "Crab",
-    "rarity": "Common",
-    "price": 25,
-    "file": "crab.png"
-  },
-  {
-    "id": "avatar-animal-donkey",
-    "animal": "donkey",
-    "name": "Donkey",
-    "rarity": "Common",
-    "price": 25,
-    "file": "donkey.png"
-  },
-  {
-    "id": "avatar-animal-duck",
-    "animal": "duck",
-    "name": "Duck",
-    "rarity": "Common",
-    "price": 25,
-    "file": "duck.png"
-  },
-  {
-    "id": "avatar-animal-ferret",
-    "animal": "ferret",
-    "name": "Ferret",
-    "rarity": "Common",
-    "price": 25,
-    "file": "ferret.png"
-  },
-  {
-    "id": "avatar-animal-gecko",
-    "animal": "gecko",
-    "name": "Gecko",
-    "rarity": "Common",
-    "price": 25,
-    "file": "gecko.png"
-  },
-  {
-    "id": "avatar-animal-goat",
-    "animal": "goat",
-    "name": "Goat",
-    "rarity": "Common",
-    "price": 25,
-    "file": "goat.png"
-  },
-  {
-    "id": "avatar-animal-goldfish",
-    "animal": "goldfish",
-    "name": "Goldfish",
-    "rarity": "Common",
-    "price": 25,
-    "file": "goldfish.png"
-  },
-  {
-    "id": "avatar-animal-goose",
-    "animal": "goose",
-    "name": "Goose",
-    "rarity": "Common",
-    "price": 25,
-    "file": "goose.png"
-  },
-  {
-    "id": "avatar-animal-guinea-pig",
-    "animal": "guinea-pig",
-    "name": "Guinea Pig",
-    "rarity": "Common",
-    "price": 25,
-    "file": "guinea-pig.png"
-  },
-  {
-    "id": "avatar-animal-hedgehog",
-    "animal": "hedgehog",
-    "name": "Hedgehog",
-    "rarity": "Common",
-    "price": 25,
-    "file": "hedgehog.png"
-  },
-  {
-    "id": "avatar-animal-horse",
-    "animal": "horse",
-    "name": "Horse",
-    "rarity": "Common",
-    "price": 25,
-    "file": "horse.png"
-  },
-  {
-    "id": "avatar-animal-ladybug",
-    "animal": "ladybug",
-    "name": "Ladybug",
-    "rarity": "Common",
-    "price": 25,
-    "file": "ladybug.png"
-  },
-  {
-    "id": "avatar-animal-lobster",
-    "animal": "lobster",
-    "name": "Lobster",
-    "rarity": "Common",
-    "price": 25,
-    "file": "lobster.png"
-  },
-  {
-    "id": "avatar-animal-pigeon",
-    "animal": "pigeon",
-    "name": "Pigeon",
-    "rarity": "Common",
-    "price": 25,
-    "file": "pigeon.png"
-  },
-  {
-    "id": "avatar-animal-quail",
-    "animal": "quail",
-    "name": "Quail",
-    "rarity": "Common",
-    "price": 25,
-    "file": "quail.png"
-  },
-  {
-    "id": "avatar-animal-rat",
-    "animal": "rat",
-    "name": "Rat",
-    "rarity": "Common",
-    "price": 25,
-    "file": "rat.png"
-  },
-  {
-    "id": "avatar-animal-robin",
-    "animal": "robin",
-    "name": "Robin",
-    "rarity": "Common",
-    "price": 25,
-    "file": "robin.png"
-  },
-  {
-    "id": "avatar-animal-sheep",
-    "animal": "sheep",
-    "name": "Sheep",
-    "rarity": "Common",
-    "price": 25,
-    "file": "sheep.png"
-  },
-  {
-    "id": "avatar-animal-snail",
-    "animal": "snail",
-    "name": "Snail",
-    "rarity": "Common",
-    "price": 25,
-    "file": "snail.png"
-  },
-  {
-    "id": "avatar-animal-squirrel",
-    "animal": "squirrel",
-    "name": "Squirrel",
-    "rarity": "Common",
-    "price": 25,
-    "file": "squirrel.png"
-  },
-  {
-    "id": "avatar-animal-swan",
-    "animal": "swan",
-    "name": "Swan",
-    "rarity": "Common",
-    "price": 25,
-    "file": "swan.png"
-  },
-  {
-    "id": "avatar-animal-turkey",
-    "animal": "turkey",
-    "name": "Turkey",
-    "rarity": "Common",
-    "price": 25,
-    "file": "turkey.png"
-  },
-  {
-    "id": "avatar-animal-turtle",
-    "animal": "turtle",
-    "name": "Turtle",
-    "rarity": "Common",
-    "price": 25,
-    "file": "turtle.png"
-  },
-  {
-    "id": "avatar-animal-alpaca",
-    "animal": "alpaca",
-    "name": "Alpaca",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "alpaca.png"
-  },
-  {
-    "id": "avatar-animal-badger",
-    "animal": "badger",
-    "name": "Badger",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "badger.png"
-  },
-  {
-    "id": "avatar-animal-beaver",
-    "animal": "beaver",
-    "name": "Beaver",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "beaver.png"
-  },
-  {
-    "id": "avatar-animal-camel",
-    "animal": "camel",
-    "name": "Camel",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "camel.png"
-  },
-  {
-    "id": "avatar-animal-capybara",
-    "animal": "capybara",
-    "name": "Capybara",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "capybara.png"
-  },
-  {
-    "id": "avatar-animal-chameleon",
-    "animal": "chameleon",
-    "name": "Chameleon",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "chameleon.png"
-  },
-  {
-    "id": "avatar-animal-crocodile",
-    "animal": "crocodile",
-    "name": "Crocodile",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "crocodile.png"
-  },
-  {
-    "id": "avatar-animal-dolphin",
-    "animal": "dolphin",
-    "name": "Dolphin",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "dolphin.png"
-  },
-  {
-    "id": "avatar-animal-eagle",
-    "animal": "eagle",
-    "name": "Eagle",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "eagle.png"
-  },
-  {
-    "id": "avatar-animal-flamingo",
-    "animal": "flamingo",
-    "name": "Flamingo",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "flamingo.png"
-  },
-  {
-    "id": "avatar-animal-iguana",
-    "animal": "iguana",
-    "name": "Iguana",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "iguana.png"
-  },
-  {
-    "id": "avatar-animal-kangaroo",
-    "animal": "kangaroo",
-    "name": "Kangaroo",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "kangaroo.png"
-  },
-  {
-    "id": "avatar-animal-meerkat",
-    "animal": "meerkat",
-    "name": "Meerkat",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "meerkat.png"
-  },
-  {
-    "id": "avatar-animal-octopus",
-    "animal": "octopus",
-    "name": "Octopus",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "octopus.png"
-  },
-  {
-    "id": "avatar-animal-ostrich",
-    "animal": "ostrich",
-    "name": "Ostrich",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "ostrich.png"
-  },
-  {
-    "id": "avatar-animal-owl",
-    "animal": "owl",
-    "name": "Owl",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "owl.png"
-  },
-  {
-    "id": "avatar-animal-peacock",
-    "animal": "peacock",
-    "name": "Peacock",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "peacock.png"
-  },
-  {
-    "id": "avatar-animal-seal",
-    "animal": "seal",
-    "name": "Seal",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "seal.png"
-  },
-  {
-    "id": "avatar-animal-skunk",
-    "animal": "skunk",
-    "name": "Skunk",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "skunk.png"
-  },
-  {
-    "id": "avatar-animal-sloth",
-    "animal": "sloth",
-    "name": "Sloth",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "sloth.png"
-  },
-  {
-    "id": "avatar-animal-stingray",
-    "animal": "stingray",
-    "name": "Stingray",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "stingray.png"
-  },
-  {
-    "id": "avatar-animal-toucan",
-    "animal": "toucan",
-    "name": "Toucan",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "toucan-v2.png"
-  },
-  {
-    "id": "avatar-animal-wolf",
-    "animal": "wolf",
-    "name": "Wolf",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "wolf.png"
-  },
-  {
-    "id": "avatar-animal-wombat",
-    "animal": "wombat",
-    "name": "Wombat",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "wombat.png"
-  },
-  {
-    "id": "avatar-animal-zebra",
-    "animal": "zebra",
-    "name": "Zebra",
-    "rarity": "Uncommon",
-    "price": 50,
-    "file": "zebra.png"
-  },
-  {
-    "id": "avatar-animal-bison",
-    "animal": "bison",
-    "name": "Bison",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "bison.png"
-  },
-  {
-    "id": "avatar-animal-cheetah",
-    "animal": "cheetah",
-    "name": "Cheetah",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "cheetah.png"
-  },
-  {
-    "id": "avatar-animal-chinchilla",
-    "animal": "chinchilla",
-    "name": "Chinchilla",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "chinchilla.png"
-  },
-  {
-    "id": "avatar-animal-fossa",
-    "animal": "fossa",
-    "name": "Fossa",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "fossa.png"
-  },
-  {
-    "id": "avatar-animal-giraffe",
-    "animal": "giraffe",
-    "name": "Giraffe",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "giraffe.png"
-  },
-  {
-    "id": "avatar-animal-hippopotamus",
-    "animal": "hippopotamus",
-    "name": "Hippopotamus",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "hippopotamus.png"
-  },
-  {
-    "id": "avatar-animal-lemur",
-    "animal": "lemur",
-    "name": "Lemur",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "lemur.png"
-  },
-  {
-    "id": "avatar-animal-lion",
-    "animal": "lion",
-    "name": "Lion",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "lion.png"
-  },
-  {
-    "id": "avatar-animal-manatee",
-    "animal": "manatee",
-    "name": "Manatee",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "manatee.png"
-  },
-  {
-    "id": "avatar-animal-narwhal",
-    "animal": "narwhal",
-    "name": "Narwhal",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "narwhal.png"
-  },
-  {
-    "id": "avatar-animal-orca",
-    "animal": "orca",
-    "name": "Orca",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "orca.png"
-  },
-  {
-    "id": "avatar-animal-platypus",
-    "animal": "platypus",
-    "name": "Platypus",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "platypus.png"
-  },
-  {
-    "id": "avatar-animal-puffin",
-    "animal": "puffin",
-    "name": "Puffin",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "puffin.png"
-  },
-  {
-    "id": "avatar-animal-quokka",
-    "animal": "quokka",
-    "name": "Quokka",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "quokka.png"
-  },
-  {
-    "id": "avatar-animal-rhinoceros",
-    "animal": "rhinoceros",
-    "name": "Rhinoceros",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "rhinoceros.png"
-  },
-  {
-    "id": "avatar-animal-seahorse",
-    "animal": "seahorse",
-    "name": "Seahorse",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "seahorse.png"
-  },
-  {
-    "id": "avatar-animal-shark",
-    "animal": "shark",
-    "name": "Shark",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "shark.png"
-  },
-  {
-    "id": "avatar-animal-shoebill",
-    "animal": "shoebill",
-    "name": "Shoebill",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "shoebill.png"
-  },
-  {
-    "id": "avatar-animal-tapir",
-    "animal": "tapir",
-    "name": "Tapir",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "tapir.png"
-  },
-  {
-    "id": "avatar-animal-walrus",
-    "animal": "walrus",
-    "name": "Walrus",
-    "rarity": "Rare",
-    "price": 100,
-    "file": "walrus.png"
-  },
-  {
-    "id": "avatar-animal-axolotl",
-    "animal": "axolotl",
-    "name": "Axolotl",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "axolotl.png"
-  },
-  {
-    "id": "avatar-animal-aye-aye",
-    "animal": "aye-aye",
-    "name": "Aye Aye",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "aye-aye.png"
-  },
-  {
-    "id": "avatar-animal-kakapo",
-    "animal": "kakapo",
-    "name": "Kākāpō",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "kakapo.png"
-  },
-  {
-    "id": "avatar-animal-numbat",
-    "animal": "numbat",
-    "name": "Numbat",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "numbat.png"
-  },
-  {
-    "id": "avatar-animal-okapi",
-    "animal": "okapi",
-    "name": "Okapi",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "okapi.png"
-  },
-  {
-    "id": "avatar-animal-pangolin",
-    "animal": "pangolin",
-    "name": "Pangolin",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "pangolin.png"
-  },
-  {
-    "id": "avatar-animal-red-panda",
-    "animal": "red-panda",
-    "name": "Red Panda",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "red-panda.png"
-  },
-  {
-    "id": "avatar-animal-saola",
-    "animal": "saola",
-    "name": "Saola",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "saola.png"
-  },
-  {
-    "id": "avatar-animal-snow-leopard",
-    "animal": "snow-leopard",
-    "name": "Snow Leopard",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "snow-leopard.png"
-  },
-  {
-    "id": "avatar-animal-giant-ibis",
-    "animal": "giant-ibis",
-    "name": "Giant Ibis",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "giant-ibis.png"
-  },
-  {
-    "id": "avatar-animal-hirola",
-    "animal": "hirola",
-    "name": "Hirola",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "hirola.png"
-  },
-  {
-    "id": "avatar-animal-solenodon",
-    "animal": "solenodon",
-    "name": "Solenodon",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "solenodon.png"
-  },
-  {
-    "id": "avatar-animal-takahe",
-    "animal": "takahe",
-    "name": "Takahē",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "takahe.png"
-  },
-  {
-    "id": "avatar-animal-vaquita",
-    "animal": "vaquita",
-    "name": "Vaquita",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "vaquita.png"
-  },
-  {
-    "id": "avatar-animal-tasmanian-devil",
-    "animal": "tasmanian-devil",
-    "name": "Tasmanian devil",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "tasmanian-devil.png"
-  },
-  {
-    "id": "avatar-animal-fennec-fox",
-    "animal": "fennec-fox",
-    "name": "Fennec Fox",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "fennec-fox.png"
-  },
-  {
-    "id": "avatar-animal-sugar-glider",
-    "animal": "sugar-glider",
-    "name": "Sugar Glider",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "sugar-glider.png"
-  },
-  {
-    "id": "avatar-animal-echidna",
-    "animal": "echidna",
-    "name": "Echidna",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "echidna-v2.png"
-  },
-  {
-    "id": "avatar-animal-kiwi",
-    "animal": "kiwi",
-    "name": "Kiwi",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "kiwi-v2.png"
-  },
-  {
-    "id": "avatar-animal-tenrec",
-    "animal": "tenrec",
-    "name": "Tenrec",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "tenrec.png"
-  },
-  {
-    "id": "avatar-animal-slow-loris",
-    "animal": "slow-loris",
-    "name": "Slow Loris",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "slow-loris.png"
-  },
-  {
-    "id": "avatar-animal-serval",
-    "animal": "serval",
-    "name": "Serval",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "serval.png"
-  },
-  {
-    "id": "avatar-animal-quoll",
-    "animal": "quoll",
-    "name": "Quoll",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "quoll.png"
-  },
-  {
-    "id": "avatar-animal-binturong",
-    "animal": "binturong",
-    "name": "Binturong",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "binturong.png"
-  },
-  {
-    "id": "avatar-animal-pika",
-    "animal": "pika",
-    "name": "Pika",
-    "rarity": "Super Rare",
-    "price": 200,
-    "file": "pika.png"
-  },
-  {
-    "id": "avatar-animal-leafy-seadragon",
-    "animal": "leafy-seadragon",
-    "name": "Leafy Seadragon",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "leafy-seadragon.png"
-  },
-  {
-    "id": "avatar-animal-dumbo-octopus",
-    "animal": "dumbo-octopus",
-    "name": "Dumbo Octopus",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "dumbo-octopus.png"
-  },
-  {
-    "id": "avatar-animal-blue-dragon",
-    "animal": "blue-dragon",
-    "name": "Blue Dragon",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "blue-dragon.png"
-  },
-  {
-    "id": "avatar-animal-glass-frog",
-    "animal": "glass-frog",
-    "name": "Glass Frog",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "glass-frog.png"
-  },
-  {
-    "id": "avatar-animal-pink-fairy-armadillo",
-    "animal": "pink-fairy-armadillo",
-    "name": "Pink Fairy Armadillo",
-    "rarity": "Legendary",
-    "price": 400,
-    "file": "pink-fairy-armadillo-v2.png"
-  }
+  {"id": "avatar-animal-ant", "animal": "ant", "name": "Ant", "rarity": "Common", "price": 25, "file": "ant.png", "pixels": 256},
+  {"id": "avatar-animal-bat", "animal": "bat", "name": "Bat", "rarity": "Common", "price": 25, "file": "bat.png", "pixels": 256},
+  {"id": "avatar-animal-bee", "animal": "bee", "name": "Bee", "rarity": "Common", "price": 25, "file": "bee.png", "pixels": 256},
+  {"id": "avatar-animal-butterfly", "animal": "butterfly", "name": "Butterfly", "rarity": "Common", "price": 25, "file": "butterfly.png", "pixels": 256},
+  {"id": "avatar-animal-canary", "animal": "canary", "name": "Canary", "rarity": "Common", "price": 25, "file": "canary.png", "pixels": 256},
+  {"id": "avatar-animal-chicken", "animal": "chicken", "name": "Chicken", "rarity": "Common", "price": 25, "file": "chicken.png", "pixels": 256},
+  {"id": "avatar-animal-cow", "animal": "cow", "name": "Cow", "rarity": "Common", "price": 25, "file": "cow.png", "pixels": 256},
+  {"id": "avatar-animal-crab", "animal": "crab", "name": "Crab", "rarity": "Common", "price": 25, "file": "crab.png", "pixels": 256},
+  {"id": "avatar-animal-donkey", "animal": "donkey", "name": "Donkey", "rarity": "Common", "price": 25, "file": "donkey.png", "pixels": 256},
+  {"id": "avatar-animal-duck", "animal": "duck", "name": "Duck", "rarity": "Common", "price": 25, "file": "duck.png", "pixels": 256},
+  {"id": "avatar-animal-ferret", "animal": "ferret", "name": "Ferret", "rarity": "Common", "price": 25, "file": "ferret.png", "pixels": 256},
+  {"id": "avatar-animal-gecko", "animal": "gecko", "name": "Gecko", "rarity": "Common", "price": 25, "file": "gecko.png", "pixels": 256},
+  {"id": "avatar-animal-goat", "animal": "goat", "name": "Goat", "rarity": "Common", "price": 25, "file": "goat.png", "pixels": 256},
+  {"id": "avatar-animal-goldfish", "animal": "goldfish", "name": "Goldfish", "rarity": "Common", "price": 25, "file": "goldfish.png", "pixels": 256},
+  {"id": "avatar-animal-goose", "animal": "goose", "name": "Goose", "rarity": "Common", "price": 25, "file": "goose.png", "pixels": 256},
+  {"id": "avatar-animal-guinea-pig", "animal": "guinea-pig", "name": "Guinea Pig", "rarity": "Common", "price": 25, "file": "guinea-pig.png", "pixels": 256},
+  {"id": "avatar-animal-hedgehog", "animal": "hedgehog", "name": "Hedgehog", "rarity": "Common", "price": 25, "file": "hedgehog.png", "pixels": 256},
+  {"id": "avatar-animal-horse", "animal": "horse", "name": "Horse", "rarity": "Common", "price": 25, "file": "horse.png", "pixels": 256},
+  {"id": "avatar-animal-ladybug", "animal": "ladybug", "name": "Ladybug", "rarity": "Common", "price": 25, "file": "ladybug.png", "pixels": 256},
+  {"id": "avatar-animal-lobster", "animal": "lobster", "name": "Lobster", "rarity": "Common", "price": 25, "file": "lobster.png", "pixels": 256},
+  {"id": "avatar-animal-pigeon", "animal": "pigeon", "name": "Pigeon", "rarity": "Common", "price": 25, "file": "pigeon.png", "pixels": 256},
+  {"id": "avatar-animal-quail", "animal": "quail", "name": "Quail", "rarity": "Common", "price": 25, "file": "quail.png", "pixels": 256},
+  {"id": "avatar-animal-rat", "animal": "rat", "name": "Rat", "rarity": "Common", "price": 25, "file": "rat.png", "pixels": 256},
+  {"id": "avatar-animal-robin", "animal": "robin", "name": "Robin", "rarity": "Common", "price": 25, "file": "robin.png", "pixels": 256},
+  {"id": "avatar-animal-sheep", "animal": "sheep", "name": "Sheep", "rarity": "Common", "price": 25, "file": "sheep.png", "pixels": 256},
+  {"id": "avatar-animal-snail", "animal": "snail", "name": "Snail", "rarity": "Common", "price": 25, "file": "snail.png", "pixels": 256},
+  {"id": "avatar-animal-squirrel", "animal": "squirrel", "name": "Squirrel", "rarity": "Common", "price": 25, "file": "squirrel.png", "pixels": 256},
+  {"id": "avatar-animal-swan", "animal": "swan", "name": "Swan", "rarity": "Common", "price": 25, "file": "swan.png", "pixels": 256},
+  {"id": "avatar-animal-turkey", "animal": "turkey", "name": "Turkey", "rarity": "Common", "price": 25, "file": "turkey.png", "pixels": 256},
+  {"id": "avatar-animal-turtle", "animal": "turtle", "name": "Turtle", "rarity": "Common", "price": 25, "file": "turtle.png", "pixels": 256},
+  {"id": "avatar-animal-alpaca", "animal": "alpaca", "name": "Alpaca", "rarity": "Uncommon", "price": 50, "file": "alpaca.png", "pixels": 256},
+  {"id": "avatar-animal-badger", "animal": "badger", "name": "Badger", "rarity": "Uncommon", "price": 50, "file": "badger.png", "pixels": 256},
+  {"id": "avatar-animal-beaver", "animal": "beaver", "name": "Beaver", "rarity": "Uncommon", "price": 50, "file": "beaver.png", "pixels": 256},
+  {"id": "avatar-animal-camel", "animal": "camel", "name": "Camel", "rarity": "Uncommon", "price": 50, "file": "camel.png", "pixels": 256},
+  {"id": "avatar-animal-capybara", "animal": "capybara", "name": "Capybara", "rarity": "Uncommon", "price": 50, "file": "capybara.png", "pixels": 256},
+  {"id": "avatar-animal-chameleon", "animal": "chameleon", "name": "Chameleon", "rarity": "Uncommon", "price": 50, "file": "chameleon.png", "pixels": 256},
+  {"id": "avatar-animal-crocodile", "animal": "crocodile", "name": "Crocodile", "rarity": "Uncommon", "price": 50, "file": "crocodile.png", "pixels": 256},
+  {"id": "avatar-animal-dolphin", "animal": "dolphin", "name": "Dolphin", "rarity": "Uncommon", "price": 50, "file": "dolphin.png", "pixels": 256},
+  {"id": "avatar-animal-eagle", "animal": "eagle", "name": "Eagle", "rarity": "Uncommon", "price": 50, "file": "eagle.png", "pixels": 256},
+  {"id": "avatar-animal-flamingo", "animal": "flamingo", "name": "Flamingo", "rarity": "Uncommon", "price": 50, "file": "flamingo.png", "pixels": 256},
+  {"id": "avatar-animal-iguana", "animal": "iguana", "name": "Iguana", "rarity": "Uncommon", "price": 50, "file": "iguana.png", "pixels": 256},
+  {"id": "avatar-animal-kangaroo", "animal": "kangaroo", "name": "Kangaroo", "rarity": "Uncommon", "price": 50, "file": "kangaroo.png", "pixels": 256},
+  {"id": "avatar-animal-meerkat", "animal": "meerkat", "name": "Meerkat", "rarity": "Uncommon", "price": 50, "file": "meerkat.png", "pixels": 256},
+  {"id": "avatar-animal-octopus", "animal": "octopus", "name": "Octopus", "rarity": "Uncommon", "price": 50, "file": "octopus.png", "pixels": 256},
+  {"id": "avatar-animal-ostrich", "animal": "ostrich", "name": "Ostrich", "rarity": "Uncommon", "price": 50, "file": "ostrich.png", "pixels": 256},
+  {"id": "avatar-animal-owl", "animal": "owl", "name": "Owl", "rarity": "Uncommon", "price": 50, "file": "owl.png", "pixels": 256},
+  {"id": "avatar-animal-peacock", "animal": "peacock", "name": "Peacock", "rarity": "Uncommon", "price": 50, "file": "peacock.png", "pixels": 256},
+  {"id": "avatar-animal-seal", "animal": "seal", "name": "Seal", "rarity": "Uncommon", "price": 50, "file": "seal.png", "pixels": 256},
+  {"id": "avatar-animal-skunk", "animal": "skunk", "name": "Skunk", "rarity": "Uncommon", "price": 50, "file": "skunk.png", "pixels": 256},
+  {"id": "avatar-animal-sloth", "animal": "sloth", "name": "Sloth", "rarity": "Uncommon", "price": 50, "file": "sloth.png", "pixels": 256},
+  {"id": "avatar-animal-stingray", "animal": "stingray", "name": "Stingray", "rarity": "Uncommon", "price": 50, "file": "stingray.png", "pixels": 256},
+  {"id": "avatar-animal-toucan", "animal": "toucan", "name": "Toucan", "rarity": "Uncommon", "price": 50, "file": "toucan-v2.png", "pixels": 256},
+  {"id": "avatar-animal-wolf", "animal": "wolf", "name": "Wolf", "rarity": "Uncommon", "price": 50, "file": "wolf.png", "pixels": 256},
+  {"id": "avatar-animal-wombat", "animal": "wombat", "name": "Wombat", "rarity": "Uncommon", "price": 50, "file": "wombat.png", "pixels": 256},
+  {"id": "avatar-animal-zebra", "animal": "zebra", "name": "Zebra", "rarity": "Uncommon", "price": 50, "file": "zebra.png", "pixels": 256},
+  {"id": "avatar-animal-bison", "animal": "bison", "name": "Bison", "rarity": "Rare", "price": 100, "file": "bison.png", "pixels": 256},
+  {"id": "avatar-animal-cheetah", "animal": "cheetah", "name": "Cheetah", "rarity": "Rare", "price": 100, "file": "cheetah.png", "pixels": 256},
+  {"id": "avatar-animal-chinchilla", "animal": "chinchilla", "name": "Chinchilla", "rarity": "Rare", "price": 100, "file": "chinchilla.png", "pixels": 256},
+  {"id": "avatar-animal-fossa", "animal": "fossa", "name": "Fossa", "rarity": "Rare", "price": 100, "file": "fossa.png", "pixels": 256},
+  {"id": "avatar-animal-giraffe", "animal": "giraffe", "name": "Giraffe", "rarity": "Rare", "price": 100, "file": "giraffe.png", "pixels": 256},
+  {"id": "avatar-animal-hippopotamus", "animal": "hippopotamus", "name": "Hippopotamus", "rarity": "Rare", "price": 100, "file": "hippopotamus.png", "pixels": 256},
+  {"id": "avatar-animal-lemur", "animal": "lemur", "name": "Lemur", "rarity": "Rare", "price": 100, "file": "lemur.png", "pixels": 256},
+  {"id": "avatar-animal-lion", "animal": "lion", "name": "Lion", "rarity": "Rare", "price": 100, "file": "lion.png", "pixels": 256},
+  {"id": "avatar-animal-manatee", "animal": "manatee", "name": "Manatee", "rarity": "Rare", "price": 100, "file": "manatee.png", "pixels": 256},
+  {"id": "avatar-animal-narwhal", "animal": "narwhal", "name": "Narwhal", "rarity": "Rare", "price": 100, "file": "narwhal.png", "pixels": 256},
+  {"id": "avatar-animal-orca", "animal": "orca", "name": "Orca", "rarity": "Rare", "price": 100, "file": "orca.png", "pixels": 256},
+  {"id": "avatar-animal-platypus", "animal": "platypus", "name": "Platypus", "rarity": "Rare", "price": 100, "file": "platypus.png", "pixels": 256},
+  {"id": "avatar-animal-puffin", "animal": "puffin", "name": "Puffin", "rarity": "Rare", "price": 100, "file": "puffin.png", "pixels": 256},
+  {"id": "avatar-animal-quokka", "animal": "quokka", "name": "Quokka", "rarity": "Rare", "price": 100, "file": "quokka.png", "pixels": 256},
+  {"id": "avatar-animal-rhinoceros", "animal": "rhinoceros", "name": "Rhinoceros", "rarity": "Rare", "price": 100, "file": "rhinoceros.png", "pixels": 256},
+  {"id": "avatar-animal-seahorse", "animal": "seahorse", "name": "Seahorse", "rarity": "Rare", "price": 100, "file": "seahorse.png", "pixels": 256},
+  {"id": "avatar-animal-shark", "animal": "shark", "name": "Shark", "rarity": "Rare", "price": 100, "file": "shark.png", "pixels": 256},
+  {"id": "avatar-animal-shoebill", "animal": "shoebill", "name": "Shoebill", "rarity": "Rare", "price": 100, "file": "shoebill.png", "pixels": 256},
+  {"id": "avatar-animal-tapir", "animal": "tapir", "name": "Tapir", "rarity": "Rare", "price": 100, "file": "tapir.png", "pixels": 256},
+  {"id": "avatar-animal-walrus", "animal": "walrus", "name": "Walrus", "rarity": "Rare", "price": 100, "file": "walrus.png", "pixels": 256},
+  {"id": "avatar-animal-axolotl", "animal": "axolotl", "name": "Axolotl", "rarity": "Super Rare", "price": 200, "file": "axolotl.png", "pixels": 256},
+  {"id": "avatar-animal-aye-aye", "animal": "aye-aye", "name": "Aye Aye", "rarity": "Super Rare", "price": 200, "file": "aye-aye.png", "pixels": 256},
+  {"id": "avatar-animal-kakapo", "animal": "kakapo", "name": "Kākāpō", "rarity": "Super Rare", "price": 200, "file": "kakapo.png", "pixels": 256},
+  {"id": "avatar-animal-numbat", "animal": "numbat", "name": "Numbat", "rarity": "Super Rare", "price": 200, "file": "numbat.png", "pixels": 256},
+  {"id": "avatar-animal-okapi", "animal": "okapi", "name": "Okapi", "rarity": "Super Rare", "price": 200, "file": "okapi.png", "pixels": 256},
+  {"id": "avatar-animal-pangolin", "animal": "pangolin", "name": "Pangolin", "rarity": "Super Rare", "price": 200, "file": "pangolin.png", "pixels": 256},
+  {"id": "avatar-animal-red-panda", "animal": "red-panda", "name": "Red Panda", "rarity": "Super Rare", "price": 200, "file": "red-panda.png", "pixels": 256},
+  {"id": "avatar-animal-saola", "animal": "saola", "name": "Saola", "rarity": "Super Rare", "price": 200, "file": "saola.png", "pixels": 256},
+  {"id": "avatar-animal-snow-leopard", "animal": "snow-leopard", "name": "Snow Leopard", "rarity": "Super Rare", "price": 200, "file": "snow-leopard.png", "pixels": 256},
+  {"id": "avatar-animal-giant-ibis", "animal": "giant-ibis", "name": "Giant Ibis", "rarity": "Legendary", "price": 400, "file": "giant-ibis.png", "pixels": 256},
+  {"id": "avatar-animal-hirola", "animal": "hirola", "name": "Hirola", "rarity": "Legendary", "price": 400, "file": "hirola.png", "pixels": 256},
+  {"id": "avatar-animal-solenodon", "animal": "solenodon", "name": "Solenodon", "rarity": "Legendary", "price": 400, "file": "solenodon.png", "pixels": 256},
+  {"id": "avatar-animal-takahe", "animal": "takahe", "name": "Takahē", "rarity": "Legendary", "price": 400, "file": "takahe.png", "pixels": 256},
+  {"id": "avatar-animal-vaquita", "animal": "vaquita", "name": "Vaquita", "rarity": "Legendary", "price": 400, "file": "vaquita.png", "pixels": 256},
+  {"id": "avatar-animal-tasmanian-devil", "animal": "tasmanian-devil", "name": "Tasmanian devil", "rarity": "Super Rare", "price": 200, "file": "tasmanian-devil.png", "pixels": 256},
+  {"id": "avatar-animal-fennec-fox", "animal": "fennec-fox", "name": "Fennec Fox", "rarity": "Super Rare", "price": 200, "file": "fennec-fox.png", "pixels": 1254},
+  {"id": "avatar-animal-sugar-glider", "animal": "sugar-glider", "name": "Sugar Glider", "rarity": "Super Rare", "price": 200, "file": "sugar-glider.png", "pixels": 1254},
+  {"id": "avatar-animal-echidna", "animal": "echidna", "name": "Echidna", "rarity": "Super Rare", "price": 200, "file": "echidna-v2.png", "pixels": 1254},
+  {"id": "avatar-animal-kiwi", "animal": "kiwi", "name": "Kiwi", "rarity": "Super Rare", "price": 200, "file": "kiwi-v2.png", "pixels": 1254},
+  {"id": "avatar-animal-tenrec", "animal": "tenrec", "name": "Tenrec", "rarity": "Super Rare", "price": 200, "file": "tenrec.png", "pixels": 1254},
+  {"id": "avatar-animal-slow-loris", "animal": "slow-loris", "name": "Slow Loris", "rarity": "Super Rare", "price": 200, "file": "slow-loris.png", "pixels": 1254},
+  {"id": "avatar-animal-serval", "animal": "serval", "name": "Serval", "rarity": "Super Rare", "price": 200, "file": "serval.png", "pixels": 1254},
+  {"id": "avatar-animal-quoll", "animal": "quoll", "name": "Quoll", "rarity": "Super Rare", "price": 200, "file": "quoll.png", "pixels": 1254},
+  {"id": "avatar-animal-binturong", "animal": "binturong", "name": "Binturong", "rarity": "Super Rare", "price": 200, "file": "binturong.png", "pixels": 1254},
+  {"id": "avatar-animal-pika", "animal": "pika", "name": "Pika", "rarity": "Super Rare", "price": 200, "file": "pika.png", "pixels": 1254},
+  {"id": "avatar-animal-leafy-seadragon", "animal": "leafy-seadragon", "name": "Leafy Seadragon", "rarity": "Legendary", "price": 400, "file": "leafy-seadragon.png", "pixels": 1254},
+  {"id": "avatar-animal-dumbo-octopus", "animal": "dumbo-octopus", "name": "Dumbo Octopus", "rarity": "Legendary", "price": 400, "file": "dumbo-octopus.png", "pixels": 1254},
+  {"id": "avatar-animal-blue-dragon", "animal": "blue-dragon", "name": "Blue Dragon", "rarity": "Legendary", "price": 400, "file": "blue-dragon.png", "pixels": 1254},
+  {"id": "avatar-animal-glass-frog", "animal": "glass-frog", "name": "Glass Frog", "rarity": "Legendary", "price": 400, "file": "glass-frog.png", "pixels": 1254},
+  {"id": "avatar-animal-pink-fairy-armadillo", "animal": "pink-fairy-armadillo", "name": "Pink Fairy Armadillo", "rarity": "Legendary", "price": 400, "file": "pink-fairy-armadillo-v2.png", "pixels": 1254}
 ]

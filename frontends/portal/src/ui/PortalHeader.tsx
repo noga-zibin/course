@@ -1,3 +1,4 @@
+import {drawerItems,type DrawerItemId} from '../core/presentation';
 import {PresenceDot} from './Presence';
 import React,{useId,useState} from 'react';
 import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
@@ -17,12 +18,12 @@ function CountBadge({count}:{count:number}){
 }
 
 type Actions={account:Account|null;baseUrl:string;unread:number;ready:boolean;onAccount:()=>void;onNotifications:()=>void;onStore:()=>void};
-function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false}:{compact?:boolean}&Actions){
+function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false,only}:{compact?:boolean;only?:'notifications'|'account'|'store'}&Actions){
   const description=useId();
   const [failed,setFailed]=useState('');
   let picture='';
   try{if(account?.picture_url)picture=new URL(account.picture_url,baseUrl).href;}catch{}
-  const kinds=compact?(['notifications','account'] as const):(['notifications','store','account'] as const);
+  const kinds=only?[only]:compact?(['notifications','account'] as const):(['notifications','store','account'] as const);
   return <>{kinds.map(kind=>{
     const bell=kind==='notifications',store=kind==='store',label=bell?copyText('Notifications'):store?t('ui.nav.store',{},'Store'):copyText(account?'Account menu':'Log in');
     const hint=bell?(unread?copyText('Unread notifications: {v0}',{v0:unread}):undefined):store?undefined:account?.display_name;
@@ -84,16 +85,27 @@ function DrawerItem({kind,label,open,selected,count=0}:{
   </Pressable>;
 }
 
-export function PortalDrawerItems({gamesLabel,matchesLabel,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,onApprovals,selected,attention,...actions}:Actions&{
-  gamesLabel:string;matchesLabel:string;onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onBuild:()=>void;onApprovals:()=>void;selected:Destination;attention:AttentionCounts|null;
+export function PortalDrawerItems({menu=drawerItems,gamesLabel,matchesLabel,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,onApprovals,selected,attention,...actions}:Actions&{
+  menu?:readonly DrawerItemId[];gamesLabel:string;matchesLabel:string;onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onBuild:()=>void;onApprovals:()=>void;selected:Destination;attention:AttentionCounts|null;
 }){
-  const links:[Exclude<Destination,'build'|'feedback'|'approvals'>,string,()=>void][]=[['chats',copyText('Chats'),onChats],['calls',copyText('Calls'),onCalls],['games',gamesLabel,onGames],['matches',matchesLabel,onMatches],['daily-seed',copyText('Daily Seed'),onDailySeed],['streak',copyText('Streak'),onStreak],['leaderboard',copyText('Leaderboard'),onLeaderboard],['record',copyText('My record'),onRecord]];
+  const links = {
+    chats:[copyText('Chats'),onChats], calls:[copyText('Calls'),onCalls],
+    games:[gamesLabel,onGames], matches:[matchesLabel,onMatches],
+    'daily-seed':[copyText('Daily Seed'),onDailySeed], streak:[copyText('Streak'),onStreak],
+    leaderboard:[copyText('Leaderboard'),onLeaderboard], record:[copyText('My record'),onRecord],
+    build:[copyText('Build'),onBuild], approvals:[copyText('Approvals'),onApprovals],
+  } as const;
   return <View testID="drawer-items" style={{gap:5}}>
-    {links.map(([kind,label,open])=><DrawerItem key={kind} kind={kind} label={label} open={open}
-      selected={selected===kind} count={kind==='matches'?attention?.matches:undefined}/>)}
-    <AccountActions {...actions}/>
-    <DrawerItem kind="build" label={copyText('Build')} open={onBuild} selected={selected==='build'||selected==='feedback'} count={attention?.feedback??0}/>
-    {actions.account&&attention?.approvals!==undefined&&<DrawerItem kind="approvals" label={copyText('Approvals')} open={onApprovals} selected={selected==='approvals'} count={attention.approvals}/>}
+    {menu.map(kind=>{
+      if(kind==='store'||kind==='account'||kind==='notifications')
+        return <AccountActions key={kind} {...actions} only={kind}/>;
+      if(kind==='approvals'&&(!actions.account||attention?.approvals===undefined))return null;
+      const [label,open]=links[kind];
+      const count=kind==='matches'?attention?.matches:kind==='build'?attention?.feedback:
+        kind==='approvals'?attention?.approvals:undefined;
+      return <DrawerItem key={kind} kind={kind} label={label} open={open}
+        selected={selected===kind||(kind==='build'&&selected==='feedback')} count={count}/>;
+    })}
   </View>;
 }
 const s=StyleSheet.create({

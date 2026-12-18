@@ -4,6 +4,7 @@ import {isQuotaError,touchTranslationCache,translationEvictions} from './recover
 import {reportCacheFailure} from './cache-diagnostics';
 let locale = 'en';
 let messages: Record<string, string> = {};
+let interfaceCopy: Record<string,string> = {};
 let bundle: any = null;
 let direction: 'ltr' | 'rtl' = 'ltr';
 let baseUrl = '';
@@ -25,7 +26,9 @@ export function playerText(source: string): string {
 // Explicitly authored interface copy only. Game text and account names enter
 // through parameters and are never used as translation keys.
 export function copyText(source: string, params: Record<string, any> = {}): string {
-  const value = locale === 'en' ? source : (require('./ui-copy.json') as Record<string,Record<string,string>>)[source]?.[locale] ?? source;
+  const override=Object.hasOwn(interfaceCopy,source)?interfaceCopy[source]:undefined;
+  const value = typeof override==='string' ? override : locale === 'en' ? source :
+    (require('./ui-copy.json') as Record<string,Record<string,string>>)[source]?.[locale] ?? source;
   return playerText(value.replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match));
 }
 export function playerCountLabel(count: number | string): string {
@@ -126,7 +129,7 @@ async function cacheSet(key: string, value: any) {
     }
   }
 }
-function adopt(value: any) { bundle = value; messages = value.catalog?.messages ?? value.messages ?? {}; direction = value.direction ?? value.catalog?.direction ?? 'ltr'; listeners.forEach(fn => fn()); }
+function adopt(value: any) { bundle = value; interfaceCopy=value.catalog?.interface_copy??{}; messages = value.catalog?.messages ?? value.messages ?? {}; direction = value.direction ?? value.catalog?.direction ?? 'ltr'; listeners.forEach(fn => fn()); }
 const LOCALE_CHOICE_KEY = 'game-platform.locale.v1';
 function savedLocale(raw: string | null): string | undefined {
   if (!raw) return undefined;
@@ -164,9 +167,24 @@ export async function setLocale(value: string, onCached?:()=>void, persist=true)
   if (!current()) return false;
   const key = `game-platform.i18n-bundle.v1:${value}`;
   const saved = await cacheGet(key); if (!current()) return false;
-  if (saved?.data) adopt(saved.data); else { messages = {}; bundle = null; listeners.forEach(fn => fn()); }
+  if (saved?.data) adopt(saved.data); else { messages = {}; interfaceCopy={}; bundle = null; listeners.forEach(fn => fn()); }
   onCached?.();
   if (!localOnly) try { const response = await fetch(`${base}/i18n/bundle/${encodeURIComponent(value)}`); if (response.ok && current()) { const data = await response.json(); if (!current()) return false; adopt(data); await cacheSet(key, { data }); } } catch { /* cached catalogs and supplied English fallbacks remain usable */ }
   return current();
+}
+// Refresh just the interface when the app resumes. Keep downloaded game text.
+export async function refreshInterface(): Promise<void> {
+  if (offlineOnly) return;
+  const request=localeRequest, code=locale, base=baseUrl;
+  try {
+    const response=await fetch(`${base}/i18n/${encodeURIComponent(code)}`);
+    if(!response.ok)return;
+    const catalog=await response.json();
+    if(request!==localeRequest||base!==baseUrl||catalog?.locale!==code||!catalog.messages||
+       !catalog.interface_copy||catalog.version===bundle?.catalog?.version)return;
+    const data={...bundle,catalog};
+    adopt(data);
+    await cacheSet(`game-platform.i18n-bundle.v1:${code}`,{data});
+  } catch { /* Keep the last good locale and any offline games. */ }
 }
 export const I18n = { t, plural, code: getLocale, direction: getDirection, locales: getLocales, gameTexts, setLocale };

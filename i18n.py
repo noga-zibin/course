@@ -1,17 +1,7 @@
-"""Languages and message catalogs, so every frontend can show the platform in the user's
-language without carrying its own translations.
+"""English message contracts and live public dictionaries from Firestore.
 
-A catalog is a flat JSON file per language in `locales/`: message key -> text, with
-`{name}` placeholders. `en.json` is the source of truth, and every other language must
-have the same keys and placeholders (the tests check it). Keys are grouped by prefix:
-
-- `error.*`: the platform's error messages. The service raises English messages; a
-  message that matches an English template is translated by key, so the service code
-  doesn't change when a language is added.
-- `status.*`, `end_reason.*`, `seat.*`: labels for the values the API returns.
-- `ui.*`: common labels for portals and builders.
-
-Texts have no plural forms: write them so the count stands alone ("Moves: {count}").
+Offline builds and tests restore an integrity-pinned snapshot. The production
+server keeps its own dictionaries in memory, independent of game translation memory.
 """
 
 import hashlib
@@ -109,18 +99,49 @@ def negotiate(
 
 
 @lru_cache(maxsize=None)
-def _load(code: str) -> dict[str, str]:
+def _source(code: str) -> dict[str, str]:
     path = LOCALES_DIR / f"{code}.json"
+    if code != DEFAULT_LOCALE and not path.exists():
+        return {}
     messages = json.loads(path.read_text(encoding="utf-8"))
     assert isinstance(messages, dict), path
     return messages
+
+
+_live: dict[str, tuple[dict[str, str], dict[str, str]]] = {}
+
+
+def set_catalog(code, messages, copy):
+    """Validate before swapping a complete locale. Keep original error matching stable."""
+    source = _source(DEFAULT_LOCALE)
+    if code not in LOCALE_CODES or not isinstance(messages, dict) or not isinstance(copy, dict):
+        raise ValueError("Invalid locale document")
+    def checked(text, original):
+        if (not isinstance(text, str) or not text.strip() or len(text) > 8192
+                or set(_PLACEHOLDER.findall(text)) != set(_PLACEHOLDER.findall(original))):
+            raise ValueError("Missing text or mismatched parameters")
+        return text
+    catalog = {key: checked(value, source[key]) for key, value in messages.items() if key in source}
+    interface = {key: checked(value, key) for key, value in copy.items()
+                 if isinstance(key, str) and key and key not in ("__proto__", "constructor", "prototype")}
+    if not catalog or not interface:
+        raise ValueError("Empty dictionary")
+    _live[code] = (catalog, interface)
+
+
+def _load(code):
+    return _live[code][0] if code in _live else _source(code)
+
+
+def interface_copy(code):
+    return _live[code][1] if code in _live else {}
 
 
 def messages(code: str, *, fallback: bool = True, prefix: str = "") -> dict[str, str]:
     """The catalog of [code]. With [fallback], keys it lacks are filled in from English,
     so a partly translated language is still complete. [prefix] keeps only matching keys,
     e.g. "ui." for the labels a portal needs."""
-    result = {**_load(DEFAULT_LOCALE), **_load(code)} if fallback else dict(_load(code))
+    result = {**_source(DEFAULT_LOCALE), **_load(DEFAULT_LOCALE), **_load(code)} if fallback else dict(_load(code))
     return {key: text for key, text in result.items() if key.startswith(prefix)}
 
 
@@ -128,7 +149,8 @@ def catalog_version(code: str, *, fallback: bool = True, prefix: str = "") -> st
     """A short hash of what [messages] returns, for caching: it changes exactly when a
     text does."""
     body = json.dumps(
-        messages(code, fallback=fallback, prefix=prefix), sort_keys=True, ensure_ascii=False
+        [messages(code, fallback=fallback, prefix=prefix), interface_copy(code) if not prefix else {}],
+        sort_keys=True, ensure_ascii=False
     )
     return hashlib.sha256(body.encode()).hexdigest()[:12]
 
@@ -140,7 +162,7 @@ def translate(key: str, locale: str = DEFAULT_LOCALE, /, **params: object) -> st
     """The text of [key] in [locale] (English if it lacks the key, the key itself if
     English lacks it too), with `{name}` placeholders filled from [params]. [key] and
     [locale] are positional-only so that a placeholder may be called "locale" or "key"."""
-    template = _load(locale).get(key) or _load(DEFAULT_LOCALE).get(key) or key
+    template = _load(locale).get(key) or _load(DEFAULT_LOCALE).get(key) or _source(DEFAULT_LOCALE).get(key) or key
     return _PLACEHOLDER.sub(
         lambda match: str(params.get(match.group(1), match.group(0))), template
     )
@@ -150,7 +172,7 @@ def translate(key: str, locale: str = DEFAULT_LOCALE, /, **params: object) -> st
 def _error_patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
     """One pattern per English `error.*` text, with each placeholder matching anything."""
     patterns = []
-    for key, template in _load(DEFAULT_LOCALE).items():
+    for key, template in _source(DEFAULT_LOCALE).items():
         if not key.startswith("error."):
             continue
         pieces = _PLACEHOLDER.split(template)
@@ -170,11 +192,11 @@ def localize_error(message: str, locale: str) -> tuple[str, str, dict[str, str]]
     """Translates an English error message: returns (text in [locale], error code,
     parameters). The code is the message's key without "error." and is the same in every
     language, so clients can branch on it. A message with no catalog entry stays as it is
-    with the code "unknown". English messages are never rewritten."""
+    with the code "unknown". The English source always determines the stable code."""
     for key, pattern in _error_patterns():
         match = pattern.fullmatch(message)
         if match:
             params = match.groupdict()
-            text = message if locale == DEFAULT_LOCALE else translate(key, locale, **params)
+            text = translate(key, locale, **params)
             return text, key.removeprefix("error."), params
     return message, UNKNOWN_ERROR_CODE, {}

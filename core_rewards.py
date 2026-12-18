@@ -24,7 +24,7 @@ import hashlib
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
-from game_platform.avatars import STORE_AVATARS, USER_AVATARS
+from game_platform.avatars import STORE_AVATARS
 from game_platform.cosmetics import COSMETICS
 from game_platform.models import Match, User
 
@@ -36,7 +36,6 @@ DAILY_GRANT_TOKENS = 10
 DAILY_GRANT_LIFETIME_CAP = 100
 AVATAR_PRICE_TOKENS = 25
 
-CATALOG_AVATARS = tuple(dict.fromkeys((*USER_AVATARS, *STORE_AVATARS)))
 
 
 def day_ny(moment: dt.datetime) -> str:
