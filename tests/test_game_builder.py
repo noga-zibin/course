@@ -937,6 +937,8 @@ def test_author_recovers_after_an_early_exit_and_lost_session_without_losing_its
             assert "error" in call_tool("write_scratch_file", {"filename": "/outside", "text": "test"})
             assert call_tool("read_scratch_file", {"filename": "rules.js"}) == {"text": "draft α"}
             assert call_tool("read_game_draft", {"fields": ["name"]}) == {"name": "Three Squares"}
+            invalid = call_tool("save_game_draft", {"fields": {"helpers": "invalid"}})
+            assert "No changes saved" in invalid["error"]
             call_tool("save_game_draft", {"fields": {"server_code": "rules"}})
             calls.append(call_tool("test_game_draft", {})["revision"])
             raise game_builder.TransientBuildError("The game builder lost its Codex session.")

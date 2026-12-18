@@ -117,6 +117,14 @@ def test_explorations_observe_only_synthetic_play_and_never_grant_coverage(draft
         const r = yield {move:{cell:4}};
         return [r.seat, r.state.board[4]];
     """)
-    assert probe == {"ply": 1, "sample": "[1,0]"}
+    assert probe == {"seed": 66, "ply": 1, "sample": "[1,0]"}
     assert "error" in explore_position(draft, players=2, seed=66, script="return process.env;")
     assert "error" in explore_position(draft, players=2, seed=-1, script="return true;")
+
+
+def test_exploration_misses_advance_the_seed_within_the_same_budget(draft):
+    from game_platform.game_builder_mechanics import explore_position
+
+    result = explore_position(draft, players=2, seed=66, seeds=3, script="return null;")
+    assert result == {"seed": 68, "ply": 0, "sample": "null"}
+    assert "error" in explore_position(draft, players=2, seed=0, seeds=33, script="return true;")

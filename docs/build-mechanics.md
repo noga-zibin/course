@@ -59,7 +59,7 @@ If a case fails while the tester is writing the suite, the host requests a corre
 
 The host starts at most ten specialists per authoring request. It reserves room for tests, additional evidence and three independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no publishing tools or delegation rights and get at most five minutes each within the overall request deadline. The host binds approval to the exact candidate before requesting publication.
 
-Only the acceptance tester can use `explore_position`. It runs a generator against a fresh synthetic match in the same constrained interpreter. It can inspect up to 200 actions per probe with a 12-second subprocess deadline. Each tester may request up to six probes within its five minutes. The host returns a bounded observation. Probes supply no coverage or authorization. The formal suite always runs separately.
+Only the acceptance tester can use `explore_position`. It runs a generator against a fresh synthetic match in the same constrained interpreter. It can inspect up to 200 actions across 1–32 consecutive seeds per probe with a 12-second subprocess deadline. Each tester may request up to six probes within its five minutes. The host returns a bounded observation. Probes supply no coverage or authorization. The formal suite always runs separately.
 
 The author has at most ten automatic repairs. Two additional resubmissions are available only when an exact edit failed to match and the entire batch was discarded. They cannot change the draft or pass validation. The host supplies the unmodified fields for correction. The first successful edit must still pass all checks.
 

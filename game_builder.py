@@ -1294,6 +1294,10 @@ specifies an exact additional change. If there is doubt, call request_game_appro
                     return current.model_dump(exclude={"client_code", "game_id"}, exclude_none=True)
                 if name == "save_game_draft":
                     self.check_candidate_fields(args["fields"])
+                    unknown = set(args["fields"]) - GameSubmission.model_fields.keys()
+                    if unknown:
+                        raise BuildError(f"Unsupported package fields {sorted(unknown)[:5]}. No changes saved. "
+                                         "Read the draft first. Helpers belong inside server_code or declarative_ui.")
                     updated = {**draft, **args["fields"]}
                     self.check_candidate_fields(updated)
                     if updated != draft:

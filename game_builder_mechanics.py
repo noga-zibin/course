@@ -80,10 +80,12 @@ def validate_cases(mechanics, cases, *, explore=False):
         raise ValueError(f"Missing case kinds: {sorted(kinds)}.")
 
 
-def explore_position(draft, *, players, seed, script):
+def explore_position(draft, *, players, seed, script, seeds=1):
+    if type(seeds) is not int or not 1 <= seeds <= 32:
+        return {"error": "Choose 1 to 32 consecutive seeds."}
     case = dict(mechanic=1, kind="positive", players=players, seed=seed, script=script)
-    result = _execute(draft, ["Explore"], [case], ui=False, explore=True)
-    return {k: result[k] for k in ("sample", "error", "ply", "excerpt") if k in result}
+    result = _execute(draft, ["Explore"], [case], ui=False, explore=seeds)
+    return {k: result[k] for k in ("sample", "seed", "error", "ply", "excerpt") if k in result}
 
 
 def verify(draft, mechanics, cases, *, ui=False):
@@ -277,6 +279,8 @@ def _run(draft, mechanics, cases, ui, explore=False):
     coverage = [dict(positive=0, negative=0, edge=0, ui=0) for _ in mechanics]
     evidence = []
     budget = 200 if explore else MAX_STEPS
+    if explore:
+        cases = [{**cases[0], "seed": (cases[0]["seed"] + offset) % 2**32} for offset in range(explore)]
     for index, case in enumerate(cases, 1):
         context = {"case": index, "mechanic": case["mechanic"], "seed": case["seed"], "kind": case["kind"]}
         failure = dict(context)
@@ -286,7 +290,9 @@ def _run(draft, mechanics, cases, ui, explore=False):
             record, budget = _run_case(case, logic, draft.get("all_state_public", False), renderer, budget, failure,
                                        explore=explore)
             if explore:
-                return record
+                if record["sample"] == "null" and index < len(cases) and budget > 0:
+                    continue
+                return {**record, "seed": case["seed"]}
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:1500], **failure, "coverage": coverage, "evidence": evidence}
         count = coverage[case["mechanic"] - 1]
