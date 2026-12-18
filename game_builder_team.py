@@ -318,6 +318,7 @@ class BuildTeam:
         probes = 0
         failures = {}
         original = previous = self.cases
+        presentation = draft.get("declarative_ui") if additions else None
         replacing = []
         if additions and self.invalid_fixtures:
             replacing = [case for i, case in enumerate(original, 1) if i in self.invalid_fixtures]
@@ -383,10 +384,14 @@ class BuildTeam:
                             or len({digest(case) for case in extra}) < len(extra)):
                         raise ValueError("Replace each disqualified fixture with a distinct new edge case "
                                          "for the same mechanic. Retain the original test intent.")
-                report = checks.verify(draft, self.plan["mechanics"], cases)
+                logic_report = report = checks.verify(draft, self.plan["mechanics"], cases)
+                if report["ok"] and presentation:
+                    report = checks.verify(draft, self.plan["mechanics"], cases, ui=True)
                 if report["ok"]:
                     self.results.clear()
-                    self.results[False] = (digest(logic_fields(draft)), report)
+                    self.results[False] = (digest(logic_fields(draft)), logic_report)
+                    if presentation:
+                        self.results[True] = (digest({**logic_fields(draft), "declarative_ui": presentation}), report)
                     if not additions and not audited and len(cases) < checks.MAX_CASES:
                         previous, audited, attempts = cases, True, 0
                         return ("The initial suite passed. Audit it for weak assertions and missing "
@@ -428,10 +433,20 @@ class BuildTeam:
                              "rejects actions outside the move schema. For mandatory automatic transitions "
                              "assert the transition directly and try an otherwise valid move at a forbidden "
                              "time or from the wrong seat. Do not fabricate a manual action. The host "
-                             "checks the UI and the reviewer checks visible messages. You do not need "
-                             "the UI source or screenshots. The host preserves the original suite. Suite size and "
+                             "checks the UI and the reviewer checks visible messages. "
+                             "The host preserves the original suite. Suite size and "
                              "coverage requirements apply to the combined suite.")
             context.update(existing_cases=previous, review=additions)
+            if presentation:
+                context["presentation"] = {k: v for k, v in presentation.items() if k != "assets"}
+                instructions += (
+                    "\nFor UI evidence such as toggling or undoing tentative choices, inspect the untrusted "
+                    "presentation reducer. End the script with a real server move using yield {move:m, "
+                    "events:[{type:'tap',id:'...'}, ...]} then assert its specific effects. The host replays "
+                    "each event from a fresh scene, rejects unavailable events, premature or mismatched moves, "
+                    "and reports button availability before each explicit event to the reviewer. For a drop "
+                    "include type:'drop', id and piece_id equal to the piece ID, and target_id. "
+                    "Do not invent server actions for intermediate selections.")
             if replacing:
                 instructions += ("\nThe reviewer disqualified specific synthetic setups. Replace EACH entry "
                                  "in invalid_setups with a distinct edge case for the SAME mechanic and "

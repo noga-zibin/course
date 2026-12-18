@@ -218,7 +218,8 @@ class Session:
                 deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
             elif method and "id" in event:
                 self.deny(event)
-            elif method == "item/agentMessage/delta" and params.get("threadId") == thread_id and params.get("delta"):
+            elif (method in {"item/agentMessage/delta", "item/reasoning/textDelta", "item/reasoning/summaryTextDelta"}
+                  and params.get("threadId") == thread_id and params.get("delta")):
                 deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
             elif method == "item/started":
                 item_type = params["item"]["type"]

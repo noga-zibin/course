@@ -209,17 +209,24 @@ def _ui_path(ui, logic, public, case, target, failure):
                          public_rules_state=public)
     frame = ui.reduce(message)
     move = action["move"]
+    controls = []
+
+    def observe(scene):
+        controls.append({c["id"]: not c.get("disabled") for c in scene.get("controls", [])})
+
     try:
         path = case.get("events", action.get("events"))
+        explicit = path is not None
         if path is None:
             path = scene_event(ui, message, frame, move, budget=800, depth=16, return_path=True,
                                diagnose=True, distinct_targets=True)
-        replay_actions(ui, message, frame, move, path, distinct_targets=True)
+        replay_actions(ui, message, frame, move, path, distinct_targets=True,
+                       observe=observe if explicit else None)
     except Exception:
         failure["offered_events"] = _excerpt(offered_events(frame["scene"], move)[:32], 1600)
         failure["target_move"] = _excerpt(move, 600)
         raise
-    return path
+    return path, controls
 
 
 def _fixture(value, ctx, logic, limit):
@@ -356,8 +363,10 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         evidence["outcome"] = result.get("outcome")
         evidence["next_seat"] = observation["seat"]
     if ui is not None and not negative:
-        actions = _ui_path(ui, logic, public, case, target, failure)
+        actions, controls = _ui_path(ui, logic, public, case, target, failure)
         evidence.update(ui_events=len(actions), path=_excerpt(actions, 300))
+        if controls:
+            evidence["enabled_before_each_event"] = _excerpt(controls, 1600)
     return evidence, budget
 
 

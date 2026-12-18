@@ -2285,7 +2285,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                 corrections = 0
                 return following
 
-            return advance
+            return advance, review_repair
 
         def resume_guided_play(report=None):
             # Skip sending intermediate scenes back into the context while the
@@ -2340,13 +2340,15 @@ changes call request_game_approval unless the host supplied approval for that ex
 
         try:
             session_start_events = 0
-            advance_stage = build_stages()
+            advance_stage, review_repair = build_stages()
             pending_stage = None
 
             def remember_stage(raw):
                 nonlocal pending_stage
-                pending_stage = advance_stage(raw)
-                return pending_stage
+                following = advance_stage(raw)
+                if following is not None:
+                    pending_stage = following
+                return following
 
             def submit_revision(raw):
                 if json.loads(raw)["outcome"] != "submit":
@@ -2381,7 +2383,12 @@ changes call request_game_approval unless the host supplied approval for that ex
                     # Once a complete candidate exists, an interrupted validation
                     # or failed server check should resume it in place.
                     complete_draft = all(key in draft for key in ("declarative_ui", "walkthrough", "translations"))
-                    staged = catalog_review is not None and not game_id and tested is None and not complete_draft
+                    # A complete draft may still need structured repairs. Keep the
+                    # stage callback even if guided play outlives the CLI session.
+                    if pending_stage and team.repair_request:
+                        pending_stage = review_repair()
+                    staged = catalog_review is not None and not game_id and (
+                        pending_stage is not None or (tested is None and not complete_draft))
                     input_context = dict(context)
                     build_options = {}
                     next_inputs = inputs
@@ -2421,7 +2428,8 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "demonstrable with legal actions. This is a locked acceptance checklist, 1–30 "
                             "concise strings. Include every distinctive compound action, special move and "
                             "scoring condition. Group closely related decisions. Exclude cosmetic features "
-                            "and setup facts. A separate tester must prove each item through actual play. "
+                            "and setup facts. Keep tentative UI interactions in interaction_plan. "
+                            "A separate tester must prove each mechanic through actual play. "
                             "Stage 1: Look up authoritative public rules online for the requested game. "
                             "Return the standard rules, exact initial layout and coordinate conventions, important "
                             "legal edge cases, and actual rules source URLs. In interaction_plan map each "
@@ -2452,7 +2460,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                     raw = self.respond(instructions, json.dumps(input_context, ensure_ascii=False),
                                        tools=author_tools, call_tool=dispatch_tool,
                                        schema=schema,
-                                       web_search=True, effort="high",
+                                       web_search=True, effort="medium",
                                        **({"inputs": next_inputs} if next_inputs else {}), **build_options)
                     reply = json.loads(raw)
                 except (TransientBuildError, json.JSONDecodeError) as exc:

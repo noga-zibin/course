@@ -313,13 +313,15 @@ def check_event(scene, event):
     raise ValueError("The event is not offered by the current scene")
 
 
-def replay_actions(ui, message, frame, move, actions, *, distinct_targets=False):
+def replay_actions(ui, message, frame, move, actions, *, distinct_targets=False, observe=None):
     """Verify an explicit scene path for a move with many possible UI inputs."""
     for index, action in enumerate(actions):
         event = Action.model_validate(action).model_dump(exclude_none=True)
         check_event(frame["scene"], event)
         if distinct_targets and ambiguous_event(event, ambiguous_destinations(frame["scene"])):
             raise ValueError("Overlapping targets. Select a source and show distinct choices for its destinations.")
+        if observe:
+            observe(frame["scene"])
         frame = ui.reduce({"type": "ui_event", "event": event, "state_changed": message},
                           frame.get("local_state"))
         if "make_move" in frame and frame["make_move"] is not None:
