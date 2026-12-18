@@ -37,7 +37,8 @@ def install(app):
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/storage/capabilities")
-    def capabilities(platform: Platform):
+    def capabilities(platform: Platform, response: Response):
+        response.headers["Cache-Control"] = "no-cache"
         enabled = getattr(platform._store, "scalable", False)
         return {
             "portal": app_content.portal.settings(),

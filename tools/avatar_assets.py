@@ -68,6 +68,9 @@ def upload(db, namespace, records):
             row = dict(spec, sha256=digest, size=len(data), enabled=True)
             by_id[spec["id"]] = row
             items.append(row)
+    # Run the exact server-side inventory checks before writing any bytes.
+    from game_platform import avatars
+    avatars.configure(items, db.collection(namespace + "_avatar_png"))
     save_files(db, namespace, files)
     if not snapshot.exists:
         ref.create({"items": items})
@@ -79,7 +82,10 @@ def upload(db, namespace, records):
 
 
 if __name__ == "__main__":
+    import sys
     from google.cloud import firestore
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--kind", choices=("user", "computer", "shop"), required=True)

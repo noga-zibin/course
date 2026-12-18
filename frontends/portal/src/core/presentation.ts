@@ -12,6 +12,7 @@ export type Presentation = {
   showRecent: boolean;
   carouselPageSize: number;
   rollingRows: string[];
+  newStoreItems: string[];
 };
 
 export function presentation(raw: unknown): Presentation {
@@ -30,6 +31,7 @@ export function presentation(raw: unknown): Presentation {
     showFavorites: config.showFavorites !== false,
     showRecent: config.showRecent !== false,
     carouselPageSize: typeof size === 'number' && Number.isInteger(size) && size >= 4 && size <= 40 ? size : 10,
+    newStoreItems: Array.isArray(config.newStoreItems) ? config.newStoreItems.filter(id => typeof id === 'string') : [],
     rollingRows: Array.isArray(config.rollingRows) ? config.rollingRows.filter(id => typeof id === 'string') : [],
   };
 }

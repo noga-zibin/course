@@ -1,3 +1,4 @@
+import {copyText} from '../platform/i18n';
 import React,{useRef} from 'react';
 import {View} from 'react-native';
 import type {AttachmentPickerProps} from './AttachmentPicker';
@@ -11,7 +12,7 @@ export function AttachmentPicker({onPick,disabled,action:sharedAction}:Attachmen
   const action=sharedAction??localAction;
   const unavailable=disabled||action.pending;
   return <View>
-    <Button secondary compact label="Add attachment" disabled={unavailable}
+    <Button secondary compact label={copyText('Add attachment')} disabled={unavailable}
       onPress={()=>input.current?.click()}>+</Button>
     <input ref={input} type="file" hidden multiple disabled={unavailable} onChange={event=>{
       const files=Array.from(event.currentTarget.files??[]);

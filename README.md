@@ -39,7 +39,7 @@ a JSON file by default.
 | `schemas/declarative-ui.schema.json`, `declarative_ui.py` | Portable UI schema, bounded QuickJS reducer and validation API |
 | `api.py`     | FastAPI routes and `create_app`                                 |
 | `main.py`    | Server binary (`game_platform_server`)                          |
-| `static/`    | Portal assets, legal pages, avatars, backgrounds and shared scripts                 |
+| `static/`    | Portal assets, legal pages, avatar metadata, backgrounds and shared scripts                 |
 | `frontends/portal/` | Shared React Native + web portal and its small native modules; Expo generates the Android/iOS projects |
 | `docs/ab-experiments.md` | Advertisement campaign experiment framework and workflow |
 | `games/` | Offline starter only. The live catalog and its search aliases are in Firestore. |
@@ -436,15 +436,11 @@ legacy rosters.
 
 ### Languages
 
-The backend serves its texts in English, Spanish, French, German, Portuguese, Chinese
-(Simplified), Hindi and Arabic, so every frontend shows the same translations. A request
-is answered in the first of: the `lang` query parameter, the language saved on the user
-named by `X-User-Id` (set with `locale` on `POST /users` or `PATCH /users/{id}`), the
-`Accept-Language` header, and English. Error messages are translated; `GET /i18n/{locale}`
-returns the catalog of UI labels and status labels (cacheable, with an `ETag`). The
-catalogs live in `locales/*.json`. The portal has a language picker in the top
-bar (`static/i18n.js`) that remembers the choice in the browser and on the account. See
-[docs/i18n.md](docs/i18n.md) for how frontends use them and how to add a language or a text.
+The backend serves eight languages from Firestore. To edit the left menu,
+game rows, interface text or avatars, see [live app settings](docs/app-content.md).
+`GET /i18n/{locale}` returns the public catalog with an ETag. The server chooses
+a language from `lang`, the authenticated account, `Accept-Language`, then English.
+See [the language guide](docs/i18n.md) for the API and translation checks.
 
 ### Errors
 

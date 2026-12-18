@@ -1,0 +1,42 @@
+"""Materialize the immutable public translation snapshot used by CI and offline builds."""
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+DIGEST = "faaf7a0df9abd3500e4a7f5ae76dfaf1da7255c6f61b27fcdd932d2dd65f12ef"
+URL = "https://buildplay.fun/v2/offline-copy/" + DIGEST
+
+
+def fetch():
+    cache = ROOT / ".offline-copy.gz"
+    if cache.exists() and hashlib.sha256(data := cache.read_bytes()).hexdigest() == DIGEST:
+        return data
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(URL, timeout=25) as response:
+                data = response.read(1_000_000)
+            if hashlib.sha256(data).hexdigest() != DIGEST:
+                raise ValueError("Offline copy digest mismatch")
+            cache.write_bytes(data)
+            return data
+        except (OSError, ValueError):
+            if attempt == 3:
+                raise
+            time.sleep(2 ** attempt)
+
+
+def restore():
+    snapshot = json.loads(gzip.decompress(fetch()))
+    def write(path, obj):
+        path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    for code in ("es", "fr", "de", "pt", "ar", "zh", "hi"):
+        write(ROOT / "locales" / (code + ".json"), snapshot["catalogs"][code])
+    write(ROOT / "frontends/portal/src/platform/ui-copy.json", snapshot["copy"])
+
+
+if __name__ == "__main__":
+    restore()

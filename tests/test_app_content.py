@@ -83,6 +83,7 @@ def test_firestore_avatar_add_replace_disable_and_preserve_owned_picture(monkeyp
     avatars.configure(rows, blobs)
     path = "/static/avatars/shop/test.png"
     assert api.client.get("/static/avatars/shop/missing.png").status_code == 404
+    assert api.client.head(path).headers["content-length"] == str(asset["size"])
     blobs.document.assert_not_called()
     first = api.client.get(path)
     assert first.content == (assets / "portal-icon-192.png").read_bytes()

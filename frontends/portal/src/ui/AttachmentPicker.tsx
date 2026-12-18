@@ -52,7 +52,7 @@ export function AttachmentPicker({onPick,disabled,photosOnly,action:sharedAction
   };
   return <>
     <View ref={button} collapsable={false}>
-      <Button secondary compact label="Add attachment" expanded={!!menu} disabled={disabled||action.pending}
+      <Button secondary compact label={copyText('Add attachment')} expanded={!!menu} disabled={disabled||action.pending}
         onPress={()=>button.current?.measureInWindow((x,y)=>setMenu({
           left:Math.max(4,Math.min(x,width-136)),top:y,
         }))}>+</Button>

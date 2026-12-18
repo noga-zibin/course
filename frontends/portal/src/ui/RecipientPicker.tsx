@@ -1,3 +1,4 @@
+import {copyText} from '../platform/i18n';
 import {PresenceDot} from './Presence';
 import {visibleErrorMessage} from '../core/account-scope';
 import {friendInviteUrl} from '../core/links';
@@ -63,39 +64,39 @@ export function RecipientPicker({actions}: {
     ? current.filter(item => item.id !== person.id) : [...current, person]);
   const invite = async (address: string) => {
     if (!inviteUrl) return;
-    const body = encodeURIComponent('Chat and play with me on BuildPlay '+inviteUrl);
+    const body = encodeURIComponent(copyText('Chat and play with me on BuildPlay {url}', {url: inviteUrl}));
     const destination = encodeURIComponent(address);
     await Linking.openURL(address.includes('@') ? 'mailto:'+destination+'?body='+body
       : 'sms:'+destination+(Platform.OS==='ios'?'&':'?')+'body='+body);
   };
   return <View style={{gap: 12}}>
-    <Field label="Search people" value={search} onChangeText={value => {setSearch(value); setLimit(50);}}/>
+    <Field label={copyText('Search people')} value={search} onChangeText={value => {setSearch(value); setLimit(50);}}/>
     {!!selected.length && <Copy>Selected · {selected.map(person => person.name).join(', ')}</Copy>}
-    {count > 7 && <Notice error>Choose up to seven other players.</Notice>}
+    {count > 7 && <Notice error>{copyText('Choose up to seven other players.')}</Notice>}
     {actions(recipients, disabled)}
-    {!!error && <Row><Notice error>{error}</Notice><Button compact secondary onPress={() => reload(n => n+1)}>Retry</Button></Row>}
-    {loadingContacts && !p.savedAddressBook && <Notice busy role="status">Loading saved contacts…</Notice>}
-    {contactsFailed && <Row><Notice error>Could not load saved contacts.</Notice><Button compact secondary onPress={() => retryContacts(n => n+1)}>Retry</Button></Row>}
+    {!!error && <Row><Notice error>{error}</Notice><Button compact secondary onPress={() => reload(n => n+1)}>{copyText('Retry')}</Button></Row>}
+    {loadingContacts && !p.savedAddressBook && <Notice busy role="status">{copyText('Loading saved contacts…')}</Notice>}
+    {contactsFailed && <Row><Notice error>{copyText('Could not load saved contacts.')}</Notice><Button compact secondary onPress={() => retryContacts(n => n+1)}>{copyText('Retry')}</Button></Row>}
     {groups.map(([label, rows]) => {
       const visible = rows.filter(person => matches(person.name));
       return visible.length > 0 && <View key={label} style={{gap: 6}}>
-        <Title small>{label}</Title>
+        <Title small>{copyText(label)}</Title>
         {visible.map(person => <Row key={person.id}>
           <PresenceDot id={person.id}/><Copy>{person.name}</Copy>
           {person.blocked ? <Button compact secondary onPress={() => run(async () => {
             await api('PUT','/messenger/blocks/'+encodeURIComponent(person.id)+'?blocked=false'); reload(n => n+1);
-          })}>Unblock</Button> : <Button compact secondary onPress={() => toggle(person)}>
-            {selected.some(item => item.id === person.id) ? 'Remove' : 'Select'}
+          })}>{copyText('Unblock')}</Button> : <Button compact secondary onPress={() => toggle(person)}>
+            {selected.some(item => item.id === person.id) ? copyText('Remove') : copyText('Select')}
           </Button>}
         </Row>)}
       </View>;
     })}
     {(found.length > 0 || phones.length > 0) && <Copy muted>{found.length} on BuildPlay · {phones.length} to invite</Copy>}
-    {invitations.length > 0 && <Title small>Invite to BuildPlay</Title>}
+    {invitations.length > 0 && <Title small>{copyText('Invite to BuildPlay')}</Title>}
     {invitations.slice(0,limit).map(contact => <Row key={JSON.stringify([contact.name,contact.identifiers])}>
       <Copy>{contact.name}</Copy><Button compact secondary disabled={!inviteUrl}
-        onPress={() => run(() => invite(contact.identifiers[0]))}>Invite</Button>
+        onPress={() => run(() => invite(contact.identifiers[0]))}>{copyText('Invite')}</Button>
     </Row>)}
-    {invitations.length > limit && <Button compact secondary onPress={() => setLimit(n => n+50)}>More contacts</Button>}
+    {invitations.length > limit && <Button compact secondary onPress={() => setLimit(n => n+50)}>{copyText('More contacts')}</Button>}
   </View>;
 }

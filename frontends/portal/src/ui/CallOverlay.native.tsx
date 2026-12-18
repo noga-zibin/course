@@ -108,7 +108,7 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
     <View onLayout={({nativeEvent:{layout}})=>{setControls(layout.height+8);onControlsHeight(layout.height+8);}}
       style={{position:'absolute',bottom:8,left:4,right:4,borderRadius:14,padding:5,backgroundColor:colors.surface}}>
       <Row style={{justifyContent:'center',gap:4}}>
-        <Button compact danger onPress={leave}>End call</Button>
+        <Button compact danger onPress={leave}>{copyText('End call')}</Button>
         <Button compact secondary onPress={()=>{dispatch({type:'mute',value:!muted});setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
         {call.video&&<Button compact secondary onPress={()=>{dispatch({type:'camera',value:!camera});setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
         <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>

@@ -3,7 +3,8 @@
 Published game records store a `category` and a numeric `popularity_score`
 between 0 and 100. BuildPlay sorts each standing category by descending score.
 Equal scores sort by game name and then by ID. The
-[category list](../game_carousels.json) controls the labels and order of rows.
+[source list](../game_carousels.json) defines the backend taxonomy.
+[Firestore settings](app-content.md#discovery) control row visibility, grouping, titles and order.
 
 New Games shows up to five games published in the past seven days, newest first.
 Popular Games ranks available games by the number of different accounts that

@@ -61,10 +61,10 @@ export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:stri
           onError={()=>setMediaError(copyText('This audio could not be played.'))}/>}
         {attachment.format==='text'&&<pre style={{color:'white',whiteSpace:'pre-wrap',overflowWrap:'anywhere',overflow:'auto'}}>{attachment.text}</pre>}
         {!!mediaError&&<Notice error>{mediaError}</Notice>}
-        {kind==='file'&&attachment.format==='other'&&<Notice>Download this file to open it on your device.</Notice>}
+        {kind==='file'&&attachment.format==='other'&&<Notice>{copyText('Download this file to open it on your device.')}</Notice>}
         {(kind==='file'||mediaError)&&<a href={src} download={name} style={{color:'white'}}>{copyText('Download')} {name}</a>}
-      </>:error?<><Notice error>{error}</Notice><Button compact secondary onPress={show}>Retry attachment</Button></>:
-        <Notice busy>Loading attachment…</Notice>}
+      </>:error?<><Notice error>{error}</Notice><Button compact secondary onPress={show}>{copyText('Retry attachment')}</Button></>:
+        <Notice busy>{copyText('Loading attachment…')}</Notice>}
     </Dialog>}
   </>;
 }

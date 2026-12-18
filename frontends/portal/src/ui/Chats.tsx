@@ -193,14 +193,14 @@ function FriendCode({open}:{open:(ids:string[])=>Promise<void>}){
     },err=>{if(active)setError(err.message);}),200);
     return ()=>{active=false;clearTimeout(timer);};
   },[api,code]);
-  return <View style={{gap:8}}><Field label="Friend’s user code" autoCapitalize="none" autoCorrect={false} maxLength={128}
+  return <View style={{gap:8}}><Field label={copyText('Friend’s user code')} autoCapitalize="none" autoCorrect={false} maxLength={128}
     value={code} onChangeText={value=>{setPerson(null);setError('');setCode(value.trim().toLowerCase());}}/>
     {!!error&&<Notice error>{error}</Notice>}
     {person&&<Row>{person.picture_url?<Image accessibilityLabel={person.display_name} source={{uri:new URL(person.picture_url,p.baseUrl).href}} style={{width:40,height:40,borderRadius:20}}/>:<Avatar label={person.display_name}/>}
       <PresenceDot id={person.id}/><Copy style={{color:person.name_color||colors.text}}>{person.display_name}</Copy>
       <Button compact disabled={pending} onPress={()=>perform(()=>run(async()=>{
         const friend=await api('PUT','/friends/'+code);await open([friend.id]);
-      }))}>Start chat</Button></Row>}
+      }))}>{copyText('Start chat')}</Button></Row>}
   </View>;
 }
 function DraftPhoto({item}:{item:DraftItem}){
@@ -212,7 +212,7 @@ function DraftPhoto({item}:{item:DraftItem}){
     return ()=>URL.revokeObjectURL(url);
   },[item.file]);
   const size={width:160,height:120};
-  return uri?<Image source={{uri}} accessibilityLabel="Photo attachment preview" resizeMode="contain" style={size}/>:<View style={size}/>;
+  return uri?<Image source={{uri}} accessibilityLabel={copyText('Photo attachment preview')} resizeMode="contain" style={size}/>:<View style={size}/>;
 }
 type ChatGame = {id:string;name:string;allowed_player_counts?:number[]};
 const chatGameLimit=12;
@@ -232,11 +232,11 @@ function ChatIcon({label,children,onPress,expanded}: {label:string;children:Reac
 }
 
 function ChatMenuButton({menu}:{menu:ChatMenu}){
-  return <ChatIcon label="Menu" onPress={menu.open} expanded={menu.expanded}><MenuGlyph/></ChatIcon>;
+  return <ChatIcon label={copyText('Menu')} onPress={menu.open} expanded={menu.expanded}><MenuGlyph/></ChatIcon>;
 }
 
 function MatchChatClose({close}:{close:()=>void}){
-  return <ChatIcon label="Close" onPress={close}><NavigationGlyph kind="close"/></ChatIcon>;
+  return <ChatIcon label={copyText('Close')} onPress={close}><NavigationGlyph kind="close"/></ChatIcon>;
 }
 
 function MatchChatBar({navigation}:{navigation:MatchChatNavigation}){
@@ -462,7 +462,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       return <View style={[s.bubble,s.mine]}>
         <Copy selectable>{item.text}</Copy>
         <Copy small muted>{item.error||copyText(p.network?'Sending…':'Saved locally · waiting to sync')}</Copy>
-        {!!item.error&&<Button compact secondary onPress={()=>run(()=>p.actions.removeChatDraft(item.id))}>Remove</Button>}
+        {!!item.error&&<Button compact secondary onPress={()=>run(()=>p.actions.removeChatDraft(item.id))}>{copyText('Remove')}</Button>}
       </View>;
     }
     const i=row.item;
@@ -478,8 +478,8 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
         </Copy>:i.kind==='match'?renderMatchEvent(i):
         <View style={{gap:4}}><Row><NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={18}/>
           <Copy>{copyText(i.sender===me?'Outgoing':'Incoming')} · {copyText(summary(i))}</Copy></Row>
-          {Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>Join call</Button>:
-            <Button compact secondary onPress={()=>run(()=>send(i.kind))}>Call again</Button>}</View>}
+          {Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>{copyText('Join call')}</Button>:
+            <Button compact secondary onPress={()=>run(()=>send(i.kind))}>{copyText('Call again')}</Button>}</View>}
         {(time||(own&&i.status!=='pending'))&&<View style={s.messageMeta}>
           {!!time&&<Copy muted style={s.messageTime}>{time}</Copy>}{own&&<Checks status={i.status}/>}
         </View>}
@@ -495,9 +495,9 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   }
   const children:React.ReactElement[]=[],stickyHeaders:number[]=[];
   if(feed.page.older!==null)children.push(
-    <Button key="older" compact secondary onPress={()=>run(feed.older)}>Earlier messages</Button>
+    <Button key="older" compact secondary onPress={()=>run(feed.older)}>{copyText('Earlier messages')}</Button>
   );
-  if(!timeline.length)children.push(<Copy key="empty" muted>Send the first message or invite the group to a game.</Copy>);
+  if(!timeline.length)children.push(<Copy key="empty" muted>{copyText('Send the first message or invite the group to a game.')}</Copy>);
   for(const [day,rows] of days){
     const header=<View key={'date/'+day} pointerEvents="none" style={s.dateHeader}>
       <View style={s.datePill}><Copy small accessibilityRole="header" style={{fontWeight:'700'}}>
@@ -518,8 +518,8 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   }
 
   const gameOptions=<View style={s.section}><Row>
-        <View style={{flex:1,minWidth:0}}><Field label="Find a game" value={query} onChangeText={setQuery}/></View>
-        <Button compact secondary onPress={()=>setGames(false)}>Done</Button>
+        <View style={{flex:1,minWidth:0}}><Field label={copyText('Find a game')} value={query} onChangeText={setQuery}/></View>
+        <Button compact secondary onPress={()=>setGames(false)}>{copyText('Done')}</Button>
       </Row>
       {gameError&&<Notice error>{gameError}</Notice>}
       {waitingForCallPlayer&&<Copy muted>{copyText('Waiting for others to join…')}</Copy>}
@@ -534,12 +534,12 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       {p.myMatches.filter(m=>m.match_kind==='multiplayer'&&!m.cloud_pending&&m.status!=='over').map(m=><Button key={m.id} secondary compact onPress={()=>run(()=>send('match',m.id))}>Share {matchGameName(m,p)||m.game_id} match</Button>)}</View>;
   const attachmentDrafts=queued.map(item=><View key={item.id} style={s.section}>{item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}<Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
     <Button compact disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
-    <Button compact secondary disabled={mediaAction.pending} onPress={()=>run(()=>removeItem(item))}>Remove</Button></Row></View>);
+    <Button compact secondary disabled={mediaAction.pending} onPress={()=>run(()=>removeItem(item))}>{copyText('Remove')}</Button></Row></View>);
 
   return <View style={[s.threadFrame,fill&&s.fill,{backgroundColor:colors.background}]}>
     <View style={[s.chatBar,{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
       {matchNavigation?<MatchChatClose close={matchNavigation.close}/>
-        :menu?<ChatMenuButton menu={menu}/>:<ChatIcon label="Chats" onPress={back}><NavigationGlyph kind="back"/></ChatIcon>}
+        :menu?<ChatMenuButton menu={menu}/>:<ChatIcon label={copyText('Chats')} onPress={back}><NavigationGlyph kind="back"/></ChatIcon>}
       <Pressable accessibilityRole="button" accessibilityLabel={heading} accessibilityHint={copyText('Conversation options')}
         accessibilityState={{expanded:settings}} style={s.chatIdentity}
         onPress={()=>{setGroupName(room.title||'');setSettings(true);}}>
@@ -547,21 +547,21 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
         <Copy numberOfLines={1} style={s.chatName}>{heading}</Copy>
         {muted&&<NavigationGlyph kind="bellOff" color={colors.muted} size={16}/>}
       </Pressable>
-      <ChatIcon label="Audio call" onPress={()=>run(()=>send('audio'))}><NavigationGlyph kind="calls"/></ChatIcon>
-      <ChatIcon label="Video call" onPress={()=>run(()=>send('video'))}><NavigationGlyph kind="video"/></ChatIcon>
+      <ChatIcon label={copyText('Audio call')} onPress={()=>run(()=>send('audio'))}><NavigationGlyph kind="calls"/></ChatIcon>
+      <ChatIcon label={copyText('Video call')} onPress={()=>run(()=>send('video'))}><NavigationGlyph kind="video"/></ChatIcon>
     </View>
     {matchNavigation?.actions}
     <Dialog visible={settings} title={heading} onClose={()=>setSettings(false)}>
       <Row>
-        {(menu||matchNavigation)&&<Button compact secondary onPress={()=>{setSettings(false);back();}}>Chats</Button>}
-        <Button compact secondary icon={<NavigationGlyph kind="games" size={18}/>} onPress={()=>{setSettings(false);setGames(true);}}>Play</Button>
+        {(menu||matchNavigation)&&<Button compact secondary onPress={()=>{setSettings(false);back();}}>{copyText('Chats')}</Button>}
+        <Button compact secondary icon={<NavigationGlyph kind="games" size={18}/>} onPress={()=>{setSettings(false);setGames(true);}}>{copyText('Play')}</Button>
         <Button secondary compact icon={<NavigationGlyph kind={muted?'bellOff':'notifications'} size={18}/>} disabled={muteAction.pending}
           onPress={()=>muteAction.perform(()=>run(()=>setMuted(!muted)))}>{copyText(muted?'Unmute chat':'Mute chat')}</Button>
       </Row>
       {group&&<View style={s.section}>
-        <Field label="Group name" value={groupName} maxLength={80} onChangeText={setGroupName}/>
+        <Field label={copyText('Group name')} value={groupName} maxLength={80} onChangeText={setGroupName}/>
         <Button compact secondary disabled={!groupName.trim()||groupName.trim()===room.title}
-          onPress={()=>run(()=>rename(groupName.trim()))}>Save group name</Button>
+          onPress={()=>run(()=>rename(groupName.trim()))}>{copyText('Save group name')}</Button>
       </View>}
       <Title small>{copyText('Participants')}</Title>
       {Object.entries(room.members).map(([id,label])=><Row key={id}><PresenceDot id={id}/><Copy style={{flex:1}}>{label}</Copy>
@@ -569,7 +569,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
         {id!==me&&<Button compact secondary onPress={()=>run(async()=>{
           await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id));
           setSettings(false);onPeople();
-        })}>Block</Button>}</Row>)}
+        })}>{copyText('Block')}</Button>}</Row>)}
     </Dialog>
     {games&&(fill?<ScrollView style={s.threadOptions} contentContainerStyle={s.optionsContent} keyboardShouldPersistTaps="handled">{gameOptions}</ScrollView>:gameOptions)}
     {feed.error&&<Notice error>{feed.error}</Notice>}
@@ -596,7 +596,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       <AttachmentPicker onPick={sendAttachments} action={mediaAction}/>
       <PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}
         onPhoto={photo=>{void sendAttachments([photo]);}}>
-        <TextInput accessibilityLabel="Message" placeholder="Message" placeholderTextColor={colors.muted} style={s.composer}
+        <TextInput accessibilityLabel={copyText('Message')} placeholder={copyText('Message')} placeholderTextColor={colors.muted} style={s.composer}
         value={draft} maxLength={2000} onChangeText={setDraft} returnKeyType="send"
         {...(Platform.OS==='web'?{blurOnSubmit:false}:{submitBehavior:'submit' as const})}
         onSubmitEditing={submitDraft}/></PhotoPaste>
@@ -612,8 +612,8 @@ export function Chats({matchReactionId,initialMembers,shared,removeShared,reveal
   const {p,openAccount}=useApp();
   if(!p.account)return <>
     {matchNavigation&&<MatchChatBar navigation={matchNavigation}/>}
-    <View style={s.panel}>{!matchNavigation&&<Row>{menu&&<ChatMenuButton menu={menu}/>}<Title>Chats</Title></Row>}
-      <Copy>Message friends, make a call, or play a game together.</Copy><Button onPress={openAccount}>Continue to chats</Button>
+    <View style={s.panel}>{!matchNavigation&&<Row>{menu&&<ChatMenuButton menu={menu}/>}<Title>{copyText('Chats')}</Title></Row>}
+      <Copy>{copyText('Message friends, make a call, or play a game together.')}</Copy><Button onPress={openAccount}>{copyText('Continue to chats')}</Button>
     </View>
   </>;
   return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame,fill,menu,matchNavigation}}/>;
@@ -694,7 +694,7 @@ function CallInfo({item,me,record,close,message,start,pending}:{
     copyText('Unavailable'):callDuration(record.duration_ms,p.locale);
   return <>
     <View style={[s.callInfoBar,{borderColor:colors.border}]}>
-      <ChatIcon label="Back to calls" onPress={close}><NavigationGlyph kind="back"/></ChatIcon>
+      <ChatIcon label={copyText('Back to calls')} onPress={close}><NavigationGlyph kind="back"/></ChatIcon>
       <Copy accessibilityRole="header" style={s.callInfoHeading}>{copyText('Call info')}</Copy>
     </View>
     <ScrollView style={s.fill} contentContainerStyle={s.callInfoContent}>
@@ -871,25 +871,25 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
   </>;
   const activeRoom=compose?null:room;
   const conversationList=<>
-      {!matchNavigation&&<Row>{menu&&!activeRoom&&<ChatMenuButton menu={menu}/>}<Title>Chats</Title></Row>}
-      {!!shared?.length&&<Row><Copy>Choose a conversation for your shared items.</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>Discard share</Button></Row>}
+      {!matchNavigation&&<Row>{menu&&!activeRoom&&<ChatMenuButton menu={menu}/>}<Title>{copyText('Chats')}</Title></Row>}
+      {!!shared?.length&&<Row><Copy>{copyText('Choose a conversation for your shared items.')}</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>{copyText('Discard share')}</Button></Row>}
       <Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>
-      {!compose && <Copy small muted>Open New chat to find your saved contacts.</Copy>}
+      {!compose && <Copy small muted>{copyText('Open New chat to find your saved contacts.')}</Copy>}
       <Row><Button compact onPress={()=>{setCompose(!compose);setRoom(null);}}>{compose?'Inbox':'New chat'}</Button>
         {Platform.OS==='web'
           ? <GoogleContactsButton googleId={p.authConfig?.google_client_id} onImport={importContacts} busy={importing}/>
           : <Button compact secondary disabled={importing} onPress={()=>importContacts(readContacts)}>{copyText('Import contacts')}</Button>}
-        <Button compact secondary disabled={!inviteUrl} onPress={()=>inviteUrl ? run(()=>shareInvite(inviteUrl)) : undefined}>Invite friends</Button>
+        <Button compact secondary disabled={!inviteUrl} onPress={()=>inviteUrl ? run(()=>shareInvite(inviteUrl)) : undefined}>{copyText('Invite friends')}</Button>
         {!!ownCode&&<Copy small muted>Your user code · {ownCode}</Copy>}</Row>
       {compose&&<Button compact secondary disabled={importing} onPress={()=>setConfirmDelete(true)}>{copyText('Delete imported contacts')}</Button>}
       {contactsDeleted&&<Notice role="status">{copyText('Imported contacts deleted.')}</Notice>}
       {compose&&<FriendCode open={open}/>}
       {compose?<RecipientPicker actions={(recipients,disabled)=><>
-        {recipients.members.length>1&&<Field label="Group name" value={title} maxLength={80} onChangeText={setTitle}/>}
-        <Button disabled={disabled} onPress={()=>run(()=>open(recipients.members,recipients.members.length>1?title:''))}>Open conversation</Button>
+        {recipients.members.length>1&&<Field label={copyText('Group name')} value={title} maxLength={80} onChangeText={setTitle}/>}
+        <Button disabled={disabled} onPress={()=>run(()=>open(recipients.members,recipients.members.length>1?title:''))}>{copyText('Open conversation')}</Button>
       </>}/>:<>
         {inbox.error&&<Notice error>{inbox.error}</Notice>}
-        {!existing.length&&!inbox.page.items.length&&<Copy muted>Your conversations will appear here.</Copy>}
+        {!existing.length&&!inbox.page.items.length&&<Copy muted>{copyText('Your conversations will appear here.')}</Copy>}
         {[...inbox.page.items].reverse().map((i,j)=>{
           const info=inbox.page.summaries?.[i.room.id],unread=info?.unread??0;
           const checks=info?.latest===i.id&&info.sender===me?info.status:i.status;
@@ -914,7 +914,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
         })}
         {existing.map((r,j)=><Pressable key={r.id} accessibilityRole="button" onPress={()=>void run(()=>open(r.ids))} style={s.thread}>
           <Avatar id={r.ids.length===1?r.ids[0]:undefined} label={r.title} index={j}/><View style={{flex:1}}><Copy style={{fontWeight:'700'}}>{r.title}</Copy><Copy muted small>{r.game}</Copy></View></Pressable>)}
-        {!!inbox.page.older&&<Button compact secondary onPress={()=>run(inbox.older)}>Earlier conversations</Button>}</>}
+        {!!inbox.page.older&&<Button compact secondary onPress={()=>run(inbox.older)}>{copyText('Earlier conversations')}</Button>}</>}
   </>;
   return <View style={[s.layout,fill&&s.fill,wide&&s.split]}>
     {matchNavigation&&!activeRoom&&<MatchChatBar navigation={matchNavigation}/>}
@@ -952,7 +952,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
     {activeRoom?<Thread key={activeRoom.id} matchReactionId={activeRoom.id===matchRoom.current?matchReactionId:undefined} muted={inbox.page.summaries?.[activeRoom.id]?.muted??false}
       setMuted={muted=>changeMute(activeRoom,muted)} rename={title=>rename(activeRoom,title)} room={currentRoom(activeRoom)}
       {...{shared,removeShared,revealSharedDraft,endedCalls,me,scope,onCall,openInvite,pickGame,readable,fill,menu,matchNavigation}} back={()=>setRoom(null)} onPeople={()=>setCompose(true)}/>:
-     wide&&<View style={[s.panel,s.empty]}><Title small>Choose a conversation</Title><Copy muted>Messages, calls, and shared games appear here.</Copy></View>}
+     wide&&<View style={[s.panel,s.empty]}><Title small>{copyText('Choose a conversation')}</Title><Copy muted>{copyText('Messages, calls, and shared games appear here.')}</Copy></View>}
   </View>;
 }
 const s=StyleSheet.create({

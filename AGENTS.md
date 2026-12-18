@@ -209,3 +209,9 @@ packet lacks the eligible job set and active slots at dispatch, report the
 observed event order and leave dispatch compliance open.
 Request a revisit only when evidence identifies a completed outcome that
 needs correction.
+
+# Live app content
+
+Read [live app settings](docs/app-content.md) before editing translations,
+avatars, menu order or discovery rows. Keep live content in Firestore.
+Use `python3 tools/restore-copy.py` to restore generated offline dictionaries.

@@ -83,7 +83,7 @@ export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,han
       <Row><Button compact secondary onPress={()=>{session.current?.mute(!muted);setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
       {call.video&&<Button compact secondary onPress={()=>{session.current?.camera(!camera);setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
       <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>
-      {!p.selectedMatch&&<Button compact secondary onPress={()=>setMinimized(!minimized)}>{compact?'Expand':'Minimize'}</Button>}<Button compact danger onPress={()=>hangup()}>End call</Button></Row>
+      {!p.selectedMatch&&<Button compact secondary onPress={()=>setMinimized(!minimized)}>{compact?'Expand':'Minimize'}</Button>}<Button compact danger onPress={()=>hangup()}>{copyText('End call')}</Button></Row>
     </View>
   </View>;
 }

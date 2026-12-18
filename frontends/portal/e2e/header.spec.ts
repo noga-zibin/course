@@ -262,7 +262,10 @@ test('game details and browsing share the left drawer without a full-screen butt
   }
 });
 
-test('server order, hidden links and English wording apply to the left menu',async({page})=>{
+test('server order, hidden links and English wording apply to the left menu',async({page,request})=>{
+  await stubEmptyInbox(page);
+  await loginAs(page,await createUser(request,uniqueName('Configured menu')));
+  await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0}}));
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{
     portal:{menu:['matches','chats','approvals'],hidden:['calls','store'],showProposal:false},
   }}));

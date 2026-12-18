@@ -1896,3 +1896,29 @@ test('startup overlaps the public capabilities request with local restoration', 
     restore();
   }
 });
+
+test('an unfamiliar category and its page size come from the server', async () => {
+  browserStorage();
+  const category = {id:'weekend', title:'Weekend', titles:{es:'Fin de semana'}, custom:true};
+  const limits: string[] = [];
+  const restore = mockedFetch(url => {
+    if (url.pathname === '/storage/capabilities') return {
+      pagination:true, catalog_carousels:true, portal:{menu:['games'],hidden:['calls'],carouselPageSize:17},
+    };
+    if (url.pathname === '/v2/games/carousels') return [category];
+    if (url.pathname === '/v2/games/carousels/weekend') {
+      limits.push(url.searchParams.get('limit') ?? '');
+      return {items:[],next_cursor:null};
+    }
+  });
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    const state = store.getSnapshot();
+    assert.deepEqual(state.gameCategories,[category]);
+    assert.equal(state.presentation?.menu[0],'games');
+    assert.equal(state.presentation?.menu.includes('calls'),false);
+    await store.actions.prefetchGamesCarousel('category-weekend');
+    assert.deepEqual(limits,['17']);
+  } finally {restore();}
+});

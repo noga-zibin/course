@@ -1,16 +1,11 @@
 # Player avatars and match feedback
 
-The web portal assigns one of 1,000 animal avatars for every account. The server saves the URL in `User.picture_url`. Existing provider pictures and missing pictures are replaced during the startup
-account migration. Later provider logins preserve the assigned animal avatar. Ten red animal avatars identify computers, with the word
-“Computer” retained beside them. The same stable player-ID mapping is used in the
-portal and game context. Game clients receive picture URLs but choose whether to
-render them.
-
-`static/avatars/manifest.json` describes all 1,010 generated PNGs (96 × 96).
-User variants combine 20 animals, five palettes, five accessories and two expressions.
-Assets total about 7.7 MB; the service worker caches only pictures actually requested,
-not the entire catalog. New profile selection uses cosmetic randomness outside
-`ctx.random`; game logic and its seeded randomness are unchanged.
+The backend assigns a profile image and saves its stable URL in
+`User.picture_url`. Provider logins preserve the assigned avatar. Computer
+opponents have a separate image pool and retain a Computer label.
+[Firestore inventory](app-content.md#avatar-artwork-and-inventory) controls
+assignment, shop listings and artwork. The checked-in manifests preserve
+legacy IDs and paths. Cosmetic randomness stays independent of seeded gameplay.
 
 In the web match menu, **Sound off / Sound on** saves a browser-local preference.
 Sounds default off. When enabled, short synthesized cues distinguish piece moves,
@@ -26,7 +21,7 @@ or timing rule.
 
 ## Verification
 
-- Python tests cover asset counts/dimensions, persisted assignment, legacy-account
+- Python tests cover asset selection, replacement, retirement, persisted assignment, legacy-account
   backfill, provider-picture replacement and repeat-login persistence and stable computer selection.
 - JavaScript tests cover event transitions, duplicate suppression and silent replay,
   offline, account/match switch cases.

@@ -37,6 +37,6 @@ export default function GoogleContactsButton({googleId, onImport, busy}: GoogleC
   return <>
     {googleId && <Button compact secondary disabled={busy || !googleReady} onPress={() => onImport(async () =>
       readGoogleContacts(await googleToken(googleId)))}>{copyText('Import Google contacts')}</Button>}
-    {failed && <><Notice error>Could not load contact import.</Notice><Button compact secondary onPress={() => setAttempt(n => n + 1)}>Retry</Button></>}
+    {failed && <><Notice error>{copyText('Could not load contact import.')}</Notice><Button compact secondary onPress={() => setAttempt(n => n + 1)}>{copyText('Retry')}</Button></>}
   </>;
 }

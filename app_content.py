@@ -1,6 +1,8 @@
 """Public app presentation from Firestore. No code, URLs or permissions come from these documents."""
 import logging
 
+from typing import Annotated
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from game_platform import i18n
@@ -42,6 +44,8 @@ class Portal(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     menu: list[str] = list(MENU)
     hidden: list[str] = []
+    newStoreItems: list[Annotated[str, Field(pattern=r"^[a-z0-9-]{1,100}$")]] = Field(
+        default_factory=list, max_length=512)
     showSearch: bool = True
     showWelcome: bool = True
     showProposal: bool = True

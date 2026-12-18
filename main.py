@@ -166,6 +166,7 @@ def main() -> None:
     )
     monitor = observability.Monitor(config.monitoring)
     store: SavingStore
+    snapshot_watch = None
     content = None
     prepared = None
     ram_client = None
@@ -272,7 +273,7 @@ def main() -> None:
         )
         if config.firestore.enabled:
             from game_platform import offline_copy
-            offline_copy.install(app, client, config.firestore.namespace)
+            snapshot_watch = offline_copy.install(app, client, config.firestore.namespace)
         if config.monitoring.cloud_metrics_enabled:
             # API call counts to Cloud Monitoring (metrics.py): counted by a
             # middleware, published by a background thread, never on the
@@ -379,6 +380,8 @@ def main() -> None:
         else:
             uvicorn.run(app, **options)
     finally:
+        if snapshot_watch is not None:
+            snapshot_watch.unsubscribe()
         if content is not None:
             content.close()
         if prepared is not None:

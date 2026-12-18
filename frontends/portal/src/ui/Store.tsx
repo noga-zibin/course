@@ -24,8 +24,6 @@ const KIND_LABELS:Record<Kind,string>={avatar:'Animal',frame:'Frame',name_color:
 const RARITIES = ['Common', 'Uncommon', 'Rare', 'Super Rare', 'Legendary'];
 const TINTS: Record<string, string> = {Common: '#b8c2d5', Uncommon: '#78ddbe', Rare: '#81c9ff', 'Super Rare': '#c2a5ff', Legendary: '#f5cf7b'};
 
-const NEW_ITEMS=new Set(['fennec-fox','sugar-glider','echidna','kiwi','tenrec','slow-loris','serval','quoll','binturong','pika','leafy-seadragon','dumbo-octopus','blue-dragon','glass-frog','pink-fairy-armadillo'].map(id=>`avatar-animal-${id}`).concat(['background-woodland','background-ocean','background-starlight','frame-crystal-bloom','frame-lunar-moth','frame-koi-current','frame-cloud-castle','frame-enchanted-ivy','effect-moonstone','effect-opal','effect-rose-quartz','effect-jade','effect-frosted']));
-
 function absolute(path: string, base: string): string {
   try {return path ? new URL(path, base).href : '';} catch {return '';}
 }
@@ -247,7 +245,7 @@ export function Store() {
           : item.kind === 'frame' ? <CosmeticFrame shopPreview id={item.id} size={sampleSize}><Image source={{uri: picture}} accessibilityLabel={item.name} style={s.avatarImage}/></CosmeticFrame>
           : <CosmeticName effect={item.kind === 'name_effect' ? item.id : undefined} color={item.kind === 'name_color' ? item.color : nameColor} style={s.nameSample}>{copyText('Player')}</CosmeticName>}
       </Pressable>
-      {(NEW_ITEMS.has(item.id)||item.kind==='background')&&<Text style={s.newBadge}>{copyText('New')}</Text>}
+      {p.presentation?.newStoreItems?.includes(item.id)&&<Text style={s.newBadge}>{copyText('New')}</Text>}
       <Text style={[s.itemName,small&&{fontSize:14,minHeight:34}]} numberOfLines={2}>{item.name}</Text>
       <View style={s.itemFoot}>
         <Copy small muted style={{textAlign:'center'}}>{isWorn?copyText('Wearing'):isOwned ? copyText('Owned') : copyText('{price} tokens', {price: item.price})}</Copy>

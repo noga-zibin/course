@@ -27,3 +27,14 @@ def test_only_verified_offline_dictionaries_are_downloadable():
     assert "immutable" in response.headers["cache-control"]
     assert client.get("/v2/offline-copy/wrong-digest").status_code == 404
     db.collection.assert_called_once_with("isolated_offline_copy")
+
+    # Publishing a new snapshot must not require a preceding server deployment.
+    replacement = offline_copy.pack({"fr": {"ui.action.save": "Sauver"}}, {})
+    change = MagicMock()
+    change.type.name = "ADDED"
+    change.document.id = hashlib.sha256(replacement).hexdigest()
+    change.document.to_dict.return_value = {"public_copy": replacement}
+    callback = db.collection.return_value.on_snapshot.call_args.args[0]
+    callback([], [change], None)
+    assert client.get("/v2/offline-copy/" + change.document.id).content == replacement
+    assert client.get("/v2/offline-copy/" + row.id).content == payload

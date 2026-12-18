@@ -116,6 +116,7 @@ jobs:
           name: BuildPlay-web
           path: game_platform
       - run: tar -xzf game_platform/portal-web.tar.gz -C game_platform/static
+      - run: python3 game_platform/tools/restore-copy.py
       - run: python -m pytest game_platform/tests -m 'not game_specific' --ci-shard ${{ matrix.shard }}/4 --durations=15
 
   unit-tests:
@@ -159,6 +160,7 @@ jobs:
           name: BuildPlay-web
           path: game_platform
       - run: tar -xzf portal-web.tar.gz -C static
+      - run: python3 tools/restore-copy.py
       - run: node --test tests/web/*.test.cjs
         if: matrix.shard == 1
       - run: npx playwright install --with-deps --only-shell chromium

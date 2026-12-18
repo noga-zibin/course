@@ -11,7 +11,7 @@
     "build:web": "node ../../tools/build-portal.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts && npm run test:components",
-    "postinstall": "node scripts/apply-svg-accessibility-patch.mjs",
+    "postinstall": "node scripts/apply-svg-accessibility-patch.mjs && python3 ../../tools/restore-copy.py",
     "test:components": "jest --config jest.components.config.cjs"
   },
   "dependencies": {

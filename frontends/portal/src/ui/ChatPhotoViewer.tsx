@@ -1,3 +1,4 @@
+import {copyText} from '../platform/i18n';
 import React,{useState} from 'react';
 import {Image,Platform,ScrollView,View,type ImageSourcePropType} from 'react-native';
 import {Button,Row} from './components';
@@ -26,8 +27,8 @@ export function ChatPhotoViewer({source,name}:{source:ImageSourcePropType;name:s
       </ScrollView>}
     </View>
     <Row style={{justifyContent:'center'}}>
-      <Button compact secondary disabled={level===0} onPress={()=>setLevel(level-1)}>Zoom out</Button>
-      <Button compact secondary disabled={level===zoomLevels.length-1} onPress={()=>setLevel(level+1)}>Zoom in</Button>
+      <Button compact secondary disabled={level===0} onPress={()=>setLevel(level-1)}>{copyText('Zoom out')}</Button>
+      <Button compact secondary disabled={level===zoomLevels.length-1} onPress={()=>setLevel(level+1)}>{copyText('Zoom in')}</Button>
     </Row>
   </View>;
 }

@@ -2746,7 +2746,7 @@ def portal() -> FileResponse:
     return FileResponse(_STATIC_DIR / "app/index.html")
 
 
-@debug_router.get("/static/avatars/{filename:path}", include_in_schema=False)
+@debug_router.api_route("/static/avatars/{filename:path}", methods=["GET", "HEAD"], include_in_schema=False)
 def avatar_png(request: Request, filename: str) -> Response:
     from game_platform import avatars
     catalog = avatars.current
@@ -2760,6 +2760,8 @@ def avatar_png(request: Request, filename: str) -> Response:
     headers = {"ETag": etag, "Cache-Control": "public, no-cache", "X-Content-Type-Options": "nosniff"}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
+    if request.method == "HEAD":
+        return Response(media_type="image/png", headers={**headers, "Content-Length": str(row.size)})
     return Response(avatars.read_png(catalog, row), media_type="image/png", headers=headers)
 
 
@@ -3518,6 +3520,9 @@ async def _revalidate_pages(
     response = await call_next(request)
     endpoint = request.scope.get("endpoint")
     if endpoint in (user_link, match_invite_link) and response.status_code == HTTPStatus.OK:
+        return response
+    if request.url.path.startswith("/v2/offline-copy/") or endpoint is avatar_png:
+        # These routes explicitly set their caching policy by content digest.
         return response
     if (request.method == "GET" and endpoint is get_game_cover
             and response.status_code in (HTTPStatus.OK, HTTPStatus.NOT_MODIFIED)):
