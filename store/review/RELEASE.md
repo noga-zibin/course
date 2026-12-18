@@ -32,6 +32,10 @@ On December 16, 2026 ET, the publisher authorized Muse to submit BuildPlay iOS 2
 
 **Stop and escalate any unresolved issue to the publisher before submitting.** Once all checks pass and issues are resolved, Muse may submit without further approval. Keep automatic release after Apple approval enabled. This authorization excludes Google Play and future versions.
 
+### Publisher verification
+
+On December 17, 2026 ET, the publisher reported completing the iPhone trial and the remaining verification with Muse, including mobile login, account merging and email delivery. Keep the results with the build tested. At the time of confirmation, Apple listed 781.1 as the newest processed build, 799.1 was still queued, and iOS 2.0.0 had no build attached. Do not attribute the earlier test to 799.1. Confirm the production candidate on device before selecting the identical build for review.
+
 ## App Store Connect
 
 - [ ] Open the existing **fun.buildplay.sample** app. Confirm current agreements, seller details, role, tax/banking where needed, free download pricing, availability, [EU trader status](https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/) and regional licenses. Enter `2026 Yoav Zibin` in the [copyright field](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/). Apple adds the copyright symbol. Verify the approved standard Apple EULA applies in all territories. Escalate any existing custom license before changing it.
