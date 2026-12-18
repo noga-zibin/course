@@ -100,9 +100,10 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
     const left = horizontalOffset.current;
     const tasks = uris.flatMap<CoverTask>((uri,index) => {
       const x = index * (GAME_CARD_WIDTH + GAME_CARD_GAP);
-      return uri ? [{key:uri, visible:visible && x < left + width && x + GAME_CARD_WIDTH > left,
+      const inView = visible && x < left + width && x + GAME_CARD_WIDTH > left;
+      return uri ? [{key:uri, visible:inView,
         visibleRetryDelays:CATALOG_COVER_RETRY_DELAYS,
-        load:(signal:AbortSignal) => covers.load(uri,signal)}] : [];
+        load:(signal:AbortSignal) => covers.load(uri,signal,inView)}] : [];
     });
     const cursor = p.cursors[kind];
     // Warm one continuation in the background. The list's viewability and
@@ -112,7 +113,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
     return tasks;
   }), [covers,kind,savedGamesRow,p.actions,p.network,p.cursors,p.loading,p.account,rowIndex,screen.width,screen.height,
     games.length,uris,viewport]);
-  const loadMore = () => {if (near) void (savedGamesRow ? p.actions.loadMore('savedGames') : p.actions.loadMoreGames(kind as GameCarousel)).catch(()=>{});};
+  const loadMore = () => {if (near && p.cursors[kind]) void (savedGamesRow ? p.actions.loadMore('savedGames') : p.actions.loadMoreGames(kind as GameCarousel)).catch(()=>{});};
   const prefetch = useRef({loadMore, index: 0});
   prefetch.current = {loadMore, index: games.length >= CAROUSEL_PAGE_SIZE ? games.length - CAROUSEL_PAGE_SIZE / 2 - 1 : Infinity};
   const onViewableItemsChanged = useRef(({viewableItems}: {viewableItems: {index?: number | null}[]}) => {
@@ -167,7 +168,7 @@ function GameCardSeparator() {return <View style={{width:GAME_CARD_GAP}}/>;}
 export function Catalog({viewport}: {viewport: CatalogViewport}) {
   const {p,navigate,openAccount} = useApp(), t=useText();
   const personalRowCount=(p.account?1:0)+(p.account&&p.savedGames.length?1:0);
-  const covers=useMemo(()=>new CatalogCovers(),[p.baseUrl,p.account?.id,p.network,p.locale]);
+  const covers=useMemo(()=>new CatalogCovers(),[p.baseUrl,p.account?.id,p.network]);
   useEffect(()=>()=>covers.close(),[covers]);
   useEffect(()=>viewport.subscribe(covers.schedule),[viewport,covers]);
   return <CoversContext.Provider value={covers}>

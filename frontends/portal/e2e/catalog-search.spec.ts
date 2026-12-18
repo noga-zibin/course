@@ -245,3 +245,51 @@ test('narrow catalog requests its two visible covers before offscreen covers',as
   await expect.poll(()=>started.length).toBe(cards.length);
   expect(new Set(started).size).toBe(cards.length);
 });
+
+test('Favorites covers render while startup reads recover from a transport failure',async({page,request})=>{
+  await page.setViewportSize({width:390,height:797});
+  await loginAs(page,await createUser(request,uniqueName('Catalog startup')));
+  await catalog(page);
+  await page.addInitScript(()=>{
+    const notices:string[]=[];
+    Object.assign(window,{catalogStartupNotices:notices});
+    new MutationObserver(()=>{
+      for(const node of document.querySelectorAll('[role="alert"]')) notices.push(node.textContent||'');
+    }).observe(document,{subtree:true,childList:true,characterData:true});
+  });
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{pagination:true,game_carousels:true,catalog_carousels:true}}));
+  await page.route('**/users/me/notifications?*',route=>route.abort('failed'));
+  let matchReads=0;
+  await page.route('**/v2/matches?*',route=>{
+    matchReads++;
+    return route.fulfill({json:{items:[],next_cursor:null}});
+  });
+  await page.route('**/v2/users/me/saved-games?*',route=>route.fulfill({
+    json:{items:[{...games[7],cover_url:'/catalog-startup-cover.svg'}],next_cursor:null},
+  }));
+  let coverReads=0;
+  await page.route('**/catalog-startup-cover.svg',route=>{
+    if(++coverReads===1)return route.abort('failed');
+    return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'});
+  });
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  let manifestReads=0;
+  await page.route('**/v2/games/carousels',async route=>{
+    if(++manifestReads===1)return route.abort('failed');
+    await gate;
+    await route.fulfill({json:[{id:'board',title:'Classical Board Games'}]});
+  });
+  await page.route('**/v2/games/carousels/board?*',route=>route.fulfill({json:{items:[games[0]],next_cursor:null}}));
+  try{
+    await page.goto('/portal#games');
+    await expect(page.getByTestId('savedGames').getByRole('img',{name:'Cobalt Hotel'})).toBeVisible();
+    expect(coverReads).toBe(2);
+    expect(manifestReads).toBe(2);
+    expect(matchReads).toBe(0);
+  }finally{release();}
+  await expect(page.getByRole('heading',{name:'Classical Board Games'})).toBeVisible();
+  await expect.poll(()=>matchReads).toBeGreaterThan(0);
+  const notices=await page.evaluate(()=>Reflect.get(window,'catalogStartupNotices') as string[]);
+  expect(notices.filter(text=>/failed to fetch|load failed|could not load games/i.test(text))).toEqual([]);
+});

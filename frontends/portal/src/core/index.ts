@@ -55,7 +55,10 @@ const legacyCarouselPaths = {
   recentGames: '/users/me/recent-games',
 };
 const categoryManifestPath = '/v2/games/carousels';
-const categoryManifestRetryDelays = [250, 500];
+const discoveryRetryDelays = [250, 500];
+const isTransientCatalogError = (error: unknown) =>
+  (error instanceof ApiError && error.status === 504) ||
+  (error instanceof TypeError && !(error instanceof OfflineReadError) && isOnline());
 export const CAROUSEL_PAGE_SIZE = 10;
 export const categoryKey = (id: string): CategoryCarousel => `category-${id}`;
 const isCategory = (kind: GameCarousel): kind is CategoryCarousel => kind.startsWith('category-');
@@ -344,11 +347,10 @@ export class PortalStore {
         throw new InvalidListResponse();
       }
       if ((retryTimeout && !retryTimeout()) || (error instanceof ApiError && error.status < 500)) throw error;
-      // A public catalog or sign-in configuration timeout does not establish
-      // loss of connectivity for other independent reads.
-      const publicGatewayTimeout = error instanceof ApiError && error.status === 504 &&
-        /^\/(?:auth\/config|(?:v2\/)?games(?:\/(?:popular|carousels(?:\/[^/?]+)?))?)(?:\?|$)/.test(path);
-      if (!publicGatewayTimeout) {
+      // Independent discovery reads can succeed on the same connection.
+      const isolatedDiscoveryFailure = isTransientCatalogError(error) &&
+        /^\/(?:auth\/config|(?:v2\/)?(?:users\/me\/saved-games|games(?:\/(?:popular|carousels(?:\/[^/?]+)?))?))(?:\?|$)/.test(path);
+      if (!isolatedDiscoveryFailure) {
         if (Date.now() >= this.retryAfter) this.retryAfter = Date.now() + 10000;
         this.patch({network: false});
       }
@@ -370,7 +372,9 @@ export class PortalStore {
     // Let Favorites render and request its covers while the fresh page is
     // written to the account cache. The cached page still backs offline reads.
     const deferPageCache = kind === 'savedGames' && this.paginated;
-    const result = await this.readList(path, this.paginated, !deferPageCache && (kind !== 'myMatches' || this.paginated)); guard();
+    const readPage = () => this.readList(path, this.paginated, !deferPageCache && (kind !== 'myMatches' || this.paginated));
+    const result = kind === 'savedGames' && !more ? await this.retryDiscovery(readPage) : await readPage();
+    guard();
     if (kind === 'games' && search !== this.state.query) return;
     if (kind === 'myMatches' && matchIndexRevision !== this.matchIndexRevision) return;
     let items = this.paginated ? result.items : result;
@@ -391,14 +395,14 @@ export class PortalStore {
     // Stable aliases restore useful lists when the next launch is offline.
     await this.cache(listPaths[kind], kind === 'myMatches' ? this.matchSummaries(items) : items);
   }
-  private async readCategoryManifest(): Promise<GameCategory[]> {
+  private async retryDiscovery<T>(read: () => Promise<T>): Promise<T> {
     const guard = this.capture();
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.read(categoryManifestPath);
+        return await read();
       } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 504) throw error;
-        const delay = categoryManifestRetryDelays[attempt];
+        if (!isTransientCatalogError(error)) throw error;
+        const delay = discoveryRetryDelays[attempt];
         if (delay === undefined) throw error;
         await new Promise(resolve => setTimeout(resolve, delay));
         guard();
@@ -413,10 +417,10 @@ export class PortalStore {
     const guard = this.capture();
     let rows: GameCategory[];
     try {
-      rows = await this.readCategoryManifest();
+      rows = await this.retryDiscovery(() => this.read(categoryManifestPath, true, undefined, false));
     } catch (error) {
       guard();
-      if (!(error instanceof ApiError) || error.status !== 504 || this.state.gameCategories.length) throw error;
+      if (!isTransientCatalogError(error) || this.state.gameCategories.length) throw error;
       // The catalog already renders Popular games when categories are unavailable.
       await this.loadCarousel('popularGames').catch(() => {});
       guard();
@@ -430,6 +434,7 @@ export class PortalStore {
       .filter(([key]) => activeRows.has(key as CategoryCarousel)));
     this.patch({gameCategories: rows, categoryGames});
     this.categoryRefresh = {generation, after: Date.now() + 60_000};
+    if (!equal(rows, this.data.responses[categoryManifestPath])) await this.cache(categoryManifestPath, rows);
   }
 
   private async refreshCarousel(kind: GameCarousel): Promise<void> {
@@ -829,7 +834,13 @@ export class PortalStore {
       if(!startup)await this.reloadData();
       guard();
       if (this.localOnly) { this.patch({ network: false }); return; }
-      if (this.state.account && isOnline()) await Promise.all([this.sync(),this.flushChat()].map(job=>job.catch(()=>{})));
+      const syncAccountWork = () => this.state.account && isOnline()
+        ? Promise.all([this.sync(), this.flushChat()].map(job => job.catch(() => {})))
+        : undefined;
+      // With no pending work or open board, discover the catalog before
+      // re-reading the account snapshot and downloading match history.
+      const catalogFirst = startup && !this.state.selectedMatch && this.state.pending === 0;
+      if (!catalogFirst) await syncAccountWork();
       guard();
       const updateAuth=()=>this.read('/auth/config').then(authConfig=>{guard();this.patch({authConfig});});
       if (this.state.selectedMatch) {
@@ -839,28 +850,39 @@ export class PortalStore {
         await Promise.all([this.state.selectedMatch?.id === freshlyOpenedId ? undefined : this.refreshMatch(), startup ? updateAuth().catch(() => {}) : undefined]);
         return;
       }
-      const jobs: Promise<any>[] = [updateAuth(), this.loadCatalogCarousels(),
+      const catalogJobs: Promise<unknown>[] = [this.loadCatalogCarousels(),
         ...Array.from(this.visibleCarousels, kind => this.refreshCarousel(kind))];
-      const matchIndex = startup ? this.startOfflineDownloads() : undefined;
-      if (matchIndex) jobs.push(matchIndex);
-      if (!this.categoryCarousels || this.state.query) jobs.push(this.list('games'));
+      if (!this.categoryCarousels || this.state.query) catalogJobs.push(this.list('games'));
       // Older servers provide small, unpaged discovery lists that also seed
       // offline suggestions before a catalog screen has mounted.
       if (!this.categoryCarousels && !this.paginatedCarousels) {
-        jobs.push(this.refreshCarousel('popularGames'));
-        if (this.state.account) jobs.push(this.refreshCarousel('recentGames'));
+        catalogJobs.push(this.refreshCarousel('popularGames'));
+        if (this.state.account) catalogJobs.push(this.refreshCarousel('recentGames'));
       }
+      const auxiliaryJobs: Promise<unknown>[] = [updateAuth()];
       if (this.state.account) {
-        jobs.push(this.refreshNotifications(), this.list('savedGames'));
-        if (!startup && !this.messengerDelta) jobs.push(this.list('myMatches'));
+        catalogJobs.push(this.list('savedGames'));
+        auxiliaryJobs.push(this.refreshNotifications());
+        if (!startup && !this.messengerDelta) auxiliaryJobs.push(this.list('myMatches'));
       }
-      const results = await Promise.allSettled(jobs); guard();
+      const auxiliary = Promise.allSettled(auxiliaryJobs);
+      const matchIndex = startup && !catalogFirst ? this.startOfflineDownloads() : undefined;
+      const results = await Promise.allSettled(catalogJobs); guard();
+      const failed = results.some(result => result.status === 'rejected');
+      const hasCatalog = this.state.games.length || this.state.gameCategories.length || this.state.popularGames.length ||
+        this.state.savedGames.length || this.state.recentGames.length;
+      const catalogError = copyText('Could not load games. Try again.');
+      if (failed && !hasCatalog && !this.state.error) {
+        this.patch({error: catalogError});
+      } else if ((!failed || hasCatalog) && this.state.error === catalogError) {
+        this.patch({error: null});
+      }
+      if (catalogFirst) {
+        await syncAccountWork(); guard();
+        await this.startOfflineDownloads();
+      }
+      await Promise.all([auxiliary, matchIndex]); guard();
       await this.claimDailyLogin().catch(() => {}); guard();
-      const first = results.find(r => r.status === 'rejected') as PromiseRejectedResult | undefined;
-      const hasCatalog = this.state.games.length || this.state.gameCategories.length || this.state.popularGames.length;
-      if (first && !hasCatalog) {
-        this.patch({ error: first.reason?.message || 'Could not refresh' });
-      }
       await this.loadProfiles().catch(() => {});
       guard();this.startOfflineDownloads();
     })().finally(() => { if (this.refreshPromise === pending) this.refreshPromise = null; });
@@ -2373,7 +2395,9 @@ export class PortalStore {
       return () => { this.visibleCarousels.delete(kind); };
     },
     loadMoreGames: (kind: GameCarousel) => this.loadCarousel(kind, true),
-    loadMore: (kind: ListKind) => this.perform(() => this.list(kind, true)),
+    loadMore: (kind: ListKind) => kind === 'savedGames'
+      ? this.list(kind, true)
+      : this.perform(() => this.list(kind, true)),
     completeEmailLink: (token:string) => this.perform(async()=>{
       const guard=this.capture();
       const auth=await this.request('POST','/auth/email/magic/consume?link=true',{token});
