@@ -89,6 +89,9 @@ export default function Paired(){
               !registered('Unblock'),'filtered recipient list');
           }
         }
+        if(commands.includes('Search countries or regions=Canada')){
+          await waitForLayout(()=>registered('Canada (+1)'),'Canadian calling code');
+        }
         if(key==='thread+Emoji')await waitForLayout(()=>registered('🐶')&&registered('🐯'),'emoji buttons');
         if(key.startsWith('contacts+Search contacts=')){
           const term=commands[0].split('=')[1];
