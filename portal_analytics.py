@@ -1,14 +1,19 @@
 """One-minute Portal metrics. One background writer and range-bounded historical reads."""
+import base64
 import collections
 import concurrent.futures
 import contextvars
 import hashlib
+import hmac
 import itertools
 import json
 import logging
 import math
+import os
 import re
+import secrets
 import sqlite3
+import tempfile
 import threading
 import time
 import zlib
@@ -83,55 +88,82 @@ def increment(counts, metric, dimensions, group=None):
         values[value] = values.get(value, 0) + 1
 
 
+def sketch_key(path):
+    """One private server key across restarts, separate from the analytics store."""
+    if not path.exists():
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+            temp.write(secrets.token_bytes(32))
+        try:
+            os.link(temp.name, path)
+        except FileExistsError:
+            pass
+        finally:
+            os.unlink(temp.name)
+    key = path.read_bytes()
+    if len(key) != 32:
+        raise ValueError("Invalid analytics key")
+    return key
+
+
 class Distinct:
-    """Exact while samples are available, mergeable HyperLogLog for older groups."""
-    PRECISION = 14
-    SIZE = 1 << PRECISION
+    """HyperLogLog with 64 one-byte registers and small-range correction."""
+    SIZE = 64
 
     def __init__(self):
-        self.ids = set()
-        self.registers = {}
+        self.registers = bytearray(self.SIZE)
 
-    def add(self, uid):
-        if self.ids is not None:
-            self.ids.add(uid)
+    def merge(self, encoded):
+        if isinstance(encoded, list):
+            # Older sparse HLL samples used 14 index bits. Fold to six bits.
+            for index, rank in encoded:
+                if rank == 51:
+                    rank += 8 - (index >> 6).bit_length()
+                i = index & 63
+                self.registers[i] = max(rank, self.registers[i])
             return
-        bits = int.from_bytes(hashlib.sha256(uid.encode()).digest()[:8], "big")
-        index, rank = bits & (self.SIZE - 1), 65 - self.PRECISION - (bits >> self.PRECISION).bit_length()
-        self.registers[index] = max(rank, self.registers.get(index, 0))
+        other = base64.b64decode(encoded)
+        if len(other) != self.SIZE:
+            raise ValueError("Invalid analytics sketch")
+        self.registers = bytearray(map(max, self.registers, other))
 
-    def merge(self, pairs):
-        if self.ids is not None:
-            ids, self.ids = self.ids, None
-            for uid in ids:
-                self.add(uid)
-        for index, rank in pairs:
-            self.registers[index] = max(rank, self.registers.get(index, 0))
+    def encode(self):
+        return base64.b64encode(self.registers).decode("ascii")
 
     def __len__(self):
-        if self.ids is not None:
-            return len(self.ids)
         m = self.SIZE
-        zeros = m - len(self.registers)
-        estimate = (0.7213 / (1 + 1.079 / m)) * m * m / (zeros + sum(2.0**-r for r in self.registers.values()))
+        zeros = self.registers.count(0)
+        estimate = 0.709 * m * m / sum(2.0**-r for r in self.registers)
         if estimate <= 2.5 * m and zeros:
             estimate = m * math.log(m / zeros)
         return round(estimate)
 
 
-def archive(row):
-    """Replace per-account presence with independent group counts and sparse registers."""
+def summarize(row, key):
+    """Only the transient heartbeat window needs per-account deduplication."""
     counts, users = row
-    groups = collections.defaultdict(dict)
+    if users is None:
+        return row
+    counts = counts.copy()
+    previous = counts.pop("live", {})
+    groups = collections.defaultdict(lambda: collections.defaultdict(Distinct))
+    for dimension, labels in counts.get("unique", {}).items():
+        for label, encoded in labels.items():
+            groups[dimension][label].merge(encoded)
     for uid, (_, *dimensions) in users.items():
         increment(counts, "live", dimensions)
-        for key, label in (("all", "all"), *zip(DIMENSIONS, dimensions)):
-            if label not in groups[key]:
-                counter = groups[key][label] = Distinct()
-                counter.merge(())
-            groups[key][label].add(uid)
-    counts["unique"] = {key: {label: list(counter.registers.items()) for label, counter in group.items()}
-                        for key, group in groups.items()}
+        bits = int.from_bytes(hmac.digest(key, uid.encode(), "sha256")[:8], "big")
+        index, rank = bits & 63, 59 - (bits >> 6).bit_length()
+        for dimension, label in (("all", "all"), *zip(DIMENSIONS, dimensions)):
+            registers = groups[dimension][label].registers
+            registers[index] = max(rank, registers[index])
+    # If a deployment split this minute, union the sketches and retain the
+    # higher live sample for each group. Adding would count reconnects twice.
+    for dimension, labels in previous.items():
+        live = counts.setdefault("live", {}).setdefault(dimension, {})
+        for label, value in labels.items():
+            live[label] = max(value, live.get(label, 0))
+    counts["unique"] = {dimension: {label: group.encode() for label, group in labels.items()}
+                        for dimension, labels in groups.items()}
     return counts, None
 
 
@@ -147,54 +179,46 @@ def aggregate(rows, metric, dimension, start, end):
     points = collections.defaultdict(dict)
     unique = collections.defaultdict(Distinct)
     bucket_users = collections.defaultdict(Distinct)
-    position = DIMENSIONS.index(dimension) + 1 if dimension in DIMENSIONS else 0
-    for minute, (counts, users) in rows:
+    for minute, (counts, _) in rows:
         bucket = (minute - start) // step
         covered.add(bucket)
         samples += 1
-        values = counts.get(metric, {}).get(dimension, {})
         if metric in ("unique", "live"):
-            if users is None:
-                for label, pairs in counts["unique"].get(dimension, {}).items():
-                    unique[label].merge(pairs)
-                    if metric == "unique":
-                        bucket_users[bucket, label].merge(pairs)
-            else:
-                values = collections.Counter()
-                for uid, seen in users.items():
-                    label = seen[position] if position else "all"
-                    unique[label].add(uid)
-                    if metric == "unique":
-                        bucket_users[bucket, label].add(uid)
-                    else:
-                        values[label] += 1
-            if metric == "unique":
-                continue
+            for label, sketch in counts.get("unique", {}).get(dimension, {}).items():
+                unique[label].merge(sketch)
+                if metric == "unique":
+                    bucket_users[bucket, label].merge(sketch)
+            values = counts.get("live", {}).get(dimension, {})
+        else:
+            values = counts.get(metric, {}).get(dimension, {})
         for label, count in values.items():
             totals[label] += count
             previous = points[label].get(bucket, 0)
-            points[label][bucket] = max(previous, count) if metric == "live" else previous + count
+            points[label][bucket] = max(previous, count) if metric in ("live", "unique") else previous + count
     if metric == "unique":
+        for label, users in unique.items():
+            totals[label] = min(totals[label], max(len(users), max(points[label].values())))
         for (bucket, label), users in bucket_users.items():
-            points[label][bucket] = len(users)
-        totals.update({label: len(users) for label, users in unique.items()})
+            # A union cannot be smaller than any exact live count in it.
+            points[label][bucket] = min(totals[label], max(points[label].get(bucket, 0), len(users)))
     if dimension == "all" and covered:
         totals.setdefault("all", 0)
     series = []
     for label in sorted(totals, key=lambda key: (-totals[key], key)):
         item = {"label": label, "total": totals[label]}
         if metric == "live":
-            item["unique"] = len(unique[label])
+            item["unique"] = min(totals[label], max(len(unique[label]), max(points[label].values(), default=0)))
         if len(series) < 10:
             item["points"] = [points[label].get(i, 0) if i in covered else None for i in range(n)]
         series.append(item)
     return {"start": start, "end": end, "step": step, "samples": samples, "series": series,
-            "estimated_unique": any(counter.ids is None for counter in unique.values())}
+            "estimated_unique": bool(unique)}
 
 
 class Analytics:
     def __init__(self, clock=time.time):
         self.clock = clock
+        self.sketch_key = secrets.token_bytes(32)
         self.lock = threading.Lock()
         self.minute = int(clock() // 60)
         self.counts = {}
@@ -247,6 +271,7 @@ class Analytics:
         if start > end or start > current - WEEK or not self.storage:
             return self.query(metric, dimension, start, end)
         key = metric, dimension, start, end
+
         def compute():
             result = self.query(*key)
             return result, time.monotonic()
@@ -281,13 +306,18 @@ class Analytics:
             rows = self.history.copy()
             if start <= self.minute <= end:
                 # Only the selected current counter can still change during aggregation.
-                values = self.counts.get(metric, {}).get(dimension, {}).copy()
-                rows[self.minute] = ({metric: {dimension: values}}, self._live(now))
+                if metric in ("live", "unique"):
+                    counts = {k: self.counts[k] for k in ("live", "unique") if k in self.counts}
+                    rows[self.minute] = (counts, self._live(now))
+                else:
+                    values = self.counts.get(metric, {}).get(dimension, {}).copy()
+                    rows[self.minute] = ({metric: {dimension: values}}, None)
             cutoff = self.minute - WEEK
             warming = self.warming
         # The cache and storage ranges are disjoint, including partial blocks.
         # Never hold the minute lock across reads or aggregation.
-        recent = ((m, row) for m, row in rows.items() if start <= m <= end and m > cutoff)
+        recent = ((m, summarize(row, self.sketch_key) if metric in ("live", "unique") else row)
+                  for m, row in rows.items() if start <= m <= end and m > cutoff)
         older = ()
         if self.storage and start <= cutoff and end >= 0 and not warming:
             older = self.storage.read(max(0, start), min(cutoff, end))
@@ -318,7 +348,7 @@ class Analytics:
             logger.warning("Analytics did not finish draining before shutdown")
 
     def restore(self, minute, row):
-        counts, users = row
+        counts, _ = summarize(row, self.sketch_key)
         with self.lock:
             if minute <= self.minute - WEEK or minute > self.minute:
                 return
@@ -326,16 +356,15 @@ class Analytics:
                 # A rolling deploy may split the same minute between two processes.
                 target = self.counts if minute == self.minute else self.history[minute][0]
                 for metric, groups in counts.items():
+                    if metric in ("unique", "live"):
+                        target[metric] = groups
+                        continue
                     for dimension, values in groups.items():
                         dest = target.setdefault(metric, {}).setdefault(dimension, {})
                         for label, count in values.items():
                             dest[label] = dest.get(label, 0) + count
             else:
-                self.history[minute] = row
-            if minute >= self.minute - 2:
-                for uid, seen in users.items():
-                    if seen[0] > self.seen.get(uid, (0,))[0]:
-                        self.seen[uid] = seen
+                self.history[minute] = counts, None
 
     def flush(self, final=False):
         with self.lock:
@@ -352,7 +381,10 @@ class Analytics:
             pending = sorted(self.pending)
         self.acquisition.expire(cutoff)
         for minute in pending:
-            self.storage.save(minute, self.history[minute], cutoff)
+            sample = summarize(self.history[minute], self.sketch_key)
+            with self.lock:
+                self.history[minute] = sample
+            self.storage.save(minute, sample)
             with self.lock:
                 self.pending.discard(minute)
             if not final:
@@ -363,7 +395,7 @@ class Analytics:
         while True:
             try:
                 if self.warming:
-                    for minute, row in self.storage.load(self.minute - WEEK):
+                    for minute, row in self.storage.load(self.minute - WEEK, self.sketch_key):
                         # A paginated read can fail after the current minute was merged.
                         if minute not in restored:
                             self.restore(minute, row)
@@ -411,9 +443,9 @@ class FirestoreMinutes:
     def _ref(self, block, part):
         return self.collection.document(f"{self.LAST_BLOCK - block:012d}-{part:04d}")
 
-    def _scan(self, start, end=None):
-        # Only the writer tracks unarchived blocks. Historical reports have
-        # independent cursors and skip newer blocks using the document ID.
+    def _scan(self, start, end=None, key=None):
+        # Historical reports have independent cursors and skip newer blocks
+        # using the document ID. Only the background writer migrates samples.
         warming = end is None
         size = 16 if warming else 96
         query = self.collection.order_by("__name__").limit(size)
@@ -427,22 +459,26 @@ class FirestoreMinutes:
                 reverse_block, part = map(int, doc.id.split("-"))
                 block = self.LAST_BLOCK - reverse_block
                 payload = doc.to_dict()
-                if warming and payload.get("archived"):
-                    return
-                if not warming and block < start // self.BLOCK:
+                if block < start // self.BLOCK and (not warming or payload.get("format") == 2 or payload.get("archived")):
                     return
                 chunks.append(payload["data"])
                 if part + 1 < payload["parts"]:
                     continue
+                rows = decode(b"".join(chunks))
                 if warming:
-                    self.parts[block] = len(chunks)
-                if block >= start // self.BLOCK:
-                    rows = decode(b"".join(chunks))
-                    if warming and not self.blocks:
+                    parts = len(chunks)
+                    if any(users is not None for _, users in rows.values()):
+                        # Rewrite each legacy block atomically before warming it.
+                        rows = {m: summarize(sample, key) for m, sample in rows.items()}
+                        batch = self.client.batch()
+                        parts = self._write(batch, block, rows, parts)
+                        batch.commit()
+                    if not self.blocks and block >= start // self.BLOCK:
                         self.blocks[block] = rows
-                    for m, row in rows.items():
-                        if int(m) >= start and (warming or int(m) <= end):
-                            yield int(m), row
+                        self.parts[block] = parts
+                for m, row in rows.items():
+                    if int(m) >= start and (warming or int(m) <= end):
+                        yield int(m), row
                 chunks = []
             if len(docs) < size:
                 break
@@ -450,39 +486,33 @@ class FirestoreMinutes:
             if warming:
                 time.sleep(0.05)
 
-    def load(self, cutoff):
-        return self._scan(cutoff + 1)
+    def load(self, cutoff, key):
+        return self._scan(cutoff + 1, key=key)
 
     def read(self, start, end):
         return self._scan(start, end)
 
-    def _write(self, batch, block, rows, archived=False):
+    def _write(self, batch, block, rows, previous_parts):
         data = encode(rows)
         size = 750_000
         parts = (len(data) + size - 1) // size
         for part in range(parts):
-            batch.set(self._ref(block, part), {"parts": parts, "archived": archived,
+            batch.set(self._ref(block, part), {"format": 2, "parts": parts,
                                                "data": data[part*size:(part+1)*size]})
-        for part in range(parts, self.parts.get(block, 0)):
+        for part in range(parts, previous_parts):
             batch.delete(self._ref(block, part))
         return parts
 
-    def save(self, minute, row, cutoff):
+    def save(self, minute, row):
+        if row[1] is not None:
+            raise ValueError("Only summarized presence can be persisted")
         block = minute // self.BLOCK
         rows = self.blocks.setdefault(block, {})
         rows[str(minute)] = row
         batch = self.client.batch()
-        parts = self._write(batch, block, rows)
-        # Compact oldest first. On restart the first archived block marks
-        # the end of the raw samples. Each replacement is atomic.
-        expired = sorted(b for b in self.parts if (b + 1) * self.BLOCK - 1 <= cutoff)[:8]
-        for old in expired:
-            data = b"".join(self._ref(old, i).get().to_dict()["data"] for i in range(self.parts[old]))
-            self._write(batch, old, {m: archive(sample) for m, sample in decode(data).items()}, archived=True)
+        parts = self._write(batch, block, rows, self.parts.get(block, 0))
         batch.commit()
-        self.parts[block] = parts
-        for old in expired:
-            del self.parts[old]
+        self.parts = {block: parts}
         self.blocks = {block: rows}
 
 
@@ -494,11 +524,17 @@ class LocalMinutes:
     def close(self):
         self.db.close()
 
-    def load(self, cutoff):
+    def load(self, cutoff, key):
         self.db = sqlite3.connect(self.path)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("CREATE TABLE IF NOT EXISTS analytics (minute INTEGER PRIMARY KEY, data BLOB)")
         self.db.execute("CREATE TABLE IF NOT EXISTS archive (minute INTEGER PRIMARY KEY, data BLOB)")
+        if self.db.execute("PRAGMA user_version").fetchone()[0] < 2:
+            with self.db:
+                for m, data in self.db.execute("SELECT * FROM analytics"):
+                    sample = summarize(decode(data), key)
+                    self.db.execute("UPDATE analytics SET data=? WHERE minute=?", (encode(sample), m))
+                self.db.execute("PRAGMA user_version=2")
         for m, data in self.db.execute("SELECT * FROM analytics WHERE minute > ?", (cutoff,)):
             yield m, decode(data)
 
@@ -511,11 +547,8 @@ class LocalMinutes:
         finally:
             db.close()
 
-    def save(self, minute, row, cutoff):
+    def save(self, minute, row):
+        if row[1] is not None:
+            raise ValueError("Only summarized presence can be persisted")
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO analytics VALUES (?, ?)", (minute, encode(row)))
-            expired = self.db.execute("SELECT * FROM analytics WHERE minute <= ? ORDER BY minute LIMIT 120",
-                                      (cutoff,)).fetchall()
-            for m, data in expired:
-                self.db.execute("INSERT INTO archive VALUES (?, ?)", (m, encode(archive(decode(data)))))
-                self.db.execute("DELETE FROM analytics WHERE minute = ?", (m,))

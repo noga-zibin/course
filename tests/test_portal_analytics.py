@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from game_platform.portal_analytics import Analytics, FirestoreMinutes, LocalMinutes, WEEK
+from game_platform.portal_analytics import Analytics, FirestoreMinutes, LocalMinutes, WEEK, sketch_key, summarize
 from game_platform.tests.fake_firestore import FakeClient, query_store
 from game_platform.tests.helpers import Api
 from game_platform.tests.test_single_player_cloud import snapshot, sync
@@ -109,7 +109,8 @@ def test_restart_in_same_minute_warms_history_and_compacts_old_samples(tmp_path,
     def restart():
         a = Analytics(lambda: clock)
         a.storage = FirestoreMinutes(client, "test") if firestore else LocalMinutes(tmp_path / "test.db")
-        for minute, row in a.storage.load(a.minute - WEEK):
+        a.sketch_key = sketch_key(tmp_path / "test.analytics.key")
+        for minute, row in a.storage.load(a.minute - WEEK, a.sketch_key):
             a.restore(minute, row)
         return a
 
@@ -143,7 +144,7 @@ def test_restart_in_same_minute_warms_history_and_compacts_old_samples(tmp_path,
     assert mixed["estimated_unique"]
     assert mixed["series"][0]["total"] == 2
     assert mixed["series"][0]["points"][0] == 1 and mixed["series"][0]["points"][-1] == 2
-    assert not fourth.query("unique", "trust")["estimated_unique"]
+    assert fourth.query("unique", "trust")["estimated_unique"]
 
 
 def test_warm_newest_first_across_pages_without_a_descending_index(monkeypatch):
@@ -152,7 +153,7 @@ def test_warm_newest_first_across_pages_without_a_descending_index(monkeypatch):
     client = FakeClient()
     storage = FirestoreMinutes(client, "test")
     for block in range(18):
-        storage.save(block * storage.BLOCK, ({}, {}), -1)
+        storage.save(block * storage.BLOCK, ({}, None))
 
     order_by = Collection.order_by
 
@@ -162,11 +163,11 @@ def test_warm_newest_first_across_pages_without_a_descending_index(monkeypatch):
 
     monkeypatch.setattr(Collection, "order_by", standard_index)
     cold = FirestoreMinutes(client, "test")
-    assert [minute for minute, row in cold.load(-1)] == [
+    assert [minute for minute, row in cold.load(-1, bytes(32))] == [
         block * storage.BLOCK for block in reversed(range(18))]
     assert client.queries == 2
     before = client.reads
-    assert list(cold.read(15, 29)) == [(15, [{}, {}])]
+    assert list(cold.read(15, 29)) == [(15, [{}, None])]
     assert client.reads - before <= 2
     assert list(cold.blocks) == [17]
 
@@ -278,15 +279,55 @@ def test_hourly_daily_and_multiyear_buckets_include_boundaries_peaks_and_gaps():
     assert not analytics.query("live", "all", end + 1, end + 10)["series"]
 
 
-def test_archived_unique_estimates_merge_repeated_sets_without_counting_twice():
-    from game_platform.portal_analytics import aggregate, archive
+def test_fixed_size_sketch_merges_overlapping_groups_without_identifiers():
+    import base64
+    from game_platform.portal_analytics import aggregate
 
-    users = {str(i): (0, *WEB) for i in range(25000)}
-    result = aggregate([(1, archive(({}, users))), (2, ({}, users))], "unique", "all", 1, 2)
+    def sample(start, end):
+        users = {"private-user-" + str(i): (0, *WEB) for i in range(start, end)}
+        row = summarize(({}, users), bytes(32))
+        assert row[1] is None and "private-user-" not in str(row)
+        for groups in row[0]["unique"].values():
+            for sketch in groups.values():
+                assert len(base64.b64decode(sketch)) == 64
+        return row
+
+    sample(0, 1)
+    a, b = sample(0, 15000), sample(10000, 25000)
+    result = aggregate([(1, a), (2, b), (3, a)], "unique", "country", 1, 3)
     row, = result["series"]
-    assert result["estimated_unique"]
-    assert abs(row["total"] - len(users)) < len(users) * 0.04
-    assert row["points"] == [row["total"], len(users)]
+    assert result["estimated_unique"] and row["label"] == "CA"
+    assert abs(row["total"] - 25000) < 25000 * 0.40
+    assert aggregate([(1, b), (2, a)], "live", "country", 1, 2)["series"][0]["unique"] == row["total"]
+    assert row["points"][0] == row["points"][2]
+    assert a[0]["unique"]["country"]["CA"] not in str(result)
+
+
+@pytest.mark.parametrize("firestore", [False, True])
+def test_legacy_samples_are_replaced_by_keyed_sketches_before_warming(tmp_path, firestore):
+    import sqlite3
+    from game_platform.portal_analytics import encode
+
+    path = tmp_path / "private.analytics.key"
+    key = sketch_key(path)
+    assert key == sketch_key(path) and path.stat().st_mode & 0o077 == 0
+    raw = ({"chat": {"all": {"all": 3}}}, {"old-user-hash": (6000, *WEB)})
+    if firestore:
+        storage = FirestoreMinutes(FakeClient(), "test")
+        storage._ref(100 // storage.BLOCK, 0).set({"parts": 1, "data": encode({"100": raw})})
+    else:
+        storage = LocalMinutes(tmp_path / "legacy.db")
+        with sqlite3.connect(storage.path) as db:
+            db.execute("CREATE TABLE analytics (minute INTEGER PRIMARY KEY, data BLOB)")
+            db.execute("INSERT INTO analytics VALUES (?, ?)", (100, encode(raw)))
+    [(minute, sample)] = storage.load(90, key)
+    assert minute == 100 and sample[1] is None and "old-user-hash" not in str(sample)
+    assert sample[0]["chat"]["all"]["all"] == 3 and sample[0]["live"]["platform"]["web"] == 1
+    assert sample[0]["unique"] == summarize(raw, key)[0]["unique"]
+    assert list(storage.read(100, 100))[0][1][0] == sample[0]
+    with pytest.raises(ValueError):
+        storage.save(100, raw)
+    storage.close()
 
 
 def test_slow_historical_report_polls_the_same_read_without_blocking_current_week(monkeypatch):

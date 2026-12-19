@@ -30,7 +30,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Usage analytics. To see which features are popular, we count page views, messages sent, matches started and calls started. Each minute we sample online accounts using a hashed account ID, last connection time, platform, device region and trust status. We keep about a week of samples. Trusted users can see group totals and trends."
+      "text": "Usage analytics. We count page views, messages sent, matches started and calls started. To measure online activity we briefly process hashed account IDs and connection times. Every minute we save group counts and compact estimates of unique users by platform, device region and trust status. These summaries contain no account IDs. Trusted users can see totals and trends."
     },
     {
       "kind": "bullet",

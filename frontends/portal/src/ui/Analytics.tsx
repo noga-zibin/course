@@ -394,7 +394,7 @@ export function Analytics(){
             </Button>}
           </>}
         {data.estimated_unique&&(metric==='unique'||table)&&
-          <Copy small muted>{copyText('Unique users are estimated for ranges that include archived data.')}</Copy>}
+          <Copy small muted>{copyText('Unique user counts are estimates.')}</Copy>}
         {dimension==='country'&&<Copy small muted>{copyText('Country uses the device region.')}</Copy>}
       </Card>}
     {data?.acquisition&&<AcquisitionTables data={data.acquisition} locale={p.locale}/>}

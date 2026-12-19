@@ -37,4 +37,5 @@ static/app/
 /locales/*.json
 !/locales/en.json
 /frontends/portal/src/platform/ui-copy.json
-*.analytics.sqlite3
+*.analytics.sqlite3*
+*.analytics.key

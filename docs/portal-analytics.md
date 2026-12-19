@@ -26,9 +26,9 @@ always includes every group.
 - **Live users** counts accounts with a green dot at each minute sample.
   Multiple sessions count once, with the latest heartbeat's dimensions.
   Wide graph intervals show the highest sample. The table sums minute
-  counts in user-minutes and also shows distinct accounts.
-- **Unique users** counts each sampled account once per graph interval and
-  once for the entire table range. An account that changes platforms can
+  counts in user-minutes and also estimates distinct accounts.
+- **Unique users** estimates distinct accounts per graph interval and
+  across the entire table range. An account that changes platforms can
   appear in both platform rows. Choose No breakdown for the overall union.
 - **Actions** counts accepted chat messages, audio and video call starts,
   multiplayer games going into play, and the first cloud save of a pass
@@ -74,21 +74,29 @@ The active server owns the analytics collection. A worker loads the last
 week newest first and writes completed minutes off the gameplay thread.
 The private Firestore collection `<namespace>_portal_analytics` packs 15
 minutes per compressed block, splitting large blocks across documents.
-Once a block leaves the week of raw samples, the worker replaces it with
-minute totals and separate sparse HyperLogLog registers for each group.
-The archive omits account keys, connection times and individual dimension
-tuples. Live peaks, user-minutes and event counts remain exact. Unique
-users are exact for raw samples and labeled as estimates when archived
-registers contribute. Registers merge across the entire selection, so a
-returning account contributes the same register in both periods.
+Each minute contains group totals and a 64-byte HyperLogLog sketch per
+nonempty group. The server merges registers by maximum for each interval
+and again over the full range. A single account can only raise a register
+once across repeat visits. The estimate is bounded by observed live peaks
+and user-minutes. The nominal relative standard error is about 13% for
+large groups. Live samples and action counts use ordinary counters.
+During a server handoff, the higher live count per group represents the
+split minute and both partial sketches contribute to the union.
+
+The worker converts older per-account samples to summaries as it warms.
+The transient heartbeat window deduplicates online accounts in memory.
+Persistent summaries omit account keys, connection times and individual
+dimension tuples. Sketches are sensitive and stay server-side. The server
+uses a separate random HMAC key in a mode-0600 `.analytics.key` file next
+to the configuration file or local data file. Preserve it privately across
+host moves to avoid counting returning accounts twice.
+
 Local JSON deployments use a sibling `.analytics.sqlite3` database.
 Shutdown saves the partial minute for the next process. A crash can lose
 the unflushed interval.
 
-Each counter stores independent totals for each breakdown. Only live
-presence samples keep pseudonymous account keys, last-seen seconds and the
-three dimension values. No chat content, call media or page parameters
-are recorded. The report endpoint `GET /users/me/analytics` returns
+Each counter stores independent totals for each breakdown. No chat content,
+call media or page parameters are recorded. The report endpoint `GET /users/me/analytics` returns
 aggregates. Recent reports read from RAM. Historical reads page through
 the selected older blocks on up to two background threads. Long requests
 return `warming` while the client polls for completion. The optional `start` and `end` are inclusive Unix

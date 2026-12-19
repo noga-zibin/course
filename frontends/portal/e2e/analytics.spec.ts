@@ -208,7 +208,7 @@ test.describe('analytics date ranges',()=>{
       const points=Array.from({length:Math.ceil((end-start+1)/step)},(_,i)=>i%7);
       const series=[{label:'all',total:937,unique:58,points}];
       const acquisition={total:points.length,sources:{direct:points.length},logins:{google:points.length}};
-      return route.fulfill({json:{start,end,step,samples:points.length,series,acquisition}});
+      return route.fulfill({json:{start,end,step,samples:points.length,series,acquisition,estimated_unique:true}});
     });
     await page.goto('/portal#analytics');
     const range=page.getByRole('button',{name:'Time range',exact:true});
@@ -234,6 +234,7 @@ test.describe('analytics date ranges',()=>{
     await test.info().attach('Monthly graph',{body:await page.getByTestId('analytics-plot').screenshot(),contentType:'image/png'});
     await page.getByRole('button',{name:'Table',exact:true}).click();
     await expect(page.getByTestId('analytics-table')).toContainText('937');
+    await expect(page.getByText('Unique user counts are estimates.')).toBeVisible();
     await page.getByRole('button',{name:'Graph',exact:true}).click();
     await page.getByRole('button',{name:'Zoom out',exact:true}).click();
     await expect.poll(()=>ranges.at(-1)![1]-ranges.at(-1)![0]+1).toBe(62*1440);
