@@ -8,6 +8,14 @@ test.beforeEach(async({baseURL,page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Practice owner')));
   // These renderer/seat fixtures deliberately have no catalog records. Keep the
   // cloud transport explicit; real persistence is covered by cloud-single-player.
+  // The practice packages aren't in the server catalog. Details read both
+  // votes and rankings, and the end-of-match rating prompt reads votes again.
+  await page.route(url=>/^\/games\/practice-(seat-fixture|batch|fixed|mixed|solo)\/(vote|leaderboard)$/.test(url.pathname),route=>{
+    const [, ,game_id,resource]=new URL(route.request().url()).pathname.split('/');
+    return route.fulfill({json:resource==='vote'
+      ?{game_id,my_vote:null,my_comment:'',ratings:null,percent_up:null}
+      :{game_id,placement_matches:5,entries:[],you:null}});
+  });
   const cloud=new Map<string,any>();
   cloudByPage.set(page,cloud);
   await page.route('**/matches/single-player-sync',async route=>{
@@ -343,11 +351,6 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
 
 for(const portable of [false,true])test(`Play again from a finished cloud computer match starts playable computer seats (${portable?'portable save':'legacy detail'})`,async({page},info)=>{
   await randomSeat(page,0.999999);
-  // The synthetic rules package has no backend catalog row. A finished
-  // game also requests its rating before showing the post-game prompt.
-  await page.route(url=>url.pathname==='/games/'+fixture.id+'/vote',route=>route.fulfill({
-    json:{game_id:fixture.id,my_vote:null,my_comment:'',ratings:null,percent_up:null},
-  }));
   const originalId='finished-cloud-computer',created='2026-01-01T00:00:00Z';
   let original:any;const rematchRequests:string[]=[];
   await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:fixture}));

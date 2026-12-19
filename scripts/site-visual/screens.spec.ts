@@ -159,7 +159,8 @@ test('select matches in each state and check the batch confirmation before cance
   const seats=[{player_index:0,user_id:user.id,name:'Sam',active:true},
     {player_index:1,user_id:'peer',name:'Ada',active:true}];
   const matches=['ongoing','over','waiting_for_players'].map((status,i)=>({
-    id:'def'[i].repeat(32),game_id:'tictactoe',game_name:'Tic-tac-toe',game_version:1,
+    id:'def'[i].repeat(32),game_id:'bundled-tictactoe',game_version:1,
+    ...(status==='over'?{end_reason:'finished',outcome:{kind:'win',winner_indices:[0]}}:{}),
     owner_user_id:user.id,match_kind:'multiplayer',status,move_count:i===2?0:5,
     created_at:'2026-12-17T12:00:00Z',updated_at:'2026-12-18T12:00:00Z',
     players:i===2?seats.slice(0,1):seats,target_player_count:2,
@@ -170,6 +171,8 @@ test('select matches in each state and check the batch confirmation before cance
   await page.goto('/portal#matches');
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await button('Select').click();
+  await expect(page.getByText('Game name unavailable',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Result unavailable',{exact:true})).toHaveCount(0);
   const boxes=page.getByRole('checkbox',{name:'Select match'});
   await expect(boxes).toHaveCount(3);
   for(const box of await boxes.all()){

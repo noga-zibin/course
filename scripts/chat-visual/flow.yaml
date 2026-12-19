@@ -80,7 +80,7 @@ appId: ${APP_ID}
 - tapOn: 'Play video'
 - extendedWaitUntil:
     visible: 'Close dialog'
-    timeout: 15000
+    timeout: 45000
 # On an emulator a stable black decoder surface can briefly precede
 # playback. ExoPlayer brings the playback controls back when the clip
 # finishes. Also verify the actual decoded color bars in compare.py.

@@ -13,11 +13,14 @@ import {copyText} from '../platform/i18n';
 const nativeViewer=requireOptionalNativeModule<{openChatAttachment?:(uri:string,mime:string)=>Promise<boolean>}>('LegacyPortal');
 
 function Movie({uri}:{uri:string}){
-  const player=useVideoPlayer(uri,player=>player.play());
-  // Keep Android video in the same composited view as the modal. A
-  // separate SurfaceView can leave a black rectangle under the controls.
-  return <VideoView player={player} nativeControls style={{flex:1}}
-    surfaceType={Platform.OS==='android'?'textureView':undefined}/>;
+  // Android's surface can stay transparent if the first frame arrives
+  // before the modal finishes layout. Attach after layout and let ExoPlayer
+  // own the shutter instead of toggling surface opacity on a first-frame event.
+  const [ready,setReady]=useState(Platform.OS!=='android');
+  const player=useVideoPlayer(uri);
+  useEffect(()=>{if(ready)player.play();},[ready,player]);
+  return <VideoView player={ready?player:null} nativeControls useExoShutter
+    onLayout={ready?undefined:({nativeEvent:{layout}})=>{if(layout.width&&layout.height)setReady(true);}} style={{flex:1}}/>;
 }
 export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:string}){
   const {p,run}=useApp(),account=p.account!;

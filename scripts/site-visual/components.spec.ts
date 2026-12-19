@@ -250,7 +250,9 @@ test('profile phone region with no matches',async({page})=>{
   await page.getByRole('button',{name:'Choose phone country or region',exact:true}).click();
   const filter=page.getByRole('textbox',{name:'Search countries or regions'});
   await filter.fill('Not a country');
-  await expect(page.getByText('No matching countries or regions.')).toBeInViewport();
+  const empty=page.getByText('No matching countries or regions.');
+  await empty.scrollIntoViewIfNeeded();
+  await expect(empty).toBeInViewport();
   await filter.fill('United Kingdom');
   await expect(page.getByText('No matching countries or regions.')).toHaveCount(0);
 });

@@ -244,10 +244,12 @@ function EdgeState({mode,p,match}){
       const params=new URLSearchParams(query);
       const countries=['US','CA','GB','JP','NZ','FR','IT','AR','ES','DE','IN'];
       const labels=params.get('dimension')==='country'?countries:['all'];
-      const end=Number(params.get('end'));
-      return {step:10,start:end-50,end,series:labels.map((label,i)=>({
-        label,total:120-i*6,unique:40-i,points:[22-i,18-i,23-i,19-i,21-i,17-i],
-      }))};
+      const start=Number(params.get('start')),end=Number(params.get('end'));
+      const step=60,samples=end-start+1;
+      return {step,start,end,samples,warming:false,series:labels.map((label,i)=>{
+        const points=Array.from({length:Math.ceil(samples/step)},(_,hour)=>20-i+(hour*7+i)%5);
+        return {label,unique:40-i,points,total:points.reduce((sum,value)=>sum+value*step,0)};
+      })};
     },
     async request(method,path,body){
       if(mode==='unavailable')throw Error('Shop temporarily unavailable.');
@@ -274,7 +276,7 @@ function EdgeState({mode,p,match}){
     bet_per_player:mode==='rematch'?5:0,pending:mode==='pending'?1:0,
     players:mode==='pending'?[match.players[0],{...match.players[1],active:false}]:match.players.slice(0,1)};
   const value={...context,openMatch:async()=>{},notificationDelivery:{busy:true,status:{permission:'denied'}},
-    p:{...p,actions,account,authConfig:{phone_login_enabled:true},game:{...require('./src/core/bundled-tictactoe.json'),
+    p:{...p,actions,account,accounts:[],authConfig:{phone_login_enabled:true},game:{...require('./src/core/bundled-tictactoe.json'),
         tutorial_text:'Place three marks in a row.'},
       pendingLink:mode==='switch'?{display_name:'Morgan',token_balance:25}:null,
       selectedGame:{...require('./src/core/bundled-tictactoe.json'),server_code:undefined},
