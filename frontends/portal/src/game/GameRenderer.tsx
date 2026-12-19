@@ -1061,6 +1061,21 @@ const PieceGraphic=memo(function PieceGraphic({piece,previous,spec,animate,feedb
 
 const TargetGraphic=memo(function TargetGraphic({target,spec,enabled,selected,onPress}:{target:Target;spec:GameSpec;enabled:boolean;selected:boolean;onPress?:(target:Target)=>void}) {
   const point=position(spec,target),box=targetBox(spec,target),art=!!target.asset,board=point.board,shape=targetShape(spec,target);
+  const label=target.label&&!art?playerText(target.label):'';
+  // Grid labels are centered in their cells. Split at the nearest word
+  // boundary before shrinking long labels, preserving the spoken name.
+  const lines=[label];
+  const units=(line:string)=>Array.from(line).reduce((n,c)=>n+(/^[a-z0-9 ]$/.test(c) ? .58 : 1),0);
+  const grid=board.kind==='grid'&&!shape;
+  const available=Math.max(1,box.width-8);
+  if(grid&&box.height>=36&&units(label)*14>available){
+    let split=0;
+    for(const space of label.matchAll(/\s+/g)){
+      if(Math.abs(space.index-label.length/2)<Math.abs(split-label.length/2))split=space.index;
+    }
+    if(split)lines.splice(0,1,label.slice(0,split),label.slice(split).trimStart());
+  }
+  const size=grid?Math.min(14,available/Math.max(1,...lines.map(units)),box.height/(lines.length*1.25)):14;
   // Keep the accessible group's geometry in scene coordinates. Android SVG
   // virtual-node bounds misplace a translated group under a scaled viewBox;
   // its reported Cell 1 rectangle can otherwise physically hit Cell 4.
@@ -1074,18 +1089,18 @@ const TargetGraphic=memo(function TargetGraphic({target,spec,enabled,selected,on
         :<Polygon points={shape.points.map(p=>`${p.x},${p.y}`).join(' ')} strokeLinejoin="round" fill={art?'transparent':target.color||'#b8ef5b'} stroke={selected?'#ffffff':'#c9ff63'} strokeWidth={selected?4:2}/>}
       {selected&&shape.kind==='line'&&<Line x1={shape.from.x} y1={shape.from.y} x2={shape.to.x} y2={shape.to.y} strokeLinecap="round" strokeWidth={shape.width+8} stroke="#ffffff" opacity={.5}/>}
       <Asset spec={spec} id={target.asset} x={box.x} y={box.y} width={box.width} height={box.height}/>
-      {!!target.label&&!art&&<SvgText fontFamily={fontOf(spec)} x={point.x} y={point.y} textAnchor="middle" alignmentBaseline="central" fill="#102330" fontSize={14}>{playerText(target.label)}</SvgText>}
     </>:board.kind==='graph'?<>
       <Rect x={box.x} y={box.y} width={box.width} height={box.height} fill="transparent" stroke="none"/>
-      <Circle cx={point.x} cy={point.y} r={14} fill={art?'transparent':target.color||'#b8ef5b'} fillOpacity={art?1:.32} stroke={selected?'#ffffff':'#c9ff63'} strokeWidth={selected?3:2}/>
-      {!art&&<Circle cx={point.x} cy={point.y} r={5} fill="#f4ffe4"/>}
+      <Circle cx={point.x} cy={point.y} r={14} fill={art?'transparent':target.color||'#b8ef5b'} fillOpacity={art||label?1:.32} stroke={selected?'#ffffff':'#c9ff63'} strokeWidth={selected?3:2}/>
+      {!art&&!label&&<Circle cx={point.x} cy={point.y} r={5} fill="#f4ffe4"/>}
       <Asset spec={spec} id={target.asset} x={box.x} y={box.y} width={box.width} height={box.height}/>
-      {!!target.label&&!art&&<SvgText fontFamily={fontOf(spec)} x={point.x} y={point.y} textAnchor="middle" alignmentBaseline="central" fill="#102330" fontSize={14}>{playerText(target.label)}</SvgText>}
     </>:<>
       <Rect x={box.x} y={box.y} width={box.width} height={box.height} rx={5} fill={art?'transparent':target.color||'#b8ef5b'} stroke={selected?'#ffffff':'#c9ff63'} strokeWidth={selected?4:2}/>
       <Asset spec={spec} id={target.asset} x={box.x} y={box.y} width={box.width} height={box.height}/>
-      {!!target.label&&!art&&<SvgText fontFamily={fontOf(spec)} x={point.x} y={point.y} textAnchor="middle" alignmentBaseline="central" fill="#102330" fontSize={14}>{playerText(target.label)}</SvgText>}
     </>}
+    {!!label&&lines.map((line,i)=><SvgText key={i} fontFamily={fontOf(spec)} x={point.x}
+      y={point.y+(i-(lines.length-1)/2)*size*1.2} textAnchor="middle" alignmentBaseline="central"
+      fill="#102330" fontSize={size}>{line}</SvgText>)}
   </G>;
 });
 

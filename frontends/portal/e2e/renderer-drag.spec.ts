@@ -33,6 +33,15 @@ test('real touch drag keeps its origin mounted, hovers above the finger and surv
   const origin=await source.elementHandle();
   const box=(await source.locator('ellipse').first().boundingBox())!;
   const canvas=(await page.getByLabel('Game board. Use pieces and highlighted destinations.').boundingBox())!;
+  const target=page.getByRole('button',{name:'Bottom destination',exact:true});
+  const cell=(await target.locator('rect').boundingBox())!;
+  const lines=target.locator('text');
+  await expect(lines).toHaveCount(2);
+  for(const line of await lines.all()){
+    const bounds=(await line.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(cell.x);
+    expect(bounds.x+bounds.width).toBeLessThanOrEqual(cell.x+cell.width);
+  }
   const start={x:box.x+box.width/2,y:box.y+box.height/2};
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});

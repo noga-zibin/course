@@ -8,7 +8,15 @@ for(const [state,text] of Object.entries({
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
     await page.goto('/portal?visual-case='+state);
     await expect(page.getByTestId('visual-case')).toContainText(text);
-    if(state==='ready')await expect(page.getByText('ABC123YZ')).toBeVisible();
+    if(state==='ready'){
+      const card=page.getByTestId('join-code-share');
+      for(const text of [/^ABC123YZ$/,/^Expires /]){
+        const label=card.getByText(text);
+        await expect(label).toBeInViewport({ratio:1});
+        const box=(await card.boundingBox())!,line=(await label.boundingBox())!;
+        expect(line.y+line.height).toBeLessThanOrEqual(box.y+box.height);
+      }
+    }
     if(state==='graphics')await expect(page.locator('svg').first()).toBeVisible();
   });
 }

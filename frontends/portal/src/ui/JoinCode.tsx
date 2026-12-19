@@ -9,8 +9,8 @@ import {joinCodeLive, type JoinCodeData} from '../core/feature-bundle';
 import type {Match} from '../core/types';
 
 // Join codes: an 8 character code seats a player in a waiting match. The
-// share card slot and the join panel below have fixed heights and stay
-// resident in every state; only their content swaps in place. The live code
+// share card and join panel reserve space while loading and expand for
+// wrapped actions, translations and larger text. The live code
 // is always read back with GET, never cached from a create response (a GET
 // with no live code answers code and time fields all null).
 export const JOIN_CODE_SHARE_HEIGHT = 112;
@@ -123,8 +123,8 @@ export function JoinWithCodePanel() {
 }
 
 const s = StyleSheet.create({
-  shareCard: {height: JOIN_CODE_SHARE_HEIGHT, overflow: 'hidden', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 12, gap: 6},
-  joinPanel: {height: JOIN_WITH_CODE_HEIGHT, overflow: 'hidden', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 12, gap: 10},
+  shareCard: {minHeight: JOIN_CODE_SHARE_HEIGHT, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 12, gap: 6},
+  joinPanel: {minHeight: JOIN_WITH_CODE_HEIGHT, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 12, gap: 10},
   code: {fontSize: 22, fontWeight: '800', letterSpacing: 3, color: colors.text},
   input: {flex: 1, minWidth: 140, backgroundColor: colors.background, color: colors.text, fontSize: 16, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44},
 });

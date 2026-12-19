@@ -287,3 +287,56 @@ test('mixed script group, long name and typed reply in right-to-left mode',async
   await expect(input).toBeInViewport();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width+1);
 });
+
+test('recover from unavailable contact import, failed recipient list and unknown friend code',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Contact recovery')));
+  await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture-client'}}));
+  await page.route('https://accounts.google.com/**',route=>route.abort());
+  let retry=false;
+  await page.route('**/messenger/people',route=>retry
+    ?route.fulfill({json:[{id:'f1',name:'Sam Example',is_friend:true}]})
+    :route.fulfill({status:400,json:{detail:'People unavailable'}}));
+  await page.route('**/friends/unknown',route=>route.fulfill({status:404,json:{detail:'Unknown friend code'}}));
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await page.goto('/portal#chats');
+  const failure=page.getByText('Could not load contact import.');
+  await expect(failure).toBeVisible();
+  await expect(button('Import Google contacts')).toBeDisabled();
+  await page.evaluate(()=>{(window as any).google={accounts:{oauth2:{}}};});
+  await button('Retry').click();
+  await expect(failure).toBeHidden();
+  await expect(button('Import Google contacts')).toBeEnabled();
+  await button('New chat').click();
+  await expect(page.getByText('People unavailable')).toBeVisible();
+  retry=true;
+  await button('Retry').click();
+  await expect(page.getByText('Sam Example')).toBeVisible();
+  await page.getByLabel('Friend’s user code').fill('unknown');
+  await expect(page.getByText('Unknown friend code')).toBeVisible();
+  await page.getByLabel('Friend’s user code').fill('');
+  await expect(page.getByText('Unknown friend code')).toBeHidden();
+});
+
+for(const event of ['audio','video']){
+  test('incoming '+event+' invitation, caller identity and decline',async({page,request})=>{
+    const user=await createUser(request,uniqueName('Incoming call'));
+    await loginAs(page,user);
+    const room='a'.repeat(64),message='82e1b5c1-bc34-4021-bfba-b04e24968292';
+    const url='/portal#chat='+room+'&sender=peer&message='+message+'&call='+event;
+    const items=[{id:'incoming',event,title:'Incoming call',body:'Ada',url,created_at:new Date().toISOString(),read_at:null}];
+    await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:1}}));
+    await page.route('**/users/me/notifications/incoming/read',route=>route.fulfill({json:{ok:true}}));
+    await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
+    const path='/messenger/rooms/'+room+'/calls/'+message;
+    await page.route('**'+path+'/invitation',route=>route.fulfill({json:{ringing:true,members:{[user.id]:'Sam',peer:'Ada'}}}));
+    await page.route('**'+path+'/decline',route=>route.fulfill({json:{ok:true}}));
+    await page.goto('/portal#chats');
+    const dialog=page.getByRole('dialog').filter({hasText:'Incoming '+event+' call'});
+    await expect(dialog.getByText('Ada',{exact:true})).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'Accept call'})).toBeEnabled();
+    const declined=page.waitForRequest(req=>req.method()==='POST'&&req.url().endsWith(path+'/decline'));
+    await dialog.getByRole('button',{name:'Decline call'}).click();
+    await declined;
+    await expect(dialog).toBeHidden();
+  });
+}

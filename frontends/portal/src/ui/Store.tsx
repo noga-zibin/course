@@ -182,7 +182,11 @@ export function Store() {
   const frame = tryOn.frame?.id ?? (replaceLook?undefined:equipped('frame')?.id ?? profile?.frame);
   const nameColor = tryOn.name_color?.color ?? (replaceLook?undefined:equipped('name_color')?.color ?? profile?.name_color);
   const nameEffect = tryOn.name_effect?.id ?? (replaceLook?undefined:equipped('name_effect')?.id ?? profile?.name_effect);
-  const picture = absolute(tryOn.avatar?.picture ?? (replaceLook?profile?.original_picture_url??account.picture_url:profile?.picture_url) ?? account.picture_url ?? '', p.baseUrl);
+  // The wallet returned by Buy & wear can arrive before the profile refresh.
+  const original = profile?.original_picture_url ?? account.picture_url;
+  const knownLook = wallet && [...worn].every(id=>catalog.some(item=>item.id===id));
+  const wornPicture = equipped('avatar')?.picture ?? (knownLook?profile?.original_picture_url:undefined) ?? profile?.picture_url;
+  const picture = absolute(tryOn.avatar?.picture ?? (replaceLook?original:wornPicture) ?? account.picture_url ?? '',p.baseUrl);
   const background=absolute(tryOn.background?.picture ?? (replaceLook?'':equipped('background')?.picture ?? profile?.background ?? ''),p.baseUrl);
   const name = profile?.display_name ?? account.display_name;
   const balance = wallet?.token_balance;

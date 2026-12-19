@@ -33,6 +33,12 @@ async function catalog(page:Page,searchReply?:(prefix:string)=>Promise<void>){
   await page.route(url=>/^\/games\/search-fixture-\d+(?:\/versions\/1)?$/.test(url.pathname),route=>{
     const pathname=new URL(route.request().url()).pathname,id=pathname.split('/')[2];if(!pathname.includes('/versions/'))opens.push(id);return route.fulfill({json:games.find(game=>game.id===id)});
   });
+  await page.route(url=>/^\/games\/search-fixture-\d+\/(leaderboard|vote)$/.test(url.pathname),route=>{
+    const [, ,game_id,resource]=new URL(route.request().url()).pathname.split('/');
+    return route.fulfill({json:resource==='leaderboard'
+      ?{game_id,entries:[],you:null,placement_matches:5}
+      :{game_id,my_vote:null,my_comment:'',ratings:null,percent_up:null}});
+  });
   return {queries,invalid,libraryWrites,opens};
 }
 

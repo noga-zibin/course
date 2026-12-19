@@ -66,6 +66,9 @@ async function capture(page:Page,line:number){
   if(line&&info.file.endsWith('storage-quota.spec.ts'))return;
   // React Native Web fades dialogs over their previous screen. Measure
   // after the finite transition, without advancing board animations or clocks.
+  // Allow the interaction to commit a newly mounted dialog before looking
+  // for animations. Browser time may be frozen by the test.
+  if(line)await page.waitForTimeout(40).catch(()=>{});
   await page.evaluate(async()=>{
     const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"]'));
     if(!dialogs.length)return;

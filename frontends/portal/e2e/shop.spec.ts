@@ -168,6 +168,7 @@ test('shop favorites persist, details preview safely, and collections are review
   await page.getByTestId('store-apply-look').click();
   await expect(page.getByTestId('store-look-review')).toHaveCount(0);
   expect(applied).toEqual(['avatar-animal-red-panda','frame-blossom','name-ember','effect-signature']);
+  await expect(page.getByTestId('store-preview').locator('img').first()).toHaveAttribute('src',/red-panda\.png/);
   await expect(page.getByTestId('store-token-balance').getByText('145',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Manage equipped items',exact:true}).click();
   await expect(page.getByTestId('store-equipped').getByRole('button',{name:'Remove: Peach blossom',exact:true})).toBeVisible();

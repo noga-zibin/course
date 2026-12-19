@@ -45,6 +45,10 @@ def compare(root):
     grouped=defaultdict(list)
     refs=defaultdict(dict)
     for frame in frames:
+        # Provider placeholders and empty frames before a board boots remain
+        # in the full gallery. Never approve them as evidence of a rendered UI.
+        if frame['near_blank']:
+            continue
         path=Path(frame['image'])
         project=path.name.split('-')[0]
         key=(path.parent.name,project,frame['title'])
