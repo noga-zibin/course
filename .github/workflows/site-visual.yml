@@ -17,9 +17,20 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      # The production catalog lives in Firestore. Use its last checked-in
+      # artwork instead of the local demo's single placeholder icon.
+      - uses: actions/checkout@v4
+        with:
+          ref: df0eea39676a51127702ed711e67b5314cdb3a06
+          path: archived
+          sparse-checkout: static/avatars
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
       - run: |
+          (cd archived && find static/avatars -name '*.png' -exec cp --parents -t .. {} +)
+          test -s static/avatars/shop/ant.png
+          test -s static/avatars/shop/bat.png
           npm --prefix frontends/portal ci
           cp scripts/site-visual/babel.cjs frontends/portal/babel.config.js
           node scripts/site-visual/static.cjs
@@ -28,7 +39,7 @@ jobs:
           npm run build:portal
           cp scripts/site-visual/{components.spec.ts,public.spec.ts,chat-extra.spec.ts,screens.spec.ts,visual-fixture.ts} frontends/portal/e2e/
           node scripts/site-visual/prepare.cjs
-          tar -czf visual.tar.gz static/app static/*.js static/shared/*.js frontends/portal/e2e
+          tar -czf visual.tar.gz static/app static/avatars static/*.js static/shared/*.js frontends/portal/e2e
       - uses: actions/upload-artifact@v4
         with:
           name: visual-export
@@ -63,6 +74,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           tar -xzf visual.tar.gz
+          sed -i 's@return FileResponse(_STATIC_DIR / "portal-icon-192.png")@return FileResponse(_STATIC_DIR / "avatars" / filename)@' api.py
           pip install -r requirements.txt -r requirements-agent.txt
           npm ci
           python3 tools/restore-copy.py
@@ -101,6 +113,7 @@ jobs:
             evidence/index.html
             evidence/coverage.json
             evidence/frames.json
+            evidence/controls.json
             evidence/layouts.json
             evidence/before
             evidence/candidate

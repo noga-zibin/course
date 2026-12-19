@@ -25,8 +25,8 @@ export const test=base.extend<{evidence:void}>({
   evidence:[async({page},use,info)=>{
     current=page;seen.clear();number=0;
     fs.mkdirSync(directory,{recursive:true});
-    await page.exposeFunction('__bpCoverage',accumulate);
-    await page.addInitScript(()=>{
+    await page.context().exposeFunction('__bpCoverage',accumulate);
+    await page.context().addInitScript(()=>{
       const w=window as any;
       // Statement maps are already saved by the build job.
       w.__bpCounts=()=>Object.fromEntries(Object.entries<any>(w.__coverage__||{}).map(
@@ -36,10 +36,11 @@ export const test=base.extend<{evidence:void}>({
     try{await use();}
     finally{
       await visualCheckpoint(0);
-      if(!page.isClosed()){
-        const data=await page.evaluate(()=>(window as any).__bpCounts?.()).catch(()=>null);
+      for(const tab of page.context().pages()){
+        if(!local(tab))continue;
+        const data=await tab.evaluate(()=>(window as any).__bpCounts?.()).catch(()=>null);
         if(data)accumulate(data);
-        await page.unrouteAll({behavior:'wait'});
+        await tab.unrouteAll({behavior:'wait'});
       }
       fs.writeFileSync(path.join(directory,'coverage-'+info.workerIndex+'.json'),JSON.stringify(totals));
       current=undefined;
@@ -47,16 +48,40 @@ export const test=base.extend<{evidence:void}>({
   },{auto:true}],
 });
 
+function local(tab:Page){
+  return !tab.isClosed()&&/^http:\/\/(localhost|127\.0\.0\.1):/.test(tab.url());
+}
+
 export async function visualCheckpoint(line:number){
-  const page=current;
-  if(!page||page.isClosed()||!/^http:\/\/(localhost|127\.0\.0\.1):/.test(page.url()))return;
+  if(!current)return;
+  for(const tab of current.context().pages()){
+    if(local(tab))await capture(tab,line);
+  }
+}
+
+async function capture(page:Page,line:number){
   const info=test.info();
   // Interrupting atomic storage fault scenarios can itself change which
   // offline writes get acknowledged. Still collect their final frame.
   if(line&&info.file.endsWith('storage-quota.spec.ts'))return;
+  // React Native Web fades dialogs over their previous screen. Measure
+  // after the finite transition, without advancing board animations or clocks.
+  await page.evaluate(async()=>{
+    const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"]'));
+    if(!dialogs.length)return;
+    const pending=document.getAnimations().filter(animation=>{
+      const effect=animation.effect;
+      if(!(effect instanceof KeyframeEffect)||!effect.target||effect.getTiming().iterations===Infinity)return false;
+      const target=effect.target;
+      return dialogs.some(dialog=>target.contains(dialog)||dialog.contains(target));
+    });
+    if(pending.length)await Promise.race([Promise.allSettled(pending.map(a=>a.finished)),
+      new Promise(resolve=>setTimeout(resolve,380))]);
+  }).catch(()=>{});
   const shot=await page.evaluate(()=>{
     const sites=new Set<string>(),visited=new Set<any>(),elements:string[]=[];
     const overflow:string[]=[];
+    const controls=new Set<string>();
     const visible=(el:Element)=>{
       const rect=el.getBoundingClientRect();
       const l=Math.max(0,rect.x),r=Math.min(innerWidth,rect.right),t=Math.max(0,rect.y),b=Math.min(innerHeight,rect.bottom);
@@ -77,12 +102,16 @@ export async function visualCheckpoint(line:number){
       const role=el.getAttribute('role')||el.tagName.toLowerCase();
       if(['div','span','path','svg','g','br'].includes(role))continue;
       const rect=el.getBoundingClientRect();
+      // Keep control identities distinct from state-dependent captions, user data and typed values.
+      const id=el.closest('[data-testid]')?.getAttribute('data-testid');
+      const name=el.getAttribute('aria-label')||el.getAttribute('placeholder')||'';
+      controls.add([role,id||'',name].join(' | '));
       if(rect.left<-1||rect.right>innerWidth+1)overflow.push(role+' '+Math.round(rect.left)+'..'+Math.round(rect.right));
       elements.push([role,el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement?el.value:'',
         Math.round(rect.left),Math.round(rect.top),el.getAttribute('aria-checked'),el.getAttribute('aria-expanded'),
         el.getAttribute('aria-selected'),el.getAttribute('aria-disabled'),el===document.activeElement].join('/'));
     }
-    return {sites:[...sites].sort(),elements,overflow,text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY};
+    return {sites:[...sites].sort(),elements,overflow,labels:[...controls],text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY};
   }).catch(()=>null);
   if(!shot||(!shot.text&&!shot.elements.length))return;
   const signature=createHash('sha256').update(JSON.stringify(shot)).digest('hex');
@@ -101,5 +130,5 @@ export async function visualCheckpoint(line:number){
   seen.add(signature);
   fs.writeFileSync(path.join(out,stem+'.jpg'),image);
   fs.writeFileSync(path.join(out,stem+'.json'),JSON.stringify({title:info.title,project:info.project.name,line,
-    sites:shot.sites,width:shot.width,height:shot.height,controls:shot.elements.length,overflow:shot.overflow}));
+    sites:shot.sites,width:shot.width,height:shot.height,controls:shot.elements.length,labels:shot.labels,overflow:shot.overflow}));
 }

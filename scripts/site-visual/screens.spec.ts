@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {createUser,loginAs,uniqueName,stubEmptyInbox} from './helpers';
+import {createUser,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem} from './helpers';
 
 test.beforeEach(async({page})=>{
   // Intentional server errors may open the real diagnostic consent dialog.
@@ -151,4 +151,91 @@ test('My record recovers from a failed read, shows past games and claims an earn
   await expect(page.getByText('2 of 3 claimed')).toBeVisible();
   await page.getByText('Finished matches',{exact:true}).scrollIntoViewIfNeeded();
   await expect(page.getByText('Finished matches',{exact:true})).toBeInViewport();
+});
+
+test('select matches in each state and check the batch confirmation before cancelling',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Match owner'));
+  await loginAs(page,user);
+  const seats=[{player_index:0,user_id:user.id,name:'Sam',active:true},
+    {player_index:1,user_id:'peer',name:'Ada',active:true}];
+  const matches=['ongoing','over','waiting_for_players'].map((status,i)=>({
+    id:'def'[i].repeat(32),game_id:'tictactoe',game_name:'Tic-tac-toe',game_version:1,
+    owner_user_id:user.id,match_kind:'multiplayer',status,move_count:i===2?0:5,
+    created_at:'2026-12-17T12:00:00Z',updated_at:'2026-12-18T12:00:00Z',
+    players:i===2?seats.slice(0,1):seats,target_player_count:2,
+    turn_of_player_indices:i===0?[0]:null,bet_per_player:0,token_pot:0,
+  }));
+  await page.route(url=>['/matches','/v2/matches'].includes(url.pathname),route=>
+    route.fulfill({json:route.request().url().includes('/v2/')?{items:matches,next_cursor:null}:matches}));
+  await page.goto('/portal#matches');
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('Select').click();
+  const boxes=page.getByRole('checkbox',{name:'Select match'});
+  await expect(boxes).toHaveCount(3);
+  for(const box of await boxes.all()){
+    await box.click();
+    await expect(box).toBeChecked();
+  }
+  await button('Clear').click();
+  await expect(button('Delete selected (0)')).toBeDisabled();
+  await button('Select all').first().click();
+  await button('Delete selected (3)').click();
+  await expect(page.getByText('Only the matches loaded on this screen are included.')).toBeInViewport();
+  await page.getByRole('dialog').getByRole('button',{name:'Close dialog'}).click();
+  await button('Cancel').click();
+  await button('Delete all').click();
+  await expect(button('Delete 3 matches')).toBeEnabled();
+});
+
+test('Build history, game link, delete confirmation, detailed response and attachment',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Build history')));
+  const id='f'.repeat(32),title='Board feedback',at='2026-12-18T15:00:00Z';
+  const item={id,title,state:'closed',game_id:'tictactoe',game_name:'Tic-tac-toe',created_at:at,updated_at:at};
+  await page.route('**/me/feedback',route=>route.fulfill({json:{items:[item]}}));
+  await page.route('**/me/feedback/'+id,route=>route.fulfill({json:{...item,text:'Show the last move',
+    attachments:[{name:'notes.txt',mime:'text/plain'}]}}));
+  await page.route('**/me/feedback/'+id+'/events?*',route=>route.fulfill({json:{
+    total:1,state:'closed',items:[{id:'turn1',at,state:'closed',role:'agent',text:'Updated the board.',
+      reproduced:true,analysis:'The last move now has a highlight.',links:[{id:'tictactoe',name:'Tic-tac-toe'}]}],
+  }}));
+  await page.goto('/portal#build');
+  await page.getByRole('button',{name:'Delete conversation: '+title}).click();
+  await expect(page.getByText('Delete conversation?',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByText(title,{exact:true}).click();
+  await expect(page.getByText('The last move now has a highlight.')).toBeVisible();
+  await expect(page.getByRole('link',{name:'Tic-tac-toe'})).toBeInViewport();
+});
+
+test('avatar picker loads distinct artwork, saves a choice and shows it after reload',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Avatar owner')));
+  const images=['ant','bat','bee','butterfly','canary'].map(name=>'/static/avatars/shop/'+name+'.png');
+  let chosen=images[0],attempt=0;
+  await page.route('**/me/avatar',async route=>{
+    if(route.request().method()==='POST'){
+      chosen=route.request().postDataJSON().picture_url;
+      return route.fulfill({json:{picture_url:chosen}});
+    }
+    await new Promise(resolve=>setTimeout(resolve,1150));
+    if(!attempt++)return route.fulfill({status:400,json:{detail:'Cannot load pictures'}});
+    return route.fulfill({json:{catalog:images.map(picture_url=>({picture_url,owned:true,selected:picture_url===chosen}))}});
+  });
+  const picker=page.getByTestId('avatar-picker');
+  const choice=(i:number)=>picker.getByTestId('avatar-choice-'+images[i]);
+  for(let i=0;i<3;i++){
+    await page.goto('/portal');
+    await selectDrawerItem(page,'account');
+    await expect(picker.getByText('Loading…')).toBeVisible();
+    if(i===0){
+      await expect(picker.getByText('Cannot load pictures')).toBeVisible();
+    }else{
+      await expect(picker.locator('img')).toHaveCount(images.length);
+      await picker.locator('img').evaluateAll(images=>Promise.all(images.map(img=>(img as HTMLImageElement).decode())));
+      await expect(choice(i===1?0:1)).toHaveAccessibleName('Current picture');
+      if(i===1)await choice(1).click();
+      await expect(choice(1)).toHaveAccessibleName('Current picture');
+      await expect(choice(1)).toBeInViewport();
+    }
+    await page.reload();
+  }
 });

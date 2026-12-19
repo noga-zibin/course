@@ -20,7 +20,10 @@ for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.spec.ts'))){
       }
     }
   }});
-  for(const [offset,code] of inserts.reverse())text=text.slice(0,offset)+code+text.slice(offset);
+  // AST visitation is pre-order. A handler can contain another awaited
+  // interaction, so splice in descending source order, including nested calls.
+  for(const [offset,code] of inserts.sort(([a],[b])=>b-a))text=text.slice(0,offset)+code+text.slice(offset);
   text=text.replace(/from\s*['"]@playwright\/test['"]/g,"from './visual-fixture'");
+  parse(text,{sourceType:'module',plugins:['typescript'],sourceFilename:file});
   fs.writeFileSync(file,"import {visualCheckpoint} from './visual-fixture';\n"+text);
 }

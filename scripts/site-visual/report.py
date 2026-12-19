@@ -28,6 +28,7 @@ for entry in root.glob('*/coverage-*.json'):
 
 files = defaultdict(lambda:dict(jsx=[],missing=[],unexecuted=[]))
 gallery = []
+controls = defaultdict(list)
 frames = defaultdict(list)
 review = []
 sheets = root/'sheets'
@@ -36,10 +37,12 @@ for entry in sorted(root.glob('*/shots/*/*.json')):
     data = json.loads(entry.read_text())
     path = entry.with_suffix('.jpg').relative_to(root).as_posix()
     assert (root/path).is_file()
+    for control in data.get('labels',[]):
+        controls[control].append(path)
     for site in data['sites']:
         seen[site].append(path)
     frames[entry.parent.name+'-'+data['project']].append((data,path))
-    title=html.escape(f"{data['project']} · {entry.parent.name}:{data['line']} · {data['title']}")
+    title=html.escape(f"{data['width']}×{data['height']} · {data['project']} · {entry.parent.name}:{data['line']} · {data['title']}")
     gallery.append(f'<figure><a href="{path}"><img loading="lazy" src="{path}"></a><figcaption>{title}</figcaption></figure>')
 # Index every captured frame, including transient and failed states. Keep
 # original resolution in the gallery and group the review sheets by journey.
@@ -59,8 +62,9 @@ for group,images in sorted(frames.items()):
                 draw.text((x+1,y+1),f"{index+1} L{data['line']}",fill='white',font_size=12)
                 deviation=max(ImageStat.Stat(image).stddev)
                 review.append(dict(sheet=slug,cell=index+1,image=path,line=data['line'],title=data['title'],
-                                   overflow=data.get('overflow',[]),near_blank=deviation<3))
+                                   width=data['width'],height=data['height'],overflow=data.get('overflow',[]),near_blank=deviation<3))
         sheet.crop((0,0,sheet.width,y+height+17)).save(sheets/(slug+'.jpg'),quality=89)
+(root/'controls.json').write_text(json.dumps(controls))
 (root/'frames.json').write_text(json.dumps(review))
 for site,tag in sites.items():
     file=site.split(':')[0]
@@ -96,5 +100,12 @@ details{margin:6px}a{color:#99dffa}pre{white-space:pre-wrap}</style>
 <p>JSX counts mounted call sites with a visible descendant at capture. Execution counts are cumulative for instrumented web modules, including code that produced no UI. Neither measure proves that every state was seen. See <a href="coverage.json">coverage data</a>.</p>'''
 +''.join('<details><summary>'+html.escape(file)+' · '+fraction(len(row['jsx'])-len(row['missing']),len(row['jsx']))+
 ' visible</summary><pre>'+html.escape('\n'.join(row['missing'])+'\nMissed statements on lines '+str(row['unexecuted']))+'</pre></details>' for file,row in sorted(files.items()))
-+'<main>'+''.join(gallery)+'</main>')
++'''<p><a href="controls.json">Control labels and their screenshots</a> · <a href="frames.json">Frame index and possible overflow</a></p>
+<label>Filter by test, viewport or image path <input type="search" id="filter"></label>
+<script>document.querySelector("#filter").oninput=e=>{
+ const query=e.target.value.toLowerCase()
+ for(const card of document.querySelectorAll("figure")){
+   card.hidden=!(card.textContent+" "+card.querySelector("a").getAttribute("href")).toLowerCase().includes(query)
+ }
+}</script><main>'''+''.join(gallery)+'</main>')
 assert gallery and sites and visible and counts['s'], 'Missing screenshot, JSX, or statement evidence'
