@@ -20,6 +20,13 @@ class Catch extends React.Component{
   componentDidCatch(error){failure=String(error)+' '+String(error.stack).slice(0,300);}
   render(){return this.state.failed?null:this.props.children;}
 }
+async function waitForLayout(ready,description){
+  for(let tries=0;tries<80;tries++){
+    if(ready())return;
+    await delay(100);
+  }
+  throw Error('Missing '+description+' layout');
+}
 async function connect(show){
   if(Platform.OS==='web'){
     globalThis.pairedShow=show;
@@ -52,10 +59,22 @@ export default function Paired(){
         failure='';
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
           createCases(state):Extra;
+        globalThis.reviewThread=false;
+        globalThis.reviewPreviews=new Set();
+        globalThis.reviewNotice=null;
         globalThis.reviewDialog=null;
         globalThis.reviewPageLoaded=null;
         setScreen(<Catch key={key}><Page state={state}/></Catch>);
         await delay(460);
+        if(['platform-chat-games','platform-chat-draft','thread','group'].includes(state)){
+          await waitForLayout(()=>globalThis.reviewThread,'conversation');
+        }
+        if(state==='platform-chat-games')await waitForLayout(
+          ()=>globalThis.reviewNotice==='Game suggestions unavailable','game picker error');
+        if(state==='platform-chat-calls-error')await waitForLayout(
+          ()=>globalThis.reviewNotice==='Call history unavailable','call history error');
+        if(state==='messages')await waitForLayout(
+          ()=>globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews');
         for(const command of commands){
           await activate(command);
           await delay(220);
@@ -78,7 +97,8 @@ export default function Paired(){
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
-        if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:200);
+        if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:
+          state.startsWith('platform-chat-')||['messages','thread','group'].includes(state)?1250:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');
       return {key,failure,width,height};

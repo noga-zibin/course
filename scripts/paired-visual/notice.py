@@ -1,0 +1,41 @@
+"""Require the visible error on the actual framebuffer, even after JS layout."""
+from PIL import Image
+
+
+def picker_error(image, split=True):
+    # One logical row of the error border and several rows of salmon text.
+    # Require the lettering too so an empty notice cannot pass.
+    width = image.width
+    scale = 3 if width == 1179 else 2 if width in (1640, 2752) else 1
+    w, h = width // scale, image.height // scale
+    logical = image.convert('RGB').resize((w, h), Image.Resampling.BOX)
+    left = 335 if split and w >= 820 else 0
+    area = logical.crop((left, 60, w, 420))
+    rows = []
+    for y in range(area.height):
+        rows.append(sum(r>124 and r-g>27 and r-b>23
+                        for r,g,b in area.crop((0,y,area.width,y+1)).getdata()))
+    return any(n>120 and sum(count>12 for count in rows[y+5:y+46])>=3
+               for y,n in enumerate(rows))
+
+
+def stale_chat_frame(key, image):
+    if key == 'platform-chat-games':
+        return not picker_error(image)
+    if key == 'platform-chat-calls-error':
+        # The Calls screen must display its own error, not an inbox.
+        return not picker_error(image, split=False)
+    if key in ('platform-chat-games+Done', 'platform-chat-draft', 'platform-chat-draft+Remove',
+               'thread', 'group'):
+        # A painted conversation has a Send control in the lower right.
+        w, h = image.size
+        area = image.crop((w-275, h-430, w, h)).convert('RGB')
+        return sum(g>90 and g>r and g>2*b for r,g,b in area.getdata()) < 400
+    if key == 'messages':
+        # Each populated inbox row has a light avatar on the left.
+        scale = 3 if image.width == 1179 else 2
+        area = image.crop((0, 0, 100*scale, 650*scale)).convert('RGB').resize((100,650))
+        rows = [sum(min(pixel)>130 for pixel in area.crop((0,y,100,y+1)).getdata())>=15
+                for y in range(160,650)]
+        return sum(all(rows[y:y+12]) and not rows[y-1] for y in range(1,len(rows)-11)) < 2
+    return False

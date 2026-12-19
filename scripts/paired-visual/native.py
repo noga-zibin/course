@@ -78,6 +78,9 @@ def incomplete_ios(index, result):
             if image.size==(2064,2752):
                 image=image.transpose(Image.Transpose.ROTATE_90)
                 image.save(path,compress_level=1)
+        from notice import stale_chat_frame
+        if stale_chat_frame(keys[index], image):
+            return True
         # Exclude the system clock, status bar and home indicator.
         w,h = image.size
         top = 185 if w == 1179 else 60

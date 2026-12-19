@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import sys
 from PIL import Image, ImageDraw, ImageFont
+from notice import picker_error
 
 cases = json.loads(Path(__file__).with_name('cases.json').read_text())
 keys = [key for group in cases.values() for key in group]
@@ -31,6 +32,8 @@ for size in sizes:
                 resolutions.add(image.size)
                 if not any(high-low>32 for low,high in image.getextrema()[:3]):
                     failures.append(f'{folder.name}/{path.name}: empty screen')
+                if keys[int(path.stem)]=='platform-chat-games' and not picker_error(image):
+                    failures.append(f'{folder.name}/{path.name}: game picker error is not visible')
                 if keys[int(path.stem)].startswith('reader-'):
                     body=image.crop((0,round(image.height*.16),image.width,round(image.height*.85)))
                     if not any(high-low>32 for low,high in body.getextrema()[:3]):

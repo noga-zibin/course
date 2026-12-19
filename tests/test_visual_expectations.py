@@ -60,3 +60,17 @@ def test_changes_are_blocking_and_references_are_read_only(tmp_path, monkeypatch
     raw.unlink()
     with pytest.raises(FileNotFoundError):
         compare("missing")
+
+
+def test_unavailable_suggestions_cannot_use_a_photo_of_the_inbox():
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    approved = screens.ROOT / "approved"
+    for size in screens.LAYOUTS:
+        for platform in screens.PLATFORMS:
+            folder = approved / size / platform
+            with Image.open(folder / "platform-chat-inbox.webp") as image:
+                assert not notice.picker_error(image), folder
+            with Image.open(folder / "platform-chat-games.webp") as image:
+                assert notice.picker_error(image), folder

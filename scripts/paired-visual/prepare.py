@@ -174,3 +174,24 @@ for relative in ('service.ts','extra.tsx','pairedCases.tsx','src/ui/Chats.tsx',
     data=data.replace('const session='+fixed+'.getTime();','const session=Date.now();')
     data=data.replace('clock_deadline_ms:'+fixed+'.getTime()', 'clock_deadline_ms:Date.now()')
     path.write_text(data)
+
+# A chat can first render the inbox, then the room, then the search results.
+# Observe layout of the actual error notice, not completion of the mock API.
+path=portal/'src/ui/components.tsx'
+notice='<View role={role} style={[styles.notice,'
+data=path.read_text()
+assert data.count(notice)==1
+path.write_text(data.replace(notice,'''<View onLayout={event=>{
+    const {width,height}=event.nativeEvent.layout;
+    if(error && width>0 && height>0)globalThis.reviewNotice=message;
+  }} role={role} style={[styles.notice,'''))
+# Wait for populated inbox rows and the conversation's own scroll view.
+path=portal/'src/ui/Chats.tsx'
+data=path.read_text()
+assert data.count('testID="chat-transcript"')==1
+data=data.replace('onContentSizeChange={(_width,height)=>{',
+                  'onContentSizeChange={(_width,height)=>{if(height>0)globalThis.reviewThread=true;')
+data=data.replace('<Copy muted numberOfLines={2} style={{flex:1}}>{preview}</Copy>',
+    '<Copy muted numberOfLines={2} onLayout={()=>globalThis.reviewPreviews.add(preview)} style={{flex:1}}>{preview}</Copy>')
+assert 'globalThis.reviewThread=true' in data and 'globalThis.reviewPreviews.add' in data
+path.write_text(data)

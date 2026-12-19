@@ -64,13 +64,16 @@ export function GameCover({uri,label,height}:{uri?:string;label:string;height?:n
   // The default box is the catalog card's 132-tall cover. A caller may pass a
   // shorter height for a compact thumbnail (same art, same queue); the width
   // still comes from the parent.
+  // Copy's normal 23-point line clips the upper half of a 44-point
+  // diamond in native Text. Scale the line with the thumbnail glyph.
+  const fontSize = height===undefined ? 44 : Math.max(16,Math.round(44*height/132));
   return <View style={height===undefined?styles.cover:[styles.cover,{height}]}>
     {Platform.OS === 'web' && image
       ? <Image source={{uri:image}} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel={label}/>
       : art?.tag === 'svg'
         ? <SvgAst ast={art} override={{width:'100%',height:'100%',preserveAspectRatio:'xMidYMid meet',
             accessible:true,accessibilityRole:'image',accessibilityLabel:label}}/>
-        : <Copy style={height===undefined?styles.placeholder:[styles.placeholder,{fontSize:Math.max(16,Math.round(44*height/132))}]}>◇</Copy>}
+        : <Copy style={[styles.placeholder,{fontSize,lineHeight:Math.ceil(fontSize*1.25)}]}>◇</Copy>}
   </View>;
 }
 
@@ -78,7 +81,7 @@ function buildStyles() {
   return StyleSheet.create({
   cover:{width:'100%',height:132,borderRadius:8,backgroundColor:colors.raised,
     overflow:'hidden',alignItems:'center',justifyContent:'center'},
-  placeholder:{fontSize:44,color:colors.blue},
+  placeholder:{color:colors.blue},
   });
 }
 
