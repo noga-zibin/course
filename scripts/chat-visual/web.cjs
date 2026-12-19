@@ -16,6 +16,16 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await page.screenshot({path:'shots/web-'+name+'/'+label+'.png'});
   };
   const button=label=>page.getByRole('button',{name:label,exact:true});
+  // The inbox and transcript are polled separately. A matching bubble on
+  // the right doesn't mean the conversation preview on the left is ready.
+  async function waitForInbox(preview){
+    if(width<820)return;
+    const rows=page.getByText(preview,{exact:true});
+    await expect.poll(()=>rows.evaluateAll(elements=>elements.some(el=>{
+      const box=el.getBoundingClientRect();
+      return box.width>0 && box.height>0 && box.left>=0 && box.right<=330;
+    })),{timeout:15000,message:'Waiting for inbox preview: '+preview}).toBe(true);
+  }
   try{
     await page.goto('http://127.0.0.1:8734/static/app/');
     const input=page.getByRole('textbox',{name:'Message',exact:true});
@@ -26,6 +36,7 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await expect(photo).toBeVisible();
     await expect(header.getByTestId('profile-backdrop-image')).toBeVisible();
     await header.locator('img').evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
+    await waitForInbox('Good morning');
     await shot('01-history');
     const thread=page.getByTestId("chat-transcript");
     const pinned=page.getByTestId("chat-pinned-day");
@@ -58,13 +69,15 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await button('Send').click();
     await page.setViewportSize({width,height});
     await expect(page.getByTestId('chat-transcript').getByText('Typing a reply',{exact:true})).toBeVisible();
+    await waitForInbox('Typing a reply');
     await shot('03-sent');
-    for(const [label,control] of [['05-photo','Open photo'],['06-video','Play video'],['07-audio','tone.wav']]){
+    for(const [label,control,preview] of [['05-photo','Open photo','Photo'],['06-video','Play video','Video'],['07-audio','tone.wav','tone.wav']]){
       await button('Menu').click();
       await expect(button('Send to Ada')).toBeVisible();
       if(label==='05-photo')await shot('04-preview');
       await button('Send to Ada').click();
       await expect(button(control)).toBeVisible();
+      await waitForInbox(preview);
       await shot(label);
       await button(control).click();
       const dialog=page.getByRole('dialog');
@@ -75,6 +88,7 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await button('Menu').click();
     const transcript=page.getByTestId('chat-transcript');
     await expect(transcript.getByText('Scroll message 30',{exact:true})).toBeInViewport();
+    await waitForInbox('Scroll message 30');
     await shot('08-long');
     await expect(pinned).toHaveText('Today');
     await expect(pinned).toBeInViewport({ratio:visibleRatio});

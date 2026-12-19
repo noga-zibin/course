@@ -24,6 +24,10 @@ appId: ${APP_ID}
     text: '.*Today.*'
     below: '.*Hi from yesterday.*'
     above: '.*Good morning.*'
+- runFlow:
+    file: inbox.yaml
+    env:
+      PREVIEW: 'Good morning'
 - takeScreenshot: 01-history
 - tapOn: 'Message.*'
 # Give iOS time to switch out of the initial shifted keyboard. On loaded
@@ -73,14 +77,9 @@ appId: ${APP_ID}
       above: 'Message.*'
     timeout: 15000
 - runFlow:
-    when:
-      visible: 'New chat'
-    commands:
-      - extendedWaitUntil:
-          visible:
-            text: '.*Typing a reply.*'
-            above: '.*Hi from yesterday.*'
-          timeout: 15000
+    file: inbox.yaml
+    env:
+      PREVIEW: 'Typing a reply'
 - waitForAnimationToEnd
 - takeScreenshot: 03-sent
 - tapOn: 'Menu'
@@ -94,6 +93,10 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'Open photo'
     timeout: 15000
+- runFlow:
+    file: inbox.yaml
+    env:
+      PREVIEW: 'Photo'
 - waitForAnimationToEnd
 - takeScreenshot: 05-photo
 - tapOn: 'Open photo'
@@ -111,6 +114,10 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'Play video'
     timeout: 15000
+- runFlow:
+    file: inbox.yaml
+    env:
+      PREVIEW: 'Video'
 - waitForAnimationToEnd
 - takeScreenshot: 06-video
 - tapOn: 'Play video'
@@ -155,6 +162,15 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'tone.wav'
     timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: 'chat-open-file'
+      above: 'Message.*'
+    timeout: 15000
+- runFlow:
+    file: inbox.yaml
+    env:
+      PREVIEW: 'tone[.]wav'
 - waitForAnimationToEnd
 - takeScreenshot: 07-audio
 - tapOn: 'Menu'
@@ -167,6 +183,10 @@ appId: ${APP_ID}
     above: 'Message.*'
 - assertNotVisible: '.*Hi from yesterday.*'
 - assertVisible: '.*Today.*'
+- runFlow:
+    file: inbox.yaml
+    env:
+      PREVIEW: 'Scroll message 30'
 - takeScreenshot: 08-long
 # Compare a stable end point instead of the distance travelled under inertia.
 # This also checks that the floating date changes back when scrolling up.

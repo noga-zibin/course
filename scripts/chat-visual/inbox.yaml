@@ -1,0 +1,13 @@
+appId: ${APP_ID}
+---
+# The split inbox polls independently. Match its preview to the left of
+# the composer so the same text inside the thread cannot satisfy the wait.
+- runFlow:
+    when:
+      true: ${DEVICE == 'ipad' || DEVICE == 'wide' || DEVICE == 'pixel-tablet' || DEVICE == 'pixel-wide'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: '.*${PREVIEW}.*'
+            leftOf: 'Message.*'
+          timeout: 15000
