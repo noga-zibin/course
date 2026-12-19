@@ -382,6 +382,15 @@ type MatchSelection = {
 // exactly as before.
 const MatchSelectionContext = createContext<MatchSelection | null>(null);
 
+function removalExplanation(match:Match,local:boolean,identity:string) {
+  if(local)return copyText('This deletes your match from your account and this device.');
+  if(match.status==='over')return copyText('This removes the match from your list. Other players can still see it.');
+  if(match.status==='waiting_for_players'&&match.owner_user_id===identity){
+    return copyText('Leaving closes this lobby for everyone and refunds any tokens.');
+  }
+  return copyText('Your seat will leave the match. The server calculates any token settlement.');
+}
+
 function MatchCard({match,local=false,carousel=false}: {match: Match;local?: boolean;carousel?: boolean}) {
   const {p,run,openMatch}=useApp(),t=useText();
   const selection=useContext(MatchSelectionContext);
@@ -426,7 +435,7 @@ function MatchCard({match,local=false,carousel=false}: {match: Match;local?: boo
   const bulkEligible=matchBulkEligible(match,local,identity),bulkChecked=Boolean(selection?.selected.has(match.id));
   return <Card testID={`match-card-${match.id}`} style={{padding:16,...(carousel?{width:300,flexShrink:0}:{})}}><Pressable accessibilityRole="link" accessibilityState={{busy:opening,disabled:opening}} disabled={opening} onPress={()=>{if(selection?.selecting){if(bulkEligible)selection.toggle(match.id);}else return open();}} style={{gap:7}}><Row>{match.players.filter(player=>player.user_id&&player.user_id!==identity).map(player=><PresenceDot key={player.player_index} id={player.user_id}/>)}<Title small>{title}</Title><View style={{flex:1}}/>{opening&&<LoadingSpinner decorative color={colors.accent}/>}<Copy small style={{color:turn?colors.accent:colors.blue}}>{turn?copyText("Your turn"):ended?copyText("Finished"):seat?.active===false?copyText('Left'):match.status==='waiting_for_players'?copyText("Waiting for players"):copyText("Ongoing")}</Copy></Row><Copy small muted>{matchKind(match)==='computer'?copyText('Against computers'):matchKind(match)==='pass_and_play'?copyText('Pass and play'):copyText('Multiplayer')}{' · '}{playerCountLabel(match.players.length)}{' · '}{moveCountLabel(match.move_count)}{match.turn_seconds?copyText(" · {v0} min per move",{v0:match.turn_seconds/60}):''}</Copy>{local&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}<MatchOutcome match={match}/></Pressable><Row>{selection&&<View style={{width:30,alignItems:'center'}}>{selection.selecting&&bulkEligible&&<Pressable accessibilityRole="checkbox" aria-checked={bulkChecked} accessibilityState={{checked:bulkChecked}} accessibilityLabel={copyText('Select match')} onPress={()=>selection.toggle(match.id)} style={{width:24,height:24,borderRadius:6,borderWidth:2,borderColor:bulkChecked?colors.accent:colors.border,backgroundColor:bulkChecked?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{bulkChecked&&<Copy small style={{color:colors.ink,fontWeight:'800',lineHeight:15}}>✓</Copy>}</Pressable>}</View>}<Button secondary compact busy={opening} onPress={open}>{t('ui.action.open','Open match')}</Button>{(ended||canLeave)&&(!local||!pending)&&<Button secondary compact disabled={pending||!p.network} onPress={begin}>{local||ended?t('ui.action.delete','Delete'):t('ui.action.leave','Leave')}</Button>}{local&&<RemoveSavedMatch match={match}/>}</Row>{pending&&!local&&<Copy small muted>{copyText('Sync or resolve pending actions before leaving or deleting this match.')}</Copy>}
     {confirmation&&<Dialog visible title={local||confirmation.status==='over'?copyText('Delete this match?'):copyText('Leave this match?')} onClose={close}>
-      <Copy>{local?copyText('This deletes your match from your account and this device.'):confirmation.status==='over'?copyText('This removes the match from your list. Other players can still see it.'):confirmation.status==='waiting_for_players'&&confirmation.owner_user_id===identity?copyText('Leaving closes this lobby for everyone and refunds any tokens.'):copyText('Your seat will leave the match. The server calculates any token settlement.')}</Copy>
+      <Copy>{removalExplanation(confirmation,local,identity)}</Copy>
       {preview&&<Copy>{copyText('Your payout:')} {tokenCountLabel(preview.pending_leave_payout??0)}</Copy>}
       {error&&<Notice error>{error}</Notice>}
       <Button danger onPress={confirmAction}>{local||confirmation.status==='over'?t('ui.action.delete','Delete'):!local&&confirmation.status==='ongoing'&&!preview?copyText('Preview leaving'):copyText('Confirm leaving')}</Button>
@@ -470,7 +479,9 @@ export function Matches() {
   const selectMany=(ids:string[])=>setSelected(previous=>{const next=new Set(previous);for(const id of ids)next.add(id);return next;});
   const exitSelecting=()=>{setSelecting(false);setSelected(new Set());};
   const selection:MatchSelection={selecting,selected,toggle,selectMany};
-  const counts=bulkConfirm?breakdownByKind(bulkConfirm):null;
+  const single=bulkConfirm?.length===1?bulkConfirm[0]:null;
+  const leaving=single&&!single.local&&single.match.status!=='over';
+  const counts=bulkConfirm&&!single?breakdownByKind(bulkConfirm):null;
   const breakdown=counts?[counts.computer&&copyText('{v0} against computers',{v0:counts.computer}),counts.multiplayer&&copyText('{v0} multiplayer',{v0:counts.multiplayer}),counts.pass_and_play&&copyText('{v0} pass and play',{v0:counts.pass_and_play})].filter(Boolean).join(' · '):'';
   const executeBulk=()=>{
     if(!bulkConfirm||deletion?.running)return;
@@ -495,16 +506,21 @@ export function Matches() {
       :p.account?<Empty>{copyText("No multiplayer matches yet.")}</Empty>:null}
     <LocalMatchCarousels/>
     {p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}
-    <Dialog visible={!!bulkConfirm} title={bulkConfirm?.length===1?copyText('Delete this match?'):copyText('Delete matches?')} onClose={()=>setBulkConfirm(null)}>
-      {bulkConfirm&&counts&&<>
-        <Copy>{bulkConfirm.length===1?copyText('This cannot be undone.'):copyText('Delete {v0} matches? This cannot be undone.',{v0:bulkConfirm.length})}</Copy>
+    <Dialog visible={!!bulkConfirm} onClose={()=>setBulkConfirm(null)}
+      title={leaving?copyText('Leave this match?'):single?copyText('Delete this match?'):copyText('Delete matches?')}>
+      {single?<>
+        <Copy>{removalExplanation(single.match,single.local,cloudIdentity)}</Copy>
+        <Copy small muted>{copyText('This cannot be undone.')}</Copy>
+        <Button danger onPress={executeBulk}>{leaving?copyText('Confirm leaving'):copyText('Delete 1 match')}</Button>
+      </>:bulkConfirm&&<>
+        <Copy>{copyText('Delete {v0} matches? This cannot be undone.',{v0:bulkConfirm.length})}</Copy>
         {!!breakdown&&<Copy small muted>{breakdown}</Copy>}
         <Copy small muted>{copyText('Only the matches loaded on this screen are included.')}</Copy>
         {bulkConfirm.some(target=>target.local)&&<Copy small muted>{copyText('Single-player matches are deleted from your account and this device.')}</Copy>}
         {bulkConfirm.some(target=>!target.local&&target.match.status==='over')&&<Copy small muted>{copyText('Finished multiplayer matches are removed from your list. Other players can still see them.')}</Copy>}
         {bulkConfirm.some(target=>!target.local&&target.match.status==='waiting_for_players')&&<Copy small muted>{copyText('Waiting lobbies you own close for everyone and refund any tokens. Lobbies you joined are simply left.')}</Copy>}
         {bulkConfirm.some(target=>!target.local&&target.match.status==='ongoing')&&<Copy small muted>{copyText('Leaving an ongoing multiplayer match gives up your seat. The server calculates any token settlement.')}</Copy>}
-        <Button danger onPress={executeBulk}>{bulkConfirm.length===1?copyText('Delete 1 match'):copyText('Delete {v0} matches',{v0:bulkConfirm.length})}</Button>
+        <Button danger onPress={executeBulk}>{copyText('Delete {v0} matches',{v0:bulkConfirm.length})}</Button>
       </>}
     </Dialog>
   </MatchSelectionContext.Provider>;

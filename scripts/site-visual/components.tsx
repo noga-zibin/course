@@ -181,7 +181,10 @@ function PlatformState(){
     games:[],savedGames:[],recentGames:[],popularGames:[],conflicts:{},cursors:{myMatches:mode==='more'?'cursor':null},
     blockedReactionMatchIds:[],sendingMoveIds:mode==='sending'?[match.id]:[],creatingMatchIds:[],replayIndex:null,
     account:mode.startsWith('guest')?null:context.p.account,
-    matchDeletion:mode==='deleting'?{running:true,total:5,done:3}:mode==='failed'?{deleted:3,failures:2}:null,
+    matchDeletion:({
+      deleting:{running:true,total:5,done:3},failed:{deleted:3,failures:2},
+      partial:{deleted:1,failures:1},'one-failure':{deleted:2,failures:1},'one-success':{deleted:1,failures:2},
+    })[mode]??null,
     actions:{...context.p.actions,presentationMessage:()=>null,localTurnFeedback:()=>handedOff?null:'Turn complete',
       dismissLocalTurnFeedback:()=>setHandedOff(true),dismissMatchDeletion:()=>{}},
   };
@@ -194,7 +197,7 @@ function PlatformState(){
   return <Context.Provider value={{...context,p}}>
     {mode==='guest-store'?<Store/>:mode==='guest-build'?
       <Build selected="" onSelect={()=>{}} readable={false} onGame={()=>{}}/>:
-      mode==='guest-approvals'?<Approvals selected="" onSelect={()=>{}}/>:['guest-matches','deleting','failed','more'].includes(mode)?<Matches/>:
+      mode==='guest-approvals'?<Approvals selected="" onSelect={()=>{}}/>:p.matchDeletion||mode==='guest-matches'||mode==='more'?<Matches/>:
       mode==='picker'||mode==='reactions'?<MatchReactions match={match}
         chat={picker?actions=><View style={{padding:14}}>{actions}</View>:undefined}
         openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}/>:

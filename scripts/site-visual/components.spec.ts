@@ -79,6 +79,9 @@ for(const [mode,text] of Object.entries({
   'guest-store':'Log in to spend your tokens.',
   'guest-build':'Log in to start a conversation and see your previous requests.',
   'guest-matches':'Log in to see your matches',deleting:'Deleting… 3 of 5',failed:'2 could not be deleted',more:'Load more matches',
+  partial:'Deleted 1 match. 1 match could not be deleted and is still in your list.',
+  'one-failure':'Deleted 2 matches. 1 match could not be deleted and is still in your list.',
+  'one-success':'Deleted 1 match. 2 could not be deleted and are still in your list.',
   declined:'Rematch declined.',handoff:'Turn complete',history:'Could not load move history.',
   sending:'Loading the match’s saved game version…',picker:'Laugh',reactions:'You',
 })){
@@ -332,6 +335,10 @@ for(const mode of ['welcome','result','bulk','remove','leave','record']){
       return;
     }
     if(mode==='leave'){
+      await button('Delete all').click();
+      await expect(page.getByText('Leave this match?',{exact:true})).toBeInViewport();
+      await expect(button('Confirm leaving')).toBeInViewport();
+      await button('Close dialog').click();
       await button('Leave').click();
       await button('Preview leaving').click();
       await expect(page.getByText(/Your payout:.*3/)).toBeInViewport();
@@ -353,7 +360,8 @@ for(const mode of ['welcome','result','bulk','remove','leave','record']){
       await button('Select').click();
       await page.getByTestId('computer-local-matches').getByRole('button',{name:'Select all'}).click();
       await button('Delete selected (1)').click();
-      await expect(page.getByText('Single-player matches are deleted from your account and this device.')).toBeInViewport();
+      await expect(page.getByText('This deletes your match from your account and this device.')).toBeInViewport();
+      await expect(page.getByText('Only the matches loaded on this screen are included.')).toHaveCount(0);
       await expect(page.getByText('Delete this match?',{exact:true})).toBeInViewport();
       await expect(page.getByText('This cannot be undone.',{exact:true})).toBeInViewport();
       await button('Delete 1 match').click();
