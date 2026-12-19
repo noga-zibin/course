@@ -1,4 +1,4 @@
-"""Keep recent immutable Portal entry scripts available for open tabs."""
+"""Keep immutable Expo scripts available to older Portal pages."""
 
 import json
 import os
@@ -7,8 +7,34 @@ import re
 import sys
 
 ENTRY_PREFIX = "/static/app/"
+SCRIPT_ARCHIVE = Path("/opt/game-platform/portal-scripts")
 HASHED_SCRIPT = re.compile(r"_expo/static/js/web/[a-zA-Z0-9_.-]+-[a-f0-9]{16,64}\.js")
+# Keep the release-local manifest and deployment probes bounded. Older scripts
+# remain available from the shared archive even after a release is removed.
 MAX_PREVIOUS_GENERATIONS = 2
+
+
+def archive_scripts(app: Path, archive: Path) -> None:
+    """Pin the outgoing release's entry points and lazy chunks once per hash."""
+    directory = app / "_expo/static/js/web"
+    if not directory.is_dir():
+        return
+    if directory.resolve() != app.resolve() / "_expo/static/js/web":
+        raise ValueError("Unexpected symlink inside Portal script directory")
+    if not archive.exists():
+        archive.mkdir(exist_ok=True)
+        archive.chmod(0o755)  # The tested-release workflow stages with umask 077.
+    for source in directory.iterdir():
+        if not HASHED_SCRIPT.fullmatch(source.relative_to(app).as_posix()):
+            continue
+        if source.is_symlink() or not source.is_file():
+            continue
+        target = archive / source.name
+        try:
+            os.link(source, target, follow_symlinks=False)
+        except FileExistsError:
+            if target.is_symlink() or not target.is_file():
+                raise
 
 
 def hashed_scripts(scripts: list[str]) -> list[str]:
@@ -60,4 +86,6 @@ def retain_entry_scripts(active_app: Path, next_app: Path) -> None:
 
 
 if __name__ == "__main__":
-    retain_entry_scripts(Path(sys.argv[1]), Path(sys.argv[2]))
+    active = Path(sys.argv[1]).resolve()
+    archive_scripts(active, SCRIPT_ARCHIVE)
+    retain_entry_scripts(active, Path(sys.argv[2]))

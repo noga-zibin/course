@@ -906,6 +906,15 @@ already controlled by an older worker is cleaned up when opened through `/portal
 requests. On a push to `main`, once those and the production-runtime check pass, it SSHes into the Google Cloud VM and runs a
 staged deployment using the VM host, SSH user and deploy key configured in GitHub Actions.
 
+Both deployment workflows hard-link the outgoing release's hashed Expo JavaScript
+files into `/opt/game-platform/portal-scripts` before switching releases. Keep
+this directory on the same filesystem as `web-builds` and preserve it when
+cleaning up releases. Each distinct filename stays available indefinitely,
+including chunks loaded after startup. Production looks in the selected release
+first and uses the archive only for missing hashed scripts. The two recent
+versions in `previous-entry.json` keep release checks small. The archive does
+not change the current page, manifest or service worker download list.
+
 ### Production configuration changes
 
 To apply configuration to the running production game service, run the following on the VM.

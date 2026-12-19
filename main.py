@@ -13,6 +13,7 @@ import uvicorn
 from game_platform import metrics, observability
 from game_platform.api import create_app, preload_language_bundles, preload_legacy_catalog
 from game_platform.config import Config, load_config
+from game_platform.deploy.retain_portal_entry_scripts import SCRIPT_ARCHIVE
 from game_platform.json_file_store import JsonFileStore
 from game_platform.saving_store import SavingStore
 from game_platform.push import PushNotifier, generate_vapid_keys, make_push_notifier
@@ -257,6 +258,7 @@ def main() -> None:
         app = create_app(
             platform,
             debug_tools=config.debug_tools,
+            portal_script_archive=SCRIPT_ARCHIVE if args.slot_port else None,
             automation_port=8003 if args.slot_port else config.server.port,
             master_password=config.master_password,
             auth_config=config.auth,

@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform import i18n, observability, portal_analytics, ratings
 from game_platform.cosmetics import public_appearance
+from game_platform.deploy.retain_portal_entry_scripts import HASHED_SCRIPT
 from game_platform.game_input_metrics import game_input_metrics
 from game_platform.public_payload import PublicPayload, cached_public_payload
 from game_platform.models import Match, MatchStatus, User
@@ -3596,10 +3597,32 @@ async def _revalidate_pages(
     return response
 
 
+class _PortalStaticFiles(StaticFiles):
+    """Prefer the selected release. Only hashed Expo JS can fall back."""
+
+    def __init__(self, directory: Path, archive: Path | None):
+        super().__init__(directory=directory, follow_symlink=True)
+        self.archive = archive
+
+    def lookup_path(self, path: str):
+        result = super().lookup_path(path)
+        if result[1] is not None or self.archive is None:
+            return result
+        if path.startswith("app/") and HASHED_SCRIPT.fullmatch(path[4:]):
+            script = self.archive / Path(path).name
+            try:
+                # StaticFiles only serves regular files. Never follow archive symlinks.
+                return str(script), script.lstat()
+            except FileNotFoundError:
+                pass
+        return result
+
+
 def create_app(
     platform: GamePlatform | None = None,
     *,
     debug_tools: bool = True,
+    portal_script_archive: Path | None = None,
     automation_port: int | None = None,
     master_password: str = "",
     auth_config: AuthConfig | None = None,
@@ -3699,7 +3722,7 @@ def create_app(
     if debug_tools:
         app.include_router(debug_router)
         # Build environments may symlink the packaged files.
-        static_files = StaticFiles(directory=_STATIC_DIR, follow_symlink=True)
+        static_files = _PortalStaticFiles(_STATIC_DIR, portal_script_archive)
         app.mount("/static", static_files, name="static")
         app.middleware("http")(_revalidate_pages)
     app.middleware("http")(_branded_browser_responses)
