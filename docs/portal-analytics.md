@@ -11,9 +11,15 @@ locale. It can differ from the user's location. Older apps can have unknown
 dimensions and do not report page views.
 
 Time presets follow the current minute. The date fields set a fixed range
-in local time. Tap or drag on the plot to read a point. The buttons zoom
-around the selected point. Lines are ranked by the table total over the
-whole range. The table includes every group.
+in local time. Drag on the plot to read a point. The buttons zoom around
+the selected point. Lines are ranked by the table total over the whole range.
+
+Tap a line or its legend button to isolate it. Tap other legend buttons to
+add lines, or tap a selected line or button to remove it. Removing the last
+selection shows all lines again. The vertical scale follows the visible
+lines. Selections survive zoom and refresh while the series remain in the
+top ten. Changing metric or breakdown clears the selection. The table
+always includes every group.
 
 - **Live users** counts accounts with a green dot at each minute sample.
   Multiple sessions count once, with the latest heartbeat's dimensions.

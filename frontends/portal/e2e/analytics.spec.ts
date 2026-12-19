@@ -51,6 +51,12 @@ test('trusted analytics starts with live users and expands all series in the tab
   await page.getByRole('button',{name:/Break down by/}).click();
   await page.getByRole('button',{name:'Country',exact:true}).click();
   await expect(chart.locator('svg path')).toHaveCount(10);
+  const canada=page.getByTestId('analytics-series-CA');
+  await canada.click();
+  await expect(chart.locator('svg path')).toHaveCount(1);
+  await expect(page.getByTestId('analytics-series-CN')).toBeVisible();
+  await canada.click();
+  await expect(chart.locator('svg path')).toHaveCount(10);
   await page.getByRole('button',{name:'1 hour',exact:true}).click();
   await expect.poll(()=>Number(queries.at(-1)?.get('end'))-Number(queries.at(-1)?.get('start'))).toBe(59);
   await page.getByRole('button',{name:/View all 11/}).click();
@@ -126,4 +132,64 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
     expect(await checkFooter()).toEqual(start);
     if(isMobile)await expect.poll(()=>thumb.evaluate(node=>node.offsetTop)).toBeGreaterThan(10);
   });
+});
+
+
+test('analytics series selection isolates, combines and restores lines',async({page,request,isMobile})=>{
+  await loginAs(page,await createUser(request,uniqueName('Series')));
+  const ranges:number[]=[];
+  await page.route('**/users/me/analytics?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const start=Number(params.get('start')),end=Number(params.get('end'));
+    ranges.push(end-start+1);
+    const series=params.get('dimension')==='platform'?[
+      {label:'android',total:16,unique:8,points:[4,8,4]},
+      {label:'web',total:6,unique:2,points:[2,2,2]},
+      {label:'ios',total:1,unique:1,points:[null,null,1]},
+    ]:[{label:'all',total:23,unique:11,points:[6,10,7]}];
+    return route.fulfill({json:{start,end,step:Math.ceil((end-start+1)/3),samples:3,series}});
+  });
+  await page.goto('/portal#analytics');
+  await page.getByRole('button',{name:/Break down by/}).click();
+  await page.getByRole('button',{name:'Platform',exact:true}).click();
+  const chart=page.getByTestId('analytics-chart'),paths=chart.locator('svg path');
+  const web=page.getByTestId('analytics-series-web'),android=page.getByTestId('analytics-series-android');
+  await expect(paths).toHaveCount(3);
+  const beforeSelection=ranges.length;
+  const webColor=await paths.nth(1).getAttribute('stroke');
+  const webRow={position:{x:110,y:158}};
+  await chart.scrollIntoViewIfNeeded();
+  if(!isMobile){
+    const box=(await chart.boundingBox())!;
+    await page.mouse.move(box.x+110,box.y+158);
+    await page.mouse.down();
+    await page.mouse.move(box.x+220,box.y+158,{steps:5});
+    await page.mouse.up();
+    await expect(paths).toHaveCount(3);
+  }
+  // The horizontal Web line is at 2 on an axis from 0 to 8.
+  if(isMobile)await chart.tap(webRow);else await chart.click(webRow);
+  await expect(paths).toHaveCount(1);
+  await expect(paths).toHaveAttribute('stroke',webColor!);
+  await expect(web).toHaveAttribute('aria-pressed','true');
+  await expect(android).toHaveAttribute('aria-pressed','false');
+  await expect(chart.locator('svg text').filter({hasText:/^8$/})).toHaveCount(0);
+  await android.click();
+  await expect(paths).toHaveCount(2);
+  await expect(paths.nth(1)).toHaveAttribute('stroke',webColor!);
+  await test.info().attach('Selected series',{body:await page.getByTestId('analytics-plot').screenshot(),contentType:'image/png'});
+  if(isMobile)await web.tap();else await web.press('Enter');
+  await expect(paths).toHaveCount(1);
+  await expect(android).toHaveAttribute('aria-pressed','true');
+  expect(ranges).toHaveLength(beforeSelection);
+  await page.getByRole('button',{name:'Zoom in',exact:true}).click();
+  await expect.poll(()=>ranges.at(-1)).toBe(5040);
+  await expect(android).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Table',exact:true}).click();
+  await expect(page.getByTestId('analytics-table').getByText('iOS',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Graph',exact:true}).click();
+  await expect(paths).toHaveCount(1);
+  await android.click();
+  await expect(paths).toHaveCount(3);
+  await expect(android).toHaveAttribute('aria-pressed','false');
 });

@@ -65,11 +65,34 @@ function Picker({label,value,labels,change}:{label:string;value:string;labels:La
 }
 
 const palette=['#c6f432','#70d5ff','#ff85b7','#ffc268','#bda8ff','#4be0bb','#ffa598','#86a2ff','#e2e9f4','#e27bf8'];
-function Chart({data,names,locale,zoom}:{data:Report;names:Labels;locale:string;zoom:(range:Range)=>void}){
+
+// Find the nearest drawn segment, including isolated samples. Never connect gaps.
+function tappedLine(lines:Series[],px:number,py:number,x:(i:number)=>number,y:(v:number)=>number){
+  let closest:string|undefined,best=9*9;
+  for(const line of lines){
+    const points=line.points!;
+    for(let i=0;i<points.length;i++){
+      const value=points[i],next=points[i+1];
+      if(value==null)continue;
+      const ax=x(i),ay=y(value);
+      const dx=next==null?0:x(i+1)-ax,dy=next==null?0:y(next)-ay;
+      const t=dx===0?0:Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy)));
+      const distance=(px-ax-t*dx)**2+(py-ay-t*dy)**2;
+      if(distance<=best){best=distance;closest=line.label;}
+    }
+  }
+  return closest;
+}
+
+function Chart({data,names,locale,zoom,picked,toggle}:{
+  data:Report;names:Labels;locale:string;zoom:(range:Range)=>void;picked:string[];toggle:(key:string)=>void;
+}){
   const [width,resize]=useState(0),[cursor,select]=useState<number|null>(null);
-  const lines=data.series.slice(0,10);
+  const tap=useRef<{x:number;y:number}|null>(null);
+  const lines=data.series.slice(0,10).map((row,i)=>({...row,color:palette[i]}));
+  const visible=picked.length?lines.filter(row=>picked.includes(row.label)):lines;
   const n=lines[0].points!.length;
-  const peak=Math.max(1,...lines.flatMap(row=>row.points!.map(v=>v??0)));
+  const peak=Math.max(1,...visible.flatMap(row=>row.points!.map(v=>v??0)));
   const unit=10**Math.floor(Math.log10(peak));
   const top=Math.ceil(peak/unit*4)*unit/4;
   const ticks=peak<=4?peak:4;
@@ -101,8 +124,16 @@ function Chart({data,names,locale,zoom}:{data:Report;names:Labels;locale:string;
     </Row>
     <View testID="analytics-chart" style={{height:240,direction:'ltr'}} onLayout={e=>resize(Math.floor(e.nativeEvent.layout.width))}
       onStartShouldSetResponder={()=>true}
-      onResponderGrant={e=>{gesture.current=null;select(clamp(e.nativeEvent.locationX));}}
-      onResponderMove={({nativeEvent:{touches,locationX}})=>{
+      onResponderGrant={({nativeEvent:{locationX,locationY}})=>{
+        gesture.current=null;
+        tap.current={x:locationX,y:locationY};
+        select(clamp(locationX));
+      }}
+      onResponderStart={e=>{if(e.nativeEvent.touches.length>1)tap.current=null;}}
+      onResponderTerminate={()=>{gesture.current=null;tap.current=null;}}
+      onResponderMove={({nativeEvent:{touches,locationX,locationY}})=>{
+        const start=tap.current;
+        if(touches.length>1||(start&&Math.hypot(locationX-start.x,locationY-start.y)>6))tap.current=null;
         if(touches.length===2){
           const gap=Math.abs(touches[1].pageX-touches[0].pageX);
           if(gesture.current)gesture.current.last=gap;
@@ -110,8 +141,13 @@ function Chart({data,names,locale,zoom}:{data:Report;names:Labels;locale:string;
         }else if(!gesture.current)select(clamp(locationX));
       }}
       onResponderRelease={()=>{
-        const pinch=gesture.current;
+        const pinch=gesture.current,start=tap.current;
+        tap.current=null;
         if(pinch&&pinch.last>0)zoomAt(pinch.gap/pinch.last,minute(pinch.mid));
+        else if(start){
+          const hit=tappedLine(visible,start.x,start.y,x,y);
+          if(hit!==undefined)toggle(hit);
+        }
       }}>
       {width>0&&<View pointerEvents="none"><Svg width={width} height={240}>
         {Array.from({length:ticks+1},(_,i)=>{
@@ -127,23 +163,32 @@ function Chart({data,names,locale,zoom}:{data:Report;names:Labels;locale:string;
             textAnchor={n===1?'middle':!i?'start':i===n-1?'end':'middle'}>{label(i)}</SvgText>;
         })}
         <Line x1={x(selected)} x2={x(selected)} y1={12} y2={206} stroke={colors.muted} strokeDasharray="4 3"/>
-        {lines.map(({label,points},index)=>{
+        {visible.map(({label,points,color})=>{
           const values=points!,v=values[selected];
           const path=values.map((value,i)=>value===null?'':(values[i-1]==null?'M':'L')+x(i)+','+y(value)).join(' ');
           return <React.Fragment key={label}>
-            <Path d={path} stroke={palette[index]} strokeWidth={2.25} fill="none" strokeLinejoin="round"/>
+            <Path d={path} stroke={color} strokeWidth={2.25} fill="none" strokeLinejoin="round"/>
             {values.map((value,i)=>value!==null&&values[i-1]==null&&values[i+1]==null?
-              <Circle key={i} cx={x(i)} cy={y(value)} r={3} fill={palette[index]}/>:null)}
-            {v!=null&&<Circle cx={x(selected)} cy={y(v)} r={4} fill={palette[index]} stroke={colors.surface}/>}
+              <Circle key={i} cx={x(i)} cy={y(value)} r={3} fill={color}/>:null)}
+            {v!=null&&<Circle cx={x(selected)} cy={y(v)} r={4} fill={color} stroke={colors.surface}/>}
           </React.Fragment>;
         })}
       </Svg></View>}
     </View>
-    <Row style={{columnGap:20}}>{lines.map((row,index)=><Row key={row.label} style={{gap:6}}>
-      <View style={{backgroundColor:palette[index],width:14,height:4,borderRadius:2}}/>
-      <Copy small>{names[row.label]??row.label}</Copy>
-      <Copy style={{fontWeight:'700'}}>{row.points![selected]?.toLocaleString(locale)??'—'}</Copy>
-    </Row>)}</Row>
+    <Row style={{gap:8}}>{lines.map(row=>{
+      const active=picked.includes(row.label),muted=picked.length>0&&!active;
+      const name=names[row.label]??row.label,value=row.points![selected]?.toLocaleString(locale)??'—';
+      return <Pressable key={row.label} testID={'analytics-series-'+row.label}
+        accessibilityRole="button" accessibilityLabel={name+' · '+value} accessibilityState={{selected:active}}
+        {...(Platform.OS==='web'?{'aria-pressed':active}:{})} onPress={()=>toggle(row.label)}
+        style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:6,minHeight:44,maxWidth:'100%',
+          paddingHorizontal:10,borderRadius:9,borderWidth:1,borderColor:active?row.color:colors.border,
+          backgroundColor:pressed||active?colors.raised:colors.surface})}>
+        <View style={{backgroundColor:row.color,opacity:muted?0.45:1,width:14,height:4,borderRadius:2}}/>
+        <Copy small muted={muted} style={{fontWeight:active?'700':'500'}}>{name}</Copy>
+        <Copy muted={muted} style={{fontWeight:'700',fontVariant:['tabular-nums']}}>{value}</Copy>
+      </Pressable>;
+    })}</Row>
   </>;
 }
 
@@ -210,6 +255,11 @@ export function Analytics(){
   const [metric,setMetric]=useState('live'),[dimension,group]=useState('all');
   const [range,setRange]=useState<Range|number>(week),[editing,edit]=useState(false);
   const [table,showTable]=useState(false),[attempt,retry]=useState(0);
+  const [picked,setPicked]=useState<string[]>([]);
+  useEffect(()=>{setPicked([]);},[metric,dimension]);
+  function toggle(label:string){
+    setPicked(current=>current.includes(label)?current.filter(key=>key!==label):[...current,label]);
+  }
   const [report,setReport]=useState<{key:string;data:Report}|null>(null);
   const [failed,fail]=useState(false);
   const key=JSON.stringify([metric,dimension,range]);
@@ -223,6 +273,9 @@ export function Analytics(){
           '?metric='+encodeURIComponent(metric)+'&dimension='+dimension+'&start='+start+'&end='+end);
         if(!active)return;
         fail(false);
+        // Rankings may change on refresh or zoom. An empty selection shows all lines.
+        const labels=new Set(result.series.slice(0,10).map(row=>row.label));
+        setPicked(current=>current.filter(label=>labels.has(label)));
         setReport({key,data:result});
         if(result.warming||typeof range==='number'){
           const poll=()=>{
@@ -306,7 +359,7 @@ export function Analytics(){
     {editing&&<RangePicker range={activeRange} close={()=>edit(false)} apply={next=>{setRange(next);edit(false);}}/>}
     {failed?<><Notice error>{copyText('Could not load analytics.')}</Notice><Button secondary compact onPress={()=>retry(attempt+1)}>{copyText('Try again')}</Button></>
       : !data?<Notice busy>{copyText('Loading…')}</Notice>
-      : <Card style={{padding:14,gap:12}}>
+      : <Card testID="analytics-plot" style={{padding:14,gap:12}}>
         <Title small>{metrics[metric]}</Title>
         {data.warming&&<Copy muted small>{copyText('Loading earlier samples…')}</Copy>}
         {!data.series.length?<Copy muted>{copyText('No data in this time range.')}</Copy>:table?
@@ -314,7 +367,7 @@ export function Analytics(){
           <>
             <Copy muted small>{metric==='live'?copyText('Peak live users per {n} min',{n:data.step}):
               metric==='unique'?copyText('Unique users per {n} min',{n:data.step}):copyText('Total per {n} min',{n:data.step})}</Copy>
-            <Chart key={key} data={data} names={names} locale={p.locale} zoom={setRange}/>
+            <Chart key={key} picked={picked} toggle={toggle} data={data} names={names} locale={p.locale} zoom={setRange}/>
             {data.series.length>10&&<Button compact secondary onPress={()=>showTable(true)}>
               {copyText('Showing the top 10. View all {n} in the table',{n:data.series.length})}
             </Button>}
