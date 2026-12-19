@@ -22,6 +22,10 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     const pinned=page.getByTestId("chat-pinned-day");
     await expect(pinned).toHaveText("Today");
     const bar=await page.getByTestId("chat-bar").boundingBox();
+    if(width>=820){
+      expect(bar.x).toBeCloseTo(330,0);
+      await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeInViewport({ratio:1});
+    }
     expect(Math.abs((await pinned.boundingBox()).y-bar.y-bar.height)).toBeLessThan(2);
     for(const text of ["Yesterday","Hi from yesterday","Good morning"]){
       await expect(thread.getByText(text,{exact:true})).toBeInViewport({ratio:1});

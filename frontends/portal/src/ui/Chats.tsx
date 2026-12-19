@@ -930,7 +930,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
   </>;
   return <View testID="chat-layout" style={[s.layout,fill&&s.fill,wide&&s.split]}>
     {matchNavigation&&!activeRoom&&<MatchChatBar navigation={matchNavigation}/>}
-    {(wide||!room||compose)&&<View style={[s.panel,fill&&s.fill,fill&&s.fullList,wide&&{width:330,flexGrow:0,flexBasis:'auto'}]}>
+    {(wide||!room||compose)&&<View style={[s.panel,fill&&s.fill,fill&&s.fullList,wide&&{flexBasis:330,flexGrow:0,flexShrink:0}]}>
       {fill?<ScrollView style={s.fill} contentContainerStyle={s.listContent} keyboardShouldPersistTaps="handled">{conversationList}</ScrollView>:conversationList}
     </View>}
     {contacts&&<ContactSelection rows={contacts} busy={importing} close={()=>setContacts(null)}
