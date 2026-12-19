@@ -7,7 +7,7 @@ import {PresenceDot} from './Presence';
 import {visibleErrorMessage} from '../core/account-scope';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
-import {copyText} from '../platform/i18n';
+import {copyText,tokenCountLabel} from '../platform/i18n';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Image, Linking, Platform, Pressable, Text, View} from 'react-native';
 import {Button, Card, Choices, Copy, Dialog, Field, Notice, Row, Title, colors} from './components';
@@ -254,7 +254,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         <Title small>{p.account.display_name}</Title>
         <Copy muted small>{copyText('Verified login')}</Copy>
         <Title small>{other.display_name}</Title>
-        {other.token_balance>0&&<Copy>{other.token_balance} {copyText('tokens')}</Copy>}
+        {other.token_balance>0&&<Copy>{tokenCountLabel(other.token_balance)}</Copy>}
       </Card>
       <Copy>{copyText('Merging adds both token balances and combines all matches and logins into one account. This cannot be undone, even if you unlink a login later.')}</Copy>
       {!linked.length&&<Notice>{copyText('If you switch, you may lose access to this guest account.')}</Notice>}
@@ -292,7 +292,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
     <Choices label={t('ui.language.label','Language')} value={p.locale} options={getLocales().map(item=>({value:item.code,label:item.native_name||item.name||item.code}))} onChange={value=>act(()=>p.actions.setLocale(value))}/>
     {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={THEME_OPTIONS.map(item=>({value:item.value,label:item.value==='gamenight'?t('ui.theme.gamenight','Game Night'):t('ui.theme.default','Default')}))} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
-    {p.account&&<Card style={{padding:16}}><ProfileBackdrop shade picture={p.profile?.background?new URL(p.profile.background,p.baseUrl).href:undefined} style={{padding:16}}><Row><PresenceDot id={p.account.canonical_user_id||p.account.id}/>{p.account.picture_url&&<CosmeticFrame id={p.profile?.frame} size={52}><Image source={{uri:new URL(p.account.picture_url,p.baseUrl).href}} style={{width:'100%',height:'100%'}}/></CosmeticFrame>}<View style={{flex:1,gap:4}}><Title small><CosmeticName color={p.profile?.name_color} effect={p.profile?.name_effect}>{p.account.display_name}</CosmeticName></Title><Copy small muted>{linked.length?copyText("Verified account"):copyText("Guest account")} · {p.profile?.token_balance??0} {copyText("tokens")}</Copy></View></Row></ProfileBackdrop>
+    {p.account&&<Card style={{padding:16}}><ProfileBackdrop shade picture={p.profile?.background?new URL(p.profile.background,p.baseUrl).href:undefined} style={{padding:16}}><Row><PresenceDot id={p.account.canonical_user_id||p.account.id}/>{p.account.picture_url&&<CosmeticFrame id={p.profile?.frame} size={52}><Image source={{uri:new URL(p.account.picture_url,p.baseUrl).href}} style={{width:'100%',height:'100%'}}/></CosmeticFrame>}<View style={{flex:1,gap:4}}><Title small><CosmeticName color={p.profile?.name_color} effect={p.profile?.name_effect}>{p.account.display_name}</CosmeticName></Title><Copy small muted>{linked.length?copyText("Verified account"):copyText("Guest account")} · {tokenCountLabel(p.profile?.token_balance??0)}</Copy></View></Row></ProfileBackdrop>
       <Row><Button compact secondary onPress={()=>setEditing(!editing)}>{t('ui.auth.edit_name','Edit profile')}</Button><Button compact secondary onPress={()=>act(async()=>{await p.actions.logout();onClose();})}>{t('ui.auth.log_out','Log out')}</Button></Row>
       {sharedReview?<Copy small>{copyText('Shared review account. Use test data only.')}</Copy>:deletion.pending?<AccountDeletionStatus onUndo={()=>act(()=>p.actions.cancelAccountDeletion())}/>:confirmDeletion?<View testID="account-deletion-confirmation" style={{gap:14}}>
         <Title small>{copyText('Delete this account?')}</Title>

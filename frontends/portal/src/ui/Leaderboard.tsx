@@ -3,7 +3,7 @@ import React, {useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
 import {Button, Card, Choices, Copy, Notice, Row, Title} from './components';
 import {useApp} from './context';
-import {copyText} from '../platform/i18n';
+import {copyText, tokensEarnedLabel} from '../platform/i18n';
 import type {LeaderboardData, LeaderboardEntry} from '../core/feature-bundle';
 
 // The leaderboard screen: global rankings, or the friends board (players the
@@ -43,7 +43,7 @@ export function Leaderboard() {
         <PlayerIdentity profile={entry} label={entry.display_name} style={{flex:1, minWidth:130}}>
           <Copy small muted>{copyText('{wins} wins · {losses} losses · {draws} draws', {wins: entry.wins, losses: entry.losses, draws: entry.draws})}</Copy>
         </PlayerIdentity>
-        <Copy small muted>{copyText('{tokens} tokens earned', {tokens: entry.tokens_earned})}</Copy>
+        <Copy small muted>{tokensEarnedLabel(entry.tokens_earned)}</Copy>
       </Row>
     </Card>;
   };

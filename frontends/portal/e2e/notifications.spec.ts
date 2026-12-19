@@ -205,7 +205,8 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   await page.getByTestId(`notification-${entry.id}`).click();
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await page.reload();
-  await expect(page.getByText('1 tokens per person',{exact:true})).toBeVisible();
+  await expect(page.getByText('1 token per person',{exact:true})).toBeVisible();
+  await expect(page.getByText('1 token in the pot',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Decline rematch',exact:true})).toBeVisible();
   expect((await profile()).token_balance).toBe(before.token_balance);
   await page.getByRole('button',{name:'Accept rematch',exact:true}).click();

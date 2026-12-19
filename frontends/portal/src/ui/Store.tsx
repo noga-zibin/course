@@ -12,6 +12,14 @@ import type {PassData} from '../core/feature-bundle';
 import {readShopFavorites,shopFavoritesKey,toggleShopFavorite,readShopLooks,shopLooksKey,saveShopLook,removeShopLook,type SavedLook} from '../platform/shop-preferences';
 import {SHOP_COLLECTIONS} from './shop-collections';
 
+function priceLabel(price: number) {
+  return price === 1 ? copyText('1 token') : copyText('{price} tokens', {price});
+}
+
+function shortfallLabel(price: number) {
+  return price === 1 ? copyText('1 more token') : copyText('{price} more tokens', {price});
+}
+
 type Kind = 'frame' | 'name_color' | 'name_effect' | 'avatar' | 'background';
 type Cosmetic = {id: string; kind: Kind; name: string; price: number; color: string; picture: string; rarity?: string};
 type Wallet = {token_balance: number; owned_cosmetic_ids: string[]; equipped_cosmetic_ids: string[]};
@@ -252,13 +260,13 @@ export function Store() {
       {p.presentation?.newStoreItems?.includes(item.id)&&<Text style={s.newBadge}>{copyText('New')}</Text>}
       <Text style={[s.itemName,small&&{fontSize:14,minHeight:34}]} numberOfLines={2}>{item.name}</Text>
       <View style={s.itemFoot}>
-        <Copy small muted style={{textAlign:'center'}}>{isWorn?copyText('Wearing'):isOwned ? copyText('Owned') : copyText('{price} tokens', {price: item.price})}</Copy>
+        <Copy small muted style={{textAlign:'center'}}>{isWorn?copyText('Wearing'):isOwned ? copyText('Owned') : priceLabel(item.price)}</Copy>
         {passTier(item)&&<Pressable accessibilityRole="button" onPress={()=>setCategory('rewards')}><Copy small style={{fontSize:10,textAlign:'center',color:colors.blue}}>{copyText('Also earn with the pass')}</Copy></Pressable>}
         <Button compact secondary disabled={pending} selected={isPreview} label={`${copyText('Preview')}: ${item.name}`} onPress={() => previewItem(item)}>{copyText('Preview')}</Button>
         {!isOwned ? <Button compact disabled={!canAfford || pending} onPress={() => change('POST', item)}>{copyText('Buy')}</Button>
           : isWorn ? <Button compact secondary disabled={pending} onPress={() => change('DELETE', item)}>{t('ui.store.take_off', {}, 'Take off')}</Button>
           : <Button compact disabled={pending} onPress={() => change('PUT', item)}>{t('ui.store.wear', {}, 'Wear')}</Button>}
-        {!isOwned && balance !== undefined && !canAfford && <Copy small muted numberOfLines={1} style={s.shortfall}>{copyText('{price} more tokens', {price: item.price - balance})}</Copy>}
+        {!isOwned && balance !== undefined && !canAfford && <Copy small muted numberOfLines={1} style={s.shortfall}>{shortfallLabel(item.price - balance)}</Copy>}
       </View>
     </Card>;
   };
@@ -330,7 +338,7 @@ export function Store() {
     </Card>)}
   </View>;
   const renderLookControls=()=> <Card testID="store-equipped" style={{gap:12,padding:14}}>
-    {previewing&&<><Copy small style={{fontWeight:'700'}}>{copyText('Your selected look')}</Copy><Copy small muted>{copyText('{price} tokens',{price:lookCost})} · {missing.length} {copyText('new items')}</Copy><Button compact onPress={()=>setReviewOpen(true)}>{copyText('Review look')}</Button></>}
+    {previewing&&<><Copy small style={{fontWeight:'700'}}>{copyText('Your selected look')}</Copy><Copy small muted>{priceLabel(lookCost)} · {missing.length===1?copyText('1 new item'):`${missing.length} ${copyText('new items')}`}</Copy><Button compact onPress={()=>setReviewOpen(true)}>{copyText('Review look')}</Button></>}
     <Pressable accessibilityRole="button" accessibilityLabel={copyText(equippedOpen?'Hide equipped items':'Manage equipped items')} accessibilityState={{expanded:equippedOpen}} onPress={()=>setEquippedOpen(value=>!value)} style={s.equippedHeader}>
       <Copy small style={{fontWeight:'700',flex:1}}>{copyText('Equipped items')}</Copy>
       <Text style={s.equippedCount}>{KINDS.filter(kind=>equipped(kind)).length}/{KINDS.length}</Text>
@@ -438,7 +446,7 @@ export function Store() {
     <Dialog visible={Boolean(detail)} title={detail?.name||copyText('Item details')} onClose={()=>setDetail(null)} wide>
       {detail&&<View testID="store-item-details" style={{gap:14}}>
         {renderLook(Math.max(120,Math.min(240,width-120)),detail)}
-        <Copy style={{textAlign:'center'}}>{copyText(detail.rarity||'Common')} · {owned.has(detail.id)?copyText('Owned'):copyText('{price} tokens',{price:detail.price})}</Copy>
+        <Copy style={{textAlign:'center'}}>{copyText(detail.rarity||'Common')} · {owned.has(detail.id)?copyText('Owned'):priceLabel(detail.price)}</Copy>
         <Copy small muted style={{textAlign:'center'}}>{copyText('Shown large above. Your profile uses the same artwork at a smaller size.')}</Copy>
         <View style={{alignItems:'center'}}>{renderLook(52,detail)}<Copy small muted>{copyText('Profile size')}</Copy></View>
         <Button disabled={pending} onPress={()=>{setDetail(null);previewItem(detail);}}>{copyText('Try in my look')}</Button>
@@ -451,11 +459,11 @@ export function Store() {
         {renderLook(Math.max(120, Math.min(220, width - 120, height - 510)))}
         <Copy small muted>{copyText('Preview only · not equipped')}</Copy>
         {replaceLook&&<Copy small muted>{copyText('This saved look replaces your current outfit. Unlisted slots return to their defaults.')}</Copy>}
-        {selected.map(item=><Row key={item.id}><View style={{flex:1,gap:3}}><Copy>{item.name}</Copy><Copy small muted>{copyText(KIND_LABELS[item.kind])}</Copy></View><Copy small>{owned.has(item.id)?copyText('Owned'):copyText('{price} tokens',{price:item.price})}</Copy><Button secondary compact disabled={pending} label={`${copyText('Remove from look')}: ${item.name}`} onPress={()=>setTryOn(old=>{const next={...old};delete next[item.kind];return next;})}>×</Button></Row>)}
-        <Copy style={{fontWeight:'700'}}>{copyText('Total')}: {copyText('{price} tokens',{price:lookCost})}</Copy>
+        {selected.map(item=><Row key={item.id}><View style={{flex:1,gap:3}}><Copy>{item.name}</Copy><Copy small muted>{copyText(KIND_LABELS[item.kind])}</Copy></View><Copy small>{owned.has(item.id)?copyText('Owned'):priceLabel(item.price)}</Copy><Button secondary compact disabled={pending} label={`${copyText('Remove from look')}: ${item.name}`} onPress={()=>setTryOn(old=>{const next={...old};delete next[item.kind];return next;})}>×</Button></Row>)}
+        <Copy style={{fontWeight:'700'}}>{copyText('Total')}: {priceLabel(lookCost)}</Copy>
         <Copy small muted>{copyText('Only new items are charged. Owned items are free to equip.')}</Copy>
-        <Button testID="store-apply-look" disabled={!selected.length||balance===undefined||lookCost>balance||pending||!p.network} onPress={applyLook}>{lookCost?copyText('Buy & wear · {price} tokens',{price:lookCost}):copyText('Wear look')}</Button>
-        {balance!==undefined&&lookCost>balance&&<Copy small muted>{copyText('{price} more tokens',{price:lookCost-balance})}</Copy>}
+        <Button testID="store-apply-look" disabled={!selected.length||balance===undefined||lookCost>balance||pending||!p.network} onPress={applyLook}>{lookCost===1?copyText('Buy & wear · 1 token'):lookCost?copyText('Buy & wear · {price} tokens',{price:lookCost}):copyText('Wear look')}</Button>
+        {balance!==undefined&&lookCost>balance&&<Copy small muted>{shortfallLabel(lookCost-balance)}</Copy>}
       </View>
     </Dialog>
   </View>;

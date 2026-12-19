@@ -4,7 +4,7 @@ import {NavigationGlyph} from './NavigationGlyph';
 import {CosmeticName} from './CosmeticName';
 import {matchPlayerLabel} from '../core/player-label';
 import type {LocalMatch} from '../core/types';
-import {copyText,moveCountLabel,playerCountLabel} from '../platform/i18n';
+import {copyText,moveCountLabel,playerCountLabel,rematchCostLabel,tokenCountLabel} from '../platform/i18n';
 import React,{useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {ActivityIndicator,Platform,StyleSheet,View,useWindowDimensions} from 'react-native';
 import {shareInvite} from '../platform/share';
@@ -150,7 +150,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   });
   const playAgainLabel=singlePlayer?copyText(dailySeed ? 'Play again (practice)' : 'Play again')
     :match.rematch_match_id?copyText('Open rematch')
-    :match.bet_per_player?copyText('Rematch · {v0} tokens',{v0:match.bet_per_player}):copyText('Play again');
+    :match.bet_per_player?rematchCostLabel(match.bet_per_player):copyText('Play again');
   const playAgainButton=canPlayAgain?<Button icon={<NavigationGlyph kind="earlier" color={colors.ink}/>} compact disabled={sendingMove||rematching||p.loading||(!singlePlayer&&(Boolean(match.cloud_pending)||!p.network))} onPress={playAgain}>
     {playAgainLabel}</Button>:null;
   const privateMatchActions=canDeletePrivate&&<Row>
@@ -187,7 +187,14 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     {conflict&&<Button icon={<NavigationGlyph kind="earlier"/>} danger disabled={sendingMove} onPress={()=>setConfirm('resolve')}>{copyText("Use server version…")}</Button>}
     {singlePlayer&&<RemoveSavedMatch match={match} onRemoved={()=>navigate('matches')}/>}
     {!singlePlayer&&pending>0&&<Notice>{copyText("Your move is saved and waiting for server confirmation. The board stays paused so another action cannot conflict with it.")}</Notice>}
-    {!singlePlayer&&<Card style={{padding:16}}><Row><Copy style={{fontWeight:'700'}}>{match.bet_per_player?copyText("{v0} tokens per person",{v0:match.bet_per_player}):copyText("Free match")}</Copy><View style={{flex:1}}/><Copy muted>{match.token_pot||0} {copyText("tokens in the pot")}</Copy></Row>{over&&match.token_payouts&&seat&&<Copy style={{color:colors.accent}}>{copyText("Your payout:")} {match.token_payouts[String(seat.player_index)]||0} {copyText("tokens")}</Copy>}
+    {!singlePlayer&&<Card style={{padding:16}}>
+      <Row>
+        <Copy style={{fontWeight:'700'}}>{!match.bet_per_player?copyText("Free match"):
+          match.bet_per_player===1?copyText('1 token per person'):copyText("{v0} tokens per person",{v0:match.bet_per_player})}</Copy>
+        <View style={{flex:1}}/>
+        <Copy muted>{match.token_pot===1?copyText('1 token in the pot'):`${match.token_pot||0} ${copyText("tokens in the pot")}`}</Copy>
+      </Row>
+      {over&&match.token_payouts&&seat&&<Copy style={{color:colors.accent}}>{copyText("Your payout:")} {tokenCountLabel(match.token_payouts[String(seat.player_index)]||0)}</Copy>}
       {waiting&&match.turn_seconds>0&&<Copy small muted>{copyText('{v0} seconds per turn',{v0:match.turn_seconds})}</Copy>}
       <Row>{availableSeat&&!seat&&(p.account||!invitePrompt)&&<Button icon={<NavigationGlyph kind="check" color={colors.ink}/>} disabled={p.loading||Boolean(match.cloud_pending)||!p.network} onPress={()=>p.account?run(()=>p.actions.matchAction('join')):openAccount()}>
         {awaitingRematch?copyText('Accept rematch'):match.can_accept_opponent_invite?copyText('Accept invitation'):p.account?t('ui.match.join','Join match'):copyText('Log in to join')}</Button>}
@@ -261,7 +268,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       <Button icon={<NavigationGlyph kind="trash"/>} danger disabled={deleteDisabled} onPress={deletePrivateMatch}>{t('ui.action.delete','Delete')}</Button>
       </>:confirm?<>
       <Copy>{confirm==='resolve'?copyText("Your pending branch will be kept in an archive before loading the server board."):over?copyText("This removes the match from your list. Other players can still see it."):waiting&&randomOpponent?copyText("Your seat will become available to another player."):waiting&&owner?copyText("Leaving closes this lobby for everyone and refunds any tokens."):copyText("Your seat will leave the match. The server calculates any token settlement.")}</Copy>
-      {confirm==='leave'&&!waiting&&!over&&match.pending_leave_payout!==null&&match.pending_leave_payout!==undefined&&<Copy>{copyText("Your payout:")} {match.pending_leave_payout} {copyText("tokens")}</Copy>}
+      {confirm==='leave'&&!waiting&&!over&&match.pending_leave_payout!==null&&match.pending_leave_payout!==undefined&&<Copy>{copyText("Your payout:")} {tokenCountLabel(match.pending_leave_payout)}</Copy>}
       <Button icon={<NavigationGlyph kind={confirm==='resolve'?'earlier':'leave'}/>} danger disabled={sendingMove} onPress={()=>run(async()=>{if(confirm==='resolve')await p.actions.resolveConflict(match.id);else if(waiting||over){await p.actions.leaveMatch();navigate('matches');}else if(match.pending_leave_player_id)await p.actions.leaveMatch();else{await p.actions.matchAction('maybeLeave');return;}setConfirm('');})}>{confirm==='resolve'?copyText("Use server version"):!waiting&&!over&&!match.pending_leave_player_id?copyText("Preview leaving"):copyText("Confirm leaving")}</Button>
       </>:help&&game?<GameInstructions game={game} summaryFirst/>:<>{menuHeader}{menuExtras}{privateMatchActions}{Platform.OS==='web'&&<View style={{gap:6}}><Button icon={<NavigationGlyph kind={soundEnabled?'sound':'muted'}/>} testID="match-sound-toggle" compact secondary selected={soundEnabled} disabled={!soundPreferenceLoaded} onPress={toggleGameSounds}>{soundEnabled?copyText('Sound on'):copyText('Sound off')}</Button><Copy small muted>{copyText('Sound effects are quiet and only play for new moves.')}</Copy></View>}{details}{shareButton}</>}
     </Dialog>

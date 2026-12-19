@@ -39,6 +39,18 @@ export function moveCountLabel(count: number): string {
   return count === 1 ? copyText('1 move') : copyText('{count} moves', {count});
 }
 
+export function tokenCountLabel(count: number): string {
+  return count === 1 ? copyText('1 token') : `${count} ${copyText('tokens')}`;
+}
+
+export function tokensEarnedLabel(tokens: number): string {
+  return tokens === 1 ? copyText('1 token earned') : copyText('{tokens} tokens earned', {tokens});
+}
+
+export function rematchCostLabel(tokens: number): string {
+  return tokens === 1 ? copyText('Rematch · 1 token') : copyText('Rematch · {v0} tokens', {v0: tokens});
+}
+
 export function t(key: string, params: Record<string, any> = {}, fallback = key): string {
   return playerText((messages[key] ?? copyText(fallback)).replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match));
 }

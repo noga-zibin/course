@@ -47,7 +47,7 @@ export function DailyPanel() {
   } else {
     content = <>
       <Row style={s.summaryRow}>
-        <Copy small muted>{copyText('{tokens} tokens', {tokens: panel.token_balance})}</Copy>
+        <Copy small muted>{panel.token_balance===1 ? copyText('1 token') : copyText('{tokens} tokens', {tokens: panel.token_balance})}</Copy>
         <Copy small muted>{panel.daily_grant.can_claim
           ? copyText('Daily grant ready: {amount} tokens', {amount: panel.daily_grant.amount})
           : copyText('Daily grant of {amount} tokens is not available right now', {amount: panel.daily_grant.amount})}</Copy>
@@ -56,7 +56,7 @@ export function DailyPanel() {
         {panel.challenges.map(challenge => <Row key={challenge.id} style={s.challenge}>
           <Copy small style={{fontWeight: '600'}}>{challenge.name}</Copy>
           <Copy small muted>{copyText('{progress} of {target}', {progress: challenge.progress, target: challenge.target})}</Copy>
-          <Copy small muted>{challenge.completed ? copyText('Completed') : copyText('{reward} tokens', {reward: challenge.reward})}</Copy>
+          <Copy small muted>{challenge.completed ? copyText('Completed') : challenge.reward===1 ? copyText('1 token') : copyText('{reward} tokens', {reward: challenge.reward})}</Copy>
         </Row>)}
       </View>
     </>;

@@ -206,6 +206,7 @@ function PlatformState(){
 function SavedCases({mode,p,match}){
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
   const [more,setMore]=React.useState(true);
+  const [removed,setRemoved]=React.useState(false);
   const local={...match,id:'local',match_kind:'computer',localMode:'computer',move_count:5,
     players:[match.players[0],{player_index:1,name:'Computer',kind:'computer'}],
     status:'over',end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},
@@ -224,6 +225,10 @@ function SavedCases({mode,p,match}){
       throw Error('Unexpected match request');
     },
     async loadMore(){setMore(false);},
+    async deleteSelectedMatches(targets){
+      if(targets.length!==1 || targets[0].match.id!==local.id)throw Error('Unexpected selection');
+      setRemoved(true);
+    },
     async leaveMatch(){throw Error('Unable to leave this match.')},
     async removeSavedMatch(){throw Error('Unable to remove this copy.')},
   };
@@ -235,7 +240,8 @@ function SavedCases({mode,p,match}){
     presentation:{showSearch:false},gameCategories:[],popularGames:[game],
     myMatches:mode==='leave'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
       outcome:{kind:'win',winner_indices:[0]},end_reason:'finished'}]:[],
-    localMatches:mode==='leave'||record?[]:[local],
+    matchDeletion:removed?{deleted:1,failures:0}:null,
+    localMatches:mode==='leave'||record||removed?[]:[local],
     selectedMatch:local};
   // The confirmation dialogs display the failure inline. Consume only
   // the two simulated rejections, as the app's global task runner would.

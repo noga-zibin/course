@@ -89,6 +89,7 @@ test('a rejected local move shows feedback without filing a game report',async({
   const stage=page.getByTestId('game-stage');
   await stage.getByRole('button',{name:'Advance',exact:true}).click();
   await expect(stage.getByText('Wrong player',{exact:true})).toBeVisible();
+  await expect(page.getByText('Wrong player',{exact:true})).toHaveCount(1);
   await expect(stage.getByRole('button',{name:'Advance',exact:true})).toBeEnabled();
   await expect.poll(()=>reports).toBe(0);
 });

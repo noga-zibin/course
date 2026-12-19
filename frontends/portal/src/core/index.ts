@@ -199,7 +199,16 @@ export class PortalStore {
     const guard=()=>{if(epoch!==this.generation)throw new AccountScopeChangedError();};
     if (loading) this.patch({ loading: true }); this.patch({ error: null });
     try { return await run(); }
-    catch (error) { guard();const message=visibleErrorMessage(error);if(message!==null&&!(error instanceof InactiveSignInError))this.patch({ error: message }); throw error; }
+    catch (error) {
+      guard();
+      // The board already shows the rules rejection next to the attempted move.
+      // Still reject the action so the renderer re-enables the player's controls.
+      const message=visibleErrorMessage(error);
+      if(message!==null && !(error instanceof InactiveSignInError) && !(error instanceof InvalidLocalMoveError)){
+        this.patch({error:message});
+      }
+      throw error;
+    }
     finally { if (loading) { try { guard(); this.patch({ loading: false }); } catch { /* The new account owns its loading state. */ } } }
   }
   private startSendingMove(id: string) {

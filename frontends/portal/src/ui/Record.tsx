@@ -3,7 +3,7 @@ import React, {useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
 import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
 import {useApp, text} from './context';
-import {copyText} from '../platform/i18n';
+import {copyText, tokensEarnedLabel, rematchCostLabel} from '../platform/i18n';
 import type {RecordData} from '../core/feature-bundle';
 import {canBuyFreeze, canRevive} from '../core/daily';
 import {claimableTiers, nextGoal, tierProgressPercent} from '../core/pass';
@@ -98,7 +98,7 @@ export function Record() {
     const title = opponents.length ? copyText('{v0} against {v1}', {v0: name, v1: opponents.join(', ')}) : name;
     const date = formatActivityTimestamp(match.updated_at || match.created_at, p.locale);
     const rematchLabel = match.rematch_match_id ? copyText('Open rematch')
-      : match.bet_per_player ? copyText('Rematch · {v0} tokens', {v0: match.bet_per_player}) : copyText('Play again');
+      : match.bet_per_player ? rematchCostLabel(match.bet_per_player) : copyText('Play again');
     return <Card key={match.id} testID={`record-match-${match.id}`} style={s.entry}>
       <View style={{gap: 2}}>
         <Copy style={{fontWeight: '700'}}>{title}</Copy>
@@ -139,7 +139,7 @@ export function Record() {
           : <>
             <Card style={s.entry}>
               <PlayerIdentity profile={data} label={data.display_name} size={44}>
-                <Copy small muted>{copyText('{tokens} tokens earned', {tokens: data.tokens_earned})}</Copy>
+                <Copy small muted>{tokensEarnedLabel(data.tokens_earned)}</Copy>
               </PlayerIdentity>
               <View style={s.tiles}>
                 {renderStat(String(data.wins), copyText('Wins'))}

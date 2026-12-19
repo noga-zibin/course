@@ -354,6 +354,10 @@ for(const mode of ['welcome','result','bulk','remove','leave','record']){
       await page.getByTestId('computer-local-matches').getByRole('button',{name:'Select all'}).click();
       await button('Delete selected (1)').click();
       await expect(page.getByText('Single-player matches are deleted from your account and this device.')).toBeInViewport();
+      await expect(page.getByText('Delete this match?',{exact:true})).toBeInViewport();
+      await expect(page.getByText('This cannot be undone.',{exact:true})).toBeInViewport();
+      await button('Delete 1 match').click();
+      await expect(page.getByText('Deleted 1 match.',{exact:true})).toBeInViewport();
     }
   });
 }
