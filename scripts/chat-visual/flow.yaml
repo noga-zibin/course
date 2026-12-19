@@ -1,0 +1,52 @@
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: '.*Ada.*'
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 01-history
+- tapOn: 'Message.*'
+- inputText: 'Typing a reply'
+- waitForAnimationToEnd
+- takeScreenshot: 02-keyboard
+- tapOn: 'Send'
+- extendedWaitUntil:
+    visible: '.*Typing a reply.*'
+    timeout: 15000
+- hideKeyboard
+- waitForAnimationToEnd
+- takeScreenshot: 03-sent
+- tapOn: 'Menu'
+- assertVisible: 'Send to Ada'
+- takeScreenshot: 04-preview
+- tapOn: 'Send to Ada'
+- extendedWaitUntil:
+    visible: 'Open photo'
+    timeout: 15000
+- takeScreenshot: 05-photo
+- tapOn: 'Menu'
+- tapOn: 'Send to Ada'
+- extendedWaitUntil:
+    visible: 'Play video'
+    timeout: 15000
+- takeScreenshot: 06-video
+- tapOn: 'Menu'
+- tapOn: 'Send to Ada'
+- extendedWaitUntil:
+    visible: 'tone.wav'
+    timeout: 15000
+- takeScreenshot: 07-audio
+- tapOn: 'Menu'
+- extendedWaitUntil:
+    visible: '.*Scroll message 30.*'
+    timeout: 15000
+- takeScreenshot: 08-long
+- swipe:
+    start: 55%,30%
+    end: 55%,65%
+    duration: 900
+- waitForAnimationToEnd
+- takeScreenshot: 09-scroll
+- tapOn: 'Emoji'
+- takeScreenshot: 10-emoji

@@ -1,0 +1,61 @@
+const {chromium,webkit,expect}=require('@playwright/test');
+const fs=require('node:fs');
+const devices={
+  iphone:[webkit,393,852,3,326],pixel:[chromium,412,915,420/160,346],
+  ipad:[webkit,820,1180,2,380],laptop:[chromium,1440,900,1,0],
+};
+async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
+  const browser=await engine.launch();
+  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor,isMobile:!!keyboard,hasTouch:!!keyboard});
+  page.on('pageerror',error=>console.error(error));
+  const shot=async label=>{
+    await page.waitForTimeout(350);
+    await page.screenshot({path:'shots/web-'+name+'/'+label+'.png'});
+  };
+  const button=label=>page.getByRole('button',{name:label,exact:true});
+  try{
+    await page.goto('http://127.0.0.1:8734/static/app/');
+    const input=page.getByRole('textbox',{name:'Message',exact:true});
+    await expect(input).toBeVisible();
+    await expect(page.getByTestId('chat-transcript').getByText('Good morning',{exact:true})).toBeVisible();
+    await shot('01-history');
+    await input.click();
+    // Browser automation has no OS keyboard. Model the remaining viewport.
+    await page.setViewportSize({width,height:height-keyboard});
+    await input.fill('Typing a reply');
+    await shot('02-keyboard');
+    await expect(input).toBeInViewport({ratio:1});
+    await expect(button('Send')).toBeInViewport({ratio:1});
+    await button('Send').click();
+    await page.setViewportSize({width,height});
+    await expect(page.getByTestId('chat-transcript').getByText('Typing a reply',{exact:true})).toBeVisible();
+    await shot('03-sent');
+    for(const [label,control] of [['05-photo','Open photo'],['06-video','Play video'],['07-audio','tone.wav']]){
+      await button('Menu').click();
+      await expect(button('Send to Ada')).toBeVisible();
+      if(label==='05-photo')await shot('04-preview');
+      await button('Send to Ada').click();
+      await expect(button(control)).toBeVisible();
+      await shot(label);
+      await button(control).click();
+      const dialog=page.getByRole('dialog');
+      await expect(dialog.locator(label==='05-photo'?'img':label==='06-video'?'video':'audio').first()).toBeVisible();
+      await shot(label+'-viewer');
+      await button('Close dialog').click();
+    }
+    await button('Menu').click();
+    const transcript=page.getByTestId('chat-transcript');
+    await expect(transcript.getByText('Scroll message 30',{exact:true})).toBeInViewport();
+    await shot('08-long');
+    await transcript.evaluate(el=>el.scrollTop-=300);
+    await shot('09-scroll');
+    await button('Emoji').click();
+    await shot('10-emoji');
+  }catch(error){await shot('error');throw error;}
+  finally{await browser.close();}
+}
+(async()=>{
+  for(const [name,device] of Object.entries(devices)){
+    try{await capture(name,device);}catch(error){console.error(name,error);process.exitCode=1;}
+  }
+})();

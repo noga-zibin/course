@@ -1,0 +1,114 @@
+name: Chat visual checks
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Compatible Portal apps run (leave blank for latest available)
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: chat-visual-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      source: ${{ steps.source.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.build_run }}
+        run: |
+          if [[ -z "$RUN" ]]; then
+            RUN=$(gh run list -w portal-apps.yml -b main --status success -L 1 --json databaseId -q '.[0].databaseId')
+          fi
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'select(.head_branch=="main" and .path==".github/workflows/portal-apps.yml")|.head_sha')
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android}
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+      - run: bash scripts/chat-visual/bundle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chat-fixture
+          path: ${{ runner.temp }}/chat
+          retention-days: 2
+  web:
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/download-artifact@v4
+        with: {name: chat-fixture, path: fixture}
+      - run: |
+          npm ci
+          npx playwright install --with-deps chromium webkit
+          mv fixture/dist static/app
+          python3 -m http.server 8734 --bind 127.0.0.1 &
+          node scripts/chat-visual/web.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chat-web
+          path: shots/
+          retention-days: 14
+  device:
+    needs: bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad, pixel]
+    runs-on: ${{ matrix.device == 'pixel' && 'ubuntu-latest' || 'macos-26-intel' }}
+    timeout-minutes: 18
+    env:
+      DEVICE: ${{ matrix.device }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.device == 'pixel' && 'BuildPlay-android-apk' || 'BuildPlay-ios-simulator' }}
+          run-id: ${{ needs.bundle.outputs.source }}
+          github-token: ${{ github.token }}
+          path: release
+      - uses: actions/download-artifact@v4
+        with: {name: chat-fixture, path: fixture}
+      - run: |
+          mv fixture/native bundle
+          bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
+      - if: matrix.device != 'pixel'
+        run: bash scripts/chat-visual/device.sh
+      - if: matrix.device == 'pixel'
+        run: bash scripts/chat-visual/android.sh
+      - if: matrix.device == 'pixel'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -cores 2
+          script: bash scripts/chat-visual/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chat-${{ matrix.device }}
+          path: |
+            shots/
+            debug/**/*.png
+            debug/**/maestro.log
+          retention-days: 14
