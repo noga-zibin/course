@@ -1,0 +1,5 @@
+appId: edu.columbia.gameportal.starter
+---
+- launchApp
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd

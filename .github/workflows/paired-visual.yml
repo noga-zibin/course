@@ -86,6 +86,9 @@ jobs:
           mv bundle/web static/app
           python3 -m http.server 8734 --bind 127.0.0.1 &
           node scripts/paired-visual/web.cjs
+      - if: matrix.platform == 'ios' && matrix.size == 'laptop'
+        uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
       - if: matrix.platform == 'ios'
         run: bash scripts/paired-visual/ios.sh
       - if: matrix.platform == 'android'

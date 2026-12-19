@@ -17,9 +17,6 @@ case "$DEVICE" in
     ditto -x -k release/BuildPlay-simulator.zip "$tmp/visual"
     app="$tmp/visual/BuildPlay.app"
     cp bundle/ios.hbc "$app/main.jsbundle"
-    if [[ "$DEVICE" == wide ]]; then
-      landscape_only "$app"
-    fi
     codesign --force --sign - --preserve-metadata=identifier,entitlements "$app"
     xcrun simctl install "$device" "$app"
     app_id=edu.columbia.gameportal.starter
@@ -51,6 +48,6 @@ case "$DEVICE" in
     app_id=fun.buildplay.debug
     ;;
 esac
-"$tmp/driver/maestro/bin/maestro" --device "$device" test -e "APP_ID=$app_id" \
+"$tmp/driver/maestro/bin/maestro" --device "$device" test -e "DEVICE=$DEVICE" -e "APP_ID=$app_id" \
   --debug-output "$GITHUB_WORKSPACE/debug" --test-output-dir "$GITHUB_WORKSPACE/shots" \
   scripts/chat-visual/flow.yaml

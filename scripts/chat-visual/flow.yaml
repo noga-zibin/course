@@ -3,6 +3,12 @@ appId: ${APP_ID}
 - launchApp
 - runFlow:
     when:
+      true: ${DEVICE == 'wide'}
+    commands:
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd
+- runFlow:
+    when:
       platform: Android
       visible: "Quickstep.*responding"
     commands:
@@ -102,6 +108,16 @@ appId: ${APP_ID}
     when:
       platform: Android
     commands:
+      - runFlow:
+          when:
+            notVisible:
+              id: '.*exo_play_pause'
+          commands:
+            - tapOn:
+                point: "50%,40%"
+                retryTapIfNoChange: false
+      # A second check handles the controls fading out between finding
+      # the player and tapping it on a slower tablet.
       - runFlow:
           when:
             notVisible:

@@ -1,6 +1,10 @@
 import React from 'react';
 import {ScrollView,View,useWindowDimensions} from 'react-native';
 import {Context} from './src/ui/context';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {BugButton} from './src/ui/BugButton';
+import {matchDockSize} from './src/ui/bugPosition';
+import {createCases} from './pairedCases';
 import {ContactSelection} from './src/ui/ContactSelection';
 import {ToolbarLinks,PortalDrawerItems,TrustedDrawerItems} from './src/ui/PortalHeader';
 import {Catalog} from './src/ui/screens';
@@ -47,6 +51,26 @@ const items=['Your turn','Invitation to play','New message'].map((title,i)=>({id
   body:['Ada made a move in Tic-tac-toe.','Bea invited you to play.','Alex sent a photo.'][i],
   url:'/portal#matches',created_at:new Date(Date.now()-(i+1)*60000).toISOString()}));
 
+// Match the board-visible toolbar branch in App, including its width
+// breakpoints, reserved space, history controls and report controls.
+function GameToolbar({account,baseUrl}){
+  const {width}=useWindowDimensions();
+  const insets=useSafeAreaInsets();
+  const centered=width>=1160;
+  const Board=React.useMemo(()=>createCases('platform-saved-result'),[]);
+  return <>
+    <View style={{flex:1,paddingTop:matchDockSize(width,insets,true).height+4}}>
+      <Board/>
+    </View>
+    <BugButton toolbarLinks={reportControls=><ToolbarLinks account={account}
+        baseUrl={baseUrl} ready unread={3} centered={centered} reportControls={reportControls}
+        turnStatus={centered?'You won':undefined} onMatchChat={noop} short={width<440||(width>=640&&width<720)}
+        onGames={noop} onAccount={noop} onNotifications={noop} onStore={noop}/>}
+      menuLabel="Match menu" onMenuPress={noop} onToggleFocus={noop} matchStatus={centered?undefined:'You won'}
+      history={{total:5,atEnd:true,endDisabled:true,onStart:noop,onPrevious:noop,onPlayPause:noop,onNext:noop,onEnd:noop}}/>
+  </>;
+}
+
 export function Extra({state}){
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
   const {height}=useWindowDimensions();
@@ -75,7 +99,8 @@ export function Extra({state}){
     recentGames:[game],popularGames:[game],profiles:{},gameCategories:[],cursors:{},presentation:{}};
   const value={p,notificationDelivery:{busy:false,status:{permission:'granted',enabled:true}},run:async task=>task(),openAccount:noop,notify:noop,navigate:noop,openGame:noop};
   return <Context.Provider value={value}>
-    {state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Ada'}}}
+    {state==='toolbar'?<GameToolbar account={account} baseUrl={p.baseUrl}/>:
+     state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Ada'}}}
        readyToPlay onParticipants={noop} hangup={noop} play={noop} onControlsHeight={noop} headerClearance={54}/>:
      state.startsWith('calls')?<Calls onCall={noop} onMessage={noop}/>:
      ['messages','thread','group','people-failed'].includes(state)?<Chats fill
@@ -100,8 +125,6 @@ export function Extra({state}){
      </Dialog>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
        {['start','storage','invitation'].includes(state)?<EntryState state={state}/>:
-        state==='toolbar'?<ToolbarLinks onMatchChat={noop} onGames={noop} short centered turnStatus="Your turn"
-          account={account} ready unread={3} baseUrl={p.baseUrl} onAccount={noop} onNotifications={noop} onStore={noop}/>:
         state.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} id={state}/>:
         state==='acquisition'?<AcquisitionTables locale="en-US" data={{total:14,sources:{match:4,chat:3,direct:7},logins:{apple:5,google:5,email:2,none:2}}}/>:
         state.startsWith('today-')?<DailySeedPage/>:
