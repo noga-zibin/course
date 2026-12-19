@@ -1,7 +1,7 @@
 // Copied beside index.ts only in the disposable CI checkout. Use the actual
 // conversation UI, with a deterministic two-player mailbox and local files.
 import React,{useState} from 'react';
-import {StatusBar,View} from 'react-native';
+import {Keyboard,Platform,StatusBar,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import look from './look.json';
@@ -51,6 +51,15 @@ const p={baseUrl,account:{id:'me',password:'fixture'},locale:'en-US',myMatches:[
 const run=async task=>{await task();};
 const context={p,run};
 export default function Fixture(){
+  // XCTest can finish entering text before the simulated keyboard arrives.
+  // Expose the completed OS transitions without changing the chat layout.
+  const [keyboard,setKeyboard]=useState(false);
+  React.useEffect(()=>{
+    if(Platform.OS!=='ios')return;
+    const show=Keyboard.addListener('keyboardDidShow',()=>setKeyboard(true));
+    const hide=Keyboard.addListener('keyboardDidHide',()=>setKeyboard(false));
+    return ()=>{show.remove();hide.remove();};
+  },[]);
   const [shared,setShared]=useState([]);
   const [index,setIndex]=useState(0);
   // The test harness stages an incoming share through the menu. The real
@@ -69,7 +78,8 @@ export default function Fixture(){
     <SafeAreaProvider><PresenceProvider p={p} enabled><Context.Provider value={context}>
       <SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
         <StatusBar barStyle="light-content"/>
-        <View style={{flex:1,flexDirection:'row',minHeight:0}}>
+        <View testID={Platform.OS==='ios'?(keyboard?'chat-keyboard-open':'chat-keyboard-closed'):undefined}
+          style={{flex:1,flexDirection:'row',minHeight:0}}>
           <ChatViewport callHeight={0}>
             <Chats fill menu={{open,expanded:false}} friend="" friendCode="" initialRoom={room.id}
               shared={shared} removeShared={async()=>setShared([])} />

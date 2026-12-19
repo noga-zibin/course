@@ -119,6 +119,11 @@ export default function Paired(){
           if(globalThis.reviewPageLoaded!==page)throw Error('Reader did not load '+page);
         }
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);
+        // Let native scroll indicators finish fading after programmatic edits
+        // and wait for the game to fit itself to the measured stage.
+        if(Platform.OS==='android' && (state.startsWith('shop')||state.startsWith('platform-edge-edit')||
+          state.startsWith('reader-')||state==='toolbar'||state.startsWith('platform-saved-')||
+          commands.includes('Request account deletion')))await delay(900);
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
         if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:

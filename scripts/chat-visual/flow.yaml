@@ -52,6 +52,15 @@ appId: ${APP_ID}
     visible: '.*Typing a reply.*'
     timeout: 15000
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: chat-keyboard-open
+          timeout: 30000
+      - waitForAnimationToEnd
 - takeScreenshot: 02-keyboard
 - tapOn: 'Send'
 # On iOS Maestro can report a failed hideKeyboard after the keyboard has
@@ -77,6 +86,14 @@ appId: ${APP_ID}
     commands:
       - hideKeyboard
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: chat-keyboard-closed
+          timeout: 30000
 # The draft can still match immediately after Send. Wait for the reply in
 # the transcript, then for the independently polled inbox on split layouts.
 - extendedWaitUntil:
@@ -140,11 +157,18 @@ appId: ${APP_ID}
     when:
       true: ${DEVICE == 'pixel-phone' || DEVICE == 'pixel-tablet' || DEVICE == 'pixel-wide'}
     commands:
+      # Play can also be visible during buffering, before the clip starts.
+      # Require the position (not the duration label) at the last second.
+      - extendedWaitUntil:
+          visible:
+            id: '.*exo_position'
+            text: '0?0:24'
+          timeout: 60000
       - extendedWaitUntil:
           visible:
             id: '.*exo_play_pause'
             text: 'Play'
-          timeout: 60000
+          timeout: 15000
 # Keep the standalone Android smoke journey exercising the pause action.
 - runFlow:
     when:
