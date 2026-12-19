@@ -1,5 +1,7 @@
 name: Chat visual checks
 on:
+  schedule:
+    - cron: '43 11 * * *'
   workflow_dispatch:
     inputs:
       build_run:

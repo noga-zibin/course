@@ -1,5 +1,7 @@
 name: Website screenshot coverage
 on:
+  schedule:
+    - cron: '23 11 * * *'
   workflow_dispatch:
     inputs:
       reference_run:

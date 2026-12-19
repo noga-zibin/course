@@ -27,7 +27,19 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: '.*Typing a reply.*'
     timeout: 15000
-- hideKeyboard
+# On iOS Maestro can report a failed hideKeyboard after the keyboard has
+# already disappeared. Dismiss it with a tap in the transcript instead.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "60%,30%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - waitForAnimationToEnd
 - takeScreenshot: 03-sent
 - tapOn: 'Menu'
