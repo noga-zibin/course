@@ -184,7 +184,7 @@ clock=data[start:end].replace('useState(Date.now)', 'useState('+fixed+'.getTime(
 path.write_text(data[:start]+clock.replace('Date.now()', fixed+'.getTime()')+data[end:])
 
 # Capture the real reduced-motion rendering on the simulators as on WebKit.
-for relative in ['src/ui/CosmeticName.tsx','src/game/GameRenderer.tsx']:
+for relative in ['src/ui/CosmeticName.tsx','src/ui/CosmeticFrame.tsx','src/game/GameRenderer.tsx']:
     path=portal/relative
     data=path.read_text()
     assert 'AccessibilityInfo.isReduceMotionEnabled()' in data

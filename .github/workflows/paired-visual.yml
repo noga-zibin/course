@@ -120,6 +120,7 @@ jobs:
           target: default
           arch: x86_64
           profile: ${{ matrix.size != 'phone' && 'pixel_tablet' || 'pixel_7' }}
+          disable-animations: true
           avd-name: chat
           pre-emulator-launch-script: bash scripts/chat-visual/display.sh
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -cores 2
