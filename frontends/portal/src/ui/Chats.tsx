@@ -431,7 +431,6 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   const profileFor=usePlayerProfiles(Object.keys(room.members),true);
   const direct=peer(room,me),profile=profileFor(direct);
   const heading=profile?.display_name||name(room,me);
-  const web=Platform.OS==='web';
   const renderMatchEvent=(item:Item)=>{
     const match=referencedMatch(item,p.myMatches);
     const title=(match&&matchGameName(match,p))||item.game_name||copyText('Multiplayer game');
@@ -489,28 +488,45 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     if(rows)rows.push(row);
     else days.set(day,[row]);
   }
-  const children:React.ReactElement[]=[],stickyHeaders:number[]=[];
+  // Keep the floating pill outside the scroll content. Native sticky wrappers
+  // otherwise participate in the bottom-aligned flex layout of short threads.
+  const dayOffsets=useRef(new Map<number,number>());
+  const [readingDay,setReadingDay]=useState<number|null>(null);
+  const latest=timeline.at(-1);
+  const latestDay=latest&&calendarDay(new Date(latest.stamp));
+  const pinned=readingDay!==null&&days.has(readingDay)?readingDay:latestDay;
+  const updateDay=()=>{
+    let next:number|null=null;
+    if(!scroll.current.nearBottom){
+      for(const day of days.keys()){
+        if((dayOffsets.current.get(day)??Infinity)>scroll.current.y+10)break;
+        next=day;
+      }
+      next??=days.keys().next().value??null;
+    }
+    if(next!==readingDay)setReadingDay(next);
+  };
+  const datePill=(day:number)=><View style={s.datePill}>
+    <Copy small accessibilityRole="header" style={{fontWeight:'700'}}>
+      {formatActivityTimestamp(days.get(day)![0].stamp,p.locale,{today,style:day<today?'activity':'day-heading'})}
+    </Copy>
+  </View>;
+  const children:React.ReactElement[]=[];
   if(feed.page.older!==null)children.push(
     <Button key="older" compact secondary onPress={()=>run(feed.older)}>{copyText('Earlier messages')}</Button>
   );
   if(!timeline.length)children.push(<Copy key="empty" muted>{copyText('Send the first message or invite the group to a game.')}</Copy>);
   for(const [day,rows] of days){
-    const header=<View key={'date/'+day} pointerEvents="none" style={s.dateHeader}>
-      <View style={s.datePill}><Copy small accessibilityRole="header" style={{fontWeight:'700'}}>
-        {formatActivityTimestamp(rows[0].stamp,p.locale,{today,style:web&&day<today?'activity':'day-heading'})}
-      </Copy></View>
-    </View>;
-    const messages=<View key={'messages/'+day} style={s.dayRows}>
-      {rows.map(row=><React.Fragment key={row.key}>{renderRow(row,!web||day===today)}</React.Fragment>)}
-    </View>;
-    if(Platform.OS==='web'){
-      // The section boundary pushes its CSS sticky header away as the next day arrives.
-      children.push(<View key={day} style={s.dayRows}>{header}{messages}</View>);
-    }else{
-      // Native ScrollView handles the same handoff between its direct sticky children.
-      stickyHeaders.push(children.length);
-      children.push(header,messages);
-    }
+    children.push(<View key={day} style={s.dayRows} onLayout={event=>{
+      dayOffsets.current.set(day,event.nativeEvent.layout.y);
+      updateDay();
+    }}>
+      {days.size>1&&<View pointerEvents="none" style={s.dateHeader}>
+        {/* Reserve the same space across handoffs so scrolling cannot move a day boundary. */}
+        {day===pinned?<View style={s.dateDivider}/>:datePill(day)}
+      </View>}
+      {rows.map(row=><React.Fragment key={row.key}>{renderRow(row,day===today)}</React.Fragment>)}
+    </View>);
   }
 
   const gameOptions=<View style={s.section}><Row>
@@ -571,13 +587,15 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     </Dialog>
     {games&&(fill?<ScrollView style={s.threadOptions} contentContainerStyle={s.optionsContent} keyboardShouldPersistTaps="handled">{gameOptions}</ScrollView>:gameOptions)}
     {feed.error&&<Notice error>{feed.error}</Notice>}
+    {pinned!==undefined&&<View testID="chat-pinned-day" pointerEvents="none" style={s.dateHeader}>{datePill(pinned)}</View>}
     <View ref={viewport} collapsable={false} style={fill?s.fill:{maxHeight:Math.max(120,Math.floor(windowHeight*0.40))}}>
     <ScrollView ref={transcript} testID="chat-transcript" style={fill?s.fill:undefined} contentContainerStyle={[s.timeline,fill&&s.fullTimeline]}
-      stickyHeaderIndices={Platform.OS==='web'?undefined:stickyHeaders} nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
+      nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
       onLayout={()=>{if(scroll.current.nearBottom)transcript.current?.scrollToEnd({animated:false});}}
       onScroll={({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>{
         scroll.current.y=contentOffset.y;
         scroll.current.nearBottom=contentOffset.y+layoutMeasurement.height>=contentSize.height-32;
+        updateDay();
       }} onContentSizeChange={(_width,height)=>{
         const previous=scroll.current,first=timeline[0]?.key;
         if(previous.nearBottom)transcript.current?.scrollToEnd({animated:false});
@@ -984,10 +1002,10 @@ const s=StyleSheet.create({
   optionsContent:{padding:12},
   thread:{flexDirection:'row',alignItems:'center',padding:10,gap:12,borderRadius:12},active:{backgroundColor:colors.raised},
   empty:{alignItems:'center',justifyContent:'center',minHeight:320},
-  dateHeader:{alignSelf:'center',paddingVertical:4,
-    ...(Platform.OS==='web'?{position:'sticky' as ViewStyle['position'],top:0,zIndex:1}:{})},
+  dateHeader:{alignItems:'center',justifyContent:'center',minHeight:36,paddingVertical:4},
+  dateDivider:{height:StyleSheet.hairlineWidth,width:'60%',backgroundColor:colors.border},
   datePill:{borderRadius:16,paddingHorizontal:12,paddingVertical:4,backgroundColor:colors.raised},
-  dayRows:{gap:6},
+  dayRows:{gap:6,flexShrink:0},
   timeline:{direction:'ltr',minHeight:140,gap:8,paddingHorizontal:12,paddingVertical:8},
   fullTimeline:{flexGrow:1,justifyContent:'flex-end'},
   bubble:{minWidth:60,maxWidth:'86%',borderRadius:14,paddingHorizontal:11,paddingVertical:6,gap:2},

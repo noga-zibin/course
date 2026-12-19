@@ -310,7 +310,7 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   }}));
   await page.goto('/portal#chat='+room.id);
   const headings=page.getByRole('heading').filter({hasText:/^(Friday|Yesterday|Today)$/});
-  await expect(headings).toHaveText(['Friday','Yesterday','Today']);
+  await expect(headings).toHaveText(['Today','Friday','Yesterday']);
   const transcript=page.getByTestId('chat-transcript');
   await expect(transcript.getByText('12:00 PM',{exact:true})).toHaveCount(0);
   await expect(transcript.getByText('11:55 PM',{exact:true})).toHaveCount(0);
@@ -339,13 +339,11 @@ test('day headings stay pinned while scrolling messages and an existing multipla
       const scroller=element.closest('[data-testid="chat-transcript"]')!;
       scroller.scrollTop+=element.getBoundingClientRect().top-scroller.getBoundingClientRect().top;
     });
-    // Only the current day's pill occupies the top of the scrolling transcript.
-    await expect.poll(()=>transcript.evaluate(scroller=>{
-      const top=scroller.getBoundingClientRect().top;
-      return Array.from(scroller.querySelectorAll('[role="heading"],h1,h2,h3,h4,h5,h6'))
-        .filter(node=>Math.abs(node.getBoundingClientRect().top-top)<16)
-        .map(node=>node.textContent);
-    })).toEqual([day]);
+    const pill=page.getByTestId('chat-pinned-day');
+    await expect(pill.getByRole('heading')).toHaveText(day);
+    const bounds=(await pill.boundingBox())!;
+    expect(Math.abs(bounds.y+bounds.height-(await transcript.boundingBox())!.y)).toBeLessThan(2);
+    await expect(headings.filter({hasText:day})).toHaveCount(1);
   }
   await verifyPinned('Today',3);
   await verifyPinned('Yesterday',6);
@@ -584,16 +582,34 @@ test('phone chat keeps Send in view while typing',async({page,request})=>{
   const room={id:'c'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
   const thread='/messenger/rooms/'+room.id;
   await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
-  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({json:{items:[],older:null,room}}));
+  const now=Date.now();
+  const items=[
+    {room,id:'earlier',kind:'text',text:'Yesterday reply',stamp:now-86400000,sender:me.id,status:'read'},
+    {room,id:'latest',kind:'text',text:'Today reply',stamp:now,sender:'peer'},
+  ];
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({json:{items,older:null,room}}));
+  await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
   await page.goto('/portal#chat='+room.id);
   const input=page.getByRole('textbox',{name:'Message',exact:true});
   const send=page.getByRole('button',{name:'Send',exact:true});
+  const pinned=page.getByTestId('chat-pinned-day');
+  const bar=page.getByTestId('chat-bar');
+  const checkMessages=async()=>{
+    await expect(pinned.getByRole('heading')).toHaveText('Today');
+    const header=(await bar.boundingBox())!;
+    expect(Math.abs((await pinned.boundingBox())!.y-header.y-header.height)).toBeLessThan(2);
+    for(const text of ['Yesterday','Yesterday reply','Today reply']){
+      await expect(page.getByTestId('chat-transcript').getByText(text,{exact:true})).toBeInViewport({ratio:1});
+    }
+  };
+  await checkMessages();
   // Emulated phones don't reproduce iOS focus zoom. Check the font before tapping.
   await expect(input).toBeVisible();
   await expect(page.getByTestId('chat-layout')).toHaveCSS('touch-action','pan-x pan-y');
   expect(await input.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
   await input.click();
-  await page.setViewportSize({width:390,height:340});
+  await page.setViewportSize({width:390,height:390});
+  await checkMessages();
   await input.fill('A draft long enough to scroll inside the message field. '.repeat(4));
   await expect(input).toBeFocused();
   await expect(input).toBeInViewport({ratio:1});
