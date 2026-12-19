@@ -29,6 +29,16 @@ cases = cases[:start]+cases[end:]
 icon = Image.new('RGBA',(32,32))
 for rect in [(2,13,29,18),(13,2,18,29)]:
     ImageDraw.Draw(icon).rectangle(rect,fill='#79eac2')
+# Simulate a connection loss after the user has opened the confirmation.
+cases = cases.replace('function EdgeState({mode,p,match}){', '''function EdgeState({mode,p,match}){
+  const [online,setOnline]=React.useState(true);
+  React.useEffect(()=>{
+    if(mode!=='edit-disconnect')return;
+    globalThis.reviewDisconnect=()=>setOnline(false);
+    return ()=>{delete globalThis.reviewDisconnect;};
+  },[mode]);''').replace("network:mode!=='undo-offline'", "network:online&&mode!=='undo-offline'")
+cases = cases.replace("if(mode==='analytics-loading')return pending();",
+    "if(mode==='analytics-loading')return pending();if(mode==='analytics-error')throw Error('Analytics unavailable');")
 def png(im):
     buf = io.BytesIO()
     im.save(buf,format='PNG')
@@ -43,7 +53,7 @@ cases = cases.replace("selectedMatch:local};","""selectedMatch:mode==='payout'?
     if(mode==='version'){store.game=null;store.selectedMatch=cloud;actions.presentationMessage=()=>null;store.sendingMoveIds=[];}""")
 cases = cases.replace("mode==='result'?\n        <MatchStage ","""['result','payout','timer','version'].includes(mode)?
         <MatchStage menuOpen={mode==='payout'||mode==='timer'} """)
-cases = cases.replace("'unlink','edit','region'", "'unlink','edit','edit-offline','region'").replace("network:mode!=='undo-offline'", "network:mode!=='edit-offline'&&mode!=='undo-offline'")
+cases = cases.replace("'unlink','edit','region'", "'unlink','edit','edit-offline','edit-disconnect','region'").replace("network:online&&mode!=='undo-offline'", "network:online&&mode!=='edit-offline'&&mode!=='undo-offline'")
 cases = cases.replace('canvas.toDataURL()',json.dumps(png(icon)))
 backgrounds = json.loads(Path('static/backgrounds/catalog.json').read_text())
 for bg in backgrounds:
@@ -70,6 +80,8 @@ for name in ['components','Daily','ContactSelection','AccountDialog','Store','Ch
     if name=='ContactSelection':
         data=data.replace('<Pressable key={index}', '<Pressable testID={`contact-${index}`} key={index}')
     data=re.sub(r'<(/?)Pressable([\s>])',r'<\1ReviewPressable\2',data)
+    if name=='Store':
+        data=data.replace('<TextInput accessibilityLabel=', '<ReviewInput accessibilityLabel=')
     if name=='components':
         data=data.replace('<Modal visible=', '<ReviewModal visible=').replace('</Modal>', '</ReviewModal>')
         data=data.replace('<TextInput {...props}', '<ReviewInput {...props}')
@@ -79,6 +91,25 @@ for file in ('controls.tsx','paired.tsx','extra.tsx','cases.json'):
 (portal/'index.ts').write_text("import {registerRootComponent} from 'expo';import Paired from './paired';registerRootComponent(Paired);\n")
 # The feedback pages construct a concrete client internally rather than taking
 # one from context. Use a local adapter in this export only.
+# Never send reports from the visual fixture. Keep the production forms
+# and their consent / success / retry transitions.
+for name in ['Build','BugReporter']:
+    path=portal/'src/ui'/(name+'.tsx')
+    data=path.read_text()
+    submit='portalBugReports(p.baseUrl,p.account,p.locale).submit('
+    assert submit in data
+    path.write_text(data.replace(submit,'p.actions.reviewSubmit('))
+path=portal/'src/ui/AutomaticReports.tsx'
+data=path.read_text().replace('void automaticChoice(scope).then(',
+    "void (id==='automatic'?Promise.resolve(true):automaticChoice(scope)).then(")
+data=data.replace('await changeAutomaticChoice(scope,!choice.allowed);',
+    "if(id==='automatic')throw Error('Storage unavailable');await changeAutomaticChoice(scope,!choice.allowed);")
+path.write_text(data)
+path=portal/'src/ui/PrivacyDialog.tsx'
+data=path.read_text().replace('void Linking.openURL(url).catch(',
+    "void Promise.reject(Error('This link could not be opened.')).catch(")
+data=data.replace('<Text key={index} accessibilityRole="link"', '<ReviewLink key={index} accessibilityRole="link"').replace('</Text>:part;', '</ReviewLink>:part;')
+path.write_text("import {ReviewLink} from '../../controls';\n"+data)
 path=portal/'src/ui/Build.tsx'
 path.write_text(path.read_text().replace('new PortalApi(p.baseUrl,()=>p.locale)', 'p.actions'))
 path=portal/'src/ui/BugReporter.tsx'

@@ -29,12 +29,18 @@ import {Title,Dialog} from './src/ui/components';
 import {Leaderboard} from './src/ui/Leaderboard';
 import {Store} from './src/ui/Store';
 import {AcquisitionTables} from './src/ui/Analytics';
+import {AutomaticSettings,useAutomaticPrompt} from './src/ui/AutomaticReports';
 import {EntryState} from './entryState';
 import {BuildSharingSettings,AIConfirmation} from './src/ui/AIConsent';
 import animals from './animals.json';
 import backgrounds from './visual-backgrounds.json';
 import starter from './src/core/bundled-tictactoe.json';
 
+function ErrorReportPrompt(){
+  const {askForReports,reportPrompt}=useAutomaticPrompt('review');
+  React.useEffect(()=>{void askForReports();},[askForReports]);
+  return reportPrompt;
+}
 const noop=()=>{};
 const game={...starter,id:'bundled-tictactoe',version:1};
 const players=['Ada','Sam','Alex','Bea','Noah'];
@@ -75,7 +81,7 @@ export function Extra({state}){
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
   const {width,height}=useWindowDimensions();
   React.useLayoutEffect(()=>viewport.resize(height),[viewport,height]);
-  const account=state==='login'||state==='signin'?null:{id:'sample',display_name:'Sam',picture_url:animals.bat,linked:[]};
+  const account=state==='login'||state==='signin'?null:{id:state.startsWith('build-')?state:'sample',display_name:'Sam',picture_url:animals.bat,linked:[]};
   const service=services(state);
   const actions={
     ...service,observeGamesCarousel:noop,requestCode:async()=>({verification_id:"test"}),
@@ -114,7 +120,8 @@ export function Extra({state}){
      </Dialog>:
      state.startsWith('contacts')?<ContactSelection rows={state==='contacts-empty'?[]:people} busy={state==='contacts-busy'} close={noop} save={noop}/>:
      state.startsWith('reader-')?<PublicPageDialog page={{id:'/'+state.slice(7),lang:'en'}} onClose={noop} onNavigate={noop} onAccount={noop}/>:
-     state==='privacy'?<PrivacyDialog visible onClose={noop}/>:
+     state==='auto-prompt'?<ErrorReportPrompt/>:
+     state.startsWith('privacy')?<PrivacyDialog visible onClose={noop}/>:
      state==='tutorial'?<ScrollView contentContainerStyle={{alignItems:'center'}}>
        <View style={{width:'100%',maxWidth:1240,padding:width<600?14:28}}>
          <Walkthrough game={game} data={game.walkthrough} viewportHeight={height-110} onExit={noop}/>
@@ -129,6 +136,7 @@ export function Extra({state}){
      </Dialog>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
        {['start','storage','invitation'].includes(state)?<EntryState state={state}/>:
+        state==='automatic'?<AutomaticSettings base={p.baseUrl} id={state}/>:
         state.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} id={state}/>:
         state==='acquisition'?<AcquisitionTables locale="en-US" data={{total:14,sources:{match:4,chat:3,direct:7},logins:{apple:5,google:5,email:2,none:2}}}/>:
         state.startsWith('today-')?<DailySeedPage/>:

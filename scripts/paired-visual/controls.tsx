@@ -1,10 +1,18 @@
 import React,{useLayoutEffect} from 'react';
-import {Modal,Platform,Pressable,TextInput} from 'react-native';
+import {Modal,Platform,Pressable,Text,TextInput} from 'react-native';
 
 const registry=new Set();
 const text=node=>React.Children.toArray(node).map(child=>React.isValidElement(child)?
   text(child.props.children):typeof child==='string'||typeof child==='number'?String(child):'').join('').trim();
 
+export function ReviewLink(props){
+  useLayoutEffect(()=>{
+    const item={keys:[text(props.children)],press:props.onPress};
+    registry.add(item);
+    return ()=>registry.delete(item);
+  });
+  return <Text {...props}/>;
+}
 export function ReviewPressable(props){
   useLayoutEffect(()=>{
     const item={keys:[props.testID,props.accessibilityLabel,typeof props.children==='function'?'':text(props.children)],

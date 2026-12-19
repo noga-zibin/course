@@ -258,5 +258,27 @@
     "reader-game-index": "Empty game directory",
     "reader-delete-account": "Delete account instructions",
     "reader-privacy": "Public privacy policy"
+  },
+  "Settings and recovery": {
+    "platform-edge-edit+Request account deletion": "Review account deletion",
+    "platform-edge-edit-disconnect+Request account deletion": "Connection lost during deletion review",
+    "automatic": "Automatic error reports enabled",
+    "automatic+Turn off automatic reports": "Unable to save the reporting preference",
+    "auto-prompt": "Request permission for automatic reports",
+    "privacy-failed+buildplay.fun": "Unable to open a policy link",
+    "shop+Manage equipped items": "Equipped items",
+    "shop+Search the shop=bee": "Store search results",
+    "shop+Search the shop=unlisted": "No matching store items",
+    "shop-pass-loading+More+Pass rewards": "Loading pass rewards",
+    "shop-pass-error+More+Pass rewards": "Pass rewards unavailable",
+    "build-loading": "Loading conversation history",
+    "build-empty": "Empty conversation history",
+    "build+What would you like to do?=Highlight the last move": "New Build request",
+    "build-failed+What would you like to do?=Highlight the last move+Start conversation+Allow and send": "Unable to send a Build request",
+    "build-queued+What would you like to do?=Highlight the last move+Start conversation+Allow and send": "Build request saved offline",
+    "report-failed+Send report+Allow and send": "Report submission failed",
+    "report-queued+Send report+Allow and send": "Report saved offline",
+    "report-sent+Send report+Allow and send": "Report sent",
+    "platform-edge-analytics-error": "Analytics unavailable"
   }
 }

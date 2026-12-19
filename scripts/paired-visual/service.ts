@@ -28,6 +28,10 @@ export function services(state){
   const result={kind:'win',rank:2,margin:1,moves:5,prize_tokens:20};
   const date=at.slice(0,10);
   return {
+    async reviewSubmit(){
+      if(state.endsWith('-failed'))throw Error('Unable to send. Please try again.');
+      return state.endsWith('-queued')?null:{id:'sample-123'};
+    },
     dailySeedToday:async()=>({date,game_id:'bundled-tictactoe',game_version:1,game_name:starter.name,
       seed:123,prize_pool_tokens:60,prizes:[30,20,10],status:state.slice(6),result,streak:{current:3,best:6}}),
     dailySeedLeaderboard:async day=>({date,game_id:'bundled-tictactoe',game_name:starter.name,
@@ -49,6 +53,8 @@ export function services(state){
         return {};
       }
       if(path==='/me/feedback'){
+        if(state==='build-loading')return new Promise(()=>{});
+        if(state==='build-empty')return {items:[]};
         if(state==='build-error')throw Error('History unavailable');
         return {items:[summary]};
       }
@@ -65,7 +71,8 @@ export function services(state){
       }
       if(path==='/users/me/store/collections')return {verification_required:false,collections:[]};
       if(path==='/me/record'){
-        if(state==='record-failed')throw Error('Record unavailable');
+        if(state==='shop-pass-loading')return new Promise(()=>{});
+        if(state==='shop-pass-error'||state==='record-failed')throw Error('Record unavailable');
         return {...played,display_name:'Sam',user_id:'sample',win_rate:.5,matches_played:4,tokens_earned:18,played_games:[played],daily,pass};
       }
       if(path==='/me/pass')return pass;

@@ -59,6 +59,7 @@ export default function Paired(){
           await activate(command);
           await delay(220);
         }
+        if(state==='platform-edge-edit-disconnect')globalThis.reviewDisconnect();
         await waitForDialogs();
         // The first native WebView can need several seconds to start.
         // A presented header alone is not evidence that the document loaded.
