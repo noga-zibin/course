@@ -93,7 +93,7 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:
 figure{margin:0;background:#202b42;padding:10px}img{width:100%;height:360px;object-fit:contain}
 details{margin:6px}a{color:#99dffa}pre{white-space:pre-wrap}</style>
 <h1>BuildPlay visual audit</h1><p>'''+' · '.join(summary)+'''</p>
-<p>JSX counts mounted call sites with a visible descendant at capture. Execution counts are cumulative for instrumented Portal modules, including code that produced no UI. Neither measure proves that every state was seen. See <a href="coverage.json">coverage data</a>.</p>'''
+<p>JSX counts mounted call sites with a visible descendant at capture. Execution counts are cumulative for instrumented web modules, including code that produced no UI. Neither measure proves that every state was seen. See <a href="coverage.json">coverage data</a>.</p>'''
 +''.join('<details><summary>'+html.escape(file)+' · '+fraction(len(row['jsx'])-len(row['missing']),len(row['jsx']))+
 ' visible</summary><pre>'+html.escape('\n'.join(row['missing'])+'\nMissed statements on lines '+str(row['unexecuted']))+'</pre></details>' for file,row in sorted(files.items()))
 +'<main>'+''.join(gallery)+'</main>')

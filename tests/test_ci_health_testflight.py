@@ -33,3 +33,19 @@ def test_versions_use_attempt_that_executed_job(monkeypatch, upload_hour, expect
     run = attempts["actions/runs/42/attempts/3"]
     assert monitor.testflight_version(run) == expected
     assert monitor.play_version_code(run) == 42600 + upload_hour - 9
+
+
+def test_screenshot_review_skips_manual_trials_and_resolved_failures(monkeypatch):
+    path = Path(__file__).resolve().parents[1] / "scripts/check-ci-health.py"
+    spec = importlib.util.spec_from_file_location("ci_health", path)
+    monitor = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "jwt", Mock())
+    spec.loader.exec_module(monitor)
+    failure = dict(id=12, run_attempt=2, html_url="https://example.test/run", event="push", conclusion="failure")
+    trials = [dict(failure, event="workflow_dispatch"), dict(failure, conclusion="cancelled")]
+    check = monitor.screenshot_review
+    assert not check("chat-visual.yml", trials)
+    result = check("chat-visual.yml", trials + [failure])
+    assert "chat-review" in result["visual-12-2"]
+    assert not check("chat-visual.yml", [dict(failure, conclusion="success"), failure])
+    assert "website-gallery" in check("site-visual.yml", [dict(failure, event="schedule")])["visual-12-2"]

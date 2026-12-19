@@ -22,10 +22,11 @@ jobs:
       - run: |
           npm --prefix frontends/portal ci
           cp scripts/site-visual/babel.cjs frontends/portal/babel.config.js
+          node scripts/site-visual/static.cjs
           npm run build:portal
           cp scripts/site-visual/{public.spec.ts,chat-extra.spec.ts,screens.spec.ts,visual-fixture.ts} frontends/portal/e2e/
           node scripts/site-visual/prepare.cjs
-          tar -czf visual.tar.gz static/app frontends/portal/e2e
+          tar -czf visual.tar.gz static/app static/*.js static/shared/*.js frontends/portal/e2e
       - uses: actions/upload-artifact@v4
         with:
           name: visual-export
