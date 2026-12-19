@@ -82,6 +82,15 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
       await button(control).click();
       const dialog=page.getByRole('dialog');
       await expect(dialog.locator(label==='05-photo'?'img':label==='06-video'?'video':'audio').first()).toBeVisible();
+      if(process.env.MATCHED_SIZES==='true' && label==='06-video'){
+        // Preserve the real native controls. Verify playback has started,
+        // then hold the playhead at one second for the comparison.
+        const player=dialog.locator('video');
+        await expect.poll(()=>player.evaluate(video=>video.currentTime)).toBeGreaterThan(0);
+        await player.evaluate(video=>{video.pause();video.currentTime=1;});
+        await expect.poll(()=>player.evaluate(video=>!video.seeking && video.readyState>=2 &&
+          video.paused && Math.abs(video.currentTime-1)<.02)).toBe(true);
+      }
       await shot(label+'-viewer');
       await button('Close dialog').click();
     }
