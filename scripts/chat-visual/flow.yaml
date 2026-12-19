@@ -84,17 +84,23 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'Close dialog'
     timeout: 45000
-# On an emulator a stable black decoder surface can briefly precede
-# playback. ExoPlayer brings the playback controls back when the clip
-# finishes. Also verify the actual decoded color bars in compare.py.
+# ExoPlayer can release its last frame at end-of-stream. Pause during
+# playback so the check exercises the video controls and decoded frame.
 - runFlow:
     when:
       platform: Android
     commands:
-      - extendedWaitUntil:
-          visible:
-            id: '.*exo_play_pause'
-          timeout: 20000
+      - runFlow:
+          when:
+            notVisible:
+              id: '.*exo_play_pause'
+          commands:
+            - tapOn:
+                point: "50%,40%"
+                retryTapIfNoChange: false
+      - tapOn:
+          id: '.*exo_play_pause'
+          retryTapIfNoChange: false
 - waitForAnimationToEnd
 - takeScreenshot: 06-video-viewer
 - tapOn: 'Close dialog'
@@ -152,6 +158,12 @@ appId: ${APP_ID}
     element: '.*Scroll message 30.*'
     direction: DOWN
     timeout: 45000
+# The tablet inbox can also match that text. Reach the actual bottom
+# so the next attachment cannot be behind the composer or home bar.
+- swipe:
+    start: 65%,70%
+    end: 65%,21%
+    duration: 260
 - waitForAnimationToEnd
 - tapOn: 'Menu'
 - tapOn: 'Send to Ada'
@@ -163,6 +175,9 @@ appId: ${APP_ID}
     timeout: 15000
 # On the tablet the inbox also displays the filename. Open the attachment
 # button in the thread, not the inbox row which navigates back to the top.
+- assertVisible:
+    id: 'chat-open-file'
+    above: 'Message.*'
 - tapOn:
     id: 'chat-open-file'
 - waitForAnimationToEnd
@@ -171,7 +186,8 @@ appId: ${APP_ID}
       platform: iOS
     commands:
       - extendedWaitUntil:
-          visible: '.*[Tt]one.*'
-          timeout: 15000
+          notVisible: 'Send'
+          timeout: 30000
+      - assertVisible: '.*[Tt]one.*'
       - waitForAnimationToEnd
 - takeScreenshot: 07-audio-viewer
