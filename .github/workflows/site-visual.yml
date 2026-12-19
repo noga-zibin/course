@@ -1,0 +1,97 @@
+name: Website screenshot coverage
+on:
+  workflow_dispatch:
+    inputs:
+      focus:
+        type: choice
+        options: [all, chat]
+        default: all
+permissions:
+  contents: read
+concurrency:
+  group: website-visual-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: |
+          npm --prefix frontends/portal ci
+          cp scripts/site-visual/babel.cjs frontends/portal/babel.config.js
+          npm run build:portal
+          cp scripts/site-visual/{public.spec.ts,visual-fixture.ts} frontends/portal/e2e/
+          node scripts/site-visual/prepare.cjs
+          tar -czf visual.tar.gz static/app frontends/portal/e2e
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visual-export
+          path: visual.tar.gz
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inventory
+          path: evidence/inventory
+          if-no-files-found: error
+          retention-days: 2
+  capture:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.focus == 'chat' && '[1]' || '[1,2,3,4,5,6]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.14'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/download-artifact@v4
+        with: {name: visual-export}
+      - name: Run existing journeys on an instrumented local website
+        env:
+          PORTAL_PLATFORM_CI: '1'
+          FOCUS: ${{ inputs.focus }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          tar -xzf visual.tar.gz
+          pip install -r requirements.txt -r requirements-agent.txt
+          npm ci
+          python3 tools/restore-copy.py
+          npx playwright install --with-deps --only-shell chromium
+          if [[ "$FOCUS" == chat ]]; then args=(chat-compose.spec.ts); else args=(--shard "$SHARD/6"); fi
+          npx playwright test -c frontends/portal/playwright.config.ts --timeout 90000 --reporter=line "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journey-${{ matrix.shard }}
+          path: evidence
+          if-no-files-found: error
+          retention-days: 2
+  report:
+    if: always() && needs.build.result == 'success'
+    needs: [build, capture]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'journey-*', path: evidence}
+      - uses: actions/download-artifact@v4
+        with: {name: inventory, path: evidence/inventory}
+      - run: python3 scripts/site-visual/report.py evidence | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: website-gallery
+          path: |
+            evidence/index.html
+            evidence/coverage.json
+            evidence/*/shots
+          retention-days: 14

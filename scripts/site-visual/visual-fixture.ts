@@ -1,0 +1,93 @@
+import {test as base, type Page} from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+export * from '@playwright/test';
+const directory=path.resolve(__dirname,'../../../evidence');
+const totals:any={};
+const seen=new Set<string>();
+let current:Page|undefined;
+let number=0;
+
+function accumulate(report:any){
+  for(const [file,entry] of Object.entries<any>(report)){
+    if(!totals[file]){totals[file]=entry;continue;}
+    const target=totals[file];
+    for(const kind of ['s','f','b']){
+      for(const [key,count] of Object.entries<any>(entry[kind])){
+        if(kind==='b')count.forEach((v:number,i:number)=>{target.b[key][i]=Math.max(target.b[key][i],v);});
+        else target[kind][key]=Math.max(target[kind][key],count);
+      }
+    }
+  }
+}
+export const test=base.extend<{evidence:void}>({
+  evidence:[async({page},use,info)=>{
+    current=page;seen.clear();number=0;
+    fs.mkdirSync(directory,{recursive:true});
+    await page.exposeFunction('__bpCoverage',accumulate);
+    await page.addInitScript(()=>{
+      addEventListener('pagehide',()=>{
+        const w=window as any;
+        if(w.__coverage__)void w.__bpCoverage(w.__coverage__);
+      });
+    });
+    try{await use();}
+    finally{
+      await visualCheckpoint(0);
+      if(!page.isClosed()){
+        const data=await page.evaluate(()=>(window as any).__coverage__).catch(()=>null);
+        if(data)accumulate(data);
+      }
+      fs.writeFileSync(path.join(directory,'coverage-'+info.workerIndex+'.json'),JSON.stringify(totals));
+      current=undefined;
+    }
+  },{auto:true}],
+});
+
+export async function visualCheckpoint(line:number){
+  const page=current;
+  if(!page||page.isClosed()||!/^http:\/\/(localhost|127\.0\.0\.1):/.test(page.url()))return;
+  const info=test.info();
+  const shot=await page.evaluate(()=>{
+    const sites=new Set<string>(),visited=new Set<any>(),elements:string[]=[];
+    const visible=(el:Element)=>{
+      const rect=el.getBoundingClientRect();
+      const l=Math.max(0,rect.x),r=Math.min(innerWidth,rect.right),t=Math.max(0,rect.y),b=Math.min(innerHeight,rect.bottom);
+      if(r<=l||b<=t||!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
+      const at=document.elementFromPoint((l+r)/2,(t+b)/2);
+      return at&&(el.contains(at)||at.contains(el));
+    };
+    for(const el of document.querySelectorAll('body *')){
+      if(!visible(el))continue;
+      const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
+      let fiber=key&&(el as any)[key];
+      while(fiber&&!visited.has(fiber)){
+        visited.add(fiber);
+        const id=fiber.memoizedProps?.['data-bp-site'];
+        if(id)sites.add(id);
+        fiber=fiber.return;
+      }
+      const role=el.getAttribute('role')||el.tagName.toLowerCase();
+      if(['div','span','path','svg','g','br'].includes(role))continue;
+      const rect=el.getBoundingClientRect();
+      elements.push([role,Math.round(rect.left),Math.round(rect.top),el.getAttribute('aria-checked'),el.getAttribute('aria-expanded'),
+        el.getAttribute('aria-selected'),el.getAttribute('aria-disabled'),el===document.activeElement].join('/'));
+    }
+    return {sites:[...sites].sort(),elements,text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY};
+  }).catch(()=>null);
+  if(!shot||(!shot.text&&!shot.elements.length))return;
+  const signature=createHash('sha256').update(JSON.stringify(shot)).digest('hex');
+  if(seen.has(signature))return;
+  seen.add(signature);
+  const spec=path.basename(info.file,'.spec.ts');
+  const key=[info.project.name,spec,info.testId.slice(-10),info.retry].join('-');
+  const stem=key+'-'+String(++number).padStart(3,'0');
+  const out=path.join(directory,'shots',spec);
+  fs.mkdirSync(out,{recursive:true});
+  const image=await page.screenshot({type:'jpeg',quality:85,scale:'css',timeout:6000,caret:'hide'}).catch(()=>null);
+  if(!image)return;
+  fs.writeFileSync(path.join(out,stem+'.jpg'),image);
+  fs.writeFileSync(path.join(out,stem+'.json'),JSON.stringify({title:info.title,project:info.project.name,line,
+    sites:shot.sites,width:shot.width,height:shot.height,controls:shot.elements.length}));
+}
