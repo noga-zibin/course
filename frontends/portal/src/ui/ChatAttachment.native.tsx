@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
-import {Image,Pressable} from 'react-native';
+import {Image,Platform,Pressable} from 'react-native';
 import {useVideoPlayer,VideoView} from 'expo-video';
 import {File,Directory,Paths} from 'expo-file-system';
 import {shareAsync} from 'expo-sharing';
@@ -14,7 +14,10 @@ const nativeViewer=requireOptionalNativeModule<{openChatAttachment?:(uri:string,
 
 function Movie({uri}:{uri:string}){
   const player=useVideoPlayer(uri,player=>player.play());
-  return <VideoView player={player} nativeControls style={{flex:1}}/>;
+  // Keep Android video in the same composited view as the modal. A
+  // separate SurfaceView can leave a black rectangle under the controls.
+  return <VideoView player={player} nativeControls style={{flex:1}}
+    surfaceType={Platform.OS==='android'?'textureView':undefined}/>;
 }
 export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:string}){
   const {p,run}=useApp(),account=p.account!;
