@@ -58,7 +58,16 @@ appId: ${APP_ID}
 # already disappeared. Dismiss it with a tap in the transcript instead.
 - runFlow:
     when:
-      platform: iOS
+      true: ${DEVICE == 'iphone'}
+    commands:
+      # In the narrow layout 60%,30% hits the outgoing message. Tap the
+      # empty space to its left so the keyboard clears the photo controls.
+      - waitForAnimationToEnd
+      - tapOn:
+          point: "25%,30%"
+- runFlow:
+    when:
+      true: ${DEVICE == 'ipad' || DEVICE == 'wide'}
     commands:
       - tapOn:
           point: "60%,30%"
