@@ -22,9 +22,11 @@ export function useReadNotifications(p:Portal, matches:((item:InAppNotification)
   },[matches,p.actions,p.notifications,p.notificationCursor,p.ready,p.network,scope]);
 }
 
+export type TurnLabels=Map<string,React.ComponentRef<typeof View>>;
+
 /** Only the visible "Your turn" labels count as seen in a scrollable carousel. */
 export function useReadVisibleTurns(p:Portal, readable:boolean) {
-  const labels=useRef(new Map<string,View>()).current;
+  const labels=useRef<TurnLabels>(new Map()).current;
   const dialogs=useDialogCount();
   const [seen,setSeen]=useState<string[]>([]);
   const matches=useCallback((item:InAppNotification)=>seen.includes(item.id),[seen]);

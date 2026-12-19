@@ -1,5 +1,5 @@
 import {pageLabels} from './pageLabels';
-import {useReadVisibleTurns} from './useReadNotifications';
+import {useReadVisibleTurns,type TurnLabels} from './useReadNotifications';
 import {PresenceDot} from './Presence';
 import {GameCardRating, GameRating} from './GameVote';
 import {GameLeaderboard} from './Daily';
@@ -402,7 +402,7 @@ function sectionTitle(section: MatchSection) {
   }
 }
 
-function MatchCard({match,local=false,carousel=false,turnLabels}: {match: Match;local?: boolean;carousel?: boolean;turnLabels?:Map<string,View>}) {
+function MatchCard({match,local=false,carousel=false,turnLabels}: {match: Match;local?: boolean;carousel?: boolean;turnLabels?:TurnLabels}) {
   const {p,run,openMatch}=useApp(),t=useText();
   const selection=useContext(MatchSelectionContext);
   const {pending:opening,perform:performOpen}=usePendingAction();
@@ -458,7 +458,7 @@ function MatchCard({match,local=false,carousel=false,turnLabels}: {match: Match;
   </Card>;
 }
 
-function MatchCarousel({matches,local=false,testID,turnLabels}: {matches: Match[];local?: boolean;testID: string;turnLabels?:Map<string,View>}) {
+function MatchCarousel({matches,local=false,testID,turnLabels}: {matches: Match[];local?: boolean;testID: string;turnLabels?:TurnLabels}) {
   return <ScrollView testID={testID} horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:6}}>{matches.map(match=><MatchCard key={match.id} match={match} local={local} carousel turnLabels={turnLabels}/>)}</ScrollView>;
 }
 
