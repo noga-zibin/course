@@ -17,7 +17,7 @@ import {walkthroughOf} from '../game/walkthrough';
 import {matchGameName} from './match-game';
 import {GameSearch} from './GameSearch';
 import {CatalogCovers, CoversContext, GameCover} from './GameCover';
-import {isSinglePlayerMatch, matchKind, singlePlayerMatches} from './match-kind';
+import {matchKind, matchSection, multiplayerMatches, singlePlayerMatches, type MatchSection} from './match-kind';
 import {breakdownByKind, bulkIdentity, eligibleBulkTargets, matchBulkEligible, type BulkTarget} from './match-bulk-delete';
 import {readLocalUiTest} from '../platform/legacy';
 import {RemoveSavedMatch} from './RemoveSavedMatch';
@@ -392,14 +392,26 @@ function removalExplanation(match:Match,local:boolean,identity:string) {
   return copyText('Your seat will leave the match. The server calculates any token settlement.');
 }
 
+function sectionTitle(section: MatchSection) {
+  switch (section) {
+    case 'your-turn': return copyText("Your turn");
+    case 'opponent-turn': return copyText("Opponent’s turn");
+    case 'finished': return copyText("Finished");
+    case 'waiting': return copyText("Waiting for players");
+  }
+}
+
 function MatchCard({match,local=false,carousel=false}: {match: Match;local?: boolean;carousel?: boolean}) {
   const {p,run,openMatch}=useApp(),t=useText();
   const selection=useContext(MatchSelectionContext);
   const {pending:opening,perform:performOpen}=usePendingAction();
   const open=()=>performOpen(()=>run(()=>openMatch(match.id)));
   const name=matchGameName(match,p,copyText('Tic-tac-toe'))||t('ui.game.name_unavailable','Game name unavailable');
-  const identity=(local?p.account?.id:p.profile?.id||p.account?.canonical_user_id||p.account?.id)||'visitor';
-  const seat=match.players.find(player=>player.user_id===identity), turn=seat?.active!==false&&seat&&match.turn_of_player_indices?.includes(seat.player_index);
+  const identity=bulkIdentity(local,{accountId:p.account?.id,profileId:p.profile?.id,canonicalUserId:p.account?.canonical_user_id});
+  const seat=match.players.find(player=>player.user_id===identity);
+  const section=matchSection(match,identity),turn=section==='your-turn';
+  const status=section!=='finished'&&seat?.active===false?copyText('Left'):
+    local&&section==='opponent-turn'?copyText("Ongoing"):sectionTitle(section);
   const opponents=match.players.filter(player=>player.user_id!==identity).map(player=>player.name||p.profiles[player.user_id||'']?.display_name||(player.kind==='computer'?copyText('Computer {v0}',{v0:player.player_index+1}):copyText('Player {v0}',{v0:player.player_index+1})));
   const title=opponents.length?copyText('{v0} against {v1}',{v0:name,v1:opponents.join(', ')}):name;
   const [confirmation,setConfirmation]=useState<Match|null>(null),[preview,setPreview]=useState<Match|null>(null),[error,setError]=useState('');
@@ -434,7 +446,7 @@ function MatchCard({match,local=false,carousel=false}: {match: Match;local?: boo
   const close=()=>{intent.current++;setConfirmation(null);setPreview(null);setError('');};
   const pending=Boolean(match.cloud_pending||match.pending||match.conflict),ended=match.status==='over',canLeave=local||Boolean(seat&&seat.active!==false);
   const bulkEligible=matchBulkEligible(match,local,identity),bulkChecked=Boolean(selection?.selected.has(match.id));
-  return <Card testID={`match-card-${match.id}`} style={{padding:16,...(carousel?{width:300,flexShrink:0}:{})}}><Pressable accessibilityRole="link" accessibilityState={{busy:opening,disabled:opening}} disabled={opening} onPress={()=>{if(selection?.selecting){if(bulkEligible)selection.toggle(match.id);}else return open();}} style={{gap:7}}><Row>{match.players.filter(player=>player.user_id&&player.user_id!==identity).map(player=><PresenceDot key={player.player_index} id={player.user_id}/>)}<Title small>{title}</Title><View style={{flex:1}}/>{opening&&<LoadingSpinner decorative color={colors.accent}/>}<Copy small style={{color:turn?colors.accent:colors.blue}}>{turn?copyText("Your turn"):ended?copyText("Finished"):seat?.active===false?copyText('Left'):match.status==='waiting_for_players'?copyText("Waiting for players"):copyText("Ongoing")}</Copy></Row><Copy small muted>{matchKind(match)==='computer'?copyText('Against computers'):matchKind(match)==='pass_and_play'?copyText('Pass and play'):copyText('Multiplayer')}{' · '}{playerCountLabel(match.players.length)}{' · '}{moveCountLabel(match.move_count)}{match.turn_seconds?copyText(" · {v0} min per move",{v0:match.turn_seconds/60}):''}</Copy>{local&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}<MatchOutcome match={match}/></Pressable><Row>{selection&&<View style={{width:30,alignItems:'center'}}>{selection.selecting&&bulkEligible&&<Pressable accessibilityRole="checkbox" aria-checked={bulkChecked} accessibilityState={{checked:bulkChecked}} accessibilityLabel={copyText('Select match')} onPress={()=>selection.toggle(match.id)} style={{width:24,height:24,borderRadius:6,borderWidth:2,borderColor:bulkChecked?colors.accent:colors.border,backgroundColor:bulkChecked?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{bulkChecked&&<Copy small style={{color:colors.ink,fontWeight:'800',lineHeight:15}}>✓</Copy>}</Pressable>}</View>}<Button secondary compact busy={opening} onPress={open}>{t('ui.action.open','Open match')}</Button>{(ended||canLeave)&&(!local||!pending)&&<Button secondary compact disabled={pending||!p.network} onPress={begin}>{local||ended?t('ui.action.delete','Delete'):t('ui.action.leave','Leave')}</Button>}{local&&<RemoveSavedMatch match={match}/>}</Row>{pending&&!local&&<Copy small muted>{copyText('Sync or resolve pending actions before leaving or deleting this match.')}</Copy>}
+  return <Card testID={`match-card-${match.id}`} style={{padding:16,...(carousel?{width:300,flexShrink:0}:{})}}><Pressable accessibilityRole="link" accessibilityState={{busy:opening,disabled:opening}} disabled={opening} onPress={()=>{if(selection?.selecting){if(bulkEligible)selection.toggle(match.id);}else return open();}} style={{gap:7}}><Row>{match.players.filter(player=>player.user_id&&player.user_id!==identity).map(player=><PresenceDot key={player.player_index} id={player.user_id}/>)}<Title small>{title}</Title><View style={{flex:1}}/>{opening&&<LoadingSpinner decorative color={colors.accent}/>}<Copy small style={{color:turn?colors.accent:colors.blue}}>{status}</Copy></Row><Copy small muted>{matchKind(match)==='computer'?copyText('Against computers'):matchKind(match)==='pass_and_play'?copyText('Pass and play'):copyText('Multiplayer')}{' · '}{playerCountLabel(match.players.length)}{' · '}{moveCountLabel(match.move_count)}{match.turn_seconds?copyText(" · {v0} min per move",{v0:match.turn_seconds/60}):''}</Copy>{local&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}<MatchOutcome match={match}/></Pressable><Row>{selection&&<View style={{width:30,alignItems:'center'}}>{selection.selecting&&bulkEligible&&<Pressable accessibilityRole="checkbox" aria-checked={bulkChecked} accessibilityState={{checked:bulkChecked}} accessibilityLabel={copyText('Select match')} onPress={()=>selection.toggle(match.id)} style={{width:24,height:24,borderRadius:6,borderWidth:2,borderColor:bulkChecked?colors.accent:colors.border,backgroundColor:bulkChecked?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{bulkChecked&&<Copy small style={{color:colors.ink,fontWeight:'800',lineHeight:15}}>✓</Copy>}</Pressable>}</View>}<Button secondary compact busy={opening} onPress={open}>{t('ui.action.open','Open match')}</Button>{(ended||canLeave)&&(!local||!pending)&&<Button secondary compact disabled={pending||!p.network} onPress={begin}>{local||ended?t('ui.action.delete','Delete'):t('ui.action.leave','Leave')}</Button>}{local&&<RemoveSavedMatch match={match}/>}</Row>{pending&&!local&&<Copy small muted>{copyText('Sync or resolve pending actions before leaving or deleting this match.')}</Copy>}
     {confirmation&&<Dialog visible title={local||confirmation.status==='over'?copyText('Delete this match?'):copyText('Leave this match?')} onClose={close}>
       <Copy>{removalExplanation(confirmation,local,identity)}</Copy>
       {preview&&<Copy>{copyText('Your payout:')} {tokenCountLabel(preview.pending_leave_payout??0)}</Copy>}
@@ -491,9 +503,12 @@ export function Matches() {
     exitSelecting();
     void run(()=>p.actions.deleteSelectedMatches(targets));
   };
-  const multiplayer=p.myMatches.filter(match=>!isSinglePlayerMatch(match));
-  const groups=[{id:'your-turn',title:copyText("Your turn"),matches:multiplayer.filter(m=>m.status==='ongoing'&&m.players.some(x=>x.user_id===p.account?.id&&m.turn_of_player_indices?.includes(x.player_index)))},{id:'ongoing',title:copyText("Ongoing"),matches:multiplayer.filter(m=>m.status==='ongoing'&&!m.players.some(x=>x.user_id===p.account?.id&&m.turn_of_player_indices?.includes(x.player_index)))},{id:'waiting',title:copyText("Waiting for players"),matches:multiplayer.filter(m=>m.status==='waiting_for_players')},{id:'finished',title:copyText("Finished"),matches:multiplayer.filter(m=>m.status==='over')}];
   const cloudIdentity=bulkIdentity(false,identities);
+  const multiplayer=multiplayerMatches(p.myMatches);
+  const groups:Record<MatchSection,Match[]>={'your-turn':[],'opponent-turn':[],finished:[],waiting:[]};
+  for(const match of multiplayer)groups[matchSection(match,cloudIdentity)].push(match);
+  const sections:MatchSection[]=['your-turn','opponent-turn','finished'];
+  if(groups.waiting.length)sections.push('waiting');
   return <MatchSelectionContext.Provider value={selection}><Title>{pageLabels.matches()}</Title>
     {p.account&&(selecting
       ?<Row><Button secondary compact onPress={()=>selectMany(eligible.map(target=>target.match.id))}>{copyText('Select all')}</Button><Button secondary compact disabled={!selected.size} onPress={()=>setSelected(new Set())}>{copyText('Clear')}</Button><Button secondary compact danger disabled={!selectedTargets.length||!p.network} onPress={()=>setBulkConfirm(selectedTargets)}>{copyText('Delete selected ({v0})',{v0:selectedTargets.length})}</Button><Button secondary compact onPress={exitSelecting}>{copyText('Cancel')}</Button></Row>
@@ -503,8 +518,15 @@ export function Matches() {
     {!p.account&&<Button onPress={openAccount}>{t('ui.auth.log_in','Log in to see your matches')}</Button>}
 
     {p.account&&<Title small>{copyText('Multiplayer')}</Title>}
-    {multiplayer.length>0?groups.map(group=><View key={group.id} style={{gap:12}}><Row><Title small>{group.title} · {group.matches.length}</Title>{selecting&&<Button secondary compact onPress={()=>selectMany(group.matches.filter(match=>matchBulkEligible(match,false,cloudIdentity)).map(match=>match.id))}>{copyText('Select all')}</Button>}</Row>{group.matches.length?<MatchCarousel matches={group.matches} testID={`multiplayer-${group.id}-carousel`}/>:<Empty>{copyText("No matches here yet.")}</Empty>}</View>)
-      :p.account?<Empty>{copyText("No multiplayer matches yet.")}</Empty>:null}
+    {multiplayer.length>0?sections.map(section=>{
+      const matches=groups[section];
+      return <View key={section} style={{gap:12}}>
+        <Row><Title small>{sectionTitle(section)} · {matches.length}</Title>
+          {selecting&&<Button secondary compact onPress={()=>selectMany(matches.filter(match=>matchBulkEligible(match,false,cloudIdentity)).map(match=>match.id))}>{copyText('Select all')}</Button>}
+        </Row>
+        {matches.length?<MatchCarousel matches={matches} testID={`multiplayer-${section}-carousel`}/>:<Empty>{copyText("No matches here yet.")}</Empty>}
+      </View>;
+    }):p.account?<Empty>{copyText("No multiplayer matches yet.")}</Empty>:null}
     <LocalMatchCarousels/>
     {p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}
     <Dialog visible={!!bulkConfirm} onClose={()=>setBulkConfirm(null)}

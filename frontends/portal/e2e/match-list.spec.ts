@@ -100,7 +100,12 @@ test('every multiplayer category scrolls horizontally and keeps its match state 
   test.setTimeout(90000);
   const owner=await createUser(request,uniqueName('Carousel owner')),opponent=await createUser(request,uniqueName('Carousel opponent'));
   const gameId=await createGame(request,uniqueName('Carousel game'));
-  const groups=[{id:'your-turn',status:'ongoing',turn:true},{id:'ongoing',status:'ongoing',turn:false},{id:'waiting',status:'waiting_for_players'},{id:'finished',status:'over'}];
+  const groups=[
+    {id:'your-turn',status:'ongoing',label:'Your turn'},
+    {id:'opponent-turn',status:'ongoing',label:'Opponent’s turn'},
+    {id:'finished',status:'over',label:'Finished'},
+    {id:'waiting',status:'waiting_for_players',label:'Waiting for players'},
+  ];
   const saved=new Map<string,any[]>();
   for(const group of groups){
     const matches=[];
@@ -125,6 +130,11 @@ test('every multiplayer category scrolls horizontally and keeps its match state 
   for(const group of groups){
     const carousel=page.getByTestId(`multiplayer-${group.id}-carousel`),matches=saved.get(group.id)!;
     await expect(carousel).toBeVisible();
+    await expect(page.getByRole('heading',{name:`${group.label} · 2`,exact:true})).toBeVisible();
+    for(const match of matches){
+      await expect(card(page,match.id)).toHaveCount(1);
+      await expect(carousel.getByTestId(`match-card-${match.id}`).getByText(group.label,{exact:true})).toBeVisible();
+    }
     const cards=carousel.locator('[data-testid^="match-card-"]');await expect(cards).toHaveCount(2);
     const geometry=await cards.evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width};}));
     expect(Math.abs(geometry[0].y-geometry[1].y)).toBeLessThan(1);expect(geometry[0].width).toBe(300);expect(geometry[1].x-geometry[0].x).toBeGreaterThanOrEqual(300);

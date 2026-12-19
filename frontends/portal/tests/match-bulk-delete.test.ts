@@ -55,7 +55,7 @@ test('bulk targets follow the screen composition without duplicates', () => {
   const deviceCopy = match('same', {match_kind: 'computer', move_count: 4});
   const pass = match('pass', {match_kind: 'pass_and_play', created_at: '2026-11-21T00:00:00Z'});
   const multi = match('multi', {match_kind: 'multiplayer', status: 'over'});
-  const targets = bulkTargets([cloudCopy, pass, multi], [deviceCopy]);
+  const targets = bulkTargets([cloudCopy, pass, multi, {...multi, status:'ongoing'}], [deviceCopy]);
   assert.deepEqual(targets.map(target => [target.match.id, target.local]), [['pass', true], ['same', true], ['multi', false]]);
   assert.equal(targets.find(target => target.match.id === 'same')?.match, deviceCopy);
 });

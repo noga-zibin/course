@@ -1,5 +1,5 @@
 import type {Match, MatchKind} from '../core/types';
-import {isSinglePlayerMatch, matchKind, singlePlayerMatches} from './match-kind';
+import {matchKind, multiplayerMatches, singlePlayerMatches} from './match-kind';
 
 // Bulk deletion mirrors the Matches screen's per-match Delete/Leave button
 // exactly: the same matches are eligible, and each one is removed through the
@@ -54,7 +54,7 @@ export function matchBulkEligible(match: Match, local: boolean, identity: string
 // the multiplayer matches as cloud targets.
 export function bulkTargets(myMatches: Match[], localMatches: Match[]): BulkTarget[] {
   const local = singlePlayerMatches(myMatches, localMatches).map(match => ({match, local: true}));
-  const cloud = myMatches.filter(match => !isSinglePlayerMatch(match)).map(match => ({match, local: false}));
+  const cloud = multiplayerMatches(myMatches).map(match => ({match, local: false}));
   return [...local, ...cloud];
 }
 
