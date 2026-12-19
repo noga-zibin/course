@@ -74,7 +74,7 @@ jobs:
       matrix:
         device: [iphone, ipad, pixel]
     runs-on: ${{ matrix.device == 'pixel' && 'ubuntu-latest' || 'macos-26' }}
-    timeout-minutes: 18
+    timeout-minutes: 22
     env:
       DEVICE: ${{ matrix.device }}
     steps:
@@ -110,7 +110,9 @@ jobs:
         with:
           name: chat-${{ matrix.device }}
           path: |
-            shots/
+            shots/**/*.png
+            shots/**/maestro.log
+            shots/**/device-logcat.txt
             debug/**/*.png
             debug/**/maestro.log
           retention-days: 14

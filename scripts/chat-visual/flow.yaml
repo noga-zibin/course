@@ -105,8 +105,16 @@ appId: ${APP_ID}
     duration: 900
 - waitForAnimationToEnd
 - takeScreenshot: 09-scroll
-- tapOn: 'Emoji'
+- tapOn:
+    text: 'Emoji'
+    retryTapIfNoChange: false
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible: '🐶'
+    commands:
+      - tapOn: 'Emoji'
+- assertVisible: '🐶'
 - takeScreenshot: 10-emoji
 
 # Audio uses the OS viewer or chooser. Exercise it after all in-app checks.
@@ -126,4 +134,12 @@ appId: ${APP_ID}
     timeout: 15000
 - tapOn: 'tone.wav'
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: '.*[Tt]one.*'
+          timeout: 15000
+      - waitForAnimationToEnd
 - takeScreenshot: 07-audio-viewer
