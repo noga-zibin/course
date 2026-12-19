@@ -54,9 +54,9 @@ cases = cases.replace("selectedMatch:local};","""selectedMatch:mode==='payout'?
 # MatchStage needs a bounded parent, as in the app. Inside a ScrollView it
 # can use its own initial canvas height to measure the available space.
 stage="""<MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>"""
-assert cases.count(stage)==1
-cases=cases.replace("mode==='result'?\n        "+stage+":<Matches/>","<Matches/>")
-assert stage not in cases
+result_branch="mode==='result'?\n        "+stage+":<Matches/>"
+assert cases.count(result_branch)==1
+cases=cases.replace(result_branch, "<Matches/>")
 catalog="""<ScrollView contentContainerStyle={{gap:16}}>
       {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches/>}
     </ScrollView>"""
