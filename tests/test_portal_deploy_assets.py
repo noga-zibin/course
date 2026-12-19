@@ -4,7 +4,7 @@ import shutil
 from fastapi.testclient import TestClient
 
 from game_platform import api
-from game_platform.deploy.retain_portal_entry_scripts import archive_scripts, retain_entry_scripts
+from game_platform.deploy.retain_portal_entry_scripts import archive_assets, retain_entry_scripts
 
 
 def test_portal_deploy_keeps_two_previous_hashed_entry_scripts(tmp_path):
@@ -77,6 +77,7 @@ def test_older_pages_can_load_entry_and_lazy_scripts_after_release_cleanup(tmp_p
     bundle = "_expo/static/js/web"
     prefix = f"/static/app/{bundle}/"
     lazy = f"presentation-{'f' * 32}.js"
+    picture = f"assets/assets/frames/frame.{'1' * 32}.png"
     entries = [f"index-{letter * 32}.js" for letter in "abcd"]
     for name in entries:
         release = tmp_path / name / "app"
@@ -86,11 +87,14 @@ def test_older_pages_can_load_entry_and_lazy_scripts_after_release_cleanup(tmp_p
         (release / "entry.json").write_text(json.dumps({"scripts": [prefix + name]}))
         if active.exists():
             previous = active.resolve()
-            archive_scripts(previous, archive)
+            archive_assets(previous, archive)
             retain_entry_scripts(previous, release)
             active.unlink()
             shutil.rmtree(previous)
         else:
+            (release / picture).parent.mkdir(parents=True)
+            (release / picture).write_bytes(b"old image")
+            (release / lazy).write_text("wrong directory")
             (scripts / lazy).write_text("render()")
             (scripts / "debug.js").write_text("unversioned")
             (scripts / f"link-{'e' * 32}.js").symlink_to(scripts / lazy)
@@ -98,18 +102,20 @@ def test_older_pages_can_load_entry_and_lazy_scripts_after_release_cleanup(tmp_p
         active.symlink_to(release)
 
     assert not (active / bundle / entries[0]).exists()
-    assert (archive / entries[0]).stat().st_ino == first_inode
-    assert {file.name for file in archive.iterdir()} == {*entries[:-1], lazy}
-    (archive / entries[-1]).write_text("should never override the selected release")
-    (archive / "debug.js").write_text("not public")
+    archived = archive / bundle
+    assert (archived / entries[0]).stat().st_ino == first_inode
+    assert {file.name for file in archived.iterdir()} == {*entries[:-1], lazy}
+    (archived / entries[-1]).write_text("should never override the selected release")
+    (archived / "debug.js").write_text("not public")
     link = f"link-{'e' * 32}.js"
-    (archive / link).symlink_to(archive / lazy)
-    with TestClient(api.create_app(portal_script_archive=archive)) as client:
+    (archived / link).symlink_to(archived / lazy)
+    with TestClient(api.create_app(portal_asset_archive=archive)) as client:
         for name in entries:
             response = client.get(prefix + name)
             assert response.status_code == 200
             assert "javascript" in response.headers["content-type"]
             assert response.text == f"load('{name}')"
+        assert client.get("/static/app/" + picture).content == b"old image"
         assert client.get(prefix + lazy).text == "render()"
         assert client.get(prefix + "debug.js").status_code == 404
         assert client.get(prefix + link).status_code == 404

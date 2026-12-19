@@ -1,4 +1,4 @@
-"""Keep immutable Expo scripts available to older Portal pages."""
+"""Keep immutable Expo assets available to older Portal pages."""
 
 import json
 import os
@@ -7,29 +7,29 @@ import re
 import sys
 
 ENTRY_PREFIX = "/static/app/"
-SCRIPT_ARCHIVE = Path("/opt/game-platform/portal-scripts")
+ASSET_ARCHIVE = Path("/opt/game-platform/portal-assets")
 HASHED_SCRIPT = re.compile(r"_expo/static/js/web/[a-zA-Z0-9_.-]+-[a-f0-9]{16,64}\.js")
+HASHED_IMAGE = re.compile(r"assets/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_.-]+\.[a-f0-9]{32}\.png")
 # Keep the release-local manifest and deployment probes bounded. Older scripts
 # remain available from the shared archive even after a release is removed.
 MAX_PREVIOUS_GENERATIONS = 2
 
 
-def archive_scripts(app: Path, archive: Path) -> None:
-    """Pin the outgoing release's entry points and lazy chunks once per hash."""
-    directory = app / "_expo/static/js/web"
-    if not directory.is_dir():
-        return
-    if directory.resolve() != app.resolve() / "_expo/static/js/web":
-        raise ValueError("Unexpected symlink inside Portal script directory")
-    if not archive.exists():
-        archive.mkdir(exist_ok=True)
-        archive.chmod(0o755)  # The tested-release workflow stages with umask 077.
-    for source in directory.iterdir():
-        if not HASHED_SCRIPT.fullmatch(source.relative_to(app).as_posix()):
+def is_archivable_asset(relative: str) -> bool:
+    return bool(HASHED_SCRIPT.fullmatch(relative) or HASHED_IMAGE.fullmatch(relative))
+
+
+def archive_assets(app: Path, archive: Path) -> None:
+    """Pin the outgoing release's entry points, lazy chunks and images once per hash."""
+    # Walk from the app root without following directory symlinks.
+    for source in app.rglob("*"):
+        relative = source.relative_to(app).as_posix()
+        if not is_archivable_asset(relative) or source.is_symlink() or not source.is_file():
             continue
-        if source.is_symlink() or not source.is_file():
-            continue
-        target = archive / source.name
+        target = archive / relative
+        if target.parent.resolve() != target.parent.absolute():
+            raise ValueError("Unexpected symlink in the Portal archive")
+        target.parent.mkdir(parents=True, exist_ok=True)
         try:
             os.link(source, target, follow_symlinks=False)
         except FileExistsError:
@@ -86,6 +86,9 @@ def retain_entry_scripts(active_app: Path, next_app: Path) -> None:
 
 
 if __name__ == "__main__":
+    # The tested-release workflow uses umask 077. The web worker needs to
+    # traverse the public archive and read the recent entry manifest.
+    os.umask(0o022)
     active = Path(sys.argv[1]).resolve()
-    archive_scripts(active, SCRIPT_ARCHIVE)
+    archive_assets(active, ASSET_ARCHIVE)
     retain_entry_scripts(active, Path(sys.argv[2]))
