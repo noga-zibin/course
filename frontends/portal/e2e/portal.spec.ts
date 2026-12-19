@@ -329,6 +329,8 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await next.click();await page.getByTestId('history-end').click();await expect(caption).toHaveText(captions[6]!);
   await page.setViewportSize({width:900,height:600});
   await expect(body).toHaveCount(0);
+  await footer.scrollIntoViewIfNeeded();
+  await expect(next).toBeInViewport({ratio:1});
 });
 
 test('full localized instructions remain available between public turns, at game end and read-only replay',async({page,request})=>{

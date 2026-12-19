@@ -135,6 +135,10 @@ async function capture(page:Page,line:number){
     for(const el of document.querySelectorAll('body *')){
       if(!visible(el))continue;
       if(el instanceof SVGGeometryElement)graphics.push(el.outerHTML);
+      if(el instanceof HTMLVideoElement){
+        const camera=el.srcObject instanceof MediaStream?el.srcObject.getVideoTracks()[0]:undefined;
+        graphics.push([el.videoWidth,el.videoHeight,el.readyState,el.paused,camera?.enabled].join('/'));
+      }
       let fiber=host(el);
       while(fiber&&!visited.has(fiber)){
         visited.add(fiber);

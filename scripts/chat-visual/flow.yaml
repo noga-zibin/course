@@ -20,7 +20,12 @@ appId: ${APP_ID}
     above: '.*Good morning.*'
 - takeScreenshot: 01-history
 - tapOn: 'Message.*'
-- inputText: 'Typing a reply'
+# Give iOS time to switch out of the initial shifted keyboard. On loaded
+# simulators XCTest sometimes returns from typing after just the first key.
+- waitForAnimationToEnd
+- inputText: 'T'
+- waitForAnimationToEnd
+- inputText: 'yping a reply'
 - waitForAnimationToEnd
 - takeScreenshot: 02-keyboard
 - tapOn: 'Send'
