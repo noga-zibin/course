@@ -68,3 +68,15 @@ def action_visible(key, previous, image):
     delta = ImageChops.difference(content(previous), content(image))
     mask = ImageChops.lighter(*delta.split()[:2])
     return sum(ImageChops.lighter(mask, delta.getchannel('B')).histogram()[25:]) >= 100
+
+
+def tablet_navigation_visible(image):
+    # On the API 35 image the back, home and overview buttons belong in
+    # the 56dp taskbar. When the launcher dies, a solid strip remains and
+    # the buttons float over the composer instead. Check only the system
+    # area, below the rounded window corners and away from app content.
+    w, h = image.size
+    scale = 2 if w in (1640, 2752) else 1
+    bar = image.crop((w*2//3, h-44*scale, w-16*scale, h-12*scale)).convert('L')
+    low, high = bar.getextrema()
+    return high-low > 64

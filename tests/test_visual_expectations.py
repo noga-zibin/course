@@ -89,3 +89,17 @@ def test_reordered_captures_cannot_be_relabelled(tmp_path):
     manifest.write_text(json.dumps({"states": dict.fromkeys(keys)}))
     with pytest.raises(ValueError, match="capture order"):
         list(screens.captures("phone", tmp_path))
+
+
+@pytest.mark.parametrize('width,height', [(1640,2360), (2752,2064)])
+def test_android_tablet_controls_must_be_below_the_composer(width, height):
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    image = Image.new("RGB", (width, height), "#141b27")
+    image.paste("#ececef", (0, height-112, width, height))
+    x = width*3//4
+    image.paste("#777777", (x, height-156, x+32, height-124))
+    assert not notice.tablet_navigation_visible(image)
+    image.paste("#444444", (x, height-72, x+32, height-40))
+    assert notice.tablet_navigation_visible(image)

@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 import sys
 from PIL import Image, ImageDraw, ImageFont
-from notice import PRE_ACTION, action_visible, picker_error
+from notice import PRE_ACTION, action_visible, picker_error, tablet_navigation_visible
 
 cases = json.loads(Path(__file__).with_name('cases.json').read_text())
 keys = [key for group in cases.values() for key in group]
@@ -39,7 +39,11 @@ for size in sizes:
                         with Image.open(previous) as before:
                             if not action_visible(key, before, image):
                                 failures.append(f'{folder.name}/{path.name}: stale frame after {key}')
-                if keys[int(path.stem)]=='platform-chat-games' and not picker_error(image):
+                if (platform=='android' and size!='phone' and
+                        key in ('platform-chat-games','platform-chat-games+Done','thread','group','thread+Emoji') and
+                        not tablet_navigation_visible(image)):
+                    failures.append(f'{folder.name}/{path.name}: missing Android taskbar below composer')
+                if key=='platform-chat-games' and not picker_error(image):
                     failures.append(f'{folder.name}/{path.name}: game picker error is not visible')
                 if keys[int(path.stem)].startswith('reader-'):
                     body=image.crop((0,round(image.height*.16),image.width,round(image.height*.85)))

@@ -34,16 +34,13 @@ def wait_for(field, value, seconds):
 
 
 def check_android_focus():
-    # Quickstep occasionally stalls after switching to a new display size.
-    # Dismiss only the emulator launcher error. Never hide a client failure.
-    for attempt in range(3):
+    # Quickstep owns the tablet taskbar. Stopping it moves Android's nav
+    # buttons into the app, even if the activity still has focus.
+    for attempt in range(4):
         focus = subprocess.check_output(
             ['adb','shell','dumpsys window | grep mCurrentFocus= || true'],text=True).strip()
-        if 'com.android.launcher3' not in focus and 'Not Responding' not in focus and 'Application Error' not in focus:
+        if 'fun.buildplay.debug' in focus and 'Not Responding' not in focus and 'Application Error' not in focus:
             return
-        if 'com.android.launcher3' in focus:
-            print('Replacing stalled emulator launcher',focus,flush=True)
-            subprocess.run(['adb','shell','am','force-stop','com.android.launcher3'],check=True)
         time.sleep(.6)
     raise RuntimeError('Unexpected foreground window: '+focus)
 
@@ -104,8 +101,6 @@ def incomplete_ios(index, result):
 errors = []
 try:
     wait_for('ready', True, 120)
-    if android:
-        subprocess.run(['adb','shell','am','force-stop','com.android.launcher3'],check=True)
     for index,key in enumerate(keys):
         for attempt in range(3):
             if android:

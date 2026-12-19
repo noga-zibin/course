@@ -11,9 +11,9 @@ gh workflow run chat-visual.yml --ref main -f build_run=RUN_ID -f matched_sizes=
 
 | Logical size | WebKit | iOS simulator | Android emulator |
 |---|---|---|---|
-| Phone, 393 × 852 | 3× | iPhone 16 | 480 dpi |
-| Tablet, 820 × 1180 | 2× | iPad Air 11-inch | 320 dpi |
-| Laptop, 1376 × 1032 | 2× | iPad Pro 13-inch in landscape | 320 dpi |
+| Phone, 393 × 852 | 3× | iPhone 16 | Pixel 7, 480 dpi |
+| Tablet, 820 × 1180 | 2× | iPad Air 11-inch | Pixel Tablet, 320 dpi |
+| Laptop, 1376 × 1032 | 2× | iPad Pro 13-inch in landscape | Pixel Tablet, 320 dpi |
 
 The wide native views exercise tablet layouts at laptop dimensions. The native clients retain their own system bars, safe areas and fonts. Use `sizes=phone` for a faster review of just the first row. Add `-f recovery_only=true` to run only settings, recovery and the related store screens, numbered from 000 in that run’s inventory. Leave this option off for full reviews.
 

@@ -37,6 +37,10 @@ echo "export {uploadFile} from '../../fixture';" > src/platform/chat-share.nativ
 if [[ ${MATCHED_SIZES:-false} == true ]]; then
   sed -i "s/randomUUID()+'-'+clean/'a8888f08-95ae-4a01-851d-693a19271118-'+clean/" src/ui/ChatAttachment.native.tsx
   grep -q a8888f08 src/ui/ChatAttachment.native.tsx
+  # Freeze the blinking caret in matched captures only. Preserve focus,
+  # predictive text, keyboard, draft and the production submit action.
+  sed -i 's/value={draft} maxLength={2000}/caretHidden value={draft} maxLength={2000}/' src/ui/Chats.tsx
+  grep -q 'caretHidden value={draft}' src/ui/Chats.tsx
 fi
 CI=1 npx --no-install expo export --platform all --output-dir "$tmp/dist"
 mkdir -p "$tmp/native"
