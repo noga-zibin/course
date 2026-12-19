@@ -53,6 +53,9 @@ session and one lead author session, plus up to twenty fresh
 sandboxed specialists. Only the creation lead should log `creation=true`
 and `RuntimeMaxSec=3660`. The one-hour authoring budget starts after catalog
 review and includes specialist work, play, repairs and resumed sessions.
+Two specialists marked `paired=true` can draft tests or translate disjoint
+sets of languages within one specialist resource budget. Check
+`translations_reused` for unchanged and pending entry counts after repairs.
 Require both rules and UI mechanic checks, an affirmative
 independent decision and the explicit publish call against the local listener.
 For a new game with 12 or more mechanics, the reviewer can reject the

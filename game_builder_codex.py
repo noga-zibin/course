@@ -42,10 +42,10 @@ class CodexInterrupted(CodexError):
     """The runner can start a fresh session for the same request."""
 
 
-def command(unit, *, web_search=False, creation=False, paired_tester=False):
+def command(unit, *, web_search=False, creation=False, paired_specialist=False):
     # No shared home, user identity, VM configuration or automation credentials.
     # The host mediates local API calls. The CLI needs DNS and the model provider.
-    share = 2 if paired_tester else 1
+    share = 2 if paired_specialist else 1
     properties = [
         f"CPUQuota={50//share}%", f"MemoryMax={800//share}M", "MemorySwapMax=0", f"TasksMax={64//share}",
         "Nice=10", "IOSchedulingClass=idle", "UMask=0077", "LimitNOFILE=1024",
@@ -293,7 +293,7 @@ def builder_login(account):
     return {"accessToken": tokens["access_token"], "chatgptAccountId": tokens["account_id"]}
 
 
-def run_codex(user, instructions, prompt, *, web_search=False, paired_tester=False, **options):
+def run_codex(user, instructions, prompt, *, web_search=False, paired_specialist=False, **options):
     import pwd
     account = pwd.getpwnam(user)
     if not account.pw_uid:
@@ -303,7 +303,7 @@ def run_codex(user, instructions, prompt, *, web_search=False, paired_tester=Fal
         login = builder_login(account)
         creation = options.get("creation_deadline") is not None and any(
             tool["name"] == "test_game_draft" for tool in options.get("tools", ()))
-        args = command(unit, web_search=web_search, creation=creation, paired_tester=paired_tester)
+        args = command(unit, web_search=web_search, creation=creation, paired_specialist=paired_specialist)
         with subprocess.Popen(args, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
             session = Session(process)

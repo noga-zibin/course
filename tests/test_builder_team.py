@@ -11,6 +11,32 @@ def host(respond):
                           lambda *a, **kw: None, lambda: None)
 
 
+@pytest.mark.parametrize("overlap", [False, True])
+def test_long_translation_splits_exact_locales_without_exposing_tools_or_spending_review_slots(overlap):
+    from threading import Barrier
+
+    barrier = Barrier(2, timeout=10)
+    source = {"metadata": ["word " * 700], "captions": [], "client": []}
+    schema = team.record(**{locale: team.TEXT for locale in ("a", "b", "c")})
+
+    def respond(instructions, prompt, **options):
+        assert options["paired_specialist"]
+        assert not options["tools"] and not options["web_search"] and not options["security_review"]
+        data = json.loads(prompt)
+        assert data["text"] == source and data["source_language"] == "en"
+        assert data["locales"] == options["schema"]["required"]
+        barrier.wait()
+        return json.dumps({k: k for k in ("abc" if overlap else data["locales"])})
+
+    build = host(respond)
+    assert build.translate({}, "en", "Title", schema) is None
+    translated = build.translate(source, "en", "Title", schema)
+    assert translated == (None if overlap else {"a": "a", "b": "b", "c": "c"})
+    assert build.count == 2 and not build.authorized
+    build.count = team.MAX_SPECIALISTS - team.MAX_REVIEWS - 2
+    assert build.translate(source, "en", "Title", schema) is None
+
+
 def test_specialists_cannot_delegate_or_consume_the_review_reserve():
     calls = []
 
@@ -626,7 +652,7 @@ def test_large_checklist_keeps_sections_provisional_until_full_replay(monkeypatc
     def respond(instructions, prompt, **options):
         section = json.loads(prompt)["plan"]["mechanics"]
         assignments.append(section)
-        assert options["paired_tester"] and options["tools"] == [team.EXPLORE]
+        assert options["paired_specialist"] and options["tools"] == [team.EXPLORE]
         assert "Number its mechanics locally" in instructions
         assert not build.cases and not build.results and build.authorized is None
         if len(assignments) <= 2:

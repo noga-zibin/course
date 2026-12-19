@@ -159,7 +159,7 @@ def run(work, sock, args):
         args_cli = command(unit, **kwargs)
         runtime = next(arg for arg in args_cli if arg.startswith("RuntimeMaxSec="))
         note('session', unit=unit, creation=bool(kwargs.get("creation")), runtime=runtime,
-             paired=bool(kwargs.get("paired_tester")))
+             paired=bool(kwargs.get("paired_specialist")))
         return ['sudo','-n', *args_cli]
     cli.command = isolated
     models = []

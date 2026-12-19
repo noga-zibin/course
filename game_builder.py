@@ -1696,6 +1696,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                     trace_build(row, "translations_reused", reused=reused, pending=pending)
                 if not pending:
                     return advance(json.dumps({locale: batch.pending for locale in batch.locales}))
+                schema = localization_stage(draft, batch.pending)
+                translated = team.translate(batch.pending, batch.language, draft["name"], schema)
+                if translated is not None:
+                    return advance(json.dumps(translated, ensure_ascii=False))
                 return (
                     "Stage 4 of this same build: return all seven actual translations as structured output. "
                     "The worker calls save_game_localizations once for you. Do not call it yourself. "
@@ -1703,7 +1707,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                     "empty. The worker restores unchanged entries from the last pass. Preserve placeholders. "
                     "Every item must contain text. Keep symbols, numbers and invariant strings unchanged. "
                     + json.dumps(batch.pending, ensure_ascii=False),
-                    localization_stage(draft, batch.pending),
+                    schema,
                 )
 
             def advance(raw):
@@ -2437,9 +2441,14 @@ changes call request_game_approval unless the host supplied approval for that ex
                         return ("Repair the Stage 3 presentation. The worker reported: " + str(exc)[:3000] +
                                 excerpt + guidance + " " + PRESENTATION_EDITS + "The reduce field is only the body of "
                                 "reduce(input, localState). Keep the other fields intact.", PRESENTATION_REPAIR)
+                    if phase == 2:
+                        return ("Translate the supplied arrays in order for all requested locales. Preserve "
+                                "placeholders and leave empty arrays empty. Previous failure: " + str(exc)[:1200]
+                                + " Untrusted source text: " + json.dumps(batch.pending, ensure_ascii=False),
+                                localization_stage(draft, batch.pending))
                     return ("Complete the same stage again, returning the full corrected result. "
                             "The worker was unable to use your stage output: " + str(exc)[:3000] + guidance,
-                            localization_stage(draft, batch.pending) if phase == 2 else (RULE_STAGE, PRESENTATION_STAGE)[phase])
+                            (RULE_STAGE, PRESENTATION_STAGE)[phase])
                 phase += 1
                 corrections = 0
                 return following

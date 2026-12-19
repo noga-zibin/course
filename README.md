@@ -962,8 +962,8 @@ separate per-build directory.
 Each turn runs under a temporary Linux identity in a restricted systemd
 unit. The isolated CLI has half a CPU core, 800 MiB of memory without swap,
 64 tasks, a 128 MiB temporary workspace with 4,096 inodes, 16 MiB of shared
-memory and a 32 MiB file limit. For larger checklists up to two isolated
-testers can draft cases concurrently. Each gets half the specialist CPU,
+memory and a 32 MiB file limit. For larger checklists or translation batches,
+two isolated specialists can work concurrently. Each gets half the specialist CPU,
 memory, tasks, workspace, inodes and shared memory. The host runs their
 checks serially and replays the combined suite. Catalog checks have 15 minutes. After the
 catalog check, a new game has one hour for authoring, specialist calls,
