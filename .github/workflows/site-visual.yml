@@ -23,8 +23,10 @@ jobs:
           npm --prefix frontends/portal ci
           cp scripts/site-visual/babel.cjs frontends/portal/babel.config.js
           node scripts/site-visual/static.cjs
+          cp scripts/site-visual/components.tsx frontends/portal/
+          sed -i "s|registerRootComponent(App);|registerRootComponent(new URLSearchParams(location.search).has('visual-case') ? require('./components').default : App);|" frontends/portal/index.ts
           npm run build:portal
-          cp scripts/site-visual/{public.spec.ts,chat-extra.spec.ts,screens.spec.ts,visual-fixture.ts} frontends/portal/e2e/
+          cp scripts/site-visual/{components.spec.ts,public.spec.ts,chat-extra.spec.ts,screens.spec.ts,visual-fixture.ts} frontends/portal/e2e/
           node scripts/site-visual/prepare.cjs
           tar -czf visual.tar.gz static/app static/*.js static/shared/*.js frontends/portal/e2e
       - uses: actions/upload-artifact@v4
@@ -88,6 +90,9 @@ jobs:
       - run: pip install "Pillow>=12,<13"
       - run: python3 scripts/site-visual/report.py evidence | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+      - if: inputs.focus != 'chat'
+        run: python3 scripts/site-visual/compare.py evidence | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -96,6 +101,9 @@ jobs:
             evidence/index.html
             evidence/coverage.json
             evidence/frames.json
+            evidence/layouts.json
+            evidence/before
+            evidence/candidate
             evidence/sheets
             evidence/*/shots
           retention-days: 14

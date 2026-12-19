@@ -59,7 +59,7 @@ for group,images in sorted(frames.items()):
                 draw.text((x+1,y+1),f"{index+1} L{data['line']}",fill='white',font_size=12)
                 deviation=max(ImageStat.Stat(image).stddev)
                 review.append(dict(sheet=slug,cell=index+1,image=path,line=data['line'],title=data['title'],
-                                   near_blank=deviation<3))
+                                   overflow=data.get('overflow',[]),near_blank=deviation<3))
         sheet.crop((0,0,sheet.width,y+height+17)).save(sheets/(slug+'.jpg'),quality=89)
 (root/'frames.json').write_text(json.dumps(review))
 for site,tag in sites.items():

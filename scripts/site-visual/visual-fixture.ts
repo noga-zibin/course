@@ -56,6 +56,7 @@ export async function visualCheckpoint(line:number){
   if(line&&info.file.endsWith('storage-quota.spec.ts'))return;
   const shot=await page.evaluate(()=>{
     const sites=new Set<string>(),visited=new Set<any>(),elements:string[]=[];
+    const overflow:string[]=[];
     const visible=(el:Element)=>{
       const rect=el.getBoundingClientRect();
       const l=Math.max(0,rect.x),r=Math.min(innerWidth,rect.right),t=Math.max(0,rect.y),b=Math.min(innerHeight,rect.bottom);
@@ -76,23 +77,29 @@ export async function visualCheckpoint(line:number){
       const role=el.getAttribute('role')||el.tagName.toLowerCase();
       if(['div','span','path','svg','g','br'].includes(role))continue;
       const rect=el.getBoundingClientRect();
-      elements.push([role,Math.round(rect.left),Math.round(rect.top),el.getAttribute('aria-checked'),el.getAttribute('aria-expanded'),
+      if(rect.left<-1||rect.right>innerWidth+1)overflow.push(role+' '+Math.round(rect.left)+'..'+Math.round(rect.right));
+      elements.push([role,el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement?el.value:'',
+        Math.round(rect.left),Math.round(rect.top),el.getAttribute('aria-checked'),el.getAttribute('aria-expanded'),
         el.getAttribute('aria-selected'),el.getAttribute('aria-disabled'),el===document.activeElement].join('/'));
     }
-    return {sites:[...sites].sort(),elements,text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY};
+    return {sites:[...sites].sort(),elements,overflow,text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY};
   }).catch(()=>null);
   if(!shot||(!shot.text&&!shot.elements.length))return;
   const signature=createHash('sha256').update(JSON.stringify(shot)).digest('hex');
   if(seen.has(signature))return;
-  seen.add(signature);
+
   const spec=path.basename(info.file,'.spec.ts');
   const key=[info.project.name,spec,info.testId.slice(-10),info.retry].join('-');
   const stem=key+'-'+String(++number).padStart(3,'0');
   const out=path.join(directory,'shots',spec);
   fs.mkdirSync(out,{recursive:true});
   const image=await page.screenshot({type:'jpeg',quality:85,scale:'css',timeout:6000,caret:'hide'}).catch(()=>null);
-  if(!image)return;
+  if(!image){
+    if(!page.isClosed())console.warn('Capture interrupted',spec,line);
+    return;
+  }
+  seen.add(signature);
   fs.writeFileSync(path.join(out,stem+'.jpg'),image);
   fs.writeFileSync(path.join(out,stem+'.json'),JSON.stringify({title:info.title,project:info.project.name,line,
-    sites:shot.sites,width:shot.width,height:shot.height,controls:shot.elements.length}));
+    sites:shot.sites,width:shot.width,height:shot.height,controls:shot.elements.length,overflow:shot.overflow}));
 }

@@ -1,6 +1,13 @@
 import {test,expect,type Page} from '@playwright/test';
 import {createUser,loginAs,stubEmptyInbox,uniqueName} from './helpers';
 
+test.beforeEach(async({page})=>{
+  // Intentional server errors may open the real diagnostic consent dialog.
+  const decline=page.getByRole('button',{name:/Don.t send/,exact:true});
+  await page.addLocatorHandler(decline,async()=>{await decline.click();});
+  page.setDefaultTimeout(10000);
+});
+
 test.beforeEach(async({page,baseURL})=>{
   if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
   await stubEmptyInbox(page);
@@ -114,3 +121,93 @@ for(const mode of ['Audio','Video']){
     await expect(button('End call')).toHaveCount(0);
   });
 }
+
+test('call recipient limits, blocked users and retrying saved contacts',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Call organizer')));
+  let attempts=0;
+  await page.route("**/storage/capabilities",route=>route.fulfill({json:{saved_contacts:true}}));
+  await page.route('**/messenger/people',route=>route.fulfill({json:[
+    ...Array.from({length:8},(_,i)=>({name:'Friend '+(i+1),is_friend:true,id:'f'+i})),
+    {name:'Blocked player',blocked:true,id:'blocked'},
+  ]}));
+  await page.route('**/messenger/contacts/refresh',async route=>{
+    if(++attempts===1){
+      await new Promise(resolve=>setTimeout(resolve,600));
+      return route.fulfill({status:400,json:{detail:'Contacts temporarily unavailable'}});
+    }
+    return route.fulfill({json:{matches:[],next:null,contacts:Array.from({length:51},(_,i)=>({
+      name:'Invitee '+(i+1),identifiers:['invitee'+i+'@example.test'],
+    }))}});
+  });
+  await page.goto('/portal#calls');
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('New call').click();
+  await expect(button('Audio call')).toBeDisabled();
+  await expect(button('Video call')).toBeDisabled();
+  await expect(page.getByText('Could not load saved contacts.')).toBeVisible();
+  await button('Retry').click();
+  await expect(page.getByText('0 on BuildPlay · 51 to invite')).toBeVisible();
+  for(let i=0;i<8;i++){
+    await button('Select').first().click();
+  }
+  await expect(page.getByText('Choose up to seven other players.')).toBeVisible();
+  await button('Remove').first().click();
+  await expect(button('Audio call')).toBeEnabled();
+  await button('Unblock').scrollIntoViewIfNeeded();
+  await expect(button('Unblock')).toBeInViewport();
+  await button('More contacts').scrollIntoViewIfNeeded();
+  await expect(button('More contacts')).toBeInViewport();
+  await button('More contacts').click();
+  await expect(page.getByText('Invitee 51',{exact:true})).toBeVisible();
+});
+
+test('earlier conversation history, emoji and attachment viewers including recoverable errors',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Attachment viewer'));
+  await loginAs(page,user);
+  const room={id:'c'.repeat(64),members:{[user.id]:'Sam',peer:'Ada'},title:''};
+  const thread='/messenger/rooms/'+room.id;
+  const files=['notes.txt','download.bin','tone.wav','unavailable.txt'];
+  const now=Date.now();
+  const items=files.map((text,i)=>({room,id:'file'+i,sender:'peer',kind:'file',text,stamp:now-5000+i}));
+  await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
+  await page.route('**/messenger/acknowledge',r=>r.fulfill({json:{ok:true}}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>{
+    const before=route.request().url().includes('before=');
+    return route.fulfill({json:{items:before?[{room,id:'earlier',sender:'peer',kind:'match',text:'invite',game_name:'Tic-tac-toe',
+      stamp:now-86400000,match_event:'invited'}]:items,room,older:before?null:1}});
+  });
+  let retry=false;
+  await page.route('**'+thread+'/attachments/**',async route=>{
+    const url=route.request().url();
+    if(url.endsWith('file3')&&!retry){
+      retry=true;
+      return route.fulfill({status:404});
+    }
+    if(url.endsWith('file1'))return route.fulfill({contentType:'application/octet-stream',body:'binary'});
+    if(url.endsWith('file2'))return route.fulfill({contentType:'audio/wav',body:'deliberately invalid sample'});
+    await new Promise(resolve=>setTimeout(resolve,750));
+    return route.fulfill({contentType:'text/plain',body:'Example attachment text'});
+  });
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await page.goto('/portal#chat='+room.id);
+  await button('Earlier messages').click();
+  await expect(page.getByText('Game invitation',{exact:true})).toBeVisible();
+  await button('Emoji').click();
+  await expect(button('🐶')).toBeVisible();
+  await button('Emoji').click();
+  for(const file of files){
+    await button(file).click();
+    if(file==='unavailable.txt'){
+      await expect(page.getByText('Attachment unavailable')).toBeVisible();
+      await button('Retry attachment').click();
+    }
+    if(file.endsWith('.txt')){
+      await expect(page.getByText('Example attachment text')).toBeVisible();
+    }else if(file.endsWith('.bin')){
+      await expect(page.getByText('Download this file to open it on your device.')).toBeVisible();
+    }else{
+      await expect(page.getByText('This audio could not be played.')).toBeVisible();
+    }
+    await button('Close dialog').click();
+  }
+});
