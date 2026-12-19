@@ -340,3 +340,67 @@ for(const event of ['audio','video']){
     await expect(dialog).toBeHidden();
   });
 }
+
+test('call WebView displays local and remote cameras, compact locations and departure',async({page})=>{
+  // Substitute only the native transport and media streams. The page and
+  // bridge handlers are the exact files loaded by the native call overlay.
+  await page.addInitScript(()=>{
+    const w=window as any;
+    w.ReactNativeWebView={postMessage(raw:string){
+      const message=JSON.parse(raw);
+      if(message.type==='ready')w.mediaReady=true;
+      if(message.type==='request')w.buildPlayMedia({type:'result',id:message.id,value:{ok:true}});
+    }};
+  });
+  await page.goto('/static/call-media.html');
+  await page.waitForFunction(()=>(window as any).mediaReady);
+  await page.evaluate(()=>{
+    const w=window as any;
+    function camera(color:string){
+      const canvas=document.createElement('canvas');
+      canvas.width=320;canvas.height=240;
+      const ctx=canvas.getContext('2d')!;
+      const stream=canvas.captureStream(10);
+      const draw=()=>{
+        ctx.fillStyle=color;ctx.fillRect(0,0,320,240);
+        ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(160,120,27,0,2*Math.PI);ctx.fill();
+      };
+      draw();const timer=setInterval(draw,100);
+      stream.getTracks()[0].addEventListener('ended',()=>clearInterval(timer));
+      return stream;
+    }
+    const local=camera('#38796f'),peer=camera('#6a58a4');
+    w.BuildPlayCall.start=({changed,request,ended}:any)=>{
+      changed({account:local,peer});
+      void request('GET','status');
+      w.leave=()=>changed({account:local});
+      return {camera:(enabled:boolean)=>{local.getVideoTracks()[0].enabled=enabled;},
+        mute:(value:boolean)=>{w.muted=value;},close:()=>{
+          changed({});[local,peer].forEach(s=>s.getTracks().forEach(t=>t.stop()));ended();
+        }};
+    };
+    w.buildPlayMedia({type:'start',me:'account',members:{peer:'Ada'}});
+  });
+  for(const tile of ['You','Ada']){
+    const card=page.locator('article').filter({hasText:tile});
+    await expect(card.locator('video')).toHaveJSProperty('videoWidth',320);
+    await expect(card).toBeInViewport({ratio:1});
+  }
+  await page.evaluate(()=>{
+    const send=(window as any).buildPlayMedia;
+    send({type:'layout',compact:true,positions:{account:{x:20,y:20},peer:{x:150,y:20}}});
+    send({type:'mute',value:true});send({type:'camera',value:false});
+  });
+  await expect(page.locator('main.compact article').last()).toHaveCSS('left','150px');
+  await expect(page.getByText('Ada')).toBeVisible();
+  await page.evaluate(()=>{
+    const w=window as any;
+    w.buildPlayMedia({type:'camera',value:true});
+    w.buildPlayMedia({type:'layout',compact:false,positions:{}});
+    w.leave();
+  });
+  await expect(page.locator('article')).toHaveCount(1);
+  await expect(page.getByText('You')).toBeInViewport();
+  await page.evaluate(()=>(window as any).buildPlayMedia({type:'close'}));
+  await expect(page.locator('article')).toHaveCount(0);
+});

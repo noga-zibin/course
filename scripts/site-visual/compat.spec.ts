@@ -29,6 +29,14 @@ test('sandboxed tutorial localizes its heading and input label',async({page})=>{
 test('embedded renderer displays platform board, receives state and unmounts',async({page})=>{
   page.on('pageerror',error=>console.warn('Board error',error.message));
   page.on('requestfailed',request=>console.warn('Board asset',request.url(),request.failure()?.errorText));
+  // Use the same opaque-frame static asset transport as the historical
+  // document regression in renderer.spec.ts. The sandbox cannot request
+  // loopback assets from the address space of the browser test harness.
+  await page.route('**/static/app/**',async route=>{
+    const response=await route.fetch();
+    expect(response.ok()).toBeTruthy();
+    await route.fulfill({response});
+  });
   await page.addScriptTag({url:'/static/declarative-ui.js'});
   await page.evaluate(async()=>{
     const w=window as any;

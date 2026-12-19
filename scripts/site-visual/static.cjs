@@ -5,7 +5,7 @@ const {createInstrumenter}=require('../../frontends/portal/node_modules/istanbul
 fs.mkdirSync('evidence/inventory',{recursive:true});
 for(const file of ['tools/portal-startup.js','static/declarative-ui.js','static/i18n.js',
   'static/site-bug-report.js','static/tutorial-frame.js','static/shared/activity-timestamp.js',
-  'static/shared/bug-report-outbox.js','static/shared/call-engine.js','static/shared/device-storage.js']){
+  'static/shared/bug-report-outbox.js','static/shared/call-engine.js','static/shared/native-call.js','static/shared/device-storage.js']){
   const instrument=createInstrumenter({compact:true,coverageGlobalScope:'globalThis',coverageGlobalScopeFunc:false});
   const source=fs.readFileSync(file,'utf8');
   let code=instrument.instrumentSync(source,file);

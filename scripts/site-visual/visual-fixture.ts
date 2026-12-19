@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 export * from '@playwright/test';
 const directory=path.resolve(__dirname,'../../../evidence');
 const totals:any={};
+const linked=new Map<string,Set<string>>();
 const seen=new Set<string>();
 let current:Page|undefined;
 let number=0;
@@ -176,13 +177,44 @@ async function capture(page:Page,line:number){
   const stem=key+'-'+String(++number).padStart(3,'0');
   const out=path.join(directory,'shots',spec);
   fs.mkdirSync(out,{recursive:true});
+  // Snapshot counters immediately before capture. Preserve the first image
+  // for each hit per worker, separate from the visible React sites. This
+  // does not imply a handler had any observable effect on the page.
+  const executed=await page.evaluate(()=>{
+    const w=window as any;
+    const sent=w.__bpSentHits??=new Map<string,Set<string>>();
+    const delta:Record<string,string[]>={};
+    for(const [file,entry] of Object.entries<any>(w.__coverage__||{})){
+      let done=sent.get(file);
+      if(!done){done=new Set();sent.set(file,done);}
+      const add=(id:string)=>{
+        if(!done.has(id)){done.add(id);(delta[file]??=[]).push(id);}
+      };
+      for(const kind of ['s','f']){
+        for(const key in entry[kind])if(entry[kind][key])add(kind+key);
+      }
+      for(const key in entry.b){
+        const branches=entry.b[key];
+        for(let i=0;i<branches.length;i++)if(branches[i])add('b'+key+'.'+i);
+      }
+    }
+    return delta;
+  }).catch(()=>({}));
   const image=await page.screenshot({type:'jpeg',quality:85,scale:'css',timeout:6000,caret:'hide'}).catch(()=>null);
   if(!image){
     if(!page.isClosed())console.warn('Capture interrupted',spec,line);
     return;
   }
+  const firstHits:Record<string,string[]>={};
+  for(const [file,ids] of Object.entries<string[]>(executed)){
+    let done=linked.get(file);
+    if(!done){done=new Set();linked.set(file,done);}
+    for(const id of ids){
+      if(!done.has(id)){done.add(id);(firstHits[file]??=[]).push(id);}
+    }
+  }
   seen.add(signature);
   fs.writeFileSync(path.join(out,stem+'.jpg'),image);
   fs.writeFileSync(path.join(out,stem+'.json'),JSON.stringify({title:info.title,project:info.project.name,line,
-    sites:shot.sites,width:shot.width,height:shot.height,controls:shot.elements.length,labels:shot.labels,overflow:shot.overflow}));
+    firstHits,sites:shot.sites,width:shot.width,height:shot.height,controls:shot.elements.length,labels:shot.labels,overflow:shot.overflow}));
 }
