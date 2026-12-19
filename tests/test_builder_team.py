@@ -71,11 +71,16 @@ def test_two_step_review_requires_scenarios_and_a_final_uncompacted_verdict(monk
 
     def review(instructions, prompt, *, advance, **options):
         assert options["security_review"] and not options["tools"]
+        assert options["schema"] == team.PRECHECK and "approved" not in team.PRECHECK["properties"]
         assert json.loads(prompt)["completed_scenarios"] == []
         if outcome == "reject":
-            assert advance(bad) is None
-            return bad
-        message, schema = advance(good)
+            rejection = bad.replace("approved", "request_play")
+            assert advance(rejection) is None
+            return rejection
+        if outcome == "pass":
+            unclear = {"request_play": False, "repair": "none", "findings": ["Please run scenarios"]}
+            assert advance(json.dumps(unclear))[1] == team.PRECHECK
+        message, schema = advance(good.replace("approved", "request_play"))
         assert schema == team.VERDICT and "unique-result" in message and build.authorized is None
         if outcome == "premature":
             return good
