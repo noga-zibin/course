@@ -49,7 +49,7 @@ all specialists must use `gpt-6.2-sol` with provider fallback disabled. The `res
 peak token use, the percentage of the model window when available and observed
 compactions. The lead may continue after compaction. A final reviewer that
 compacts must start again before its decision can count. Expect one catalog
-session and one lead author session, plus up to sixteen fresh
+session and one lead author session, plus up to twenty fresh
 sandboxed specialists. Only the creation lead should log `creation=true`
 and `RuntimeMaxSec=3660`. The one-hour authoring budget starts after catalog
 review and includes specialist work, play, repairs and resumed sessions.

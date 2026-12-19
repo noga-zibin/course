@@ -84,6 +84,38 @@ def test_supplemental_path_must_emit_the_first_move_only_at_the_end(draft, cases
     assert "must end by emitting" in report["error"]
 
 
+def test_unlisted_fixture_setup_needs_exact_ui_replay_even_before_final_move(monkeypatch, draft, cases):
+    from game_platform import game_builder_mechanics as mechanics
+
+    # Model a non-exhaustive suggestion list without changing the rules or UI.
+    observe = mechanics._observe
+
+    def suggestions(*args):
+        observation = observe(*args)
+        if observation["ply"] == 3:
+            observation["moves"] = [{"cell": 5}]
+        return observation
+
+    monkeypatch.setattr(mechanics, "_observe", suggestions)
+    script = """
+        const state={...start.state,board:[0,0,-1,1,-1,-1,-1,-1,-1],turn:1,turns:3};
+        yield {fixture:{state,seat:1,ply:3,reason:'Before the fourth placement'}};
+        const r=yield {move:{cell:4},events:[{type:'tap',id:'cell_4'}]};
+        const end=yield {move:{cell:2}};
+        return r.state.board[4]===1 && end.turn===null;
+    """
+    cases[2]["script"] = script
+    result = mechanics._run(draft, CHECKLIST, cases, ui=True)
+    assert result["ok"], result
+    assert result["evidence"][2]["explicit_paths"][0]["ply"] == 3
+    cases[2]["script"] = script.replace("cell_4", "cell_5")
+    result = mechanics._run(draft, CHECKLIST, cases, ui=True)
+    assert not result["ok"] and "must end by emitting" in result["error"], result
+    cases[2]["script"] = script.replace(",events:[{type:'tap',id:'cell_4'}]", "")
+    result = mechanics._run(draft, CHECKLIST, cases, ui=True)
+    assert not result["ok"] and "suggestions" in result["error"], result
+
+
 def test_bot_setup_and_private_view_obey_the_game_contract(draft, cases):
     # Use the starter's identity viewFor through the projected-state path.
     draft["all_state_public"] = False

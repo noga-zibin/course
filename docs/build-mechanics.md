@@ -51,7 +51,7 @@ The reviewer receives the test, the fixture label, setup excerpt and rationale. 
 
 ## UI verification and repairs
 
-Positive and edge tests must finish with an explicit move and return boolean true. The host repeats the suite on the presentation candidate and exercises the final move through the acting player's real UI. It searches offered events for a path that emits the exact move, then replays the path. For complex interactions the final request may include `events`, an array of 1–32 UI events. An explicit path supplied on the case takes precedence.
+Positive and edge tests must finish with an explicit move and return boolean true. The host repeats the suite on the presentation candidate and exercises the final move through the acting player's real UI. It searches offered events for a path that emits the exact move, then replays the path. For complex interactions any submitted move can include `events`, an array of 1–32 UI events. The UI pass replays each explicit path from its own position, even during setup. A manual fixture choice outside a list of suggestions needs such a path and must pass the actual server rules. A separate case-level path is also checked for the final move.
 
 A failed case reports its index, mechanic, seed, move count and a bounded excerpt of the simulated position. A failed UI search also includes a sample of offered events. Keep this evidence inside the isolated Build process. A successful run records counts and the tested move and UI path for each case. A reviewer checks whether that evidence actually supports the requirement. Passing a test alone cannot establish that its assertion is meaningful or that every variation works.
 
@@ -71,13 +71,19 @@ mechanic. The tester sees the original intent and the reviewer verifies it
 again. Array sums beside bounded state excerpts help both agents check counts.
 Ordinary opening and rejection tests cannot be removed. The combined suite must then pass rules and UI verification and receive independent approval. A change in the candidate or the evidence invalidates the previous review decision.
 
-The host starts at most sixteen specialists per authoring request. It reserves room for tests, additional evidence and up to four independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no publishing tools or delegation rights and get at most five minutes each within the overall request deadline.
-The acceptance tester has up to seven minutes for its suite and audit.
+The host starts at most twenty specialists per authoring request. It reserves room for tests, additional evidence and up to six independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no publishing tools or delegation rights and get at most five minutes each within the overall request deadline.
+Each acceptance tester has up to seven minutes for its suite and audit.
+For 12 or more mechanics, up to two isolated testers can draft separate sections
+concurrently within one specialist resource allowance. The host serializes rule
+execution and then runs the combined suite. Before its first successful combined
+pass, a case from an older version of the rules may need a correction. A fresh
+tester must justify any script change and preserve the seed, player count, case
+kind and mechanic. The reviewer receives both scripts and the justification.
 A specialist interruption can retry the identical draft with a fresh tester.
 If the suite already passed, the next tester receives those cases to finish the audit.
 The final reviewer always runs separately at high reasoning effort. The host binds approval to the exact candidate before requesting publication.
 
-Only the acceptance tester can use `explore_position`. It runs a generator against a synthetic match in the same constrained interpreter. It can inspect up to 200 actions across 1–32 consecutive seeds per probe with a 12-second subprocess deadline. Each tester may request up to six probes within its five minutes. The host returns a bounded observation. Probes supply no coverage or authorization. The formal suite always runs separately.
+Only the acceptance tester can use `explore_position`. It runs a generator against a synthetic match in the same constrained interpreter. It can inspect up to 200 actions across 1–32 consecutive seeds per probe with a 12-second subprocess deadline. Each tester may request up to six probes within its seven minutes. The host returns a bounded observation. Probes supply no coverage or authorization. The formal suite always runs separately.
 
 For a long match, use `start_ply` to start a single-seed probe immediately before a recorded walkthrough action. The host supplies the position from its rehearsal of the same rules, seed and player count. Formal cases cannot resume a checkpoint. Probes can separately try the fixture interface.
 

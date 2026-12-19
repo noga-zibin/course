@@ -9,8 +9,8 @@ from threading import Lock
 from game_platform import game_builder_mechanics as checks
 from game_platform.build_policy import CompactedReview, TransientBuildError, verify_revision
 
-MAX_SPECIALISTS = 16
-MAX_REVIEWS = 4
+MAX_SPECIALISTS = 20
+MAX_REVIEWS = 6
 MAX_REPAIRS = 10
 SPECIALIST_SECONDS = 300
 TESTER_SECONDS = 420
@@ -116,6 +116,7 @@ If both code fixes and stronger tests are necessary, choose the code area for re
 put specific requests to the tester in additional_tests. Otherwise leave additional_tests empty.
 The tester asserts rules and views. A supplemental test can also replay explicit UI events
 up to a real move. A successful path emits exactly that move, only at the last event.
+explicit_paths also proves intermediate submissions through their own UI events.
 enabled_before_each_event records control IDs and availability before each event in order.
 For local actions, views_checked records the scene after replaying the offered local_path
 for that seat, without submitting a move. visible_checked proves the listed pieces were
@@ -608,6 +609,8 @@ class BuildTeam:
                     "events:[{type:'tap',id:'...'}, ...]} then assert its specific effects. The host replays "
                     "each event from a fresh scene, rejects unavailable events, premature or mismatched moves, "
                     "and reports button availability before each explicit event to the reviewer. For a drop "
+                    "or a manual choice outside listed suggestions, supply events on that specific move, "
+                    "even during setup. All explicit paths must reach exactly the corresponding server move. For a drop "
                     "include type:'drop', id and piece_id equal to the piece ID, and target_id. "
                     "With one seed, explore_position also replays the final yielded move, automatically "
                     "or via your explicit events. Read ui_path and enabled_before_each_event in the "

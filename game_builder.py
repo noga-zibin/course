@@ -428,6 +428,9 @@ REPAIR_GUIDANCE = (
     "Check the reported failure, a neighboring legal route and a near miss in test_javascript. "
     "For private decisions vary only hidden values and confirm identical public options. "
     "Preserve all earlier repairs. "
+    "Compare every repaired condition with the rules, UI instructions, tutorial and control labels. "
+    "Update all affected explanations, including exceptions and whether prerequisites are alternatives "
+    "or jointly required. "
     "Distinguish platform settlement from game scoring. The host supplies standard payouts "
     "from ctx.pot. Do not remove the adapter or request an API change to alter it. "
     "When a finding concerns missing evidence, ensure the actual UI path works. The host "
@@ -2104,6 +2107,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                         if repair_reason and presentation_fields:
                             phase, repairing, corrections = 1, presentation_fields, 0
                             return ("Update the existing UI and walkthrough for the corrected rules. "
+                                    "Check ui_instructions, captions and labels against the new conditions. "
                                     "Keep matching fields intact. " + PRESENTATION_EDITS +
                                     "\nReview: " + repair_reason + "\nNew rehearsal: " + json.dumps(review)
                                     + "\nPresentation: " + json.dumps(presentation_fields), PRESENTATION_REPAIR)

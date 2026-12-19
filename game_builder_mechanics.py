@@ -60,8 +60,10 @@ schema-valid illegal choices. A fixture must first play a real legal move, so th
 game generates the position being tested. Each rejection returns the unchanged
 observation. Then play a legal alternative with {move:...} and check its effect.
 Fixtures cannot replace the regular positive or negative cases. They test a transition, not reachability.
-The worker finds UI events automatically. For complex gestures you can supply an
-explicit events array of 1–32 UI events with the final move."""
+The worker finds UI events automatically for the final move. For complex gestures
+you can supply an explicit events array of 1–32 UI events with any move. For a
+fixture action outside a list of suggestions supply the actual events. Each such
+sequence must replay through the UI and emit exactly its move in the UI pass."""
 
 
 def validate_mechanics(mechanics):
@@ -133,7 +135,7 @@ def explore_position(draft, *, players, seed, script, seeds=1, checkpoint=None, 
     result = _execute(draft, ["Explore"], [case], ui=ui and seeds == 1, explore=seeds, checkpoint=checkpoint)
     return {k: result[k] for k in ("sample", "seed", "error", "ply", "excerpt", "ui_path",
                                      "enabled_before_each_event", "offered_events", "target_move",
-                                     "views_checked") if k in result}
+                                     "views_checked", "explicit_paths") if k in result}
 
 
 def verify(draft, mechanics, cases, *, ui=False):
@@ -381,6 +383,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     negative = case["kind"] == "negative"
     rejected = []
     inspected = []
+    explicit_paths = []
     fixture = None
     while True:
         ply = ctx["move_count"]
@@ -421,6 +424,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                 sample = {"sample": _excerpt(request, 5000), "ply": ply}
                 if inspected:
                     sample["views_checked"] = inspected
+                if explicit_paths:
+                    sample["explicit_paths"] = explicit_paths
                 if ui is not None and target and "move" in target[3]:
                     path, controls = _ui_path(ui, logic, public, case, target, failure)
                     sample.update(ui_path=_excerpt(path, 2000), enabled_before_each_event=_excerpt(controls, 2000))
@@ -457,6 +462,9 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             raise ValueError("Yield {move:...}, {reject:...} or {bot:'randomMove'|'computerMove'}.")
         if "events" in request:
             _check_path(request["events"])
+            budget -= len(request["events"])
+            if budget < 0:
+                raise ValueError("Explicit UI paths exceed the mechanic action budget.")
         seat = request.get("seat", observation["seat"])
         if type(seat) is not int or not 0 <= seat < case["players"]:
             raise ValueError("Seat must be a zero-based player index.")
@@ -471,8 +479,10 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         failure["attempted"] = _excerpt(move, 500)
         if "reject" in request and fixture and ply == fixture["ply"]:
             raise ValueError("First play a legal setup move so the game generates the choices under test.")
-        if fixture and "reject" not in request and observation["moves"] is not None and move not in observation["moves"]:
-            raise ValueError("Use a move offered from the fixture position.")
+        if (fixture and "reject" not in request and observation["moves"] is not None
+                and move not in observation["moves"] and "events" not in request):
+            raise ValueError("Use a move offered from the fixture position. For a legal manual choice "
+                             "outside the suggestions include events with that move for mandatory UI replay.")
         target = result, ctx, seat, request
         try:
             after = logic.call("applyMove", result["state"], player, move, ctx=ctx, seed=next_seed)
@@ -494,6 +504,12 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             break
         if "reject" in request:
             raise ValueError("Expected rejection but game accepted the illegal move.")
+        if ui is not None and "events" in request:
+            # Validate even intermediate gestures against their own pre-move
+            # position. A final case-level path cannot override this proof.
+            path, _ = _ui_path(ui, logic, public, {"seed": seed}, target, failure)
+            explicit_paths.append({"ply": ply, "seat": seat, "move": _excerpt(move, 320),
+                                   "events": _excerpt(path, 600)})
         if explore:
             history.append((result, ctx, recent.copy()))
         recent.append(_excerpt(move, 180))
@@ -506,6 +522,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         evidence["views_checked"] = inspected
     if rejected:
         evidence["rejected"] = rejected
+    if explicit_paths:
+        evidence["explicit_paths"] = explicit_paths
     if fixture:
         evidence["fixture"] = {"reason": fixture["reason"], "seat": fixture["seat"], "ply": fixture["ply"],
                                "setup_excerpt": _excerpt(fixture["state"], 1000),

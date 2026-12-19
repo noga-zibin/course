@@ -1010,7 +1010,7 @@ omit prompts, code, tool arguments, raw errors and credentials. A rejected
 presentation stays in worker memory so the next attempt can replace just the
 affected fields. The worker validates the entire result again before review.
 Each request allows up to six candidate tests, ten automatic repairs and
-sixteen sandboxed specialists, including up to four independent review rounds.
+twenty sandboxed specialists, including up to six independent review rounds.
 Repairs share the elapsed time limit of the current session.
 
 ## Agent game imports
