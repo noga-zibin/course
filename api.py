@@ -626,16 +626,20 @@ def attention_counts(platform: Platform, caller: Annotated[User, Depends(_get_au
     store = platform._store
     response.headers["Cache-Control"] = "private, no-store"
     daily = platform.daily_status(caller_id=caller.id)
+    cleared = platform.cleared_page_reminders(caller)
     counts = {
         "streak": int(daily["streak"] > 0 and not daily["counted_today"]),
         "chats": 0,
         "calls": 0,
-        "matches": platform.count_matches_on_turn(caller.id),
+        "matches": platform.count_matches_on_turn(
+            caller.id, cleared=frozenset(key for kind, key in cleared if kind == "match"),
+        ),
         # Installed clients validate all three counts before displaying any badges.
         "build": 0,
         "feedback": sum(
             1 for report in store.user_feedback(caller.id)
             if report["state"] == "pending_user" and not report["verification_requested"]
+            and ("feedback", report["id"]) not in cleared
         ),
     }
     if getattr(store, "scalable", False):

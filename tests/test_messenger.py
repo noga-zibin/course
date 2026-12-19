@@ -89,6 +89,54 @@ def test_chat_badge_sums_rooms_including_muted_messages_until_read():
         assert count(reader) == expected
 
 
+def test_clear_all_removes_only_notified_badges_in_the_snapshot_without_read_receipts():
+    api = Api(store=query_store("clear_badges"))
+    alice, bob, carol = [api.new_user(name) for name in ("Alice", "Bob", "Carol")]
+    room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob, carol]})["id"]
+    path = "/messenger/rooms/" + room
+    inbox = "/users/me/notifications"
+
+    def send(kind):
+        nonce = str(uuid.uuid4())
+        api.ok("POST", path, as_user=alice, json={"nonce": nonce, "kind": kind, "text": "Hello"})
+        if kind == "audio":
+            api.ok("DELETE", path + "/calls/" + nonce, as_user=alice)
+        return nonce
+
+    def counts(user):
+        result = api.ok("GET", "/users/me/attention", as_user=user)
+        return result["chats"], result["calls"]
+
+    first = send("text")
+    send("text")
+    send("audio")
+    notifications = api.ok("GET", inbox, as_user=bob)
+    assert notifications["unread_count"] == 2
+    clear = f"{inbox}/{notifications['items'][0]['id']}/clear"
+    send("text")
+    send("audio")
+    api.ok("PUT", path + "/mute?muted=true", as_user=bob)
+    send("text")
+    assert counts(bob) == (4, 2)
+    for _ in range(2):
+        api.ok("POST", clear, as_user=bob)
+        assert counts(bob) == (2, 1)
+        assert counts(carol) == (4, 2)
+    assert api.ok("GET", "/messenger/inbox?summary_after=-1", as_user=bob)["summaries"]["rooms"][room]["unread"] == 2
+    assert not api.ok("GET", path, as_user=alice)["items"][0].get("status")
+    api.ok("POST", "/messenger/acknowledge", as_user=bob, json={
+        "state": "read", "messages": [{"room": room, "sender": alice, "id": first}],
+    })
+    assert api.ok("GET", path, as_user=alice)["items"][0]["status"] == "read"
+    assert counts(bob) == (2, 1)
+    latest = api.ok("GET", inbox, as_user=bob)["items"]
+    assert len(latest) == 2 and latest[0]["event"] == "audio"
+    api.ok("POST", f"{inbox}/{latest[0]['id']}/read", as_user=bob)
+    assert counts(bob) == (2, 0)
+    api.ok("POST", f"{inbox}/{latest[1]['id']}/clear", as_user=bob)
+    assert counts(bob) == (1, 0)  # The muted message never had an alert.
+
+
 def test_missed_calls_are_private_and_clear_when_reviewed(monkeypatch, turn_secret):
     api = Api(store=query_store("missed_calls"))
     alice, bob, carol = [api.new_user(name) for name in ("Alice", "Bob", "Carol")]

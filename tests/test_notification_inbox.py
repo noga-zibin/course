@@ -64,6 +64,24 @@ def test_inbox_works_without_push_and_is_private_and_idempotently_read():
     assert "notifications" not in api.ok("GET", f"/users/{bob}", as_user=other)
 
 
+def test_clear_all_silences_only_the_current_match_update_until_the_next_turn():
+    api = Api()
+    alice, bob = api.new_user("Alice"), api.new_user("Bob")
+    game = api.new_game(owner=alice)
+    match = api.new_match(owner=alice, game_id=game, joiners=[bob], start=True)
+    attention = "/users/me/attention"
+    assert api.move(match, as_user=alice, next_turn=1).status_code == 201
+    assert api.ok("GET", attention, as_user=bob)["matches"] == 1
+    snapshot = _feed(api, bob)["items"][0]["id"]
+    clear = f"/users/me/notifications/{snapshot}/clear"
+    api.ok("POST", clear, as_user=bob)
+    assert api.ok("GET", attention, as_user=bob)["matches"] == 0
+    assert api.move(match, as_user=bob, next_turn=0).status_code == 201
+    assert api.move(match, as_user=alice, next_turn=1).status_code == 201
+    api.ok("POST", clear, as_user=bob)
+    assert api.ok("GET", attention, as_user=bob)["matches"] == 1
+
+
 def test_declining_a_match_reminder_snoozes_the_account_for_seven_days():
     api = Api()
     user = api.new_user("Player")

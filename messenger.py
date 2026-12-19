@@ -7,6 +7,7 @@ import uuid
 import datetime as dt
 from dataclasses import replace
 from typing import Annotated, Literal
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -54,8 +55,45 @@ class PresenceQuery(BaseModel):
     players: list[Annotated[str, Field(max_length=128)]] = Field(max_length=100)
 
 
+def message_ref(store, room, sender, nonce):
+    return store.ref("messenger_receipts", json.dumps([room, sender, str(nonce)]))
+
+
+def clear_notification_badges(store, caller, entries):
+    """Clear just the alerts in the inbox snapshot, without sending read receipts."""
+    from game_platform.messenger_calls import clear_missed, invitation_ref
+
+    messages, calls = [], []
+    for entry in entries:
+        if entry.read_at is not None:
+            continue
+        fields = parse_qs(urlsplit(entry.url).fragment)
+        if not all(key in fields for key in ("chat", "sender", "message")):
+            continue
+        room, sender, nonce = (fields[key][0] for key in ("chat", "sender", "message"))
+        if entry.event in ("audio", "video"):
+            calls.append(invitation_ref(store, room, nonce))
+        else:
+            messages.append((message_ref(store, room, sender, nonce), room, nonce))
+
+    if not messages and not calls:
+        return
+    # One bounded batch for the private inbox, including grouped messages.
+    store._get_all([ref for ref, _, _ in messages] + calls)
+    now = time.time()
+    for ref in calls:
+        clear_missed(store, ref, store.raw_get(ref), caller, now)
+    for ref, room, nonce in messages:
+        receipt = store.raw_get(ref)
+        if (not receipt or caller not in receipt.get("recipients", ())
+                or caller in receipt.get("read_by", ()) or caller in receipt.get("cleared_by", ())):
+            continue
+        previews.read(store, caller, room, nonce, receipt.get("counts_unread", False))
+        store.raw_put(ref, dict(receipt, cleared_by=[*receipt.get("cleared_by", ()), caller]))
+
+
 def acknowledge(store, caller, room, sender, nonce, state, *, proof=None):
-    ref = store.ref("messenger_receipts", json.dumps([room, sender, str(nonce)]))
+    ref = message_ref(store, room, sender, nonce)
     receipt = store.raw_get(ref)
     if not receipt or caller not in receipt.get("recipients", ()):
         return
@@ -63,7 +101,8 @@ def acknowledge(store, caller, room, sender, nonce, state, *, proof=None):
             receipt.get("push_proofs", {}).get(caller, ""), hashlib.sha256(proof.encode()).hexdigest()):
         return
     if state == "read" and caller not in receipt.get("read_by", ()):
-        previews.read(store, caller, room, str(nonce), receipt.get("counts_unread", False))
+        if caller not in receipt.get("cleared_by", ()):
+            previews.read(store, caller, room, str(nonce), receipt.get("counts_unread", False))
         receipt = dict(receipt, read_by=[*receipt.get("read_by", ()), caller])
         store.raw_put(ref, receipt)
     if receipt.get("state") in ("read", state):
@@ -191,7 +230,7 @@ def thread(platform, members, title=""):
 
 def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachment=None, match=None, match_event="invited"):
     store = platform._store
-    previous = store.ref("messenger_receipts", json.dumps([room["id"], sender, str(nonce)]))
+    previous = message_ref(store, room["id"], sender, nonce)
     if store.raw_get(previous):
         return
     users = [u for i in room["members"] if (u := platform._store.get_user(i)) and not u.deletion_started_at]
@@ -248,7 +287,8 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
                           for sub in subscriptions)
     store.raw_put(previous, {"sent": True, "owner": sender, "page": sender_page, "recipients": recipients, "push_proofs": push_proofs, "counts_unread": counts_unread})
     if kind in ("audio", "video"):
-        ref = store.ref("messenger_receipts", json.dumps([room["id"], str(nonce)]))
+        from game_platform.messenger_calls import invitation_ref
+        ref = invitation_ref(store, room["id"], str(nonce))
         store.raw_put(ref, {"sender": sender, "owner": sender, "expires": int(time.time()) + 180,
                             "recipients": recipients, "answered_by": [], "pending_for": recipients})
     if notify:

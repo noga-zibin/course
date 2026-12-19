@@ -38,6 +38,19 @@ class CallHistory(BaseModel):
     mark_seen: bool = False
 
 
+def invitation_ref(store, room_id, call_id):
+    return store.ref("messenger_receipts", json.dumps([room_id, call_id]))
+
+
+def missed(invite, now):
+    return invite.get("ended") or invite["expires"] <= now
+
+
+def clear_missed(store, ref, invite, caller, now):
+    if invite and caller in invite.get("pending_for", ()) and missed(invite, now):
+        store.raw_put(ref, dict(invite, pending_for=without_recipient(invite, caller)))
+
+
 def missed_count(store, owner):
     # Only invitations still awaiting a response or review are indexed.
     # Timeouts need no scheduled write when the caller disconnects.
@@ -49,7 +62,7 @@ def missed_count(store, owner):
                             limit=100, after=after)
         for row in rows:
             invite = row.to_dict()
-            if invite.get("ended") or invite["expires"] <= now:
+            if missed(invite, now):
                 total += 1
         if len(rows) < 100 or total >= 100:
             return total
@@ -78,9 +91,6 @@ def install(app):
     from game_platform.query_store import retry_transaction
     lock = threading.RLock()
     calls = {}
-
-    def invitation_ref(store, room_id, call_id):
-        return store.ref("messenger_receipts", json.dumps([room_id, call_id]))
 
     def invitation_for(platform, room_id, call_id):
         store = platform._store
@@ -180,7 +190,7 @@ def install(app):
             if accepted:
                 return {"outcome": "answered", "duration_ms": invite.get("duration_ms"),
                         "connected": connected}
-            if invite.get("ended") or invite["expires"] <= now or caller_id in invite.get("declined", ()):
+            if missed(invite, now) or caller_id in invite.get("declined", ()):
                 return {"outcome": "unanswered", "duration_ms": 0}
             return {"outcome": "ringing"}
 
@@ -194,9 +204,8 @@ def install(app):
             for ref, invite, active in zip(refs, store._get_all(refs), connected):
                 result = details(invite, active)
                 results.append(result)
-                if (body.mark_seen and result["outcome"] == "unanswered"
-                        and caller_id in invite.get("pending_for", ())):
-                    store.raw_put(ref, dict(invite, pending_for=without_recipient(invite, caller_id)))
+                if body.mark_seen:
+                    clear_missed(store, ref, invite, caller_id, now)
             return {"calls": results}
 
         return retry_transaction(store, history)

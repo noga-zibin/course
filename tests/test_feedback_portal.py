@@ -189,6 +189,9 @@ def test_background_feedback_checks_are_silent_until_the_phase_changes(api):
     inbox = api.request("GET", "/users/me/notifications", as_user=reporter).json()["items"]
     assert inbox[0]["title"] == "Reply requested"
     assert inbox[0]["url"] == "/portal#feedback=" + identifier
+    api.ok("POST", f"/users/me/notifications/{inbox[0]['id']}/clear", as_user=reporter)
+    assert api.ok("GET", attention, as_user=reporter)["feedback"] == 0
+    assert api.ok("GET", "/me/feedback", as_user=reporter)["items"][0]["state"] == "pending_user"
     review("verified", "handled", "The fix is live in production.", revision=commit)
     assert api.ok("GET", attention, as_user=reporter)["feedback"] == 0
 

@@ -4016,12 +4016,12 @@ class GamePlatform:
                 raise NotFoundError("game version not found")
             return game
 
-    def count_matches_on_turn(self, caller_id: str) -> int:
+    def count_matches_on_turn(self, caller_id: str, *, cleared: frozenset[str] = frozenset()) -> int:
         store = self._store
         now = self.now()
 
         def actionable(match: Match) -> bool:
-            if (match.status != "ongoing" or match.effective_match_kind != "multiplayer"
+            if (match.id in cleared or match.status != "ongoing" or match.effective_match_kind != "multiplayer"
                     or caller_id in match.hidden_for_user_ids):
                 return False
             seat = match.seat_of(caller_id)
@@ -6840,8 +6840,18 @@ class GamePlatform:
             "unread_count": len(unread),
         }
 
+    def cleared_page_reminders(self, caller: User) -> set[tuple[str, str]]:
+        """Only the newest update for each match or report can silence its badge."""
+        if not any(entry.cleared for entry in caller.notifications):
+            return set()
+        latest = {}
+        for entry in caller.notifications:
+            if entry.match_id or entry.event == "feedback":
+                latest.setdefault(self._notification_group(entry), entry.cleared)
+        return {group for group, cleared in latest.items() if cleared}
+
     def clear_notifications(self, *, caller_id: str, through_id: str) -> list[str]:
-        """Dismiss the inbox snapshot without opening its messages or calls."""
+        """Dismiss the inbox snapshot and its page badges, preserving new arrivals."""
         with self._lock:
             user = self._require_user(caller_id)
             entries = user.notifications
@@ -6850,8 +6860,13 @@ class GamePlatform:
                 raise InvalidRequestError("notification snapshot expired")
             now = self._clock()
             older = entries[index:]
-            updated = tuple(item if item.read_at else replace(item, read_at=now) for item in older)
+            updated = tuple(item if item.read_at else replace(
+                item, read_at=now, cleared=True, match_id=self._notification_match_id(item),
+            ) for item in older)
             if updated != older:
+                if getattr(self._store, "scalable", False):
+                    from game_platform.messenger import clear_notification_badges
+                    clear_notification_badges(self._store, caller_id, older)
                 self._store.put_user(replace(user, notifications=entries[:index] + updated))
             return [item.id for item in older]
 
@@ -6864,12 +6879,13 @@ class GamePlatform:
             if index is None:
                 raise NotFoundError("notification not found")
             item = entries[index]
-            if (acknowledge_message and item.event in ("text", "audio", "video", "match")
-                    and getattr(self._store, "scalable", False)):
-                from game_platform.messenger import acknowledge
+            if acknowledge_message and getattr(self._store, "scalable", False):
+                from game_platform.messenger import acknowledge, clear_notification_badges
                 fields = parse_qs(urlsplit(item.url).fragment)
                 if all(key in fields for key in ("chat", "sender", "message")):
                     acknowledge(self._store, caller_id, fields["chat"][0], fields["sender"][0], fields["message"][0], "read")
+                    if item.event in ("audio", "video"):
+                        clear_notification_badges(self._store, caller_id, [item])
             group = self._notification_group(item)
             dismissed_ids = tuple(entry.id for entry in entries[index:]
                                   if self._notification_group(entry) == group)

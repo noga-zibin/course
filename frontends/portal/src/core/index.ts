@@ -1053,6 +1053,9 @@ export class PortalStore {
     for (const id of dismissed) this.dismissedNotificationIds.add(id);
     const notifications = this.state.notifications.filter(item => !this.dismissedNotificationIds.has(item.id));
     this.patch({notifications, unreadNotifications: notifications.length, notificationCursor: null});
+    // The server also clears the corresponding page badges, including
+    // grouped messages outside the loaded notification page.
+    void this.refreshAttentionCounts().catch(() => {});
     if (this.notificationPromise) await this.notificationPromise.catch(() => {});
     guard();
     await this.refreshNotifications();
@@ -1067,6 +1070,9 @@ export class PortalStore {
     for (const dismissed of [id, ...dismissedIds]) this.dismissedNotificationIds.add(dismissed);
     const notifications = this.state.notifications.filter(item => !this.dismissedNotificationIds.has(item.id));
     this.patch({notifications, unreadNotifications: Math.max(0, this.state.unreadNotifications - (this.state.notifications.length - notifications.length))});
+    if (!dismiss && saved.url && chatReceipt(saved.url, this.state.baseUrl)) {
+      void this.refreshAttentionCounts().catch(() => {});
+    }
     return saved;
   }
   private offerCreationReminder() {

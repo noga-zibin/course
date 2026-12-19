@@ -408,6 +408,9 @@ test('feedback updates light the bell quietly and can be cleared together',async
   const item=(id:string,report:string)=>({id,event:'feedback',title:'Report update',body:id,
     url:'/portal#feedback='+report.repeat(32),created_at:'2026-12-01T12:00:00Z',read_at:null});
   let items:ReturnType<typeof item>[]=[];
+  await page.route('**/users/me/attention',route=>route.fulfill({json:{
+    matches:0,feedback:items.length?1:0,streak:1,
+  }}));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
   await page.route('**/users/me/notifications/latest/clear',route=>{
     const dismissed=items.map(entry=>entry.id);
@@ -422,6 +425,8 @@ test('feedback updates light the bell quietly and can be cleared together',async
   await expect(bell).toContainText('Unread notifications: 2',{timeout:15000});
   await expect(bell.locator('svg')).toHaveCSS('stroke','rgb(255, 104, 104)');
   await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
+  const menu=page.getByTestId('match-menu-button');
+  await expect(menu.getByText('4',{exact:true})).toBeVisible({timeout:20000});
   await bell.click();
   await expect(page.getByTestId('notification-latest')).toBeVisible();
   await expect(page.getByTestId('notification-older')).toHaveCount(0);
@@ -431,6 +436,7 @@ test('feedback updates light the bell quietly and can be cleared together',async
   await expect(bell).toBeVisible();
   await expect(bell).not.toContainText('Unread notifications:');
   await expect(bell.locator('svg')).not.toHaveCSS('stroke','rgb(255, 104, 104)');
+  await expect(menu.getByText('1',{exact:true})).toBeVisible();
 });
 
 test('opening feedback and chat clears only notifications for the loaded destinations',async({page,request})=>{
