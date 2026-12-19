@@ -1,0 +1,132 @@
+"""Compare a whole layout with the reviewed web, iOS and Android frames."""
+from pathlib import Path
+import json
+import re
+import sys
+from PIL import Image, ImageChops, ImageDraw
+
+ROOT = Path(__file__).resolve().parent
+LAYOUTS = {
+    "phone": ("iphone", "pixel-phone", 393, 852, 3, 326),
+    "tablet": ("ipad", "pixel-tablet", 820, 1180, 2, 380),
+    "laptop": ("wide", "pixel-wide", 1376, 1032, 2, 0),
+}
+PLATFORMS = ("web", "ios", "android")
+
+
+def cases(path):
+    groups = json.loads(path.read_text())
+    return [key for group in groups.values() for key in group]
+
+
+def slug(key):
+    return re.sub(r'[^a-zA-Z0-9-]+', '_', key).strip('_')
+
+
+def inventory():
+    keys = cases(ROOT.parent / 'paired-visual/cases.json')
+    flow = (ROOT.parent / 'chat-visual/flow.yaml').read_text()
+    stages = re.findall(r'^- takeScreenshot: (\S+)$', flow, re.M)
+    names = [slug(key) for key in keys] + ['chat-' + stage for stage in stages]
+    if len(set(name.lower() for name in names)) != len(names) or len(keys) < 266 or len(stages) < 13:
+        raise ValueError('Missing or colliding visual states')
+    return keys, stages
+
+
+def captures(size, folder):
+    keys, stages = inventory()
+    ios, android, *_ = LAYOUTS[size]
+    for platform in PLATFORMS:
+        base = folder / f'paired-{platform}-{size}'
+        if json.loads((base/'errors.json').read_text()) != []:
+            raise ValueError(f'{base}: UI action failed')
+        if {p.name for p in base.glob('*.png')} != {f'{i:03}.png' for i in range(len(keys))}:
+            raise ValueError(f'{base}: incomplete or unexpected captures')
+        for i, key in enumerate(keys):
+            yield platform, slug(key), base / f'{i:03}.png'
+        chat = folder / {'web': f'chat-web/web-{ios}', 'ios': f'chat-{ios}', 'android': f'chat-{android}'}[platform]
+        for stage in stages:
+            path, = chat.rglob(stage+'.png')
+            if platform == 'ios' and size == 'laptop':
+                rotated = folder / 'chat-landscape-ios' / path.name
+                if rotated.exists():
+                    path = rotated
+            yield platform, 'chat-' + stage, path
+
+
+def normalize(path, platform, size, name):
+    _, _, width, height, scale, keyboard = LAYOUTS[size]
+    if platform == 'web' and name == 'chat-02-keyboard':
+        height -= keyboard
+    with Image.open(path) as raw:
+        tolerance = int(platform == 'ios' and name.startswith('chat-'))
+        if abs(raw.width-width*scale)>tolerance or abs(raw.height-height*scale)>tolerance:
+            raise ValueError(f'{path}: unexpected dimensions {raw.size}')
+        image = raw.convert('RGB').resize((width, height), Image.Resampling.BOX)
+    # The OS clock and radios change independently of app code.
+    if platform != 'web':
+        top = 24 if platform == 'android' else 40 if size == 'phone' else 20
+        ImageDraw.Draw(image).rectangle((0, 0, width-1, top-1), fill='black')
+    return image
+
+
+def compare(before, after):
+    if before.size != after.size:
+        return 'resized', None
+    diff = ImageChops.difference(before, after)
+    red, green, blue = diff.split()
+    mask = ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda v: 255 if v>8 else 0)
+    pixels = mask.histogram()[255]
+    if not pixels:
+        return None, None
+    return pixels, mask
+
+
+def run(size, folder, expected, output):
+    current = output / 'current'
+    changes = {}
+    seen = set()
+    for platform, name, path in captures(size, folder):
+        item = f'{platform}/{name}.webp'
+        seen.add(item)
+        image = normalize(path, platform, size, name)
+        target = current/item
+        target.parent.mkdir(parents=True, exist_ok=True)
+        image.save(target, lossless=True, method=1)
+        reference = expected/item
+        if not reference.exists():
+            changes[item] = 'added'
+            continue
+        with Image.open(reference) as raw:
+            before = raw.convert('RGB')
+        reason, mask = compare(before, image)
+        if reason is None:
+            continue
+        changes[item] = reason
+        if mask is not None:
+            delta = output / 'diff' / item
+            delta.parent.mkdir(parents=True, exist_ok=True)
+            Image.composite(Image.new('RGB', image.size, '#ff1463'),
+                            image.point(lambda x: x//3), mask).save(delta, lossless=True, method=1)
+    for reference in expected.rglob('*.webp'):
+        item = reference.relative_to(expected).as_posix()
+        if item not in seen:
+            changes[item] = 'removed'
+    for item in changes:
+        if (expected/item).exists():
+            dest = output / 'before' / item
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes((expected/item).read_bytes())
+    (output/'changes.json').write_text(json.dumps(changes, indent=2)+'\n')
+    print(f'{size} · {len(seen)} checked · {len(changes)} changes')
+    for item, reason in list(changes.items())[:15]:
+        print(f'- `{item}` · {reason}')
+    if changes:
+        print('Inspect visual-'+size+' before, current and diff alongside all three platforms. See scripts/visual-expect/README.md.')
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    layout = sys.argv[1]
+    sys.exit(run(layout, Path('evidence'), ROOT/'approved'/layout, Path('report')))
