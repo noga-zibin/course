@@ -27,17 +27,19 @@ export const test=base.extend<{evidence:void}>({
     fs.mkdirSync(directory,{recursive:true});
     await page.exposeFunction('__bpCoverage',accumulate);
     await page.addInitScript(()=>{
-      addEventListener('pagehide',()=>{
-        const w=window as any;
-        if(w.__coverage__)void w.__bpCoverage(w.__coverage__);
-      });
+      const w=window as any;
+      // Statement maps are already saved by the build job.
+      w.__bpCounts=()=>Object.fromEntries(Object.entries<any>(w.__coverage__||{}).map(
+        ([file,{s,f,b}])=>[file,{s,f,b}]));
+      addEventListener('pagehide',()=>{if(w.__coverage__)void w.__bpCoverage(w.__bpCounts());});
     });
     try{await use();}
     finally{
       await visualCheckpoint(0);
       if(!page.isClosed()){
-        const data=await page.evaluate(()=>(window as any).__coverage__).catch(()=>null);
+        const data=await page.evaluate(()=>(window as any).__bpCounts?.()).catch(()=>null);
         if(data)accumulate(data);
+        await page.unrouteAll({behavior:'wait'});
       }
       fs.writeFileSync(path.join(directory,'coverage-'+info.workerIndex+'.json'),JSON.stringify(totals));
       current=undefined;
@@ -49,6 +51,9 @@ export async function visualCheckpoint(line:number){
   const page=current;
   if(!page||page.isClosed()||!/^http:\/\/(localhost|127\.0\.0\.1):/.test(page.url()))return;
   const info=test.info();
+  // Interrupting atomic storage fault scenarios can itself change which
+  // offline writes get acknowledged. Still collect their final frame.
+  if(line&&info.file.endsWith('storage-quota.spec.ts'))return;
   const shot=await page.evaluate(()=>{
     const sites=new Set<string>(),visited=new Set<any>(),elements:string[]=[];
     const visible=(el:Element)=>{

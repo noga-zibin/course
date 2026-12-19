@@ -23,7 +23,7 @@ jobs:
           npm --prefix frontends/portal ci
           cp scripts/site-visual/babel.cjs frontends/portal/babel.config.js
           npm run build:portal
-          cp scripts/site-visual/{public.spec.ts,visual-fixture.ts} frontends/portal/e2e/
+          cp scripts/site-visual/{public.spec.ts,chat-extra.spec.ts,screens.spec.ts,visual-fixture.ts} frontends/portal/e2e/
           node scripts/site-visual/prepare.cjs
           tar -czf visual.tar.gz static/app frontends/portal/e2e
       - uses: actions/upload-artifact@v4
@@ -64,7 +64,7 @@ jobs:
           npm ci
           python3 tools/restore-copy.py
           npx playwright install --with-deps --only-shell chromium
-          if [[ "$FOCUS" == chat ]]; then args=(chat-compose.spec.ts); else args=(--shard "$SHARD/6"); fi
+          if [[ "$FOCUS" == chat ]]; then args=(chat-compose.spec.ts chat-extra.spec.ts); else args=(--shard "$SHARD/6"); fi
           npx playwright test -c frontends/portal/playwright.config.ts --timeout 90000 --reporter=line "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -84,6 +84,7 @@ jobs:
         with: {pattern: 'journey-*', path: evidence}
       - uses: actions/download-artifact@v4
         with: {name: inventory, path: evidence/inventory}
+      - run: pip install "Pillow>=12,<13"
       - run: python3 scripts/site-visual/report.py evidence | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
       - uses: actions/upload-artifact@v4
@@ -93,5 +94,7 @@ jobs:
           path: |
             evidence/index.html
             evidence/coverage.json
+            evidence/frames.json
+            evidence/sheets
             evidence/*/shots
           retention-days: 14

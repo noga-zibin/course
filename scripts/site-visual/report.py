@@ -4,6 +4,7 @@ from pathlib import Path
 import html
 import json
 import sys
+from PIL import Image, ImageDraw, ImageStat
 
 root = Path(sys.argv[1])
 sites, counters, seen = {}, {}, defaultdict(list)
@@ -27,14 +28,40 @@ for entry in root.glob('*/coverage-*.json'):
 
 files = defaultdict(lambda:dict(jsx=[],missing=[],unexecuted=[]))
 gallery = []
+frames = defaultdict(list)
+review = []
+sheets = root/'sheets'
+sheets.mkdir(exist_ok=True)
 for entry in sorted(root.glob('*/shots/*/*.json')):
     data = json.loads(entry.read_text())
     path = entry.with_suffix('.jpg').relative_to(root).as_posix()
     assert (root/path).is_file()
     for site in data['sites']:
         seen[site].append(path)
+    frames[entry.parent.name+'-'+data['project']].append((data,path))
     title=html.escape(f"{data['project']} · {entry.parent.name}:{data['line']} · {data['title']}")
     gallery.append(f'<figure><a href="{path}"><img loading="lazy" src="{path}"></a><figcaption>{title}</figcaption></figure>')
+# Index every captured frame, including transient and failed states. Keep
+# original resolution in the gallery and group the review sheets by journey.
+for group,images in sorted(frames.items()):
+    mobile=group.endswith('-mobile')
+    width,height,cols,rows=(168,344,9,4) if mobile else (310,188,5,7)
+    count=cols*rows
+    for start in range(0,len(images),count):
+        sheet=Image.new('RGB',(cols*width,rows*(height+17)),'#283044')
+        draw=ImageDraw.Draw(sheet)
+        slug=f'{group}-{start//count+1:02}'
+        for index,(data,path) in enumerate(images[start:start+count]):
+            with Image.open(root/path) as image:
+                image.thumbnail((width-3,height),Image.Resampling.LANCZOS)
+                x,y=index%cols*width,index//cols*(height+17)
+                sheet.paste(image,(x,y+16))
+                draw.text((x+1,y+1),f"{index+1} L{data['line']}",fill='white',font_size=12)
+                deviation=max(ImageStat.Stat(image).stddev)
+                review.append(dict(sheet=slug,cell=index+1,image=path,line=data['line'],title=data['title'],
+                                   near_blank=deviation<3))
+        sheet.crop((0,0,sheet.width,y+height+17)).save(sheets/(slug+'.jpg'),quality=89)
+(root/'frames.json').write_text(json.dumps(review))
 for site,tag in sites.items():
     file=site.split(':')[0]
     files[file]['jsx'].append(site)
