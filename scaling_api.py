@@ -257,18 +257,9 @@ def install(app):
             cursor=cursor,
             scope=caller_id,
         )
-        items = []
-        for entry in result.items:
-            ref = store.ref("games", entry.game_id)
-            game = store._decode("games", store.raw_get(ref), ref, detail=False)
-            if (
-                game
-                and game.is_declarative
-                and not game.deleted
-                and game.published
-            ):
-                items.append(GameSummaryOut.of(game))
-        return {"items": items, "next_cursor": result.next_cursor}
+        games = store.public_game_summaries(entry.game_id for entry in result.items)
+        return {"items": [GameSummaryOut.of(game) for game in games],
+                "next_cursor": result.next_cursor}
 
     @app.put("/v2/users/me/saved-games/{game_id}")
     def save_game(platform: Platform, caller_id: CallerId, game_id: str):

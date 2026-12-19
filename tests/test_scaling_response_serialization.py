@@ -12,6 +12,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from game_platform.scaling_service import ScalablePlatform
+from game_platform.schemas import GameSummaryOut
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api, FakeClock
 from game_platform.tests.test_server_matches import COUNTER_GAME
@@ -88,6 +89,57 @@ def test_pages_keep_encoder_json_without_python_response_traversal(paginated_api
         response = api.ok("GET", path, as_user=owner, params={"limit": "1"})
     assert response == expected
     assert all("code" not in item and "server_code" not in item for item in response["items"])
+
+
+def test_saved_page_batches_headers_in_library_order_and_keeps_cover_and_schemas(paginated_api):
+    api, store, owner, _, games, _ = paginated_api
+    game = store.get_game(games[0])
+    store.put_game_version(replace(game, import_package={
+        **game.import_package, "images": [{"svg": "<svg/>"}], "unit_tests": [{"input": 1}],
+    }))
+    ref = store.ref("games", game.id)
+    store.raw_put(ref, {**store.raw_get(ref), "carousel_placement": {
+        "category": "miscellaneous", "popularity_score": 42, "home_category_while_new": True,
+    }})
+    entries = store.page("libraries", filters=[("user_id", "==", owner)], scope=owner).items
+    expected = [GameSummaryOut.of(store.get_game_without_code(entry.game_id)).model_dump(mode="json")
+                for entry in entries]
+    store.clear_cache()
+    store.client.read_paths.clear()
+    get_all = store.client.get_all
+    paths = [store.ref("games", entry.game_id).path for entry in entries]
+    header_batches = []
+
+    def reversed_batch(refs, transaction=None):
+        refs = list(refs)
+        if any(ref.path in paths for ref in refs):
+            header_batches.append([ref.path for ref in refs])
+        return reversed(get_all(refs, transaction=transaction))
+
+    with patch.object(store.client, "get_all", reversed_batch):
+        page = api.ok("GET", "/v2/users/me/saved-games", as_user=owner)
+    assert page == {"items": expected, "next_cursor": None}
+    assert header_batches == [paths]
+    assert not any("/body/" in path for path in store.client.read_paths)
+
+
+def test_saved_summaries_keep_cached_data_isolated_and_observe_transaction_writes(paginated_api):
+    _, store, _, _, games, _ = paginated_api
+    first, second = games
+    summary, = store.public_game_summaries(["missing", first])
+    assert summary.import_package["declarative_ui"] == {}
+    summary.game_schemas["state"]["properties"].clear()
+    summary.import_package["declarative_ui"]["changed"] = True
+    full = store.get_game_without_code(first)
+    assert full.game_schemas["state"]["properties"]
+    assert "changed" not in full.import_package["declarative_ui"]
+    with pytest.raises(RuntimeError, match="rollback"):
+        with store.atomic():
+            store.set_game_published(first, False)
+            with patch.object(store, "_prefetch_refs", side_effect=AssertionError("outside transaction")):
+                assert [game.id for game in store.public_game_summaries(games)] == [second]
+            raise RuntimeError("rollback")
+    assert [game.id for game in store.public_game_summaries(games)] == games
 
 
 def test_catalog_alias_preserves_public_visibility_and_shared_cursors(paginated_api):

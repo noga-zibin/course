@@ -155,14 +155,13 @@ def _read_refresh_seconds(cache_key):
     return REFRESH_SECONDS
 
 
-def _copy_game_metadata(value):
-    raw, game = value
+def _copy_game_metadata(game):
     # Game and GameRules are frozen; only these JSON fields contain mutable
     # containers. The native serializer clones those containers without Python
     # deepcopy traversal or another validation pass over the large source JSON.
-    return raw, replace(game, import_package=to_jsonable_python(game.import_package),
-                        game_schemas=to_jsonable_python(game.game_schemas),
-                        match_display=to_jsonable_python(game.match_display))
+    return replace(game, import_package=to_jsonable_python(game.import_package),
+                   game_schemas=to_jsonable_python(game.game_schemas),
+                   match_display=to_jsonable_python(game.match_display))
 
 
 def key(value: str) -> str:
@@ -1128,11 +1127,7 @@ class QueryStore:
         if data is None or data.get("tombstone"):
             return None
         if kind in ("games", "game_versions"):
-            record = _copy_game_metadata(self._cached_game_metadata(kind, data))[1]
-            if kind == "games" and (placement := data.get("carousel_placement")):
-                record = replace(record, category=placement["category"],
-                                 popularity_score=placement["popularity_score"],
-                                 home_category_while_new=placement["home_category_while_new"])
+            record = _copy_game_metadata(self._game_metadata(kind, data))
         else:
             record = ADAPTERS[kind].validate_json(data["json"])
         if kind in ("games", "game_versions") and detail:
@@ -1166,6 +1161,15 @@ class QueryStore:
                                   last_move_player_index=data.get("last_move_player_index")),
             )
         return record
+
+    def _game_metadata(self, kind, data):
+        """Read-only cached metadata with any current carousel overrides applied."""
+        _, game = self._cached_game_metadata(kind, data)
+        if kind == "games" and (placement := data.get("carousel_placement")):
+            return replace(game, category=placement["category"],
+                           popularity_score=placement["popularity_score"],
+                           home_category_while_new=placement["home_category_while_new"])
+        return game
 
     def _cached_game_metadata(self, kind, data):
         raw = data["json"]
@@ -1909,6 +1913,29 @@ class QueryStore:
     def get_game_without_code(self, game_id):
         """Current game metadata for summaries, without reading code chunks."""
         return self._get("games", game_id, detail=False)
+
+    def public_game_summaries(self, game_ids):
+        """Read a library page's current headers in order, skipping unavailable games."""
+        refs = [self.ref("games", game_id) for game_id in game_ids]
+        if getattr(self._local, "uow", None) is not None:
+            rows = self._get_all(refs)
+        else:
+            fetched = self._prefetch_refs(refs)
+            rows = [fetched[("doc", ref.path)] for ref in refs]
+        games = []
+        for data in rows:
+            if data is None or data.get("tombstone"):
+                continue
+            game = self._game_metadata("games", data)
+            if game.is_declarative and game.published and not game.deleted:
+                # Keep the cover URL and detached schemas without copying UI,
+                # translations and test data out of the shared metadata cache.
+                games.append(replace(
+                    game, code="", server_code=None, match_display=None,
+                    import_package={"declarative_ui": {}, "cover_digest": game.cover_digest},
+                    game_schemas=to_jsonable_python(game.game_schemas),
+                ))
+        return games
 
     def get_game_version(self, game_id, version):
         return self._game_version(game_id, version, detail=True)
