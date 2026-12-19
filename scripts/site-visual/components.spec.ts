@@ -37,7 +37,14 @@ for(const state of ['boards','invalid','visitors','ranked','unranked']){
       await expect(panel.locator('svg polyline').first()).toBeVisible();
       await expect(panel.locator('svg polygon').first()).toBeVisible();
       await panel.locator('svg').first().hover();
-      await expect(panel.getByText('Next',{exact:true})).toBeVisible();
+      const destination=panel.getByText('Next',{exact:true});
+      await expect(destination).toBeVisible();
+      await expect(panel.locator('svg image').first()).toBeVisible();
+      if(await page.evaluate(()=>navigator.maxTouchPoints>0)){
+        const box=await destination.boundingBox();
+        await page.touchscreen.tap(box!.x+box!.width/2,box!.y+box!.height/2);
+        await expect(panel.getByText('P',{exact:true})).toBeInViewport();
+      }
     }else if(state==='visitors'){
       await expect(panel.getByText('Continue to chats')).toBeVisible();
     }else if(state==='ranked'){
@@ -303,10 +310,21 @@ for(const state of ['list','request']){
   });
 }
 
-for(const mode of ['welcome','result','bulk','remove','leave']){
+for(const mode of ['welcome','result','bulk','remove','leave','record']){
   test('guest catalog and saved matches · '+mode,async({page})=>{
     await page.goto('/portal?visual-case=platform-saved-'+mode);
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
+    if(mode==='record'){
+      const more=button('Load more matches');
+      await more.scrollIntoViewIfNeeded();
+      await expect(more).toBeInViewport();
+      await more.click();
+      const match=page.getByTestId('record-match-sample');
+      await match.scrollIntoViewIfNeeded();
+      await expect(match).toContainText('You won');
+      await expect(more).toBeHidden();
+      return;
+    }
     if(mode==='welcome'){
       await expect(page.getByText('Make yourself at home')).toBeInViewport();
       await expect(button('Log in / continue as guest')).toBeInViewport();

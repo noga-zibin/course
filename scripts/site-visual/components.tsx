@@ -79,26 +79,43 @@ import {GameLeaderboard} from './src/ui/Daily';
 import {Chats,Calls} from './src/ui/Chats';
 
 function Boards(){
+  const svg=(body:string)=>({uri:'data:image/svg+xml;base64,'+btoa(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">'+body+'</svg>')});
+  const star=svg('<path d="M20 1L25 13L39 14L28 24L32 38L20 30L8 38L12 24L1 14L15 13Z" fill="#ffca62"/>');
+  const background=svg('<path d="M0 0L40 40M0 40L40 0" stroke="#3f526a"/>');
+  const canvas=document.createElement('canvas');
+  canvas.height=canvas.width=32;
+  const brush=canvas.getContext('2d')!;
+  brush.fillStyle='#79eac2';
+  brush.fillRect(2,13,28,6);
+  brush.fillRect(13,2,6,28);
   const cells=[{id:'a',x:48,y:62,label:'A'},{id:'b',x:150,y:62,label:'B'},{id:'c',x:100,y:140,label:'C'}];
   const board=(kind,x)=>({kind,id:kind,x,y:4,width:200,height:210,color:'#28384c',cells,links:[{from:'a',to:'c'},{from:'b',to:'c'}]});
   const scene={
     targets:[
       {id:'destination',board:'graph',position:{cell:'c'},label:'Next',
-        preview:[{position:{cell:'b'},text:'1',color:'#87b260'}]},
+        preview:[{position:{cell:'b'},asset:'star',text:'P',color:'#87b260'}]},
       {id:'bridge',board:'hex',position:{x:100,y:164},label:'Line',
         hit_shape:{kind:'line',from:{x:-45,y:0},to:{x:45,y:0},width:16}},
-      {id:'zone',board:'hex',position:{x:100,y:102},
+      {id:'badge',board:'graph',position:{x:38,y:163},asset:'star'},
+      {id:'corner',board:'hex',position:{x:165,y:163},asset:'plus'},
+      {id:'zone',board:'hex',position:{x:100,y:102},asset:'star',
         hit_shape:{kind:'polygon',points:[{x:-50,y:16},{x:50,y:16},{x:0,y:-24}]}},
     ],
     paths:[{id:'track',points:[{x:50,y:194},{x:152,y:194},{x:165,y:183}],width:3,color:'#ffba64'}],
-    pieces:[{id:'marker',type:'hexagon',board:'graph',position:{cell:'a'},text:'1',actions:['move'],move_targets:['destination']}],
+    pieces:[{id:'marker',type:'hexagon',board:'graph',position:{cell:'a'},text:'1',actions:['move'],move_targets:['destination']},
+      {id:'icon',type:'symbol',board:'hex',position:{cell:'a'}},
+      {id:'token',type:'chip',board:'hex',position:{cell:'b'}}],
     labels:[{id:'timer',x:200,y:236,text:'Clock',clock_deadline_ms:Date.now()+60000}],
     controls:[{id:'pause',kind:'button',label:'Timer',clock_deadline_ms:Date.now()+60000},
       {id:'entry',kind:'text',label:'Caption',value:'Ready'}],
   };
   const spec={format:'buildplay-ui',version:1,viewport:{width:420,height:260},
-    boards:[board('hex',4),board('graph',216)],
-    piece_types:{hexagon:{shape:'hex',color:'#f7bb77',width:44,height:44}},
+    assets:{star,background,plus:{uri:canvas.toDataURL()}},
+    boards:[{...board('hex',4),background_asset:'background'},board('graph',216)],
+    piece_types:{hexagon:{shape:'hex',action_outline:'ellipse',color:'#f7bb77',width:44,height:44},
+      symbol:{shape:'image',asset:'plus',width:30,height:30},
+      chip:{shape:'counter',asset:'star',width:38,height:38}},
     ui_code:'const gameUI={reduce(){return {scene:'+JSON.stringify(scene)+'}}};'};
   return <GameRenderer contextKey="components" spec={state==='invalid'?{}:spec} onMove={()=>{}}
     message={{type:'state_changed',status:'ongoing',move_count:1,my_player_index:0,acting_for_player_index:0,view:{}}}/>;
@@ -188,6 +205,7 @@ function PlatformState(){
 
 function SavedCases({mode,p,match}){
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
+  const [more,setMore]=React.useState(true);
   const local={...match,id:'local',match_kind:'computer',localMode:'computer',move_count:5,
     players:[match.players[0],{player_index:1,name:'Computer',kind:'computer'}],
     status:'over',end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},
@@ -197,18 +215,26 @@ function SavedCases({mode,p,match}){
     presentationMessage:()=>({type:'state_changed',status:'over',move_count:5,my_player_index:0,
       acting_for_player_index:null,view:{board:[0,0,0,1,1,-1,-1,-1,-1],winner:0,over:true}}),
     async request(method,path){
+      if(method==='GET'&&path==='/me/record')return {user_id:'sample',display_name:'Sam',
+        wins:1,losses:0,draws:0,win_rate:1,matches_played:1,tokens_earned:2,
+        played_games:[{game_id:match.game_id,wins:1,losses:0,draws:0,matches:1}]};
       if(method==='GET'&&path==='/matches/sample')return cloud;
       if(method==='POST'&&path==='/matches/sample/maybeLeave')return {...cloud,pending_leave_payout:3};
       throw Error('Unexpected match request');
     },
+    async loadMore(){setMore(false);},
     async leaveMatch(){throw Error('Unable to leave this match.')},
     async removeSavedMatch(){throw Error('Unable to remove this copy.')},
   };
   const guest=mode==='welcome';
   const game={...require('./src/core/bundled-tictactoe.json'),id:match.game_id,version:1};
-  const store={...p,game,actions,network:!guest,account:guest?null:p.account,
+  const record=mode==='record';
+  const store={...p,game,games:[game],actions,network:!guest,account:guest?null:p.account,
+    cursors:{myMatches:record&&more?'older':null},
     presentation:{showSearch:false},gameCategories:[],popularGames:[game],
-    myMatches:mode==='leave'?[cloud]:[],localMatches:mode==='leave'?[]:[local],
+    myMatches:mode==='leave'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
+      outcome:{kind:'win',winner_indices:[0]},end_reason:'finished'}]:[],
+    localMatches:mode==='leave'||record?[]:[local],
     selectedMatch:local};
   // The confirmation dialogs display the failure inline. Consume only
   // the two simulated rejections, as the app's global task runner would.
@@ -220,7 +246,7 @@ function SavedCases({mode,p,match}){
   };
   return <Context.Provider value={{...context,p:store,run}}>
     <ScrollView contentContainerStyle={{gap:16}}>
-      {guest?<Catalog viewport={viewport}/>:mode==='result'?
+      {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:mode==='result'?
         <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>:<Matches/>}
     </ScrollView>
   </Context.Provider>;
