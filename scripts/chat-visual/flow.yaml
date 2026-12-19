@@ -166,10 +166,16 @@ appId: ${APP_ID}
     timeout: 45000
 # The tablet inbox can also match that text. Reach the actual bottom
 # so the next attachment cannot be behind the composer or home bar.
-- swipe:
-    start: 65%,70%
-    end: 65%,21%
-    duration: 260
+# The last row can match in the inbox before the transcript reaches it.
+# A short swipe advances only part of the history on Android tablets.
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          start: 70%,76%
+          end: 70%,20%
+          duration: 260
+      - waitForAnimationToEnd
 - waitForAnimationToEnd
 - tapOn: 'Menu'
 - tapOn: 'Send to Ada'
