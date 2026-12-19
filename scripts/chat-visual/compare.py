@@ -41,9 +41,18 @@ def capture(device,stage,web):
         top=round(image.height*(.70 if web else .25))
         bottom=image.height if web else round(image.height*.82)
         area=image.crop((round(width*.88),top,width,bottom))
-        green=sum(r>165 and g>220 and b<120 for r,g,b in area.getdata())
-        if green<160:
+        green=[top+i//area.width for i,(r,g,b) in enumerate(area.getdata())
+               if r>165 and g>220 and b<120]
+        if len(green)<160:
             problems.append(f'{name}: enabled Send button missing from visible typing area')
+        elif not web:
+            # The blank right part of the editor should have the raised input
+            # color. A wrap-content editor leaves bare toolbar here.
+            y=green[len(green)//2]
+            right=image.crop((round(width*.58),y-5,round(width*.72),y+5))
+            raised=sum(abs(r-34)+abs(g-42)+abs(b-61)<10 for r,g,b in right.getdata())
+            if raised<right.width*right.height*.6:
+                problems.append(f'{name}: text field no longer fills the composer')
     image.save(current/name,optimize=True)
     reference=approved/name
     if not reference.exists():
