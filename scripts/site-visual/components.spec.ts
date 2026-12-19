@@ -121,17 +121,6 @@ for(const [mode,text] of Object.entries({
   'analytics-loading':'Loading…',analytics:'Peak live users',
 })){
   test('additional account and sharing states · '+mode,async({page})=>{
-    if(mode.startsWith('sharing'))await page.addInitScript((mode)=>{
-      const key='buildplay.ai.build.openai.v1.'+JSON.stringify([location.origin,'sample']);
-      if(mode==='sharing')localStorage.setItem(key,'allowed');
-      else{
-        const read=Storage.prototype.getItem;
-        Storage.prototype.getItem=function(k){
-          if(k===key)throw Error('Storage unavailable');
-          return read.call(this,k);
-        };
-      }
-    },mode);
     await page.goto('/portal?visual-case=platform-edge-'+mode);
     const message=page.getByText(text).first();
     await expect(message).toBeVisible({timeout:6000});
