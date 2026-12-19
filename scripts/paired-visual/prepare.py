@@ -83,6 +83,7 @@ for name in ['components','Daily','ContactSelection','AccountDialog','Store','Ch
     if name=='Store':
         data=data.replace('<TextInput accessibilityLabel=', '<ReviewInput accessibilityLabel=')
     if name=='components':
+        data=data.replace('<ScrollView testID={web?', '<ScrollView ref={node=>{if(node)globalThis.reviewDialog=node;}} testID={web?')
         data=data.replace('<Modal visible=', '<ReviewModal visible=').replace('</Modal>', '</ReviewModal>')
         data=data.replace('<TextInput {...props}', '<ReviewInput {...props}')
     path.write_text("import {ReviewPressable,ReviewInput,ReviewModal} from '../../controls';\n"+data)

@@ -52,6 +52,7 @@ export default function Paired(){
         failure='';
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
           createCases(state):Extra;
+        globalThis.reviewDialog=null;
         globalThis.reviewPageLoaded=null;
         setScreen(<Catch key={key}><Page state={state}/></Catch>);
         await delay(460);
@@ -61,6 +62,12 @@ export default function Paired(){
         }
         if(state==='platform-edge-edit-disconnect')globalThis.reviewDisconnect();
         await waitForDialogs();
+        if(commands.includes('Request account deletion')){
+          // Opening the inline warning expands the account card. Scroll past
+          // the language and theme rows to include the decision and buttons.
+          await delay(300);
+          globalThis.reviewDialog.scrollTo({y:270,animated:false});
+        }
         // The first native WebView can need several seconds to start.
         // A presented header alone is not evidence that the document loaded.
         if(state.startsWith('reader-')&&state!=='reader-privacy'&&Platform.OS!=='web'){
