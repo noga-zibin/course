@@ -43,7 +43,9 @@ export function Walkthrough({game, data, viewportHeight, onExit}: {
   game: Game; data: WalkthroughData; viewportHeight: number; onExit: () => void;
 }) {
   const {width,height} = useWindowDimensions();
-  const dockNavigation = width < height && viewportHeight > 0;
+  // Keep the caption and controls in view on large landscape displays.
+  // Short landscape screens still need the full scrollable board.
+  const dockNavigation = viewportHeight > 0 && (width < height || viewportHeight >= 600);
   const [bodyHeight, setBodyHeight] = useState(0);
   const [captionHeight, setCaptionHeight] = useState(0);
   const {p} = useApp();

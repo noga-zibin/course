@@ -24,13 +24,16 @@ export function ReviewPressable(props){
 }
 export function ReviewInput(props){
   useLayoutEffect(()=>{
-    const item={keys:[props.accessibilityLabel],fill:props.onChangeText};
+    const item={keys:[props.accessibilityLabel],fill:props.onChangeText,value:props.value};
     registry.add(item);
     return ()=>registry.delete(item);
   });
   return <TextInput {...props}/>;
 }
 export const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export function registered(key,value){
+  return Array.from(registry).some(item=>item.keys.includes(key)&&(value===undefined||item.value===value));
+}
 export async function activate(command){
   const [key,input]=command.split('=');
   for(let attempt=0;attempt<12;attempt++){

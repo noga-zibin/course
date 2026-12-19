@@ -74,3 +74,8 @@ def test_unavailable_suggestions_cannot_use_a_photo_of_the_inbox():
                 assert not notice.picker_error(image), folder
             with Image.open(folder / "platform-chat-games.webp") as image:
                 assert notice.picker_error(image), folder
+            for key, base in notice.PRE_ACTION.items():
+                with Image.open(folder / (screens.slug(base)+".webp")) as before, \
+                     Image.open(folder / (screens.slug(key)+".webp")) as after:
+                    assert not notice.action_visible(key, before, before)
+                    assert notice.action_visible(key, before, after), (folder, key)

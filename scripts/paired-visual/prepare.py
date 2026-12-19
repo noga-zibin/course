@@ -172,8 +172,22 @@ for relative in ('service.ts','extra.tsx','pairedCases.tsx','src/ui/Chats.tsx',
     fixed='new Date(2026,11,19,10,15,0)'
     data=data.replace('new Date()',fixed).replace('Date.now()',fixed+'.getTime()')
     data=data.replace('const session='+fixed+'.getTime();','const session=Date.now();')
-    data=data.replace('clock_deadline_ms:'+fixed+'.getTime()', 'clock_deadline_ms:Date.now()')
     path.write_text(data)
+
+# Freeze only the visible countdown and its corresponding control. The
+# renderer also uses real elapsed time for board motion and input locks.
+path=portal/'src/game/GameRenderer.tsx'
+data=path.read_text()
+start=data.index('function DeadlineButton(')
+end=data.index('const styles=StyleSheet.create',start)
+clock=data[start:end].replace('useState(Date.now)', 'useState('+fixed+'.getTime())')
+path.write_text(data[:start]+clock.replace('Date.now()', fixed+'.getTime()')+data[end:])
+
+# Capture the real reduced-motion rendering on the simulators as on WebKit.
+path=portal/'src/ui/CosmeticName.tsx'
+data=path.read_text()
+assert 'AccessibilityInfo.isReduceMotionEnabled()' in data
+path.write_text(data.replace('AccessibilityInfo.isReduceMotionEnabled()', 'Promise.resolve(true)'))
 
 # A chat can first render the inbox, then the room, then the search results.
 # Observe layout of the actual error notice, not completion of the mock API.

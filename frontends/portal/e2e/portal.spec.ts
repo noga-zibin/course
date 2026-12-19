@@ -331,6 +331,13 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(body).toHaveCount(0);
   await footer.scrollIntoViewIfNeeded();
   await expect(next).toBeInViewport({ratio:1});
+  await page.setViewportSize({width:1376,height:1032});
+  await expect(body).toBeVisible();
+  await expect(caption).toBeInViewport({ratio:1});
+  await expect(next).toBeInViewport({ratio:1});
+  await next.click();
+  await expect(caption).toHaveText('Match finished');
+  await expect(caption).toBeInViewport({ratio:1});
 });
 
 test('full localized instructions remain available between public turns, at game end and read-only replay',async({page,request})=>{

@@ -1,5 +1,5 @@
 """Require the visible error on the actual framebuffer, even after JS layout."""
-from PIL import Image
+from PIL import Image, ImageChops
 
 
 def picker_error(image, split=True):
@@ -39,3 +39,25 @@ def stale_chat_frame(key, image):
                 for y in range(160,650)]
         return sum(all(rows[y:y+12]) and not rows[y-1] for y in range(1,len(rows)-11)) < 2
     return False
+
+
+# Compare the actual frame with its pre-action view. A completed React
+# render can precede presentation by the simulator compositor.
+PRE_ACTION = {
+    'thread+Emoji': 'thread',
+    'contacts+Search contacts=Ada': 'contacts',
+    'contacts+Search contacts=xyz': 'contacts',
+    'platform-chat-draft+Remove': 'platform-chat-draft',
+    'platform-chat-games+Done': 'platform-chat-games',
+}
+
+
+def action_visible(key, previous, image):
+    def content(frame):
+        w, h = frame.size
+        top = .65 if key in ('thread+Emoji', 'platform-chat-draft+Remove') else .09
+        region = frame.crop((0, round(h*top), w, round(h*.96)))
+        return region.convert('RGB').resize((320, 180), Image.Resampling.BOX)
+    delta = ImageChops.difference(content(previous), content(image))
+    mask = ImageChops.lighter(*delta.split()[:2])
+    return sum(ImageChops.lighter(mask, delta.getchannel('B')).histogram()[25:]) >= 100

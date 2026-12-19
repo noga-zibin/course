@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {Dimensions,Platform,View,StatusBar} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
-import {activate,delay,waitForDialogs} from './controls';
+import {activate,delay,registered,waitForDialogs} from './controls';
 import {colors} from './src/ui/components';
 import {createCases} from './pairedCases';
 import {Extra} from './extra';
@@ -79,6 +79,12 @@ export default function Paired(){
           await activate(command);
           await delay(220);
         }
+        if(key==='thread+Emoji')await waitForLayout(()=>registered('🐶')&&registered('🐯'),'emoji buttons');
+        if(key.startsWith('contacts+Search contacts=')){
+          const term=commands[0].split('=')[1];
+          await waitForLayout(()=>registered('Search contacts',term)&&!registered('contact-1')&&
+            registered('contact-0')===(term==='Ada'),'filtered contacts');
+        }
         if(state==='platform-edge-edit-disconnect')globalThis.reviewDisconnect();
         await waitForDialogs();
         if(commands.includes('Request account deletion')){
@@ -98,7 +104,7 @@ export default function Paired(){
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
         if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:
-          state.startsWith('platform-chat-')||['messages','thread','group'].includes(state)?1250:200);
+          state.startsWith('platform-chat-')||['messages','thread','group','contacts'].includes(state)?1250:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');
       return {key,failure,width,height};
