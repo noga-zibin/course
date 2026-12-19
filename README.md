@@ -909,11 +909,18 @@ staged deployment using the VM host, SSH user and deploy key configured in GitHu
 Both deployment workflows hard-link the outgoing release's hashed Expo scripts
 and PNGs into `/opt/game-platform/portal-assets` before switching releases. Keep
 this directory on the same filesystem as `web-builds` and preserve it when
-cleaning up releases. Each distinct filename stays available indefinitely,
-including chunks loaded after startup. Production looks in the selected release
-first and uses the archive only for missing hashed assets. The two recent
-versions in `previous-entry.json` keep release checks small. The archive does
-not change the current page, manifest or service worker download list.
+cleaning up releases. Each deployment removes archive links for assets that
+left the active web build at least seven days ago. The archive tracks the
+replacement time in `last-active.json` because the original build can be much
+older. The two recent versions in `previous-entry.json` keep release checks
+small without extending retention. Release directories used for rollback
+are independent of this cleanup.
+
+On startup the web service worker prefers the network for a cached home page
+at least seven days old and keeps the installed page available offline. If a
+startup script fails, the page checks the uncached `/portal-entry.json` and
+reloads once if the live build replaced that script. A successful startup
+clears the retry guard. Native app bundles are unaffected.
 
 Both deployment workflows check the public match shell for the expected web revision.
 They fetch its external startup scripts and the retained Portal bundles from the

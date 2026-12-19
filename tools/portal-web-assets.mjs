@@ -35,6 +35,7 @@ export function renderPortalServiceWorker({cache,assets,versionedAssets}){
 const CACHE=${JSON.stringify(cache)},ASSETS=${JSON.stringify(assets)},VERSIONED_ASSETS=${JSON.stringify(versionedAssets)};
 const VERSIONED_PATHS=new Set(VERSIONED_ASSETS.map(value=>value.split('?')[0]));
 const SHELL='/static/app/index.html', COVER_CACHE='buildplay-public-covers-v1', COVER_LIMIT=32;
+const SHELL_MAX_AGE=7*24*60*60*1000;
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll([...ASSETS,...VERSIONED_ASSETS]);await self.skipWaiting();})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys())if((key.startsWith('buildplay-shared-')||key.startsWith('playroom-portal-shell-'))&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
 
@@ -89,10 +90,15 @@ self.addEventListener('fetch',event=>{
   if(page&&request.method==='GET'){
     const home=!url.search&&(url.pathname==='/'||url.pathname==='/portal');
     const network=()=>fetch(request,{cache:'no-cache'}).catch(()=>readShell());
-    // Keep ordinary launches fast, but let an explicit browser refresh pick up
-    // new menu entries immediately. Offline reloads still have the saved shell.
+    // A startup retry must go to the network. Also prefer a fresh document
+    // once the installed shell could reference assets outside server retention.
     const reload=request.cache==='reload'||request.cache==='no-cache';
-    event.respondWith(home&&!reload?readShell().then(saved=>saved||network()):network());
+    event.respondWith(home&&!reload?readShell().then(saved=>{
+      if(!saved)return network();
+      const date=Date.parse(saved.headers.get('Date'));
+      if(Number.isFinite(date)&&Date.now()-date<SHELL_MAX_AGE)return saved;
+      return fetch(request,{cache:'no-cache'}).then(reply=>reply.ok?reply:saved).catch(()=>saved);
+    }):network());
     return;
   }
 

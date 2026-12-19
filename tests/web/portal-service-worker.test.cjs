@@ -41,7 +41,7 @@ test('offline reporter assets match exact versions while admin documents and API
   const listeners={},saved=new Map(),precache=[];
   const assets=['/static/app/index.html','/static/app/_expo/static/js/web/index-abcd1234.js'];
   const versionedAssets=['/static/shared/device-storage.js?v=1','/static/shared/bug-report-outbox.js?v=5','/static/site-bug-report.js?v=19','/static/site-bug-report.css?v=19','/static/app/site-bug-capture.js?v=2'];
-  const cache={async addAll(urls){for(const url of urls){precache.push(url);saved.set(url,{body:`cached:${url}`});}},async match(key){return saved.get(key);}};
+  const cache={async addAll(urls){for(const url of urls){precache.push(url);saved.set(url,{body:`cached:${url}`,headers:new Headers()});}},async match(key){return saved.get(key);}};
   vm.runInNewContext(renderPortalServiceWorker({cache:'buildplay-shared-fixture',assets,versionedAssets}),{
     URL,location:{origin:'https://buildplay.test'},caches:{async open(){return cache;}},
     fetch:async()=>{throw new Error('offline');},
@@ -85,7 +85,7 @@ test('return visits use the installed shell and reuse only fresh public cover re
     caches:{async open(name){
       if(name==='buildplay-public-covers-v1')return coverCache;
       assert.equal(name,'shell');
-      return {async match(key){if(shellAvailable&&key==='/static/app/index.html')return new Response('installed page');}};
+      return {async match(key){if(shellAvailable&&key==='/static/app/index.html')return new Response('installed page',{headers:{Date:new Date(installedAt).toUTCString()}});}};
     }},
     fetch:async request=>{network.push(new URL(request.url).pathname);return networkReply();},
     self:{addEventListener(name,listener){listeners[name]=listener;},clients:{}},
@@ -108,6 +108,16 @@ test('return visits use the installed shell and reuse only fresh public cover re
   assert.equal(await dispatch('/','navigate','no-cache'),'network page');
   networkReply=()=>{throw new Error('offline');};
   assert.equal(await dispatch('/portal','navigate','reload'),'installed page');
+  networkReply=()=>new Response('network page');
+  now=installedAt+7*86400000-1;
+  assert.equal(await dispatch('/portal','navigate'),'installed page');
+  now++;
+  assert.equal(await dispatch('/portal','navigate'),'network page');
+  networkReply=()=>new Response('unavailable',{status:503});
+  assert.equal(await dispatch('/','navigate'),'installed page');
+  networkReply=()=>{throw new Error('offline');};
+  assert.equal(await dispatch('/portal','navigate'),'installed page');
+  now=installedAt;
   networkReply=()=>new Response('network page');
   assert.equal(await dispatch('/match/example','navigate'),'network page');
   assert.equal(await dispatch('/portal?incoming=example','navigate'),'network page');

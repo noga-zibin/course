@@ -52,3 +52,36 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
     await expect(page).toHaveURL(/\/portal\?source=startup-test#browse$/);
   });
 }
+
+test.describe('Installed Portal recovery', () => {
+  test.use({serviceWorkers: 'allow'});
+
+  test('a missing cached entry reloads the live page once and keeps the route', async ({page}) => {
+    await page.goto('/portal?install');
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    const stale = '/static/app/_expo/static/js/web/index-0000000000000000.js';
+    await page.evaluate(async missing => {
+      const name = (await caches.keys()).find(key => key.startsWith('buildplay-shared-'));
+      if (!name) throw new Error('Missing installed Portal cache');
+      const cache = await caches.open(name);
+      const path = '/static/app/index.html';
+      const html = await (await cache.match(path))!.text();
+      const {scripts} = await (await fetch('/portal-entry.json')).json();
+      await cache.put(path, new Response(html.replace(scripts[0], missing), {
+        headers: {'Content-Type': 'text/html', Date: new Date().toUTCString()},
+      }));
+    }, stale);
+    let navigations = 0;
+    page.on('request', request => {
+      if (request.isNavigationRequest() && new URL(request.url()).pathname === '/portal') navigations++;
+    });
+    const missing = page.waitForResponse(response => new URL(response.url()).pathname === stale);
+    const manifest = page.waitForResponse(response => new URL(response.url()).pathname === '/portal-entry.json');
+    await page.goto('/portal#browse', {waitUntil: 'commit'});
+    expect((await missing).status()).toBe(404);
+    expect((await manifest).ok()).toBe(true);
+    await expect(page.locator('#root > *').first()).toBeVisible();
+    await expect(page).toHaveURL(/\/portal#browse$/);
+    expect(navigations).toBe(2);
+  });
+});

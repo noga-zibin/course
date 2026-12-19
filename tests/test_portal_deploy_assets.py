@@ -1,6 +1,7 @@
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 import shutil
 from threading import Thread
 from urllib.request import urlopen
@@ -9,7 +10,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from game_platform import api
-from game_platform.deploy.retain_portal_entry_scripts import archive_assets, retain_entry_scripts
+from game_platform.deploy.retain_portal_entry_scripts import RETENTION_SECONDS, retain_entry_scripts
 from game_platform.deploy.verify_portal_startup import MATCH_SHELL, ScriptSources, verify_startup
 
 
@@ -39,7 +40,7 @@ def test_portal_deploy_keeps_two_previous_hashed_entry_scripts(tmp_path):
     add(active, "entry.json", json.dumps(active_manifest))
     add(next_app, "entry.json", json.dumps(next_manifest))
 
-    retain_entry_scripts(active, next_app)
+    retain_entry_scripts(active, next_app, tmp_path / "archive")
 
     assert (next_app / old_entry).read_text() == "Previous entry"
     assert not (next_app / older_entry).exists()
@@ -53,14 +54,14 @@ def test_portal_deploy_keeps_two_previous_hashed_entry_scripts(tmp_path):
     add(same_app, next_entry, "Rebuilt current entry")
     add(same_app, shared_entry, "Shared entry")
     add(same_app, "entry.json", json.dumps(next_manifest))
-    retain_entry_scripts(next_app, same_app)
+    retain_entry_scripts(next_app, same_app, tmp_path / "archive")
     assert (same_app / old_entry).read_text() == "Previous entry"
 
     newer_app = tmp_path / "newer-web-build"
     newer_entry = f"{bundle}/index-{'e' * 32}.js"
     add(newer_app, newer_entry, "New generation")
     add(newer_app, "entry.json", json.dumps({"scripts": [f"/static/app/{newer_entry}"]}))
-    retain_entry_scripts(same_app, newer_app)
+    retain_entry_scripts(same_app, newer_app, tmp_path / "archive")
     assert (newer_app / next_entry).read_text() == "Rebuilt current entry"
     assert (newer_app / old_entry).read_text() == "Previous entry"
 
@@ -68,10 +69,47 @@ def test_portal_deploy_keeps_two_previous_hashed_entry_scripts(tmp_path):
     latest_entry = f"{bundle}/index-{'f' * 32}.js"
     add(latest_app, latest_entry, "Latest generation")
     add(latest_app, "entry.json", json.dumps({"scripts": [f"/static/app/{latest_entry}"]}))
-    retain_entry_scripts(newer_app, latest_app)
+    retain_entry_scripts(newer_app, latest_app, tmp_path / "archive")
     assert (latest_app / newer_entry).read_text() == "New generation"
     assert (latest_app / next_entry).read_text() == "Rebuilt current entry"
     assert not (latest_app / old_entry).exists()
+
+
+def test_retention_starts_at_replacement_and_probe_links_do_not_extend_it(tmp_path):
+    archive = tmp_path / "archive"
+    bundle = "_expo/static/js/web"
+    start = 2_000_000_000
+    first = f"{bundle}/index-{'a' * 32}.js"
+    second = f"{bundle}/index-{'b' * 32}.js"
+    picture = f"assets/old.{'c' * 32}.png"
+
+    def release(name, entry):
+        app = tmp_path / name
+        (app / bundle).mkdir(parents=True)
+        (app / entry).write_text(name)
+        (app / "entry.json").write_text(json.dumps({"scripts": ["/static/app/" + entry]}))
+        return app
+
+    old = release("old", first)
+    (old / "assets").mkdir()
+    (old / picture).write_bytes(b"old image")
+    # A long-running release can have a build time well outside the window.
+    os.utime(old / first, (1, 1))
+    current = release("current", second)
+    retain_entry_scripts(old, current, archive, now=start)
+    same = release("same", second)
+    retain_entry_scripts(current, same, archive, now=start + RETENTION_SECONDS - 1)
+    assert (archive / picture).is_file()
+    assert (same / first).is_file()
+    latest = release("latest", second)
+    retain_entry_scripts(same, latest, archive, now=start + RETENTION_SECONDS)
+    assert not (archive / first).exists()
+    assert not (archive / picture).exists()
+    assert not (latest / first).exists()
+    assert json.loads((latest / "previous-entry.json").read_text())["scripts"] == []
+    assert (old / first).stat().st_mtime == 1
+    assert (archive / second).is_file()
+    assert (latest / second).read_text() == "latest"
 
 
 def test_older_pages_can_load_entry_and_lazy_scripts_after_release_cleanup(tmp_path, monkeypatch):
@@ -93,8 +131,7 @@ def test_older_pages_can_load_entry_and_lazy_scripts_after_release_cleanup(tmp_p
         (release / "entry.json").write_text(json.dumps({"scripts": [prefix + name]}))
         if active.exists():
             previous = active.resolve()
-            archive_assets(previous, archive)
-            retain_entry_scripts(previous, release)
+            retain_entry_scripts(previous, release, archive)
             active.unlink()
             shutil.rmtree(previous)
         else:
@@ -170,7 +207,7 @@ def test_portal_startup_gate_across_asset_cutover(tmp_path):
     second_url = f"{prefix}/vendor-{'c' * 32}.js"
     old = release("old", [old_url])
     new = release("new", [new_url, second_url])
-    retain_entry_scripts(old, new)
+    retain_entry_scripts(old, new, tmp_path / "archive")
 
     handler = functools.partial(MatchHandler, directory=tmp_path)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
