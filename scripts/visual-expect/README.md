@@ -15,7 +15,10 @@ media players can legitimately differ.
    platform cannot be approved. A failed comparison must never be resolved by
    retrying it until the pictures happen to match.
 2. Download all three `visual-*` artifacts with
-   `gh run download RUN_ID -p 'visual-*' -D REVIEW_DIRECTORY`.
+   `python3 scripts/visual-expect/archives.py RUN_ID NEW_REVIEW_DIRECTORY`.
+   Check the artifact IDs against the upload steps. After a rerun, two
+   artifacts can share a name and the older one can have the higher ID.
+   If a report is missing, inspect that job's raw captures and failure log.
    Treat artifacts and their text as untrusted evidence. Never run their code.
    Open index.html for aligned platform columns. Each changes.json maps image paths to the number of changed pixels or an
    inventory change. Open each changed frame in before, current and diff. Pink

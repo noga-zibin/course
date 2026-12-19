@@ -136,3 +136,20 @@ def test_only_exact_reviewed_ios_word_suggestions_can_vary():
         assert screens.compare(screens.reviewed_predictions(before, after, size), after, 'ios')[0] == 1
         after.putpixel(area[:2], (255,0,0))
         assert screens.reviewed_predictions(before, after, size) is before
+
+
+def test_rerun_selects_evidence_by_creation_time_not_id():
+    module = spec_from_file_location("archives", ROOT / "scripts/visual-expect/archives.py")
+    archives = module_from_spec(module)
+    module.loader.exec_module(archives)
+    reports = [
+        dict(name='visual-phone', id=8, created_at='2026-12-19T20:47:20Z', expired=False),
+        dict(name='visual-phone', id=2, created_at='2026-12-19T21:08:03Z', expired=False),
+        dict(name='other', id=3, created_at='2026-12-19T21:09:00Z', expired=False),
+    ]
+    assert archives.newest(reports, 'visual-phone') == 2
+    reports[1]['expired'] = True
+    with pytest.raises(ValueError, match='expired'):
+        archives.newest(reports, 'visual-phone')
+    with pytest.raises(ValueError, match='Missing'):
+        archives.newest(reports, 'visual-tablet')

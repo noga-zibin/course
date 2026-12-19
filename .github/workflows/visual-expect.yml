@@ -40,8 +40,7 @@ jobs:
           CHAT: ${{ inputs.chat }}
         run: |
           [[ "$PAIRED" =~ ^[0-9]+$ && "$CHAT" =~ ^[0-9]+$ ]]
-          gh run download "$PAIRED" -p "paired-*-$SIZE" -p comparison-sheets -D evidence
-          gh run download "$CHAT" -p 'chat-*' -D evidence
+          python3 scripts/visual-expect/archives.py "$PAIRED" "$CHAT" "$SIZE"
       - name: Compare each frame
         run: python3 scripts/visual-expect/screens.py "${{ matrix.size }}" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
