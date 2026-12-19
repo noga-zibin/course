@@ -8,6 +8,8 @@ import {colors} from './src/ui/components';
 import {createCases} from './pairedCases';
 import {Extra} from './extra';
 import groups from './cases.json';
+import {removeItem} from './src/platform/storage';
+import {WELCOME_BACK_SHOWN_KEY} from './src/core/daily';
 
 const keys=Object.values(groups).flatMap(section=>Object.keys(section));
 const special=['guest','loading','error','offline','ready','claimed','boundary','graphics','boards','invalid','visitors','ranked','unranked'];
@@ -46,6 +48,7 @@ export default function Paired(){
         const [state,...commands]=key.split('+');
         setScreen(null);
         await delay(180);
+        if(['platform-edge-streak','platform-edge-counted'].includes(state))await removeItem(WELCOME_BACK_SHOWN_KEY);
         failure='';
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
           createCases(state):Extra;

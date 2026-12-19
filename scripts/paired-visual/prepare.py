@@ -62,3 +62,25 @@ for name in ['components','Daily','ContactSelection','AccountDialog','Store','Ch
 for file in ('controls.tsx','paired.tsx','extra.tsx','cases.json'):
     shutil.copy(here/file,portal/file)
 (portal/'index.ts').write_text("import {registerRootComponent} from 'expo';import Paired from './paired';registerRootComponent(Paired);\n")
+# The feedback pages construct a concrete client internally rather than taking
+# one from context. Use a local adapter in this export only.
+path=portal/'src/ui/Build.tsx'
+path.write_text(path.read_text().replace('new PortalApi(p.baseUrl,()=>p.locale)', 'p.actions'))
+path=portal/'src/ui/BugReporter.tsx'
+path.write_text(path.read_text().replace('function BugReportForm(', 'export function BugReportForm('))
+path=portal/'src/ui/JoinCode.tsx'
+path.write_text(path.read_text().replace('<TextInput','<ReviewInput'))
+shutil.copy(here/'service.ts',portal/'service.ts')
+# Show the real call controls in the connecting state without asking the
+# runner for camera/microphone permission or making signaling requests.
+path=portal/'src/ui/CallOverlay.tsx'
+data=path.read_text().replace("require('../../../../static/shared/call-engine.js')",
+    "({start:()=>({mute(){},camera(){},close(){}})})")
+path.write_text(data)
+path=portal/'src/ui/CallOverlay.native.tsx'
+data=path.read_text()
+start=data.index('<WebView<object>')
+end=data.index('/>',start)
+data=data[:start]+'<View style={{flex:1}}'+data[end:]
+data=data.replace('void api.request(\'DELETE\',path,undefined,account).catch(()=>{});','')
+path.write_text(data)

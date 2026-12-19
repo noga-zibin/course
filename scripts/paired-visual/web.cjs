@@ -4,9 +4,9 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
 (async()=>{
   const browser=await webkit.launch();
   try{
-    for(const [size,width,height] of [['phone',393,852],['tablet',820,1180],['laptop',1366,1024]]){
+    for(const [size,width,height] of [['phone',393,852],['tablet',820,1180],['laptop',1376,1032]]){
       if(process.env.SIZE!==size)continue;
-      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:size==='phone'?3:1,
+      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:size==='phone'?3:2,
         isMobile:size!=='laptop',hasTouch:size!=='laptop'});
       page.on('pageerror',error=>console.warn(error.message));
       await page.goto('http://127.0.0.1:8734/static/app/');

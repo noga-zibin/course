@@ -26,7 +26,7 @@ export const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export async function activate(command){
   const [key,input]=command.split('=');
   for(let attempt=0;attempt<12;attempt++){
-    const action=Array.from(registry).find(item=>!item.disabled && item.keys.some(value=>
+    const action=Array.from(registry).reverse().find(item=>!item.disabled && item.keys.some(value=>
       key.endsWith('*')?value?.startsWith(key.slice(0,-1)):value===key));
     if(action){
       if(input!==undefined)action.fill(input);

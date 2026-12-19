@@ -1,0 +1,75 @@
+// In-memory service results shared by all three UI runtimes.
+import animals from './animals.json';
+import starter from './src/core/bundled-tictactoe.json';
+export const id='f'.repeat(32);
+const now=new Date();
+const at=now.toISOString();
+const summary={id,title:'Board feedback',state:'closed',game_id:'tictactoe',game_name:'Tic-tac-toe',created_at:at,updated_at:at};
+const room={id:'a'.repeat(64),members:{sample:'Sam',peer:'Ada'},title:''};
+const group={id:'b'.repeat(64),members:{...room.members,bea:'Bea'},title:'Weekend players'};
+const users=[{id:'peer',name:'Ada',is_friend:true,picture_url:animals.ant,frame:'frame-tide',name_effect:'effect-sunset'},
+  {id:'bea',name:'Bea',picture_url:animals.bee},{id:'other',name:'Leo',blocked:true}];
+const person=users.map(user=>({...user,display_name:user.name}));
+const activity=(room,minutes,text,sender='peer',kind='text')=>({
+  id:'message'+minutes,room,sender,text,kind,stamp:now.getTime()-minutes*60000,status:'read',
+});
+const pass={claimed:1,total:3,tiers:[1,2,5].map(n=>({id:'wins-'+n,name:'Win '+n,target:n,progress:Math.min(2,n),
+  done:n<=2,claimed:n===1,reward_tokens:2,reward_item_id:'',reward_name:'2 tokens'}))};
+const daily={day:at.slice(0,10),streak:0,best_streak:11,counted_today:false,freezes:1,max_freezes:3,
+  freeze_price:5,lost_streak:8,revive_until:at.slice(0,10),revive_price:10,missions:['moves','computer_win','friend_move'].map((id,i)=>({
+    id,target:1,reward:i+1,done:i<2,progress:i<2?1:0})),token_balance:50,rewards_eligible:true,bonus:{reward:10,done:false,paid:false}};
+const played={game_id:'tictactoe',game_name:starter.name,wins:2,losses:1,draws:1,matches:4};
+export function services(state){
+  const active=state==='group'?group:room;
+  const calls=[activity(group,50,'','sample','audio'),activity(room,21,'','peer','video')];
+  const messages=[activity(active,1500,'How about a game?'),activity(active,60,'Yes, I can play today.','sample'),
+    activity(active,10,'Great!')];
+  const feed=[activity(room,7,'Good morning'),activity(group,4,'Who wants to play?','bea')];
+  const result={kind:'win',rank:2,margin:1,moves:5,prize_tokens:20};
+  const date=at.slice(0,10);
+  return {
+    dailySeedToday:async()=>({date,game_id:'bundled-tictactoe',game_version:1,game_name:starter.name,
+      seed:123,prize_pool_tokens:60,prizes:[30,20,10],status:state.slice(6),result,streak:{current:3,best:6}}),
+    dailySeedLeaderboard:async day=>({date,game_id:'bundled-tictactoe',game_name:starter.name,
+      finalized:day==='yesterday',entries:day==='yesterday'?[{...result,user_id:'sample',display_name:'Sam',is_caller:true}]:[]}),
+    loadSavedContacts:async()=>{if(state==='people-failed')throw Error('Unavailable');},
+    async messengerRequest(method,path){
+      if(path==='/messenger/people')return users;
+      if(path.startsWith('/users?'))return person;
+      if(path.endsWith('/info'))return active;
+      if(path==='/messenger/call-history')return {calls:[]};
+      if(path.startsWith('/v2/'))return {items:[{...starter,id:'bundled-tictactoe',version:1}],next_cursor:null};
+      if(path.startsWith('/messenger/inbox'))return {items:state==='calls-empty'?[]:state==='calls'?calls:feed,older:null,
+        summaries:{[room.id]:{room:room.id,muted:false,unread:1,latest:null,sender:'peer'}}};
+      return {items:messages,older:null,room:active};
+    },
+    async request(method,path){
+      if(path==='/users/me/safety-reports'){
+        if(state==='safety-error')throw Error('Failed');
+        return {};
+      }
+      if(path==='/me/feedback'){
+        if(state==='build-error')throw Error('History unavailable');
+        return {items:[summary]};
+      }
+      if(path==='/me/feedback-approvals'){
+        if(state==='approvals-error')throw Error('Approvals unavailable');
+        return {items:state==='approvals-empty'?[]:[{...summary,proposal:'Highlight the last move on the board.',requested_at:at}]};
+      }
+      if(path==='/me/feedback/'+id)return {...summary,text:'Show the last move',attachments:[{name:'notes.txt',mime:'text/plain'}]};
+      if(path.includes('/events?'))return {total:1,state:'closed',items:[{id:'turn1',at,state:'closed',role:'agent',
+        text:'Updated the board.',reproduced:true,analysis:'The last move now has a highlight.',links:[{id:'tictactoe',name:starter.name}]}]};
+      if(path==='/me/avatar'){
+        if(state==='avatars-error')throw Error('Could not load profile pictures.');
+        return {catalog:Object.values(animals).slice(0,2).map((picture_url,i)=>({picture_url,owned:true,selected:i===0}))};
+      }
+      if(path==='/users/me/store/collections')return {verification_required:false,collections:[]};
+      if(path==='/me/record'){
+        if(state==='record-failed')throw Error('Record unavailable');
+        return {...played,display_name:'Sam',user_id:'sample',win_rate:.5,matches_played:4,tokens_earned:18,played_games:[played],daily,pass};
+      }
+      if(path==='/me/pass')return pass;
+      throw Error('Unmapped request '+path);
+    },
+  };
+}

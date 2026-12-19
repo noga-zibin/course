@@ -99,3 +99,17 @@ jobs:
           path: shots/
           if-no-files-found: error
           retention-days: 14
+  verify:
+    needs: capture
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'paired-{web,ios,android}-*'
+          path: evidence
+      - run: |
+          pip install 'Pillow>=12,<13'
+          python3 scripts/paired-visual/check.py "${{ inputs.sizes }}" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash

@@ -1,12 +1,22 @@
 import React from 'react';
-import {ScrollView,View} from 'react-native';
+import {ScrollView,View,useWindowDimensions} from 'react-native';
 import {Context} from './src/ui/context';
 import {ContactSelection} from './src/ui/ContactSelection';
 import {PortalDrawerItems,TrustedDrawerItems} from './src/ui/PortalHeader';
 import {Catalog} from './src/ui/screens';
 import {CatalogViewport} from './src/ui/catalog-viewport';
+import {Walkthrough} from './src/ui/Walkthrough';
 import {AccountDialog} from './src/ui/AccountDialog';
-import {NotificationInbox} from './src/ui/Notifications';
+import {id,services} from './service';
+import {CallOverlay} from './src/ui/CallOverlay';
+import {Chats,Calls} from './src/ui/Chats';
+import {SafetyReport} from './src/ui/SafetyReport';
+import {DailySeedPage} from './src/ui/DailySeed';
+import {Record as PlayerRecord} from './src/ui/Record';
+import {Build,Approvals} from './src/ui/Build';
+import {AvatarPicker} from './src/ui/AvatarPicker';
+import {BugReportForm} from './src/ui/BugReporter';
+import {NotificationPrompt,NotificationPreferences,NotificationInbox} from './src/ui/Notifications';
 import {PrivacyDialog} from './src/ui/PrivacyDialog';
 import {GameInstructions} from './src/ui/GameInstructions';
 import {GameSearch} from './src/ui/GameSearch';
@@ -28,14 +38,19 @@ const shop=Object.entries(animals).map(([name,picture],i)=>({
   id:'avatar-'+name,name:name[0].toUpperCase()+name.slice(1),price:[1,4,10,20,30][i],
   picture,kind:'avatar',rarity:i<2?'Common':'Rare',
 })).concat(backgrounds.slice(0,5).map(bg=>({kind:'background',name:bg.name,id:'background-'+bg.id,picture:bg.uri,price:20,rarity:'Rare'})));
+shop.push(...['tide','bamboo','orbit'].map(name=>({kind:'frame',id:'frame-'+name,name,price:15,rarity:'Rare'})),
+  ...['sunset','arcade','pulse'].map(name=>({kind:'name_effect',id:'effect-'+name,name,price:12,rarity:'Rare'})));
 const items=['Your turn','Invitation to play','New message'].map((title,i)=>({id:String(i),title,
   body:['Ada made a move in Tic-tac-toe.','Bea invited you to play.','Alex sent a photo.'][i],
   url:'/portal#matches',created_at:new Date(Date.now()-(i+1)*60000).toISOString()}));
 
 export function Extra({state}){
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
-  const account=state==='login'?null:{id:'sample',display_name:'Sam',picture_url:animals.bat,linked:[]};
+  const {height}=useWindowDimensions();
+  const account=state==='login'||state==='signin'?null:{id:'sample',display_name:'Sam',picture_url:animals.bat,linked:[]};
+  const service=services(state);
   const actions={
+    ...service,requestCode:async()=>({verification_id:"test"}),
     async request(method,path){
       if(path.startsWith('/leaderboard')){
         if(state==='leaders-error')throw Error('Rankings unavailable');
@@ -44,18 +59,33 @@ export function Extra({state}){
       if(path==='/store/cosmetics')return shop;
       if(path==='/users/me/store')return {token_balance:state==='shop-empty'?0:19,owned_cosmetic_ids:['avatar-bat'],equipped_cosmetic_ids:['avatar-bat']};
       if(path==='/users/sample')return account;
-      return new Promise(()=>{});
+      return service.request(method,path);
     },
     suggestGames:async()=>[],refresh:noop,
   };
-  const p={account,accounts:[],authConfig:{},network:true,actions,baseUrl:'http://127.0.0.1:8734',
-    notifications:items,locale:'en-US',network:true,games:[game],savedGames:[game],myMatches:[],localMatches:[],
+  const p={account,categoryGames:{},accounts:[],authConfig:state==='signin'?{phone_login_enabled:true,email_login_enabled:true}:{},network:true,actions,baseUrl:'http://127.0.0.1:8734',
+    notifications:items,locale:'en-US',chatDrafts:[],ready:true,
+    notificationPrompt:true,notificationPromptReady:true,creationReminder:state==='prompt-match',
+    profile:{id:'sample',notifications_enabled:state!=='preferences-off'},
+    savedAddressBook:{found:[],unmatched:people.slice(3)},supportsSavedContacts:true,games:[game],savedGames:[game],myMatches:[],localMatches:[],
     recentGames:[game],popularGames:[game],profiles:{},gameCategories:[],cursors:{},presentation:{}};
-  const value={p,run:async task=>task(),openAccount:noop,notify:noop,navigate:noop,openGame:noop};
+  const value={p,notificationDelivery:{busy:false,status:{permission:'granted',enabled:true}},run:async task=>task(),openAccount:noop,notify:noop,navigate:noop,openGame:noop};
   return <Context.Provider value={value}>
-    {state.startsWith('contacts')?<ContactSelection rows={state==='contacts-empty'?[]:people} busy={state==='contacts-busy'} close={noop} save={noop}/>:
+    {state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Ada'}}}
+       readyToPlay onParticipants={noop} hangup={noop} play={noop} onControlsHeight={noop} headerClearance={54}/>:
+     state.startsWith('calls')?<Calls onCall={noop} onMessage={noop}/>:
+     ['messages','thread','group','people-failed'].includes(state)?<Chats fill
+       initialRoom={state==='thread'?'a'.repeat(64):state==='group'?'b'.repeat(64):''}
+       friend="" friendCode="" openInvite={noop} onCall={noop}/>:
+     state.startsWith('prompt')?<NotificationPrompt/>:
+     state.startsWith('report')?<Dialog visible title="Report a bug" onClose={noop}>
+       <BugReportForm p={p} screenshot={null} captureError={state==='report-screen'?'Screenshot unavailable':''}
+         captured={{context:{},capturedAt:new Date().toISOString(),started:0,captureMs:0}}
+         draft={{current:'The last move is hard to see.'}} inputRef={{current:null}} onClose={noop} onSent={noop} onFeedback={noop}/>
+     </Dialog>:
+     state.startsWith('contacts')?<ContactSelection rows={state==='contacts-empty'?[]:people} busy={state==='contacts-busy'} close={noop} save={noop}/>:
      state==='privacy'?<PrivacyDialog visible onClose={noop}/>:
-     state==='login'?<AccountDialog visible onClose={noop}/>:
+     state==='tutorial'?<Walkthrough game={game} data={game.walkthrough} viewportHeight={height-110} onExit={noop}/>:state==='login'||state==='signin'?<AccountDialog visible onClose={noop}/>:
      state==='inbox'?<NotificationInbox visible onClose={noop} onOpen={noop}/>:
      state==='consent'?<AIConfirmation busy={false} confirm={noop} cancel={noop}/>:
      state==='menu'||state==='trusted'?<Dialog visible drawer title="Menu" onClose={noop}>
@@ -64,7 +94,14 @@ export function Extra({state}){
        {state==='trusted'&&<TrustedDrawerItems approvals={2} selected="games"/>}
      </Dialog>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
-       {state==='catalog'?<Catalog viewport={viewport}/>:state==='search'?<GameSearch/>:
+       {state.startsWith('today-')?<DailySeedPage/>:
+        state.startsWith('safety')?<SafetyReport reference="test" player="peer"/>:
+        state.startsWith('avatars')?<AvatarPicker/>:
+        state.startsWith('preferences')?<NotificationPreferences/>:
+        state.startsWith('record')?<PlayerRecord/>:
+        state.startsWith('approvals')?<Approvals selected="" onSelect={noop}/>:
+        state.startsWith('build')||state==='detail'?<Build selected={state==='detail'?id:''} onSelect={noop} readable={false} onGame={noop}/>:
+        state==='catalog'?<Catalog viewport={viewport}/>:state==='search'?<GameSearch/>:
         state==='instructions'?<><Title>{game.name}</Title><GameInstructions game={{...game,tutorial_text:game.description}}/></>:
         state.startsWith('leaders')?<Leaderboard/>:state.startsWith('shop')?<Store/>:null}
      </ScrollView>}
