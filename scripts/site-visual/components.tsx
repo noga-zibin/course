@@ -2,7 +2,8 @@
 // server responses is mounted with synthetic data and real application views.
 import React from 'react';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
-import {View} from 'react-native';
+import {View,ScrollView} from 'react-native';
+import {AccountDialog} from './src/ui/AccountDialog';
 import Svg,{Circle} from 'react-native-svg';
 import {Context} from './src/ui/context';
 import {DailySeedPage,DailySeedLeaderboardDialog,DailySeedBanner} from './src/ui/DailySeed';
@@ -166,6 +167,10 @@ function PlatformState(){
     actions:{...context.p.actions,presentationMessage:()=>null,localTurnFeedback:()=>handedOff?null:'Turn complete',
       dismissLocalTurnFeedback:()=>setHandedOff(true),dismissMatchDeletion:()=>{}},
   };
+  if(mode.startsWith('looks-'))return <Looks page={Number(mode.slice(6))}/>;
+  if(mode.startsWith('edge-'))return <ScrollView contentContainerStyle={{gap:16}}>
+    <EdgeState mode={mode.slice(5)} p={p} match={match}/>
+  </ScrollView>;
   if(mode.startsWith('chat-'))return <ChatState mode={mode} p={p} match={match}/>;
   return <Context.Provider value={{...context,p}}>
     {mode==='guest-store'?<Store/>:mode==='guest-build'?
@@ -207,4 +212,98 @@ function ChatState({mode,p,match}){
         initialMembers={roster?JSON.stringify(['sample','peer']):undefined}
         matchNavigation={roster||mode==='chat-guest-match'?{close:()=>{},actions:null}:undefined}/>}
   </Context.Provider>;
+}
+
+import {Record as PlayerRecord} from './src/ui/Record';
+import {Leaderboard} from './src/ui/Leaderboard';
+import {DailyBadge} from './src/ui/Daily';
+import {JoinWithCodePanel} from './src/ui/JoinCode';
+import {PreviousOpponents} from './src/ui/PreviousOpponents';
+import {GameVoteCard} from './src/ui/GameVote';
+import {AccountDeletionBanner} from './src/ui/AccountDeletion';
+import {BuildSharingSettings} from './src/ui/AIConsent';
+import {NotificationPreferences,NotificationInbox} from './src/ui/Notifications';
+import {Analytics} from './src/ui/Analytics';
+
+function EdgeState({mode,p,match}){
+  const pending=()=>new Promise(()=>{});
+  const actions={...p.actions,
+    dailySeedToday:pending,
+    resolveLink:async()=>{throw Error('Could not switch accounts.')},
+    unlinkLogin:async()=>{throw Error('Could not unlink this login.')},
+    updateProfile:async()=>{throw Error('Could not update this profile.')},
+
+    cancelAccountDeletion:async()=>{throw Error('Could not cancel account deletion.')},
+    messengerRequest:async()=>[],
+    listPreviousOpponents:async()=>[{user_id:'third',display_name:'Tara',rating:1360,is_friend:true,invited:true}],
+    async analyticsRequest(_,query){
+      if(mode==='analytics-loading')return pending();
+      const params=new URLSearchParams(query);
+      const countries=['US','CA','GB','JP','NZ','FR','IT','AR','ES','DE','IN'];
+      const labels=params.get('dimension')==='country'?countries:['all'];
+      const end=Number(params.get('end'));
+      return {step:10,start:end-50,end,series:labels.map((label,i)=>({
+        label,total:120-i*6,unique:40-i,points:[22-i,18-i,23-i,19-i,21-i,17-i],
+      }))};
+    },
+    async request(method,path,body){
+      if(mode==='unavailable')throw Error('Shop temporarily unavailable.');
+      if(path==='/users/me/daily')return {day:'2026-12-19',rewards_eligible:true,streak:6,
+        counted_today:mode==='counted',lost_streak:0,best_streak:8,missions:[],freezes:1,max_freezes:2,
+        token_balance:42,freeze_price:10};
+      if(path.endsWith('/vote'))return {game_id:match.game_id,my_vote:body?.vote??null,ratings:10,percent_up:90};
+      if(path==='/join-codes/redeem'){
+        if(body.code==='ABC123YZ')return match;
+        throw Error('Expired code');
+      }
+      return pending();
+    },
+  };
+  const scheduled=mode.startsWith('undo');
+  const identity={...p.account,display_name:'Sam',
+    linked:mode==='switch'?[]:[{kind:'email',identifier:'sam@example.test'}]};
+  const account=mode==='visitor'?null:scheduled?{...p.account,
+    deletion_scheduled_at:new Date(Date.now()+(mode==='undo-expired'?-1:1)*3600000).toISOString()}:identity;
+  const waiting={...match,status:'waiting_for_players',target_player_count:2,turn_seconds:60,
+    random_opponent:mode==='random',awaiting_rematch_confirmation:mode==='rematch',
+    bet_per_player:mode==='rematch'?5:0,pending:mode==='pending'?1:0,
+    players:mode==='pending'?[match.players[0],{...match.players[1],active:false}]:match.players.slice(0,1)};
+  const value={...context,openMatch:async()=>{},notificationDelivery:{busy:true,status:{permission:'denied'}},
+    p:{...p,actions,account,pendingLink:mode==='switch'?{display_name:'Morgan',token_balance:25}:null,
+      notificationCursor:'next',selectedMatch:waiting,network:mode!=='undo-offline'}};
+  return <Context.Provider value={value}>
+    {['switch','unlink','edit'].includes(mode)?<AccountDialog visible onClose={()=>{}}/>:
+      mode==='unavailable'?<Store/>:scheduled?<AccountDeletionBanner/>:
+      mode==='visitor'||mode==='records'?<><PlayerRecord/><Leaderboard/></>:
+      mode==='seed'?<DailySeedPage/>:
+      mode==='counted'||mode==='streak'?<DailyBadge onBalanceChanged={()=>{}}/>:
+      mode==='invites'?<><JoinWithCodePanel/><PreviousOpponents match={match}/></>:
+      mode==='rating'?<GameVoteCard gameTitle="Tic-tac-toe" match={{...match,status:'over',end_reason:'finished'}}/>:
+      mode.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} id={p.account.id}/>:
+      mode==='permissions'?<NotificationPreferences/>:
+      mode==='inbox'?<NotificationInbox visible onClose={()=>{}} onOpen={async()=>{}}/>:
+      mode.startsWith('analytics')?<Analytics/>:
+      <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>}
+  </Context.Provider>;
+}
+
+import {PlayerIdentity} from './src/ui/PlayerIdentity';
+
+function Looks({page}){
+  const frames=Object.keys(require('./assets/frames/fit.json'));
+  const backgrounds=require('../../static/backgrounds/catalog.json');
+  const effects=['sunset','arcade','pulse','royal','aurora','inferno','cosmic','moonstone','opal','rose-quartz','jade','frosted'];
+  // Exercise the same public appearance contract used by the chat header.
+  return <View testID="public-looks" style={{gap:10,maxWidth:420}}>
+    {frames.slice(page*5,page*5+5).map((frame,i)=>{
+      const index=page*5+i;
+      const animal=['ant','bat','bee','butterfly','canary'][i];
+      const profile={picture_url:'/static/avatars/shop/'+animal+'.png',frame:'frame-'+frame,
+        background:'/static/backgrounds/'+backgrounds[index].file,
+        name_effect:'effect-'+effects[index%effects.length],name_color:index%2?'#ffeba2':undefined};
+      return <PlayerIdentity key={frame} profile={profile} label={['Morgan','Ada','Joëlle','ימין','Aiko 🦋'][i]} size={58}>
+        <Copy small>{backgrounds[index].name}</Copy>
+      </PlayerIdentity>;
+    })}
+  </View>;
 }

@@ -9,7 +9,7 @@ on:
         type: string
       focus:
         type: choice
-        options: [all, chat]
+        options: [all, chat, components]
         default: all
 permissions:
   contents: read
@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.focus == 'chat' && '[1]' || '[1,2,3,4,5,6]') }}
+        shard: ${{ fromJSON((inputs.focus == 'chat' || inputs.focus == 'components') && '[1]' || '[1,2,3,4,5,6]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -86,7 +86,11 @@ jobs:
           npm ci
           python3 tools/restore-copy.py
           npx playwright install --with-deps --only-shell chromium
-          if [[ "$FOCUS" == chat ]]; then args=(chat-compose.spec.ts chat-extra.spec.ts); else args=(--shard "$SHARD/6"); fi
+          case "$FOCUS" in
+            chat) args=(chat-compose.spec.ts chat-extra.spec.ts) ;;
+            components) args=(components.spec.ts) ;;
+            *) args=(--shard "$SHARD/6") ;;
+          esac
           npx playwright test -c frontends/portal/playwright.visual.ts --timeout 90000 --reporter=line "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -109,20 +113,20 @@ jobs:
       - run: pip install "Pillow>=12,<13"
       - run: python3 scripts/site-visual/report.py evidence | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
-      - if: inputs.focus != 'chat' && inputs.reference_run != ''
+      - if: inputs.focus != 'chat' && inputs.focus != 'components' && inputs.reference_run != ''
         uses: actions/download-artifact@v4
         with:
           name: website-layouts
           run-id: ${{ inputs.reference_run }}
           github-token: ${{ github.token }}
           path: reference
-      - if: inputs.focus != 'chat'
+      - if: inputs.focus != 'chat' && inputs.focus != 'components'
         run: |
           args=()
           if [[ -d reference ]]; then args=(reference); fi
           python3 scripts/site-visual/compare.py evidence "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
-      - if: always() && inputs.focus != 'chat'
+      - if: always() && inputs.focus != 'chat' && inputs.focus != 'components'
         uses: actions/upload-artifact@v4
         with:
           name: website-layouts

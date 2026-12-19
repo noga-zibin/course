@@ -107,3 +107,115 @@ for(const [mode,text] of Object.entries({
     }
   });
 }
+
+for(const [mode,text] of Object.entries({
+  switch:'If you switch, you may lose access',unlink:'Linked logins',edit:'Edit profile',
+  unavailable:'Shop temporarily unavailable.',
+  visitor:'Log in to see your record.',records:'Loading…',seed:'Loading today’s challenge…',
+  counted:'Today counts toward your streak',streak:'Finish one mission today',
+  invites:'Invited',rating:'Did you enjoy Tic-tac-toe?',permissions:'Notifications are blocked',
+  inbox:'Load more notifications',sharing:'You allowed BuildPlay','sharing-error':'Could not access AI preferences',
+  'undo-offline':'Connect to the internet to update account deletion.',
+  'undo-expired':'The undo deadline has passed.',undo:'Undo account deletion',
+  random:'Play another game',rematch:'Waiting for rematch confirmation',pending:'Your move is saved',
+  'analytics-loading':'Loading…',analytics:'Peak live users',
+})){
+  test('additional account and sharing states · '+mode,async({page})=>{
+    if(mode.startsWith('sharing'))await page.addInitScript((mode)=>{
+      const key='buildplay.ai.build.openai.v1.'+JSON.stringify([location.origin,'sample']);
+      if(mode==='sharing')localStorage.setItem(key,'allowed');
+      else{
+        const read=Storage.prototype.getItem;
+        Storage.prototype.getItem=function(k){
+          if(k===key)throw Error('Storage unavailable');
+          return read.call(this,k);
+        };
+      }
+    },mode);
+    await page.goto('/portal?visual-case=platform-edge-'+mode);
+    const message=page.getByText(text).first();
+    await expect(message).toBeVisible({timeout:6000});
+    await message.scrollIntoViewIfNeeded();
+    if(mode==='switch'){
+      await page.getByText('Sign out and switch accounts').click();
+      await expect(page.getByText('Could not switch accounts.')).toBeVisible();
+    }
+    if(mode==='unlink'){
+      await page.getByRole('button',{name:/Unlink .*sam@example/}).click();
+      await expect(page.getByText(/This is your last login/)).toBeVisible();
+      await page.getByRole('button',{name:'Unlink login',exact:true}).click();
+      await expect(page.getByText('Could not unlink this login.')).toBeVisible();
+    }
+    if(mode==='edit'){
+      await message.click();
+      const field=page.getByRole('textbox',{name:'Display name',exact:true});
+      await field.fill('Samantha');
+      await expect(field).toHaveValue('Samantha');
+      await page.getByRole('button',{name:'Save',exact:true}).click();
+      await expect(page.getByText('Could not update this profile.')).toBeVisible();
+    }
+    if(mode==='unavailable'){
+      for(const [tab,problem] of [['Collections','Could not load collection rewards.'],['Pass rewards','Could not load pass rewards.']]){
+        await page.getByRole('button',{name:'More',exact:true}).click();
+        await page.getByRole('button',{name:tab,exact:true}).click();
+        const notice=page.getByText(problem);
+        await expect(notice).toBeVisible();
+        await notice.scrollIntoViewIfNeeded();
+      }
+    }
+    if(mode==='visitor'){
+      await page.getByText('Friends',{exact:true}).click();
+      await expect(page.getByText('Sign in to see the friends leaderboard.')).toBeVisible();
+    }
+    if(mode==='records')await expect(page.getByText('Loading…')).toHaveCount(2);
+    if(mode==='sharing'){
+      await page.getByText('Ask again next time').click();
+      await expect(message).toBeHidden();
+    }
+    if(mode==='undo'){
+      await message.click();
+      await expect(page.getByText('Could not cancel account deletion.')).toBeVisible();
+    }
+    if(mode==='invites'){
+      for(const [code,status] of [['EXPIRED','That code did not work'],['ABC123YZ','You joined the match.']]){
+        await page.getByLabel('Enter a join code').fill(code);
+        await page.getByRole('button',{name:'Join match'}).click();
+        await expect(page.getByText(status)).toBeVisible();
+      }
+    }
+    if(mode==='rating'){
+      await page.getByTestId('game-vote-down').click();
+      await page.getByTestId('game-vote-comment').fill('The instructions could use a diagram.');
+      await page.getByRole('button',{name:'Send',exact:true}).click();
+      await expect(page.getByText('Thanks for rating Tic-tac-toe!')).toBeVisible();
+    }
+    if(mode==='analytics'){
+      await page.getByRole('button',{name:/Break down by/}).click();
+      await page.getByRole('button',{name:'Country',exact:true}).click();
+      const note=page.getByText('Country uses the device region.');
+      await expect(note).toBeVisible();
+      await note.scrollIntoViewIfNeeded();
+      await page.getByText(/Showing the top 10/).click();
+      await expect(page.getByTestId('analytics-table')).toContainText('India');
+      await page.getByRole('button',{name:'Time range'}).click();
+      await page.getByLabel('From',{exact:true}).fill('2000-01-01T00:00');
+      await expect(page.getByText(/within the last seven days/)).toBeVisible();
+    }
+  });
+}
+
+for(let group=0;group<5;group++){
+  test('public equipped artwork group '+(group+1),async({page})=>{
+    await page.emulateMedia({reducedMotion:'reduce'});
+    // Settle all three layers before the first checkpoint.
+    const response=await page.goto('/portal?visual-case=platform-looks-'+group);
+    expect(response?.ok()).toBeTruthy();
+    const looks=page.getByTestId('public-looks');
+    const layers=looks.locator('[data-testid^="cosmetic-frame-art-"],[data-testid="profile-backdrop-image"],[data-testid="player-picture"]');
+    await layers.nth(14).waitFor({state:'attached',timeout:8000});
+    await looks.locator('img').evaluateAll(images=>Promise.all(images.map(image=>(image as HTMLImageElement).decode())));
+    await expect(layers).toHaveCount(15);
+    await expect(looks).toBeInViewport({ratio:1});
+    for(const layer of await layers.all())expect(await layer.isVisible()).toBeTruthy();
+  });
+}

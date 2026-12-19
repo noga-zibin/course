@@ -69,9 +69,9 @@ async function capture(page:Page,line:number){
   // after the finite transition, without advancing board animations or clocks.
   // Allow the interaction to commit a newly mounted dialog before looking
   // for animations. Browser time may be frozen by the test.
-  if(line)await page.waitForTimeout(40).catch(()=>{});
+  if(line)await page.waitForTimeout(info.file.endsWith('notifications.spec.ts')?160:40).catch(()=>{});
   await page.evaluate(async()=>{
-    const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"]'));
+    const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"],[data-testid="match-reactions"]'));
     if(!dialogs.length)return;
     const pending=document.getAnimations().filter(animation=>{
       const effect=animation.effect;
@@ -133,13 +133,7 @@ async function capture(page:Page,line:number){
       }catch{ /* Empty path. */ }
       return false;
     };
-    for(const el of document.querySelectorAll('body *')){
-      if(!visible(el))continue;
-      if(el instanceof SVGGeometryElement)graphics.push(el.outerHTML);
-      if(el instanceof HTMLVideoElement){
-        const camera=el.srcObject instanceof MediaStream?el.srcObject.getVideoTracks()[0]:undefined;
-        graphics.push([el.videoWidth,el.videoHeight,el.readyState,el.paused,camera?.enabled].join('/'));
-      }
+    const observe=(el:Element)=>{
       let fiber=host(el);
       while(fiber&&!visited.has(fiber)){
         visited.add(fiber);
@@ -147,6 +141,19 @@ async function capture(page:Page,line:number){
         if(id)sites.add(id);
         fiber=fiber.return;
       }
+    };
+    for(const el of document.querySelectorAll('body *')){
+      if(!visible(el))continue;
+      if(el instanceof SVGGeometryElement)graphics.push(el.outerHTML);
+      if(el instanceof HTMLVideoElement){
+        const camera=el.srcObject instanceof MediaStream?el.srcObject.getVideoTracks()[0]:undefined;
+        graphics.push([el.videoWidth,el.videoHeight,el.readyState,el.paused,camera?.enabled].join('/'));
+      }
+      observe(el);
+      // A new photo or an independently scrolled panel can otherwise look
+      // identical in a DOM signature despite displaying different pixels.
+      if(el.scrollLeft||el.scrollTop)graphics.push([el.scrollLeft,el.scrollTop].join(','));
+      if(el instanceof HTMLElement && el.style.backgroundImage)graphics.push(el.style.backgroundImage);
       const role=el.getAttribute('role')||el.tagName.toLowerCase();
       if(['div','span','path','svg','g','br'].includes(role))continue;
       const rect=el.getBoundingClientRect();
@@ -158,6 +165,22 @@ async function capture(page:Page,line:number){
       elements.push([role,el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement?el.value:'',
         Math.round(rect.left),Math.round(rect.top),el.getAttribute('aria-checked'),el.getAttribute('aria-expanded'),
         el.getAttribute('aria-selected'),el.getAttribute('aria-disabled'),el===document.activeElement].join('/'));
+    }
+    // The frame art and shade are painted above the player, but deliberately
+    // ignore taps. Hit test each decoration without changing the hit test for
+    // the controls below it. Restore the styles before the browser can paint.
+    const decorations=document.querySelectorAll<HTMLElement>(
+      '[data-testid^="cosmetic-frame-art-"],[data-testid="profile-backdrop-image"] + div');
+    for(const el of decorations){
+      if(getComputedStyle(el).pointerEvents!=='none')continue;
+      const prev=el.getAttribute('style');
+      try{
+        el.style.setProperty('pointer-events','auto','important');
+        if(visible(el))observe(el);
+      }finally{
+        if(prev===null)el.removeAttribute('style');
+        else el.setAttribute('style',prev);
+      }
     }
     return {sites:[...sites].sort(),elements,graphics,overflow,labels:[...controls],text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY};
   }).catch(()=>null);
@@ -202,7 +225,12 @@ async function capture(page:Page,line:number){
   }).catch(()=>({}));
   const image=await page.screenshot({type:'jpeg',quality:85,scale:'css',timeout:6000,caret:'hide'}).catch(()=>null);
   if(!image){
-    if(!page.isClosed())console.warn('Capture interrupted',spec,line);
+    if(!page.isClosed()){
+      console.warn('Capture interrupted',spec,line);
+      // No image was saved for these first hits. Offer the counts again
+      // at the next checkpoint, if this document is still active.
+      await page.evaluate(()=>{delete (window as any).__bpSentHits;}).catch(()=>{});
+    }
     return;
   }
   const firstHits:Record<string,string[]>={};

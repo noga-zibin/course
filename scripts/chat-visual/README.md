@@ -19,7 +19,7 @@ The emulator and simulators show their own software keyboards. Browser runs shor
 
 ## Website audit
 
-Run `gh workflow run site-visual.yml --ref main -f focus=all` for the browser suite, or choose `chat` for chat and contacts. The CI-only export instruments application code and tags JSX call sites. The runner takes screenshots during the platform browser journeys, extra visual journeys and isolated component cases. Platform tests skip opt-in game suites. Timing-sensitive storage tests retain their final frame. The original CI suites still use a normal production bundle.
+Run `gh workflow run site-visual.yml --ref main -f focus=all` for the browser suite, or choose `chat` for chat and contacts or `components` for isolated UI cases. Only a full run compares the website references. The component gallery includes all 25 profile frames and backgrounds, with all 12 name gradients, mounted in the same player UI as chat. The CI-only export instruments application code and tags JSX call sites. The runner takes screenshots during the platform browser journeys, extra visual journeys and isolated component cases. Platform tests skip opt-in game suites. Timing-sensitive storage tests retain their final frame. The original CI suites still use a normal production bundle.
 
 The visual workflow restores only public avatar PNGs from a pinned pre-migration revision into the disposable checkout. The loopback server normally substitutes one icon for every avatar. The fixture keeps production services and contact data out of CI. Current catalog membership and asset delivery from production storage need separate verification.
 
