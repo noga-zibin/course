@@ -35,7 +35,7 @@ test('call history shows relative dates and opens private call details',async({p
   await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{items:[],older:null,room}}));
   await page.goto('/portal#calls');
-  await expect(page.getByRole('heading',{name:'Calls',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Calls',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'New call',exact:true})).toBeVisible();
   for(const text of ['12:34 PM','Yesterday','Thursday','Dec 6','Outgoing','No answer','Incoming','Missed']){
     await expect(page.getByText(text,{exact:true})).toBeVisible();
@@ -388,7 +388,7 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
     return route.fulfill({json:groupInfo()});
   });
   await page.goto('/portal');
-  await expect(page.getByText('Let’s play.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Games',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Chats',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'New chat',exact:true})).toHaveCount(0);
   await expect(page.getByText('Friday group',{exact:true})).toHaveCount(0);
@@ -529,8 +529,12 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
     return {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
   });
   await expect.poll(()=>photo.evaluate((node,{x,y})=>document.elementFromPoint(x,y)===node,sample)).toBe(true);
-  await page.getByTestId('chat-bar').getByRole('button',{name:'Menu',exact:true}).click();
-  await page.getByRole('button',{name:'Report a bug',exact:true}).click();
+  if(page.viewportSize()!.width>=820){
+    await page.getByTestId('bug-report-button').click();
+  }else{
+    await page.getByTestId('chat-bar').getByRole('button',{name:'Menu',exact:true}).click();
+    await page.getByRole('button',{name:'Report a bug',exact:true}).click();
+  }
   const screenshot=page.getByRole('img',{name:'Screenshot captured before opening this report'});
   await expect(screenshot).toBeVisible();
   const [red,green,blue]=await screenshot.evaluate(async(node,{x,y})=>{
@@ -694,8 +698,9 @@ test('a chat message sent offline survives navigation and is delivered once on r
   await expect(input).toHaveValue('');
   await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
   expect(nonces).toEqual([]);
-  await page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true}).click();
+  if(page.viewportSize()!.width<820)await page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true}).click();
   await page.getByRole('button',{name:'Chats',exact:true}).click();
+  await expect(page.getByTestId('toolbar-brand')).toBeVisible();
   await context.setOffline(false);
   await expect.poll(()=>nonces.length).toBe(1);
   await page.reload();

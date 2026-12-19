@@ -1,3 +1,4 @@
+import {pageLabels} from './pageLabels';
 import React, {useEffect, useRef, useState} from 'react';
 import {Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions} from 'react-native';
 import {Button, Card, Copy, Dialog, Notice, Row, Title, colors, usePendingAction} from './components';
@@ -188,7 +189,7 @@ export function Store() {
   }));
 
   if (!account) return <View style={s.panel}>
-    <Title>{t('ui.nav.store', {}, 'Store')}</Title>
+    <Title>{pageLabels.store()}</Title>
     <Copy muted>{t('ui.store.login_note', {}, 'Log in to spend your tokens.')}</Copy>
     <Button secondary onPress={openAccount}>{copyText('Log in')}</Button>
   </View>;
@@ -367,7 +368,10 @@ export function Store() {
   </Card>;
 
   return <View style={[s.page,{gap:small?16:24}]}>
-    <View testID="store-heading" style={s.heading}><View style={{gap: 10}}><Copy small style={s.eyebrow}>{copyText('MAKE IT YOURS')}</Copy><Title>{copyText('The shop')}</Title><Copy muted>{copyText('Find your animal. Add your finishing touch.')}</Copy></View></View>
+    <View testID="store-heading" style={{gap:10}}>
+      <Title>{pageLabels.store()}</Title>
+      <Copy muted>{copyText('Find your animal. Add your finishing touch.')}</Copy>
+    </View>
     {error ? <Notice error>{error}</Notice> : null}
     <View testID="store-layout" onLayout={event=>setLayoutWidth(event.nativeEvent.layout.width)} style={[s.layout, {gap,flexDirection: wide ? 'row' : 'column'}]}>
       <View style={[s.sidebar, wide ? {width: sidebarWidth, ...(Platform.OS==='web'?{position:'sticky' as any,top:16}:{})} : {width: '100%'}]}>
@@ -486,8 +490,7 @@ const s = StyleSheet.create({
   equippedEmpty:{borderTopWidth:1,borderColor:colors.border,paddingTop:10},
   tools:{gap:10,paddingVertical:4}, collectionCard:{gap:12,padding:18,minWidth:0},
   collectionArtwork:{alignItems:'center',gap:14,paddingVertical:16},
-  panel: {padding: 20, gap: 12}, page: {padding: 0, paddingBottom: 40, gap: 24, width: '100%', alignSelf: 'stretch'},
-  heading: {padding:0}, eyebrow: {color: colors.accent, letterSpacing: 2, fontSize: 12, fontWeight: '700'},
+  panel: {gap: 12}, page: {padding: 0, paddingBottom: 40, gap: 24, width: '100%', alignSelf: 'stretch'},
   layout: {gap: 24, alignItems: 'flex-start'}, sidebar: {gap: 16, flexShrink: 0}, catalog: {flex: 1, gap: 14, minWidth: 0, width: '100%'},
   wallet: {gap: 8, padding: 14}, balance: {fontSize: 36, fontWeight: '800', color: colors.accent, fontVariant: ['tabular-nums']},
   mobileSummary:{padding:14,gap:12},

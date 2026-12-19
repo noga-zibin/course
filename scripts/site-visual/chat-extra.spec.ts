@@ -267,7 +267,7 @@ test('mixed script group, long name and typed reply in right-to-left mode',async
   await loginAs(page,user);
   await page.goto('/portal');
   await selectDrawerItem(page,'account');
-  const account=page.getByRole('dialog',{name:'Your account'});
+  const account=page.getByRole('dialog',{name:'Account menu'});
   await account.getByRole('button',{name:/Theme:.*Game Night/}).click();
   await account.getByRole('button').filter({hasText:'العربية'}).last().click();
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');

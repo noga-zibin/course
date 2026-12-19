@@ -34,7 +34,7 @@ test('the bug control stays beside the bell and never appears in the menu or acc
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
   await drawer.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByTestId('toolbar-account').click();
-  const account=page.getByRole('dialog',{name:'Your account',exact:true});
+  const account=page.getByRole('dialog',{name:'Account menu',exact:true});
   await expect(account).toBeVisible();
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
   await account.getByRole('button',{name:'Close dialog',exact:true}).click();

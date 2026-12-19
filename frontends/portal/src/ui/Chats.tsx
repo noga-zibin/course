@@ -1,3 +1,5 @@
+import {CHAT_SPLIT_WIDTH} from './ChatViewport';
+import {pageLabels} from './pageLabels';
 import {portalDimensions} from '../core/api';
 import {SafetyReport} from './SafetyReport';
 import {AttachmentPicker} from './AttachmentPicker';
@@ -12,7 +14,7 @@ import {usePlayerProfiles} from './usePlayerProfiles';
 import type {PublicAppearance} from '../core/types';
 import {friendInviteUrl} from '../core/links';
 import {notificationTarget} from '../core/notifications';
-import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {AppState,Dimensions,Image,Linking,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,type ViewStyle,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
 import {getItem,setItem} from '../platform/storage';
@@ -21,7 +23,7 @@ import {RecipientPicker, type Recipients} from './RecipientPicker';
 import {ContactSelection} from './ContactSelection';
 import GoogleContactsButton from './GoogleContactsButton';
 import {shareInvite} from '../platform/share';
-import {Button,Copy,Dialog,Field,Notice,Row,Title,colors,usePendingAction} from './components';
+import {Button,Copy,Dialog,Field,Notice,Row,Title,colors,pagePadding,usePendingAction} from './components';
 import {NavigationGlyph} from './NavigationGlyph';
 import {MenuGlyph} from './MenuGlyph';
 import {copyText,unreadMessageLabel} from '../platform/i18n';
@@ -212,7 +214,7 @@ type ChatGame = {id:string;name:string;allowed_player_counts?:number[]};
 const chatGameLimit=12;
 const canPlayInChat=(game:ChatGame)=>game.allowed_player_counts?.some(count=>count>=2)??true;
 
-type ChatMenu = {open:()=>void;expanded:boolean;count?:number};
+type ChatMenu = {open:()=>void;expanded:boolean;count?:number;onVisibilityChange?:(visible:boolean)=>void};
 type MatchChatNavigation = {close:()=>void;actions:React.ReactNode};
 
 function ChatIcon({label,children,onPress,expanded,hint}: {label:string;hint?:string;children:React.ReactNode;onPress:()=>void|Promise<unknown>;expanded?:boolean}){
@@ -226,6 +228,12 @@ function ChatIcon({label,children,onPress,expanded,hint}: {label:string;hint?:st
 }
 
 function ChatMenuButton({menu}:{menu:ChatMenu}){
+  // Only a full-screen conversation replaces the shared toolbar.
+  const {onVisibilityChange}=menu;
+  useLayoutEffect(()=>{
+    onVisibilityChange?.(true);
+    return ()=>onVisibilityChange?.(false);
+  },[onVisibilityChange]);
   return <ChatIcon label={copyText('Menu')} onPress={menu.open} expanded={menu.expanded} hint={menu.count?String(menu.count):undefined}><MenuGlyph count={menu.count}/></ChatIcon>;
 }
 
@@ -630,17 +638,27 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
 
 export function Chats({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:ShareProps & {fill?:boolean;initialMembers?:string;readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
   const {p,openAccount}=useApp();
+  const {width}=useWindowDimensions();
   if(!p.account)return <>
     {matchNavigation&&<MatchChatBar navigation={matchNavigation}/>}
-    <View style={s.panel}>{!matchNavigation&&<Row>{menu&&<ChatMenuButton menu={menu}/>}<Title>{copyText('Chats')}</Title></Row>}
+    <View style={[s.panel,fill&&!matchNavigation&&s.fullList,fill&&!matchNavigation&&{padding:pagePadding(width)}]}>
+      {!matchNavigation&&<Title>{pageLabels.chats()}</Title>}
       <Copy>{copyText('Message friends, make a call, or play a game together.')}</Copy><Button onPress={openAccount}>{copyText('Continue to chats')}</Button>
     </View>
   </>;
   return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame,fill,menu,matchNavigation}}/>;
 }
+function CallsHeader({children}:{children:React.ReactNode}){
+  const padding=pagePadding(useWindowDimensions().width);
+  return <Row style={{justifyContent:'space-between',paddingTop:padding,paddingHorizontal:padding,paddingBottom:10}}>
+    <Title>{pageLabels.calls()}</Title>
+    {children}
+  </Row>;
+}
+
 export function Calls({onCall,onMessage,readable}:{onCall:(call:Call)=>void;onMessage:(room:string)=>void;readable:boolean}){
   const {p,openAccount}=useApp();
-  if(!p.account)return <View style={s.callToolbar}><Button secondary icon={<NavigationGlyph kind="account"/>} onPress={openAccount}>{copyText('Log in')}</Button></View>;
+  if(!p.account)return <View style={s.callsScreen}><CallsHeader><Button secondary icon={<NavigationGlyph kind="account"/>} onPress={openAccount}>{copyText('Log in')}</Button></CallsHeader></View>;
   return <CallList key={JSON.stringify([p.baseUrl,p.account.id])} readable={readable} onCall={onCall} onMessage={onMessage}/>;
 }
 
@@ -746,6 +764,7 @@ function CallInfo({item,me,record,close,message,start,pending}:{
 
 function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
   const {p,run}=useApp(),account=p.account!,me=account.canonical_user_id||account.id;
+  const padding=pagePadding(useWindowDimensions().width);
   // The Calls view needs every invitation, including several from the same room.
   const feed=useFeed('/messenger/inbox',JSON.stringify([p.baseUrl,account.id,'calls']));
   const calls=useMemo(()=>feed.page.items.filter(i=>i.kind==='audio'||i.kind==='video').reverse(),[feed.page.items]);
@@ -767,11 +786,11 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
     {selected?<CallInfo key={messageKey(selected)} item={selected} me={me} record={records.get(messageKey(selected))}
       close={()=>setSelected(null)} message={()=>onMessage(selected.room.id)}
       start={video=>perform(()=>run(()=>start(video,selected.room)))} pending={pending}/>:<>
-    <View style={s.callToolbar}>
+    <CallsHeader>
       <Button compact secondary expanded={compose} icon={<NavigationGlyph kind={compose?'close':'plus'}/>}
         onPress={()=>setCompose(!compose)}>{copyText(compose?'Cancel':'New call')}</Button>
-    </View>
-    <ScrollView style={s.fill} keyboardShouldPersistTaps="handled" contentContainerStyle={s.callListContent}>
+    </CallsHeader>
+    <ScrollView style={s.fill} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:padding,paddingBottom:padding}}>
     {compose&&<RecipientPicker actions={(recipients,disabled)=><Row>
       {[false,true].map(video=><Button key={String(video)} secondary icon={<NavigationGlyph kind={video?'video':'calls'}/>}
         compact disabled={pending||disabled} onPress={()=>perform(()=>run(()=>start(video,undefined,recipients)))}>
@@ -812,7 +831,9 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
 }
 function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:Parameters<typeof Chats>[0]){
   const {p,run}=useApp(),scope=JSON.stringify([p.baseUrl,p.account!.id]);
-  const me=p.account!.canonical_user_id||p.account!.id,wide=useWindowDimensions().width>=820&&!initialMembers&&!matchNavigation;
+  const me=p.account!.canonical_user_id||p.account!.id;
+  const {width}=useWindowDimensions();
+  const wide=width>=CHAT_SPLIT_WIDTH&&!initialMembers&&!matchNavigation;
   const [room,setRoom]=useState<Room|null>(null),[openingRoster,setOpeningRoster]=useState(Boolean(initialMembers)),[compose,setCompose]=useState(false),[title,setTitle]=useState('');
   const matchRoom=useRef<string|undefined>(undefined);
   const inbox=useFeed('/messenger/inbox',scope,true,room?.id);
@@ -888,7 +909,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
   </>;
   const activeRoom=compose?null:room;
   const conversationList=<>
-      {!matchNavigation&&<Row>{menu&&!activeRoom&&<ChatMenuButton menu={menu}/>}<Title>{copyText('Chats')}</Title></Row>}
+      {!matchNavigation&&<Title>{pageLabels.chats()}</Title>}
       {!!shared?.length&&<Row><Copy>{copyText('Choose a conversation for your shared items.')}</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>{copyText('Discard share')}</Button></Row>}
       <Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>
       {!compose && <Copy small muted>{copyText('Open New chat to find your saved contacts.')}</Copy>}
@@ -941,7 +962,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
   </>;
   return <View testID="chat-layout" style={[s.layout,fill&&s.fill,wide&&s.split]}>
     {matchNavigation&&!activeRoom&&<MatchChatBar navigation={matchNavigation}/>}
-    {(wide||!room||compose)&&<View style={[s.panel,fill&&s.fill,fill&&s.fullList,wide&&{flexBasis:330,flexGrow:0,flexShrink:0}]}>
+    {(wide||!room||compose)&&<View style={[s.panel,fill&&s.fill,fill&&s.fullList,fill&&!matchNavigation&&{padding:pagePadding(width)},wide&&{flexBasis:330,flexGrow:0,flexShrink:0}]}>
       {fill?<ScrollView style={s.fill} contentContainerStyle={s.listContent} keyboardShouldPersistTaps="handled">{conversationList}</ScrollView>:conversationList}
     </View>}
     {contacts&&<ContactSelection rows={contacts} busy={importing} close={()=>setContacts(null)}
@@ -980,8 +1001,6 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
 }
 const s=StyleSheet.create({
   callsScreen:{flex:1,minHeight:0,width:'100%',maxWidth:920,alignSelf:'center'},
-  callToolbar:{alignItems:'flex-end',paddingHorizontal:16,paddingVertical:6},
-  callListContent:{paddingHorizontal:16,paddingBottom:16},
   callRow:{flexDirection:'row',alignItems:'center',gap:12},
   callDetails:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:8,minHeight:57,paddingVertical:6,borderBottomWidth:StyleSheet.hairlineWidth},
   callStatus:{flexDirection:'row',alignItems:'center',gap:3},
@@ -1003,7 +1022,7 @@ const s=StyleSheet.create({
   panel:{flexGrow:1,flexShrink:1,minWidth:0,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:20,padding:16,gap:14},
   fill:{flex:1,minHeight:0},
   split:{flexDirection:'row',gap:0},
-  fullList:{borderRadius:0,borderWidth:0},
+  fullList:{borderRadius:0,borderWidth:0,backgroundColor:'transparent'},
   threadFrame:{flexGrow:1,flexShrink:1,minWidth:0},
   chatBar:{minHeight:62,flexShrink:0,flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:8,borderBottomWidth:StyleSheet.hairlineWidth},
   chatIcon:{width:44,height:44,borderRadius:14,alignItems:'center',justifyContent:'center'},

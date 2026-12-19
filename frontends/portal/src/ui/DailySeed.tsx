@@ -1,3 +1,4 @@
+import {pageLabels} from './pageLabels';
 import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useMemo, useState} from 'react';
 import {View} from 'react-native';
@@ -49,7 +50,7 @@ export function DailySeedPage() {
   const covers = useMemo(() => new CatalogCovers(), [p.baseUrl, p.account?.id, p.network, p.locale]);
   useEffect(() => () => covers.close(), [covers]);
   return <CoversContext.Provider value={covers}>
-    <Title>{copyText('Daily Seed')}</Title>
+    <Title>{pageLabels['daily-seed']()}</Title>
     <DailySeedCard covers={covers}/>
   </CoversContext.Provider>;
 }

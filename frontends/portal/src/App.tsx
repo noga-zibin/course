@@ -1,9 +1,10 @@
+import {pageLabels} from './ui/pageLabels';
 import {randomUUID} from 'expo-crypto';
 import {matchPlayerLabel} from './core/player-label';
 import {AccountScopeChangedError,visibleErrorMessage} from './core/account-scope';
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
 import {copyText} from './platform/i18n';
-import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {usePortal} from './core';
@@ -11,9 +12,9 @@ import {menuBadgeCount} from './core/presentation';
 import {readIncomingShare} from './platform/chat-share';
 import type {IncomingShare} from './platform/chat-share-types';
 import {nativeLaunch} from './nativeLaunch';
-import {Button, Card, Copy, Dialog, Notice, Row, Title, applyTheme, colors} from './ui/components';
+import {Button, Card, Copy, Dialog, Notice, Row, Title, applyTheme, colors, pagePadding} from './ui/components';
 import {Context, Screen, text} from './ui/context';
-import {ChatViewport} from './ui/ChatViewport';
+import {CHAT_SPLIT_WIDTH,ChatViewport} from './ui/ChatViewport';
 import {PresenceProvider} from './ui/Presence';
 import type {Call} from './ui/CallOverlay';
 import {DailySeedPage} from './ui/DailySeed';
@@ -83,7 +84,7 @@ function AppLoginHandoff({session, accountName, onLogin, complete}: {
 }
 
 type HeaderNavigation={feedback:(id:string)=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
-function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,onChatLayout,history}: {loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;onChatLayout:(active:boolean)=>void;history:MatchHistoryController}) {
+function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,threadHeader,onThreadHeader,history}: {loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
   // The signed-in user's theme choice (account setting) restyles the
   // portal: applyTheme swaps the shared palette and rebuilds the shared
   // styles, and the version bump re-renders the tree with them.
@@ -92,7 +93,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   useEffect(() => { applyTheme(themeKey); setThemeVersion(version => version + 1); }, [themeKey]);
   const {width,height} = useWindowDimensions();
   const [detailViewportHeight,setDetailViewportHeight] = useState(0);
-  const detailPadding = width < 600 ? 14 : 28;
+  const detailPadding = pagePadding(width);
   const insets=useSafeAreaInsets();
   const fittedBoard=boardVisible&&!p.selectedMatch?.awaitingHandoff;
   const fixedFrame=fittedBoard&&p.game?.match_display?.fixed_frame;
@@ -526,8 +527,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const gameVisible = p.selectedMatch !== null;
   const fullChats=p.ready&&screen==='chats'&&!gameVisible;
   const fullCalls=p.ready&&screen==='calls'&&!gameVisible;
-  useLayoutEffect(()=>{onChatLayout(fullChats);},[fullChats,onChatLayout]);
-  const headerHeight=fullChats?62:matchDockSize(width,insets,boardVisible).height+4;
+  const headerHeight=threadHeader?62:matchDockSize(width,insets,boardVisible).height+4;
   const MatchStage=gameVisible?(require('./ui/MatchStage') as typeof import('./ui/MatchStage')).MatchStage:null;
   const showDetails = !boardVisible;
   const gameDetails = !gameVisible && screen === 'games' && Boolean(p.selectedGameId);
@@ -567,7 +567,6 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const menuDismissed=()=>{const destination=menuDestination;setMenuDestination(null);showHeaderDialog(destination);};
   React.useImperativeHandle(headerNavigation,()=>({feedback:openFeedback,games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
   const navigationProps={
-    gamesLabel:t('ui.portal.nav_games','Games'),matchesLabel:t('ui.portal.nav_matches','Matches'),
     onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onChats:()=>{setFriendCode('');setFriend('');setChat('');if(fullChats)setShareSession(n=>n+1);navigate('chats');},
   };
   const drawerSelection=gameVisible||screen==='local'?'matches':screen;
@@ -631,7 +630,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
       if(next.notificationId&&notificationScope.current===next.owner)await p.actions.readNotification(next.notificationId);
     });
   };
-  const chatView=screen==='chats'&&Chats&&<Chats key={shareSession} fill={fullChats} menu={fullChats?{open:onOpenMatchMenu,expanded:matchMenuOpen,count:menuBadgeCount(p)}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
+  const chatView=screen==='chats'&&Chats&&<Chats key={shareSession} fill={fullChats} menu={fullChats&&width<CHAT_SPLIT_WIDTH?{onVisibilityChange:onThreadHeader,open:onOpenMatchMenu,expanded:matchMenuOpen,count:menuBadgeCount(p)}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
   const boardMatch=p.selectedMatch;
   const activePlayers=boardMatch?.players.filter(player=>player.kind==='human'&&player.active!==false&&player.user_id)??[];
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
@@ -676,7 +675,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
       : Calls ? <Calls key={chatScope} readable={destinationVisible} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store/>
       : screen==='daily-seed' ? <DailySeedPage/>
-      : screen==='streak' ? <><Title>{copyText('Streak')}</Title><DailyPanel/></>
+      : screen==='streak' ? <><Title>{pageLabels.streak()}</Title><DailyPanel/></>
       : Build ? <Build onGame={id=>void openGame(id)} selected={screen==='feedback'?feedbackId:''} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Analytics ? <Analytics key={chatScope}/>
       : Approvals ? <Approvals selected={feedbackId} onSelect={openApproval} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
@@ -699,15 +698,18 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
         {!matchFocused&&!fullChats&&<View style={{height:headerHeight}}/>}
         {!boardVisible&&<Dialog drawer instant drawerFooter={trustedItems} visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
           {drawerItems}
-          {fullChats&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
+          {threadHeader&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
         </Dialog>}
         <View style={{flex:1,flexDirection:'row',minHeight:0,marginBottom:Platform.OS!=='web'&&call?.owner===chatScope?callControlsHeight:0}}>
           {(Build||Approvals)&&feedbackId&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
           fixedFrame||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
-          fullChats?<ChatViewport callHeight={call?.owner===chatScope?callControlsHeight:0}>{contentBody}</ChatViewport>:
-          fullCalls?<View style={{flex:1,minWidth:0,marginBottom:Platform.OS==='web'&&call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</View>:
+          fullChats?<ChatViewport callHeight={call?.owner===chatScope?callControlsHeight:0}>
+            {!threadHeader&&<View style={{height:headerHeight}}/>}
+            <View style={[s.boardFrame,!threadHeader&&{gap:s.content.gap}]}>{contentBody}</View>
+          </ChatViewport>:
+          fullCalls?<View style={{flex:1,minWidth:0,gap:s.content.gap,marginBottom:Platform.OS==='web'&&call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</View>:
           <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
-            contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:width<600?14:28}]}
+            contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:detailPadding}]}
             keyboardShouldPersistTaps="handled"
             onLayout={contentKey==='games' ? event=>catalogViewport.resize(event.nativeEvent.layout.height)
               : gameDetails ? ({nativeEvent:{layout}})=>{
@@ -763,7 +765,7 @@ export default function App() {
   },[localOnly,p.ready,p.network,p.baseUrl,p.account?.id,p.account?.password,p.accounts,p.locale]);
   const history=useMatchHistory(p);
   const [matchMenuOpen,setMatchMenuOpen]=useState(false);
-  const [chatLayout,setChatLayout]=useState(false);
+  const [threadHeader,setThreadHeader]=useState(false);
   const [focusedMatch,setFocusedMatch]=useState<string|null>(null);
   const match=p.selectedMatch;
   const boardVisible=Boolean(p.ready&&match&&match.status!=='waiting_for_players'&&match.end_reason!=='rematch_declined');
@@ -814,13 +816,13 @@ export default function App() {
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly}>
       <ErrorBoundary>
         {EmbeddedGameHost&&embedded?<EmbeddedGameHost spec={JSON.parse(embedded.textContent||'null')}/>:
-          <PortalApp loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} onChatLayout={setChatLayout} history={{...history,onScene}}/>}
+          <PortalApp loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
       </ErrorBoundary>
       <BugReporter onFeedback={id=>{
         if(headerNavigation.current)headerNavigation.current.feedback(id);
         else if(Platform.OS==='web')window.location.assign(id ? '/portal#feedback='+encodeURIComponent(id) : '/portal#feedback');
       }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={loginRequired?'login':p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
-      {!embedded&&!loginRequired&&!chatLayout&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
+      {!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
         onMatchChat={boardVisible?openMatchChat:undefined}

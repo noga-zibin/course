@@ -39,6 +39,8 @@ export function Copy({children, muted, small, style, ...props}: {children?: Reac
   return <Text {...props} style={[styles.copy, muted && styles.muted, small && styles.small, style]}>{playerCopy(children)}</Text>;
 }
 
+export const pagePadding = (width: number) => width < 600 ? 14 : 28;
+
 export function Title({children, small = false, numberOfLines, initialFocus}: {children: ReactNode; small?: boolean; numberOfLines?: number; initialFocus?: boolean}) {
   // The web modal focuses its first focusable descendant. Keep the heading
   // out of the tab order so Tab still goes straight to the first action.

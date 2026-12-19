@@ -1,3 +1,4 @@
+import {pageLabels} from './pageLabels';
 import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
@@ -123,7 +124,7 @@ export function Record() {
   </View>;
 
   return <View style={s.page}>
-    <Title>{copyText('My record')}</Title>
+    <Title>{pageLabels.record()}</Title>
     {!p.account
       ? <Card style={s.note}>
           <Copy muted>{copyText('Log in to see your record.')}</Copy>
@@ -234,7 +235,7 @@ export function Record() {
 }
 
 const s = StyleSheet.create({
-  page: {padding: 16, gap: 14, width: '100%', maxWidth: 960, alignSelf: 'center'},
+  page: {gap: 14, width: '100%', maxWidth: 960, alignSelf: 'center'},
   entry: {gap: 8},
   note: {gap: 8},
   formMark: {width: 28, height: 28, borderRadius: 14, borderWidth: 2, alignItems: 'center', justifyContent: 'center'},

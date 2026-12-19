@@ -2,6 +2,8 @@ import React, {type ReactNode} from 'react';
 import {KeyboardAvoidingView, Platform} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
+export const CHAT_SPLIT_WIDTH=820;
+
 export function ChatViewport({children, callHeight}: {children: ReactNode; callHeight: number}) {
   const insets = useSafeAreaInsets();
   // The parent starts below the safe area. Native platforms report the keyboard in screen

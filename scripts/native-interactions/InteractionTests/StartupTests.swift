@@ -18,7 +18,7 @@ final class StartupTests: XCTestCase {
     func testColdHome() {
         let start = ProcessInfo.processInfo.systemUptime
         app.launch()
-        XCTAssertTrue(element("Let’s play.").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("Games").waitForExistence(timeout: 20))
         print("STARTUP_MS home \((ProcessInfo.processInfo.systemUptime-start)*1000)")
         XCTAssertTrue(element("Play Backgammon").waitForExistence(timeout: 20))
         print("STARTUP_MS catalog \((ProcessInfo.processInfo.systemUptime-start)*1000)")

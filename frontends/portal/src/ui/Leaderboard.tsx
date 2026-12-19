@@ -1,3 +1,4 @@
+import {pageLabels} from './pageLabels';
 import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
@@ -49,7 +50,7 @@ export function Leaderboard() {
   };
 
   return <View style={s.page}>
-    <Title>{copyText('Leaderboard')}</Title>
+    <Title>{pageLabels.leaderboard()}</Title>
     <Choices
       label={copyText('Leaderboard')}
       value={scope}
@@ -87,7 +88,7 @@ export function Leaderboard() {
 }
 
 const s = StyleSheet.create({
-  page: {padding: 16, gap: 14, width: '100%', maxWidth: 960, alignSelf: 'center'},
+  page: {gap: 14, width: '100%', maxWidth: 960, alignSelf: 'center'},
   note: {gap: 12},
   entry: {padding: 14},
   rank: {fontWeight: '800', minWidth: 28},

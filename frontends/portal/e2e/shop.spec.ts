@@ -246,7 +246,7 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   await expect(page.getByTestId('store-preview').getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
   expect(applied).toBe(1);
   await page.getByRole('button',{name:'Account menu',exact:true}).click();
-  const accountDialog=page.getByRole('dialog',{name:'Your account',exact:true});
+  const accountDialog=page.getByRole('dialog',{name:'Account menu',exact:true});
   await expect(accountDialog.getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
   await accountDialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Delete saved look',exact:true}).click();

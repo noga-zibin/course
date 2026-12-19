@@ -1,3 +1,4 @@
+import {pageLabels} from './pageLabels';
 import {PresenceDot} from './Presence';
 import {GameCardRating, GameRating} from './GameVote';
 import {GameLeaderboard} from './Daily';
@@ -177,7 +178,7 @@ export function Catalog({viewport}: {viewport: CatalogViewport}) {
   useEffect(()=>()=>covers.close(),[covers]);
   useEffect(()=>viewport.subscribe(covers.schedule),[viewport,covers]);
   return <CoversContext.Provider value={covers}>
-    <View style={{gap:10}}><Title>{t('ui.games.title','Let’s play.')}</Title><Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy></View>
+    <View style={{gap:10}}><Title>{pageLabels.games()}</Title><Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy></View>
     {settings?.showSearch!==false&&<GameSearch/>}
     {!p.account && settings?.showWelcome!==false && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}
     {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={t('ui.games.favorites','Favorites')}/>}
@@ -493,7 +494,7 @@ export function Matches() {
   const multiplayer=p.myMatches.filter(match=>!isSinglePlayerMatch(match));
   const groups=[{id:'your-turn',title:copyText("Your turn"),matches:multiplayer.filter(m=>m.status==='ongoing'&&m.players.some(x=>x.user_id===p.account?.id&&m.turn_of_player_indices?.includes(x.player_index)))},{id:'ongoing',title:copyText("Ongoing"),matches:multiplayer.filter(m=>m.status==='ongoing'&&!m.players.some(x=>x.user_id===p.account?.id&&m.turn_of_player_indices?.includes(x.player_index)))},{id:'waiting',title:copyText("Waiting for players"),matches:multiplayer.filter(m=>m.status==='waiting_for_players')},{id:'finished',title:copyText("Finished"),matches:multiplayer.filter(m=>m.status==='over')}];
   const cloudIdentity=bulkIdentity(false,identities);
-  return <MatchSelectionContext.Provider value={selection}><Title>{t('ui.portal.nav_matches','Matches')}</Title>
+  return <MatchSelectionContext.Provider value={selection}><Title>{pageLabels.matches()}</Title>
     {p.account&&(selecting
       ?<Row><Button secondary compact onPress={()=>selectMany(eligible.map(target=>target.match.id))}>{copyText('Select all')}</Button><Button secondary compact disabled={!selected.size} onPress={()=>setSelected(new Set())}>{copyText('Clear')}</Button><Button secondary compact danger disabled={!selectedTargets.length||!p.network} onPress={()=>setBulkConfirm(selectedTargets)}>{copyText('Delete selected ({v0})',{v0:selectedTargets.length})}</Button><Button secondary compact onPress={exitSelecting}>{copyText('Cancel')}</Button></Row>
       :<Row><Button secondary compact disabled={!eligible.length||deletion?.running} onPress={()=>{p.actions.dismissMatchDeletion();setSelecting(true);}}>{copyText('Select')}</Button><Button secondary compact danger disabled={!eligible.length||!p.network||deletion?.running} onPress={()=>setBulkConfirm(eligible)}>{copyText('Delete all')}</Button></Row>)}

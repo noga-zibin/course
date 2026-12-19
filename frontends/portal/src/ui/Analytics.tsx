@@ -1,3 +1,4 @@
+import {pageLabels} from './pageLabels';
 import React, {useEffect, useRef, useState} from 'react';
 import {AppState, Platform, Pressable, View} from 'react-native';
 import Svg, {Circle, Line, Path, Text as SvgText} from 'react-native-svg';
@@ -349,7 +350,7 @@ export function Analytics(){
   const format=(m:number)=>stamp(m,p.locale);
   return <>
     <Row style={{justifyContent:'space-between'}}>
-      <Title>{copyText('Analytics')}</Title>
+      <Title>{pageLabels.analytics()}</Title>
       <Row>{[false,true].map(mode=><Button key={String(mode)} compact secondary selected={table===mode}
         onPress={()=>showTable(mode)}>{mode?copyText('Table'):copyText('Graph')}</Button>)}</Row>
     </Row>

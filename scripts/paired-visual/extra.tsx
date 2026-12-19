@@ -138,7 +138,7 @@ export function Extra({state}){
      state==='menu'||state==='trusted'?<Dialog visible drawer title="Menu" onClose={noop}
        drawerFooter={state==='trusted'?<TrustedDrawerItems approvals={2} selected="games"/>:null}>
        <PortalDrawerItems account={account} selected="games" baseUrl={p.baseUrl} ready unread={3}
-         gamesLabel="Games" matchesLabel="Matches" attention={{matches:1,feedback:2,chats:1,calls:2,streak:1}}/>
+         attention={{matches:1,feedback:2,chats:1,calls:2,streak:1}}/>
      </Dialog>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
        {['start','storage','invitation'].includes(state)?<EntryState state={state}/>:

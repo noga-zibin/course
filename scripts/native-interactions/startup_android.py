@@ -81,7 +81,7 @@ def run(device, scenario, dest):
             raise RuntimeError(activity)
         row['first_activity_ms'] = int(re.search(r'TotalTime: (\d+)',activity)[1])
         if scenario=='home':
-            row['home_visible_ms'] = first_paint(times,frames,device.bounds('Let’s play.'))
+            row['home_visible_ms'] = first_paint(times,frames,device.bounds('Games'))
             row['catalog_visible_ms'] = first_paint(times,frames,device.bounds('Play Backgammon'))
         else:
             board = device.bounds(BOARD)

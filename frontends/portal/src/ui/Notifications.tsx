@@ -1,3 +1,4 @@
+import {pageLabels} from './pageLabels';
 import {visibleErrorMessage} from '../core/account-scope';
 import {chatReceipt} from '../core/notifications';
 import {PresenceDot} from './Presence';
@@ -33,7 +34,7 @@ export function NotificationPreferences() {
 
 export function NotificationInbox({visible, onClose, onOpen}: {visible:boolean; onClose:()=>void; onOpen:(notification:InAppNotification)=>Promise<void>}) {
   const {p,run} = useApp();
-  return <Dialog visible={visible} title={copyText('Notifications')} onClose={onClose}>
+  return <Dialog visible={visible} title={pageLabels.notifications()} onClose={onClose}>
     <Copy small muted>{copyText('Your messages, calls, match updates and feedback replies appear here.')}</Copy>
     {p.notifications.length > 0 && <Button secondary disabled={!p.network}
       onPress={() => run(p.actions.clearNotifications)}>{copyText('Clear all')}</Button>}

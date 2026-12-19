@@ -92,6 +92,27 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
 async function closeTopDialog(page:Page,label='Close dialog'){await page.getByRole('dialog').last().getByRole('button',{name:label,exact:true}).click();}
 async function openMatchMenu(page:Page){const menu=page.getByTestId('match-menu-button');if(!await page.getByTestId('portal-drawer').isVisible())await menu.click();await expect(page.getByTestId('drawer-items')).toBeVisible();}
 
+test('page headings match the drawer and share one toolbar',async({page,request})=>{
+  await loginAs(page,await createUser(request,'Page headings'));
+  await stubEmptyInbox(page);
+  await page.goto('/portal');
+  for(const id of ['matches','chats','calls','games','store','build']){
+    await openMatchMenu(page);
+    const item=page.getByTestId('header-'+id);
+    const name=await item.getAttribute('aria-label');
+    expect(name).toBeTruthy();
+    await item.click();
+    const heading=page.getByRole('heading',{name:name!,exact:true});
+    await expect(heading).toBeInViewport();
+    await expect(page.getByRole('button',{name:'Menu',exact:true})).toHaveCount(1);
+    for(const control of ['toolbar-brand','bug-report-button','toolbar-notifications','toolbar-account']){
+      await expect(page.getByTestId(control)).toBeInViewport();
+    }
+    const toolbar=(await page.getByTestId('toolbar-brand').boundingBox())!;
+    expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(toolbar.y+toolbar.height);
+  }
+});
+
 test('the drawer shows account attention counts and hides cleared badges',async({page,request})=>{
   await loginAs(page,await createUser(request,'Menu badge fixture'));
   await page.setViewportSize({width:390,height:844});
@@ -226,7 +247,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await expect(notifications).toHaveAccessibleDescription('Unread notifications: 1');
   await notifications.click();await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toBeVisible();
   await closeTopDialog(page);await openMatchMenu(page);
-  await account.focus();await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'Your account',exact:true})).toBeVisible();
+  await account.focus();await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'Account menu',exact:true})).toBeVisible();
   for(const id of ['history-start','history-previous','history-play','history-next','history-end'])await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
   await expect(page.getByText(new RegExp(`${hugeBalance} tokens`))).toBeVisible();

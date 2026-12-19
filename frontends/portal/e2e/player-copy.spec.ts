@@ -23,7 +23,7 @@ test('account settings omit the player code while profile editing and notificati
   await loginAs(page,user);await page.goto('/portal');
   await selectDrawerItem(page,'account');
   const dialog=page.getByRole('dialog');
-  await expect(dialog.getByRole('heading',{name:'Your account',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'Account menu',exact:true})).toBeVisible();
   await expect(dialog.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
   await expect(dialog).not.toContainText('Your player code');
   await expect(dialog.getByRole('heading',{name:'Push notifications',exact:true})).toBeVisible();

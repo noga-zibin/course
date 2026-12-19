@@ -1,3 +1,4 @@
+import {pageLabels} from './pageLabels';
 import {SafetyReport} from './SafetyReport';
 import {useBuildConsent} from './AIConsent';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
@@ -154,14 +155,14 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
       else setNotice(copyText('Report saved on this device. It will send when you reconnect.'));
     }catch(e){if(active.current)setError(problem(e));}finally{submitting.current=false;if(active.current)setBusy(false);}
   };
-  if(!p.account)return <Card><Title>{copyText('Build')}</Title><Copy>{copyText('Log in to start a conversation and see your previous requests.')}</Copy><Button onPress={openAccount}>{copyText('Log in')}</Button></Card>;
+  if(!p.account)return <><Title>{pageLabels.build()}</Title><Card><Copy>{copyText('Log in to start a conversation and see your previous requests.')}</Copy><Button onPress={openAccount}>{copyText('Log in')}</Button></Card></>;
   const removed=()=>{
     setIndex(current=>current&&{...current,items:current.items.filter(item=>item.id!==selected)});
     onSelect('');
   };
   if(selected)return <Thread onNew={onSelect} onGame={onGame} onRemoved={removed} key={selected} id={selected} api={api} readable={readable} back={()=>onSelect('')}/>;
   return <View style={{gap:16,width:'100%',maxWidth:800,alignSelf:'center'}}>
-    <Title>{copyText('Build')}</Title>
+    <Title>{pageLabels.build()}</Title>
     <Copy muted>{copyText('Submit a bug report, build or modify a game, or suggest another way to improve BuildPlay.')}</Copy>
     <Field label={copyText('What would you like to do?')} multiline style={{minHeight:150}} maxLength={10000} value={draft} editable={!busy} onChangeText={setDraft}/>
     <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
@@ -238,7 +239,7 @@ export function Approvals({selected,onSelect}:{selected:string;onSelect:(id:stri
   if(selected)return <Thread key={selected} id={selected} api={api} readable={false} onRemoved={()=>onSelect('')}
     back={()=>open('')} approval={{busy,error,onDecide:decide}}/>;
   return <View style={{gap:16,width:'100%',maxWidth:800,alignSelf:'center'}}>
-    {items&&<Title>{copyText('Approvals')}</Title>}
+    {items&&<Title>{pageLabels.approvals()}</Title>}
     {!!error&&<Notice error>{error}</Notice>}
     {!items&&!error&&<Copy muted>{copyText('Loading…')}</Copy>}
     {items?.length===0&&<Copy muted>{copyText('No feedback awaiting approval.')}</Copy>}

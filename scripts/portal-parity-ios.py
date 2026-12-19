@@ -498,7 +498,7 @@ class Audit:
 
     def pages(self):
         self.flow("pages", [
-            {"assertVisible": selector("Let’s play.")}, {"takeScreenshot": "page-catalog"},
+            {"assertVisible": selector("Games")}, {"takeScreenshot": "page-catalog"},
             {"tapOn": selector("Matches")}, {"assertVisible": selector("Open a match or invite link")},
             {"takeScreenshot": "page-matches"},
             {"tapOn": selector("On this device")}, {"assertVisible": selector("Practice with a computer")},
@@ -550,7 +550,7 @@ class Audit:
         before = set(read_data(self.container)["local"])
         self.flow("extra-practice-seat2", [
             {"tapOn": selector("BuildPlay home")},
-            {"scrollUntilVisible": {"element": selector("Let’s play."), "direction": "UP", "timeout": 30000}},
+            {"scrollUntilVisible": {"element": selector("Games"), "direction": "UP", "timeout": 30000}},
             {"scrollUntilVisible": {"element": selector("Play Tic-tac-toe"), "direction": "DOWN", "timeout": 30000}},
             {"tapOn": selector("Play Tic-tac-toe")},
             {"scrollUntilVisible": {"element": selector("Your seat against computers: Player 2"), "direction": "DOWN", "timeout": 30000}},
