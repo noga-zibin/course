@@ -215,6 +215,22 @@ for(let group=0;group<5;group++){
     await layers.nth(14).waitFor({state:'attached',timeout:8000});
     await looks.locator('img').evaluateAll(images=>Promise.all(images.map(image=>(image as HTMLImageElement).decode())));
     await expect(layers).toHaveCount(15);
+    await expect(looks.locator('.bp-name')).toHaveCount(5);
+    if(group===0){
+      const gold=looks.locator('.effect-royal');
+      await expect(gold).toHaveCSS('background-image',/linear-gradient/);
+      // Short names may show just the first stop when motion is disabled.
+      const stops=await gold.evaluate(el=>Array.from(getComputedStyle(el).backgroundImage
+        .matchAll(/rgb\((\d+), (\d+), (\d+)\)/g),m=>m.slice(1).map(Number)));
+      expect(stops.length).toBeGreaterThan(1);
+      const luminance=(rgb:number[])=>rgb.reduce((l,v,i)=>{
+        const c=v/255;
+        return l+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+      },0);
+      // ProfileBackdrop's 68% dark shade over the lightest possible image.
+      const background=luminance([10,17,30].map(v=>v*.68+255*.32));
+      for(const rgb of stops)expect((luminance(rgb)+.05)/(background+.05)).toBeGreaterThanOrEqual(4.5);
+    }
     await expect(looks).toBeInViewport({ratio:1});
     for(const layer of await layers.all())expect(await layer.isVisible()).toBeTruthy();
   });

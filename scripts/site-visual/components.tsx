@@ -294,7 +294,9 @@ import {PlayerIdentity} from './src/ui/PlayerIdentity';
 function Looks({page}){
   const frames=Object.keys(require('./assets/frames/fit.json'));
   const backgrounds=require('./visual-backgrounds.json');
-  const effects=['sunset','arcade','pulse','royal','aurora','inferno','cosmic','moonstone','opal','rose-quartz','jade','frosted'];
+  const effects=['sunset','arcade','pulse','royal','aurora','inferno','cosmic','moonstone','opal','rose-quartz','jade','frosted',
+    'serif','rounded','shadow','signature','typewriter','spaced','outline','glow','neon','electric'];
+  const colors=['#ff7a45','#4fd1c5','#b794f4'];
   // Exercise the same public appearance contract used by the chat header.
   return <View testID="public-looks" style={{gap:10,maxWidth:420}}>
     {frames.slice(page*5,page*5+5).map((frame,i)=>{
@@ -302,7 +304,7 @@ function Looks({page}){
       const animal=['ant','bat','bee','butterfly','canary'][i];
       const profile={picture_url:'/static/avatars/shop/'+animal+'.png',frame:'frame-'+frame,
         background:'/static/backgrounds/'+backgrounds[index].file,
-        name_effect:'effect-'+effects[index%effects.length],name_color:index%2?'#ffeba2':undefined};
+        name_effect:effects[index]?'effect-'+effects[index]:undefined,name_color:colors[index-effects.length]};
       return <PlayerIdentity key={frame} profile={profile} label={['Morgan','Ada','Joëlle','ימין','Aiko 🦋'][i]} size={58}>
         <Copy small>{backgrounds[index].name}</Copy>
       </PlayerIdentity>;
