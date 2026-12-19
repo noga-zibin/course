@@ -48,6 +48,7 @@ def test_inbox_works_without_push_and_is_private_and_idempotently_read():
     assert api.request("GET", "/users/me/notifications").status_code == 401
     path = f"/users/me/notifications/{entry['id']}/read"
     assert api.request("POST", path, as_user=other).status_code == 404
+    assert api.ok("GET", "/users/me/attention", as_user=bob)["matches"] == 1
     read = api.ok("POST", path, as_user=bob)
     assert read["read_at"] is not None
     assert api.ok("POST", path, as_user=bob) == read
@@ -56,7 +57,7 @@ def test_inbox_works_without_push_and_is_private_and_idempotently_read():
     attention = "/users/me/attention"
     assert api.request("GET", attention).status_code == 401
     assert api.ok("GET", attention, as_user=bob) == {
-        "matches": 1, "build": 0, "feedback": 0, "chats": 0, "calls": 0, "streak": 0,
+        "matches": 0, "build": 0, "feedback": 0, "chats": 0, "calls": 0, "streak": 0,
     }
     assert api.ok("GET", attention, as_user=alice)["matches"] == 0
     assert api.move(match, as_user=bob, next_turn=None).status_code == 201
@@ -64,7 +65,8 @@ def test_inbox_works_without_push_and_is_private_and_idempotently_read():
     assert "notifications" not in api.ok("GET", f"/users/{bob}", as_user=other)
 
 
-def test_clear_all_silences_only_the_current_match_update_until_the_next_turn():
+@pytest.mark.parametrize("action", ["clear", "read", "dismiss"])
+def test_acknowledging_a_match_update_only_silences_the_current_turn(action):
     api = Api()
     alice, bob = api.new_user("Alice"), api.new_user("Bob")
     game = api.new_game(owner=alice)
@@ -73,12 +75,12 @@ def test_clear_all_silences_only_the_current_match_update_until_the_next_turn():
     assert api.move(match, as_user=alice, next_turn=1).status_code == 201
     assert api.ok("GET", attention, as_user=bob)["matches"] == 1
     snapshot = _feed(api, bob)["items"][0]["id"]
-    clear = f"/users/me/notifications/{snapshot}/clear"
-    api.ok("POST", clear, as_user=bob)
+    acknowledge = f"/users/me/notifications/{snapshot}/{action}"
+    api.ok("POST", acknowledge, as_user=bob)
     assert api.ok("GET", attention, as_user=bob)["matches"] == 0
     assert api.move(match, as_user=bob, next_turn=0).status_code == 201
     assert api.move(match, as_user=alice, next_turn=1).status_code == 201
-    api.ok("POST", clear, as_user=bob)
+    api.ok("POST", acknowledge, as_user=bob)
     assert api.ok("GET", attention, as_user=bob)["matches"] == 1
 
 

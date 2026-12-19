@@ -4016,12 +4016,19 @@ class GamePlatform:
                 raise NotFoundError("game version not found")
             return game
 
-    def count_matches_on_turn(self, caller_id: str, *, cleared: frozenset[str] = frozenset()) -> int:
+    def count_unread_turns(self, caller: User) -> int:
+        """Count each playable match once, only while its update is unread."""
+        with self._lock:
+            unread = {item.match_id for item in self._notification_entries(caller, include_read=False)
+                      if item.read_at is None and item.match_id}
+        if not unread:
+            return 0
+        caller_id = caller.id
         store = self._store
         now = self.now()
 
         def actionable(match: Match) -> bool:
-            if (match.id in cleared or match.status != "ongoing" or match.effective_match_kind != "multiplayer"
+            if (match.id not in unread or match.status != "ongoing" or match.effective_match_kind != "multiplayer"
                     or caller_id in match.hidden_for_user_ids):
                 return False
             seat = match.seat_of(caller_id)
@@ -6840,15 +6847,15 @@ class GamePlatform:
             "unread_count": len(unread),
         }
 
-    def cleared_page_reminders(self, caller: User) -> set[tuple[str, str]]:
-        """Only the newest update for each match or report can silence its badge."""
-        if not any(entry.cleared for entry in caller.notifications):
-            return set()
+    def cleared_feedback_reminders(self, caller: User) -> set[str]:
+        """Only Clear all on the latest report update silences a pending reply."""
         latest = {}
         for entry in caller.notifications:
-            if entry.match_id or entry.event == "feedback":
-                latest.setdefault(self._notification_group(entry), entry.cleared)
-        return {group for group, cleared in latest.items() if cleared}
+            if entry.event == "feedback":
+                kind, key = self._notification_group(entry)
+                if kind == "feedback":
+                    latest.setdefault(key, entry.cleared)
+        return {key for key, cleared in latest.items() if cleared}
 
     def clear_notifications(self, *, caller_id: str, through_id: str) -> list[str]:
         """Dismiss the inbox snapshot and its page badges, preserving new arrivals."""

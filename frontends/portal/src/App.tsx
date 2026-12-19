@@ -682,7 +682,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
       : Leaderboard ? <Leaderboard/>
       : Record ? <Record/>
       : screen==='chats' ? chatView
-      : screen==='matches' ? <Matches />
+      : screen==='matches' ? <Matches readable={destinationVisible}/>
       : <LocalMatches />}
   </>;
   const readyToPlay=Boolean(call&&call.participants>=2);

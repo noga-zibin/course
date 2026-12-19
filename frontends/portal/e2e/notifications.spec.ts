@@ -15,6 +15,10 @@ async function inbox(request:APIRequestContext,user:any) {
   const response=await request.get('/users/me/notifications',{headers:headers(user)});
   expect(response.ok(),await response.text()).toBeTruthy();return response.json();
 }
+async function unreadTurns(request:APIRequestContext,user:any) {
+  const response=await request.get('/users/me/attention',{headers:headers(user)});
+  expect(response.ok(),await response.text()).toBeTruthy();return (await response.json()).matches;
+}
 async function move(request:APIRequestContext,user:any,matchId:string,cell:number,expectedMoveCount:number) {
   const response=await request.post(`/matches/${matchId}/moves`,{headers:headers(user),data:{move:{cell},expected_move_count:expectedMoveCount}});
   expect(response.ok(),await response.text()).toBeTruthy();return response.json();
@@ -142,19 +146,51 @@ test('visiting a match clears its updates, including a later turn on the open bo
   await acceptInvite(request,alice,bob,other.id);
   await move(request,bob,visited.id,0,0);
   await move(request,bob,other.id,1,0);
+  expect(await unreadTurns(request,alice)).toBe(2);
 
   await loginAs(page,alice);
   await page.goto('/match/'+visited.invite_code);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled();
   const remaining=async()=>(await inbox(request,alice)).items.map((item:any)=>item.match_id);
   await expect.poll(remaining).toEqual([other.id]);
+  expect(await unreadTurns(request,alice)).toBe(1);
+  // One remaining turn contributes one Matches badge and one inbox badge.
+  await expect(page.getByTestId('match-menu-button').getByText('2',{exact:true})).toBeVisible();
 
   await move(request,alice,visited.id,3,1);
   await move(request,bob,visited.id,4,2);
   await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeEnabled();
   await expect.poll(remaining,{timeout:15000}).toEqual([other.id]);
+  expect(await unreadTurns(request,alice)).toBe(1);
   await page.reload();
   await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
+});
+
+test('the Matches page acknowledges only visible turns and leaves both games playable',async({page,request})=>{
+  const player=await createUser(request,uniqueName('Turn list')),opponent=await createUser(request,uniqueName('Opponent'));
+  const game=await createGame(request,uniqueName('Turn list game'));
+  for(let i=0;i<2;i++){
+    const match=await createMatch(request,player,game);
+    await acceptInvite(request,player,opponent,match.id);
+    await move(request,opponent,match.id,0,0);
+  }
+  expect(await unreadTurns(request,player)).toBe(2);
+  await page.setViewportSize({width:360,height:800});
+  await loginAs(page,player);await page.goto('/portal#matches');
+  const carousel=page.getByTestId('multiplayer-your-turn-carousel');
+  const cards=carousel.locator('[data-testid^="match-card-"]');
+  await expect(cards).toHaveCount(2);
+  const second=await cards.last().getAttribute('data-testid');
+  const unread=async()=>(await inbox(request,player)).items.map((entry:any)=>'match-card-'+entry.match_id);
+  await expect.poll(unread).toEqual([second]);
+  await expect(page.getByTestId('match-menu-button').getByText('2',{exact:true})).toBeVisible();
+  await cards.last().scrollIntoViewIfNeeded();
+  await expect.poll(unread).toEqual([]);
+  await expect(page.getByTestId('match-menu-button')).toHaveText('');
+  expect(await unreadTurns(request,player)).toBe(0);
+  await page.reload();
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByTestId('toolbar-notifications')).not.toContainText('Unread notifications:');
 });
 
 test('a free rematch starts with both players and the opponent can open it from the inbox',async({page,request})=>{

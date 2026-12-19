@@ -1062,6 +1062,7 @@ export class PortalStore {
   }
   async readNotification(id: string, dismiss = false) {
     const guard = this.capture();
+    const item = this.state.notifications.find(entry => entry.id === id);
     const operation = dismiss ? 'dismiss' : 'read';
     const saved = await this.request('POST', `/users/me/notifications/${encodeURIComponent(id)}/${operation}`); guard();
     // The acknowledgement names the consumed snapshot and its older match
@@ -1070,7 +1071,7 @@ export class PortalStore {
     for (const dismissed of [id, ...dismissedIds]) this.dismissedNotificationIds.add(dismissed);
     const notifications = this.state.notifications.filter(item => !this.dismissedNotificationIds.has(item.id));
     this.patch({notifications, unreadNotifications: Math.max(0, this.state.unreadNotifications - (this.state.notifications.length - notifications.length))});
-    if (!dismiss && saved.url && chatReceipt(saved.url, this.state.baseUrl)) {
+    if (item?.match_id || saved.match_id || (!dismiss && saved.url && chatReceipt(saved.url, this.state.baseUrl))) {
       void this.refreshAttentionCounts().catch(() => {});
     }
     return saved;

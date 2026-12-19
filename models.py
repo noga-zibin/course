@@ -234,8 +234,7 @@ class UserNotification:
     read_at: dt.datetime | None = None
     # Optional for compatibility with entries stored before match grouping.
     match_id: str | None = None
-    # Explicit Clear all also dismisses this update's page reminder. Simply
-    # visiting the inbox or following a link does not dismiss pending turns.
+    # Feedback reminders distinguish Clear all from reading a report update.
     cleared: bool = False
 
 
