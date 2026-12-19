@@ -45,6 +45,9 @@ def stale_chat_frame(key, image):
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
     'thread+Emoji': 'thread',
+    'messages+New chat': 'messages',
+    'messages+New chat+Select': 'messages+New chat',
+    'messages+New chat+Search people=Ada': 'messages+New chat',
     'contacts+Search contacts=Ada': 'contacts',
     'contacts+Search contacts=xyz': 'contacts',
     'platform-chat-draft+Remove': 'platform-chat-draft',
@@ -56,7 +59,11 @@ def action_visible(key, previous, image):
     def content(frame):
         w, h = frame.size
         top = .65 if key in ('thread+Emoji', 'platform-chat-draft+Remove') else .09
-        region = frame.crop((0, round(h*top), w, round(h*.96)))
+        right = w
+        if key.startswith('messages+') and w/h > .6:
+            # On the larger displays only the left pane contains recipients.
+            right = round(w * (.28 if w > h else .45))
+        region = frame.crop((0, round(h*top), right, round(h*.96)))
         return region.convert('RGB').resize((320, 180), Image.Resampling.BOX)
     delta = ImageChops.difference(content(previous), content(image))
     mask = ImageChops.lighter(*delta.split()[:2])

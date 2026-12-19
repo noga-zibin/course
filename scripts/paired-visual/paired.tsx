@@ -78,6 +78,16 @@ export default function Paired(){
         for(const command of commands){
           await activate(command);
           await delay(220);
+          if(command==='New chat'||command==='New call'){
+            await waitForLayout(()=>registered('Select')&&registered('Unblock'),'recipient list');
+          }
+          if(command==='Select'&&['calls','messages'].includes(state)){
+            await waitForLayout(()=>registered('Remove'),'selected recipient');
+          }
+          if(command==='Search people=Ada'){
+            await waitForLayout(()=>registered('Search people','Ada')&&registered('Select')&&
+              !registered('Unblock'),'filtered recipient list');
+          }
         }
         if(key==='thread+Emoji')await waitForLayout(()=>registered('🐶')&&registered('🐯'),'emoji buttons');
         if(key.startsWith('contacts+Search contacts=')){
