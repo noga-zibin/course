@@ -153,3 +153,15 @@ def test_rerun_selects_evidence_by_creation_time_not_id():
         archives.newest(reports, 'visual-phone')
     with pytest.raises(ValueError, match='Missing'):
         archives.newest(reports, 'visual-tablet')
+
+
+def test_ios_catalog_requires_the_first_game_card():
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    for size in screens.LAYOUTS:
+        for key in ('catalog', 'platform-saved-welcome'):
+            path = screens.ROOT / 'approved' / size / 'ios' / (key+'.webp')
+            with Image.open(path) as image:
+                assert not notice.stale_chat_frame(key, image), path
+                assert notice.stale_chat_frame(key, Image.new("RGB", image.size, '#111827'))

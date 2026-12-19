@@ -73,6 +73,9 @@ export default function Paired(){
           ()=>globalThis.reviewNotice==='Game suggestions unavailable','game picker error');
         if(state==='platform-chat-calls-error')await waitForLayout(
           ()=>globalThis.reviewNotice==='Call history unavailable','call history error');
+        if(state==='platform-saved-welcome'||state==='catalog'){
+          await waitForLayout(()=>registered('Play Tic-tac-toe'),'visible catalog card');
+        }
         if(state==='messages')await waitForLayout(
           ()=>globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews');
         for(const command of commands){
@@ -121,9 +124,7 @@ export default function Paired(){
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);
         // Let native scroll indicators finish fading after programmatic edits
         // and wait for the game to fit itself to the measured stage.
-        if(Platform.OS==='android' && (state.startsWith('shop')||state.startsWith('platform-edge-edit')||
-          state.startsWith('reader-')||state==='toolbar'||state.startsWith('platform-saved-')||
-          commands.includes('Request account deletion')))await delay(900);
+        if(Platform.OS==='android')await delay(1000);
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
         if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:

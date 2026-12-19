@@ -51,8 +51,19 @@ cases = cases.replace("selectedMatch:local};","""selectedMatch:mode==='payout'?
     {...cloud,status:'over',token_payouts:{0:10},outcome:local.outcome,end_reason:'finished'}:
     mode==='timer'?{...cloud,server_time:'2030-01-01T12:00:00Z',turn_deadline:'2030-01-01T12:03:00Z'}:local};
     if(mode==='version'){store.game=null;store.selectedMatch=cloud;actions.presentationMessage=()=>null;store.sendingMoveIds=[];}""")
-cases = cases.replace("mode==='result'?\n        <MatchStage ","""['result','payout','timer','version'].includes(mode)?
-        <MatchStage menuOpen={mode==='payout'||mode==='timer'} """)
+# MatchStage needs a bounded parent, as in the app. Inside a ScrollView it
+# can use its own initial canvas height to measure the available space.
+stage="""<MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>"""
+assert cases.count(stage)==1
+cases=cases.replace("mode==='result'?\n        "+stage+":<Matches/>","<Matches/>")
+assert stage not in cases
+catalog="""<ScrollView contentContainerStyle={{gap:16}}>
+      {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches/>}
+    </ScrollView>"""
+assert catalog in cases
+cases=cases.replace(catalog, """{['result','payout','timer','version'].includes(mode)?
+      """+stage.replace('<MatchStage ', "<MatchStage menuOpen={mode==='payout'||mode==='timer'} ")+
+      ":"+catalog+"}")
 cases = cases.replace("'unlink','edit','region'", "'unlink','edit','edit-offline','edit-disconnect','region'").replace("network:online&&mode!=='undo-offline'", "network:online&&mode!=='edit-offline'&&mode!=='undo-offline'")
 cases = cases.replace('canvas.toDataURL()',json.dumps(png(icon)))
 backgrounds = json.loads(Path('static/backgrounds/catalog.json').read_text())

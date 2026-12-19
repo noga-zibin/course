@@ -31,6 +31,13 @@ def stale_chat_frame(key, image):
         w, h = image.size
         area = image.crop((w-275, h-430, w, h)).convert('RGB')
         return sum(g>90 and g>r and g>2*b for r,g,b in area.getdata()) < 400
+    if key in ('platform-saved-welcome','catalog'):
+        # The horizontal list can mount after its heading. Require the
+        # blue diamond in the first game cover. The Play button can be
+        # below the fold on a guest phone.
+        scale = 3 if image.width==1179 else 2 if image.width in (1640,2752) else 1
+        area=image.crop((104*scale, 210*scale, 198*scale, 600*scale)).convert('RGB')
+        return sum(b>125 and b-r>42 and g-r>26 for r,g,b in area.getdata())<15*scale**2
     if key == 'messages':
         # Each populated inbox row has a light avatar on the left.
         scale = 3 if image.width == 1179 else 2

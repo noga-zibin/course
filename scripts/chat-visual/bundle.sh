@@ -37,6 +37,11 @@ echo "export {uploadFile} from '../../fixture';" > src/platform/chat-share.nativ
 if [[ ${MATCHED_SIZES:-false} == true ]]; then
   sed -i "s/randomUUID()+'-'+clean/'a8888f08-95ae-4a01-851d-693a19271118-'+clean/" src/ui/ChatAttachment.native.tsx
   grep -q a8888f08 src/ui/ChatAttachment.native.tsx
+  # Some Android viewers are translucent. Hold the in-flight disabled
+  # state while Maestro inspects the viewer, so it cannot freeze the
+  # button halfway between its pending and enabled appearances.
+  sed -i "/^        setOpeningViewer(false);/i\        if(Platform.OS==='android')await new Promise(resolve=>setTimeout(resolve,30000));" src/ui/ChatAttachment.native.tsx
+  grep -q 'setTimeout(resolve,30000)' src/ui/ChatAttachment.native.tsx
   # Freeze the blinking caret in matched captures only. Preserve focus,
   # predictive text, keyboard, draft and the production submit action.
   sed -i 's/value={draft} maxLength={2000}/caretHidden value={draft} maxLength={2000}/' src/ui/Chats.tsx

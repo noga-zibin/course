@@ -1,13 +1,15 @@
 #!/bin/bash
-# The emulator starts its Pixel 7 overlay during boot. If adb restarts at
-# the same time (e.g. adb root), boot still succeeds with a generic status
-# bar. Require the actual profile before launching either chat fixture.
+# adb can restart while the emulator configures the cutout and system
+# status bar independently. Boot still succeeds with just one applied.
 set -euo pipefail
-overlay=com.android.systemui.emulation.pixel_7
 for attempt in {1..6}; do
   adb wait-for-device
-  if adb shell cmd overlay enable-exclusive --user 0 --category "$overlay" &&
-     adb shell cmd overlay list --user 0 | tr -d '\r' | grep -Fx "[x] $overlay"; then
+  for overlay in com.android.{internal,systemui}.emulation.pixel_7; do
+    adb shell cmd overlay enable-exclusive --user 0 --category "$overlay" || break
+  done
+  overlays=$(adb shell cmd overlay list --user 0 | tr -d '\r')
+  if grep -Fx '[x] com.android.internal.emulation.pixel_7' <<< "$overlays" &&
+     grep -Fx '[x] com.android.systemui.emulation.pixel_7' <<< "$overlays"; then
     exit 0
   fi
   sleep 2

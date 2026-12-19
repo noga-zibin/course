@@ -78,4 +78,4 @@ expectations for application content.
 
 The initial reviewed crops come from runs 50528548871 (pending suggestions
 on phone and landscape), 50528410808 (“To” on phone and tablet, “This” in
-landscape) and 50533481390 attempt 1 (“This” on tablet, “To” in landscape).
+landscape) and 50533481390 attempt 1 (“This” on tablet, “To” in landscape). Run 50542176810 also showed “This” on the phone.
