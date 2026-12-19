@@ -270,6 +270,9 @@ def decode(data):
 class FirestoreMinutes:
     """Private single-writer collection. Pack 15 minutes per read during warm-up."""
     BLOCK = 15
+    # Firestore provides ascending document ID scans without a custom index.
+    # Reverse the fixed-width block number so the current block warms first.
+    LAST_BLOCK = 999_999_999_999
 
     def __init__(self, client, namespace):
         self.client = client
@@ -282,18 +285,20 @@ class FirestoreMinutes:
         pass
 
     def load(self, cutoff):
-        query = self.collection.order_by("__name__", direction="DESCENDING").limit(16)
+        query = self.collection.order_by("__name__").limit(16)
         page = query
         chunks = []
         while docs := list(page.stream()):
             for doc in docs:
-                block, part = map(int, doc.id.split("-"))
-                chunks.append(doc.to_dict()["data"])
-                if part:
+                reverse_block, part = map(int, doc.id.split("-"))
+                block = self.LAST_BLOCK - reverse_block
+                payload = doc.to_dict()
+                chunks.append(payload["data"])
+                if part + 1 < payload["parts"]:
                     continue
                 self.parts[block] = len(chunks)
                 if (block + 1) * self.BLOCK - 1 > cutoff:
-                    rows = decode(b"".join(reversed(chunks)))
+                    rows = decode(b"".join(chunks))
                     if not self.blocks:
                         self.blocks[block] = rows
                     for m, row in rows.items():
@@ -312,12 +317,12 @@ class FirestoreMinutes:
         batch = self.client.batch()
 
         def ref(index, part):
-            return self.collection.document(f"{index:012d}-{part:04d}")
+            return self.collection.document(f"{self.LAST_BLOCK - index:012d}-{part:04d}")
 
         size = 750_000
         parts = (len(data) + size - 1) // size
         for part in range(parts):
-            batch.set(ref(block, part), {"data": data[part*size:(part+1)*size]})
+            batch.set(ref(block, part), {"parts": parts, "data": data[part*size:(part+1)*size]})
         for part in range(parts, self.parts.get(block, 0)):
             batch.delete(ref(block, part))
         expired = sorted(b for b in self.parts if (b + 1) * self.BLOCK - 1 <= cutoff)[:8]

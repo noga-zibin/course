@@ -128,3 +128,24 @@ def test_restart_in_same_minute_warms_history_and_prunes_old_samples(tmp_path, f
     assert not restart().query("chat", "platform")["series"]
     if firestore:
         assert len(client.docs) == 1
+
+
+def test_warm_newest_first_across_pages_without_a_descending_index(monkeypatch):
+    from game_platform.tests.fake_firestore import Collection
+
+    client = FakeClient()
+    storage = FirestoreMinutes(client, "test")
+    for block in range(18):
+        storage.save(block * storage.BLOCK, ({}, {}), -1)
+
+    order_by = Collection.order_by
+
+    def standard_index(collection, field, direction="ASCENDING"):
+        assert (field, direction) == ("__name__", "ASCENDING")
+        return order_by(collection, field, direction)
+
+    monkeypatch.setattr(Collection, "order_by", standard_index)
+    cold = FirestoreMinutes(client, "test")
+    assert [minute for minute, row in cold.load(-1)] == [
+        block * storage.BLOCK for block in reversed(range(18))]
+    assert client.queries == 2
