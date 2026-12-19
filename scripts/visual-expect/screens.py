@@ -70,10 +70,13 @@ def normalize(path, platform, size, name):
     return image
 
 
-def compare(before, after):
+def compare(before, after, platform):
     if before.size != after.size:
         return 'resized', None
     diff = ImageChops.difference(before, after)
+    if platform == 'android':
+        # The Pixel 7 cutout pushes clock glyphs past the standard 24dp.
+        ImageDraw.Draw(diff).rectangle((0, 0, diff.width-1, 33), fill='black')
     red, green, blue = diff.split()
     mask = ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda v: 255 if v>8 else 0)
     pixels = mask.histogram()[255]
@@ -99,7 +102,7 @@ def run(size, folder, expected, output):
             continue
         with Image.open(reference) as raw:
             before = raw.convert('RGB')
-        reason, mask = compare(before, image)
+        reason, mask = compare(before, image, platform)
         if reason is None:
             continue
         changes[item] = reason

@@ -7,7 +7,7 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
     for(const [size,width,height] of [['phone',393,852],['tablet',820,1180],['laptop',1376,1032]]){
       if(process.env.SIZE!==size)continue;
       const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:size==='phone'?3:2,
-        isMobile:size!=='laptop',hasTouch:size!=='laptop'});
+        isMobile:size!=='laptop',reducedMotion:'reduce',hasTouch:size!=='laptop'});
       const page=await context.newPage();
       page.on('pageerror',error=>console.warn(error.message));
       await page.goto('http://127.0.0.1:8734/static/app/');
@@ -26,7 +26,7 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
         const result=await page.evaluate(i=>globalThis.pairedShow(i),index);
         console.log(index,key,result.failure||'OK');
         if(result.key!==key||result.failure)errors.push(result);
-        await page.screenshot({path:'shots/'+String(index).padStart(3,'0')+'.png',timeout:9000});
+        await page.screenshot({animations:'disabled',caret:'hide',path:'shots/'+String(index).padStart(3,'0')+'.png',timeout:9000});
       }
       fs.writeFileSync('shots/errors.json',JSON.stringify(errors));
       if(errors.length)process.exitCode=1;

@@ -161,3 +161,16 @@ export function EntryState({state}){
   return state==='invitation'?<>"""+invite+"""</>:state==='storage'?<>"""+storage+"""</>:"""+loading+""";
 }
 """)
+
+# Pin only the fixture data and corresponding calendar readers. Keep native
+# scheduling, network timeouts, measurement and animation clocks running.
+for relative in ('service.ts','extra.tsx','pairedCases.tsx','src/ui/Chats.tsx',
+                 'src/ui/AccountDeletion.tsx','src/core/account-deletion.ts',
+                 'src/ui/TurnClock.tsx','src/ui/Analytics.tsx'):
+    path=portal/relative
+    data=path.read_text()
+    fixed='new Date(2026,11,19,10,15,0)'
+    data=data.replace('new Date()',fixed).replace('Date.now()',fixed+'.getTime()')
+    data=data.replace('const session='+fixed+'.getTime();','const session=Date.now();')
+    data=data.replace('clock_deadline_ms:'+fixed+'.getTime()', 'clock_deadline_ms:Date.now()')
+    path.write_text(data)

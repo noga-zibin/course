@@ -31,6 +31,13 @@ cd frontends/portal
 npm ci
 printf "%s\n" "import {registerRootComponent} from 'expo'; import Fixture from './fixture'; registerRootComponent(Fixture);" > index.ts
 echo "export {uploadFile} from '../../fixture';" > src/platform/chat-share.native.ts
+# The external audio viewer displays the cache filename. Keep its random
+# prefix fixed in the matched export only. The standard smoke test still
+# exercises production unique filenames.
+if [[ ${MATCHED_SIZES:-false} == true ]]; then
+  sed -i "s/randomUUID()+'-'+clean/'a8888f08-95ae-4a01-851d-693a19271118-'+clean/" src/ui/ChatAttachment.native.tsx
+  grep -q a8888f08 src/ui/ChatAttachment.native.tsx
+fi
 CI=1 npx --no-install expo export --platform all --output-dir "$tmp/dist"
 mkdir -p "$tmp/native"
 for platform in ios android; do

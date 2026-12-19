@@ -1,5 +1,6 @@
 name: Review matched screenshots
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       paired:
@@ -23,14 +24,21 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: pip install 'Pillow>=12,<13'
+      - name: Download the captures from this CI run
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: '{paired-*-${{ matrix.size }},chat-iphone,chat-ipad,chat-wide,chat-landscape-ios,chat-pixel-*,chat-web}'
+          path: evidence
       - name: Retrieve the original review by scenario
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           SIZE: ${{ matrix.size }}
           PAIRED: ${{ inputs.paired }}
           CHAT: ${{ inputs.chat }}
         run: |
-          pip install 'Pillow>=12,<13'
           [[ "$PAIRED" =~ ^[0-9]+$ && "$CHAT" =~ ^[0-9]+$ ]]
           if [[ "$PAIRED" == 50507034262 ]]; then
             gh run download 50507034262 -p "paired-*-$SIZE" -p comparison-sheets -D original

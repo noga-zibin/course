@@ -215,3 +215,17 @@ needs correction.
 Read [live app settings](docs/app-content.md) before editing translations,
 avatars, menu order or discovery rows. Keep live content in Firestore.
 Use `python3 tools/restore-copy.py` to restore generated offline dictionaries.
+
+# Screenshot expectations and VM releases
+
+Every push to main must pass **Visual expectations** before either VM deployment.
+Follow [the screenshot review procedure](scripts/visual-expect/README.md). When
+it fails, the agent must open every changed image beside its previous image
+and diff, then compare web, iOS and Android at the same phone, tablet or laptop
+size. Check the other sizes for the same scenario. Expect equivalent content,
+order and available actions, allowing for native chrome, fonts, keyboards and
+safe areas. Fix regressions and capture failures. Only update individually
+reviewed references for intentional changes supported by the source. Record
+what changed and why. Never bulk-accept output, ignore missing states, retry a
+visual difference until it passes, loosen the comparison or bypass deployment
+checks. Leave unclear changes blocked and ask the owner.

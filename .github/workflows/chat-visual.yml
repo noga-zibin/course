@@ -2,6 +2,11 @@ name: Chat visual checks
 on:
   schedule:
     - cron: '43 11 * * *'
+  workflow_call:
+    inputs:
+      matched_sizes:
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       build_run:
@@ -20,11 +25,11 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: chat-visual-${{ github.ref }}-${{ inputs.review_run && 'review' || 'capture' }}
+  group: chat-visual-${{ github.workflow }}-${{ github.ref }}-${{ inputs.review_run && 'review' || 'capture' }}
   cancel-in-progress: false
 jobs:
   bundle:
-    if: inputs.review_run == ''
+    if: ${{ !inputs.review_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     outputs:
@@ -49,6 +54,8 @@ jobs:
         with: {node-version: '22'}
       - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
       - run: bash scripts/chat-visual/bundle.sh
+        env:
+          MATCHED_SIZES: ${{ inputs.matched_sizes }}
       - uses: actions/upload-artifact@v4
         with:
           name: chat-fixture
@@ -134,7 +141,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify original captures before comparing against updated references
-        if: inputs.review_run != ''
+        if: ${{ inputs.review_run != '' && inputs.review_run != null }}
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ inputs.review_run }}
@@ -169,7 +176,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - if: inputs.review_run != ''
+      - if: ${{ inputs.review_run != '' && inputs.review_run != null }}
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ inputs.review_run }}

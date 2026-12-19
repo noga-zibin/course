@@ -1,5 +1,4 @@
- #Unit tests + Playwright UI tests on every push/PR; deploys to the Google Cloud VM
-# when both pass on a push to main.
+# VM releases require the tested web archive and the full matched screenshot suite.
 name: CI/CD
 
 on:
@@ -203,8 +202,47 @@ jobs:
         env:
           BROWSER_RESULT: ${{ needs.browser-shards.result }}
 
+  paired:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/paired-visual.yml
+
+  chat:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/chat-visual.yml
+    with:
+      matched_sizes: true
+
+  compare:
+    needs: [paired, chat]
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/visual-expect.yml
+
+  visual-expectations:
+    name: Visual expectations
+    needs: [paired, chat, compare]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all nine targets and all three comparisons
+        env:
+          PAIRED: ${{ needs.paired.result }}
+          CHAT: ${{ needs.chat.result }}
+          COMPARISON: ${{ needs.compare.result }}
+        run: |
+          echo "Matched screens $PAIRED · Chat $CHAT · Comparison $COMPARISON"
+          echo 'Review visual-phone, visual-tablet and visual-laptop using scripts/visual-expect/README.md.' >> "$GITHUB_STEP_SUMMARY"
+          [[ "$PAIRED" == success && "$CHAT" == success && "$COMPARISON" == success ]]
+
   deploy:
-    needs: [unit-tests, ui-tests, production-runtime]
+    needs: [unit-tests, ui-tests, production-runtime, visual-expectations]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: deploy
