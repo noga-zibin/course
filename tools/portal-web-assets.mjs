@@ -89,9 +89,10 @@ self.addEventListener('fetch',event=>{
   if(page&&request.method==='GET'){
     const home=!url.search&&(url.pathname==='/'||url.pathname==='/portal');
     const network=()=>fetch(request,{cache:'no-cache'}).catch(()=>readShell());
-    // The installed worker and its shell use the same release. The browser
-    // checks for a new worker separately from serving this navigation.
-    event.respondWith(home?readShell().then(saved=>saved||network()):network());
+    // Keep ordinary launches fast, but let an explicit browser refresh pick up
+    // new menu entries immediately. Offline reloads still have the saved shell.
+    const reload=request.cache==='reload'||request.cache==='no-cache';
+    event.respondWith(home&&!reload?readShell().then(saved=>saved||network()):network());
     return;
   }
 

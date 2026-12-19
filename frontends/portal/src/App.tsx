@@ -570,7 +570,9 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const drawerItems=<PortalDrawerItems menu={p.presentation?.menu} baseUrl={p.baseUrl} account={p.account} unread={p.unreadNotifications} ready={p.ready}
         {...navigationProps} attention={p.attentionCounts} selected={gameVisible||screen==='local'?'matches':screen}
         onAccount={()=>openHeaderDialog('account')} onNotifications={()=>openHeaderDialog('inbox')} onStore={()=>navigate('store')}/>;
-  const analyticsLink=p.account&&p.attentionCounts?.approvals!==undefined&&p.analyticsAvailable
+  // The authenticated menu response already checks the report permission.
+  // Cached or unavailable public capabilities must not hide a trusted link.
+  const analyticsLink=p.account&&p.attentionCounts?.approvals!==undefined
     ? <AnalyticsLink selected={screen==='analytics'} open={()=>navigate('analytics')}/> : null;
   const chatBanner=notificationBanner&&chatReceipt(notificationBanner.url,p.baseUrl);
   useEffect(()=>{

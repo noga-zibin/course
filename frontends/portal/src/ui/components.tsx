@@ -109,6 +109,32 @@ export function Notice({children, error, onDismiss, busy, role='alert'}: {childr
   return <View role={role} style={[styles.notice, error && {borderColor: colors.error}]}>{busy&&<LoadingSpinner decorative color={colors.accent}/>}<Copy style={[{flex: 1}, error && {color: colors.error}]}>{children}</Copy>{onDismiss && <Button secondary compact label={copyText("Dismiss message")} onPress={onDismiss}>×</Button>}</View>;
 }
 
+// Touch browsers hide their scrollbars until the first swipe. Keep a position
+// indicator visible whenever the drawer has more rows than fit on screen.
+function DrawerBody({children}:{children:ReactNode}) {
+  const web=Platform.OS==='web';
+  const touch=!web||globalThis.navigator?.maxTouchPoints>0;
+  const [height,setHeight]=React.useState(0);
+  const [content,setContent]=React.useState(0);
+  const [offset,setOffset]=React.useState(0);
+  const overflow=content-height;
+  const thumb=Math.min(height,Math.max(24,height*height/Math.max(content,1)));
+  return <View style={{flex:1,minHeight:0}} onLayout={event=>setHeight(event.nativeEvent.layout.height)}>
+    <ScrollView testID={web?'portal-dialog-scroll':undefined} style={{flex:1,minHeight:0}}
+      keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={!touch}
+      contentContainerStyle={{gap:18,paddingBottom:10,paddingEnd:8}}
+      onContentSizeChange={(_,size)=>setContent(size)} scrollEventThrottle={32}
+      onScroll={touch?event=>setOffset(event.nativeEvent.contentOffset.y):undefined}>
+      {children}
+    </ScrollView>
+    {touch&&height>0&&overflow>1&&<View pointerEvents="none"
+      style={{position:'absolute',top:0,bottom:0,end:0,width:4,borderRadius:2,backgroundColor:colors.border}}>
+      <View testID="drawer-scroll-position" style={{height:thumb,borderRadius:2,backgroundColor:colors.muted,
+        top:(height-thumb)*Math.max(0,Math.min(1,offset/overflow))}}/>
+    </View>}
+  </View>;
+}
+
 export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomClearance,drawer,scrollBody=true,fullScreen,hideHeader,headerAction,drawerFooter}: {title:string;children:ReactNode;onClose?:()=>void;wide?:boolean;avoidKeyboard?:boolean;bottomClearance?:number;drawer?:boolean;scrollBody?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode}) {
   const web=Platform.OS==='web';
   const insets=useSafeAreaInsets();
@@ -123,9 +149,9 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
       : <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose} style={StyleSheet.absoluteFill}/>)}
     <View testID={web&&drawer?"portal-drawer":undefined} style={[styles.modal,wide&&{maxWidth:760},fullScreenStyle,
       fullScreen&&hideHeader&&{direction:getDirection(),paddingTop:insets.top,paddingBottom:insets.bottom,paddingLeft:insets.left,paddingRight:insets.right},
-      drawer&&{direction:getDirection(),width:'90%',maxWidth:360,maxHeight:'100%',height:'100%',borderRadius:0,paddingTop:Math.max(insets.top+12,48),paddingBottom:insets.bottom+12}]}>
+      drawer&&{direction:getDirection(),gap:12,width:'90%',maxWidth:360,maxHeight:'100%',height:'100%',borderRadius:0,paddingTop:Math.max(insets.top+12,48),paddingBottom:insets.bottom+12}]}>
       {!hideHeader&&<Row style={{justifyContent:'space-between'}}><Title small initialFocus={!!headerAction}>{title}</Title>{headerAction}{onClose&&<Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button>}</Row>}
-      {scrollBody
+      {scrollBody&&drawer?<DrawerBody>{children}</DrawerBody>:scrollBody
         ? <ScrollView testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10,paddingEnd:web?8:undefined}}>{children}</ScrollView>
         : <View style={fullScreen?{flex:1,minHeight:0}:{flexShrink:1}}>{children}</View>}
       {drawer&&drawerFooter&&<View style={{borderTopWidth:1,borderColor:colors.border,paddingTop:8}}>{drawerFooter}</View>}

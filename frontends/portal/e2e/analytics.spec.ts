@@ -65,3 +65,45 @@ test('trusted analytics starts with live users and expands all series in the tab
   await page.getByRole('button',{name:'Page views',exact:true}).click();
   await expect.poll(()=>queries.at(-1)?.get('dimension')).toBe('page');
 });
+
+test('trusted drawer keeps Analytics visible when capabilities are stale and the menu scrolls',async({page,request,isMobile,browserName})=>{
+  const user=await createUser(request,uniqueName('Menu'));
+  await loginAs(page,user);
+  await page.route('**/storage/capabilities',async route=>{
+    const response=await route.fetch(),settings=await response.json();
+    delete settings.portal_analytics;
+    await route.fulfill({response,json:settings});
+  });
+  await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
+  await page.route('**/me/feedback-approvals',route=>route.fulfill({json:{items:[]}}));
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/portal#approvals');
+  await checkDrawer(page,async()=>{
+    const analytics=page.getByTestId('header-analytics');
+    const approvals=page.getByTestId('header-approvals');
+    await expect(approvals).toHaveAttribute('aria-current','page');
+    await expect(analytics).toBeInViewport({ratio:1});
+    await page.setViewportSize({width:390,height:600});
+    const scroll=page.getByTestId('portal-dialog-scroll');
+    await expect.poll(()=>scroll.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeGreaterThan(100);
+    const thumb=page.getByTestId('drawer-scroll-position');
+    if(isMobile)await expect(thumb).toBeVisible();
+    const start=(await analytics.boundingBox())!.y;
+    if(isMobile&&browserName==='chromium'){
+      const session=await page.context().newCDPSession(page);
+      const box=(await scroll.boundingBox())!;
+      const finger=(fraction:number)=>[{x:box.x+100,y:box.y+box.height*fraction,id:1}];
+      await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:finger(0.95)});
+      for(let step=1;step<=9;step++){
+        await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:finger(0.95-step/10)});
+        await page.waitForTimeout(16);
+      }
+      await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await session.detach();
+    }else await scroll.evaluate(node=>{node.scrollTop=node.scrollHeight;});
+    await expect(approvals).toBeInViewport({ratio:1});
+    await expect(analytics).toBeInViewport({ratio:1});
+    expect((await analytics.boundingBox())!.y).toBe(start);
+    if(isMobile)await expect.poll(()=>thumb.evaluate(node=>node.offsetTop)).toBeGreaterThan(10);
+  });
+});

@@ -90,11 +90,11 @@ test('return visits use the installed shell and reuse only fresh public cover re
     fetch:async request=>{network.push(new URL(request.url).pathname);return networkReply();},
     self:{addEventListener(name,listener){listeners[name]=listener;},clients:{}},
   });
-  async function dispatch(path,mode='cors'){
+  async function dispatch(path,mode='cors',cache='default'){
     let response;
     const background=[];
     listeners.fetch({
-      request:{url:origin+path,method:'GET',mode,destination:'',cache:'default'},clientId:'tab',
+      request:{url:origin+path,method:'GET',mode,destination:'',cache},clientId:'tab',
       respondWith(value){response=value;},waitUntil(value){background.push(value);},
     });
     const result=await response;
@@ -104,6 +104,11 @@ test('return visits use the installed shell and reuse only fresh public cover re
   assert.equal(await dispatch('/','navigate'),'installed page');
   assert.equal(await dispatch('/portal','navigate'),'installed page');
   assert.deepEqual(network,[]);
+  assert.equal(await dispatch('/portal','navigate','reload'),'network page');
+  assert.equal(await dispatch('/','navigate','no-cache'),'network page');
+  networkReply=()=>{throw new Error('offline');};
+  assert.equal(await dispatch('/portal','navigate','reload'),'installed page');
+  networkReply=()=>new Response('network page');
   assert.equal(await dispatch('/match/example','navigate'),'network page');
   assert.equal(await dispatch('/portal?incoming=example','navigate'),'network page');
   shellAvailable=false;
