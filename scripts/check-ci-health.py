@@ -236,6 +236,39 @@ def screenshot_review(workflow, runs):
     )}
 
 
+def visual_gate_reviews(runs, state):
+    """A later push cannot hide an earlier screenshot failure from the reviewer."""
+    reviews = {}
+    checked = state / "checked-visual"
+    checked.mkdir(exist_ok=True, mode=0o700)
+    for run in runs:
+        if run["event"] != "push" or run["conclusion"] != "failure":
+            continue
+        key = f"{run['id']}-{run['run_attempt']}"
+        receipt = checked / key
+        if receipt.exists() or (state / "attempted" / key).exists():
+            continue
+        gate = job(run, "Visual expectations")
+        if not gate or gate["conclusion"] == "success":
+            receipt.touch()
+            continue
+        reviews[key] = (
+            f"VM release blocked by visual expectations at {run['html_url']} "
+            f"({run['head_sha']}). Follow scripts/visual-expect/README.md. Review even if "
+            "another push has superseded this run. Download visual-phone, visual-tablet "
+            "and visual-laptop. Read every changes.json and OPEN each changed image, its "
+            "before image and its highlighted diff. Also open the same state across web, "
+            "iOS and Android at matching sizes. Compare the other two sizes. Check content, "
+            "actions, clipped controls, keyboards, media and profile details. Inspect job "
+            "logs and raw captures if evidence is incomplete. Never run downloaded code. "
+            "Fix regressions. Only commit specific intentional changes after visual inspection "
+            "and checking their source. Do not retry differences, relax checks, approve "
+            "missing images or deploy around the gate. Record decisions and verify fresh "
+            "CI. Do not overwrite newer UI with stale results. Escalate uncertain changes."
+        )
+    return reviews
+
+
 def repair(problems, workspace, state):
     if not problems:
         return
@@ -253,7 +286,7 @@ def repair(problems, workspace, state):
         command("git", "config", "user.name", "Codex", cwd=checkout)
         command("git", "config", "user.email", "codex@users.noreply.github.com", cwd=checkout)
         command("git", "pull", "--ff-only", "origin", "main", cwd=checkout)
-        prompt = f"""Perform hourly BuildPlay maintenance for {REPO}. Findings from GitHub and live release checks:
+        prompt = f"""Perform BuildPlay maintenance for {REPO}. Findings from GitHub and live release checks:
 {chr(10).join(pending.values())}
 
 Refresh main and recheck findings against current runs before acting. Inspect the failed
@@ -293,13 +326,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True, help="dedicated Git checkout")
     parser.add_argument("--state", type=Path, required=True)
-    parser.add_argument("--credentials", type=Path, required=True)
+    parser.add_argument("--credentials", type=Path)
+    parser.add_argument("--visual-review", action="store_true", help="only dispatch blocked screenshot reviews")
     parser.add_argument("--repair", action="store_true", help="hand actionable failures to Codex")
     args = parser.parse_args()
+    if not args.visual_review and not args.credentials:
+        parser.error("--credentials is required for delivery checks")
     os.umask(0o077)
     args.state.mkdir(parents=True, exist_ok=True)
     os.chdir(args.workspace)
     print(datetime.now(ET).strftime("%Y-%m-%d %H:%M:%S %Z"), flush=True)
+    if args.visual_review:
+        # The evidence expires after 14 days. Include failed attempts even if
+        # main has advanced since that CI run was started.
+        since = (datetime.now(ET) - timedelta(days=14)).date().isoformat()
+        runs = github("actions/workflows/ci.yml/runs", branch="main", event="push",
+                      status="failure", created=f">={since}", per_page=100)["workflow_runs"]
+        repair(visual_gate_reviews(runs, args.state), args.workspace, args.state)
+        return
     command("git", "fetch", "--quiet", "--no-tags", "origin", "main")
     main_sha = command("git", "rev-parse", "origin/main").strip()
     main_time = datetime.fromisoformat(github(f"commits/{main_sha}")["commit"]["committer"]["date"])
@@ -353,6 +397,9 @@ def main():
                 problems[f"delivery-{key}"] = f"{destination} failed live verification after {current['html_url']}."
 
     if args.repair:
+        # Use the same receipt key and review instructions if the hourly check
+        # sees a gate failure before the dedicated reviewer.
+        problems.update(visual_gate_reviews(workflow_runs('ci.yml'), args.state))
         for workflow in ('chat-visual.yml', 'site-visual.yml'):
             try:
                 problems.update(screenshot_review(workflow, workflow_runs(workflow)))

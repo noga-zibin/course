@@ -49,3 +49,26 @@ def test_screenshot_review_skips_manual_trials_and_resolved_failures(monkeypatch
     assert "chat-review" in result["visual-12-2"]
     assert not check("chat-visual.yml", [dict(failure, conclusion="success"), failure])
     assert "website-gallery" in check("site-visual.yml", [dict(failure, event="schedule")])["visual-12-2"]
+
+
+def test_visual_gate_reviews_superseded_runs_and_deduplicates_attempts(monkeypatch, tmp_path):
+    path = Path(__file__).resolve().parents[1] / "scripts/check-ci-health.py"
+    spec = importlib.util.spec_from_file_location("ci_health", path)
+    monitor = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "jwt", Mock())
+    spec.loader.exec_module(monitor)
+    gating = Mock(side_effect=lambda run, name: {"conclusion": "success" if run["id"] == 11 else "failure"})
+    monkeypatch.setattr(monitor, "job", gating)
+    failure = dict(id=12, run_attempt=1, html_url="https://example.test/run",
+                   head_sha="a"*40, event="push", conclusion="failure")
+    runs = [dict(failure, id=13, conclusion="success"), failure, dict(failure, id=11),
+            dict(failure, id=10, event="workflow_dispatch")]
+    review = monitor.visual_gate_reviews(runs, tmp_path)
+    assert list(review) == ["12-1"]
+    for term in ("visual-phone", "visual-tablet", "visual-laptop", "web, iOS and Android", "OPEN"):
+        assert term in review["12-1"]
+    (tmp_path / "attempted").mkdir()
+    (tmp_path / "attempted/12-1").touch()
+    assert not monitor.visual_gate_reviews(runs, tmp_path)
+    assert gating.call_count == 2
+    assert "12-2" in monitor.visual_gate_reviews([dict(failure, run_attempt=2)], tmp_path)

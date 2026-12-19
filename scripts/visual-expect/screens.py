@@ -85,6 +85,35 @@ def compare(before, after, platform):
     return pixels, mask
 
 
+
+def gallery(size, output, seen, changes):
+    """Keep matching siblings beside a change, including unchanged platforms."""
+    from html import escape
+    rows = []
+    for name in sorted({item.split('/', 1)[1] for item in changes}):
+        rows.append(f'<h2>{escape(name)}</h2><div>')
+        for platform in PLATFORMS:
+            item = platform + '/' + name
+            rows.append(f'<section><h3>{platform} · {changes.get(item, "unchanged")}</h3>')
+            if item in seen:
+                rows.append(f'<a href="current/{escape(item)}"><img loading="lazy" src="current/{escape(item)}"></a>')
+            else:
+                rows.append('Missing')
+            for source in ('before', 'diff'):
+                if (output/source/item).is_file():
+                    rows.append(f'<p>{source}</p><a href="{source}/{escape(item)}"><img loading="lazy" src="{source}/{escape(item)}"></a>')
+            rows.append('</section>')
+        rows.append('</div>')
+    (output/'index.html').write_text(f"""<!doctype html><meta charset="utf-8">
+<title>BuildPlay · {size}</title>
+<style>body{{font:16px system-ui;background:#111827;color:#e2e8f0;margin:3vw}}
+div{{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}}
+h2{{margin-top:48px}}img{{width:100%}}h3,p{{color:#7dd3fc}}</style>
+<h1>BuildPlay · {size} · {len(changes)} changes</h1>
+Current captures appear first. Open a picture at full resolution. Pink indicates changed pixels.
+{''.join(rows)}""")
+
+
 def run(size, folder, expected, output):
     current = output / 'current'
     changes = {}
@@ -120,6 +149,7 @@ def run(size, folder, expected, output):
             dest = output / 'before' / item
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes((expected/item).read_bytes())
+    gallery(size, output, seen, changes)
     (output/'changes.json').write_text(json.dumps(changes, indent=2)+'\n')
     print(f'{size} · {len(seen)} checked · {len(changes)} changes')
     for item, reason in list(changes.items())[:15]:

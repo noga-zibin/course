@@ -1,0 +1,62 @@
+"""Guard both VM release paths and the screenshot comparison contract."""
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import json
+
+from PIL import Image
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = spec_from_file_location("screens", ROOT / "scripts/visual-expect/screens.py")
+screens = module_from_spec(spec)
+spec.loader.exec_module(screens)
+
+
+def test_both_vm_workflows_require_the_gate():
+    workflows = ROOT / ".github/workflows"
+    main = (workflows / "ci.yml").read_text()
+    assert "needs: [unit-tests, ui-tests, production-runtime, visual-expectations]" in main.split("\n  deploy:\n")[1]
+    assert "needs: [paired, chat, compare]" in main
+    assert "'Visual expectations'" in (workflows / "deploy-tested.yml").read_text()
+
+
+def test_reference_inventory_covers_every_target():
+    keys, stages = screens.inventory()
+    expected = {screens.slug(key) for key in keys} | {"chat-" + stage for stage in stages}
+    approved = screens.ROOT / "approved"
+    assert set(screens.LAYOUTS) == {"phone", "tablet", "laptop"}
+    assert set(screens.PLATFORMS) == {"web", "ios", "android"}
+    for size in screens.LAYOUTS:
+        for platform in screens.PLATFORMS:
+            assert {p.stem for p in (approved / size / platform).glob("*.webp")} == expected
+
+
+def test_changes_are_blocking_and_references_are_read_only(tmp_path, monkeypatch):
+    raw = tmp_path / "screen.png"
+    ref = tmp_path / "expected/web/chat-02-keyboard.webp"
+    ref.parent.mkdir(parents=True)
+    image = Image.new("RGB", (1179, 1578), "navy")
+    image.save(raw)
+    monkeypatch.setattr(screens, "captures", lambda *_: [("web", "chat-02-keyboard", raw)])
+
+    def compare(name):
+        return screens.run("phone", tmp_path, ref.parent.parent, tmp_path / name)
+
+    assert compare("new") == 1
+    assert not ref.exists()
+    ref.write_bytes((tmp_path / "new/current/web" / ref.name).read_bytes())
+    original = ref.read_bytes()
+    assert compare("same") == 0
+    image.paste("white", (900, 1200, 903, 1203))
+    image.save(raw)
+    assert compare("changed") == 1
+    assert json.loads((tmp_path / "changed/changes.json").read_text()) == {"web/" + ref.name: 1}
+    assert (tmp_path / "changed/diff/web" / ref.name).is_file()
+    assert (tmp_path / "changed/before/web" / ref.name).read_bytes() == ref.read_bytes() == original
+    image.resize((1179, 2556)).save(raw)
+    with pytest.raises(ValueError, match="dimensions"):
+        compare("wrong-size")
+    raw.unlink()
+    with pytest.raises(FileNotFoundError):
+        compare("missing")
