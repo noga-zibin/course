@@ -99,7 +99,10 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const fixedFrame=fittedBoard&&p.game?.match_display?.fixed_frame;
   const fillBoard=fittedBoard&&fillsMatchLandscape(p.game?.match_display,width,height);
   const [feedbackId,setFeedbackId]=useState('');
-  const [screen, setScreen] = useState<Screen>('games');
+  // A board link can briefly render the cached Matches list during loading.
+  // Only a visit to the list itself should acknowledge those turn labels.
+  const [requestedScreen, setScreen] = useState<Screen|'match'>('games');
+  const screen=requestedScreen==='match'?'matches':requestedScreen;
   const [shared,setShared]=useState<IncomingShare|null>(null);
   const [shareSession,setShareSession]=useState(0);
   const removeShared=async(id?:string)=>{
@@ -196,7 +199,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     await p.actions.selectGame(id);
   };
   const showSelectedMatch = (id:string,code?:string|null) => {
-    clearInvite();setScreen('matches');
+    clearInvite();setScreen('match');
     const path=code&&matchInvitePath(code);
     if(Platform.OS==='web'&&path){
       if(window.location.pathname!==path)window.history.pushState(null,'',path);
@@ -210,7 +213,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     await p.actions.selectMatch(id,initialMatch);
   };
   const openInvite = async (token: string) => {
-    const epoch=++navigation.current;acceptingInvite.current='';setPendingInvite('');setInvitePreview(null);setScreen('matches');
+    const epoch=++navigation.current;acceptingInvite.current='';setPendingInvite('');setInvitePreview(null);setScreen('match');
     const preview=await p.actions.openInvite(token);
     if(epoch!==navigation.current||!preview)return;
     if(!preview.usable){replaceMatchRoute(preview.match);return;}
@@ -407,7 +410,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   useEffect(() => {void run(async () => {
     if(Platform.OS!=='web'){
       const {url,matchId,bootstrap}=await nativeLaunch();
-      if(matchId){setScreen('matches');setOpeningLink(true);}
+      if(matchId){setScreen('match');setOpeningLink(true);}
       else if(url)setLaunchLink(current=>current??{url,attributed:true});
       try {await bootstrap;} finally {if(matchId)setOpeningLink(false);}
     }else{
@@ -461,7 +464,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     void run(async()=>{
       const match=await p.actions.acceptInvite(pendingInvite);
       if(epoch!==navigation.current||!match)return;
-      setPendingInvite('');setInvitePreview(null);setScreen('matches');replaceMatchRoute(match);
+      setPendingInvite('');setInvitePreview(null);setScreen('match');replaceMatchRoute(match);
     });
   },[p.ready,p.baseUrl,p.account?.id,pendingInvite,invitePreview]);
   const previousInviteRoute=useRef<{id:string;code?:string|null}|null>(null);
@@ -682,7 +685,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
       : Leaderboard ? <Leaderboard/>
       : Record ? <Record/>
       : screen==='chats' ? chatView
-      : screen==='matches' ? <Matches readable={destinationVisible}/>
+      : screen==='matches' ? <Matches readable={destinationVisible&&requestedScreen==='matches'}/>
       : <LocalMatches />}
   </>;
   const readyToPlay=Boolean(call&&call.participants>=2);

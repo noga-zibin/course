@@ -162,8 +162,12 @@ test('visiting a match clears its updates, including a later turn on the open bo
   await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeEnabled();
   await expect.poll(remaining,{timeout:15000}).toEqual([other.id]);
   expect(await unreadTurns(request,alice)).toBe(1);
+  // Reload the board with a warm list cache. A transient list during navigation
+  // must never consume the other match's notification.
   await page.reload();
+  await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeEnabled();
   await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
+  expect(await remaining()).toEqual([other.id]);
 });
 
 test('the Matches page acknowledges only visible turns and leaves both games playable',async({page,request})=>{
