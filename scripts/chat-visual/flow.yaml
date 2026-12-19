@@ -131,6 +131,12 @@ appId: ${APP_ID}
     element: '.*Hi from yesterday.*'
     direction: UP
     timeout: 45000
+# XCTest can report the first bubble as visible when only its receipt
+# has made it past the pinned header. Finish the gesture at the start.
+- swipe:
+    start: 65%,31%
+    end: 65%,73%
+    duration: 450
 - waitForAnimationToEnd
 - assertVisible:
     text: '.*Yesterday.*'
