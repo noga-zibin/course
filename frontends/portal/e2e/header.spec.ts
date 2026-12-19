@@ -121,6 +121,10 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   await expect(streak).toHaveAccessibleDescription('Finish one mission today to keep your streak.');
   await expect(page.getByTestId('header-notifications').getByText('5',{exact:true})).toBeVisible();
   await closeTopDialog(page);
+  attention={...attention,chats:1};
+  await openMatchMenu(page);
+  await expect(chats).toHaveAccessibleDescription('1 unread message');
+  await closeTopDialog(page);
   attention={matches:0,feedback:0,chats:0,calls:0,streak:0};
   await openMatchMenu(page);
   for(const [row,previous] of [[matches,'2'],[build,'4'],[chats,'3'],[calls,'2'],[streak,'1']] as const){

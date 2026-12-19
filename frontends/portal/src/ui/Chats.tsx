@@ -24,7 +24,7 @@ import {shareInvite} from '../platform/share';
 import {Button,Copy,Dialog,Field,Notice,Row,Title,colors,usePendingAction} from './components';
 import {NavigationGlyph} from './NavigationGlyph';
 import {MenuGlyph} from './MenuGlyph';
-import {copyText} from '../platform/i18n';
+import {copyText,unreadMessageLabel} from '../platform/i18n';
 import {useApp} from './context';
 import type {Call} from './CallOverlay';
 import type {ChatDraft,InAppNotification,Match} from '../core/types';
@@ -917,7 +917,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
                 {call&&<NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={16} color={colors.muted}/>}
                 <Copy muted numberOfLines={2} style={{flex:1}}>{preview}</Copy>
                 {info?.muted&&<View accessible accessibilityLabel={copyText('Muted')}><NavigationGlyph kind="bellOff" size={17} color={colors.muted}/></View>}
-                {unread>0&&<View accessible accessibilityLabel={copyText('{v0} unread messages',{v0:unread})} style={s.unread}>
+                {unread>0&&<View accessible accessibilityLabel={unreadMessageLabel(unread)} style={s.unread}>
                   <Copy small style={{color:'#062416',fontWeight:'800'}}>{String(unread)}</Copy></View>}
               </View>
             </PlayerIdentity>

@@ -35,6 +35,10 @@ export function playerCountLabel(count: number | string): string {
   return count === 1 ? copyText('1 player') : copyText('{count} players', {count});
 }
 
+export function unreadMessageLabel(count: number): string {
+  return count === 1 ? copyText('1 unread message') : copyText('{v0} unread messages', {v0:count});
+}
+
 export function moveCountLabel(count: number): string {
   return count === 1 ? copyText('1 move') : copyText('{count} moves', {count});
 }

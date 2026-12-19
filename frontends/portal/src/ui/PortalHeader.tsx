@@ -4,7 +4,7 @@ import React,{useId,useState} from 'react';
 import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import type {Account,AttentionCounts} from '../core/types';
 import {recordDiagnosticEvent} from '../core/diagnostics';
-import {copyText,t} from '../platform/i18n';
+import {copyText,t,unreadMessageLabel} from '../platform/i18n';
 import {colors} from './components';
 
 import {NavigationGlyph} from './NavigationGlyph';
@@ -70,7 +70,7 @@ function DrawerItem({kind,label,open,selected,count=0}:{
 }){
   const description=useId();
   const hint=count<=0?undefined:
-    kind==='chats'?copyText('{v0} unread messages',{v0:count}):
+    kind==='chats'?unreadMessageLabel(count):
     kind==='calls'?count+' · '+copyText('Missed'):
     kind==='streak'?copyText('Finish one mission today to keep your streak.'):
     count+' · '+copyText(kind==='matches'?'Your turn':kind==='approvals'?'Awaiting approval':'Waiting for your reply');

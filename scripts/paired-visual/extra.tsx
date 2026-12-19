@@ -73,7 +73,7 @@ function GameToolbar({account,baseUrl}){
 
 export function Extra({state}){
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
-  const {height}=useWindowDimensions();
+  const {width,height}=useWindowDimensions();
   React.useLayoutEffect(()=>viewport.resize(height),[viewport,height]);
   const account=state==='login'||state==='signin'?null:{id:'sample',display_name:'Sam',picture_url:animals.bat,linked:[]};
   const service=services(state);
@@ -115,13 +115,17 @@ export function Extra({state}){
      state.startsWith('contacts')?<ContactSelection rows={state==='contacts-empty'?[]:people} busy={state==='contacts-busy'} close={noop} save={noop}/>:
      state.startsWith('reader-')?<PublicPageDialog page={{id:'/'+state.slice(7),lang:'en'}} onClose={noop} onNavigate={noop} onAccount={noop}/>:
      state==='privacy'?<PrivacyDialog visible onClose={noop}/>:
-     state==='tutorial'?<Walkthrough game={game} data={game.walkthrough} viewportHeight={height-110} onExit={noop}/>:state==='login'||state==='signin'?<AccountDialog visible onClose={noop}/>:
+     state==='tutorial'?<ScrollView contentContainerStyle={{alignItems:'center'}}>
+       <View style={{width:'100%',maxWidth:1240,padding:width<600?14:28}}>
+         <Walkthrough game={game} data={game.walkthrough} viewportHeight={height-110} onExit={noop}/>
+       </View>
+     </ScrollView>:state==='login'||state==='signin'?<AccountDialog visible onClose={noop}/>:
      state==='inbox'?<NotificationInbox visible onClose={noop} onOpen={noop}/>:
      state==='consent'?<AIConfirmation busy={false} confirm={noop} cancel={noop}/>:
      state==='menu'||state==='trusted'?<Dialog visible drawer title="Menu" onClose={noop}
        drawerFooter={state==='trusted'?<TrustedDrawerItems approvals={2} selected="games"/>:null}>
        <PortalDrawerItems account={account} selected="games" baseUrl={p.baseUrl} ready unread={3}
-         gamesLabel="Games" matchesLabel="Matches" attention={{matches:1,feedback:2}}/>
+         gamesLabel="Games" matchesLabel="Matches" attention={{matches:1,feedback:2,chats:1,calls:2,streak:1}}/>
      </Dialog>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
        {['start','storage','invitation'].includes(state)?<EntryState state={state}/>:
