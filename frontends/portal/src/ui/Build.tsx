@@ -357,9 +357,6 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   </Row>}>
     {!!(error||approval?.error)&&<Notice error>{error||approval?.error}</Notice>}
     {detail?<>
-      {approval&&detail.proposal&&detail.requested_at&&<Card>
-        <ApprovalActions proposal={{...detail,proposal:detail.proposal,requested_at:detail.requested_at}} busy={approval.busy} onDecide={approval.onDecide}/>
-      </Card>}
       <Card><Copy small muted>{copyText(approval?'Reporter':'You')} · {formatActivityTimestamp(detail.created_at,p.locale)} · {label('open')}</Copy>
       <Copy selectable>{detail.text}</Copy>
       <AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/initial'} files={detail.attachments}/>
@@ -372,6 +369,9 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
         {onGame&&item.links?.map(game=><PlayLink key={game.id} game={game} onGame={onGame}/>)}
         {!!item.id&&<AgentAttachmentHistory baseUrl={p.baseUrl} path={path+'/attachments/'+encodeURIComponent(item.id)} files={item.attachments}/>}
       </Card>)}
+      {approval&&detail.proposal&&detail.requested_at&&<Card>
+        <ApprovalActions proposal={{...detail,proposal:detail.proposal,requested_at:detail.requested_at}} busy={approval.busy} onDecide={approval.onDecide}/>
+      </Card>}
       </>:!error&&<Copy muted>{copyText('Loading…')}</Copy>}
   </ThreadLayout>;
 }

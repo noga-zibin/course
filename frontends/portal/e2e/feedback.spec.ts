@@ -140,9 +140,13 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
     }
     return route.fulfill({json:{...proposals[index],text:'Full report about sign-in.',screenshot:null,milestones:[]}});
   });
-  await page.route('**'+prefix+'/*/events?*',route=>route.fulfill({json:{total:1,state:'pending_owner',
-    items:[{id:'turn-1',at:timestamp,role:'reporter',state:'open',text:'The first screen is confusing.'}]}}));
+  const events=Array.from({length:10},(_,i)=>({id:'turn-'+i,at:timestamp,role:'reporter',state:'open',
+    text:'Sign-in screen observation '+i}));
+  events.push({id:'review',at:timestamp,role:'agent',state:'pending_owner',text:'A trusted reviewer needs to approve this change.'});
+  await page.route('**'+prefix+'/*/events?*',route=>route.fulfill({json:{total:events.length,state:'pending_owner',
+    items:events.slice(Number(new URL(route.request().url()).searchParams.get('after')))}}));
   await loginAs(page,user);
+  await page.setViewportSize({width:390,height:844});
   await page.goto('/portal');
   const attention=page.waitForResponse('**/users/me/attention');
   await checkDrawer(page,async()=>{
@@ -159,9 +163,13 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
   await page.getByRole('link',{name:'View report'}).click();
   await expect(page).toHaveURL(new RegExp('#approvals='+proposals[0].id+'$'));
   await expect(page.getByText('Full report about sign-in.')).toBeVisible();
-  await expect(page.getByText('The first screen is confusing.')).toBeVisible();
+  await expect(page.getByText('A trusted reviewer needs to approve this change.')).toBeInViewport();
+  await expect(page.getByText(proposals[0].proposal)).toBeInViewport();
+  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeInViewport();
+  const decline=page.getByRole('button',{name:'Decline',exact:true});
+  await expect(decline).toBeInViewport();
   await expect(page.getByRole('textbox',{name:'Reply',exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:'Decline',exact:true}).click();
+  await decline.click();
   await expect(page.getByText('No feedback awaiting approval.')).toBeVisible();
   expect(choices).toEqual([{decision:'approved',version:timestamp},{decision:'declined',version:timestamp}]);
 });
