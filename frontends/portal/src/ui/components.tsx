@@ -113,21 +113,32 @@ export function Notice({children, error, onDismiss, busy, role='alert'}: {childr
 // indicator visible whenever the drawer has more rows than fit on screen.
 function DrawerBody({children}:{children:ReactNode}) {
   const web=Platform.OS==='web';
-  const touch=!web||globalThis.navigator?.maxTouchPoints>0;
+  const scroll=useRef<ScrollView>(null);
+  const [overlay,setOverlay]=React.useState(!web);
   const [height,setHeight]=React.useState(0);
   const [content,setContent]=React.useState(0);
   const [offset,setOffset]=React.useState(0);
+  // WebKit can hide its scrollbar even when maxTouchPoints is zero. Preserve
+  // a desktop scrollbar when the browser reserves a gutter for it.
+  function measureWeb(){
+    const node=scroll.current?.getScrollableNode() as unknown as HTMLElement|undefined;
+    if(!node)return;
+    setOverlay(node.clientWidth===node.offsetWidth||window.matchMedia('(pointer: coarse)').matches);
+    setHeight(node.clientHeight);
+    setContent(node.scrollHeight);
+    setOffset(node.scrollTop);
+  }
   const overflow=content-height;
   const thumb=Math.min(height,Math.max(24,height*height/Math.max(content,1)));
-  return <View style={{flex:1,minHeight:0}} onLayout={event=>setHeight(event.nativeEvent.layout.height)}>
-    <ScrollView testID={web?'portal-dialog-scroll':undefined} style={{flex:1,minHeight:0}}
-      keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={!touch}
+  return <View style={{flex:1,minHeight:0}} onLayout={web?measureWeb:event=>setHeight(event.nativeEvent.layout.height)}>
+    <ScrollView ref={scroll} testID={web?'portal-dialog-scroll':undefined} style={{flex:1,minHeight:0}}
+      keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={web}
       contentContainerStyle={{gap:18,paddingBottom:10,paddingEnd:8}}
-      onContentSizeChange={(_,size)=>setContent(size)} scrollEventThrottle={32}
-      onScroll={touch?event=>setOffset(event.nativeEvent.contentOffset.y):undefined}>
+      onContentSizeChange={web?measureWeb:(_,size)=>setContent(size)} scrollEventThrottle={32}
+      onScroll={overlay?event=>setOffset(event.nativeEvent.contentOffset.y):undefined}>
       {children}
     </ScrollView>
-    {touch&&height>0&&overflow>1&&<View pointerEvents="none"
+    {overlay&&height>0&&overflow>1&&<View pointerEvents="none"
       style={{position:'absolute',top:0,bottom:0,end:0,width:4,borderRadius:2,backgroundColor:colors.border}}>
       <View testID="drawer-scroll-position" style={{height:thumb,borderRadius:2,backgroundColor:colors.muted,
         top:(height-thumb)*Math.max(0,Math.min(1,offset/overflow))}}/>
