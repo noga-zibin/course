@@ -61,7 +61,7 @@ for bg in backgrounds:
         im.thumbnail((512,320))
         bg['uri'] = png(im)
 animals = {}
-for name in ('ant','bat','bee','butterfly','canary'):
+for name in ('ant','bat','bee','butterfly','canary','snow-leopard','red-panda','leafy-seadragon','sugar-glider'):
     data = subprocess.check_output(['git','show','df0eea39676a51127702ed711e67b5314cdb3a06:static/avatars/shop/'+name+'.png'])
     animals[name] = png(Image.open(io.BytesIO(data)))
 cases = cases.replace("'/static/backgrounds/'+backgrounds[index].file","backgrounds[index].uri")

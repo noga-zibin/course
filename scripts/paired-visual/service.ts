@@ -1,4 +1,5 @@
 // In-memory service results shared by all three UI runtimes.
+import {SHOP_COLLECTIONS} from './src/ui/shop-collections';
 import animals from './animals.json';
 import starter from './src/core/bundled-tictactoe.json';
 export const id='f'.repeat(32);
@@ -14,7 +15,7 @@ const activity=(room,minutes,text,sender='peer',kind='text')=>({
   id:'message'+minutes,room,sender,text,kind,stamp:now.getTime()-minutes*60000,status:'read',
 });
 const pass={claimed:1,total:3,tiers:[1,2,5].map(n=>({id:'wins-'+n,name:'Win '+n,target:n,progress:Math.min(2,n),
-  done:n<=2,claimed:n===1,reward_tokens:2,reward_item_id:'',reward_name:'2 tokens'}))};
+  done:n<=2,claimed:n===1,reward_tokens:2,reward_item_id:['avatar-ant','frame-tide','avatar-bee'][i],reward_name:['Ant','Tide','Bee'][i]}))};
 const daily={day:at.slice(0,10),streak:0,best_streak:11,counted_today:false,freezes:1,max_freezes:3,
   freeze_price:5,lost_streak:8,revive_until:at.slice(0,10),revive_price:10,missions:['moves','computer_win','friend_move'].map((id,i)=>({
     id,target:1,reward:i+1,done:i<2,progress:i<2?1:0})),token_balance:50,rewards_eligible:true,bonus:{reward:10,done:false,paid:false}};
@@ -74,7 +75,7 @@ export function services(state){
         if(state==='avatars-error')throw Error('Could not load profile pictures.');
         return {catalog:Object.values(animals).slice(0,2).map((picture_url,i)=>({picture_url,owned:true,selected:i===0}))};
       }
-      if(path==='/users/me/store/collections')return {verification_required:false,collections:[]};
+      if(path==='/users/me/store/collections')return {verification_required:false,collections:SHOP_COLLECTIONS.map(({id,reward_tokens})=>({id,reward_tokens,claimed:false}))};
       if(path==='/me/record'){
         if(state==='shop-pass-loading')return new Promise(()=>{});
         if(state==='shop-pass-error'||state==='record-failed')throw Error('Record unavailable');

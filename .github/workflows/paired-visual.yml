@@ -7,7 +7,7 @@ on:
         type: string
         required: true
       recovery_only:
-        description: Only capture the settings and recovery section
+        description: Only capture settings, recovery and related store screens
         type: boolean
         default: false
       sizes:

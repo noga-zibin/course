@@ -288,3 +288,16 @@ test('shop collection reward is explicit, refreshes the wallet and remains claim
   await expect(page.getByTestId('store-collection-blossom').getByRole('button',{name:'Claim 25 tokens',exact:true})).toHaveCount(0);
   expect(claims).toBe(1);
 });
+
+test('partial catalogs retain the required collection size and show an initial for missing artwork',async({page,request})=>{
+  await loginAs(page,await createUser(request,'Shop fallback'));
+  await page.route('**/store/cosmetics',route=>route.fulfill({json:[]}));
+  await page.route('**/users/me/store/collections',route=>route.fulfill({json:{collections:[],verification_required:false}}));
+  await page.goto('/portal#store');
+  await openMore(page,'Collections');
+  const card=page.getByTestId('store-collection-snow-day');
+  await expect(card.getByTestId('store-avatar-initial')).toHaveText(/\S/);
+  await expect(card).toContainText('0 of 4 owned');
+  await expect(card.getByRole('button',{name:'Try complete look'})).toBeDisabled();
+  await expect(card).not.toContainText('Loading reward…');
+});

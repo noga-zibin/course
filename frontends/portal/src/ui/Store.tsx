@@ -36,6 +36,14 @@ function absolute(path: string, base: string): string {
   try {return path ? new URL(path, base).href : '';} catch {return '';}
 }
 
+function PreviewAvatar({uri,label,size}:{uri:string;label:string;size:number}) {
+  const [failed,setFailed]=useState('');
+  if(uri&&uri!==failed)return <Image source={{uri}} accessibilityLabel={label} style={s.avatarImage} onError={()=>setFailed(uri)}/>;
+  return <View testID="store-avatar-initial" style={{flex:1,backgroundColor:'#bacbff',alignItems:'center',justifyContent:'center'}}>
+    <Text style={{color:'#192438',fontWeight:'800',fontSize:Math.max(12,size*.4)}}>{Array.from(label.trim())[0]?.toUpperCase()}</Text>
+  </View>;
+}
+
 export function Store() {
   const {p, run, openAccount,navigate} = useApp();
   const {width, height} = useWindowDimensions();
@@ -254,7 +262,7 @@ export function Store() {
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={`${copyText('View details')}: ${item.name}`} onPress={()=>setDetail(item)} style={[s.sample,{height:small?92:124}]}>
         {item.kind === 'background'?<Image source={{uri:absolute(item.picture,p.baseUrl)}} accessibilityLabel={item.name} resizeMode="cover" style={{width:'100%',height:small?80:108,borderRadius:10}}/>:item.kind === 'avatar' ? <Image source={{uri: absolute(item.picture, p.baseUrl)}} accessibilityLabel={item.name} style={[s.picture,{width:sampleSize,height:sampleSize,borderRadius:sampleSize/2}]}/>
-          : item.kind === 'frame' ? <CosmeticFrame shopPreview id={item.id} size={sampleSize}><Image source={{uri: picture}} accessibilityLabel={item.name} style={s.avatarImage}/></CosmeticFrame>
+          : item.kind === 'frame' ? <CosmeticFrame shopPreview id={item.id} size={sampleSize}><PreviewAvatar uri={picture} label={item.name} size={sampleSize}/></CosmeticFrame>
           : <CosmeticName effect={item.kind === 'name_effect' ? item.id : undefined} color={item.kind === 'name_color' ? item.color : nameColor} style={s.nameSample}>{copyText('Player')}</CosmeticName>}
       </Pressable>
       {p.presentation?.newStoreItems?.includes(item.id)&&<Text style={s.newBadge}>{copyText('New')}</Text>}
@@ -274,7 +282,7 @@ export function Store() {
   const renderLook=(size:number,item?:Cosmetic)=>{
     const avatar=item?.kind==='avatar'?absolute(item.picture,p.baseUrl):picture;
     return <ProfileBackdrop picture={item?.kind==='background'?absolute(item.picture,p.baseUrl):background} style={{alignItems:'center',gap:12,paddingVertical:20,width:'100%'}}>
-      <CosmeticFrame id={item?.kind==='frame'?item.id:frame} size={size}><Image source={{uri:avatar}} accessibilityLabel={item?.name||name} style={s.avatarImage}/></CosmeticFrame>
+      <CosmeticFrame id={item?.kind==='frame'?item.id:frame} size={size}><PreviewAvatar uri={avatar} label={item?.name||name} size={size}/></CosmeticFrame>
       <CosmeticName color={item?.kind==='name_color'?item.color:nameColor} effect={item?.kind==='name_effect'?item.id:nameEffect} style={{fontSize:23,textAlign:'center',backgroundColor:'#111725dd',borderRadius:8,padding:8}}>{name}</CosmeticName>
     </ProfileBackdrop>;
   };
@@ -289,15 +297,15 @@ export function Store() {
       const complete=items.length===collection.items.length&&items.every(item=>owned.has(item.id));
       const avatar=items.find(item=>item.kind==='avatar'),border=items.find(item=>item.kind==='frame'),tint=items.find(item=>item.kind==='name_color'),effect=items.find(item=>item.kind==='name_effect');
       return <Card key={collection.id} testID={`store-collection-${collection.id}`} style={[s.collectionCard,{width:wide&&gridWidth?(gridWidth-gap)/2:'100%'}]}>
-        <View testID="store-collection-artwork" style={s.collectionArtwork}><CosmeticFrame id={border?.id} size={small?160:184}><Image source={{uri:absolute(avatar?.picture||'',p.baseUrl)}} style={s.avatarImage}/></CosmeticFrame><CosmeticName effect={effect?.id} color={tint?.color} style={{fontSize:20}}>{name}</CosmeticName></View>
-        <Copy small style={{color:colors.accent}}>{copyText('{owned} of {total} owned',{owned:items.filter(item=>owned.has(item.id)).length,total:items.length})}</Copy>
+        <View testID="store-collection-artwork" style={s.collectionArtwork}><CosmeticFrame id={border?.id} size={small?160:184}><PreviewAvatar uri={absolute(avatar?.picture||'',p.baseUrl)} label={avatar?.name||name} size={small?160:184}/></CosmeticFrame><CosmeticName effect={effect?.id} color={tint?.color} style={{fontSize:20}}>{name}</CosmeticName></View>
+        <Copy small style={{color:colors.accent}}>{copyText('{owned} of {total} owned',{owned:items.filter(item=>owned.has(item.id)).length,total:collection.items.length})}</Copy>
         <Title small>{copyText(collection.name)}</Title><Copy small muted>{copyText(collection.description)}</Copy>
         <Copy small muted>{items.map(item=>item.name).join(' · ')}</Copy>
         <Button secondary disabled={items.length!==collection.items.length||pending} onPress={()=>{setTryOn(Object.fromEntries(items.map(item=>[item.kind,item])));setReplaceLook(false);setReviewOpen(true);}}>{copyText('Try complete look')}</Button>
         <View style={{borderTopWidth:1,borderColor:colors.border,paddingTop:10,gap:8}}>
           <Copy small muted>{copyText('Completion reward: {count} tokens',{count:collection.reward_tokens})}</Copy>
           {reward?.claimed?<Copy small style={{color:colors.accent}}>{copyText(collectionRewards?.verification_required?'Reward saved · verify your account to receive tokens':'Reward claimed')}</Copy>:<Button compact secondary disabled={!complete||!reward||pending||!p.network} onPress={()=>claimCollection(collection.id)}>{copyText(complete?'Claim {count} tokens':'Complete to unlock',{count:collection.reward_tokens})}</Button>}
-          {!reward&&!collectionError&&<Copy small muted>{copyText('Loading reward…')}</Copy>}
+          {!collectionRewards&&!collectionError&&<Copy small muted>{copyText('Loading reward…')}</Copy>}
         </View>
       </Card>;
     })}
@@ -310,7 +318,7 @@ export function Store() {
       return tiers.length?<View key={group} testID={`store-pass-group-${group}`} style={{gap:10}}><Title small>{copyText(group==='wins'?'Wins':group==='games'?'Game variety':'Streaks')}</Title>{tiers.map(tier=>{
       const item=catalog.find(item=>item.id===tier.reward_item_id);
       return <Card key={tier.id} testID={`store-pass-${tier.id}`} style={{gap:10,padding:16}}>
-        <Row>{item?.kind==='avatar'&&<Image source={{uri:absolute(item.picture,p.baseUrl)}} accessibilityLabel={item.name} style={{width:64,height:64,borderRadius:32}}/>}{item?.kind==='frame'&&<CosmeticFrame id={item.id} size={64}><Image source={{uri:picture}} style={s.avatarImage}/></CosmeticFrame>}<View style={{flex:1,gap:5}}><Copy style={{fontWeight:'700'}}>{copyText(tier.name)}</Copy><Copy small muted>{copyText(tier.reward_name)} · {tier.progress}/{tier.target}</Copy></View></Row>
+        <Row>{item?.kind==='avatar'&&<Image source={{uri:absolute(item.picture,p.baseUrl)}} accessibilityLabel={item.name} style={{width:64,height:64,borderRadius:32}}/>}{item?.kind==='frame'&&<CosmeticFrame id={item.id} size={64}><PreviewAvatar uri={picture} label={name} size={64}/></CosmeticFrame>}<View style={{flex:1,gap:5}}><Copy style={{fontWeight:'700'}}>{copyText(tier.name)}</Copy><Copy small muted>{copyText(tier.reward_name)} · {tier.progress}/{tier.target}</Copy></View></Row>
         <View style={{height:5,backgroundColor:colors.border,borderRadius:4}}><View style={{width:`${Math.min(100,100*tier.progress/Math.max(1,tier.target))}%`,height:5,backgroundColor:colors.accent,borderRadius:4}}/></View>
         {tier.claimed?<Copy small style={{color:colors.accent}}>{copyText('Claimed')}</Copy>:<Button compact disabled={!tier.done||pending||!p.network} onPress={()=>claim(tier.id)}>{copyText(tier.done?'Claim reward':'Keep playing')}</Button>}
         {!tier.claimed&&item&&owned.has(item.id)&&<Copy small muted>{copyText('Already owned: the pass awards its token value instead.')}</Copy>}
@@ -349,7 +357,7 @@ export function Store() {
       return <View key={kind} style={s.equippedRow}>
         <View style={s.equippedIcon}>
           {kind==='avatar'||kind==='background'?<Image source={{uri:absolute(item.picture,p.baseUrl)}} style={{width:30,height:30,borderRadius:15}}/>
-          :kind==='frame'?<CosmeticFrame id={item.id} size={30}><Image source={{uri:picture}} style={s.avatarImage}/></CosmeticFrame>
+          :kind==='frame'?<CosmeticFrame id={item.id} size={30}><PreviewAvatar uri={picture} label={name} size={30}/></CosmeticFrame>
           :<CosmeticName effect={kind==='name_effect'?item.id:undefined} color={kind==='name_color'?item.color:nameColor} style={{fontSize:16}}>Aa</CosmeticName>}
         </View>
         <View style={{flex:1,minWidth:0,gap:2}}><Copy small muted style={{fontSize:10,lineHeight:14}}>{copyText(KIND_LABELS[kind])}</Copy><Copy small numberOfLines={2} style={{fontSize:12,lineHeight:16}}>{item.name}</Copy></View>
@@ -371,7 +379,7 @@ export function Store() {
           </View>
           <ProfileBackdrop picture={background} style={s.previewStage}>
             {!background&&<View testID="store-preview-halo" pointerEvents="none" style={s.previewHalo}/>}
-            <CosmeticFrame shopPreview id={frame} size={sampleSize}><Image source={{uri: picture}} accessibilityLabel={name} style={s.avatarImage}/></CosmeticFrame>
+            <CosmeticFrame shopPreview id={frame} size={sampleSize}><PreviewAvatar uri={picture} label={name} size={sampleSize}/></CosmeticFrame>
           </ProfileBackdrop>
           <CosmeticName effect={nameEffect} color={nameColor} style={s.name} testID="store-preview-name">{name}</CosmeticName>
           {lookDetails.length>0&&<View style={s.lookTags}>{lookDetails.map(item=><View key={item.id} style={s.lookTag}><Copy small numberOfLines={1} style={s.lookTagText}>{item.name}</Copy></View>)}</View>}
@@ -387,7 +395,7 @@ export function Store() {
         </> : <>
         <Card testID="store-preview" style={s.mobileSummary}>
           <ProfileBackdrop picture={background} shade style={{flexDirection:'row',alignItems:'center',gap:16,padding:12}}>
-            <CosmeticFrame shopPreview id={frame} size={80}><Image source={{uri:picture}} accessibilityLabel={name} style={s.avatarImage}/></CosmeticFrame>
+            <CosmeticFrame shopPreview id={frame} size={80}><PreviewAvatar uri={picture} label={name} size={80}/></CosmeticFrame>
             <View style={{flex:1,minWidth:0,gap:7}}>
               <Copy small muted>{t('ui.store.your_look', {}, 'Your look')}</Copy>
               <CosmeticName effect={nameEffect} color={nameColor} style={{fontSize:17}} testID="store-preview-name">{name}</CosmeticName>

@@ -180,7 +180,7 @@
     "shop+More": "More store sections",
     "shop+More+Saved looks": "Saved looks",
     "shop+More+Owned": "Owned items",
-    "shop+More+Collections": "Collections",
+    "shop-seasonal+More+Collections": "Collections",
     "shop+More+Pass rewards": "Pass rewards",
     "shop+Filters": "Filter and sort",
     "shop+View details: Ant": "Item details",
@@ -284,6 +284,7 @@
     "calls-missed+Call info for Ada": "Missed video call",
     "calls-answered+Call info for Ada": "Answered call and duration",
     "calls-ongoing+Call info for Ada": "Call in progress",
-    "calls-answered+Call info for Ada+Profile": "Caller profile"
+    "calls-answered+Call info for Ada+Profile": "Caller profile",
+    "shop-partial+More+Collections": "Partial collection catalog"
   }
 }

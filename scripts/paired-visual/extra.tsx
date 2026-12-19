@@ -47,12 +47,18 @@ const players=['Ada','Sam','Alex','Bea','Noah'];
 const people=players.map((name,i)=>({name,identifiers:[name.toLowerCase()+'@example.test', '+1 212 555 010'+i]}));
 const entries=players.map((display_name,i)=>({user_id:i===1?'sample':String(i),display_name,rank:i+1,
   picture_url:Object.values(animals)[i],wins:10-i,draws:1,losses:i,tokens_earned:[22,11,7,1,0][i]}));
-const shop=Object.entries(animals).map(([name,picture],i)=>({
+const shop=Object.entries(animals).slice(0,5).map(([name,picture],i)=>({
   id:'avatar-'+name,name:name[0].toUpperCase()+name.slice(1),price:[1,4,10,20,30][i],
   picture,kind:'avatar',rarity:i<2?'Common':'Rare',
 })).concat(backgrounds.slice(0,5).map(bg=>({kind:'background',name:bg.name,id:'background-'+bg.id,picture:bg.uri,price:20,rarity:'Rare'})));
 shop.push(...['tide','bamboo','orbit'].map(name=>({kind:'frame',id:'frame-'+name,name,price:15,rarity:'Rare'})),
   ...['sunset','arcade','pulse'].map(name=>({kind:'name_effect',id:'effect-'+name,name,price:12,rarity:'Rare'})));
+const seasonal=['snow-leopard','leafy-seadragon','red-panda','sugar-glider'].map(name=>({
+  id:'avatar-animal-'+name,name:name.split('-').map(word=>word[0].toUpperCase()+word.slice(1)).join(' '),
+  kind:'avatar',picture:animals[name],price:12,rarity:'Rare',
+})).concat(['frost','blossom'].map(name=>({id:'frame-'+name,name,kind:'frame',price:15})),
+  ['glow','neon','signature'].map(name=>({id:'effect-'+name,name,kind:'name_effect',price:12})),
+  ['aqua','ember','violet'].map((name,i)=>({id:'name-'+name,name,kind:'name_color',price:8,color:['#99eafd','#ffa581','#c6aaff'][i]})));
 const items=['Your turn','Invitation to play','New message'].map((title,i)=>({id:String(i),title,
   body:['Ada made a move in Tic-tac-toe.','Bea invited you to play.','Alex sent a photo.'][i],
   url:'/portal#matches',created_at:new Date(Date.now()-(i+1)*60000).toISOString()}));
@@ -90,7 +96,7 @@ export function Extra({state}){
         if(state==='leaders-error')throw Error('Rankings unavailable');
         return {entries:state==='leaders-empty'?[]:entries};
       }
-      if(path==='/store/cosmetics')return shop;
+      if(path==='/store/cosmetics')return state==='shop-seasonal'?[...shop,...seasonal]:shop;
       if(path==='/users/me/store')return {token_balance:state==='shop-empty'?0:19,owned_cosmetic_ids:['avatar-bat'],equipped_cosmetic_ids:['avatar-bat']};
       if(path==='/users/sample')return account;
       return service.request(method,path);
