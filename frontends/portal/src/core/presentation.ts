@@ -17,10 +17,12 @@ export function drawerItemCount(kind: DrawerItemId, attention: AttentionCounts |
 
 export function menuBadgeCount(state: Pick<PortalState, 'account' | 'presentation' | 'attentionCounts' | 'unreadNotifications'>): number {
   if (!state.account) return 0;
-  const menu = state.presentation?.menu ?? drawerItems;
   // Approvals is pinned separately from the configurable drawer rows.
-  return menu.reduce((total, kind) => total + drawerItemCount(kind, state.attentionCounts, state.unreadNotifications),
-    state.attentionCounts?.approvals ?? 0);
+  let total = state.attentionCounts?.approvals ?? 0;
+  for (const kind of state.presentation?.menu ?? drawerItems) {
+    total += drawerItemCount(kind, state.attentionCounts, state.unreadNotifications);
+  }
+  return total;
 }
 
 export type Presentation = {
