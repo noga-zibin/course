@@ -44,6 +44,8 @@ def stale_chat_frame(key, image):
 # Compare the actual frame with its pre-action view. A completed React
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
+    'search+Search games=Tic': 'search',
+    'search+Search games=xyz': 'search',
     'thread+Emoji': 'thread',
     'messages+New chat': 'messages',
     'messages+New chat+Select': 'messages+New chat',
@@ -59,6 +61,11 @@ def action_visible(key, previous, image):
     def content(frame):
         w, h = frame.size
         top = .65 if key in ('thread+Emoji', 'platform-chat-draft+Remove') else .09
+        if key.startswith('search+Search games='):
+            # Include the input and its results on short and tall displays.
+            scale = 3 if w==1179 else 2 if w in (1640,2752) else 1
+            return frame.crop((0, 60*scale, w, 290*scale)).convert('RGB').resize(
+                (480, 200), Image.Resampling.BOX)
         right = w
         if key.startswith('messages+') and w/h > .6:
             # On the larger displays only the left pane contains recipients.

@@ -84,6 +84,11 @@ export default function Paired(){
           if(command==='Select'&&['calls','messages'].includes(state)){
             await waitForLayout(()=>registered('Remove'),'selected recipient');
           }
+          if(command.startsWith('Search games=')){
+            const term=command.split('=')[1];
+            await waitForLayout(()=>registered('Search games',term)&&
+              registered('Tic-tac-toe')===(term==='Tic'),'game search results');
+          }
           if(command==='Search people=Ada'){
             await waitForLayout(()=>registered('Search people','Ada')&&registered('Select')&&
               !registered('Unblock'),'filtered recipient list');
