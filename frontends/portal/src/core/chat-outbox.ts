@@ -1,4 +1,4 @@
-import {ApiError, type PortalApi} from './api';
+import {ApiError, portalDimensions, type PortalApi} from './api';
 import type {AccountRepository} from './repository';
 import type {Account, ChatDraft} from './types';
 
@@ -24,7 +24,7 @@ async function deliver(api:PortalApi,account:Account,item:ChatDraft){
   try{
     const url=api.baseUrl+path+'/attachments/'+encodeURIComponent(item.id)+'?filename='+encodeURIComponent(item.text);
     const response=await fetch(url,{method:'PUT',signal:controller.signal,body:await saved.blob(),
-      headers:{'X-User-Id':account.id,'X-User-Password':account.password,'Content-Type':item.attachment}});
+      headers:{...portalDimensions(),'X-User-Id':account.id,'X-User-Password':account.password,'Content-Type':item.attachment}});
     if(!response.ok)throw new ApiError(response.status,'Could not send attachment ('+response.status+').');
   }finally{clearTimeout(timer);}
 }

@@ -181,7 +181,7 @@ def _get_authenticated_user(
 ) -> User:
     user = platform.authenticate(user_id=x_user_id, password=x_user_password)
     request.state.metrics_user_id = user.id
-    if request.method == "POST":
+    if request.method == "POST" or (request.method == "PUT" and request.url.path.startswith("/messenger/rooms/")):
         portal_analytics.identify(request, user)
     # Apply private preferences only after verifying the account.
     if user.locale:

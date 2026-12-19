@@ -367,6 +367,12 @@ Game fields: `name`, `description`, `allowed_player_counts` (non-empty, distinct
   for each original player until they come back (others get 409 while only held seats are
   free), and starts with no stake.
 
+### Analytics
+
+Trusted reviewers can open **Analytics** at the bottom of the menu.
+See [Portal analytics](docs/portal-analytics.md) for metric definitions,
+breakdowns, time ranges and storage.
+
 ### Bug reports
 
 Players can send evidence and follow replies in the Portal. See

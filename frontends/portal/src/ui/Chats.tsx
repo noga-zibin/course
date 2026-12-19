@@ -1,3 +1,4 @@
+import {portalDimensions} from '../core/api';
 import {SafetyReport} from './SafetyReport';
 import {AttachmentPicker} from './AttachmentPicker';
 import {ANIMAL_EMOJI} from '../core/reactions';
@@ -338,7 +339,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       }
       const account=p.account!;
       const url=p.baseUrl+path+'/attachments/'+item.id+'?filename='+encodeURIComponent((item.name||'Attachment').slice(0,200));
-      const result=await uploadFile(url,{'X-User-Id':account.id,'X-User-Password':account.password,'Content-Type':item.mime||'application/octet-stream'},item);
+      const result=await uploadFile(url,{...portalDimensions(),'X-User-Id':account.id,'X-User-Password':account.password,'Content-Type':item.mime||'application/octet-stream'},item);
       if(!result.ok)throw new Error('Could not send attachment ('+result.status+').');
     }
     await removeItem(item);await feed.refresh();

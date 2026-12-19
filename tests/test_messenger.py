@@ -491,6 +491,7 @@ def test_attachment_delivery_retry_and_recipient_access(tmp_path, monkeypatch):
     for _ in range(2):
         assert api.client.put(upload, headers=headers, content=b"sample video").status_code == 200
     assert api.client.put(upload, headers=headers, content=b"different video").status_code == 409
+    assert api.client.app.state.analytics.query("chat", "all")["series"][0]["total"] == 1
     messages = api.ok("GET", path, as_user=bob)["items"]
     assert [(m["kind"], m["text"]) for m in messages] == [("movie", "clip.mp4")]
     download = path + "/attachments/" + alice + "/" + nonce

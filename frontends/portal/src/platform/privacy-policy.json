@@ -7,7 +7,7 @@
     },
     {
       "kind": "paragraph",
-      "text": "Last updated: December 17, 2026."
+      "text": "Last updated: December 19, 2026."
     },
     {
       "kind": "paragraph",
@@ -27,6 +27,10 @@
     {
       "kind": "bullet",
       "text": "Account information. When you sign in with Google, Apple, GitHub or Discord, we save your account ID and the profile details the provider shares, including names, usernames, email addresses (including Apple relay addresses), photo links and other profile details such as language, bio and location. We may use the shared name as your public display name. You can change it in Edit profile. For phone or email sign-in, we save your number or address to send login codes."
+    },
+    {
+      "kind": "bullet",
+      "text": "Usage analytics. To see which features are popular, we count page views, messages sent, matches started and calls started. Each minute we sample online accounts using a hashed account ID, last connection time, platform, device region and trust status. We keep about a week of samples. Trusted users can see group totals and trends."
     },
     {
       "kind": "bullet",

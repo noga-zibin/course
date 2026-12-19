@@ -4,6 +4,16 @@ import {rememberDiagnosticSecrets,startDiagnosticRequest} from './diagnostics';
 import type { Account } from './types';
 import { readCampaignCode } from './attribution';
 import {isCallGameConflict,isFriendCodeBadRequest,isMatchReactionRateLimit,reportHttpError} from './reporting';
+export function portalDimensions(){
+  const headers:Record<string,string>={'X-Portal-Platform':clientPlatform};
+  try {
+    const locale=globalThis.navigator?.language || Intl.DateTimeFormat().resolvedOptions().locale;
+    const region=new Intl.Locale(locale).region;
+    if(region)headers['X-Portal-Country']=region;
+  } catch { /* Older runtimes may have no explicit region. */ }
+  return headers;
+}
+
 export class ApiError extends Error { constructor(public status: number, message: string, public detail?: any, public code?: string) { super(message); } }
 export class ApiTimeoutError extends Error { name='ApiTimeoutError'; }
 export class OfflineReadError extends TypeError {}
@@ -30,12 +40,7 @@ export class PortalApi {
       if(campaign&&campaign!==account?.password)headers['X-Campaign-Code']=campaign;
       if (account) { headers['X-User-Id'] = account.id; headers['X-User-Password'] = account.password; }
       if (account && method === 'POST' && /^\/(matches|messenger|invites|users\/me\/analytics)(\/|$)/.test(path)) {
-        headers['X-Portal-Platform'] = clientPlatform;
-        try {
-          const locale = globalThis.navigator?.language || Intl.DateTimeFormat().resolvedOptions().locale;
-          const region = new Intl.Locale(locale).region;
-          if (region) headers['X-Portal-Country'] = region;
-        } catch { /* Older runtimes may have no explicit region. */ }
+        Object.assign(headers,portalDimensions());
       }
       if (requestId) headers['Idempotency-Key'] = requestId;
       if (linkOpen!==undefined) headers['X-Link-Open'] = linkOpen?'1':'0';

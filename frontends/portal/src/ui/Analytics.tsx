@@ -199,6 +199,8 @@ export function Analytics(){
     return ()=>{active=false;clearTimeout(timer);};
   },[key,attempt]);
 
+  // A direct link must also wait for the server's trust check.
+  if(!report&&!failed)return <Notice busy>{copyText('Loading…')}</Notice>;
   const pages:Labels={games:copyText('Games'),game:copyText('Game details'),match:copyText('Match'),
     matches:copyText('Matches'),calls:copyText('Calls'),chats:copyText('Chats'),account:copyText('Account menu'),
     notifications:copyText('Notifications'),store:copyText('Store'),local:copyText('Single-player matches'),
@@ -221,7 +223,10 @@ export function Analytics(){
     const regions=new Intl.DisplayNames([p.locale],{type:'region'});
     for(const {label} of data?.series??[])if(/^[A-Z]{2}$/.test(label))names[label]=regions.of(label)??label;
   }
-  const activeRange=typeof range==='number'?relative(range):range;
+  const activeRange=typeof range==='number'?(data??relative(range)):range;
+  const duration=activeRange.end-activeRange.start+1;
+  const offsetRange=(delta:number)=>relative(duration,
+    Math.max(now()-week+duration,Math.min(now(),activeRange.end+delta)));
   const format=(m:number)=>date(m).toLocaleString(p.locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
   return <>
     <Row style={{justifyContent:'space-between'}}>
@@ -242,9 +247,17 @@ export function Analytics(){
         <Button key={minutes} compact secondary selected={range===minutes} onPress={()=>setRange(minutes)}>
           {[copyText('1 hour'),copyText('6 hours'),copyText('24 hours'),copyText('7 days')][i]}
         </Button>)}</Row>
-      <Button compact secondary selected={typeof range!=='number'} onPress={()=>edit(true)} label={copyText('Time range')}>
-        {format(activeRange.start)+'  –  '+format(activeRange.end)+'  ⌄'}
-      </Button>
+      <View style={{flexDirection:'row',alignItems:'center',gap:6,direction:'ltr'}}>
+        {duration<week&&<Button compact secondary disabled={activeRange.start<=now()-week+1}
+          label={format(offsetRange(-duration).start)} onPress={()=>setRange(offsetRange(-duration))}>‹</Button>}
+        <View style={{flex:1}}>
+          <Button compact secondary selected={typeof range!=='number'} onPress={()=>edit(true)} label={copyText('Time range')}>
+            {format(activeRange.start)+'  –  '+format(activeRange.end)+'  ⌄'}
+          </Button>
+        </View>
+        {duration<week&&<Button compact secondary disabled={activeRange.end>=now()}
+          label={format(offsetRange(duration).end)} onPress={()=>setRange(offsetRange(duration))}>›</Button>}
+      </View>
     </Card>
     {editing&&<RangePicker range={activeRange} close={()=>edit(false)} apply={next=>{setRange(next);edit(false);}}/>}
     {failed?<><Notice error>{copyText('Could not load analytics.')}</Notice><Button secondary compact onPress={()=>retry(attempt+1)}>{copyText('Try again')}</Button></>
