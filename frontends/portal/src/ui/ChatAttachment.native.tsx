@@ -13,13 +13,22 @@ import {copyText} from '../platform/i18n';
 const nativeViewer=requireOptionalNativeModule<{openChatAttachment?:(uri:string,mime:string)=>Promise<boolean>}>('LegacyPortal');
 
 function Movie({uri}:{uri:string}){
-  // Android's surface can stay transparent if the first frame arrives
-  // before the modal finishes layout. Attach after layout and let ExoPlayer
-  // own the shutter instead of toggling surface opacity on a first-frame event.
+  // Preparing a source before the Android dialog is measured starts the
+  // decoder on a temporary surface. Attach the empty player first so the
+  // codec delivers its first frame to the visible surface.
+  const {run}=useApp();
   const [ready,setReady]=useState(Platform.OS!=='android');
-  const player=useVideoPlayer(uri);
-  useEffect(()=>{if(ready)player.play();},[ready,player]);
-  return <VideoView player={ready?player:null} nativeControls useExoShutter
+  const player=useVideoPlayer(Platform.OS==='android'?null:uri);
+  useEffect(()=>{
+    if(!ready)return;
+    let closed=false;
+    void run(async()=>{
+      if(Platform.OS==='android')await player.replaceAsync(uri);
+      if(!closed)player.play();
+    });
+    return ()=>{closed=true;};
+  },[ready,player,uri,run]);
+  return <VideoView player={player} nativeControls useExoShutter
     onLayout={ready?undefined:({nativeEvent:{layout}})=>{if(layout.width&&layout.height)setReady(true);}} style={{flex:1}}/>;
 }
 export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:string}){
