@@ -1,5 +1,6 @@
 """Send scenario IDs through the disposable simulator's app data directory."""
 import json
+import os
 import subprocess
 import sys
 import time
@@ -49,10 +50,39 @@ def check_android_focus():
 
 def screenshot(name):
     path = shots/(name+'.png')
+    path.unlink(missing_ok=True)
     if android:
         path.write_bytes(subprocess.check_output(['adb','exec-out','screencap','-p']))
     else:
         subprocess.run(['xcrun','simctl','io',device,'screenshot',str(path)],check=True)
+
+
+def restart_ios():
+    app = 'edu.columbia.gameportal.starter'
+    subprocess.run(['xcrun','simctl','terminate',device,app],check=False)
+    for name in ['request.txt','result.json']:
+        Path(folder,name).unlink(missing_ok=True)
+    subprocess.run(['xcrun','simctl','launch',device,app],check=True)
+    wait_for('ready',True,60)
+
+
+def blank_ios(index, result):
+    from PIL import Image
+    path=shots/f'{index:03}.png'
+    with Image.open(path) as image:
+        if os.environ['SIZE']=='laptop':
+            # simctl saves the physical framebuffer. Only reorient if the
+            # running app confirms that it rendered in landscape.
+            if result['width'] <= result['height']:
+                raise RuntimeError('iPad did not enter landscape')
+            if image.size==(2064,2752):
+                image=image.transpose(Image.Transpose.ROTATE_90)
+                image.save(path,compress_level=1)
+        # Exclude the system clock, status bar and home indicator.
+        w,h = image.size
+        top = 185 if w == 1179 else 60
+        area = image.crop((0,top,w,h-70))
+        return not any(high-low > 32 for low,high in area.getextrema()[:3])
 
 
 errors = []
@@ -61,17 +91,26 @@ try:
     if android:
         subprocess.run(['adb','shell','am','force-stop','com.android.launcher3'],check=True)
     for index,key in enumerate(keys):
-        if android:
-            subprocess.run(['adb','shell',f'echo -n {index} > {folder}/request.txt; chmod 644 {folder}/request.txt'],check=True)
-        else:
-            Path(folder,'request.txt').write_text(str(index))
-        result = wait_for('ticket',str(index),45)
+        for attempt in range(3):
+            if android:
+                subprocess.run(['adb','shell',f'echo -n {index} > {folder}/request.txt; chmod 644 {folder}/request.txt'],check=True)
+            else:
+                Path(folder,'request.txt').write_text(str(index))
+            result = wait_for('ticket',str(index),45)
+            if android:
+                check_android_focus()
+            screenshot(f'{index:03}')
+            if android:
+                break
+            if blank_ios(index,result):
+                result['failure']=result.get('failure') or 'Empty client area'
+            if not result.get('failure') or attempt==2:
+                break
+            print('Retry in fresh app',index,result['failure'],flush=True)
+            restart_ios()
         print(index,key,result.get('failure') or 'OK',flush=True)
         if result['key']!=key or result.get('failure'):
             errors.append(result)
-        if android:
-            check_android_focus()
-        screenshot(f'{index:03}')
 except Exception:
     screenshot('debug')
     raise

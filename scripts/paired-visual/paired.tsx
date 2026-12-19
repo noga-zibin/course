@@ -1,9 +1,9 @@
 // Test-only entry point. It never runs inside a distributed build.
 import React,{useEffect,useState} from 'react';
-import {Platform,View,StatusBar} from 'react-native';
+import {Dimensions,Platform,View,StatusBar} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
-import {activate,delay} from './controls';
+import {activate,delay,waitForDialogs} from './controls';
 import {colors} from './src/ui/components';
 import {createCases} from './pairedCases';
 import {Extra} from './extra';
@@ -47,7 +47,7 @@ export default function Paired(){
       try{
         const [state,...commands]=key.split('+');
         setScreen(null);
-        await delay(180);
+        await delay(Platform.OS==='ios'?380:180);
         if(['platform-edge-streak','platform-edge-counted'].includes(state))await removeItem(WELCOME_BACK_SHOWN_KEY);
         failure='';
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
@@ -59,8 +59,11 @@ export default function Paired(){
           await delay(220);
         }
         await delay(state.startsWith('reader-')?2000:state==='tutorial'?1500:420);
+        await waitForDialogs();
+        if(Platform.OS==='ios')await delay(100);
       }catch(error){failure=String(error);}
-      return {key,failure};
+      const {width,height}=Dimensions.get('window');
+      return {key,failure,width,height};
     });
   },[]);
   return <GestureHandlerRootView style={{flex:1}}>

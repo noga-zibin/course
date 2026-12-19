@@ -26,4 +26,5 @@ else
   xcrun simctl launch "$udid" "$id"
 fi
 folder=$(xcrun simctl get_app_container "$udid" "$id" data)
-python3 scripts/paired-visual/native.py "$udid" "$folder/Documents"
+python3 -m pip install --target "$RUNNER_TEMP/png" 'Pillow>=11,<13'
+PYTHONPATH="$RUNNER_TEMP/png" python3 scripts/paired-visual/native.py "$udid" "$folder/Documents"

@@ -1,7 +1,13 @@
 #!/bin/bash
 set -euo pipefail
-adb root
+# The emulator may restart its adb daemon immediately after boot.
+for attempt in {1..4}; do
+  adb wait-for-device
+  if adb root; then break; fi
+  sleep 3
+done
 adb wait-for-device
+[[ $(adb shell id -u | tr -d '\r') == 0 ]]
 case "$SIZE" in
   phone) adb shell wm size 1179x2556; adb shell wm density 480 ;;
   tablet) adb shell wm size 1640x2360; adb shell wm density 320 ;;

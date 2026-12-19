@@ -1,5 +1,5 @@
 import React,{useLayoutEffect} from 'react';
-import {Pressable,TextInput} from 'react-native';
+import {Modal,Platform,Pressable,TextInput} from 'react-native';
 
 const registry=new Set();
 const text=node=>React.Children.toArray(node).map(child=>React.isValidElement(child)?
@@ -36,4 +36,22 @@ export async function activate(command){
     await delay(120);
   }
   throw Error('Missing '+key+' among '+Array.from(registry).map(item=>item.keys.filter(Boolean).join('/')).join(', ').slice(0,650));
+}
+
+// A mounted Modal can expose working callbacks before UIKit presents it.
+// Wait for the actual native presentation and ignore dialogs since unmounted.
+const pending = new Set();
+export function ReviewModal({visible,...props}){
+  const marker=React.useRef({}).current;
+  useLayoutEffect(()=>{
+    if(visible&&Platform.OS==='ios')pending.add(marker);
+    return ()=>pending.delete(marker);
+  },[visible,marker]);
+  return <Modal {...props} visible={visible}
+    animationType={Platform.OS==='ios'?'none':props.animationType}
+    onShow={event=>{pending.delete(marker);props.onShow?.(event);}}/>;
+}
+export async function waitForDialogs(){
+  for(let attempt=0;pending.size&&attempt<24;attempt++)await delay(100);
+  if(pending.size)throw Error('Dialog has not been presented');
 }

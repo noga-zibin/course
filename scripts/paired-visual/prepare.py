@@ -71,8 +71,9 @@ for name in ['components','Daily','ContactSelection','AccountDialog','Store','Ch
         data=data.replace('<Pressable key={index}', '<Pressable testID={`contact-${index}`} key={index}')
     data=re.sub(r'<(/?)Pressable([\s>])',r'<\1ReviewPressable\2',data)
     if name=='components':
+        data=data.replace('<Modal visible=', '<ReviewModal visible=').replace('</Modal>', '</ReviewModal>')
         data=data.replace('<TextInput {...props}', '<ReviewInput {...props}')
-    path.write_text("import {ReviewPressable,ReviewInput} from '../../controls';\n"+data)
+    path.write_text("import {ReviewPressable,ReviewInput,ReviewModal} from '../../controls';\n"+data)
 for file in ('controls.tsx','paired.tsx','extra.tsx','cases.json'):
     shutil.copy(here/file,portal/file)
 (portal/'index.ts').write_text("import {registerRootComponent} from 'expo';import Paired from './paired';registerRootComponent(Paired);\n")
