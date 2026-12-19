@@ -11,6 +11,10 @@ appId: ${APP_ID}
     visible: '.*Ada.*'
     timeout: 60000
 - waitForAnimationToEnd
+- assertVisible: '.*Yesterday.*'
+- assertVisible: '.*Hi from yesterday.*'
+- assertVisible: '.*Good morning.*'
+- assertVisible: '.*Today.*'
 - takeScreenshot: 01-history
 - tapOn: 'Message.*'
 - inputText: 'Typing a reply'
@@ -25,6 +29,7 @@ appId: ${APP_ID}
 - takeScreenshot: 03-sent
 - tapOn: 'Menu'
 - assertVisible: 'Send to Ada'
+- waitForAnimationToEnd
 - takeScreenshot: 04-preview
 - tapOn: 'Send to Ada'
 - extendedWaitUntil:
@@ -55,4 +60,5 @@ appId: ${APP_ID}
 - waitForAnimationToEnd
 - takeScreenshot: 09-scroll
 - tapOn: 'Emoji'
+- waitForAnimationToEnd
 - takeScreenshot: 10-emoji

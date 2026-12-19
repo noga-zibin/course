@@ -4,10 +4,12 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 export function ChatViewport({children, callHeight}: {children: ReactNode; callHeight: number}) {
   const insets = useSafeAreaInsets();
-  // The parent starts below the safe area. iOS reports the keyboard in screen
+  // The parent starts below the safe area. Native platforms report the keyboard in screen
   // coordinates, while KeyboardAvoidingView measures relative to that parent.
-  return <KeyboardAvoidingView testID="chat-viewport" enabled={Platform.OS === 'ios'}
-    behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={insets.top}
+  // Android edge-to-edge windows may keep their full height. Padding uses
+  // only the remaining overlap when the OS already resized the window.
+  return <KeyboardAvoidingView testID="chat-viewport" enabled={Platform.OS !== 'web'}
+    behavior="padding" keyboardVerticalOffset={insets.top}
     style={{flex:1, minWidth:0, minHeight:0, marginBottom:Platform.OS === 'web' ? callHeight : 0}}>
     {children}
   </KeyboardAvoidingView>;

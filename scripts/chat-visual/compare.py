@@ -32,7 +32,7 @@ def capture(device,stage,web):
         image=raw.resize((width,round(raw.height*width/raw.width)),Image.Resampling.LANCZOS)
     if not web:
         # Clock, connectivity, battery and dynamic island vary by runner.
-        ImageDraw.Draw(image).rectangle((0,0,width,round(image.height*.035)),fill='#10141f')
+        ImageDraw.Draw(image).rectangle((0,0,width,round(image.height*(.019 if device=='ipad' else .035))),fill='#10141f')
     image.save(current/name,optimize=True)
     reference=approved/name
     if not reference.exists():

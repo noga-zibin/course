@@ -1,4 +1,6 @@
 const {chromium,webkit,expect}=require('@playwright/test');
+// WebKit snaps glyph bounds to fractional CSS pixels.
+const visibleRatio=0.999;
 const devices={
   iphone:[webkit,393,852,3,326],pixel:[chromium,412,915,420/160,346],
   ipad:[webkit,820,1180,2,380],laptop:[chromium,1440,900,1,0],
@@ -24,19 +26,19 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     const bar=await page.getByTestId("chat-bar").boundingBox();
     if(width>=820){
       expect(bar.x).toBeCloseTo(330,0);
-      await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeInViewport({ratio:1});
+      await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeInViewport({ratio:visibleRatio});
     }
     expect(Math.abs((await pinned.boundingBox()).y-bar.y-bar.height)).toBeLessThan(2);
     for(const text of ["Yesterday","Hi from yesterday","Good morning"]){
-      await expect(thread.getByText(text,{exact:true})).toBeInViewport({ratio:1});
+      await expect(thread.getByText(text,{exact:true})).toBeInViewport({ratio:visibleRatio});
     }
     await input.click();
     // Browser automation has no OS keyboard. Model the remaining viewport.
     await page.setViewportSize({width,height:height-keyboard});
     await input.fill('Typing a reply');
     await shot('02-keyboard');
-    await expect(input).toBeInViewport({ratio:1});
-    await expect(button('Send')).toBeInViewport({ratio:1});
+    await expect(input).toBeInViewport({ratio:visibleRatio});
+    await expect(button('Send')).toBeInViewport({ratio:visibleRatio});
     await button('Send').click();
     await page.setViewportSize({width,height});
     await expect(page.getByTestId('chat-transcript').getByText('Typing a reply',{exact:true})).toBeVisible();
@@ -61,7 +63,7 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await transcript.evaluate(el=>el.scrollTop-=300);
     await shot('09-scroll');
     await expect(pinned).toHaveText('Today');
-    await expect(pinned).toBeInViewport({ratio:1});
+    await expect(pinned).toBeInViewport({ratio:visibleRatio});
     await button('Emoji').click();
     await shot('10-emoji');
   }catch(error){await shot('error');throw error;}

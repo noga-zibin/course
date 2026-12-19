@@ -8,7 +8,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({top: 47, bottom: 34, left: 0, right: 0}),
 }));
 
-test('chat clears the iOS keyboard and leaves Android window resizing alone', async () => {
+test('chat clears the native keyboard without doubling Android window resizing', async () => {
   const listeners = jest.spyOn(Keyboard, 'addListener');
   try {
     await render(<ChatViewport callHeight={0}><TextInput/></ChatViewport>);
@@ -24,9 +24,14 @@ test('chat clears the iOS keyboard and leaves Android window resizing alone', as
       await act(async () => {listener!({endCoordinates: {screenY: 516}} as KeyboardEvent);});
     };
     await notify(ios ? 'keyboardWillShow' : 'keyboardDidShow');
-    if (ios) expect(viewport()).toHaveStyle({paddingBottom: 47 + height - 516});
-    else expect(viewport()).not.toHaveStyle({paddingBottom: height - 516});
+    expect(viewport()).toHaveStyle({paddingBottom: 47 + height - 516});
+    if (!ios) {
+      await fireEvent(viewport(), 'layout', {
+        persist() {}, nativeEvent: {layout: {x: 0, y: 0, width: 390, height: 516 - 47}},
+      });
+      expect(viewport()).toHaveStyle({paddingBottom: 0});
+    }
     await notify(ios ? 'keyboardWillHide' : 'keyboardDidHide');
-    if (ios) expect(viewport()).toHaveStyle({paddingBottom: 0});
+    expect(viewport()).toHaveStyle({paddingBottom: 0});
   } finally {listeners.mockRestore();}
 });

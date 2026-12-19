@@ -1014,7 +1014,7 @@ const s=StyleSheet.create({
   messageMeta:{alignSelf:'flex-end',minHeight:18,flexDirection:'row',alignItems:'center',gap:3},
   messageTime:{fontSize:11},
   composerBar:{flexWrap:'nowrap',gap:6,padding:8,borderTopWidth:StyleSheet.hairlineWidth},
-  composer:{flex:1,minWidth:0,borderRadius:14,backgroundColor:colors.raised,padding:12,color:colors.text,
+  composer:{flex:1,minWidth:0,width:'100%',borderRadius:14,backgroundColor:colors.raised,padding:12,color:colors.text,
     // Smaller text makes iPhone browsers zoom on focus, pushing Send off screen.
     ...(Platform.OS==='web'?{fontSize:16}:{})},
   section:{gap:8},
