@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 
 test.beforeEach(({page})=>{
+  page.setDefaultTimeout(8000);
   page.on('pageerror',error=>console.warn('Visual component page error',error.stack||error.message));
 });
 for(const [state,text] of Object.entries({
@@ -136,6 +137,14 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByTestId('mission-moves')).toContainText(mode==='counted'?'5/5':'2/5');
       await expect(page.getByTestId('daily-bonus')).toContainText(mode==='counted'?'Bonus +4':'Finish every mission');
     }
+    if(['random','pending','rematch'].includes(mode)){
+      await expect(page.getByTestId('match-details')).toContainText('0 moves');
+      if(mode==='pending'){
+        const needed=page.getByText('This game needs 2 players.');
+        await needed.scrollIntoViewIfNeeded();
+        await expect(needed).toBeInViewport();
+      }
+    }
     if(mode==='switch'){
       await page.getByText('Sign out and switch accounts').click();
       await expect(page.getByText('Could not switch accounts.')).toBeVisible();
@@ -233,5 +242,55 @@ for(let group=0;group<5;group++){
     }
     await expect(looks).toBeInViewport({ratio:1});
     for(const layer of await layers.all())expect(await layer.isVisible()).toBeTruthy();
+  });
+}
+
+test('profile phone region with no matches',async({page})=>{
+  await page.goto('/portal?visual-case=platform-edge-region');
+  await page.getByRole('button',{name:'Choose phone country or region',exact:true}).click();
+  const filter=page.getByRole('textbox',{name:'Search countries or regions'});
+  await filter.fill('Not a country');
+  await expect(page.getByText('No matching countries or regions.')).toBeInViewport();
+  await filter.fill('United Kingdom');
+  await expect(page.getByText('No matching countries or regions.')).toHaveCount(0);
+});
+
+test('offline game setup and missing walkthrough package',async({page})=>{
+  await page.goto('/portal?visual-case=platform-edge-download');
+  for(const id of ['play-computer','play-pass']){
+    const note=page.getByTestId(id).getByText('Connect once to download');
+    await note.scrollIntoViewIfNeeded();
+    await expect(note).toBeInViewport();
+  }
+  await page.getByTestId('game-detail-walkthrough').click();
+  await expect(page.getByText('Download the latest version')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Retry'})).toBeVisible();
+  await page.getByRole('button',{name:'Exit walkthrough'}).click();
+  await expect(page.getByTestId('game-detail-walkthrough')).toBeVisible();
+});
+
+test('paid match creation with insufficient funds',async({page})=>{
+  await page.goto('/portal?visual-case=platform-edge-stakes');
+  await page.getByTestId('play-online').getByRole('button').click();
+  const setup=page.getByRole('dialog');
+  await setup.getByRole('button',{name:/^(?:Entry per player|Tokens per person): 5 ✦/}).click();
+  await expect(setup.getByText('Paid matches use your existing wallet')).toBeVisible();
+  await setup.getByRole('button',{name:'Invite your friends to play'}).click();
+  await expect(setup.getByText('Not enough tokens to create a match.')).toBeVisible();
+});
+
+for(const state of ['list','request']){
+  test('review queue pending and unavailable · '+state,async({page})=>{
+    let release!:()=>void;
+    const gate=new Promise<void>(resolve=>{release=resolve;});
+    await page.route('**/me/feedback-approvals**',async route=>{
+      await gate;
+      await route.fulfill({status:400,json:{detail:'Review temporarily unavailable.'}});
+    });
+    try{
+      await page.goto('/portal?visual-case=platform-edge-approvals-'+state);
+      await expect(page.getByText('Loading…').first()).toBeVisible();
+    }finally{release();}
+    await expect(page.getByText('Review temporarily unavailable.').first()).toBeVisible();
   });
 }

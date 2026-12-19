@@ -139,7 +139,7 @@ function SeedState(){
 
 import {Build,Approvals} from './src/ui/Build';
 import {Store} from './src/ui/Store';
-import {Matches} from './src/ui/screens';
+import {GameDetail,Matches} from './src/ui/screens';
 import {MatchStage} from './src/ui/MatchStage';
 import {MatchReactions} from './src/ui/MatchReactions';
 
@@ -229,6 +229,9 @@ function EdgeState({mode,p,match}){
   const pending=()=>new Promise(()=>{});
   const actions={...p.actions,
     dailySeedToday:pending,
+    matchmakingBracket:async()=>({lower:1200,upper:1500}),
+    createMatch:async()=>{throw Error('Not enough tokens to create a match.')},
+
     resolveLink:async()=>{throw Error('Could not switch accounts.')},
     unlinkLogin:async()=>{throw Error('Could not unlink this login.')},
     updateProfile:async()=>{throw Error('Could not update this profile.')},
@@ -264,17 +267,22 @@ function EdgeState({mode,p,match}){
   const scheduled=mode.startsWith('undo');
   const identity={...p.account,display_name:'Sam',
     linked:mode==='switch'?[]:[{kind:'email',identifier:'sam@example.test'}]};
-  const account=mode==='visitor'?null:scheduled?{...p.account,
+  const account=mode==='visitor'||mode==='region'?null:scheduled?{...p.account,
     deletion_scheduled_at:new Date(Date.now()+(mode==='undo-expired'?-1:1)*3600000).toISOString()}:identity;
-  const waiting={...match,status:'waiting_for_players',target_player_count:2,turn_seconds:60,
+  const waiting={...match,move_count:0,status:'waiting_for_players',target_player_count:2,turn_seconds:60,
     random_opponent:mode==='random',awaiting_rematch_confirmation:mode==='rematch',
     bet_per_player:mode==='rematch'?5:0,pending:mode==='pending'?1:0,
     players:mode==='pending'?[match.players[0],{...match.players[1],active:false}]:match.players.slice(0,1)};
   const value={...context,openMatch:async()=>{},notificationDelivery:{busy:true,status:{permission:'denied'}},
-    p:{...p,actions,account,pendingLink:mode==='switch'?{display_name:'Morgan',token_balance:25}:null,
-      notificationCursor:'next',selectedMatch:waiting,network:mode!=='undo-offline'}};
+    p:{...p,actions,account,authConfig:{phone_login_enabled:true},game:{...require('./src/core/bundled-tictactoe.json'),
+        tutorial_text:'Place three marks in a row.'},
+      pendingLink:mode==='switch'?{display_name:'Morgan',token_balance:25}:null,
+      selectedGame:{...require('./src/core/bundled-tictactoe.json'),server_code:undefined},
+      notificationCursor:'next',selectedMatch:waiting,network:mode!=='undo-offline'&&mode!=='download'}};
   return <Context.Provider value={value}>
-    {['switch','unlink','edit'].includes(mode)?<AccountDialog visible onClose={()=>{}}/>:
+    {['download','stakes'].includes(mode)?<GameDetail viewportHeight={window.innerHeight}/>:
+      mode.startsWith('approvals-')?<Approvals selected={mode==='approvals-list'?'':'sample'} onSelect={()=>{}}/>:
+      ['switch','unlink','edit','region'].includes(mode)?<AccountDialog visible onClose={()=>{}}/>:
       mode==='unavailable'?<Store/>:scheduled?<AccountDeletionBanner/>:
       mode==='visitor'||mode==='records'?<><PlayerRecord/><Leaderboard/></>:
       mode==='seed'?<DailySeedPage/>:
