@@ -113,7 +113,7 @@ export function Notice({children, error, onDismiss, busy, role='alert'}: {childr
 // indicator visible whenever the drawer has more rows than fit on screen.
 function DrawerBody({children}:{children:ReactNode}) {
   const web=Platform.OS==='web';
-  const scroll=useRef<ScrollView>(null);
+  const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [overlay,setOverlay]=React.useState(!web);
   const [height,setHeight]=React.useState(0);
   const [content,setContent]=React.useState(0);
