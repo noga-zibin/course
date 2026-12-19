@@ -149,3 +149,80 @@ def test_warm_newest_first_across_pages_without_a_descending_index(monkeypatch):
     assert [minute for minute, row in cold.load(-1)] == [
         block * storage.BLOCK for block in reversed(range(18))]
     assert client.queries == 2
+
+
+@pytest.mark.parametrize("firestore", [False, True])
+def test_acquisition_uses_signup_source_current_distinct_providers_and_same_range(firestore):
+    import datetime as dt
+    from game_platform.models import LinkedAccount
+    from game_platform.user_acquisition import Acquisition, recent_accounts
+
+    client = FakeClient() if firestore else None
+    api = Api(store=query_store("acquisition", client) if firestore else None)
+    store = api.platform._store
+    analytics = api.client.app.state.analytics
+    end = analytics.minute
+    minute = end - 2
+    if firestore:
+        from game_platform.scaling_service import ScalablePlatform
+        api.platform = ScalablePlatform(store=store, computer_move_delay_seconds=0)
+        api.client.app.state.platform = api.platform
+    api.platform._clock = lambda: dt.datetime.fromtimestamp(minute * 60, dt.UTC)
+    reader = api.new_user("Reader")
+    host = replace(store.get_user(reader), trusted_reporter=True)
+    store.put_user(host)
+    lobby = api.new_match(owner=reader, game_id=api.new_game(owner=reader, allowed_player_counts=(2,)))
+
+    minute += 1
+    direct = api.new_user("Direct")
+    chat = api.platform.create_user(display_name="Chat", invite_user_code=host.user_code)
+    minute += 1
+    api.platform.create_user(display_name="Match", invite_match_id=lobby)
+    # Opening a shared game later must not move a direct signup to match.
+    api.ok("GET", "/matches/" + lobby, as_user=direct)
+    assert store.get_user(direct).invited_via_match_id == lobby
+
+    def report(start, stop):
+        result = api.ok("GET", PATH, params={"start": start, "end": stop}, as_user=reader)
+        return result["acquisition"]
+
+    assert report(end, end)["sources"] == {"direct": 0, "chat": 0, "match": 1}
+    assert report(end - 3, end - 3)["total"] == 0
+    assert report(end - 1, end)["logins"] == {"none": 3}
+    links = tuple(LinkedAccount(kind=kind, identifier=str(i), linked_at=api.platform._clock())
+                  for i, kind in enumerate(("google", "apple", "google")))
+    store.put_user(replace(store.get_user(chat.id), linked_accounts=links))
+    expected = {"total": 3, "sources": {"direct": 1, "chat": 1, "match": 1},
+                "logins": {"none": 2, "google": 1, "apple": 1}}
+    assert report(end - 1, end) == expected
+    cold = Acquisition()
+    cold.warming = True
+    cold.warm(lambda: recent_accounts(store, end - 2, analytics.stopping, client, "acquisition"), analytics.stopping)
+    assert cold.report(end - 2, end) == expected
+    api.platform.unlink_login(caller_id=chat.id, kind="apple", identifier="1")
+    assert report(end - 1, end)["logins"] == {"none": 2, "google": 1}
+    store.delete_user(chat.id)
+    assert report(end - 1, end)["total"] == 2
+    cold.expire(end - 1)
+    assert cold.report(end - 1, end)["total"] == 1
+
+
+def test_acquisition_rollbacks_and_warmup_races_do_not_resurrect_accounts():
+    from game_platform.user_acquisition import Acquisition
+
+    store = query_store("acquisition_races")
+    api = Api(store=store)
+    cache = api.client.app.state.analytics.acquisition
+    with pytest.raises(RuntimeError):
+        with store.atomic():
+            api.platform.create_user(display_name="Aborted")
+            raise RuntimeError("rollback")
+    assert not cache.rows
+    user = api.platform.create_user(display_name="Guest")
+    cold = Acquisition()
+    cold.warming = True
+    minute = int(user.created_at.timestamp() // 60)
+    assert cold.report(minute, minute) is None
+    cold.deleted(user.id)
+    cold.warm(lambda: [(user, {})], api.client.app.state.analytics.stopping)
+    assert cold.report(minute, minute)["total"] == 0

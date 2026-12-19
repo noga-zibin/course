@@ -10,6 +10,7 @@ import time
 import zlib
 
 from game_platform.bug_reports import can_review_feedback
+from game_platform.user_acquisition import Acquisition
 
 WEEK = 7 * 24 * 60
 LIVE_SECONDS = 65
@@ -131,6 +132,8 @@ class Analytics:
         self.counts = {}
         self.seen = {}
         self.history = {}
+        self.acquisition = Acquisition()
+        self.account_worker = None
         self.pending = set()
         self.stopping = threading.Event()
         self.warming = False
@@ -180,9 +183,15 @@ class Analytics:
             cutoff = self.minute - WEEK
         result = aggregate({m: row for m, row in rows.items() if start <= m <= end and m > cutoff},
                            metric, dimension, start, end)
-        return {**result, "warming": self.warming}
+        acquisition = self.acquisition.report(max(start, cutoff + 1), end)
+        return {**result, "warming": self.warming or acquisition is None, "acquisition": acquisition}
 
-    def start(self, storage):
+    def start(self, storage, load_accounts=None):
+        if load_accounts:
+            self.acquisition.warming = True
+            self.account_worker = threading.Thread(target=self.acquisition.warm, args=(load_accounts, self.stopping),
+                                                   name="portal-acquisition", daemon=True)
+            self.account_worker.start()
         self.storage = storage
         self.warming = True
         self.worker = threading.Thread(target=self._run, name="portal-analytics", daemon=True)
@@ -191,6 +200,8 @@ class Analytics:
     def close(self):
         self.stopping.set()
         self.worker.join(timeout=6)
+        if self.account_worker:
+            self.account_worker.join(timeout=1)
         if self.worker.is_alive():
             logger.warning("Analytics did not finish draining before shutdown")
 
@@ -227,6 +238,7 @@ class Analytics:
                     self.history.pop(m)
                     self.pending.discard(m)
             pending = sorted(self.pending)
+        self.acquisition.expire(cutoff)
         for minute in pending:
             self.storage.save(minute, self.history[minute], cutoff)
             with self.lock:

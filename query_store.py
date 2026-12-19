@@ -1577,6 +1577,10 @@ class QueryStore:
                 invited_by_user_id=user.invited_by_user_id,
                 replaced_by_user_id=user.replaced_by_user_id,
             )
+            if old_user and (old_user.linked_accounts != user.linked_accounts
+                             or old_user.replaced_by_user_id != user.replaced_by_user_id):
+                if acquisition := getattr(self, "acquisition", None):
+                    self._local.uow["after"].append(lambda: acquisition.changed(user))
 
     @staticmethod
     def _token_movement_row(movement):
@@ -1754,6 +1758,8 @@ class QueryStore:
             if user and user.user_code:
                 self.raw_put(self.ref("user_codes", user.user_code), {"retired": True})
             self._delete("users", user_id)
+            if acquisition := getattr(self, "acquisition", None):
+                self._local.uow["after"].append(lambda: acquisition.deleted(user_id))
 
     def prune_user_entity_indexes(self, user_id):
         return user_entity_index.prune_one_branch(self, user_id)

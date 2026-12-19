@@ -245,6 +245,14 @@ class SavingStore:
         with self._lock:
             return self._inner.user_id_for_code(code)
 
+    @property
+    def acquisition(self):
+        return getattr(self._inner, "acquisition", None)
+
+    @acquisition.setter
+    def acquisition(self, value):
+        self._inner.acquisition = value
+
     def put_user(self, user: User) -> None:
         with self._lock:
             self._inner.put_user(user)

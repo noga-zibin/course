@@ -1,13 +1,15 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {AppState, Platform, Pressable, View} from 'react-native';
 import Svg, {Circle, Line, Path, Text as SvgText} from 'react-native-svg';
-import {copyText} from '../platform/i18n';
+import {copyText,t} from '../platform/i18n';
+import {OAUTH_PROVIDER_LABELS} from '../core/feature-bundle';
 import {Button, Card, colors, Copy, Dialog, Field, Notice, Row, Title} from './components';
 import {useApp} from './context';
 
 type Series = {label:string; total:number; unique?:number; points?:(number|null)[]};
 type Range = {start:number; end:number};
-type Report = Range & {step:number; series:Series[]; samples:number; warming:boolean};
+type Acquisition = {total:number; sources:Record<string,number>; logins:Record<string,number>};
+type Report = Range & {step:number; series:Series[]; samples:number; warming:boolean; acquisition?:Acquisition|null};
 type Labels = Record<string,string>;
 const week=7*24*60;
 const now=()=>Math.floor(Date.now()/60000);
@@ -161,6 +163,48 @@ function Table({data,names,title,live,locale}:{data:Report;names:Labels;title:st
   </View>;
 }
 
+function AcquisitionTables({data,locale}:{data:Acquisition;locale:string}){
+  const sources:Labels={direct:copyText('Direct (no invitation)'),chat:copyText('Chat invitation'),
+    match:copyText('Match invitation'),unknown:copyText('Unknown')};
+  const providers:Labels={google:'Google',...OAUTH_PROVIDER_LABELS,email:t('ui.auth.email',{},'Email'),
+    phone:t('ui.auth.phone',{},'Phone number'),none:copyText('No verified login')};
+  const counts:Record<string,number>={google:0,apple:0,none:0,...data.logins};
+  const methods=Object.keys(counts).filter(k=>k!=='none')
+    .sort((a,b)=>counts[b]-counts[a]||a.localeCompare(b));
+  const percent=new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1});
+  const number={flex:1,textAlign:'right',fontVariant:['tabular-nums']};
+  function rows(title:string,labels:Labels,values:Record<string,number>,keys:string[]){
+    return <View>
+      <Row style={{paddingBottom:10}}>
+        <Copy small muted style={{flex:2}}>{title}</Copy>
+        <Copy small muted style={number}>{copyText('New users')}</Copy>
+        <Copy small muted style={number}>%</Copy>
+      </Row>
+      {keys.map(key=><View key={key} testID={'analytics-acquisition-'+key}
+        style={{flexDirection:'row',alignItems:'center',gap:10,borderTopWidth:1,borderColor:colors.border,paddingVertical:11}}>
+        <Copy style={{flex:2,fontWeight:'600'}}>{labels[key]??key}</Copy>
+        <Copy style={number}>{values[key].toLocaleString(locale)}</Copy>
+        <Copy muted style={number}>{data.total?percent.format(values[key]/data.total):'—'}</Copy>
+      </View>)}
+    </View>;
+  }
+  return <>
+    <Card testID="analytics-acquisition" style={{padding:14,gap:12}}>
+      <Title small>{copyText('User acquisition')}</Title>
+      <Row style={{justifyContent:'space-between',backgroundColor:colors.raised,borderRadius:9,padding:12}}>
+        <Copy style={{flex:1,fontWeight:'600'}}>{copyText('Total new users')}</Copy>
+        <Copy testID="analytics-new-users" style={{fontSize:22,fontWeight:'700'}}>{data.total.toLocaleString(locale)}</Copy>
+      </Row>
+      {rows(copyText('Source'),sources,data.sources,Object.keys(data.sources))}
+    </Card>
+    <Card testID="analytics-logins" style={{padding:14,gap:12}}>
+      <Title small>{copyText('Verified logins of new users')}</Title>
+      {rows(copyText('Verified login'),providers,counts,[...methods,'none'])}
+      <Copy muted small>{copyText('Each user counts once per currently linked login method.')}</Copy>
+    </Card>
+  </>;
+}
+
 export function Analytics(){
   const {p,navigate}=useApp();
   const [metric,setMetric]=useState('live'),[dimension,group]=useState('all');
@@ -277,5 +321,6 @@ export function Analytics(){
           </>}
         {dimension==='country'&&<Copy small muted>{copyText('Country uses the device region.')}</Copy>}
       </Card>}
+    {data?.acquisition&&<AcquisitionTables data={data.acquisition} locale={p.locale}/>}
   </>;
 }

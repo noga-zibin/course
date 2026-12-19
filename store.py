@@ -791,6 +791,9 @@ class InMemoryStore:
         for account_key in new_accounts - old_accounts:
             self._user_ids_by_linked_account.setdefault(account_key, {})[user.id] = None
         self._users[user.id] = user
+        if previous and (old_accounts != new_accounts or previous.replaced_by_user_id != user.replaced_by_user_id):
+            if acquisition := getattr(self, "acquisition", None):
+                acquisition.changed(user)
 
     def get_user(self, user_id: str) -> User | None:
         return self._users.get(user_id)
@@ -810,6 +813,8 @@ class InMemoryStore:
         from game_platform.recruitment_history import mark_deleted
         mark_deleted(self, user_id, at=dt.datetime.now(dt.UTC))
         user = self._users.pop(user_id, None)
+        if acquisition := getattr(self, "acquisition", None):
+            acquisition.deleted(user_id)
         if user and user.user_code:
             self._user_codes[user.user_code] = None
         if user is None:

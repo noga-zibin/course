@@ -3657,6 +3657,7 @@ def create_app(
     app.state.public_base_url = public_base_url
     app.state.started_at = time.monotonic()
     app.state.analytics = portal_analytics.Analytics()
+    app.state.platform._store.acquisition = app.state.analytics.acquisition
     app.state.auth_config = auth_config if auth_config is not None else AuthConfig()
     app.state.platform._apple_oauth_config = app.state.auth_config.oauth.get("apple")
     app.state.bug_report_config = bug_report_config if bug_report_config is not None else BugReportConfig()

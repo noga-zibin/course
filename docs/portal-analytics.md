@@ -33,6 +33,28 @@ The current minute is provisional. There is no historical log backfill.
 A missing minute has no sample. A measured minute with no activity counts
 as zero. The graph combines minutes into up to 360 intervals.
 
+## New users
+
+Both views include two additional tables for the selected minutes, independent
+of the graph metric and breakdown. They count surviving accounts created in
+that range, including guests. Shared store review accounts, deleted accounts
+and merged aliases are excluded. The surviving account keeps its creation date.
+
+- **User acquisition** assigns each account to one source using the original
+  signup event. Direct means no valid invitation was recorded at signup on
+  web or in the app. Opening an invitation later leaves that source unchanged.
+  Missing or reconstructed signup records are shown as Unknown.
+- **Verified logins of new users** shows the methods those accounts have
+  linked now. Multiple identities with the same provider count once. A user
+  with both Apple and Google counts in each row, so percentages can add up
+  to more than 100%. Both tables use total new users as the denominator.
+
+A separate background worker pages through recent recruitment nodes by
+creation date and batch reads their signup and account records. The in-memory
+projection holds only hashed account keys, signup minutes, sources and method
+names. Committed account changes update it without additional database writes.
+The tables appear once this worker has finished loading.
+
 ## Storage and operations
 
 The active server owns the analytics collection. A worker loads the last
