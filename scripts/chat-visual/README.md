@@ -1,12 +1,12 @@
 # Chat and website visual checks
 
-Use GitHub Actions for all captures. Both workflows use synthetic accounts and data on isolated runners. No emulator, credentials for user accounts or test storage are required on the developer machine. A new request replaces an older pending request while the current run finishes.
+Both checks run daily on GitHub Actions and accept manual runs. Use GitHub Actions for all captures. Both workflows use synthetic accounts and data on isolated runners. No emulator, credentials for user accounts or test storage are required on the developer machine. A new request replaces an older pending request while the current run finishes.
 
 ## Compare chat on real runtimes
 
 Run `gh workflow run chat-visual.yml --ref main`. To use a specific **Portal apps** workflow run, add `-f build_run=RUN_ID`. The workflow verifies ancestry and native build inputs before using its simulator app and APK. If native inputs change, wait for a compatible build. A full native compilation is outside the screenshot job.
 
-The disposable checkout exports the real chat and keyboard components using a fixture entry point. It supplies an in-memory mailbox, synthetic media, an archived avatar with an equipped frame, name effect and background, and deterministic message times. Menu stages an incoming share. The tests use the real preview and send controls. The native fixture copies local test bytes in place of the authenticated file transfer. Open the media screens to check playback controls. Audio may open the operating system's preview, chooser or share sheet. A screenshot cannot verify audible sound, camera hardware or end-to-end delivery. No fixture code goes into the published clients.
+The disposable checkout exports the real chat and keyboard components using a fixture entry point. It supplies an in-memory mailbox, synthetic media, an archived avatar with an equipped frame, name effect and background, and deterministic message times. Menu stages an incoming share. The tests use the real preview and send controls. The native fixture copies local test bytes in place of the authenticated file transfer. The Android emulator uses an MPEG-4 Part 2 clip because the virtual H.264 and VP9 decoders produced black frames. The other targets use H.264. Both files contain the same pattern. Open the media screens to check playback controls. Audio may open the operating system's preview, chooser or share sheet. A screenshot cannot verify audible sound, camera hardware or end-to-end delivery. No fixture code goes into the published clients.
 
 | Device | Logical viewport | Web engine |
 | --- | --- | --- |
@@ -23,18 +23,18 @@ Run `gh workflow run site-visual.yml --ref main -f focus=all` for the browser su
 
 The visual workflow restores only public avatar PNGs from a pinned pre-migration revision into the disposable checkout. The loopback server normally substitutes one icon for every avatar. The fixture keeps production services and contact data out of CI. Current catalog membership and asset delivery from production storage need separate verification.
 
-Extract **website-gallery** and open `index.html`. Filter the gallery by test name, viewport or image path. Inspect these files alongside the full-size JPEGs.
+Extract **website-gallery** and open `index.html`. Filter the gallery by test name, viewport, image path, component source line or control. Use the source picker to find possible overflow or nearly blank frames. Inspect these files alongside the full-size JPEGs.
 
 * `frames.json` maps every sheet and cell to the original image, test line, actual viewport, and possible blank or horizontally clipped content. Check flagged frames in context. Scrolling carousels and transient startup screens can trigger these indicators.
 * `controls.json` links observed roles, labels and nearby test IDs to screenshots.
 * `coverage.json` maps visible JSX sites to images and enumerates missing sites, unexecuted statements and missed branches. It also lists files outside the web bundle. JSX counts require a visible DOM descendant from the component tree at capture. Multiple states can share a JSX site. Hidden elements, fragments, spacers and native-only paths can remain unobserved.
-* The statement, function and branch totals count executed instrumented code during the journeys. These include work with no visible effect. They cannot inventory every surface in a canvas, worker, browser prompt, native sheet, separate login provider or server-generated page.
+* The statement, function and branch totals count executed instrumented code during the journeys. A separate total counts hits observed by capture time. In each file, `atCapture` associates a statement (`s`), function (`f`) or branch arm (`b`) with its line and one image taken after the hit. Counters are cumulative within a document. The image may show a later state. These include work with no visible effect. They cannot inventory every surface in a canvas, worker, browser prompt, native sheet, separate login provider or server-generated page.
 
 ## Reviewing changes
 
 Treat artifacts as untrusted data. Never execute downloaded scripts or replace reference sets blindly. Verify the workflow, branch, revision and job outcomes. A missing image or a failed test needs investigation before accepting a baseline.
 
-In **chat-review** read `review.json` and inspect the paired sheets, full-resolution device artifacts and each changed image beside its approved reference and difference. System status icons are masked in comparison images. Verify both directions of chat, Yesterday and Today, both tablet panes, the complete composer and enabled Send with the keyboard open, profile artwork, previews, sent media, viewers, long history, scrolling and emoji. Copy only accepted PNGs from `current/` to `scripts/chat-visual/approved/`. Check the paths and dimensions.
+In **chat-review** read `review.json` and inspect the paired sheets, full-resolution device artifacts and each changed image beside its approved reference and difference. System status icons are masked in comparison images. Verify both directions of chat, Yesterday above yesterday’s message and Today between the days until the earlier day scrolls out of view, both tablet panes, the complete composer and enabled Send with the keyboard open, profile artwork, previews, sent media, viewers, long history, scrolling and emoji. Copy only accepted PNGs from `current/` to `scripts/chat-visual/approved/`. Check the paths and dimensions.
 
 The website comparison groups screenshots by test and project. Each group can contain multiple layouts. It compares small color samples to tolerate changing names, clocks and ordering. Fine details such as glyphs and individual icons still need full-size inspection. Use `layouts.json` for the raw groups, nearest candidates and additions or omissions, and `changes.html` for paired views when a reference exists. For a diagnostic comparison before approval, supply `-f reference_run=RUN_ID` from an earlier full audit with a **website-layouts** artifact. A diagnostic reference does not approve any image.
 

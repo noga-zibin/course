@@ -149,7 +149,7 @@ function PlatformState(){
   const [picker,setPicker]=React.useState(mode==='picker');
   const [handedOff,setHandedOff]=React.useState(false);
   const match={
-    id:'sample',game_id:'bundled-tictactoe',game_version:1,status:mode==='declined'?'over':'ongoing',
+    id:'sample',created_at:new Date(Date.now()-60000).toISOString(),game_id:'bundled-tictactoe',game_version:1,status:mode==='declined'?'over':'ongoing',
     owner_user_id:'sample',match_kind:mode==='handoff'||mode==='picker'?'pass_and_play':'multiplayer',
     players:['Sam','Ada'].map((name,i)=>({name,user_id:i?'peer':'sample',kind:'human',player_index:i})),
     turn_of_player_indices:[1],awaitingHandoff:mode==='handoff',localMode:mode==='handoff'?'pass':undefined,
@@ -166,15 +166,45 @@ function PlatformState(){
     actions:{...context.p.actions,presentationMessage:()=>null,localTurnFeedback:()=>handedOff?null:'Turn complete',
       dismissLocalTurnFeedback:()=>setHandedOff(true),dismissMatchDeletion:()=>{}},
   };
+  if(mode.startsWith('chat-'))return <ChatState mode={mode} p={p} match={match}/>;
   return <Context.Provider value={{...context,p}}>
-    {mode==='guest-store'?<Store/>:mode==='guest-build'?<>
-      <Build selected="" onSelect={()=>{}} readable={false} onGame={()=>{}}/>
-      <Approvals selected="" onSelect={()=>{}}/>
-    </>:['guest-matches','deleting','failed','more'].includes(mode)?<Matches/>:
+    {mode==='guest-store'?<Store/>:mode==='guest-build'?
+      <Build selected="" onSelect={()=>{}} readable={false} onGame={()=>{}}/>:
+      mode==='guest-approvals'?<Approvals selected="" onSelect={()=>{}}/>:['guest-matches','deleting','failed','more'].includes(mode)?<Matches/>:
       mode==='picker'||mode==='reactions'?<MatchReactions match={match}
         chat={picker?actions=><View style={{padding:14}}>{actions}</View>:undefined}
         openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}/>:
       <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}}
         history={{error:mode==='history'?'Could not load move history.':'',onScene:()=>{}}}/>}
+  </Context.Provider>;
+}
+
+function ChatState({mode,p,match}){
+  const room={id:'a'.repeat(64),members:{sample:'Sam',peer:'Ada'},title:''};
+  const guest=mode==='chat-guest'||mode==='chat-guest-match';
+  const roster=mode==='chat-roster';
+  const [failed,setFailed]=React.useState(true);
+  const actions=React.useMemo(()=>({
+    async messengerRequest(method,path){
+      if(mode==='chat-calls-error')throw Error('Call history unavailable');
+      if(path.startsWith('/v2/'))throw Error('Game suggestions unavailable');
+      if(path==='/messenger/rooms'&&roster)return new Promise(()=>{});
+      if(path.endsWith('/info'))return room;
+      if(path.startsWith('/users?'))return [{id:'peer',display_name:'Ada'}];
+      return {items:[],older:null,room};
+    },
+    removeChatDraft:async()=>setFailed(false),
+  }),[mode]);
+  const value={...context,p:{...p,account:guest?null:p.account,actions,myMatches:[match],
+    chatDrafts:mode==='chat-draft'&&failed?[{id:'retry',room:room.id,stamp:Date.now(),
+      text:'Saved reply',error:'Attachment is no longer available.'}]:[]},
+    callGame:mode==='chat-games'?{room:room.id,ready:false}:undefined};
+  return <Context.Provider value={value}>
+    {mode==='chat-calls-error'?<Calls onCall={()=>{}} onMessage={()=>{}}/>:
+      <Chats fill initialRoom={mode==='chat-games'||mode==='chat-draft'?room.id:''}
+        pickGame={mode==='chat-games'?1:0} friend="" friendCode="" onCall={()=>{}} openInvite={async()=>{}}
+        menu={guest?{open:()=>{},expanded:false}:undefined}
+        initialMembers={roster?JSON.stringify(['sample','peer']):undefined}
+        matchNavigation={roster||mode==='chat-guest-match'?{close:()=>{},actions:null}:undefined}/>}
   </Context.Provider>;
 }

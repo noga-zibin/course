@@ -53,14 +53,41 @@ def capture(device,stage,web):
             raised=sum(abs(r-34)+abs(g-42)+abs(b-61)<10 for r,g,b in right.getdata())
             if raised<right.width*right.height*.6:
                 problems.append(f'{name}: text field no longer fills the composer')
+    if not web and stage=='07-audio-viewer':
+        # Quick Look and the Android audio activity both hide the bright
+        # composer. An inbox row can have the same text as the file button.
+        if device in ('iphone','ipad'):
+            center=image.crop((width*3//8,image.height*3//8,width*5//8,image.height*5//8))
+            light=sum(min(rgb)>70 for rgb in center.getdata())
+            black=sum(max(rgb)<8 for rgb in center.getdata())
+            if light<75 or black<0.55*center.width*center.height:
+                problems.append(f'{name}: audio waveform missing')
+        else:
+            green=sum(g>105 and g>r*1.15 and g>b*2 for r,g,b in image.crop(
+                (width//6,image.height*2//5,width*5//6,image.height*3//5)).getdata())
+            if green<150:
+                problems.append(f'{name}: audio playback bar missing')
     if stage in ('05-photo-viewer','06-video-viewer'):
         # The reference media contains saturated red and blue bars. An open
         # player with an undecoded, black surface cannot pass a capture.
-        colors=image.resize((64,64)).getdata()
-        red=sum(r>180 and b<85 and g<85 for r,g,b in colors)
-        blue=sum(b>170 and r<85 and g<100 for r,g,b in colors)
-        if min(red,blue)<12:
-            problems.append(f'{name}: test pattern missing from viewer')
+        colors=list(image.resize((64,64)).getdata())
+        if name=='pixel-06-video-viewer.png':
+            # ExoPlayer dims the frame to 40% when playback controls appear.
+            # Require each stripe in its own column. This distinguishes the
+            # dimmed video from a black player with colored controls.
+            stripes=[(1,0,0),(0,1,0),(1,1,0),(0,0,1),(1,0,1),(0,1,1)]
+            for column,expected in enumerate(stripes):
+                matches=sum(
+                    all(value>75 if on else value<32 for value,on in zip(rgb,expected))
+                    for i,rgb in enumerate(colors)
+                    if 22<=i//64<42 and (i%64)*6//64==column)
+                if matches<12:
+                    problems.append(f'{name}: missing video stripe {column+1}')
+        else:
+            red=sum(r>180 and b<85 and g<85 for r,g,b in colors)
+            blue=sum(b>170 and r<85 and g<100 for r,g,b in colors)
+            if min(red,blue)<12:
+                problems.append(f'{name}: test pattern missing from viewer')
     image.save(current/name,optimize=True)
     reference=approved/name
     if not reference.exists():

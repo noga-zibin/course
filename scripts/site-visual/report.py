@@ -92,6 +92,13 @@ for name,report in counters.items():
             loc=report['fnMap'][idx]['loc']
         else:
             loc=report['branchMap'][idx]['loc']
+        # Navigation may discard the final pagehide callback. Positive
+        # hits seen on earlier screenshots belong in the execution total.
+        if kind=='b':
+            arm=int(key.split('.')[1])
+            report[kind][idx][arm]=max(1,report[kind][idx][arm])
+        else:
+            report[kind][idx]=max(1,report[kind][idx])
         linked[key]=[loc['start']['line'],image]
         counts['linked'+kind]+=1
     row['atCapture']=linked

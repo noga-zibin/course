@@ -85,3 +85,25 @@ for(const [mode,text] of Object.entries({
     if(mode==='reactions')await expect(page.getByTestId('match-reactions')).toContainText('Ada');
   });
 }
+
+for(const [mode,text] of Object.entries({
+  'guest-approvals':'Log in','chat-guest':'Continue to chats','chat-guest-match':'Continue to chats',
+  'chat-draft':'Attachment is no longer available.','chat-games':'Game suggestions unavailable',
+  'chat-roster':'Loading…','chat-inbox':'Tic-tac-toe','chat-calls-error':'Call history unavailable',
+})){
+  test('chat and access states · '+mode,async({page})=>{
+    await page.goto('/portal?visual-case=platform-'+mode);
+    await expect(page.getByText(text).first()).toBeVisible({timeout:6000});
+    if(mode==='chat-draft'){
+      await expect(page.getByRole('button',{name:/Open match/})).toBeInViewport();
+      await page.getByRole('button',{name:'Remove',exact:true}).click();
+      await expect(page.getByText(text)).toBeHidden();
+    }
+    if(mode==='chat-games'){
+      await expect(page.getByText('Waiting for others to join…')).toBeVisible();
+      await expect(page.getByRole('button',{name:/Share Tic-tac-toe match/})).toBeVisible();
+      await page.getByRole('button',{name:'Done',exact:true}).click();
+      await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
+    }
+  });
+}

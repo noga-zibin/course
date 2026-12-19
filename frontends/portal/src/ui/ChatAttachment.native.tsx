@@ -32,7 +32,7 @@ export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:stri
     </Dialog>}
   </>;
   return <>
-    <Button compact secondary disabled={pending} onPress={()=>perform(()=>run(async()=>{
+    <Button testID={kind==='movie'?'chat-open-video':'chat-open-file'} compact secondary disabled={pending} onPress={()=>perform(()=>run(async()=>{
       const directory=new Directory(Paths.cache,'chat-attachments');
       directory.create({idempotent:true});
       // External file receivers may still be reading after the share sheet closes.

@@ -132,7 +132,10 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'tone.wav'
     timeout: 15000
-- tapOn: 'tone.wav'
+# On the tablet the inbox also displays the filename. Open the attachment
+# button in the thread, not the inbox row which navigates back to the top.
+- tapOn:
+    id: 'chat-open-file'
 - waitForAnimationToEnd
 - runFlow:
     when:
