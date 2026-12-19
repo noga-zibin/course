@@ -6,9 +6,9 @@ mkdir -p "$tmp"
 # Small synthetic media, never real contacts, files or conversations.
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=240x180 -frames:v 1 "$tmp/pattern.png"
 ffmpeg -loglevel error -loop 1 -framerate 12 -i "$tmp/pattern.png" -t 3 -c:v libx264 -pix_fmt yuv420p "$tmp/clip.mp4"
-# The API 35 emulator's virtual H.264 decoder can output a black surface
-# under SwiftShader. Exercise the same frames through the software VP9 decoder.
-ffmpeg -loglevel error -loop 1 -framerate 12 -i "$tmp/pattern.png" -t 6 -c:v libvpx-vp9 -pix_fmt yuv420p "$tmp/clip.webm"
+# The API 35 emulator uses Goldfish for both H.264 and VP9. Use MPEG-4
+# Part 2 for the Android fixture so that decoding can run in software.
+ffmpeg -loglevel error -loop 1 -framerate 12 -i "$tmp/pattern.png" -t 6 -c:v mpeg4 -q:v 2 -pix_fmt yuv420p "$tmp/android.mp4"
 ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=1 "$tmp/tone.wav"
 git show df0eea39676a51127702ed711e67b5314cdb3a06:static/avatars/shop/ant.png > "$tmp/ant.png"
 python3 - "$tmp" <<'PY'
@@ -23,7 +23,7 @@ Path('frontends/portal/look.json').write_text(json.dumps({
 }))
 Path('frontends/portal/media.json').write_text(json.dumps([
   dict(name=name,mime=mimetypes.guess_type(name)[0],data=base64.b64encode((root/name).read_bytes()).decode())
-  for name in ['pattern.png','clip.mp4','tone.wav','clip.webm']]))
+  for name in ['pattern.png','clip.mp4','tone.wav','android.mp4']]))
 PY
 cp scripts/chat-visual/{fixture.tsx,mailbox.*.ts} frontends/portal/
 cd frontends/portal

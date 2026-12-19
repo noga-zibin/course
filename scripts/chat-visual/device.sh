@@ -28,6 +28,17 @@ case "$DEVICE" in
     adb shell wm density 420
     adb shell settings put secure show_ime_with_hard_keyboard 1
     adb install --no-streaming "$tmp/visual.apk"
+    # Keep a compositor capture for diagnosing emulator / driver differences.
+    # The comparison still requires the pattern in the Maestro screenshot.
+    (
+      for attempt in {1..900}; do
+        if compgen -G "$GITHUB_WORKSPACE/shots/*/flow/takeScreenshot/06-video-viewer.png" >/dev/null; then
+          adb exec-out screencap -p > "$GITHUB_WORKSPACE/shots/compositor.png"
+          break
+        fi
+        sleep 0.2
+      done
+    ) &
     app_id=fun.buildplay.debug
     ;;
 esac

@@ -48,6 +48,9 @@ appId: ${APP_ID}
 - takeScreenshot: 04-preview
 - tapOn: 'Send to Ada'
 - extendedWaitUntil:
+    notVisible: 'Send to Ada'
+    timeout: 15000
+- extendedWaitUntil:
     visible: 'Open photo'
     timeout: 15000
 - waitForAnimationToEnd
@@ -61,6 +64,9 @@ appId: ${APP_ID}
 - tapOn: 'Close dialog'
 - tapOn: 'Menu'
 - tapOn: 'Send to Ada'
+- extendedWaitUntil:
+    notVisible: 'Send to Ada'
+    timeout: 15000
 - extendedWaitUntil:
     visible: 'Play video'
     timeout: 15000
@@ -76,8 +82,12 @@ appId: ${APP_ID}
 - tapOn: 'Menu'
 - tapOn: 'Send to Ada'
 - extendedWaitUntil:
+    notVisible: 'Send to Ada'
+    timeout: 15000
+- extendedWaitUntil:
     visible: 'tone.wav'
     timeout: 15000
+- waitForAnimationToEnd
 - takeScreenshot: 07-audio
 - tapOn: 'Menu'
 - extendedWaitUntil:
@@ -103,6 +113,9 @@ appId: ${APP_ID}
 - waitForAnimationToEnd
 - tapOn: 'Menu'
 - tapOn: 'Send to Ada'
+- extendedWaitUntil:
+    notVisible: 'Send to Ada'
+    timeout: 15000
 - extendedWaitUntil:
     visible: 'tone.wav'
     timeout: 15000
