@@ -1,5 +1,4 @@
 const {chromium,webkit,expect}=require('@playwright/test');
-const fs=require('node:fs');
 const devices={
   iphone:[webkit,393,852,3,326],pixel:[chromium,412,915,420/160,346],
   ipad:[webkit,820,1180,2,380],laptop:[chromium,1440,900,1,0],
@@ -19,6 +18,14 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await expect(input).toBeVisible();
     await expect(page.getByTestId('chat-transcript').getByText('Good morning',{exact:true})).toBeVisible();
     await shot('01-history');
+    const thread=page.getByTestId("chat-transcript");
+    const pinned=page.getByTestId("chat-pinned-day");
+    await expect(pinned).toHaveText("Today");
+    const bar=await page.getByTestId("chat-bar").boundingBox();
+    expect(Math.abs((await pinned.boundingBox()).y-bar.y-bar.height)).toBeLessThan(2);
+    for(const text of ["Yesterday","Hi from yesterday","Good morning"]){
+      await expect(thread.getByText(text,{exact:true})).toBeInViewport({ratio:1});
+    }
     await input.click();
     // Browser automation has no OS keyboard. Model the remaining viewport.
     await page.setViewportSize({width,height:height-keyboard});
@@ -49,6 +56,8 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await shot('08-long');
     await transcript.evaluate(el=>el.scrollTop-=300);
     await shot('09-scroll');
+    await expect(pinned).toHaveText('Today');
+    await expect(pinned).toBeInViewport({ratio:1});
     await button('Emoji').click();
     await shot('10-emoji');
   }catch(error){await shot('error');throw error;}

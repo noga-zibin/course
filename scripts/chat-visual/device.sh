@@ -18,6 +18,9 @@ case "$DEVICE" in
     codesign --force --sign - --preserve-metadata=identifier,entitlements "$app"
     xcrun simctl install "$device" "$app"
     app_id=edu.columbia.gameportal.starter
+    xcrun simctl launch "$device" "$app_id"
+    sleep 6
+    xcrun simctl io "$device" screenshot "$GITHUB_WORKSPACE/shots/launch.png"
     ;;
   pixel)
     device=emulator-5554

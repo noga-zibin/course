@@ -1,0 +1,87 @@
+"""Compare each platform with its own reviewed baseline, pair native with web."""
+from pathlib import Path
+from PIL import Image, ImageChops, ImageDraw
+import json
+import sys
+
+inputs = Path(sys.argv[1])
+out = Path(sys.argv[2])
+approved = Path(__file__).parent / 'approved'
+stages = ['01-history','02-keyboard','03-sent','04-preview','05-photo','06-video',
+          '07-audio','08-long','09-scroll','10-emoji']
+viewers = [stage+'-viewer' for stage in stages[4:7]]
+devices = ['iphone','pixel','ipad','laptop']
+out.mkdir(parents=True, exist_ok=True)
+current = out/'current'
+current.mkdir(exist_ok=True)
+missing, changes, sizes = [], {}, {}
+
+
+def capture(device,stage,web):
+    platform = ('web-' if web else '') + device
+    src = inputs/'chat-web'/platform if web else inputs/('chat-'+device)
+    name = platform+'-'+stage+'.png'
+    candidates = list(src.rglob(stage+'.png')) or list(src.rglob('*-'+stage+'.png'))
+    if len(candidates)!=1:
+        missing.append(name)
+        return None
+    with Image.open(candidates[0]) as raw:
+        raw = raw.convert('RGB')
+        sizes[name] = raw.size
+        width = 720 if device=='laptop' else 440 if device=='ipad' else 360
+        image=raw.resize((width,round(raw.height*width/raw.width)),Image.Resampling.LANCZOS)
+    if not web:
+        # Clock, connectivity, battery and dynamic island vary by runner.
+        ImageDraw.Draw(image).rectangle((0,0,width,round(image.height*.035)),fill='#10141f')
+    image.save(current/name,optimize=True)
+    reference=approved/name
+    if not reference.exists():
+        changes[name]='new'
+    else:
+        with Image.open(reference) as previous:
+            if previous.size!=image.size:
+                changes[name]='resized'
+            else:
+                diff=ImageChops.difference(previous.convert('RGB'),image)
+                mask=diff.convert('L').point(lambda n: 255 if n>22 else 0)
+                changed=mask.histogram()[255]
+                if changed>max(30,image.width*image.height*.001):
+                    changes[name]=changed
+                    diff.save(out/('diff-'+name))
+                    previous.save(out/('before-'+name))
+    return image
+
+
+for device in devices:
+    for group,labels in [('messages',stages[:5]),('history',stages[5:]),('viewers',viewers)]:
+        row_width = 720 if device=='laptop' else 440 if device=='ipad' else 360
+        images=[]
+        for stage in labels:
+            for web in ([True] if device=='laptop' or group=='viewers' else [False,True]):
+                image=capture(device,stage,web)
+                if image:
+                    images.append((stage+(' web' if web else ' native'),image))
+        if not images:
+            continue
+        cols=2 if device=='laptop' else 3 if group=='viewers' else 4
+        height=max(im.height for _,im in images)+32
+        sheet=Image.new('RGB',(cols*(row_width+5),height*((len(images)+cols-1)//cols)), '#dee4ef')
+        draw=ImageDraw.Draw(sheet)
+        for i,(label,im) in enumerate(images):
+            x,y=(i%cols)*(row_width+5),(i//cols)*height
+            draw.text((x+4,y+4),label,fill='black',font_size=16)
+            sheet.paste(im,(x,y+26))
+        sheet.save(out/(device+'-'+group+'.jpg'),quality=92)
+
+for old in approved.glob('*.png'):
+    if old.name not in sizes and old.name not in missing:
+        missing.append(old.name)
+report={'captured':len(sizes),'missing':missing,'changes':changes,'pixels':sizes}
+(out/'review.json').write_text(json.dumps(report,indent=2))
+print(f"Captured {len(sizes)} screens. {len(changes)} changed, {len(missing)} missing.")
+if missing:
+    print('Missing:',', '.join(missing))
+    raise SystemExit(1)
+if changes:
+    print('Inspect the chat-review artifact before approving:',', '.join(changes))
+    raise SystemExit(2)

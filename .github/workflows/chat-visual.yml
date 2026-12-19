@@ -71,7 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         device: [iphone, ipad, pixel]
-    runs-on: ${{ matrix.device == 'pixel' && 'ubuntu-latest' || 'macos-26-intel' }}
+    runs-on: ${{ matrix.device == 'pixel' && 'ubuntu-latest' || 'macos-26' }}
     timeout-minutes: 18
     env:
       DEVICE: ${{ matrix.device }}
@@ -112,3 +112,23 @@ jobs:
             debug/**/*.png
             debug/**/maestro.log
           retention-days: 14
+  review:
+    if: always() && needs.bundle.result == 'success'
+    name: Compare reviewed chat screenshots
+    needs: [bundle, device, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'chat-*', path: captures}
+      - run: |
+          python3 -m pip install 'Pillow>=12,<13'
+          python3 scripts/chat-visual/compare.py captures review | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chat-review
+          path: review
+          retention-days: 30

@@ -1,7 +1,7 @@
 // Copied beside index.ts only in the disposable CI checkout. Use the actual
 // conversation UI, with a deterministic two-player mailbox and local files.
 import React,{useState} from 'react';
-import {Platform,StatusBar,View,Text} from 'react-native';
+import {StatusBar,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {Context} from './src/ui/context';
