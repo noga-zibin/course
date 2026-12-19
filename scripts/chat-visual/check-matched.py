@@ -7,6 +7,12 @@ stages = re.findall(r'^- takeScreenshot: (\S+)$',Path(__file__).with_name('flow.
 assert len(set(stages)) == len(stages) >= 13
 problems = []
 root = Path('captures')
+# Maestro can return a simulator's fixed portrait framebuffer even when
+# XCTest is interacting with a landscape viewport. Require both the
+# rotation and an actual control beyond the portrait width in the log.
+log = '\n'.join(p.read_text(errors='replace') for p in (root/'chat-wide').rglob('maestro.log'))
+wide_landscape = ('Set orientation LANDSCAPE_LEFT COMPLETED' in log and
+    any(int(x)>1032 for x in re.findall(r'accessibilityText=Send,.*?bounds=\[(\d+),',log)))
 for ios,android,width,height,keyboard in [
     ('iphone','pixel-phone',1179,2556,978),
     ('ipad','pixel-tablet',1640,2360,760),
@@ -22,6 +28,11 @@ for ios,android,width,height,keyboard in [
                 continue
             with Image.open(shots[0]) as image:
                 image.load()
+                if name=='wide' and image.size==(height,width) and wide_landscape:
+                    image = image.transpose(Image.Transpose.ROTATE_90)
+                    output = Path('oriented-wide')
+                    output.mkdir(exist_ok=True)
+                    image.save(output/shots[0].name)
                 w,h = image.size
                 # WebKit has no OS keyboard. Maestro rounds some Retina
                 # screenshots down by a single pixel on the simulator.

@@ -165,15 +165,36 @@ jobs:
 
   matched:
     needs: [bundle, web, device]
-    if: always() && inputs.matched_sizes && inputs.review_run == ''
+    if: always() && inputs.matched_sizes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - if: inputs.review_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.review_run }}
+        run: |
+          [[ "$SOURCE" =~ ^[0-9]+$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE"
+          gh api "$api" | jq -e '.head_branch=="main" and .path==".github/workflows/chat-visual.yml" and .status=="completed"'
+          gh api "$api/jobs" | jq -e '(["bundle","device (ipad)","device (iphone)","device (wide)","device (pixel-phone)","device (pixel-tablet)","device (pixel-wide)","web"] -
+            [.jobs[] | select(.conclusion=="success") | .name]) == []'
+          echo "Rechecking [existing captures]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$SOURCE)." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.review_run || github.run_id }}
           pattern: 'chat-{iphone,ipad,wide,pixel-*,web}'
           path: captures
       - run: |
           pip install 'Pillow>=12,<13'
           python3 scripts/chat-visual/check-matched.py | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chat-landscape-ios
+          path: oriented-wide/
+          if-no-files-found: ignore
+          retention-days: 14
