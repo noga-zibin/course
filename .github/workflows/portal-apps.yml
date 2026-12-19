@@ -17,10 +17,10 @@ on:
     paths: ['frontends/portal/**', '.github/workflows/portal-apps.yml', 'tests/fixtures/declarative/svg-grid.json', 'tests/performance/**']
 
 concurrency:
-  group: workflow-portal-apps:${{ github.ref }}
+  # Keep the active tester build and replace its pending successor on each push.
+  # An approved public IPA is tied to a specific run and must survive later pushes.
+  group: workflow-portal-apps:${{ inputs.public_candidate && github.run_id || github.ref }}
   cancel-in-progress: false
-  # Keep an approved public IPA in the queue when another portal change lands.
-  queue: max
 
 jobs:
   shared-client:

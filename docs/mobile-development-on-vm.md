@@ -131,6 +131,11 @@ that the apps remain running. Android also drives bundled pass-and-play through
 the native SVG scene, handoffs, restart restoration, completion and replay with
 network access disabled.
 
+Portal apps lets the current tester build finish and keeps only the newest
+pending build per branch. This covers both TestFlight and the rolling Android
+APK. A manual public IPA export has its own concurrency group because release
+approval refers to that exact run.
+
 ```bash
 gh workflow run portal-apps.yml --repo yoav-zibin/course --ref main
 gh run list --repo yoav-zibin/course --workflow portal-apps.yml --limit 5
