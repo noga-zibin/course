@@ -1,10 +1,12 @@
 """Send scenario IDs through the disposable simulator's app data directory."""
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+from xml.etree import ElementTree
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -33,6 +35,20 @@ def wait_for(field, value, seconds):
     raise RuntimeError(f'No device response for {field} {value}. Last result {read_result()}')
 
 
+def wait_for_launcher():
+    # A cold emulator can show this over an otherwise ready first frame.
+    # Verify both the package and the button before touching anything.
+    subprocess.run(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/launcher.xml'], check=True, timeout=15)
+    xml = subprocess.check_output(['adb', 'exec-out', 'cat', '/sdcard/launcher.xml'])
+    nodes = ElementTree.fromstring(xml).iter('node')
+    labels = {n.get('text'): n.get('bounds', '') for n in nodes if n.get('package') == 'android'}
+    if "Quickstep isn't responding" not in labels:
+        raise RuntimeError('Unexpected launcher dialog')
+    x, y, right, bottom = map(int, re.findall(r'\d+', labels['Wait']))
+    subprocess.run(['adb', 'shell', 'input', 'tap', str((x+right)//2), str((y+bottom)//2)], check=True)
+    time.sleep(1)
+
+
 def check_android_focus():
     # Quickstep owns the tablet taskbar. Stopping it moves Android's nav
     # buttons into the app, even if the activity still has focus.
@@ -41,6 +57,8 @@ def check_android_focus():
             ['adb','shell','dumpsys window | grep mCurrentFocus= || true'],text=True).strip()
         if 'fun.buildplay.debug' in focus and 'Not Responding' not in focus and 'Application Error' not in focus:
             return
+        if attempt == 0 and 'Application Not Responding: com.android.launcher3}' in focus:
+            wait_for_launcher()
         time.sleep(.6)
     raise RuntimeError('Unexpected foreground window: '+focus)
 

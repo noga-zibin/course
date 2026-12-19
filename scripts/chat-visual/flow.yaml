@@ -309,4 +309,15 @@ appId: ${APP_ID}
           timeout: 30000
       - assertVisible: '.*[Tt]one.*'
       - waitForAnimationToEnd
+# Opening the system player is asynchronous. Both the inbox and the
+# message already say tone.wav, but only the player shows the cache ID
+# assigned by bundle.sh in matched captures.
+- runFlow:
+    when:
+      true: ${DEVICE == 'pixel-phone' || DEVICE == 'pixel-tablet' || DEVICE == 'pixel-wide'}
+    commands:
+      - extendedWaitUntil:
+          visible: '.*a8888f08.*'
+          timeout: 30000
+      - waitForAnimationToEnd
 - takeScreenshot: 07-audio-viewer

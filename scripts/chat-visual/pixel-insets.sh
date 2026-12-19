@@ -1,19 +1,53 @@
 #!/bin/bash
-# adb can restart while the emulator configures the cutout and system
-# status bar independently. Boot still succeeds with just one applied.
+# Both journeys use the same disposable AOSP Pixel 7 emulator. The emulator
+# may enable its overlays after WindowManager has cached the display cutout.
+# An enabled overlay alone then leaves the header at either 28dp or 45dp.
 set -euo pipefail
-for attempt in {1..6}; do
+[[ ${GITHUB_ACTIONS:-} == true && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+for attempt in {1..4}; do
   adb wait-for-device
+  if adb root; then break; fi
+  sleep 2
+done
+adb wait-for-device
+[[ $(adb shell id -u | tr -d '\r') == 0 ]]
+
+pixel_overlays() {
+  local overlays
+  overlays=$(adb shell cmd overlay list --user 0 | tr -d '\r')
+  grep -Fx '[x] com.android.internal.emulation.pixel_7' <<< "$overlays" &&
+    grep -Fx '[x] com.android.systemui.emulation.pixel_7' <<< "$overlays"
+}
+
+for attempt in {1..6}; do
   for overlay in com.android.{internal,systemui}.emulation.pixel_7; do
     adb shell cmd overlay enable-exclusive --user 0 --category "$overlay" || break
   done
-  overlays=$(adb shell cmd overlay list --user 0 | tr -d '\r')
-  if grep -Fx '[x] com.android.internal.emulation.pixel_7' <<< "$overlays" &&
-     grep -Fx '[x] com.android.systemui.emulation.pixel_7' <<< "$overlays"; then
+  if pixel_overlays; then break; fi
+  sleep 2
+done
+pixel_overlays
+
+# Reload the Android framework once with the final display metrics and
+# overlays. Wait for the launcher before installing or starting BuildPlay.
+sleep 3
+adb shell stop
+adb shell setprop sys.boot_completed 0
+adb shell start
+for attempt in {1..60}; do
+  if [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
+    if ! adb shell dumpsys window | grep 'mCurrentFocus=.*com.android.launcher3'; then
+      sleep 2
+      continue
+    fi
+    pixel_overlays
+    adb shell dumpsys window displays | grep -Ei 'statusBars|displayCutout' | head -c 1500 || true
     exit 0
   fi
   sleep 2
 done
-echo "Missing Pixel 7 screen insets" >&2
-adb shell cmd overlay list --user 0
+echo 'Pixel launcher did not become ready' >&2
+adb shell dumpsys window displays
 exit 1

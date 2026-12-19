@@ -37,9 +37,11 @@ echo "export {uploadFile} from '../../fixture';" > src/platform/chat-share.nativ
 if [[ ${MATCHED_SIZES:-false} == true ]]; then
   sed -i "s/randomUUID()+'-'+clean/'a8888f08-95ae-4a01-851d-693a19271118-'+clean/" src/ui/ChatAttachment.native.tsx
   grep -q a8888f08 src/ui/ChatAttachment.native.tsx
-  # Some Android viewers are translucent. Hold the in-flight disabled
-  # state while Maestro inspects the viewer, so it cannot freeze the
-  # button halfway between its pending and enabled appearances.
+  # Android can freeze the underlying window as soon as the translucent
+  # player opens. Let the press finish painting first and keep the
+  # filename in its disabled state while Maestro inspects the player.
+  sed -i '/^          setOpeningViewer(true);/a\          await new Promise(resolve=>setTimeout(resolve,500));' src/ui/ChatAttachment.native.tsx
+  grep -q 'setTimeout(resolve,500)' src/ui/ChatAttachment.native.tsx
   sed -i "/^        setOpeningViewer(false);/i\        if(Platform.OS==='android')await new Promise(resolve=>setTimeout(resolve,30000));" src/ui/ChatAttachment.native.tsx
   grep -q 'setTimeout(resolve,30000)' src/ui/ChatAttachment.native.tsx
   # Freeze the blinking caret in matched captures only. Preserve focus,
