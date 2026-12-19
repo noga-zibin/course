@@ -531,6 +531,15 @@ def test_unoffered_tool_is_denied_before_dispatch(monkeypatch):
     assert sent[-1]["id"] == 40 and sent[-1]["error"]["code"] == -32601
 
 
+def test_paired_testers_split_one_specialist_budget_without_changing_permissions():
+    normal = set(command("test.service"))
+    paired = set(command("test.service", paired_tester=True))
+    assert paired - normal == {"CPUQuota=25%", "MemoryMax=400M", "TasksMax=32",
+                               "TemporaryFileSystem=/run/buildplay-work:size=64M,nr_inodes=2048,mode=1777 "
+                               "/dev/shm:size=8M,mode=1777"}
+    assert len(normal - paired) == 4
+
+
 def test_builder_login_only_shares_the_current_provider_access_token(tmp_path):
     home = tmp_path / ".codex"
     home.mkdir()

@@ -42,17 +42,19 @@ class CodexInterrupted(CodexError):
     """The runner can start a fresh session for the same request."""
 
 
-def command(unit, *, web_search=False, creation=False):
+def command(unit, *, web_search=False, creation=False, paired_tester=False):
     # No shared home, user identity, VM configuration or automation credentials.
     # The host mediates local API calls. The CLI needs DNS and the model provider.
+    share = 2 if paired_tester else 1
     properties = [
-        "CPUQuota=50%", "MemoryMax=800M", "MemorySwapMax=0", "TasksMax=64",
+        f"CPUQuota={50//share}%", f"MemoryMax={800//share}M", "MemorySwapMax=0", f"TasksMax={64//share}",
         "Nice=10", "IOSchedulingClass=idle", "UMask=0077", "LimitNOFILE=1024",
         "LimitCORE=0", "LimitFSIZE=32M", f"RuntimeMaxSec={CREATION_SECONDS + 60 if creation else 2700}", "TimeoutStopSec=3",
         "KillMode=control-group", "NoNewPrivileges=yes", "ProtectSystem=strict",
         "DynamicUser=yes", "ProtectHome=yes", "PrivateDevices=yes",
         # DynamicUser forces PrivateTmp and can mask a size limit mounted at /tmp.
-        f"TemporaryFileSystem={WORKSPACE}:size=128M,nr_inodes=4096,mode=1777 /dev/shm:size=16M,mode=1777",
+        f"TemporaryFileSystem={WORKSPACE}:size={128//share}M,nr_inodes={4096//share},mode=1777 "
+        f"/dev/shm:size={16//share}M,mode=1777",
         "PrivateIPC=yes", "RestrictRealtime=yes", "LockPersonality=yes", "RestrictNamespaces=yes",
         "ProtectControlGroups=yes", "ProtectKernelModules=yes", "RestrictSUIDSGID=yes",
         "ProtectProc=invisible", "ProtectKernelTunables=yes", "CapabilityBoundingSet=",
@@ -291,7 +293,7 @@ def builder_login(account):
     return {"accessToken": tokens["access_token"], "chatgptAccountId": tokens["account_id"]}
 
 
-def run_codex(user, instructions, prompt, *, web_search=False, **options):
+def run_codex(user, instructions, prompt, *, web_search=False, paired_tester=False, **options):
     import pwd
     account = pwd.getpwnam(user)
     if not account.pw_uid:
@@ -301,7 +303,8 @@ def run_codex(user, instructions, prompt, *, web_search=False, **options):
         login = builder_login(account)
         creation = options.get("creation_deadline") is not None and any(
             tool["name"] == "test_game_draft" for tool in options.get("tools", ()))
-        with subprocess.Popen(command(unit, web_search=web_search, creation=creation), stdin=subprocess.PIPE,
+        args = command(unit, web_search=web_search, creation=creation, paired_tester=paired_tester)
+        with subprocess.Popen(args, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
             session = Session(process)
             try:

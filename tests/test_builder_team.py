@@ -571,19 +571,25 @@ def test_interrupted_tester_resumes_the_same_rules_and_preserves_an_audit(monkey
 
 
 def test_large_checklist_keeps_sections_provisional_until_full_replay(monkeypatch):
+    from threading import Barrier
+
     mechanics = [f"Choice {i}" for i in range(15)]
     assignments = []
     reports = []
+    concurrent = Barrier(2, timeout=10)
 
     def respond(instructions, prompt, **options):
         section = json.loads(prompt)["plan"]["mechanics"]
         assignments.append(section)
+        assert options["paired_tester"] and options["tools"] == [team.EXPLORE]
         assert "Number its mechanics locally" in instructions
         assert not build.cases and not build.results and build.authorized is None
-        if len(assignments) == 2:
-            options["advance"]('{"defect":"confirmed issue"}')
+        if len(assignments) <= 2:
+            concurrent.wait()
+            if section == mechanics[7:]:
+                options["advance"]('{"defect":"confirmed issue"}')
         cases = [{"script": item, "mechanic": i} for i, item in enumerate(section, 1)]
-        gap = "Check the uncommon branch" if len(assignments) == 1 else ""
+        gap = "Check the uncommon branch" if section == mechanics[:7] else ""
         advance = options["advance"]
         assert advance(json.dumps({"cases": cases, "missing_evidence": gap, "defect": ""}))[1] is team.SUITE
         assert advance('{"cases":[],"defect":""}') is None
@@ -609,7 +615,8 @@ def test_large_checklist_keeps_sections_provisional_until_full_replay(monkeypatc
     draft = {"server_code": "fixed", "declarative_ui": {"ui_code": "render"}}
     build.validate(draft)
     build.validate(draft, ui=True)
-    assert assignments == [mechanics[:7], mechanics[7:], mechanics[7:]]
+    assert sorted(assignments[:2], key=len) == [mechanics[:7], mechanics[7:]]
+    assert assignments[2:] == [mechanics[7:]]
     assert reports == [(7, "first", False), (8, "incompatible", False),
                        (15, "incompatible", False), (15, "fixed", False), (15, "fixed", True)]
     assert build.prior_findings[0]["tester_uncertainties"] == ["Check the uncommon branch"]

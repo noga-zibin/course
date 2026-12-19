@@ -1,8 +1,10 @@
 """Per-request Build specialists and evidence. Only the host can advance a gate."""
 import base64
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+from threading import Lock
 
 from game_platform import game_builder_mechanics as checks
 from game_platform.build_policy import CompactedReview, TransientBuildError, verify_revision
@@ -285,7 +287,9 @@ class BuildTeam:
         self.isolation = isolation
         self.messages = messages
         self.trace = trace
-        self.refresh = refresh
+        self._refresh = refresh
+        self._state_lock = Lock()
+        self._validation_lock = Lock()
         self.count = self.reviews = self.repairs = 0
         self.plan = None
         self.cases = []
@@ -304,12 +308,19 @@ class BuildTeam:
         self.pending_tests = ""
         self.invalid_fixtures = set()
 
-    def specialist(self, role, instructions, context, schema, *, advance=None, inputs=(), search=False, probe=None):
-        if self.count >= MAX_SPECIALISTS:
-            raise ValueError("The sandboxed specialist limit was reached.")
-        self.count += 1
-        self.trace("specialist", role=role, number=self.count)
-        self.refresh()
+    def refresh(self):
+        with self._state_lock:
+            self._refresh()
+
+    def specialist(self, role, instructions, context, schema, *, advance=None, inputs=(), search=False,
+                   probe=None, paired_tester=False):
+        with self._state_lock:
+            if self.count >= MAX_SPECIALISTS or (
+                    paired_tester and self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews)):
+                raise ValueError("The sandboxed specialist limit was reached.")
+            self.count += 1
+            self.trace("specialist", role=role, number=self.count)
+            self._refresh()
         prompt = encode(context)
         if len(prompt.encode()) > 400_000:
             raise ValueError("The specialist input is too large. Shorten the source or test scripts.")
@@ -325,6 +336,7 @@ class BuildTeam:
                                schema=schema, inputs=inputs, security_review=role == "review",
                                tools=[EXPLORE] if probe else [], call_tool=probe, web_search=search,
                                effort="high" if role == "review" else "medium",
+                               **({"paired_tester": True} if paired_tester else {}),
                                advance=advance, timeout_seconds=TESTER_SECONDS if role == "tests" else SPECIALIST_SECONDS)
         except CompactedReview as exc:
             if role != "review" or self.reviews >= MAX_REVIEWS:
@@ -363,9 +375,10 @@ class BuildTeam:
         self.trace("mechanics_locked", count=len(plan["mechanics"]))
 
     def repair(self):
-        if self.repairs >= MAX_REPAIRS:
-            raise ValueError(f"{MAX_REPAIRS} automatic repairs did not resolve the validation errors.")
-        self.repairs += 1
+        with self._state_lock:
+            if self.repairs >= MAX_REPAIRS:
+                raise ValueError(f"{MAX_REPAIRS} automatic repairs did not resolve the validation errors.")
+            self.repairs += 1
 
     def _initial_tests(self, draft):
         mechanics = self.plan["mechanics"]
@@ -374,13 +387,26 @@ class BuildTeam:
             return self._write_tests(draft)
         # Each specialist gets a compact local checklist and the complete rules.
         # Section results are provisional. Only a full rerun can populate results.
+        sections = [(i * len(mechanics) // groups, (i+1) * len(mechanics) // groups) for i in range(groups)]
+        missing = [(first, end) for first, end in sections if first not in self.test_sections]
+        # Overlap model latency only. Join both workers before changing the
+        # candidate or advancing the job. Preserve successful siblings on error.
+        for offset in range(0, len(missing), 2):
+            errors = []
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                pending = {}
+                for first, end in missing[offset:offset+2]:
+                    self.trace("test_section", first=first + 1, last=end)
+                    pending[first] = pool.submit(self._write_tests, draft, section=(first, end, groups))
+                for first, future in pending.items():
+                    try:
+                        self.test_sections[first] = future.result()
+                    except ValueError as exc:
+                        errors.append(str(exc))
+            if errors:
+                raise ValueError("\n".join(errors))
         combined = []
-        for index in range(groups):
-            first = index * len(mechanics) // groups
-            end = (index + 1) * len(mechanics) // groups
-            if first not in self.test_sections:
-                self.trace("test_section", first=first + 1, last=end)
-                self.test_sections[first] = self._write_tests(draft, section=(first, end, groups))
+        for first, _ in sections:
             combined.extend({**case, "mechanic": first + case["mechanic"]} for case in self.test_sections[first])
         # Keep every accepted test across rule repairs. Always run them against
         # the final source and check the combined case, step and coverage limits.
@@ -435,9 +461,10 @@ class BuildTeam:
                 bound = bind_replay(args, self.example if args.get("seeds", 1) == 1 else None)
             except ValueError as exc:
                 return {"error": str(exc)}
-            return checks.explore_position(draft, players=args.get("players"), seed=args.get("seed"),
-                                           script=bound.get("script"), seeds=args.get("seeds", 1),
-                                           checkpoint=checkpoint, ui=bool(presentation))
+            with self._validation_lock:
+                return checks.explore_position(draft, players=args.get("players"), seed=args.get("seed"),
+                                               script=bound.get("script"), seeds=args.get("seeds", 1),
+                                               checkpoint=checkpoint, ui=bool(presentation))
 
         def run(raw):
             nonlocal attempts, cases, failed, previous, audited, completed
@@ -473,9 +500,10 @@ class BuildTeam:
                             or len({digest(case) for case in extra}) < len(extra)):
                         raise ValueError("Replace each disqualified fixture with a distinct new edge case "
                                          "for the same mechanic. Retain the original test intent.")
-                logic_report = report = checks.verify(draft, plan["mechanics"], cases)
-                if report["ok"] and presentation:
-                    report = checks.verify(draft, plan["mechanics"], cases, ui=True)
+                with self._validation_lock:
+                    logic_report = report = checks.verify(draft, plan["mechanics"], cases)
+                    if report["ok"] and presentation:
+                        report = checks.verify(draft, plan["mechanics"], cases, ui=True)
                 if report["ok"]:
                     if section and report["steps"] > checks.MAX_STEPS // groups:
                         raise ValueError("Shorten fixture setup or use fewer replay steps in this section.")
@@ -577,7 +605,8 @@ class BuildTeam:
                              "The host retains and reruns all other cases. Report a concrete defect if present.")
             context.update(failing_case=cases[failed - 1], case_number=failed)
         try:
-            self.specialist("tests", instructions, context, FIX_CASE if failed else SUITE, advance=run, probe=probe)
+            self.specialist("tests", instructions, context, FIX_CASE if failed else SUITE,
+                            advance=run, probe=probe, paired_tester=bool(section))
         except (EvidenceGap, TransientBuildError) as exc:
             if isinstance(exc, TransientBuildError):
                 self.trace("tester_interrupted", audited=audited, case=failed)
@@ -592,8 +621,9 @@ class BuildTeam:
         if not completed:
             raise ValueError("No executable acceptance tests were completed.")
         if uncertainties:
-            self.prior_findings.append({"area": "tests", "tester_uncertainties": uncertainties,
-                                        "mechanics": plan["mechanics"]})
+            with self._state_lock:
+                self.prior_findings.append({"area": "tests", "tester_uncertainties": uncertainties,
+                                            "mechanics": plan["mechanics"]})
         if section:
             return completed
         self.cases = completed

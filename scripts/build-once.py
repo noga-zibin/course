@@ -19,10 +19,12 @@ import uvicorn
 
 ROOT = Path(__file__).resolve().parents[1]
 START = time.monotonic()
+OUTPUT_LOCK = threading.Lock()
 
 
 def note(event, **fields):
-    print(json.dumps(dict(seconds=round(time.monotonic()-START, 1), event=event, **fields)), flush=True)
+    with OUTPUT_LOCK:
+        print(json.dumps(dict(seconds=round(time.monotonic()-START, 1), event=event, **fields)), flush=True)
 
 
 PREFIX = "(buildplay-store "
@@ -156,7 +158,8 @@ def run(work, sock, args):
             creation_units.append(unit)
         args_cli = command(unit, **kwargs)
         runtime = next(arg for arg in args_cli if arg.startswith("RuntimeMaxSec="))
-        note('session', unit=unit, creation=bool(kwargs.get("creation")), runtime=runtime)
+        note('session', unit=unit, creation=bool(kwargs.get("creation")), runtime=runtime,
+             paired=bool(kwargs.get("paired_tester")))
         return ['sudo','-n', *args_cli]
     cli.command = isolated
     models = []
