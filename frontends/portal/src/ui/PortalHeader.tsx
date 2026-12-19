@@ -5,7 +5,7 @@ import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import type {Account,AttentionCounts} from '../core/types';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 import {copyText,t} from '../platform/i18n';
-import {colors} from './components';
+import {colors,drawerRowGap} from './components';
 
 import {NavigationGlyph} from './NavigationGlyph';
 import {DOCKED_REPORT_BUTTON_WIDTH} from './bugPosition';
@@ -99,7 +99,7 @@ export function PortalDrawerItems({menu=drawerItems,gamesLabel,matchesLabel,onGa
     leaderboard:[copyText('Leaderboard'),onLeaderboard], record:[copyText('My record'),onRecord],
     build:[copyText('Build'),onBuild], approvals:[copyText('Approvals'),onApprovals],
   } as const;
-  return <View testID="drawer-items" style={{gap:5}}>
+  return <View testID="drawer-items" style={{gap:drawerRowGap}}>
     {menu.map(kind=>{
       if(kind==='store'||kind==='account'||kind==='notifications')
         return <AccountActions key={kind} {...actions} only={kind}/>;

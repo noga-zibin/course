@@ -83,6 +83,19 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
     const approvals=page.getByTestId('header-approvals');
     await expect(approvals).toHaveAttribute('aria-current','page');
     await expect(analytics).toBeInViewport({ratio:1});
+    const drawer=page.getByTestId('portal-drawer');
+    const close=drawer.getByRole('button',{name:'Close dialog',exact:true});
+    const top=(await drawer.boundingBox())!.y;
+    expect((await close.boundingBox())!.y-top).toBeLessThan(25);
+    async function checkSpacing(){
+      const [build,approval,last]=await Promise.all([page.getByTestId('header-build'),approvals,analytics]
+        .map(row=>row.boundingBox()));
+      const gap=approval!.y-build!.y-build!.height;
+      expect(Math.abs(last!.y-approval!.y-approval!.height-gap)).toBeLessThan(1);
+      expect(Math.abs(last!.width-approval!.width)).toBeLessThan(1);
+    }
+    await checkSpacing();
+    await test.info().attach('Trusted menu',{body:await drawer.screenshot(),contentType:'image/png'});
     await page.setViewportSize({width:390,height:600});
     const scroll=page.getByTestId('portal-dialog-scroll');
     await expect.poll(()=>scroll.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeGreaterThan(100);
@@ -103,6 +116,7 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
     }else await scroll.evaluate(node=>{node.scrollTop=node.scrollHeight;});
     await expect(approvals).toBeInViewport({ratio:1});
     await expect(analytics).toBeInViewport({ratio:1});
+    await checkSpacing();
     expect((await analytics.boundingBox())!.y).toBe(start);
     if(isMobile)await expect.poll(()=>thumb.evaluate(node=>node.offsetTop)).toBeGreaterThan(10);
   });
