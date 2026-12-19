@@ -50,9 +50,6 @@ appId: ${APP_ID}
 - waitForAnimationToEnd
 - takeScreenshot: 02-keyboard
 - tapOn: 'Send'
-- extendedWaitUntil:
-    visible: '.*Typing a reply.*'
-    timeout: 15000
 # On iOS Maestro can report a failed hideKeyboard after the keyboard has
 # already disappeared. Dismiss it with a tap in the transcript instead.
 - runFlow:
@@ -66,6 +63,24 @@ appId: ${APP_ID}
       platform: Android
     commands:
       - hideKeyboard
+- waitForAnimationToEnd
+# The draft can still match immediately after Send. Wait for the reply in
+# the transcript, then for the independently polled inbox on split layouts.
+- extendedWaitUntil:
+    visible:
+      text: '.*Typing a reply.*'
+      below: '.*Good morning.*'
+      above: 'Message.*'
+    timeout: 15000
+- runFlow:
+    when:
+      visible: 'New chat'
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: '.*Typing a reply.*'
+            above: '.*Hi from yesterday.*'
+          timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: 03-sent
 - tapOn: 'Menu'
