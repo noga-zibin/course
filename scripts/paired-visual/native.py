@@ -32,6 +32,21 @@ def wait_for(field, value, seconds):
     raise RuntimeError(f'No device response for {field} {value}. Last result {read_result()}')
 
 
+def check_android_focus():
+    # Quickstep occasionally stalls after switching to a new display size.
+    # Dismiss only the emulator launcher error. Never hide a client failure.
+    for attempt in range(3):
+        focus = subprocess.check_output(
+            ['adb','shell','dumpsys window | grep mCurrentFocus= || true'],text=True).strip()
+        if 'com.android.launcher3' not in focus and 'Not Responding' not in focus and 'Application Error' not in focus:
+            return
+        if 'com.android.launcher3' in focus:
+            print('Replacing stalled emulator launcher',focus,flush=True)
+            subprocess.run(['adb','shell','am','force-stop','com.android.launcher3'],check=True)
+        time.sleep(.6)
+    raise RuntimeError('Unexpected foreground window: '+focus)
+
+
 def screenshot(name):
     path = shots/(name+'.png')
     if android:
@@ -43,6 +58,8 @@ def screenshot(name):
 errors = []
 try:
     wait_for('ready', True, 120)
+    if android:
+        subprocess.run(['adb','shell','am','force-stop','com.android.launcher3'],check=True)
     for index,key in enumerate(keys):
         if android:
             subprocess.run(['adb','shell',f'echo -n {index} > {folder}/request.txt; chmod 644 {folder}/request.txt'],check=True)
@@ -52,6 +69,8 @@ try:
         print(index,key,result.get('failure') or 'OK',flush=True)
         if result['key']!=key or result.get('failure'):
             errors.append(result)
+        if android:
+            check_android_focus()
         screenshot(f'{index:03}')
 except Exception:
     screenshot('debug')
