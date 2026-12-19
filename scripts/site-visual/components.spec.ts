@@ -39,3 +39,18 @@ for(const state of ['boards','invalid','visitors','ranked','unranked']){
     }
   });
 }
+
+for(const [variant,message] of Object.entries({
+  error:'Challenge unavailable',loading:'Loading…',failed:'Daily rankings unavailable',
+  rejected:'Your ranked result could not be verified.',ranked:'Rank #2',
+})){
+  test('daily seed result · '+variant,async({page,baseURL})=>{
+    if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
+    await page.goto('/portal?visual-case=seed-'+variant);
+    await expect(page.getByText(message).first()).toBeVisible();
+    if(['ranked','rejected'].includes(variant)){
+      await expect(page.getByText('This Daily Seed has ended.')).toBeVisible();
+      await expect(page.getByTestId('daily-seed-banner')).toHaveCount(4);
+    }
+  });
+}

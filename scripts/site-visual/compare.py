@@ -68,7 +68,7 @@ def compare(root):
     changes=[]
     reviews=[]
     for group in sorted(set(grouped)|set(baseline)):
-        before,after=baseline[group],grouped[group]
+        before,after=baseline.get(group,[]),grouped.get(group,[])
         for kind,source,targets in [('added',after,before),('missing',before,after)]:
             for name,sample in source:
                 if not any(close(sample,other) for _,other in targets):

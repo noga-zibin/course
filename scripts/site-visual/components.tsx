@@ -4,6 +4,7 @@ import React from 'react';
 import {View} from 'react-native';
 import Svg,{Circle} from 'react-native-svg';
 import {Context} from './src/ui/context';
+import {DailySeedPage,DailySeedLeaderboardDialog,DailySeedBanner} from './src/ui/DailySeed';
 import {DailyPanel} from './src/ui/DailyPanel';
 import {JoinCodeShareCard} from './src/ui/JoinCode';
 import {ErrorBoundary} from './src/ui/ErrorBoundary';
@@ -60,7 +61,7 @@ function Graphics(){
 export default function Cases(){
   return <Context.Provider value={context}>
     <View testID="visual-case" style={{flex:1,gap:12,padding:14,backgroundColor:colors.background}}>
-      {state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
+      {state.startsWith('seed-')?<SeedState/>:state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
         state==='ranked'||state==='unranked'?<GameLeaderboard gameId="tictactoe"/>:
         state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:<>
         <DailyPanel/><JoinCodeShareCard matchId="sample"/>
@@ -103,7 +104,33 @@ function Boards(){
 
 function Guests(){
   return <Context.Provider value={{...context,p:{...context.p,account:null}}}>
+    <DailySeedPage/>
     <Chats initialRoom="" friend="" friendCode="" onCall={()=>{}} openInvite={async()=>{}}/>
     <Calls onCall={()=>{}} onMessage={()=>{}}/>
+  </Context.Provider>;
+}
+
+
+function SeedState(){
+  const date='2026-12-18';
+  const actions={...context.p.actions,
+    async dailySeedToday(){
+      if(state==='seed-error')throw Error('Challenge unavailable');
+      return {date,status:state==='seed-rejected'?'rejected':'ranked',
+        result:{kind:'win',rank:2,prize_tokens:15}};
+    },
+    async dailySeedLeaderboard(){
+      if(state==='seed-loading')return new Promise(()=>{});
+      throw Error('Daily rankings unavailable');
+    },
+  };
+  return <Context.Provider value={{...context,p:{...context.p,actions}}}>
+    {state==='seed-error'?<DailySeedPage/>:state==='seed-loading'||state==='seed-failed'?
+      <DailySeedLeaderboardDialog visible onClose={()=>{}}/>:
+      <View style={{gap:20}}>
+        {[{ranked:false},{ranked:true,cloud_pending:true},{ranked:true,yesterday:true},{ranked:true}].map((row,i)=>
+          <DailySeedBanner key={i} match={{id:String(i),status:'over',cloud_pending:row.cloud_pending,
+            dailySeed:{ranked:row.ranked,date:row.yesterday?'2026-12-17':date}}}/>)}
+      </View>}
   </Context.Provider>;
 }

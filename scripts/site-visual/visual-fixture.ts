@@ -82,17 +82,57 @@ async function capture(page:Page,line:number){
     const sites=new Set<string>(),visited=new Set<any>(),elements:string[]=[];
     const overflow:string[]=[];
     const controls=new Set<string>();
+    const graphics:string[]=[];
+    // React can leave a DOM node pointing to the previous render. Index
+    // host elements from the committed tree, including modal portals.
+    const currentHosts=new Map<Element,any>();
+    const roots=new Set();
+    const host=(el:Element)=>{
+      if(currentHosts.has(el))return currentHosts.get(el);
+      const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
+      if(!key)return;
+      let root=(el as any)[key];
+      while(root?.return)root=root.return;
+      const current=root?.stateNode?.current;
+      if(current&&!roots.has(current)){
+        roots.add(current);
+        const pending=[current];
+        while(pending.length){
+          const fiber=pending.pop();
+          if(fiber.stateNode instanceof Element)currentHosts.set(fiber.stateNode,fiber);
+          if(fiber.child)pending.push(fiber.child);
+          if(fiber.sibling)pending.push(fiber.sibling);
+        }
+      }
+      return currentHosts.get(el);
+    };
     const visible=(el:Element)=>{
       const rect=el.getBoundingClientRect();
       const l=Math.max(0,rect.x),r=Math.min(innerWidth,rect.right),t=Math.max(0,rect.y),b=Math.min(innerHeight,rect.bottom);
-      if(r<=l||b<=t||!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
-      const at=document.elementFromPoint((l+r)/2,(t+b)/2);
-      return at&&(el.contains(at)||at.contains(el));
+      if(r<l||b<t||!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
+      const hit=(x:number,y:number)=>{
+        const at=document.elementFromPoint(x,y);
+        return at&&(el.contains(at)||at.contains(el));
+      };
+      if(r>l&&b>t&&hit((l+r)/2,(t+b)/2))return true;
+      // A visible outline often has an empty center. Horizontal strokes
+      // can even have a zero-height bounding box. Sample the actual path.
+      if(!(el instanceof SVGGeometryElement)||el.closest('defs,clipPath,mask'))return false;
+      const transform=el.getScreenCTM();
+      if(!transform)return false;
+      try{
+        const length=el.getTotalLength();
+        for(const fraction of [.125,.375,.625,.875]){
+          const point=el.getPointAtLength(length*fraction).matrixTransform(transform);
+          if(document.elementFromPoint(point.x,point.y)===el)return true;
+        }
+      }catch{ /* Empty path. */ }
+      return false;
     };
     for(const el of document.querySelectorAll('body *')){
       if(!visible(el))continue;
-      const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
-      let fiber=key&&(el as any)[key];
+      if(el instanceof SVGGeometryElement)graphics.push(el.outerHTML);
+      let fiber=host(el);
       while(fiber&&!visited.has(fiber)){
         visited.add(fiber);
         const id=fiber.memoizedProps?.['data-bp-site'];
@@ -111,10 +151,17 @@ async function capture(page:Page,line:number){
         Math.round(rect.left),Math.round(rect.top),el.getAttribute('aria-checked'),el.getAttribute('aria-expanded'),
         el.getAttribute('aria-selected'),el.getAttribute('aria-disabled'),el===document.activeElement].join('/'));
     }
-    return {sites:[...sites].sort(),elements,overflow,labels:[...controls],text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY};
+    return {sites:[...sites].sort(),elements,graphics,overflow,labels:[...controls],text:document.body.innerText,width:innerWidth,height:innerHeight,y:scrollY};
   }).catch(()=>null);
   if(!shot||(!shot.text&&!shot.elements.length))return;
-  const signature=createHash('sha256').update(JSON.stringify(shot)).digest('hex');
+  const signatureHash=createHash('sha256').update(JSON.stringify(shot));
+  if(info.file.endsWith('compat.spec.ts')){
+    for(const frame of page.frames().filter(frame=>frame.url()==='about:srcdoc')){
+      const state=await frame.evaluate(()=>[document.body?.innerText,...Array.from(document.querySelectorAll('input'),el=>el.value)]).catch(()=>[]);
+      signatureHash.update(JSON.stringify(state));
+    }
+  }
+  const signature=signatureHash.digest('hex');
   if(seen.has(signature))return;
 
   const spec=path.basename(info.file,'.spec.ts');

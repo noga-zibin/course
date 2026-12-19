@@ -53,6 +53,14 @@ def capture(device,stage,web):
             raised=sum(abs(r-34)+abs(g-42)+abs(b-61)<10 for r,g,b in right.getdata())
             if raised<right.width*right.height*.6:
                 problems.append(f'{name}: text field no longer fills the composer')
+    if stage in ('05-photo-viewer','06-video-viewer'):
+        # The reference media contains saturated red and blue bars. An open
+        # player with an undecoded, black surface cannot pass a capture.
+        colors=image.resize((64,64)).getdata()
+        red=sum(r>180 and b<85 and g<85 for r,g,b in colors)
+        blue=sum(b>170 and r<85 and g<100 for r,g,b in colors)
+        if min(red,blue)<12:
+            problems.append(f'{name}: test pattern missing from viewer')
     image.save(current/name,optimize=True)
     reference=approved/name
     if not reference.exists():

@@ -7,7 +7,16 @@ for(const file of ['tools/portal-startup.js','static/declarative-ui.js','static/
   'static/site-bug-report.js','static/tutorial-frame.js','static/shared/activity-timestamp.js',
   'static/shared/bug-report-outbox.js','static/shared/call-engine.js','static/shared/device-storage.js']){
   const instrument=createInstrumenter({compact:true,coverageGlobalScope:'globalThis',coverageGlobalScopeFunc:false});
-  const code=instrument.instrumentSync(fs.readFileSync(file,'utf8'),file);
+  const source=fs.readFileSync(file,'utf8');
+  let code=instrument.instrumentSync(source,file);
+  if(file==='static/tutorial-frame.js'){
+    // bootstrap.toString() runs in a separate sandbox which does not have
+    // access to the parent document's Istanbul counter function. Serialize
+    // the original function and leave its isolated counters at zero.
+    const bootstrap=source.slice(source.indexOf('function bootstrap('),source.indexOf('function documentSource('));
+    if(!code.includes('bootstrap.toString()'))throw Error('Tutorial bootstrap changed');
+    code=code.replace('bootstrap.toString()',()=>JSON.stringify(bootstrap));
+  }
   fs.writeFileSync(file,code);
   fs.writeFileSync('evidence/inventory/'+file.replaceAll('/','_')+'.coverage.json',JSON.stringify(instrument.lastFileCoverage()));
 }

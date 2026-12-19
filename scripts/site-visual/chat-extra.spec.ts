@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {createUser,loginAs,stubEmptyInbox,uniqueName} from './helpers';
+import {createUser,loginAs,stubEmptyInbox,uniqueName,selectDrawerItem} from './helpers';
 
 test.beforeEach(async({page})=>{
   // Intentional server errors may open the real diagnostic consent dialog.
@@ -93,12 +93,20 @@ for(const mode of ['Audio','Video']){
     await page.addInitScript(()=>{
       const canvas=document.createElement('canvas');
       const ctx=canvas.getContext('2d')!;
-      ctx.fillStyle='#1b726d';ctx.fillRect(0,0,300,150);
-      ctx.fillStyle='white';ctx.font='24px sans-serif';ctx.fillText('Camera fixture',50,80);
+      const draw=()=>{
+        ctx.fillStyle='#1b726d';ctx.fillRect(0,0,300,150);
+        ctx.fillStyle='white';ctx.font='20px sans-serif';ctx.fillText('Camera fixture',80,80);
+      };
       Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{
         getUserMedia:async({video}:{video:boolean})=>{
           const stream=new AudioContext().createMediaStreamDestination().stream;
-          if(video)stream.addTrack(canvas.captureStream(5).getVideoTracks()[0]);
+          if(video){
+            const track=canvas.captureStream(5).getVideoTracks()[0];
+            stream.addTrack(track);
+            // Keep painting until playback actually starts in the attached video.
+            const ticker=setInterval(()=>track.readyState==='ended'?clearInterval(ticker):draw(),150);
+            draw();
+          }
           return stream;
         },
       }});
@@ -108,6 +116,11 @@ for(const mode of ['Audio','Video']){
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
     await button(mode+' call').click();
     await expect(page.getByText('Waiting for others to join…',{exact:true})).toBeVisible();
+    if(mode==='Video'){
+      const preview=page.locator('video').first();
+      await expect(preview).toHaveJSProperty('videoWidth',300);
+      await expect(preview).toBeInViewport();
+    }
     await button('Mute').click();
     await expect(button('Unmute')).toBeEnabled();
     if(mode==='Video'){
@@ -247,4 +260,30 @@ test('older group calls, participants and muting an unread room from the inbox',
     await expect(button(action)).toBeVisible();
     await button('Close dialog').click();
   }
+});
+
+test('mixed script group, long name and typed reply in right-to-left mode',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Bilingual'));
+  await loginAs(page,user);
+  await page.goto('/portal');
+  await selectDrawerItem(page,'account');
+  const account=page.getByRole('dialog',{name:'Your account'});
+  await account.getByRole('button',{name:/Theme:.*Game Night/}).click();
+  await account.getByRole('button').filter({hasText:'العربية'}).last().click();
+  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  await page.keyboard.press('Escape');
+  const room={id:'e'.repeat(64),title:'أصدقاء في نيويورك — Friday afternoon conversation',
+    members:{[user.id]:'Sam',peer:'آدم',third:'Noa'}};
+  const thread='/messenger/rooms/'+room.id;
+  await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
+  await page.route('**/messenger/acknowledge',r=>r.fulfill({json:{ok:true}}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{room,older:null,
+    items:[{id:'welcome',sender:'peer',room,stamp:Date.now()-60000,kind:'text',text:'مرحباً — 8 PM?'}]}}));
+  await page.goto('/portal#chat='+room.id);
+  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  await expect(page.getByTestId('chat-transcript')).toContainText('8 PM');
+  const input=page.getByTestId('chat-layout').getByRole('textbox').last();
+  await input.fill('نعم — 8 PM');
+  await expect(input).toBeInViewport();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width+1);
 });

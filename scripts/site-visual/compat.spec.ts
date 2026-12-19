@@ -1,0 +1,71 @@
+import {test,expect} from '@playwright/test';
+
+test.beforeEach(async({page,baseURL})=>{
+  if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
+  await page.route('**/visual-host',route=>route.fulfill({contentType:'text/html',body:
+    '<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#10141f;color:white}main,iframe{width:100%;height:100vh;border:0}</style><main></main>'}));
+  await page.goto('/visual-host');
+});
+
+test('sandboxed tutorial localizes its heading and input label',async({page})=>{
+  await page.addScriptTag({url:'/static/tutorial-frame.js'});
+  await page.evaluate(()=>{
+    const frame=document.createElement('iframe');
+    frame.title='Tutorial';
+    frame.setAttribute('sandbox','allow-scripts');
+    frame.srcdoc=(window as any).TutorialFrame.documentSource(
+      '<style>body{background:#10141f;color:white;font:18px sans-serif;padding:20px}input{padding:12px}</style>'+
+      '<h1>Practice</h1><label>Move<input aria-label="Move" placeholder="Move"></label>',
+      {Practice:'Práctica',Move:'Movimiento'},'es','ltr');
+    document.querySelector('main')!.append(frame);
+  });
+  const player=page.frameLocator('iframe');
+  await expect(player.getByRole('heading',{name:'Práctica'})).toBeVisible();
+  const field=player.getByRole('textbox',{name:'Movimiento'});
+  await field.fill('A1',{timeout:5000});
+  await expect(field).toHaveValue('A1');
+});
+
+test('embedded renderer displays platform board, receives state and unmounts',async({page})=>{
+  await page.addScriptTag({url:'/static/declarative-ui.js'});
+  await page.evaluate(async()=>{
+    const w=window as any;
+    const spec={format:'buildplay-ui',version:1,viewport:{width:320,height:240},
+      boards:[{id:'board',kind:'grid',width:320,height:240,rows:3,columns:4}],
+      piece_types:{marker:{shape:'circle',width:40,height:40,color:'#55aa99'}},
+      ui_code:'const gameUI={reduce(m){return {scene:{pieces:[{id:"dot",type:"marker",board:"board",position:{cell:"2"}}],labels:[{id:"label",x:80,y:80,text:"Ready"}]}}}};'};
+    w.host=w.DeclarativeUI.mount(document.querySelector('main'),spec,{onScene:()=>{w.sawScene=true;}});
+    await w.host.send({type:'state_changed',status:'ongoing',move_count:0,my_player_index:0,acting_for_player_index:0,view:{}});
+    await w.host.whenIdle();
+  });
+  const frame=page.frameLocator('iframe');
+  await expect(frame.getByText('Ready',{exact:true})).toBeVisible({timeout:12000});
+  await expect.poll(()=>page.evaluate(()=>(window as any).sawScene)).toBeTruthy();
+  await page.evaluate(()=>(window as any).host.destroy());
+  await expect(page.locator('iframe')).toHaveCount(0);
+});
+
+test('standalone language selector, persisted Arabic and return to English',async({page})=>{
+  const mount=async()=>{
+    await page.evaluate(()=>{
+      document.querySelector('main')!.innerHTML=
+        '<header class="topbar"></header><h1 data-i18n="ui.language">Language</h1><button data-i18n="ui.action.save">Save</button>';
+    });
+    await page.addScriptTag({url:'/static/i18n.js'});
+  };
+  await mount();
+  const picker=page.locator('#language-picker');
+  await expect(picker).toBeVisible();
+  for(const code of ['es','ar']){
+    await picker.selectOption(code,{timeout:5000});
+    await expect(page.locator('html')).toHaveAttribute('lang',code);
+    await expect(page.getByRole('heading')).toBeVisible();
+  }
+  await page.reload();
+  await mount();
+  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  await expect(picker).toHaveValue('ar');
+  await picker.selectOption('en',{timeout:5000});
+  await expect(page.locator('html')).toHaveAttribute('dir','ltr');
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeVisible();
+});

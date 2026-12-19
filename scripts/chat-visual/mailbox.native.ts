@@ -1,10 +1,11 @@
 import {Directory,File,Paths} from 'expo-file-system';
+import {Platform} from 'react-native';
 import media from './media.json';
 const folder=new Directory(Paths.cache,'visual');
 folder.create({idempotent:true});
 export const baseUrl=folder.uri.replace(/\/$/,'');
 export async function materialize(index){
-  const {name,mime,data}=media[index],file=new File(folder,name);
+  const {name,mime,data}=media[index===1&&Platform.OS==='android'?3:index],file=new File(folder,name);
   file.write(data,{encoding:'base64'});
   return {id:'file'+index,uri:file.uri,name,mime,size:file.size};
 }

@@ -12,8 +12,8 @@ for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.spec.ts'))){
   traverse(source,{ExpressionStatement({node,parent}){
     if(parent.type==='BlockStatement'&&node.expression.type==='AwaitExpression'){
       const call=text.slice(node.start,node.end);
-      const assertion=/^await\s+expect\s*\([\s\S]*\)\.(not\.)?to(Be(Visible|Enabled|Checked|Disabled|Focused|InViewport|Hidden)|Have(Text|Value|Count)|ContainText)\(/;
-      const interaction=/\.(click|tap|fill|check|uncheck|press|selectOption|setInputFiles|goto|reload|goBack|setViewportSize)\(/;
+      const assertion=/^await\s+expect\s*\([\s\S]*\)\.(not\.)?to(Be(Visible|Enabled|Checked|Disabled|Focused|InViewport|Hidden)|Have(Text|Value|Count|JSProperty|AccessibleName)|ContainText)\(/;
+      const interaction=/\.(click|tap|fill|check|uncheck|press|selectOption|setInputFiles|goto|reload|goBack|hover|scrollIntoViewIfNeeded|setViewportSize)\(/;
       if(assertion.test(call)||interaction.test(call)){
         const line=node.loc.start.line;
         inserts.push([node.end,';await visualCheckpoint('+line+');']);

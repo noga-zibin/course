@@ -47,7 +47,7 @@ for entry in sorted(root.glob('*/shots/*/*.json')):
 # Index every captured frame, including transient and failed states. Keep
 # original resolution in the gallery and group the review sheets by journey.
 for group,images in sorted(frames.items()):
-    mobile=group.endswith('-mobile')
+    mobile=group.endswith(('-mobile','-iphone'))
     width,height,cols,rows=(168,344,9,4) if mobile else (310,188,5,7)
     count=cols*rows
     for start in range(0,len(images),count):

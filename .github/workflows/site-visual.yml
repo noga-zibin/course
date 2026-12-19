@@ -41,9 +41,10 @@ jobs:
           cp scripts/site-visual/components.tsx frontends/portal/
           sed -i "s|registerRootComponent(App);|registerRootComponent(new URLSearchParams(location.search).has('visual-case') ? require('./components').default : App);|" frontends/portal/index.ts
           npm run build:portal
-          cp scripts/site-visual/{components.spec.ts,public.spec.ts,chat-extra.spec.ts,screens.spec.ts,visual-fixture.ts} frontends/portal/e2e/
+          cp scripts/site-visual/{compat.spec.ts,components.spec.ts,public.spec.ts,chat-extra.spec.ts,screens.spec.ts,visual-fixture.ts} frontends/portal/e2e/
+          cp scripts/site-visual/playwright.visual.ts frontends/portal/
           node scripts/site-visual/prepare.cjs
-          tar -czf visual.tar.gz static/app static/avatars static/*.js static/shared/*.js frontends/portal/e2e
+          tar -czf visual.tar.gz static/app static/avatars static/*.js static/shared/*.js frontends/portal/playwright.visual.ts frontends/portal/e2e
       - uses: actions/upload-artifact@v4
         with:
           name: visual-export
@@ -84,7 +85,7 @@ jobs:
           python3 tools/restore-copy.py
           npx playwright install --with-deps --only-shell chromium
           if [[ "$FOCUS" == chat ]]; then args=(chat-compose.spec.ts chat-extra.spec.ts); else args=(--shard "$SHARD/6"); fi
-          npx playwright test -c frontends/portal/playwright.config.ts --timeout 90000 --reporter=line "${args[@]}"
+          npx playwright test -c frontends/portal/playwright.visual.ts --timeout 90000 --reporter=line "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
