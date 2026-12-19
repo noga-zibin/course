@@ -1,6 +1,12 @@
 appId: ${APP_ID}
 ---
 - launchApp
+- runFlow:
+    when:
+      platform: Android
+      visible: "Quickstep.*responding"
+    commands:
+      - tapOn: "Close app"
 - extendedWaitUntil:
     visible: '.*Ada.*'
     timeout: 60000

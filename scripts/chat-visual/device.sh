@@ -25,7 +25,7 @@ case "$DEVICE" in
     adb shell wm density 420
     adb shell settings put secure show_ime_with_hard_keyboard 1
     adb install --no-streaming "$tmp/visual.apk"
-    app_id=fun.buildplay
+    app_id=fun.buildplay.debug
     ;;
 esac
 "$tmp/driver/maestro/bin/maestro" --device "$device" test -e "APP_ID=$app_id" \
