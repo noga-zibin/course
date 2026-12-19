@@ -36,6 +36,8 @@ export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:stri
   const [movie,setMovie]=useState<File|null>(null);
   const [open,setOpen]=useState(false);
   const {pending,perform}=usePendingAction();
+  const [openingViewer,setOpeningViewer]=useState(false);
+  const loading=pending&&!openingViewer;
   const source=useMemo(()=>({uri:url,headers:{'X-User-Id':account.id,'X-User-Password':account.password}}),[url,account.id,account.password]);
   useEffect(()=>()=>{if(movie?.exists)movie.delete();},[movie]);
   if(kind==='photo')return <>
@@ -47,18 +49,28 @@ export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:stri
     </Dialog>}
   </>;
   return <>
-    <Button testID={kind==='movie'?'chat-open-video':'chat-open-file'} compact secondary disabled={pending} onPress={()=>perform(()=>run(async()=>{
+    <Button testID={kind==='movie'?'chat-open-video':'chat-open-file'} compact secondary disabled={pending} busy={loading} onPress={()=>void perform(()=>run(async()=>{
       const directory=new Directory(Paths.cache,'chat-attachments');
       directory.create({idempotent:true});
       // External file receivers may still be reading after the share sheet closes.
       for(const item of directory.list())if(item instanceof File && item.modificationTime && item.modificationTime<Date.now()-86400000)item.delete();
       const clean=name.replace(/[^\w. -]/g,'_').replace(/^\.+/,'')||'Attachment';
       const file=await File.downloadFileAsync(url,new File(directory,randomUUID()+'-'+clean),{headers:source.headers});
-      if(kind==='movie')setMovie(file);
-      else if(!await nativeViewer?.openChatAttachment?.(file.uri,file.type||'application/octet-stream')){
-        await shareAsync(file.uri);
+      if(kind==='movie'){setMovie(file);return;}
+      try {
+        if(Platform.OS==='android'){
+          // A translucent viewer can freeze the last frame of the chat.
+          // Paint the downloaded filename before opening it, keeping the tap guarded.
+          setOpeningViewer(true);
+          await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+        }
+        if(!await nativeViewer?.openChatAttachment?.(file.uri,file.type||'application/octet-stream')){
+          await shareAsync(file.uri);
+        }
+      } finally {
+        setOpeningViewer(false);
       }
-    }))}>{pending?'Loading attachment…':kind==='movie'?'Play video':name}</Button>
+    }))}>{loading?'Loading attachment…':kind==='movie'?'Play video':name}</Button>
     {movie&&<Dialog visible instant fullScreen title={copyText('Video')} onClose={()=>setMovie(null)}>
       <Movie uri={movie.uri}/>
     </Dialog>}
