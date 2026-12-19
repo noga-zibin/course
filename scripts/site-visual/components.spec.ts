@@ -62,3 +62,26 @@ for(const [variant,message] of Object.entries({
     }
   });
 }
+
+for(const [mode,text] of Object.entries({
+  'guest-store':'Log in to spend your tokens.',
+  'guest-build':'Log in to start a conversation and see your previous requests.',
+  'guest-matches':'Log in to see your matches',deleting:'Deleting… 3 of 5',failed:'2 could not be deleted',more:'Load more matches',
+  declined:'Rematch declined.',handoff:'Turn complete',history:'Could not load move history.',
+  sending:'Loading the match’s saved game version…',picker:'Laugh',reactions:'You',
+})){
+  test('platform messages · '+mode,async({page})=>{
+    await page.goto('/portal?visual-case=platform-'+mode);
+    const message=page.getByText(text).first();
+    await expect(message).toBeVisible({timeout:5000});
+    if(mode==='handoff'){
+      await page.getByRole('button',{name:'Pass the device'}).click();
+      await expect(page.getByRole('button',{name:'I’m ready'})).toBeVisible();
+    }
+    if(mode==='picker'){
+      await page.getByTestId('reaction-pick-laugh').click();
+      await expect(page.getByTestId('match-reactions')).toContainText('Ada');
+    }
+    if(mode==='reactions')await expect(page.getByTestId('match-reactions')).toContainText('Ada');
+  });
+}

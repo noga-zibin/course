@@ -265,3 +265,22 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
   await pass.scrollIntoViewIfNeeded();
   await expect(pass.getByText(/Already owned: the pass awards/)).toBeInViewport();
 });
+
+test('analytics recovers from service failure and shows empty and warming states',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Analytics recovery')));
+  await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
+  let retry=false;
+  await page.route('**/users/me/analytics?*',route=>{
+    if(!retry)return route.fulfill({status:400,json:{detail:'Sample window unavailable'}});
+    const params=new URL(route.request().url()).searchParams;
+    const start=Number(params.get('start')),end=Number(params.get('end'));
+    return route.fulfill({json:{start,end,step:60,samples:0,series:[],warming:true}});
+  });
+  await page.goto('/portal');
+  await selectDrawerItem(page,'analytics');
+  await expect(page.getByText('Could not load analytics.')).toBeVisible();
+  retry=true;
+  await page.getByRole('button',{name:'Try again',exact:true}).click();
+  await expect(page.getByText('Loading earlier samples…')).toBeVisible();
+  await expect(page.getByText('No data in this time range.')).toBeVisible();
+});

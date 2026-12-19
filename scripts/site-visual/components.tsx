@@ -1,6 +1,7 @@
 // Loaded only by the disposable coverage export. UI that depends on rare
 // server responses is mounted with synthetic data and real application views.
 import React from 'react';
+import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {View} from 'react-native';
 import Svg,{Circle} from 'react-native-svg';
 import {Context} from './src/ui/context';
@@ -59,16 +60,16 @@ function Graphics(){
 }
 
 export default function Cases(){
-  return <Context.Provider value={context}>
+  return <SafeAreaProvider><Context.Provider value={context}>
     <View testID="visual-case" style={{flex:1,gap:12,padding:14,backgroundColor:colors.background}}>
-      {state.startsWith('seed-')?<SeedState/>:state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
+      {state.startsWith('platform-')?<PlatformState/>:state.startsWith('seed-')?<SeedState/>:state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
         state==='ranked'||state==='unranked'?<GameLeaderboard gameId="tictactoe"/>:
         state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:<>
         <DailyPanel/><JoinCodeShareCard matchId="sample"/>
         {state==='ready'&&<AIConfirmation inline cancel={()=>{}} confirm={async()=>{}} busy={false}/>}
       </>}
     </View>
-  </Context.Provider>;
+  </Context.Provider></SafeAreaProvider>;
 }
 
 // Shared display primitives only. No game-specific rules or alternate game suite.
@@ -132,5 +133,48 @@ function SeedState(){
           <DailySeedBanner key={i} match={{id:String(i),status:'over',cloud_pending:row.cloud_pending,
             dailySeed:{ranked:row.ranked,date:row.yesterday?'2026-12-17':date}}}/>)}
       </View>}
+  </Context.Provider>;
+}
+
+import {Build,Approvals} from './src/ui/Build';
+import {Store} from './src/ui/Store';
+import {Matches} from './src/ui/screens';
+import {MatchStage} from './src/ui/MatchStage';
+import {MatchReactions} from './src/ui/MatchReactions';
+
+// Exercise system messages that normally need another player, a pending
+// account change or a second device. All data stays in the local page.
+function PlatformState(){
+  const mode=state.slice('platform-'.length);
+  const [picker,setPicker]=React.useState(mode==='picker');
+  const [handedOff,setHandedOff]=React.useState(false);
+  const match={
+    id:'sample',game_id:'bundled-tictactoe',game_version:1,status:mode==='declined'?'over':'ongoing',
+    owner_user_id:'sample',match_kind:mode==='handoff'||mode==='picker'?'pass_and_play':'multiplayer',
+    players:['Sam','Ada'].map((name,i)=>({name,user_id:i?'peer':'sample',kind:'human',player_index:i})),
+    turn_of_player_indices:[1],awaitingHandoff:mode==='handoff',localMode:mode==='handoff'?'pass':undefined,
+    end_reason:mode==='declined'?'rematch_declined':null,
+    recent_reactions:mode==='reactions'?['🐶','love','unknown'].map((emote,i)=>({
+      id:String(i),emote,sender_user_id:i?'peer':'sample',sender_name:'Ada',created_at:new Date().toISOString(),
+    })):[],
+  };
+  const p={...context.p,notifications:[],myMatches:[],localMatches:[],profiles:{},selectedMatch:match,
+    games:[],savedGames:[],recentGames:[],popularGames:[],conflicts:{},cursors:{myMatches:mode==='more'?'cursor':null},
+    blockedReactionMatchIds:[],sendingMoveIds:mode==='sending'?[match.id]:[],creatingMatchIds:[],replayIndex:null,
+    account:mode.startsWith('guest')?null:context.p.account,
+    matchDeletion:mode==='deleting'?{running:true,total:5,done:3}:mode==='failed'?{deleted:3,failures:2}:null,
+    actions:{...context.p.actions,presentationMessage:()=>null,localTurnFeedback:()=>handedOff?null:'Turn complete',
+      dismissLocalTurnFeedback:()=>setHandedOff(true),dismissMatchDeletion:()=>{}},
+  };
+  return <Context.Provider value={{...context,p}}>
+    {mode==='guest-store'?<Store/>:mode==='guest-build'?<>
+      <Build selected="" onSelect={()=>{}} readable={false} onGame={()=>{}}/>
+      <Approvals selected="" onSelect={()=>{}}/>
+    </>:['guest-matches','deleting','failed','more'].includes(mode)?<Matches/>:
+      mode==='picker'||mode==='reactions'?<MatchReactions match={match}
+        chat={picker?actions=><View style={{padding:14}}>{actions}</View>:undefined}
+        openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}/>:
+      <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}}
+        history={{error:mode==='history'?'Could not load move history.':'',onScene:()=>{}}}/>}
   </Context.Provider>;
 }

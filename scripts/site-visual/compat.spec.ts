@@ -27,20 +27,26 @@ test('sandboxed tutorial localizes its heading and input label',async({page})=>{
 });
 
 test('embedded renderer displays platform board, receives state and unmounts',async({page})=>{
+  page.on('pageerror',error=>console.warn('Board error',error.message));
+  page.on('requestfailed',request=>console.warn('Board asset',request.url(),request.failure()?.errorText));
   await page.addScriptTag({url:'/static/declarative-ui.js'});
   await page.evaluate(async()=>{
     const w=window as any;
     const spec={format:'buildplay-ui',version:1,viewport:{width:320,height:240},
-      boards:[{id:'board',kind:'grid',width:320,height:240,rows:3,columns:4}],
+      boards:[{id:'board',kind:'grid',x:0,y:0,width:320,height:240,rows:3,columns:4}],
       piece_types:{marker:{shape:'circle',width:40,height:40,color:'#55aa99'}},
-      ui_code:'const gameUI={reduce(m){return {scene:{pieces:[{id:"dot",type:"marker",board:"board",position:{cell:"2"}}],labels:[{id:"label",x:80,y:80,text:"Ready"}]}}}};'};
-    w.host=w.DeclarativeUI.mount(document.querySelector('main'),spec,{onScene:()=>{w.sawScene=true;}});
+      ui_code:'const gameUI={reduce(m){return {scene:{pieces:[{id:"dot",type:"marker",board:"board",position:{cell:"2"},actions:[],aria_label:"Marker"}],controls:[{id:"continue",kind:"button",label:"Ready"}]}}}};'};
+    w.host=w.DeclarativeUI.mount(document.querySelector('main'),spec,{onReady:()=>{w.ready=true;},onScene:()=>{w.sawScene=true;}});
+  });
+  await expect.poll(()=>page.evaluate(()=>(window as any).ready)).toBeTruthy();
+  await page.evaluate(async()=>{
+    const w=window as any;
     await w.host.send({type:'state_changed',status:'ongoing',move_count:0,my_player_index:0,acting_for_player_index:0,view:{}});
     await w.host.whenIdle();
   });
-  const frame=page.frameLocator('iframe');
-  await expect(frame.getByText('Ready',{exact:true})).toBeVisible({timeout:12000});
   await expect.poll(()=>page.evaluate(()=>(window as any).sawScene)).toBeTruthy();
+  const frame=page.frameLocator('iframe');
+  await expect(frame.getByRole('button',{name:'Ready',exact:true})).toBeVisible();
   await page.evaluate(()=>(window as any).host.destroy());
   await expect(page.locator('iframe')).toHaveCount(0);
 });
@@ -51,7 +57,9 @@ test('standalone language selector, persisted Arabic and return to English',asyn
       document.querySelector('main')!.innerHTML=
         '<header class="topbar"></header><h1 data-i18n="ui.language">Language</h1><button data-i18n="ui.action.save">Save</button>';
     });
+    await page.addScriptTag({url:'/static/shared/device-storage.js'});
     await page.addScriptTag({url:'/static/i18n.js'});
+    await page.evaluate('I18n.ready');
   };
   await mount();
   const picker=page.locator('#language-picker');
@@ -61,6 +69,7 @@ test('standalone language selector, persisted Arabic and return to English',asyn
     await expect(page.locator('html')).toHaveAttribute('lang',code);
     await expect(page.getByRole('heading')).toBeVisible();
   }
+  await expect.poll(()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem('game-platform.locale.v1'))).toContain('ar');
   await page.reload();
   await mount();
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
