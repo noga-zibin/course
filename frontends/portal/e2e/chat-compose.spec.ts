@@ -310,7 +310,7 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   }}));
   await page.goto('/portal#chat='+room.id);
   const headings=page.getByRole('heading').filter({hasText:/^(Friday|Yesterday|Today)$/});
-  await expect(headings).toHaveText(['Today','Friday','Yesterday']);
+  await expect(page.getByTestId('chat-pinned-day').getByRole('heading')).toHaveText('Today');
   const transcript=page.getByTestId('chat-transcript');
   await expect(transcript.getByText('12:00 PM',{exact:true})).toHaveCount(0);
   await expect(transcript.getByText('11:55 PM',{exact:true})).toHaveCount(0);
@@ -348,6 +348,9 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   await verifyPinned('Today',3);
   await verifyPinned('Yesterday',6);
   await verifyPinned('Yesterday',2);
+  await transcript.evaluate(el=>el.scrollTop=0);
+  await expect(headings).toHaveText(['Friday','Yesterday','Today']);
+  await expect(page.getByTestId('chat-pinned-day')).toHaveText('Friday');
   await verifyPinned('Today',1);
   await expect(composer).toBeInViewport({ratio:1});
   await expect(send).toBeInViewport({ratio:1});
@@ -595,11 +598,16 @@ test('phone chat keeps Send in view while typing',async({page,request})=>{
   const pinned=page.getByTestId('chat-pinned-day');
   const bar=page.getByTestId('chat-bar');
   const checkMessages=async()=>{
-    await expect(pinned.getByRole('heading')).toHaveText('Today');
+    await expect(pinned.getByRole('heading')).toHaveText('Yesterday');
     const header=(await bar.boundingBox())!;
     expect(Math.abs((await pinned.boundingBox())!.y-header.y-header.height)).toBeLessThan(2);
-    for(const text of ['Yesterday','Yesterday reply','Today reply']){
-      await expect(page.getByTestId('chat-transcript').getByText(text,{exact:true})).toBeInViewport({ratio:1});
+    let bottom=header.y+header.height;
+    for(const text of ['Yesterday','Yesterday reply','Today','Today reply']){
+      const row=(text==='Yesterday'?pinned:page.getByTestId('chat-transcript')).getByText(text,{exact:true});
+      await expect(row).toBeInViewport({ratio:1});
+      const box=(await row.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(bottom);
+      bottom=box.y+box.height;
     }
   };
   await checkMessages();

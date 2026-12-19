@@ -11,10 +11,13 @@ appId: ${APP_ID}
     visible: '.*Ada.*'
     timeout: 60000
 - waitForAnimationToEnd
-- assertVisible: '.*Yesterday.*'
-- assertVisible: '.*Hi from yesterday.*'
-- assertVisible: '.*Good morning.*'
-- assertVisible: '.*Today.*'
+- assertVisible:
+    text: '.*Yesterday.*'
+    above: '.*Hi from yesterday.*'
+- assertVisible:
+    text: '.*Today.*'
+    below: '.*Hi from yesterday.*'
+    above: '.*Good morning.*'
 - takeScreenshot: 01-history
 - tapOn: 'Message.*'
 - inputText: 'Typing a reply'

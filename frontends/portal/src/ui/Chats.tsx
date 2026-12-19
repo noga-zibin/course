@@ -493,19 +493,18 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   // otherwise participate in the bottom-aligned flex layout of short threads.
   const dayOffsets=useRef(new Map<number,number>());
   const [readingDay,setReadingDay]=useState<number|null>(null);
-  const latest=timeline.at(-1);
-  const latestDay=latest&&calendarDay(new Date(latest.stamp));
-  const pinned=readingDay!==null&&days.has(readingDay)?readingDay:latestDay;
+  // Following the bottom controls autoscroll only. Even at the end,
+  // several days may be visible, so pin the day at the top of the viewport.
+  const firstDay=days.keys().next().value;
+  const pinned=readingDay!==null&&days.has(readingDay)?readingDay:firstDay;
   const updateDay=()=>{
-    let next:number|null=null;
-    if(!scroll.current.nearBottom){
-      for(const day of days.keys()){
-        if((dayOffsets.current.get(day)??Infinity)>scroll.current.y+10)break;
-        next=day;
-      }
-      next??=days.keys().next().value??null;
+    let next=firstDay;
+    for(const day of days.keys()){
+      if(day===firstDay)continue;
+      if((dayOffsets.current.get(day)??Infinity)>scroll.current.y)break;
+      next=day;
     }
-    if(next!==readingDay)setReadingDay(next);
+    setReadingDay(next??null);
   };
   const datePill=(day:number)=><View style={s.datePill}>
     <Copy small accessibilityRole="header" style={{fontWeight:'700'}}>
@@ -522,9 +521,12 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       dayOffsets.current.set(day,event.nativeEvent.layout.y);
       updateDay();
     }}>
-      {days.size>1&&<View pointerEvents="none" style={s.dateHeader}>
-        {/* Reserve the same space across handoffs so scrolling cannot move a day boundary. */}
-        {day===pinned?<View style={s.dateDivider}/>:datePill(day)}
+      {/* The first day starts in the pinned header. Later dates remain between
+          their messages until they reach the top. Keep their measured height
+          during the handoff, including with large accessibility fonts. */}
+      {day!==firstDay&&<View pointerEvents="none" aria-hidden={day===pinned}
+        style={[s.dateHeader,day===pinned&&{opacity:0}]}>
+        {datePill(day)}
       </View>}
       {rows.map(row=><React.Fragment key={row.key}>{renderRow(row,day===today)}</React.Fragment>)}
     </View>);
@@ -1004,7 +1006,6 @@ const s=StyleSheet.create({
   thread:{flexDirection:'row',alignItems:'center',padding:10,gap:12,borderRadius:12},active:{backgroundColor:colors.raised},
   empty:{alignItems:'center',justifyContent:'center',minHeight:320},
   dateHeader:{alignItems:'center',justifyContent:'center',minHeight:36,paddingVertical:4},
-  dateDivider:{height:StyleSheet.hairlineWidth,width:'60%',backgroundColor:colors.border},
   datePill:{borderRadius:16,paddingHorizontal:12,paddingVertical:4,backgroundColor:colors.raised},
   dayRows:{gap:6,flexShrink:0},
   timeline:{direction:'ltr',minHeight:140,gap:8,paddingHorizontal:12,paddingVertical:8},

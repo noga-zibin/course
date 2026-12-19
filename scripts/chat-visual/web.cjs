@@ -27,20 +27,29 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await shot('01-history');
     const thread=page.getByTestId("chat-transcript");
     const pinned=page.getByTestId("chat-pinned-day");
-    await expect(pinned).toHaveText("Today");
+    await expect(pinned).toHaveText("Yesterday");
     const bar=await page.getByTestId("chat-bar").boundingBox();
     if(width>=820){
       expect(bar.x).toBeCloseTo(330,0);
       await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeInViewport({ratio:visibleRatio});
     }
     expect(Math.abs((await pinned.boundingBox()).y-bar.y-bar.height)).toBeLessThan(2);
-    for(const text of ["Yesterday","Hi from yesterday","Good morning"]){
-      await expect(thread.getByText(text,{exact:true})).toBeInViewport({ratio:visibleRatio});
+    async function chronological(){
+      let bottom=bar.y+bar.height;
+      for(const text of ["Yesterday","Hi from yesterday","Today","Good morning"]){
+        const row=(text==="Yesterday"?pinned:thread).getByText(text,{exact:true});
+        await expect(row).toBeInViewport({ratio:visibleRatio});
+        const box=await row.boundingBox();
+        expect(box.y).toBeGreaterThanOrEqual(bottom);
+        bottom=box.y+box.height;
+      }
     }
+    await chronological();
     await input.click();
     // Browser automation has no OS keyboard. Model the remaining viewport.
     await page.setViewportSize({width,height:height-keyboard});
     await input.fill('Typing a reply');
+    await chronological();
     await shot('02-keyboard');
     await expect(input).toBeInViewport({ratio:visibleRatio});
     await expect(button('Send')).toBeInViewport({ratio:visibleRatio});
