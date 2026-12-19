@@ -118,10 +118,10 @@ export function Extra({state}){
      state==='tutorial'?<Walkthrough game={game} data={game.walkthrough} viewportHeight={height-110} onExit={noop}/>:state==='login'||state==='signin'?<AccountDialog visible onClose={noop}/>:
      state==='inbox'?<NotificationInbox visible onClose={noop} onOpen={noop}/>:
      state==='consent'?<AIConfirmation busy={false} confirm={noop} cancel={noop}/>:
-     state==='menu'||state==='trusted'?<Dialog visible drawer title="Menu" onClose={noop}>
+     state==='menu'||state==='trusted'?<Dialog visible drawer title="Menu" onClose={noop}
+       drawerFooter={state==='trusted'?<TrustedDrawerItems approvals={2} selected="games"/>:null}>
        <PortalDrawerItems account={account} selected="games" baseUrl={p.baseUrl} ready unread={3}
          gamesLabel="Games" matchesLabel="Matches" attention={{matches:1,feedback:2}}/>
-       {state==='trusted'&&<TrustedDrawerItems approvals={2} selected="games"/>}
      </Dialog>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
        {['start','storage','invitation'].includes(state)?<EntryState state={state}/>:

@@ -18,6 +18,9 @@ cases = Path('scripts/site-visual/components.tsx').read_text()
 imports = re.findall('^import .*$', cases, re.M)
 cases = re.sub('^import .*$', '', cases, flags=re.M)
 cases = cases[cases.index('const context='):].replace('location.origin', "'http://127.0.0.1:8734'")
+# Paired already owns the screen-level provider. A second provider inside
+# its padded safe area would return zero insets to native modal windows.
+cases = cases.replace('<SafeAreaProvider>', '').replace('</SafeAreaProvider>', '')
 cases = cases.replace('export default function Cases','function Cases').replace('window.innerHeight','Dimensions.get("window").height')
 cases = cases.replace("const canvas=document.createElement('canvas');", '/* canvas */')
 start = cases.index('/* canvas */')
@@ -37,7 +40,7 @@ cases = cases.replace("record||removed?[]:[local]", "record||removed?[]:mode==='
 cases = cases.replace("selectedMatch:local};","""selectedMatch:mode==='payout'?
     {...cloud,status:'over',token_payouts:{0:10},outcome:local.outcome,end_reason:'finished'}:
     mode==='timer'?{...cloud,server_time:'2030-01-01T12:00:00Z',turn_deadline:'2030-01-01T12:03:00Z'}:local};
-    if(mode==='version'){store.game=null;store.selectedMatch=cloud;actions.presentationMessage=()=>null;store.sendingMoveIds=[cloud.id];}""")
+    if(mode==='version'){store.game=null;store.selectedMatch=cloud;actions.presentationMessage=()=>null;store.sendingMoveIds=[];}""")
 cases = cases.replace("mode==='result'?\n        <MatchStage ","""['result','payout','timer','version'].includes(mode)?
         <MatchStage menuOpen={mode==='payout'||mode==='timer'} """)
 cases = cases.replace("'unlink','edit','region'", "'unlink','edit','edit-offline','region'").replace("network:mode!=='undo-offline'", "network:mode!=='edit-offline'&&mode!=='undo-offline'")
