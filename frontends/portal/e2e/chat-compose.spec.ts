@@ -576,6 +576,30 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
 });
 
+test('phone chat keeps Send in view while typing',async({page,request})=>{
+  await page.setViewportSize({width:390,height:844});
+  const me=await createUser(request,uniqueName('Phone sender'));
+  await loginAs(page,me);
+  await stubEmptyInbox(page);
+  const room={id:'c'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
+  const thread='/messenger/rooms/'+room.id;
+  await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>route.fulfill({json:{items:[],older:null,room}}));
+  await page.goto('/portal#chat='+room.id);
+  const input=page.getByRole('textbox',{name:'Message',exact:true});
+  const send=page.getByRole('button',{name:'Send',exact:true});
+  // Emulated phones don't reproduce iOS focus zoom. Check the font before tapping.
+  await expect(input).toBeVisible();
+  expect(await input.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+  await input.click();
+  await page.setViewportSize({width:390,height:340});
+  await input.fill('A draft long enough to scroll inside the message field. '.repeat(4));
+  await expect(input).toBeFocused();
+  await expect(input).toBeInViewport({ratio:1});
+  await expect(send).toBeEnabled();
+  await expect(send).toBeInViewport({ratio:1});
+});
+
 test('pasting a photo sends it immediately and keeps the message text',async({page,request})=>{
   const me=await createUser(request,uniqueName('Photo sender'));
   await loginAs(page,me);
