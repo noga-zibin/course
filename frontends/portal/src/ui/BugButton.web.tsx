@@ -10,7 +10,7 @@ import {bugButtonLabel,focusButtonLabel,openBugReport,toggleFocusFromButton,type
 import {bugBounds,clampBugPoint,DOCKED_REPORT_BUTTON_WIDTH,isBugDrag,MATCH_DOCK_HEIGHT,matchControlsSize,matchDockButtonWidth,matchDockSize,normalizedBugPoint,resolveBugPoint,setBugPosition,useBugPosition,type BugPoint} from './bugPosition';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 import {createDragFrames} from '../core/dragFrames';
-export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false,history,matchStatus,matchClock,focused=false,onToggleFocus}:BugButtonProps){
+export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuExpanded=false,history,matchStatus,matchClock,focused=false,onToggleFocus}:BugButtonProps){
   const insets=useSafeAreaInsets(),saved=useBugPosition();
   const viewport=()=>({width:Math.min(window.visualViewport?.width??window.innerWidth,document.documentElement.clientWidth||window.innerWidth),height:window.visualViewport?.height??window.innerHeight,
     x:window.visualViewport?.offsetLeft??0,y:window.visualViewport?.offsetTop??0});
@@ -100,7 +100,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false
   </>;
   return <div ref={control} data-testid={grouped?'match-floating-controls':undefined} data-match-controls={docked?'docked':'focused'} dir="ltr"
     style={{position:'fixed',top:0,left:0,width:controlWidth,height:controlHeight,boxSizing:'border-box',display:'flex',background:'#171c2a',border:'1px solid #3b4760',borderRadius:8,zIndex:10}}>
-    {docked&&onMenuPress&&<button type="button" data-testid="match-menu-button" aria-label={(menuLabel??copyText('Match menu'))} title={(menuLabel??copyText('Match menu'))} aria-expanded={menuExpanded} {...pointerHandlers(onMenuPress)} style={buttonStyle}><MenuGlyph/></button>}
+    {docked&&onMenuPress&&<button type="button" data-testid="match-menu-button" aria-label={(menuLabel??copyText('Match menu'))} title={(menuLabel??copyText('Match menu'))} aria-description={menuCount?String(menuCount):undefined} aria-expanded={menuExpanded} {...pointerHandlers(onMenuPress)} style={buttonStyle}><MenuGlyph count={menuCount}/></button>}
     {buttons.map((control,index)=><button key={control.id} type="button" data-testid={control.id} aria-label={control.label} title={control.label} aria-busy={control.busy} disabled={control.disabled}
       {...pointerHandlers(()=>{recordDiagnosticEvent('press',{label:control.label});control.onPress();},control.disabled)} style={{...buttonStyle,...(split?{position:'absolute' as const,top:45,left:index*44}:{}),opacity:control.disabled?.35:1,cursor:control.disabled?'default':'grab'}}>{control.busy?<LoadingSpinner decorative color="#eef0f5"/>:<HistoryGlyph kind={control.kind}/>}</button>)}
     {docked&&(matchStatus||matchClock)&&<div style={{flex:1,alignSelf:'center',...(split?{position:'absolute',left:220,right:0,top:47}:{}),minWidth:0,marginInline:6,textAlign:'right'}}>

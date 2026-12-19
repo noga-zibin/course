@@ -100,6 +100,9 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(5)}));
   await page.goto('/portal');
   await expect(page.getByTestId('toolbar-notifications').getByText('5',{exact:true})).toBeVisible();
+  const menu=page.getByTestId('match-menu-button');
+  await expect(menu.getByText('17',{exact:true})).toBeVisible();
+  await expect(menu).toHaveAccessibleName('Menu');
   await openMatchMenu(page);
   const drawer=page.getByTestId('portal-drawer');
   await expect(page.getByTestId('match-floating-controls')).toHaveCount(0);
@@ -125,12 +128,20 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   await openMatchMenu(page);
   await expect(chats).toHaveAccessibleDescription('1 unread message');
   await closeTopDialog(page);
+  await expect(menu.getByText('15',{exact:true})).toBeVisible();
   attention={matches:0,feedback:0,chats:0,calls:0,streak:0};
   await openMatchMenu(page);
   for(const [row,previous] of [[matches,'2'],[build,'4'],[chats,'3'],[calls,'2'],[streak,'1']] as const){
     await expect(row.getByText(previous,{exact:true})).toHaveCount(0);
     await expect(row.getByText('0',{exact:true})).toHaveCount(0);
   }
+  await closeTopDialog(page);
+  await expect(menu.getByText('5',{exact:true})).toBeVisible();
+  await stubEmptyInbox(page);
+  attention={...attention,streak:1,matches:2};
+  await openMatchMenu(page);
+  await page.getByTestId('header-chats').click();
+  await expect(page.getByRole('button',{name:'Menu',exact:true}).getByText('8',{exact:true})).toBeVisible();
 });
 
 async function menuControlsFit(page:Page){
@@ -160,6 +171,7 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   await page.route('**/header-avatar-unavailable',route=>route.fulfill({status:404,body:''}));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(150)}));
   await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  await expect(page.getByTestId('match-menu-button').getByText('99+',{exact:true})).toBeVisible();
   await page.getByTestId('match-menu-button').click();
   if(locale==='ar'){
     await page.getByTestId('header-account').click();await page.getByRole('button',{name:/Language:.*العربية/}).click();
@@ -276,7 +288,7 @@ test('game details and browsing share the left drawer without a full-screen butt
 test('server order, hidden links and English wording apply to the left menu',async({page,request})=>{
   await stubEmptyInbox(page);
   await loginAs(page,await createUser(request,uniqueName('Configured menu')));
-  await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0}}));
+  await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,calls:3}}));
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{
     portal:{menu:['matches','chats','approvals'],hidden:['calls','store'],showProposal:false},
   }}));
@@ -289,4 +301,6 @@ test('server order, hidden links and English wording apply to the left menu',asy
   await expect(actions.nth(0)).toHaveAttribute('data-testid','header-matches');
   await expect(actions.nth(1)).toHaveAccessibleName('Messages');
   for(const hidden of ['calls','store','approvals'])await expect(page.getByTestId('header-'+hidden)).toHaveCount(0);
+  await closeTopDialog(page);
+  await expect(page.getByTestId('match-menu-button')).toHaveText('');
 });

@@ -15,7 +15,7 @@ import {bugBounds,clampBugPoint,DOCKED_REPORT_BUTTON_WIDTH,MATCH_DOCK_HEIGHT,mat
 import {recordDiagnosticEvent,recordDiagnosticLog} from '../core/diagnostics';
 import {protectBugControlGesture} from '../platform/legacy';
 import {createBugGestureProtection} from './bugGestureProtection';
-export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false,history,matchStatus,matchClock,focused=false,onToggleFocus}:BugButtonProps){
+export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuExpanded=false,history,matchStatus,matchClock,focused=false,onToggleFocus}:BugButtonProps){
   const insets=useSafeAreaInsets(),{width,height}=useWindowDimensions(),saved=useBugPosition();
   const grouped=Boolean(onToggleFocus),docked=!focused,compact=matchControlsSize(width,insets);
   const size=docked?matchDockSize(width,insets,Boolean(history)):compact;
@@ -142,8 +142,8 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuExpanded=false
   </>;
   return <GestureDetector gesture={pan}><Animated.View ref={nativeView} collapsable={false} onLayout={protectGesture} testID={grouped?'match-floating-controls':undefined} style={[styles.position,{left:0,top:0,width:controlWidth,height:controlHeight},style]}>
     <Animated.View pointerEvents="none" accessible={false} style={[styles.pressHighlight,{width:slotWidth,height:buttonHeight},pressedStyle]}/>
-    {docked&&onMenuPress&&<Pressable android_ripple={{color:'#465572'}} accessibilityRole="button" accessibilityLabel={(menuLabel??copyText('Match menu'))} accessibilityState={{expanded:menuExpanded}}
-      onPress={onMenuPress} style={buttonStyle} testID="match-menu-button"><MenuGlyph/></Pressable>}
+    {docked&&onMenuPress&&<Pressable android_ripple={{color:'#465572'}} accessibilityRole="button" accessibilityLabel={(menuLabel??copyText('Match menu'))} accessibilityHint={menuCount?String(menuCount):undefined} accessibilityState={{expanded:menuExpanded}}
+      onPress={onMenuPress} style={buttonStyle} testID="match-menu-button"><MenuGlyph count={menuCount}/></Pressable>}
     {buttons.map((control,index)=><Pressable android_ripple={{color:'#465572'}} key={control.id} accessibilityRole="button" accessibilityLabel={control.label} accessibilityState={{disabled:control.disabled,busy:control.busy}} disabled={control.disabled}
       onPress={()=>{if(!control.disabled){recordDiagnosticEvent('press',{label:control.label});control.onPress();}}} style={state=>[buttonStyle(state),split&&{position:'absolute',left:index*slotWidth,top:45},control.disabled&&styles.disabled]} testID={control.id}>{control.busy?<LoadingSpinner decorative color="#eef0f5"/>:<HistoryGlyph kind={control.kind}/>}</Pressable>)}
     {docked&&(matchStatus||matchClock)&&<View pointerEvents="none" style={[styles.historySummary,split&&{position:'absolute',left:220,right:0,top:47}]}>

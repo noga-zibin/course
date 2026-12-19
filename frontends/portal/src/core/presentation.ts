@@ -1,8 +1,28 @@
+import type {AttentionCounts, PortalState} from './types';
+
 // The service controls presentation only. Handlers, permission checks and
 // routes come from this binary, including when an older app sees a new ID.
 export const drawerItems = ['chats','calls','games','matches','daily-seed','streak','leaderboard',
   'record','notifications','store','account','build'] as const;
 export type DrawerItemId = typeof drawerItems[number];
+
+export function drawerItemCount(kind: DrawerItemId, attention: AttentionCounts | null, unread: number): number {
+  switch (kind) {
+    case 'notifications': return unread;
+    case 'build': return attention?.feedback ?? 0;
+    case 'matches': case 'chats': case 'calls': case 'streak': return attention?.[kind] ?? 0;
+    default: return 0;
+  }
+}
+
+export function menuBadgeCount(state: Pick<PortalState, 'account' | 'presentation' | 'attentionCounts' | 'unreadNotifications'>): number {
+  if (!state.account) return 0;
+  const menu = state.presentation?.menu ?? drawerItems;
+  // Approvals is pinned separately from the configurable drawer rows.
+  return menu.reduce((total, kind) => total + drawerItemCount(kind, state.attentionCounts, state.unreadNotifications),
+    state.attentionCounts?.approvals ?? 0);
+}
+
 export type Presentation = {
   menu: DrawerItemId[];
   showWelcome: boolean;

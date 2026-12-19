@@ -7,6 +7,7 @@ import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {usePortal} from './core';
+import {menuBadgeCount} from './core/presentation';
 import {readIncomingShare} from './platform/chat-share';
 import type {IncomingShare} from './platform/chat-share-types';
 import {nativeLaunch} from './nativeLaunch';
@@ -361,7 +362,8 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     void poll(); return () => {stopped = true; clearTimeout(timer);};
   }, [p.ready,p.baseUrl,p.account?.id,inbox]);
   useEffect(() => {
-    if (!matchMenuOpen || !p.ready || !p.account || !p.network || localOnly) return;
+    // The closed menu shows the same counts as the drawer.
+    if (!p.ready || !p.account || !p.network || localOnly) return;
     let stopped = false, timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
@@ -428,6 +430,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     const resume = AppState.addEventListener('change', state => {
       if(state==='active'){
         if(Platform.OS==='web')void p.actions.refreshLocalMatchFromStorage().catch(()=>{});
+        void p.actions.refreshAttentionCounts().catch(()=>{});
         void run(()=>p.actions.refresh());
       }
       if(state==='background')void p.actions.flushDeviceTurns().catch(()=>{});
@@ -628,7 +631,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
       if(next.notificationId&&notificationScope.current===next.owner)await p.actions.readNotification(next.notificationId);
     });
   };
-  const chatView=screen==='chats'&&Chats&&<Chats key={shareSession} fill={fullChats} menu={fullChats?{open:onOpenMatchMenu,expanded:matchMenuOpen}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
+  const chatView=screen==='chats'&&Chats&&<Chats key={shareSession} fill={fullChats} menu={fullChats?{open:onOpenMatchMenu,expanded:matchMenuOpen,count:menuBadgeCount(p)}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
   const boardMatch=p.selectedMatch;
   const activePlayers=boardMatch?.players.filter(player=>player.kind==='human'&&player.active!==false&&player.user_id)??[];
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
@@ -822,7 +825,7 @@ export default function App() {
         reportControls={reportControls}
         onMatchChat={boardVisible?openMatchChat:undefined}
         short={width<(boardVisible?440:350)||(boardVisible&&width>=640&&width<720)} onGames={()=>headerNavigation.current?.games()}
-        onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen}
+        onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen} menuCount={menuBadgeCount(p)}
         focused={matchFocused} matchStatus={boardVisible&&!centerToolbar?matchStatus:undefined}
         matchClock={centerToolbar?undefined:turnClock}
         onToggleFocus={boardVisible?toggleMatchFocus:undefined}

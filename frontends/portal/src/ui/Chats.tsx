@@ -212,12 +212,12 @@ type ChatGame = {id:string;name:string;allowed_player_counts?:number[]};
 const chatGameLimit=12;
 const canPlayInChat=(game:ChatGame)=>game.allowed_player_counts?.some(count=>count>=2)??true;
 
-type ChatMenu = {open:()=>void;expanded:boolean};
+type ChatMenu = {open:()=>void;expanded:boolean;count?:number};
 type MatchChatNavigation = {close:()=>void;actions:React.ReactNode};
 
-function ChatIcon({label,children,onPress,expanded}: {label:string;children:React.ReactNode;onPress:()=>void|Promise<unknown>;expanded?:boolean}){
+function ChatIcon({label,children,onPress,expanded,hint}: {label:string;hint?:string;children:React.ReactNode;onPress:()=>void|Promise<unknown>;expanded?:boolean}){
   const {pending,perform}=usePendingAction();
-  return <Pressable accessibilityRole="button" accessibilityLabel={copyText(label)}
+  return <Pressable accessibilityRole="button" accessibilityLabel={copyText(label)} accessibilityHint={hint}
     accessibilityState={{expanded,disabled:pending}} disabled={pending} onPress={()=>perform(onPress)}
     style={({pressed,focused}: {pressed:boolean;focused?:boolean})=>[s.chatIcon,{backgroundColor:pressed?colors.border:colors.raised},
       pending&&{opacity:0.5},focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2}]}>
@@ -226,7 +226,7 @@ function ChatIcon({label,children,onPress,expanded}: {label:string;children:Reac
 }
 
 function ChatMenuButton({menu}:{menu:ChatMenu}){
-  return <ChatIcon label={copyText('Menu')} onPress={menu.open} expanded={menu.expanded}><MenuGlyph/></ChatIcon>;
+  return <ChatIcon label={copyText('Menu')} onPress={menu.open} expanded={menu.expanded} hint={menu.count?String(menu.count):undefined}><MenuGlyph count={menu.count}/></ChatIcon>;
 }
 
 function MatchChatClose({close}:{close:()=>void}){
@@ -396,12 +396,13 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
           await p.actions.messengerRequest('POST','/messenger/acknowledge',{state:'read',messages:batch.map(i=>({id:i.id,room:room.id,sender:i.sender}))});
           batch.forEach(i=>seen.current.add(messageKey(i)));
         }
+        if(messages.length&&p.attentionCounts?.chats)void p.actions.refreshAttentionCounts().catch(()=>{});
       }
     };
     const poll=async()=>{try{await check();}catch{}finally{if(live)timer=setTimeout(poll,1200);}};
     void poll();
     return()=>{live=false;clearTimeout(timer);};
-  },[feed.page.items,me,p.actions,room.id,readable]);
+  },[feed.page.items,me,p.actions,p.attentionCounts?.chats,room.id,readable]);
   const send=async(kind:Item['kind'],text='')=>{
     const id=randomUUID();
     setOutgoing(items=>[...items,{id,stamp:Date.now(),room,sender:me,kind,text,status:'pending',match_id:kind==='match'?text:undefined}]);
@@ -644,7 +645,9 @@ export function Calls({onCall,onMessage,readable}:{onCall:(call:Call)=>void;onMe
 }
 
 type CallRecord={outcome:'answered'|'unanswered'|'ringing'|'unknown';duration_ms?:number|null;connected?:boolean};
-function useCallRecords(calls:Item[],selected:Item|null,readable:boolean,api:ReturnType<typeof useApp>['p']['actions']['messengerRequest']){
+function useCallRecords(calls:Item[],selected:Item|null,readable:boolean){
+  const {p}=useApp();
+  const api=p.actions.messengerRequest;
   const known=useRef(new Map<string,CallRecord>());
   const [records,setRecords]=useState(known.current);
   const selectedKey=selected?messageKey(selected):null;
@@ -671,13 +674,16 @@ function useCallRecords(calls:Item[],selected:Item|null,readable:boolean,api:Ret
             known.current=updated;
             setRecords(updated);
           }
+          if(p.attentionCounts?.calls&&pending.some(item=>known.current.get(messageKey(item))?.outcome==='unanswered')){
+            void p.actions.refreshAttentionCounts().catch(()=>{});
+          }
         }catch{ /* Call history remains available while outcomes are retried. */ }
       }
       if(alive)timer=setTimeout(()=>void refresh(),5000);
     }
     void refresh();
     return()=>{alive=false;clearTimeout(timer);};
-  },[api,calls,selectedKey,readable]);
+  },[api,calls,selectedKey,readable,p.actions,p.attentionCounts?.calls]);
   return records;
 }
 
@@ -747,7 +753,7 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
   const [compose,setCompose]=useState(false);
   const [selected,setSelected]=useState<Item|null>(null);
   const profileFor=usePlayerProfiles(selected?[]:calls.map(item=>peer(item.room,me)));
-  const records=useCallRecords(calls,selected,readable,p.actions.messengerRequest);
+  const records=useCallRecords(calls,selected,readable);
   const {pending,perform}=usePendingAction();
   const start=async(video:boolean,room?:Room,recipients?:Recipients)=>{
     const api=p.actions.messengerRequest;

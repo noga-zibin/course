@@ -1,4 +1,5 @@
-import {drawerItems,type DrawerItemId} from '../core/presentation';
+import {drawerItemCount,drawerItems,type DrawerItemId} from '../core/presentation';
+import {badgeColor,CountBadge} from './CountBadge';
 import {PresenceDot} from './Presence';
 import React,{useId,useState} from 'react';
 import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
@@ -10,13 +11,7 @@ import {colors} from './components';
 import {NavigationGlyph} from './NavigationGlyph';
 import {DOCKED_REPORT_BUTTON_WIDTH} from './bugPosition';
 
-const badgeColor = '#ff6868';
 const drawerRowGap=5;
-
-function CountBadge({count}:{count:number}){
-  if (count <= 0) return null;
-  return <Text accessible={false} aria-hidden style={s.badge}>{count>99?'99+':count}</Text>;
-}
 
 type Actions={account:Account|null;baseUrl:string;unread:number;ready:boolean;onAccount:()=>void;onNotifications:()=>void;onStore:()=>void};
 function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false,only}:{compact?:boolean;only?:'notifications'|'account'|'store'}&Actions){
@@ -113,11 +108,10 @@ export function PortalDrawerItems({menu=drawerItems,gamesLabel,matchesLabel,onGa
   } as const;
   return <View testID="drawer-items" style={{gap:drawerRowGap}}>
     {menu.map(kind=>{
+      const count=drawerItemCount(kind,attention,actions.unread);
       if(kind==='store'||kind==='account'||kind==='notifications')
-        return <AccountActions key={kind} {...actions} only={kind}/>;
+        return <AccountActions key={kind} {...actions} unread={count} only={kind}/>;
       const [label,open]=links[kind];
-      const count=kind==='build'?attention?.feedback:
-        kind==='matches'||kind==='chats'||kind==='calls'||kind==='streak'?attention?.[kind]:undefined;
       return <DrawerItem key={kind} kind={kind} label={label} open={open}
         selected={selected===kind||(kind==='build'&&selected==='feedback')} count={count}/>;
     })}
@@ -137,6 +131,5 @@ const s=StyleSheet.create({
   row:{minHeight:44,paddingHorizontal:14,gap:12,borderRadius:8,flexDirection:'row',alignItems:'center'},
   icon:{width:26,height:26,alignItems:'center',justifyContent:'center'},
   avatar:{width:26,height:26,borderRadius:13},
-  badge:{position:'absolute',right:-6,top:-5,paddingHorizontal:3,borderRadius:8,backgroundColor:badgeColor,color:colors.ink,fontSize:9,lineHeight:14,fontWeight:'800'},
   text:{fontSize:15,fontWeight:'600',color:colors.text},selected:{backgroundColor:'#26321c'},pressed:{backgroundColor:colors.raised},
 });

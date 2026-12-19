@@ -5,6 +5,7 @@ import type {MatchHistoryControls} from './matchHistory';
 export type BugButtonProps={
   toolbarLinks:(reportControls:ReactNode)=>ReactNode;
   menuLabel?:string;
+  menuCount?:number;
   onMenuPress?:()=>void;
   menuExpanded?:boolean;
   history?:MatchHistoryControls;
