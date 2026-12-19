@@ -118,3 +118,21 @@ def test_incomplete_chat_fails_and_keeps_other_devices_for_review(tmp_path, monk
     }
     assert (output / 'current/android' / (name+'.webp')).is_file()
     assert 'missing capture' in (output/'index.html').read_text()
+
+
+def test_only_exact_reviewed_ios_word_suggestions_can_vary():
+    for size, area in screens.PREDICTIONS.items():
+        choices = list((screens.ROOT / 'ios-predictions' / size).glob('*.webp'))
+        assert len(choices) >= 2
+        before = Image.new('RGB', screens.LAYOUTS[size][2:4], 'navy')
+        after = before.copy()
+        for frame, choice in zip((before, after), choices):
+            with Image.open(choice) as crop:
+                frame.paste(crop, area)
+        alternate = screens.reviewed_predictions(before, after, size)
+        assert screens.compare(alternate, after, 'ios')[0] is None
+        assert screens.compare(before, after, 'ios')[0] > 0
+        after.putpixel((area[0],area[1]-1), (255,0,0))
+        assert screens.compare(screens.reviewed_predictions(before, after, size), after, 'ios')[0] == 1
+        after.putpixel(area[:2], (255,0,0))
+        assert screens.reviewed_predictions(before, after, size) is before

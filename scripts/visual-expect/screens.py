@@ -77,6 +77,30 @@ def normalize(path, platform, size, name):
     return image
 
 
+# The simulator offers different QuickType completions for the same text.
+# These rectangles contain only the two OS-proposed words. The quoted input,
+# composer, keyboard boundary and all other controls remain in the full diff.
+PREDICTIONS = {
+    "phone": (165, 529, 360, 555),
+    "tablet": (378, 861, 618, 889),
+    "laptop": (655, 549, 942, 580),
+}
+
+
+def reviewed_predictions(before, after, size):
+    box = PREDICTIONS[size]
+    approved = set()
+    for file in (ROOT/'ios-predictions'/size).glob('*.webp'):
+        with Image.open(file) as crop:
+            approved.add(crop.convert('RGB').tobytes())
+    if all(frame.crop(box).tobytes() in approved for frame in (before, after)):
+        # Compare against the exact reviewed variant without modifying
+        # either the saved reference or the current capture in the report.
+        before = before.copy()
+        before.paste(after.crop(box), box)
+    return before
+
+
 def compare(before, after, platform):
     if before.size != after.size:
         return 'resized', None
@@ -143,6 +167,8 @@ def run(size, folder, expected, output):
             continue
         with Image.open(reference) as raw:
             before = raw.convert('RGB')
+        if item == 'ios/chat-02-keyboard.webp' and before.size == image.size:
+            before = reviewed_predictions(before, image, size)
         reason, mask = compare(before, image, platform)
         if reason is None:
             continue

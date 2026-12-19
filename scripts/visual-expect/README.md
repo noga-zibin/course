@@ -62,3 +62,17 @@ run URL and SHA and shares per-attempt receipts with hourly CI maintenance.
 Neither the watcher nor the CI comparator can mark an image as approved.
 Only a new commit with corrected UI or individually reviewed images and a
 successful pipeline can ship. A reviewer outage keeps changed output blocked.
+
+## iOS keyboard suggestions
+
+QuickType can offer “To” or “This” or leave the two suggested completions
+empty for the same typed draft. Only exact, visually reviewed crops of these
+two OS suggestions in `ios-predictions/SIZE` are interchangeable. The
+composer, Send button, keyboard edges, quoted input and keys are compared
+normally. A new suggestion image fails the check and needs inspection.
+Keep the unmodified full screenshot in the report. Never add alternative
+expectations for application content.
+
+The initial reviewed crops come from runs 50528548871 (pending suggestions
+on phone and landscape), 50528410808 (“To” on phone and tablet, “This” in
+landscape) and 50533481390 attempt 1 (“This” on tablet, “To” in landscape).
