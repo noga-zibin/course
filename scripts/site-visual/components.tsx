@@ -212,6 +212,7 @@ function SavedCases({mode,p,match}){
     dailySeed:{ranked:false,date:'2026-12-18'},cloud_pending:mode==='remove'};
   const cloud={...match,move_count:3,bet_per_player:5,token_pot:10};
   const actions={...p.actions,
+    presentationHistory:()=>[],
     presentationMessage:()=>({type:'state_changed',status:'over',move_count:5,my_player_index:0,
       acting_for_player_index:null,view:{board:[0,0,0,1,1,-1,-1,-1,-1],winner:0,over:true}}),
     async request(method,path){
