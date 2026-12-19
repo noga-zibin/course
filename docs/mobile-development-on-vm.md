@@ -213,9 +213,11 @@ shared client checks, and publishes to the Expo `testflight` channel. GitHub
 Actions already has the publishing credential. Contributors and automated jobs
 need no keys, secrets, or manual dispatch for a routine push.
 
-Existing runtime hashes include the browser-only Playwright configuration.
-If the exact hash has no upload, the update job checks the latest recorded
-main upload for identical native inputs excluding `playwright.config.ts`.
+Existing runtime hashes include Playwright configuration and the native
+workflow's push filters. If the exact hash has no upload, the update job
+searches artifact pages for the latest recorded main upload. It checks for
+identical native inputs, ignoring `playwright.config.ts` and only the
+`on.push.paths` filter in the native workflow.
 It recomputes that upload's runtime with the current build settings and
 requires a match with its recorded key before publishing.
 

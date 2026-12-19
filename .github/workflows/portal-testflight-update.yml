@@ -45,19 +45,36 @@ jobs:
           runtime=$(python3 scripts/testflight-runtime.py)
           uploaded=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
             -f name="$runtime" --jq '[.artifacts[] | select(.expired == false)] | length')
-          # Existing binaries include playwright.config.ts in their runtime hash.
-          # A browser test change alone must not strand those TestFlight users.
+          # Existing binaries hash both browser configuration and CI triggers.
           if [ "$uploaded" -eq 0 ]; then
-            latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
-              --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main"
-                and (.name | test("^buildplay-ios-[0-9a-f]{64}$")))][0] | [.workflow_run.head_sha, .name] | @tsv')
+            # Screenshot and test artifacts can fill several pages between uploads.
+            page=1
+            while true; do
+              latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100&page=$page" \
+                --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main"
+                  and (.name | test("^buildplay-ios-[0-9a-f]{64}$")))][0] as $upload |
+                  if $upload then [$upload.workflow_run.head_sha, $upload.name] | @tsv
+                  elif (.artifacts | length) == 100 then "more" else "end" end')
+              [[ "$latest" == more ]] || break
+              page=$((page+1))
+            done
             read -r source_sha recorded_runtime <<< "$latest"
             if [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]; then
               git fetch --no-tags --depth=1 origin "$source_sha"
-              # Check every native input, including the hash script itself,
-              # then recompute the uploaded key with today's build settings.
-              if git diff --quiet "$source_sha" HEAD -- . ../../.github/workflows/portal-apps.yml \
-                  ':!src' ':!e2e' ':!tests' ':!index.ts' ':!README.md' ':!playwright.config.ts'; then
+              # Ignore only the push path filter. Require identical build jobs,
+              # native inputs, hash script and the original runtime with today's settings.
+              build_workflow() {
+                git show "$1:.github/workflows/portal-apps.yml" > "$RUNNER_TEMP/$1.yml"
+                awk '/^  push:$/ {push=1} /^[^ ]/ {push=0}
+                       push && /^    paths:/ {paths=1; next}
+                       paths && /^      / {next}
+                       {paths=0; print}' "$RUNNER_TEMP/$1.yml" > "$RUNNER_TEMP/$1.build"
+              }
+              build_workflow "$source_sha"
+              build_workflow HEAD
+              if git diff --quiet "$source_sha" HEAD -- . \
+                  ':!src' ':!e2e' ':!tests' ':!index.ts' ':!README.md' ':!playwright.config.ts' &&
+                  cmp -s "$RUNNER_TEMP/$source_sha.build" "$RUNNER_TEMP/HEAD.build"; then
                 git worktree add --detach --no-checkout "$RUNNER_TEMP/uploaded" "$source_sha"
                 mkdir -p "$RUNNER_TEMP/uploaded/frontends/portal/scripts"
                 cp scripts/testflight-runtime.py "$RUNNER_TEMP/uploaded/frontends/portal/scripts/"
