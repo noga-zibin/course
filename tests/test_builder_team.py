@@ -269,6 +269,23 @@ def test_combined_review_requests_tests_against_the_corrected_rules(monkeypatch)
     assert requests == [("fixed", "assert final points")]
 
 
+def test_supplemental_tester_can_route_missing_projection_back_to_rules(monkeypatch):
+    def respond(instructions, prompt, **options):
+        assert json.loads(prompt)["review"] == "Verify last result after reset"
+        options["advance"](json.dumps({"defect": "The viewer lacks the last result."}))
+
+    build = host(respond)
+    build.lock({"mechanics": ["Public history"]})
+    build.cases = [{"kind": "positive", "script": "original", "mechanic": 1}]
+    build.pending_tests = "Verify last result after reset"
+    draft = {"server_code": "original", "declarative_ui": {"ui_code": "updated"}}
+    with pytest.raises(ValueError, match="lacks the last result"):
+        build.validate(draft, ui=True)
+    assert build.repair_request[0] == "rules" and "lacks the last result" in build.repair_request[1]
+    assert build.pending_tests == "Verify last result after reset"
+    assert build.cases[0]["script"] == "original" and build.authorized is None
+
+
 def test_preview_warns_about_grid_indices_used_as_screen_coordinates():
     from game_platform.game_builder_preview import grid_warnings
 

@@ -134,7 +134,9 @@ For local actions, views_checked records the scene after replaying the offered l
 for that seat, without submitting a move. visible_checked proves the listed pieces were
 visible. unavailable_tap_checked proves that the tap was not offered and a separate
 synthetic delivery to the reducer emitted no move. Check the actual ID against the UI.
-Verify intermediate choices against the reducer and this evidence. Send UI defects to presentation.
+Verify intermediate choices against the reducer and this evidence. Check whether each required
+value survives in the server projection after the action, including across phase changes. If the
+UI lacks required server data, choose repair=rules. Use presentation when the data is available.
 The host checks candidate.move_schema before calling the game. Negative tests require a
 schema-valid action that is illegal in that position. Edge cases can also verify rejection
 after a legal setup move, then must demonstrate a legal alternative. The host reports
@@ -200,6 +202,8 @@ Probes never count as tests. For rare branches prefer an edge fixture to further
 Set missing_evidence to an empty string on success or a verified defect. If you cannot find a
 required example, leave defect empty and describe the missing evidence and paths tried in
 missing_evidence. Do not ask the author to change correct rules to force a rare outcome.
+The host independently replays terminal cases with a positive balance and varied human seats.
+Check the actual in-game result. The host supplies settlement_checks for the reviewer.
 For long or unusual cases, run the intended script as a probe first. Check the actual output
 against the intended assertion. On mismatch throw Error(JSON.stringify({expected,actual}))
 with small values for diagnosis. A false result alone won't explain the mismatch.
@@ -700,6 +704,10 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
             progress = (previous, cases, failed, audited, uncertainties) if failed or audited else None
             return self._write_tests(draft, additions=additions, previous_gap=str(exc), resume=progress, section=section)
         except SuiteFailure as exc:
+            if additions and presentation:
+                # A tester can discover missing server data while checking a UI
+                # repair. Keep the outstanding cases for the revised candidate.
+                self.repair_request = ("rules", str(exc))
             raise ValueError(str(exc)) from exc
         if not completed:
             raise ValueError("No executable acceptance tests were completed.")

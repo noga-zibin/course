@@ -1995,6 +1995,9 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "and preserve its visibility on later turns as the rules require. "
                             "Keep hidden identities out of all projected fields, including legal moves, history, "
                             "and nested objects. A piece hidden by the renderer can still leak through the view. "
+                            "When an action also starts the next round, retain public evidence of the "
+                            "completed action and its result across the transition. Ensure returning "
+                            "players and spectators can inspect it without exposing new private choices. "
                             "Swap indistinguishable copies across private possession and compare all public "
                             "fields after each returns to play. Public IDs, ordering and history must agree. "
                             "For every decision made before hidden information is revealed, compare states "
@@ -2308,6 +2311,9 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "action_paths": json.loads(payload.get("action_paths_json", "{}")),
                         })
                         if "error" in prepared:
+                            if team.repair_request:
+                                presentation_fields = payload
+                                return review_repair()
                             raise BuildError(prepared["error"])
                         presentation_fields = payload
                         repair_reason = None
