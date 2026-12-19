@@ -601,7 +601,7 @@ def test_interrupted_tester_resumes_the_same_rules_and_preserves_an_audit(monkey
     assert build.cases == base and len(calls) == 2 and build.repairs == 1
 
 
-@pytest.mark.parametrize("mode", ["stale", "same", "different_seed", "defect"])
+@pytest.mark.parametrize("mode", ["stale", "same", "different_seed", "defect", "uncertain"])
 def test_only_a_stale_provisional_case_can_be_repaired_by_an_independent_tester(monkeypatch, mode):
     replayed = []
     base = dict(mechanic=1, players=2, seed=7)
@@ -614,8 +614,9 @@ def test_only_a_stale_provisional_case_can_be_repaired_by_an_independent_tester(
         replacement = {**cases[2], "script": "fixed"}
         if mode == "different_seed":
             replacement["seed"] += 1
-        return json.dumps({"replacement": replacement, "justification": "Field was renamed.",
-                           "defect": "Broken move" if mode == "defect" else ""})
+        decision = {"defect": "current_game_defect", "uncertain": "uncertain"}.get(mode, "stale_test")
+        return json.dumps({"replacement": replacement, "decision": decision,
+                           "justification": "Broken move" if mode == "defect" else "Field was renamed."})
 
     def verify(inputs, mechanics, suite, **options):
         replayed.append([item["script"] for item in suite])
@@ -636,7 +637,7 @@ def test_only_a_stale_provisional_case_can_be_repaired_by_an_independent_tester(
             build.validate({"server_code": "later regression"})
         assert build.count == 1
     else:
-        with pytest.raises(ValueError, match="failed assertion|preserve case identity|Broken move"):
+        with pytest.raises(ValueError, match="failed assertion|preserve case identity|Broken move|could not verify"):
             build.validate(draft)
         assert build.cases == cases and not build.results and build.authorized is None
 
@@ -653,7 +654,7 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
         if options["schema"] == team.AUDIT_CASE:
             assert data["original"] == cases[2] and data["finding"] == "Wrong total"
             return json.dumps({"replacement": dict(base, kind="edge", script="corrected"),
-                               "defect": "", "justification": "Count the last move."})
+                               "decision": "stale_test", "justification": "Count the last move."})
         assert options["security_review"]
         if data["candidate"]["server_code"] == "old":
             return json.dumps({"approved": False, "findings": ["Wrong total"], "repair": "rules",

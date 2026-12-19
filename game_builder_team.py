@@ -27,7 +27,11 @@ CASE = record(mechanic={"type": "integer", "minimum": 1, "maximum": checks.MAX_M
               players={"type": "integer", "minimum": 1, "maximum": 10}, script=TEXT)
 SUITE = record(cases={"type": "array", "items": CASE}, defect=TEXT, missing_evidence=TEXT)
 FIX_CASE = record(replacement=CASE, defect=TEXT, missing_evidence=TEXT)
-AUDIT_CASE = record(replacement=CASE, defect=TEXT, justification=TEXT)
+AUDIT_CASE = record(
+    decision={"type": "string", "enum": ["current_game_defect", "stale_test", "uncertain"]},
+    justification=TEXT,
+    replacement=CASE,
+)
 VERDICT = record(evidence={"type": "array", "items": TEXT},
                  optional_polish={"type": "array", "items": TEXT},
                  findings={"type": "array", "items": TEXT, "description":
@@ -731,14 +735,18 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
         self.trace("audit_expectation" if disputed else "audit_provisional", case=index)
         result = self.specialist("tests", checks.CASE_INSTRUCTIONS + "\n" + task + """
 Check the intent against the locked mechanic, the current rules and the observed failure.
-If the game is wrong, describe the defect and copy the original case into replacement.
-If the test has a stale assumption, explain it in justification and update only that script.
+Choose current_game_defect only when the CURRENT implementation violates the rules.
+Choose stale_test when the implementation is correct and the old test expects the wrong result.
+Choose uncertain if you cannot establish which is correct. Explain the decision in justification.
+Only for stale_test provide a corrected script in replacement. Otherwise copy the original.
 Keep the same trigger, conditions, coverage and expected rules. Verify the actual effect.
 Never discard an assertion to accept a regression. The final reviewer compares both scripts.
 """, {"plan": self.plan, "rules": logic_fields(draft), "original": case,
       "finding": disputed["reason"] if disputed else "", "failure": diagnostic(report)}, AUDIT_CASE)
-        if result["defect"].strip():
-            raise ValueError("Independent tester found a rules defect: " + result["defect"][:1400])
+        if result.get("decision") != "stale_test":
+            problem = ("Independent tester found a rules defect" if result.get("decision") == "current_game_defect"
+                       else "Independent tester could not verify the expectation")
+            raise ValueError(problem + ": " + result["justification"][:1400])
         replacement = dict(result["replacement"])
         if "events" in case:
             replacement["events"] = case["events"]
