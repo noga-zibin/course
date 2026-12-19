@@ -58,8 +58,19 @@ def test_verification_plays_from_initial_state_and_matches_ui_events(draft, case
     assert report["steps"] == 8
     assert report["evidence"][1]["ply"] == 1
     assert report["evidence"][2]["terminal"]
+    assert report["evidence"][2]["settlement_checks"] == [
+        {"pot": 101, "human_seats": [0, 1], "payouts_by_seat": [101, 0]},
+        {"pot": 101, "human_seats": [1], "payouts_by_seat": [0, 101]},
+    ]
     assert "cell_2" in report["evidence"][2]["path"]
     assert len(json.loads(report["evidence"][0]["enabled_before_each_event"])) == 1
+
+
+def test_terminal_replay_rejects_a_diverted_balance_even_when_totals_match(draft, cases):
+    draft["server_code"] = draft["server_code"].replace(
+        "payouts:payout(s,ctx)", "payouts:{[ctx.players[1].id]:ctx.pot}")
+    report = verify(draft, CHECKLIST, cases)
+    assert not report["ok"] and "standard platform settlement" in report["error"], report
 
 
 def test_supplemental_path_must_emit_the_first_move_only_at_the_end(draft, cases):
@@ -310,6 +321,17 @@ def test_synthetic_views_use_same_position_and_cannot_replace_moves(draft, cases
 
 
 def test_view_checks_render_the_real_waiting_and_spectator_scenes(draft, cases):
+    draft["declarative_ui"]["ui_code"] += """
+    {
+      const original=gameUI.reduce;
+      gameUI.reduce=function(input,local){
+        const result=original.call(this,input,local);
+        if(input.my_player_index===null && input.move_count===1)
+          result.timeline={key:'first',steps:[[{piece_id:'piece_4',from:{opacity:0},duration_ms:160}]]};
+        return result;
+      }
+    }
+    """
     cases[0]["script"] = """
         const r=yield {move:{cell:4}};
         const other=yield {view_for:0};
@@ -320,6 +342,8 @@ def test_view_checks_render_the_real_waiting_and_spectator_scenes(draft, cases):
     assert report["ok"], report
     waiting, spectator = report["evidence"][0]["views_checked"]
     assert waiting["seat"] == 0 and spectator["seat"] is None
+    assert "timeline" not in waiting
+    assert json.loads(spectator["timeline"])["steps"][0][0]["piece_id"] == "piece_4"
     for view in (waiting, spectator):
         assert view["acting"] is None and view["ply"] == 1
         assert view["actionable_pieces"] == view["drop_choices"] == 0

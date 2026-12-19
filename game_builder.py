@@ -475,7 +475,7 @@ applyMove(state, id, move, ctx) {
     const playerSeat = ctx.players.findIndex(player => player.id === id);
     if (playerSeat < 0) throw new InvalidMove("Illegal move");
     const result = normalizeRosterTurn(applyOriginalMove(state, playerSeat, move, ctx, id), ctx);
-    if (result.turn !== null || result.payouts !== undefined) return result;
+    if (result.turn !== null) return result;
     const payouts = {};
     if (ctx.pot > 0) {
         const humans = ctx.players.filter(player => player.kind === "human" && player.active !== false);
@@ -1926,6 +1926,9 @@ changes call request_game_approval unless the host supplied approval for that ex
                         "for an ongoing turn. The adapter converts indices to stable roster IDs. "
                         "An ended game returns turn:null and "
                         "outcome:{kind:'win',winner_ids:[ctx.players[winner].id]} or {kind:'draw'}. "
+                        "For joint winners, including a tied subset that beats the other players, use "
+                        "kind:'win' with every winning ID exactly once. Use draw only for no winner. "
+                        "Seat kinds and the platform token balance must never change the same move's result. "
                         "Omit payouts. The worker adds standard token settlement from the outcome. "
                         "Compute every rule-specific score or multiplier you advertise at the time of the result "
                         "and store it in game state. These scores do not change the token pot. "
@@ -2591,6 +2594,12 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "Check every supported player count for changes to setup or action order. "
                             "Distinguish automatic transitions, including forced skips, from actual player "
                             "choices. Spell out when the match ends even if resources remain. "
+                            "The host accepts in-game moves only from the active turn. Match administration "
+                            "such as leaving a match is separate. Omit optional administrative procedures "
+                            "unless requested. If offering a concession move, document its on-turn timing. "
+                            "Distinguish an actual choice from an automatic reveal. Never require watching "
+                            "an animation to understand the result. Preserve all relevant evidence in the "
+                            "final visible scene even with motion disabled. "
                             "For a decision depending on later actions, identify exactly what must be known "
                             "at decision time, every route that can satisfy it, and what remains legal after "
                             "each response. Check overlapping obligations at resource boundaries. "

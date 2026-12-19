@@ -62,6 +62,19 @@ splits that separate balance among active human winners, or all active humans wh
 are no human winners. Membership in the roster is distinct from eligibility for in-game
 awards. Check the actual code for deviations, biased results and incorrect in-game settlement.
 Never require removing the platform settlement. For missing UI proof use repair=tests.
+For terminal cases settlement_checks replays the final action with a positive synthetic
+pot and varied human/computer seats. The host checks an identical result and exact payouts.
+For joint winners expect kind=win with every winning ID. A genuine draw has no winners.
+Only an active seat can submit game moves. Leaving a match is a separate platform operation.
+Do not demand out-of-turn administrative controls. Verify any in-game concession on its
+documented turn. Preserve all actual reactions, interrupts and simultaneous decisions.
+Automatic steps with no intervening player decision may resolve in one transition.
+For each view query the host records any timeline or animations returned by the reducer.
+Timeline steps run in sequence. Clips within a step run in parallel. Animation delay_ms
+staggers starts. Reduced motion settles immediately. Verify privacy, choice timing, reveal
+order and the final result from the code, projections and actual choreography. Do not
+require videos or intermediate user input for an automatic transition. Reject disclosures
+while a choice remains or if the final state misrepresents the result.
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
 views_checked records synthetic seats queried at each ply, with null for a spectator.
 In UI verification each requested view is also rendered from the same state. Evidence

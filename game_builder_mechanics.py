@@ -257,6 +257,11 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request):
     record = {"ply": ctx["move_count"], "seat": seat}
     if ui is not None:
         frame = ui.reduce(message)
+        # Capture the actual state-change instructions before any local events.
+        # A reconnect or reduced-motion render can go straight to the final scene.
+        for field in ("timeline", "animations", "last_move_animations"):
+            if frame.get(field):
+                record[field] = _excerpt(frame[field], 2000)
         # Local navigation starts from the requested seat's real projection.
         # No frame or local state from this check survives into actual play.
         events = request.get("events", [])
@@ -302,6 +307,38 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request):
             piece_text_counts=_excerpt(Counter(p.get("text", "") for p in pieces), 320),
         )
     return message["view"], record
+
+
+def _settlement_checks(logic, target, result, seed):
+    """Replay the real terminal action with synthetic platform balances and rosters."""
+    before, ctx, seat, action = target
+    actor = ctx["players"][seat]["id"]
+    winners = set((result.get("outcome") or {}).get("winner_ids", []))
+    roster = [p["id"] for p in ctx["players"]]
+    # Cover all humans, no payable winner, and a subset of payable winners.
+    human_sets = [roster]
+    if winners and winners != set(roster):
+        human_sets.append([pid for pid in roster if pid not in winners])
+    if len(winners) > 1:
+        human_sets.append([pid for pid in roster if pid != next(p for p in roster if p in winners)])
+    probes = []
+    for humans in human_sets:
+        players = [{**p, "kind": "human" if p["id"] in humans else "computer"} for p in ctx["players"]]
+        pot = 101
+        replay = logic.call("applyMove", before["state"], actor, action["move"],
+                            ctx={**ctx, "players": players, "pot": pot},
+                            seed=(seed + ctx["move_count"] + 1) & 0xffffffff)
+        if any(replay.get(k) != result.get(k) for k in ("state", "turn", "outcome")):
+            raise ValueError("Platform balances or seat types changed the result of the same terminal move.")
+        recipients = [pid for pid in humans if pid in winners] or humans
+        share, remainder = divmod(pot, len(recipients))
+        expected = {pid: share + (i < remainder) for i, pid in enumerate(recipients)}
+        if replay.get("payouts") != expected:
+            raise ValueError("Use standard platform settlement for the terminal outcome. "
+                             "Keep in-game scores separate and omit custom payouts.")
+        probes.append({"pot": pot, "human_seats": [i for i, pid in enumerate(roster) if pid in humans],
+                       "payouts_by_seat": [expected.get(pid, 0) for pid in roster]})
+    return probes
 
 
 def _fixture(value, ctx, logic, limit):
@@ -478,6 +515,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     if not negative:
         evidence["outcome"] = result.get("outcome")
         evidence["next_seat"] = observation["seat"]
+        if evidence["terminal"]:
+            evidence["settlement_checks"] = _settlement_checks(logic, target, result, seed)
     if ui is not None and not negative:
         actions, controls = _ui_path(ui, logic, public, case, target, failure)
         evidence.update(ui_events=len(actions), path=_excerpt(actions, 300))
