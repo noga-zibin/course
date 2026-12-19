@@ -5,12 +5,19 @@ tmp="$RUNNER_TEMP/chat"
 mkdir -p "$tmp"
 # Small synthetic media, never real contacts, files or conversations.
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=240x180 -frames:v 1 "$tmp/pattern.png"
-ffmpeg -loglevel error -f lavfi -i testsrc2=size=240x180:rate=12 -t 3 -c:v libx264 -pix_fmt yuv420p "$tmp/clip.mp4"
+ffmpeg -loglevel error -loop 1 -framerate 12 -i "$tmp/pattern.png" -t 3 -c:v libx264 -pix_fmt yuv420p "$tmp/clip.mp4"
 ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=1 "$tmp/tone.wav"
+git show df0eea39676a51127702ed711e67b5314cdb3a06:static/avatars/shop/ant.png > "$tmp/ant.png"
 python3 - "$tmp" <<'PY'
 from pathlib import Path
 import sys,base64,json,mimetypes
 root=Path(sys.argv[1])
+def image(path):
+    return 'data:image/png;base64,'+base64.b64encode(path.read_bytes()).decode()
+Path('frontends/portal/look.json').write_text(json.dumps({
+    'picture_url':image(root/'ant.png'),'frame':'frame-tide','name_effect':'effect-sunset',
+    'background':image(Path('static/backgrounds/woodland.png')),
+}))
 Path('frontends/portal/media.json').write_text(json.dumps([
   dict(name=name,mime=mimetypes.guess_type(name)[0],data=base64.b64encode((root/name).read_bytes()).decode())
   for name in ['pattern.png','clip.mp4','tone.wav']]))

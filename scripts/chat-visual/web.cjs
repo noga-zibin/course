@@ -19,6 +19,11 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     const input=page.getByRole('textbox',{name:'Message',exact:true});
     await expect(input).toBeVisible();
     await expect(page.getByTestId('chat-transcript').getByText('Good morning',{exact:true})).toBeVisible();
+    const header=page.getByTestId('chat-bar');
+    const photo=header.getByTestId('cosmetic-frame-frame-tide').getByTestId('player-picture');
+    await expect(photo).toBeVisible();
+    await expect(header.getByTestId('profile-backdrop-image')).toBeVisible();
+    await header.locator('img').evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
     await shot('01-history');
     const thread=page.getByTestId("chat-transcript");
     const pinned=page.getByTestId("chat-pinned-day");

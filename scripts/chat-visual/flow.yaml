@@ -35,13 +35,29 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'Open photo'
     timeout: 15000
+- waitForAnimationToEnd
 - takeScreenshot: 05-photo
+- tapOn: 'Open photo'
+- extendedWaitUntil:
+    visible: 'Close dialog'
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: 05-photo-viewer
+- tapOn: 'Close dialog'
 - tapOn: 'Menu'
 - tapOn: 'Send to Ada'
 - extendedWaitUntil:
     visible: 'Play video'
     timeout: 15000
+- waitForAnimationToEnd
 - takeScreenshot: 06-video
+- tapOn: 'Play video'
+- extendedWaitUntil:
+    visible: 'Close dialog'
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: 06-video-viewer
+- tapOn: 'Close dialog'
 - tapOn: 'Menu'
 - tapOn: 'Send to Ada'
 - extendedWaitUntil:
@@ -62,3 +78,19 @@ appId: ${APP_ID}
 - tapOn: 'Emoji'
 - waitForAnimationToEnd
 - takeScreenshot: 10-emoji
+
+# Audio uses the OS viewer or chooser. Exercise it after all in-app checks.
+- tapOn: 'Emoji'
+- swipe:
+    start: 55%,67%
+    end: 55%,18%
+    duration: 350
+- waitForAnimationToEnd
+- tapOn: 'Menu'
+- tapOn: 'Send to Ada'
+- extendedWaitUntil:
+    visible: 'tone.wav'
+    timeout: 15000
+- tapOn: 'tone.wav'
+- waitForAnimationToEnd
+- takeScreenshot: 07-audio-viewer

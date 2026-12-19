@@ -4,6 +4,7 @@ import React,{useState} from 'react';
 import {StatusBar,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
+import look from './look.json';
 import {Context} from './src/ui/context';
 import {Chats} from './src/ui/Chats';
 import {ChatViewport} from './src/ui/ChatViewport';
@@ -34,7 +35,7 @@ export async function uploadFile(url,headers,item){
 const actions={
   async messengerRequest(method,path){
     if(path.endsWith('/info'))return room;
-    if(path.startsWith('/users?'))return [{id:'peer',display_name:'Ada',name_color:'#4fd1c5'}];
+    if(path.startsWith('/users?'))return [{id:'peer',display_name:'Ada',...look}];
     if(path==='/messenger/people')return [];
     if(path==='/messenger/presence')return {online:['peer']};
     if(method!=='GET')return {};
@@ -57,6 +58,8 @@ export default function Fixture(){
   const open=async()=>{
     if(index<3){
       setShared([await materialize(index)]);
+    }else if(index>3){
+      setShared([{...await materialize(2),id:'audio-review'}]);
     }else{
       for(let n=0;n<30;n++)post('row'+n,'Scroll message '+(n+1));
     }

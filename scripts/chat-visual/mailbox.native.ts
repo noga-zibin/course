@@ -13,3 +13,11 @@ export async function store({id,uri}){
   out.create({intermediates:true,idempotent:true});
   new File(uri).copy(new File(out,id));
 }
+
+// Native video and audio normally download the attachment from the server.
+// The disposable mailbox already holds those bytes at the exact request URI.
+File.downloadFileAsync=async(url,destination)=>{
+  if(!url.startsWith(baseUrl+'/messenger/'))throw Error('Unknown fixture attachment');
+  new File(url).copy(destination);
+  return destination;
+};

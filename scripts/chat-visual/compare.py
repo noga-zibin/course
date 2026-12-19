@@ -15,6 +15,8 @@ out.mkdir(parents=True, exist_ok=True)
 current = out/'current'
 current.mkdir(exist_ok=True)
 missing, changes, sizes = [], {}, {}
+problems = []
+
 
 
 def capture(device,stage,web):
@@ -33,6 +35,15 @@ def capture(device,stage,web):
     if not web:
         # Clock, connectivity, battery and dynamic island vary by runner.
         ImageDraw.Draw(image).rectangle((0,0,width,round(image.height*(.019 if device=='ipad' else .035))),fill='#10141f')
+    if stage=='02-keyboard':
+        # A visible, enabled Send button must rise above the software keyboard.
+        # Maestro can see and tap controls underneath an Android IME.
+        top=round(image.height*(.70 if web else .25))
+        bottom=image.height if web else round(image.height*.82)
+        area=image.crop((round(width*.88),top,width,bottom))
+        green=sum(r>165 and g>220 and b<120 for r,g,b in area.getdata())
+        if green<160:
+            problems.append(f'{name}: enabled Send button missing from visible typing area')
     image.save(current/name,optimize=True)
     reference=approved/name
     if not reference.exists():
@@ -57,13 +68,13 @@ for device in devices:
         row_width = 720 if device=='laptop' else 440 if device=='ipad' else 360
         images=[]
         for stage in labels:
-            for web in ([True] if device=='laptop' or group=='viewers' else [False,True]):
+            for web in ([True] if device=='laptop' else [False,True]):
                 image=capture(device,stage,web)
                 if image:
                     images.append((stage+(' web' if web else ' native'),image))
         if not images:
             continue
-        cols=2 if device=='laptop' else 3 if group=='viewers' else 4
+        cols=2 if device=='laptop' else 4
         height=max(im.height for _,im in images)+32
         sheet=Image.new('RGB',(cols*(row_width+5),height*((len(images)+cols-1)//cols)), '#dee4ef')
         draw=ImageDraw.Draw(sheet)
@@ -76,10 +87,11 @@ for device in devices:
 for old in approved.glob('*.png'):
     if old.name not in sizes and old.name not in missing:
         missing.append(old.name)
-report={'captured':len(sizes),'missing':missing,'changes':changes,'pixels':sizes}
+report={'captured':len(sizes),'missing':missing,'problems':problems,'changes':changes,'pixels':sizes}
 (out/'review.json').write_text(json.dumps(report,indent=2))
 print(f"Captured {len(sizes)} screens. {len(changes)} changed, {len(missing)} missing.")
-if missing:
+if missing or problems:
+    print(*problems,sep='\n')
     print('Missing:',', '.join(missing))
     raise SystemExit(1)
 if changes:
