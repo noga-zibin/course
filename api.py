@@ -3545,9 +3545,8 @@ async def _revalidate_pages(
         response.headers["Cache-Control"] = "no-cache"
         # FileResponse already sends an ETag (mtime+size) but never answers
         # 304 itself: return one here so an unchanged page costs no body.
-        # The service worker fetches portal.html with cache:"no-cache", so the
-        # browser still revalidates on every load and a deploy changes the
-        # ETag; only an unchanged file gets the empty 304.
+        # Network navigations (including first visits outside service worker
+        # control) can revalidate the file without downloading it again.
         etag = response.headers.get("etag")
         if etag and request.headers.get("if-none-match") == etag:
             return Response(

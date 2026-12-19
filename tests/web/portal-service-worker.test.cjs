@@ -69,6 +69,79 @@ test('offline reporter assets match exact versions while admin documents and API
   assert.equal(await request('https://other.test/static/site-bug-report.js?v=19'),null);
 });
 
+test('return visits use the installed shell and reuse only fresh public cover responses',async()=>{
+  const {renderPortalServiceWorker}=await import('../../tools/portal-web-assets.mjs');
+  const origin='https://buildplay.test',listeners={},covers=new Map(),network=[];
+  const installedAt=Date.UTC(2026,0,1);
+  let now=installedAt,networkReply=()=>new Response('network page'),shellAvailable=true;
+  const coverCache={
+    async match(request){return covers.get(request.url);},
+    async keys(){return [...covers.keys()].map(url=>new Request(url));},
+    async delete(request){covers.delete(request.url);},
+    async put(request,response){covers.set(request.url,response);},
+  };
+  vm.runInNewContext(renderPortalServiceWorker({cache:'shell',assets:[],versionedAssets:[]}),{
+    URL,Date:{now:()=>now,parse:Date.parse},location:{origin},
+    caches:{async open(name){
+      if(name==='buildplay-public-covers-v1')return coverCache;
+      assert.equal(name,'shell');
+      return {async match(key){if(shellAvailable&&key==='/static/app/index.html')return new Response('installed page');}};
+    }},
+    fetch:async request=>{network.push(new URL(request.url).pathname);return networkReply();},
+    self:{addEventListener(name,listener){listeners[name]=listener;},clients:{}},
+  });
+  async function dispatch(path,mode='cors'){
+    let response;
+    const background=[];
+    listeners.fetch({
+      request:{url:origin+path,method:'GET',mode,destination:'',cache:'default'},clientId:'tab',
+      respondWith(value){response=value;},waitUntil(value){background.push(value);},
+    });
+    const result=await response;
+    await Promise.all(background);
+    return result&&result.clone().text();
+  }
+  assert.equal(await dispatch('/','navigate'),'installed page');
+  assert.equal(await dispatch('/portal','navigate'),'installed page');
+  assert.deepEqual(network,[]);
+  assert.equal(await dispatch('/match/example','navigate'),'network page');
+  assert.equal(await dispatch('/portal?incoming=example','navigate'),'network page');
+  shellAvailable=false;
+  assert.equal(await dispatch('/portal','navigate'),'network page');
+
+  const path='/games/fixture/versions/1/cover', first=path+'?v='+'a'.repeat(64), second=path+'?v='+'b'.repeat(64);
+  function cover(body,policy='public, max-age=3600',age=0){
+    return new Response(body,{headers:{'Content-Type':'image/svg+xml','Cache-Control':policy,
+      Date:new Date(installedAt).toUTCString(),Age:String(age)}});
+  }
+  networkReply=()=>cover('first');
+  assert.equal(await dispatch(first),'first');
+  networkReply=()=>cover('second');
+  assert.equal(await dispatch(first),'first');
+  assert.equal(await dispatch(second),'second');
+  assert.equal(network.filter(entry=>entry===path).length,2);
+
+  now+=3600000;
+  networkReply=()=>cover('account-only','private, no-store');
+  assert.equal(await dispatch(first),'account-only');
+  assert.equal(await dispatch(first),'account-only');
+  assert.equal(await covers.get(origin+first).clone().text(),'first');
+  assert.equal(network.filter(entry=>entry===path).length,4);
+
+  now=installedAt+3000;
+  networkReply=()=>cover('already stale','public, max-age=3600',3599);
+  const third=path+'?v='+'c'.repeat(64);
+  assert.equal(await dispatch(third),'already stale');
+  assert.equal(covers.has(origin+third),false);
+
+  networkReply=()=>cover('fresh');
+  await Promise.all(Array.from({length:34},(_,index)=>dispatch('/games/fixture/versions/'+(index+2)+'/cover?v='+'d'.repeat(64))));
+  assert.equal(covers.size,32);
+  coverCache.put=async()=>{throw new Error('quota');};
+  assert.equal(await dispatch(third),'fresh');
+  assert.equal(covers.has(origin+third),false);
+});
+
 test('the worker forwards HTTP errors for script requests to the initiating client',async()=>{
   const {renderPortalServiceWorker}=await import('../../tools/portal-web-assets.mjs');
   const origin='https://buildplay.test',listeners={},messages=[];

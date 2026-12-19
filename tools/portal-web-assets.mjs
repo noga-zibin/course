@@ -34,8 +34,39 @@ export function renderPortalServiceWorker({cache,assets,versionedAssets}){
   return `
 const CACHE=${JSON.stringify(cache)},ASSETS=${JSON.stringify(assets)},VERSIONED_ASSETS=${JSON.stringify(versionedAssets)};
 const VERSIONED_PATHS=new Set(VERSIONED_ASSETS.map(value=>value.split('?')[0]));
+const SHELL='/static/app/index.html', COVER_CACHE='buildplay-public-covers-v1', COVER_LIMIT=32;
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll([...ASSETS,...VERSIONED_ASSETS]);await self.skipWaiting();})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys())if((key.startsWith('buildplay-shared-')||key.startsWith('playroom-portal-shell-'))&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
+
+function readShell(){
+  return caches.open(CACHE).then(cache=>cache.match(SHELL)).catch(()=>undefined);
+}
+
+function freshPublicCover(response){
+  if(!response||response.status!==200||response.redirected||
+     response.headers.get('Content-Type')?.split(';')[0]!=='image/svg+xml')return false;
+  // Match the public cover endpoint's policy. CacheStorage does not apply
+  // HTTP freshness rules itself. Subtract upstream Age conservatively.
+  const policy=/^public, max-age=(\\d+)$/.exec(response.headers.get('Cache-Control')||'');
+  const date=Date.parse(response.headers.get('Date'));
+  const age=Number(response.headers.get('Age')||0);
+  const elapsed=Date.now()-date;
+  return !!policy&&age>=0&&elapsed>=0&&elapsed+age*1000<Math.min(Number(policy[1]),3600)*1000;
+}
+
+// Serialize eviction and writes across concurrent catalog requests.
+let coverWrites=Promise.resolve();
+function saveCover(cache,request,response){
+  coverWrites=coverWrites.then(async()=>{
+    const keys=await cache.keys();
+    await cache.delete(request,{ignoreVary:true});
+    const others=keys.filter(key=>key.url!==request.url);
+    for(const key of others.slice(0,Math.max(0,others.length-COVER_LIMIT+1)))await cache.delete(key,{ignoreVary:true});
+    await cache.put(request,response);
+  }).catch(()=>{}); // Storage restrictions or quota must not block rendering.
+  return coverWrites;
+}
+
 self.addEventListener('fetch',event=>{
   const {request}=event;
   const url=new URL(request.url);
@@ -56,7 +87,11 @@ self.addEventListener('fetch',event=>{
   const navigation=request.mode==='navigate';
   const page=navigation&&(['/','/portal','/static/portal.html','/static/welcome.html','/static/app/','/static/app/index.html'].includes(url.pathname)||new RegExp('^/(?:match/[a-z]+|game/[A-Za-z0-9_-]{1,128})/?$').test(url.pathname));
   if(page&&request.method==='GET'){
-    event.respondWith(fetch(request,{cache:'no-cache'}).catch(()=>caches.open(CACHE).then(cache=>cache.match('/static/app/index.html'))));
+    const home=!url.search&&(url.pathname==='/'||url.pathname==='/portal');
+    const network=()=>fetch(request,{cache:'no-cache'}).catch(()=>readShell());
+    // The installed worker and its shell use the same release. The browser
+    // checks for a new worker separately from serving this navigation.
+    event.respondWith(home?readShell().then(saved=>saved||network()):network());
     return;
   }
 
@@ -72,6 +107,18 @@ self.addEventListener('fetch',event=>{
       if(saved){cacheHit=true;return saved;}
       return fetch(request);
     });
+  }else if(observe&&request.method==='GET'&&request.cache==='default'&&
+    /^\\/games\\/[A-Za-z0-9_-]+\\/versions\\/\\d+\\/cover$/.test(url.pathname)&&/^\\?v=[0-9a-f]{64}$/.test(url.search)){
+    let saving;
+    response=(async()=>{
+      const cache=await caches.open(COVER_CACHE).catch(()=>null);
+      const saved=await cache?.match(request).catch(()=>undefined);
+      if(freshPublicCover(saved)){cacheHit=true;return saved;}
+      const result=await fetch(request);
+      if(cache&&freshPublicCover(result))saving=saveCover(cache,request,result.clone());
+      return result;
+    })();
+    event.waitUntil(response.then(()=>saving).catch(()=>{}));
   }else if(observe)response=fetch(request);
   else return;
 
