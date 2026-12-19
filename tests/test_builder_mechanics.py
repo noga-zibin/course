@@ -66,6 +66,19 @@ def test_verification_plays_from_initial_state_and_matches_ui_events(draft, case
     assert len(json.loads(report["evidence"][0]["enabled_before_each_event"])) == 1
 
 
+def test_case_trace_binds_requests_independently_of_final_assertion(draft, cases):
+    def trace(script):
+        cases[0]["script"] = script
+        report = verify(draft, CHECKLIST, cases)
+        assert report["ok"], report
+        return report["evidence"][0]["requests_hash"]
+
+    original = cases[0]["script"]
+    assert trace(original) == trace(original.replace("r.seat===1", "r.seat!==0"))
+    assert trace(original) != trace(original.replace("4", "3"))
+    assert trace(original) != trace("yield {view_for:null};" + original)
+
+
 def test_terminal_replay_rejects_a_diverted_balance_even_when_totals_match(draft, cases):
     draft["server_code"] = draft["server_code"].replace(
         "payouts:payout(s,ctx)", "payouts:{[ctx.players[1].id]:ctx.pot}")

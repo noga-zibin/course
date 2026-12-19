@@ -7,6 +7,7 @@ The host always executes the actual transition, renderer and assertions.
 from __future__ import annotations
 
 from collections import Counter, deque
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -23,6 +24,8 @@ CASE_INSTRUCTIONS = """Supply 3–60 cases. Fields: mechanic (1-based checklist 
 script (JS generator BODY up to 8192 UTF-8 bytes). Cover EACH mechanic with at least
 one positive or edge case. Include all three kinds across the suite. Use actual rule
 fields and assert a specific consequence of the tested mechanic, including boundaries.
+Check tie handling against the chosen rules. Joint winners use kind=win with all
+winning IDs, even if everyone wins. A draw means there is no winner.
 No server helpers, independent randomness or clock. The host starts every case
 from a fresh seeded newMatch. start is {state,turn,view,moves,player,seat,
 players,outcome,ply}. state is full synthetic state, turn is player IDs or null, view
@@ -376,7 +379,18 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     else:
         ctx = {"players": _players(case["players"]), "pot": 0, "move_count": 0}
         result = logic.call("newMatch", ctx=ctx, seed=seed)
-    step = _generator(case["script"])
+    generate = _generator(case["script"])
+    trace = hashlib.sha256()
+
+    def record_request(value):
+        trace.update(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode() + b"\n")
+
+    def step(frame):
+        done, request = generate(frame)
+        if not done:
+            record_request(["request", request])
+        return done, request
+
     recent = deque(maxlen=4)
     history = deque(maxlen=8)
     target = None
@@ -476,6 +490,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             move = logic.call(request["bot"], result["state"], player, ctx=ctx, seed=next_seed)
         else:
             move = request.get("reject", request.get("move"))
+        record_request(["action", ply, seat, move])
         failure["attempted"] = _excerpt(move, 500)
         if "reject" in request and fixture and ply == fixture["ply"]:
             raise ValueError("First play a legal setup move so the game generates the choices under test.")
@@ -516,7 +531,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         result = after
         ctx = {**ctx, "move_count": ply + 1}
 
-    evidence = {"seat": target[2], "ply": ctx["move_count"], "move": failure["attempted"],
+    evidence = {"requests_hash": trace.hexdigest(),
+                "seat": target[2], "ply": ctx["move_count"], "move": failure["attempted"],
                 "recent": list(recent), "terminal": result["turn"] is None}
     if inspected:
         evidence["views_checked"] = inspected

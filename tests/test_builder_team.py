@@ -641,6 +641,57 @@ def test_only_a_stale_provisional_case_can_be_repaired_by_an_independent_tester(
         assert build.cases == cases and not build.results and build.authorized is None
 
 
+@pytest.mark.parametrize("mode", ["allow", "same_rules", "changed_case", "wrong_index", "no_trace", "different_moves"])
+def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, mode):
+    base = dict(mechanic=1, players=2, seed=7)
+    cases = [dict(base, kind=kind, script=kind) for kind in ("positive", "negative", "edge")]
+    cases[2]["events"] = [{"type": "tap", "id": "target"}]
+    draft = {"server_code": "old", "declarative_ui": {}}
+
+    def respond(instructions, prompt, **options):
+        data = json.loads(prompt)
+        if options["schema"] == team.AUDIT_CASE:
+            assert data["original"] == cases[2] and data["finding"] == "Wrong total"
+            return json.dumps({"replacement": dict(base, kind="edge", script="corrected"),
+                               "defect": "", "justification": "Count the last move."})
+        assert options["security_review"]
+        if data["candidate"]["server_code"] == "old":
+            return json.dumps({"approved": False, "findings": ["Wrong total"], "repair": "rules",
+                               "wrong_expectations": [4 if mode == "wrong_index" else 3]})
+        assert data["prior_findings"][-1]["original"] == cases[2]
+        assert data["prior_findings"][-1]["replacement"]["script"] == "corrected"
+        return json.dumps({"approved": True, "findings": [], "repair": "none", "evidence": ["Correct total"]})
+
+    def verify(inputs, mechanics, suite, *, ui=False):
+        if ui and mode == "no_trace":
+            return {"ok": True, "evidence": [{"case": 3}]}
+        if not ui and suite[2]["script"] != "corrected":
+            return {"ok": False, "case": 3, "error": "failed assertion"}
+        trace = "changed" if not ui and mode == "different_moves" else "original"
+        return {"ok": True, "evidence": [{"case": 3, "requests_hash": trace}]}
+
+    build = host(respond)
+    build.lock({"mechanics": ["Count the total"]})
+    build.cases = cases
+    monkeypatch.setattr(team.checks, "verify", verify)
+    with pytest.raises(ValueError, match="Wrong total"):
+        build.review(draft, {})
+    if mode != "same_rules":
+        draft["server_code"] = "repaired"
+    if mode == "changed_case":
+        build.cases = [*cases[:2], {**cases[2], "seed": 8}]
+    if mode != "allow":
+        with pytest.raises(ValueError, match="failed assertion|identical sequence"):
+            build.validate(draft)
+        assert build.cases[2]["script"] == "edge" and build.authorized is None
+        return
+    build.validate(draft)
+    assert build.cases[2] == {**cases[2], "script": "corrected"}
+    assert build.authorized is None and not build.wrong_expectations
+    build.review(draft, {})
+    assert build.authorized == team.digest(draft)
+
+
 def test_large_checklist_keeps_sections_provisional_until_full_replay(monkeypatch):
     from threading import Barrier
 

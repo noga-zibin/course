@@ -1942,7 +1942,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                         "for an ongoing turn. The adapter converts indices to stable roster IDs. "
                         "An ended game returns turn:null and "
                         "outcome:{kind:'win',winner_ids:[ctx.players[winner].id]} or {kind:'draw'}. "
-                        "For joint winners, including a tied subset that beats the other players, use "
+                        "For joint winners, even when all seats share victory under the stated rules, use "
                         "kind:'win' with every winning ID exactly once. Use draw only for no winner. "
                         "Seat kinds and the platform token balance must never change the same move's result. "
                         "Omit payouts. The worker adds standard token settlement from the outcome. "

@@ -34,6 +34,8 @@ VERDICT = record(evidence={"type": "array", "items": TEXT},
                            "Blocking failures only. Cite the violated requirement, observed and expected behavior."},
                  invalid_fixtures={"type": "array", "items": {"type": "integer", "minimum": 1,
                                                                "maximum": checks.MAX_CASES}},
+                 wrong_expectations={"type": "array", "items": {"type": "integer", "minimum": 1,
+                                                                 "maximum": checks.MAX_CASES}},
                  additional_tests=TEXT,
                  repair={"type": "string", "enum": ["none", "rules", "presentation", "tests"]},
                  approved={"type": "boolean"})
@@ -68,7 +70,8 @@ awards. Check the actual code for deviations, biased results and incorrect in-ga
 Never require removing the platform settlement. For missing UI proof use repair=tests.
 For terminal cases settlement_checks replays the final action with a positive synthetic
 pot and varied human/computer seats. The host checks an identical result and exact payouts.
-For joint winners expect kind=win with every winning ID. A genuine draw has no winners.
+For joint winners expect kind=win with every winning ID, even when all seats share victory.
+A genuine draw has no winners. Check the ruleset's actual tie convention.
 Only an active seat can submit game moves. Leaving a match is a separate platform operation.
 Do not demand out-of-turn administrative controls. Verify any in-game concession on its
 documented turn. Preserve all actual reactions, interrupts and simultaneous decisions.
@@ -94,6 +97,10 @@ choose repair=tests, and specify the corrected test needed. Otherwise use an emp
 Do not list ordinary tests. A plausible fixture followed by a real move, checked effect and
 UI replay is valid evidence for a rare transition. It cannot establish reachability or replace
 normal play. Use the full seeded walkthrough and play scenarios for normal play evidence.
+If a rules defect is also asserted as correct by a test, choose repair=rules and put
+those exact 1-based case numbers in wrong_expectations. Cite the incorrect and correct
+expectations in findings. Otherwise leave it empty. Only new games qualify. Compare
+each replacement in prior_findings to its original and reject weakened assertions.
 Do not require random discovery of the same rare position. If a branch has no player choice,
 check the automatic result against the transition in code and relevant action evidence.
 Report all confirmed material defects together in the first review, including weak tests.
@@ -341,6 +348,7 @@ class BuildTeam:
         self.repair_request = None
         self.pending_tests = ""
         self.invalid_fixtures = set()
+        self.wrong_expectations = {}
 
     def refresh(self):
         with self._state_lock:
@@ -696,40 +704,58 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
         self.cases = completed
         self.invalid_fixtures.clear()
 
-    def _audit_provisional(self, draft, report):
-        """Only cross-version section failures before the first combined pass qualify."""
+    def _audit_failure(self, draft, report):
+        """Audit stale provisional cases or a specific expectation disputed in review."""
         index = report.get("case")
-        if (type(index) is not int or index not in self.provisional_sources
-                or self.provisional_sources[index] == self.rules_key(draft)
+        if (type(index) is not int or not 1 <= index <= len(self.cases) or self.revision
                 or self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews)):
-            return False
+            return None
         case = self.cases[index - 1]
+        disputed = self.wrong_expectations.get(index)
+        rules = self.rules_key(draft)
+        if disputed:
+            if disputed["rules"] == rules or disputed["case"] != digest(case):
+                return None
+            task = ("An independent reviewer disputed this test's expectation. The rules have since "
+                    "changed. Verify the finding independently. Correct only the mistaken assertion. "
+                    "The host requires identical setup, moves, views and gestures.")
+        elif index in self.provisional_sources and self.provisional_sources[index] != rules:
+            task = "Audit one failing provisional case written before another section led to a rules repair."
+        else:
+            return None
         self.repair()
-        self.trace("audit_provisional", case=index)
-        result = self.specialist("tests", checks.CASE_INSTRUCTIONS + """
-Audit one failing provisional case written before another section led to a rules repair.
+        self.trace("audit_expectation" if disputed else "audit_provisional", case=index)
+        result = self.specialist("tests", checks.CASE_INSTRUCTIONS + "\n" + task + """
 Check the intent against the locked mechanic, the current rules and the observed failure.
 If the game is wrong, describe the defect and copy the original case into replacement.
 If the test has a stale assumption, explain it in justification and update only that script.
 Keep the same trigger, conditions, coverage and expected rules. Verify the actual effect.
 Never discard an assertion to accept a regression. The final reviewer compares both scripts.
 """, {"plan": self.plan, "rules": logic_fields(draft), "original": case,
-      "failure": diagnostic(report)}, AUDIT_CASE)
+      "finding": disputed["reason"] if disputed else "", "failure": diagnostic(report)}, AUDIT_CASE)
         if result["defect"].strip():
             raise ValueError("Independent tester found a rules defect: " + result["defect"][:1400])
-        replacement = result["replacement"]
+        replacement = dict(result["replacement"])
+        if "events" in case:
+            replacement["events"] = case["events"]
         if (not result["justification"].strip() or replacement.get("script") == case["script"]
                 or {**case, "script": replacement.get("script")} != replacement):
-            raise ValueError("A provisional case repair must explain the change and preserve case identity.")
+            raise ValueError("A case repair must explain the change and preserve case identity.")
         revised = list(self.cases)
         revised[index - 1] = replacement
         checks.validate_cases(self.plan["mechanics"], revised)
+        replay = checks.verify(draft, self.plan["mechanics"], revised)
+        if disputed and not any(item.get("case") == index and item.get("requests_hash") == disputed["trace"]
+                                for item in replay.get("evidence", [])):
+            raise ValueError("The revised assertion must pass on the identical sequence of case requests. "
+                             + diagnostic(replay))
         self.prior_findings.append({"area": "tests", "case": index, "original": case, "replacement": replacement,
                                     "justification": result["justification"][:1200]})
-        self.provisional_sources.pop(index)
+        self.provisional_sources.pop(index, None)
+        self.wrong_expectations.pop(index, None)
         self.cases = revised
         self.results.clear()
-        return True
+        return replay
 
     def validate(self, draft, *, ui=False):
         if not self.plan:
@@ -747,14 +773,18 @@ Never discard an assertion to accept a regression. The final reviewer compares b
         key = digest(inputs)
         if ui not in self.results or self.results[ui][0] != key:
             report = checks.verify(inputs, self.plan["mechanics"], self.cases, ui=ui)
-            while not report["ok"] and not ui and self._audit_provisional(inputs, report):
-                report = checks.verify(inputs, self.plan["mechanics"], self.cases, ui=False)
+            while not report["ok"] and not ui:
+                replay = self._audit_failure(inputs, report)
+                if replay is None:
+                    break
+                report = replay
             if not report["ok"]:
                 path_hint = " Use set_mechanic_path for complex gestures." if ui else ""
                 if report.get("case"):
                     path_hint += f" Inspect read_mechanic_case({report['case']}) before editing."
                 raise ValueError("Mechanic verification failed." + path_hint + " " + diagnostic(report))
             self.provisional_sources.clear()
+            self.wrong_expectations.clear()
             self.results[ui] = (key, report)
         self.trace("mechanics_passed", ui=ui, cases=len(self.cases),
                    fixtures=sum("fixture" in item for item in self.results[ui][1].get("evidence", [])
@@ -845,7 +875,7 @@ Never discard an assertion to accept a regression. The final reviewer compares b
                              "including the walkthrough, mechanic assertions, UI paths and prior findings. "
                              "Check each repair on related boundary cases as well as the reported example. "
                              "Report blockers with request_play=false and a repair area. Otherwise set "
-                             "request_play=true, repair=none, findings=[], invalid_fixtures=[] and "
+                             "request_play=true, repair=none, findings=[], invalid_fixtures=[], wrong_expectations=[] and "
                              "additional_tests empty. This only requests scenarios. The initial empty list "
                              "is expected. Only the second turn asks for approval after completed_scenarios.")
         if revision:
@@ -871,7 +901,8 @@ Never discard an assertion to accept a regression. The final reviewer compares b
 
         def clean(verdict, flag="approved"):
             return (verdict.get(flag) is True and verdict.get("findings") == []
-                    and not verdict.get("invalid_fixtures") and verdict.get("repair") == "none"
+                    and not verdict.get("invalid_fixtures") and not verdict.get("wrong_expectations")
+                    and verdict.get("repair") == "none"
                     and not verdict.get("additional_tests", "").strip()
                     and len(verdict.get("evidence", [])) == expected
                     and all(item.strip() for item in verdict["evidence"]))
@@ -919,9 +950,18 @@ Never discard an assertion to accept a regression. The final reviewer compares b
         approved = clean(decision) and (not finish_play or (
             evidence_round == self.reviews and final_decision == decision))
         self.trace("review_decision", approved=approved, round=self.reviews)
+        self.wrong_expectations.clear()
         if not approved:
             reason = " ".join(decision["findings"])[:3000] or more or "Incomplete evidence for the checklist."
             self.rejected[evidence_key] = reason
+            disputed = decision.get("wrong_expectations", [])
+            if disputed and not revision and decision["repair"] == "rules" and decision["findings"]:
+                traces = {e["case"]: e["requests_hash"] for e in report.get("evidence", [])
+                          if e.get("requests_hash")}
+                if all(type(i) is int and i in traces and 1 <= i <= len(self.cases) for i in disputed):
+                    self.wrong_expectations = {
+                        i: {"case": digest(self.cases[i - 1]), "rules": self.rules_key(draft),
+                            "trace": traces[i], "reason": reason} for i in disputed}
             if flagged and not revision:
                 actual = {item["case"] for item in report.get("evidence", []) if "fixture" in item}
                 if all(type(i) is int and i in actual for i in flagged):
