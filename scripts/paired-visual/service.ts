@@ -14,7 +14,7 @@ const person=users.map(user=>({...user,display_name:user.name}));
 const activity=(room,minutes,text,sender='peer',kind='text')=>({
   id:'message'+minutes,room,sender,text,kind,stamp:now.getTime()-minutes*60000,status:'read',
 });
-const pass={claimed:1,total:3,tiers:[1,2,5].map(n=>({id:'wins-'+n,name:'Win '+n,target:n,progress:Math.min(2,n),
+const pass={claimed:1,total:3,tiers:[1,2,5].map((n,i)=>({id:'wins-'+n,name:'Win '+n,target:n,progress:Math.min(2,n),
   done:n<=2,claimed:n===1,reward_tokens:2,reward_item_id:['avatar-ant','frame-tide','avatar-bee'][i],reward_name:['Ant','Tide','Bee'][i]}))};
 const daily={day:at.slice(0,10),streak:0,best_streak:11,counted_today:false,freezes:1,max_freezes:3,
   freeze_price:5,lost_streak:8,revive_until:at.slice(0,10),revive_price:10,missions:['moves','computer_win','friend_move'].map((id,i)=>({
