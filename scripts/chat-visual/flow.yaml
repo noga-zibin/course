@@ -124,11 +124,22 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'Close dialog'
     timeout: 45000
-# ExoPlayer can release its last frame at end-of-stream. Pause during
-# playback so the check exercises the video controls and decoded frame.
+# In the matched matrix the clip can finish while Maestro is finding
+# Pause, so tapping by ID may actually restart playback. Wait for the
+# end state with the Play control. The verifier checks the decoded frame.
 - runFlow:
     when:
-      platform: Android
+      true: ${DEVICE == 'pixel-phone' || DEVICE == 'pixel-tablet' || DEVICE == 'pixel-wide'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: '.*exo_play_pause'
+            text: 'Play'
+          timeout: 60000
+# Keep the standalone Android smoke journey exercising the pause action.
+- runFlow:
+    when:
+      true: ${DEVICE == 'pixel'}
     commands:
       - runFlow:
           when:

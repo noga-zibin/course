@@ -41,6 +41,15 @@ for ios,android,width,height,keyboard in [
                 if abs(w-width)>tolerance or abs(h-target)>tolerance:
                     problems.append(f'{name} {stage} · unexpected size {w} × {h}')
                     continue
+                if stage in ('05-photo-viewer', '06-video-viewer'):
+                    # Both synthetic files have large red and blue bars. Native
+                    # controls dim the frame while visible on Android.
+                    colors = list(image.convert('RGB').resize((64,64)).getdata())
+                    red = sum(r>75 and r>2*max(g,b) for r,g,b in colors)
+                    blue = sum(b>75 and b>2*max(r,g) for r,g,b in colors)
+                    if min(red,blue)<12:
+                        problems.append(f'{name} {stage} · missing decoded color bars')
+                        continue
                 count += 1
         print(f'{name} · {count} of {len(stages)} verified  ')
 if problems:
