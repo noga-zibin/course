@@ -219,6 +219,7 @@ jobs:
       matched_sizes: true
 
   compare:
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [paired, chat]
     permissions:
       actions: read

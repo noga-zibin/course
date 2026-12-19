@@ -80,7 +80,7 @@ jobs:
         platform: [web, ios, android]
         size: ${{ fromJSON(inputs.sizes == 'phone' && '["phone"]' || '["phone","tablet","laptop"]') }}
     runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-latest' }}
-    timeout-minutes: 27
+    timeout-minutes: ${{ matrix.platform == 'ios' && 35 || 27 }}
     env:
       SIZE: ${{ matrix.size }}
     steps:

@@ -90,7 +90,7 @@ jobs:
       matrix:
         device: ${{ fromJSON(inputs.matched_sizes && '["iphone","ipad","wide","pixel-phone","pixel-tablet","pixel-wide"]' || '["iphone","ipad","pixel"]') }}
     runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || 'macos-26' }}
-    timeout-minutes: 22
+    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || 30 }}
     env:
       DEVICE: ${{ matrix.device }}
     steps:
