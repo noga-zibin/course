@@ -293,6 +293,12 @@ for(const state of ['list','request']){
       await page.goto('/portal?visual-case=platform-edge-approvals-'+state);
       await expect(page.getByText('Loading…').first()).toBeVisible();
     }finally{release();}
-    await expect(page.getByText('Review temporarily unavailable.').first()).toBeVisible();
+    const notice=page.getByText('Review temporarily unavailable.').first();
+    await expect(notice).toBeVisible();
+    // Capture both the real diagnostic consent and the underlying failure.
+    const decline=page.getByRole('button',{name:/^Don.t send$/});
+    await decline.click();
+    await expect(decline).toBeHidden();
+    await expect(notice).toBeInViewport();
   });
 }

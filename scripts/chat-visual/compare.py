@@ -27,11 +27,18 @@ def capture(device,stage,web):
     if len(candidates)!=1:
         missing.append(name)
         return None
-    with Image.open(candidates[0]) as raw:
-        raw = raw.convert('RGB')
-        sizes[name] = raw.size
-        width = 720 if device=='laptop' else 440 if device=='ipad' else 360
-        image=raw.resize((width,round(raw.height*width/raw.width)),Image.Resampling.LANCZOS)
+    try:
+        with Image.open(candidates[0]) as raw:
+            raw = raw.convert('RGB')
+            sizes[name] = raw.size
+            width = 720 if device=='laptop' else 440 if device=='ipad' else 360
+            image=raw.resize((width,round(raw.height*width/raw.width)),Image.Resampling.LANCZOS)
+    except (OSError,Image.DecompressionBombError) as error:
+        # An interrupted simulator capture can leave a zero-byte PNG. Fail
+        # the check but still build sheets for the remaining devices.
+        missing.append(name)
+        problems.append(f'{name}: unreadable capture ({type(error).__name__})')
+        return None
     if not web:
         # Clock, connectivity, battery and dynamic island vary by runner.
         ImageDraw.Draw(image).rectangle((0,0,width,round(image.height*(.019 if device=='ipad' else .035))),fill='#10141f')
