@@ -25,6 +25,17 @@ test('trusted analytics starts with live users and expands all series in the tab
     await expect(page.getByTestId('header-analytics')).toHaveCount(0);
   });
   trusted=true;
+  const viewport=page.viewportSize();
+  await page.setViewportSize({width:390,height:600});
+  await checkDrawer(page,async()=>{
+    const link=page.getByTestId('header-analytics');
+    await expect(link).toBeInViewport({ratio:1});
+    const scroll=page.getByTestId('portal-dialog-scroll');
+    await expect(scroll.getByTestId('header-analytics')).toHaveCount(0);
+    await scroll.evaluate(node=>{node.scrollTop=node.scrollHeight;});
+    await expect(link).toBeInViewport({ratio:1});
+  });
+  if(viewport)await page.setViewportSize(viewport);
   await selectDrawerItem(page,'analytics');
   const chart=page.getByTestId('analytics-chart');
   await expect(chart.locator('svg path')).toHaveCount(1);

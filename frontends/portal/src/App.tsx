@@ -691,10 +691,9 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
       <StatusBar barStyle="light-content" />
       {loginRequired ? (!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>) : <>
         {!matchFocused&&!fullChats&&<View style={{height:headerHeight}}/>}
-        {!boardVisible&&<Dialog drawer instant visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
+        {!boardVisible&&<Dialog drawer instant drawerFooter={analyticsLink} visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
           {drawerItems}
           {fullChats&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
-          {analyticsLink}
         </Dialog>}
         <View style={{flex:1,flexDirection:'row',minHeight:0,marginBottom:Platform.OS!=='web'&&call?.owner===chatScope?callControlsHeight:0}}>
           {(Build||Approvals)&&feedbackId&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
