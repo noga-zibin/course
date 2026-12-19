@@ -804,7 +804,7 @@ export class PortalStore {
       const applyCapabilities=(result:Record<string,unknown>)=>{
         this.paginated=result.pagination===true;
         this.messengerDelta=result.messenger_delta===true;
-        this.patch({presentation:presentation(result.portal), messengerAvailable:this.messengerDelta, supportsSavedContacts:result.saved_contacts===true});
+        this.patch({presentation:presentation(result.portal), analyticsAvailable:result.portal_analytics===true, messengerAvailable:this.messengerDelta, supportsSavedContacts:result.saved_contacts===true});
         this.paginatedCarousels=result.game_carousels===true;
         this.categoryCarousels=result.catalog_carousels===true;
         if (!this.categoryCarousels) this.patch({gameCategories: [], categoryGames: {}});
@@ -2455,6 +2455,7 @@ export class PortalStore {
     dailyPanel:()=>this.read('/me/daily-panel'),
     queueChat:(room:string,id:string,text:string,file?:Blob)=>this.queueChat(room,id,text,file),
     removeChatDraft:(id:string)=>this.removeChatDraft(id),
+    analyticsRequest: (method: 'GET'|'POST', path:string) => this.request(method,'/users/me/analytics'+path),
     messengerRequest: (method: string,path:string,body?:unknown) => this.request(method,path,body),
     request: (method: string, path: string, body?: any) => this.perform(() => this.request(method, path, body), false),
     listPreviousOpponents: (matchId: string) => this.request('GET', `/matches/${encodeURIComponent(matchId)}/previous-opponents`),

@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from game_platform import messenger_feed as feed, messenger_inbox as previews
+from game_platform import messenger_feed as feed, messenger_inbox as previews, portal_analytics
 from game_platform.cosmetics import public_appearance
 from game_platform.models import UserNotification
 from game_platform.push import PushMessage, private_chat_alert
@@ -250,6 +250,8 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
         ref = store.ref("messenger_receipts", json.dumps([room["id"], str(nonce)]))
         store.raw_put(ref, {"sender": sender, "owner": sender, "expires": int(time.time()) + 180,
                             "recipients": recipients, "answered_by": []})
+    if notify:
+        portal_analytics.after_commit(store, kind if kind in ("audio", "video") else "chat")
     if pushes:
         from game_platform.scaling_service import OutboxNotifier
         if isinstance(platform._push_notifier, OutboxNotifier):
@@ -287,8 +289,12 @@ def install(app):
             rows = store._get_all(refs)
             if not rows[0] or rows[0]["seen"] <= now - 20:
                 store.raw_put(refs[0], {"owner": caller_id, "seen": now})
+                seen = now
+            else:
+                seen = rows[0]["seen"]
+            portal_analytics.after_commit(store, "live", seen=seen)
             return {"online": [caller_id, *(uid for uid, row in zip(ids[1:], rows[1:])
-                                            if row and row["seen"] > now - 65)]}
+                                            if row and row["seen"] > now - portal_analytics.LIVE_SECONDS)]}
 
         return retry_transaction(store, heartbeat)
 

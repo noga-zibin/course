@@ -32,7 +32,7 @@ from game_platform.paging import Page, decode_cursor, encode_cursor, page_size
 import logging
 
 from game_platform import daily_seed, game_messages, game_text, i18n, observability
-from game_platform import avatars
+from game_platform import avatars, portal_analytics
 from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
 from game_platform import core_rewards
 from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics, public_appearance
@@ -3918,6 +3918,8 @@ class GamePlatform:
             match = self._assign_match_invite(match)
             self._store.put_match(match)
             self._record_recent_game_for_user(caller_id, game.id, occurred_at=match.updated_at)
+            if previous is None or previous.status == "waiting_for_players":
+                portal_analytics.after_commit(self._store, match.effective_match_kind)
             self._record_single_player_missions(previous, snapshot, caller_id)
             self._record_daily_seed_result(match)
             return match
@@ -5063,6 +5065,7 @@ class GamePlatform:
                 turn_started_at=self._clock() if match.turn_seconds else None,
             )
         )
+        portal_analytics.after_commit(self._store, saved.effective_match_kind)
         self._record_started_match_activity(saved)
         self._schedule_computer_moves(saved)
         return self._store.get_match(match.id) or saved

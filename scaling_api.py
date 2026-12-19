@@ -44,6 +44,7 @@ def install(app):
             "portal": app_content.portal.settings(),
             "pagination": enabled,
             "messenger_delta": enabled,
+            "portal_analytics": True,
             "saved_contacts": enabled,
             "game_carousels": True,
             "catalog_carousels": True,

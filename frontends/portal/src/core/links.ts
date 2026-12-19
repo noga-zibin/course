@@ -3,7 +3,7 @@ export type PublicPage = {kind:'public'; id:typeof publicPages[number]; lang?:st
 
 export type PlayerLink = PublicPage | {kind: 'match'; id: string}
   | {kind: 'game' | 'invite' | 'rematch' | 'chat' | 'friend' | 'feedback' | 'approvals' | 'user' | 'app-login'; id: string}
-  | {kind: 'screen'; id: 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals'};
+  | {kind: 'screen'; id: 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals' | 'analytics'};
 
 const productionOrigins = ['https://buildplay.fun', 'https://www.buildplay.fun'];
 
@@ -54,7 +54,7 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
     if (id && /^[A-Za-z0-9_-]{1,128}$/.test(id)) return {kind, id};
   }
   const screen = url.hash.slice(1);
-  if (['games', 'matches', 'local', 'chats', 'calls', 'store', 'daily-seed', 'streak', 'leaderboard', 'record', 'build', 'feedback', 'approvals'].includes(screen)) return {kind: 'screen', id: screen as 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals'};
+  if (['games', 'matches', 'local', 'chats', 'calls', 'store', 'daily-seed', 'streak', 'leaderboard', 'record', 'build', 'feedback', 'approvals', 'analytics'].includes(screen)) return {kind: 'screen', id: screen as 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals' | 'analytics'};
   // A bare web Portal address and retired destinations open the catalog.
   return screen || url.protocol !== 'buildplay:' ? {kind: 'screen', id: 'games'} : null;
 }

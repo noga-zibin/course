@@ -1,0 +1,268 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {AppState, Platform, Pressable, View} from 'react-native';
+import Svg, {Circle, Line, Path, Text as SvgText} from 'react-native-svg';
+import {copyText} from '../platform/i18n';
+import {Button, Card, colors, Copy, Dialog, Field, Notice, Row, Title} from './components';
+import {useApp} from './context';
+
+type Series = {label:string; total:number; unique?:number; points?:(number|null)[]};
+type Range = {start:number; end:number};
+type Report = Range & {step:number; series:Series[]; samples:number; warming:boolean};
+type Labels = Record<string,string>;
+const week=7*24*60;
+const now=()=>Math.floor(Date.now()/60000);
+const relative=(minutes:number,end=now())=>({start:end-minutes+1,end});
+const date=(minute:number)=>new Date(minute*60000);
+function localTime(minute:number){
+  const value=date(minute);
+  return date(minute-value.getTimezoneOffset()).toISOString().slice(0,16);
+}
+function parseTime(value:string){
+  const normalized=value.replace(' ','T');
+  const minute=Date.parse(normalized)/60000;
+  return Number.isInteger(minute)&&localTime(minute)===normalized?minute:NaN;
+}
+
+function DateField({label,value,change}:{label:string;value:string;change:(v:string)=>void}){
+  if(Platform.OS==='web')return <View style={{gap:5}}>
+    <Copy small>{label}</Copy>
+    <input aria-label={label} type="datetime-local" value={value} min={localTime(now()-week+1)} max={localTime(now())}
+      onChange={event=>change(event.target.value)} style={{colorScheme:'dark',fontSize:16,color:colors.text,
+        background:colors.background,border:'1px solid '+colors.border,borderRadius:8,padding:10,minWidth:0}}/>
+  </View>;
+  return <Field label={label} value={value.replace('T',' ')} placeholder="YYYY-MM-DD HH:mm"
+    onChangeText={change} autoCorrect={false} autoCapitalize="none"/>;
+}
+
+function RangePicker({range,apply,close}:{range:Range;apply:(range:Range)=>void;close:()=>void}){
+  const [from,setFrom]=useState(localTime(range.start)),[to,setTo]=useState(localTime(range.end));
+  const start=parseTime(from),end=parseTime(to);
+  const valid=start<=end&&end<=now()&&start>=now()-week+1;
+  return <Dialog visible title={copyText('Time range')} onClose={close}>
+    <Copy muted>{Intl.DateTimeFormat().resolvedOptions().timeZone}</Copy>
+    <DateField label={copyText('From')} value={from} change={setFrom}/>
+    <DateField label={copyText('To')} value={to} change={setTo}/>
+    {!valid&&<Copy muted>{copyText('Choose a start and end within the last seven days.')}</Copy>}
+    <Button disabled={!valid} onPress={()=>apply({start,end})}>{copyText('Apply')}</Button>
+  </Dialog>;
+}
+
+function Picker({label,value,labels,change}:{label:string;value:string;labels:Labels;change:(key:string)=>void}){
+  const [open,setOpen]=useState(false);
+  return <View style={{flex:1,minWidth:126,gap:5}}>
+    <Copy muted small>{label}</Copy>
+    <Pressable accessibilityRole="button" accessibilityLabel={label+' · '+labels[value]} onPress={()=>setOpen(true)}
+      style={{backgroundColor:colors.raised,padding:12,borderRadius:9,flexDirection:'row',alignItems:'center',gap:6}}>
+      <Copy style={{fontWeight:'700',flex:1}}>{labels[value]}</Copy><Copy muted>⌄</Copy>
+    </Pressable>
+    {open&&<Dialog visible title={label} onClose={()=>setOpen(false)}>
+      <View style={{gap:6}}>{Object.entries(labels).map(([key,title])=>
+        <Button key={key} secondary selected={value===key} onPress={()=>{change(key);setOpen(false);}}>{title}</Button>)}</View>
+    </Dialog>}
+  </View>;
+}
+
+const palette=['#c6f432','#70d5ff','#ff85b7','#ffc268','#bda8ff','#4be0bb','#ffa598','#86a2ff','#e2e9f4','#e27bf8'];
+function Chart({data,names,locale,zoom}:{data:Report;names:Labels;locale:string;zoom:(range:Range)=>void}){
+  const [width,resize]=useState(0),[cursor,select]=useState<number|null>(null);
+  const lines=data.series.slice(0,10);
+  const n=lines[0].points!.length;
+  const peak=Math.max(1,...lines.flatMap(row=>row.points!.map(v=>v??0)));
+  const unit=10**Math.floor(Math.log10(peak));
+  const top=Math.ceil(peak/unit*4)*unit/4;
+  const ticks=peak<=4?peak:4;
+  const max=peak<=4?peak:Math.ceil(top/4)*4;
+  const left=String(max).length*8+12,right=Math.max(left+1,width-9);
+  const x=(i:number)=>n===1?(left+right)/2:left+i*(right-left)/(n-1);
+  const y=(v:number)=>16+190*(1-v/max);
+  const minute=(i:number)=>data.start+i*data.step;
+  const selected=Math.min(n-1,cursor??n-1);
+  const span=data.end-data.start+1;
+  const stamp=(m:number)=>date(m).toLocaleString(locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+  const label=(i:number)=>date(minute(i)).toLocaleString(locale,span>1440?
+    {month:'short',day:'numeric'}:{hour:'2-digit',minute:'2-digit',hour12:false});
+  const tickCount=Math.min(n,width<480?3:6);
+  const gesture=useRef<{gap:number;mid:number;last:number}|null>(null);
+  const clamp=(v:number)=>Math.max(0,Math.min(n-1,Math.round((v-left)/(right-left)*(n-1))));
+  function zoomAt(factor:number,center:number){
+    const size=Math.max(1,Math.min(week,Math.round(span*factor)));
+    const end=Math.min(now(),Math.max(now()-week+size,center+Math.floor(size/2)));
+    zoom(relative(size,end));
+  }
+  return <>
+    <Row style={{justifyContent:'space-between'}}>
+      <Copy small style={{fontVariant:['tabular-nums']}}>{stamp(minute(selected))}{data.step>1?' – '+date(Math.min(data.end,minute(selected)+data.step-1)).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit',hour12:false}):''}</Copy>
+      <Row>
+        <Button compact secondary label={copyText('Zoom out')} disabled={span>=week} onPress={()=>zoomAt(2,minute(selected))}>−</Button>
+        <Button compact secondary label={copyText('Zoom in')} disabled={span<=1} onPress={()=>zoomAt(.5,minute(selected))}>+</Button>
+      </Row>
+    </Row>
+    <View testID="analytics-chart" style={{height:240,direction:'ltr'}} onLayout={e=>resize(Math.floor(e.nativeEvent.layout.width))}
+      onStartShouldSetResponder={()=>true}
+      onResponderGrant={e=>{gesture.current=null;select(clamp(e.nativeEvent.locationX));}}
+      onResponderMove={({nativeEvent:{touches,locationX}})=>{
+        if(touches.length===2){
+          const gap=Math.abs(touches[1].pageX-touches[0].pageX);
+          if(gesture.current)gesture.current.last=gap;
+          else if(gap>0)gesture.current={gap,last:gap,mid:clamp((touches[0].locationX+touches[1].locationX)/2)};
+        }else if(!gesture.current)select(clamp(locationX));
+      }}
+      onResponderRelease={()=>{
+        const pinch=gesture.current;
+        if(pinch&&pinch.last>0)zoomAt(pinch.gap/pinch.last,minute(pinch.mid));
+      }}>
+      {width>0&&<View pointerEvents="none"><Svg width={width} height={240}>
+        {Array.from({length:ticks+1},(_,i)=>{
+          const v=i*max/ticks;
+          return <React.Fragment key={i}>
+            <Line x1={left} x2={right} y1={y(v)} y2={y(v)} stroke={colors.border} strokeDasharray={i?'3 5':undefined}/>
+            <SvgText x={left-8} y={y(v)+4} fontSize={11} textAnchor="end" fill={colors.muted}>{String(v)}</SvgText>
+          </React.Fragment>;
+        })}
+        {Array.from({length:tickCount},(_,j)=>{
+          const i=tickCount===1?0:Math.round((n-1)*j/(tickCount-1));
+          return <SvgText key={i} x={x(i)} y={229} fontSize={11} fill={colors.muted}
+            textAnchor={n===1?'middle':!i?'start':i===n-1?'end':'middle'}>{label(i)}</SvgText>;
+        })}
+        <Line x1={x(selected)} x2={x(selected)} y1={12} y2={206} stroke={colors.muted} strokeDasharray="4 3"/>
+        {lines.map(({label,points},index)=>{
+          const values=points!,v=values[selected];
+          const path=values.map((value,i)=>value===null?'':(values[i-1]==null?'M':'L')+x(i)+','+y(value)).join(' ');
+          return <React.Fragment key={label}>
+            <Path d={path} stroke={palette[index]} strokeWidth={2.25} fill="none" strokeLinejoin="round"/>
+            {values.map((value,i)=>value!==null&&values[i-1]==null&&values[i+1]==null?
+              <Circle key={i} cx={x(i)} cy={y(value)} r={3} fill={palette[index]}/>:null)}
+            {v!=null&&<Circle cx={x(selected)} cy={y(v)} r={4} fill={palette[index]} stroke={colors.surface}/>}
+          </React.Fragment>;
+        })}
+      </Svg></View>}
+    </View>
+    <Row style={{columnGap:20}}>{lines.map((row,index)=><Row key={row.label} style={{gap:6}}>
+      <View style={{backgroundColor:palette[index],width:14,height:4,borderRadius:2}}/>
+      <Copy small>{names[row.label]??row.label}</Copy>
+      <Copy style={{fontWeight:'700'}}>{row.points![selected]?.toLocaleString(locale)??'—'}</Copy>
+    </Row>)}</Row>
+  </>;
+}
+
+function Table({data,names,title,live,locale}:{data:Report;names:Labels;title:string;live:boolean;locale:string}){
+  const number={flex:1,textAlign:'right',fontVariant:['tabular-nums']};
+  return <View testID="analytics-table">
+    <Row style={{paddingBottom:10}}>
+      <Copy small muted style={{flex:1.5}}>{title}</Copy>
+      <Copy small muted style={number}>{live?copyText('User-minutes'):copyText('Total')}</Copy>
+      {live&&<Copy small muted style={number}>{copyText('Unique users')}</Copy>}
+    </Row>
+    {data.series.map(row=><View key={row.label} style={{flexDirection:'row',gap:10,alignItems:'center',borderTopWidth:1,borderColor:colors.border,paddingVertical:12}}>
+      <Copy style={{flex:1.5,fontWeight:'600'}}>{names[row.label]??row.label}</Copy>
+      <Copy style={number}>{row.total.toLocaleString(locale)}</Copy>
+      {live&&<Copy style={number}>{row.unique?.toLocaleString(locale)}</Copy>}
+    </View>)}
+  </View>;
+}
+
+export function Analytics(){
+  const {p,navigate}=useApp();
+  const [metric,setMetric]=useState('live'),[dimension,group]=useState('all');
+  const [range,setRange]=useState<Range|number>(week),[editing,edit]=useState(false);
+  const [table,showTable]=useState(false),[attempt,retry]=useState(0);
+  const [report,setReport]=useState<{key:string;data:Report}|null>(null);
+  const [failed,fail]=useState(false);
+  const key=JSON.stringify([metric,dimension,range]);
+  const data=report?.key===key?report.data:null;
+  useEffect(()=>{
+    let active=true,timer:ReturnType<typeof setTimeout>;
+    async function refresh(){
+      const {start,end}=typeof range==='number'?relative(range):range;
+      try{
+        const result:Report=await p.actions.analyticsRequest('GET',
+          '?metric='+encodeURIComponent(metric)+'&dimension='+dimension+'&start='+start+'&end='+end);
+        if(!active)return;
+        fail(false);
+        setReport({key,data:result});
+        if(result.warming||typeof range==='number'){
+          const poll=()=>{
+            if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden))void refresh();
+            else timer=setTimeout(poll,10000);
+          };
+          timer=setTimeout(poll,result.warming?3000:60000);
+        }
+      }catch(error:any){
+        if(!active)return;
+        setReport(null);
+        if(error?.status===403||error?.status===401)navigate('games');
+        else fail(true);
+      }
+    }
+    fail(false);
+    void refresh();
+    return ()=>{active=false;clearTimeout(timer);};
+  },[key,attempt]);
+
+  const pages:Labels={games:copyText('Games'),game:copyText('Game details'),match:copyText('Match'),
+    matches:copyText('Matches'),calls:copyText('Calls'),chats:copyText('Chats'),account:copyText('Account menu'),
+    notifications:copyText('Notifications'),store:copyText('Store'),local:copyText('Single-player matches'),
+    'daily-seed':copyText('Daily Seed'),streak:copyText('Streak'),leaderboard:copyText('Leaderboard'),
+    record:copyText('My record'),build:copyText('Build'),feedback:copyText('Feedback'),approvals:copyText('Approvals'),
+    analytics:copyText('Analytics')};
+  const actions={chat:copyText('Messages sent'),multiplayer:copyText('Multiplayer starts'),
+    pass_and_play:copyText('Pass and play starts'),computer:copyText('Computer match starts'),
+    video:copyText('Video calls started'),audio:copyText('Audio calls started')};
+  const metrics:Labels={live:copyText('Live users'),unique:copyText('Unique users'),actions:copyText('Actions'),
+    pages:copyText('Page views'),...actions};
+  for(const [id,name] of Object.entries(pages))metrics['page/'+id]=metrics.pages+' · '+name;
+  const dimensions:Labels={all:copyText('No breakdown'),platform:copyText('Platform'),country:copyText('Country'),
+    trust:copyText('Trust status')};
+  if(metric==='pages')dimensions.page=copyText('Page');
+  if(metric==='actions')dimensions.action=copyText('Action');
+  const names:Labels={all:metrics[metric],ios:'iOS',android:'Android',web:'Web',unknown:copyText('Unknown'),
+    trusted:copyText('Trusted'),regular:copyText('Not trusted'),...pages,...actions};
+  if(dimension==='country'&&typeof Intl.DisplayNames==='function'){
+    const regions=new Intl.DisplayNames([p.locale],{type:'region'});
+    for(const {label} of data?.series??[])if(/^[A-Z]{2}$/.test(label))names[label]=regions.of(label)??label;
+  }
+  const activeRange=typeof range==='number'?relative(range):range;
+  const format=(m:number)=>date(m).toLocaleString(p.locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+  return <>
+    <Row style={{justifyContent:'space-between'}}>
+      <Title>{copyText('Analytics')}</Title>
+      <Row>{[false,true].map(mode=><Button key={String(mode)} compact secondary selected={table===mode}
+        onPress={()=>showTable(mode)}>{mode?copyText('Table'):copyText('Graph')}</Button>)}</Row>
+    </Row>
+    <Card style={{padding:14,gap:12}}>
+      <Row style={{alignItems:'stretch'}}>
+        <Picker label={copyText('Metric')} labels={metrics} value={metric} change={m=>{
+          setMetric(m);
+          if(m==='pages')group('page');else if(m==='actions')group('action');
+          else if(dimension==='page'||dimension==='action')group('all');
+        }}/>
+        <Picker label={copyText('Break down by')} labels={dimensions} value={dimension} change={group}/>
+      </Row>
+      <Row>{[60,360,1440,week].map((minutes,i)=>
+        <Button key={minutes} compact secondary selected={range===minutes} onPress={()=>setRange(minutes)}>
+          {[copyText('1 hour'),copyText('6 hours'),copyText('24 hours'),copyText('7 days')][i]}
+        </Button>)}</Row>
+      <Button compact secondary selected={typeof range!=='number'} onPress={()=>edit(true)} label={copyText('Time range')}>
+        {format(activeRange.start)+'  –  '+format(activeRange.end)+'  ⌄'}
+      </Button>
+    </Card>
+    {editing&&<RangePicker range={activeRange} close={()=>edit(false)} apply={next=>{setRange(next);edit(false);}}/>}
+    {failed?<><Notice error>{copyText('Could not load analytics.')}</Notice><Button secondary compact onPress={()=>retry(attempt+1)}>{copyText('Try again')}</Button></>
+      : !data?<Notice busy>{copyText('Loading…')}</Notice>
+      : <Card style={{padding:14,gap:12}}>
+        <Title small>{metrics[metric]}</Title>
+        {data.warming&&<Copy muted small>{copyText('Loading earlier samples…')}</Copy>}
+        {!data.series.length?<Copy muted>{copyText('No data in this time range.')}</Copy>:table?
+          <Table data={data} names={names} title={dimension==='all'?copyText('Metric'):dimensions[dimension]} live={metric==='live'} locale={p.locale}/>:
+          <>
+            <Copy muted small>{metric==='live'?copyText('Peak live users per {n} min',{n:data.step}):
+              metric==='unique'?copyText('Unique users per {n} min',{n:data.step}):copyText('Total per {n} min',{n:data.step})}</Copy>
+            <Chart key={key} data={data} names={names} locale={p.locale} zoom={setRange}/>
+            {data.series.length>10&&<Button compact secondary onPress={()=>showTable(true)}>
+              {copyText('Showing the top 10. View all {n} in the table',{n:data.series.length})}
+            </Button>}
+          </>}
+        {dimension==='country'&&<Copy small muted>{copyText('Country uses the device region.')}</Copy>}
+      </Card>}
+  </>;
+}

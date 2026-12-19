@@ -46,7 +46,7 @@ import type {InAppNotification,Match} from './core/types';
 import {isSinglePlayerMatch} from './ui/match-kind';
 import {useNotificationDelivery} from './ui/useNotificationDelivery';
 import {NotificationInbox, NotificationItem, NotificationPrompt} from './ui/Notifications';
-import {PortalDrawerItems,ToolbarLinks} from './ui/PortalHeader';
+import {AnalyticsLink,PortalDrawerItems,ToolbarLinks} from './ui/PortalHeader';
 import {useMatchHistory,type MatchHistoryController} from './ui/matchHistory';
 
 function AppLoginHandoff({session, accountName, onLogin, complete}: {
@@ -529,6 +529,17 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const showDetails = !boardVisible;
   const gameDetails = !gameVisible && screen === 'games' && Boolean(p.selectedGameId);
   // New destinations start at the top; updates within a match keep its position.
+  const pageName=account?'account':inbox?'notifications':matchChatOpen?'chats':gameVisible?'match':gameDetails?'game':screen;
+  const pageId=pageName==='match'?p.selectedMatch?.id:pageName==='game'?p.selectedGameId:undefined;
+  useEffect(()=>{
+    if(!p.ready||!p.analyticsAvailable||!p.account||localOnly||loginRequired)return;
+    // Send only the page type. Ignore transient screens during navigation.
+    const timer=setTimeout(()=>{
+      if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden))
+        void p.actions.analyticsRequest('POST','/page/'+pageName).catch(()=>{});
+    },250);
+    return ()=>clearTimeout(timer);
+  },[p.ready,p.analyticsAvailable,chatScope,localOnly,loginRequired,pageName,pageId]);
   const contentKey = gameVisible ? `match:${p.selectedMatch!.id}` : screen === 'games' && p.selectedGameId ? `game:${p.selectedGameId}` : screen;
   const catalogViewport = useMemo(() => new CatalogViewport(
     () => (content.current?.getScrollableNode() ?? null) as unknown as Element | null,
@@ -559,6 +570,8 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const drawerItems=<PortalDrawerItems menu={p.presentation?.menu} baseUrl={p.baseUrl} account={p.account} unread={p.unreadNotifications} ready={p.ready}
         {...navigationProps} attention={p.attentionCounts} selected={gameVisible||screen==='local'?'matches':screen}
         onAccount={()=>openHeaderDialog('account')} onNotifications={()=>openHeaderDialog('inbox')} onStore={()=>navigate('store')}/>;
+  const analyticsLink=p.account&&p.attentionCounts?.approvals!==undefined&&p.analyticsAvailable
+    ? <AnalyticsLink selected={screen==='analytics'} open={()=>navigate('analytics')}/> : null;
   const chatBanner=notificationBanner&&chatReceipt(notificationBanner.url,p.baseUrl);
   useEffect(()=>{
     if(chatBanner&&!incomingCall&&!call)return playAlertSound('message');
@@ -627,6 +640,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const Calls=screen==='calls'?(require('./ui/Chats') as typeof import('./ui/Chats')).Calls:null;
   const Store=screen==='store'?(require('./ui/Store') as typeof import('./ui/Store')).Store:null;
   const Build=screen==='build'||screen==='feedback'?(require('./ui/Build') as typeof import('./ui/Build')).Build:null;
+  const Analytics=screen==='analytics'&&p.account?(require('./ui/Analytics') as typeof import('./ui/Analytics')).Analytics:null;
   const Approvals=screen==='approvals'?(require('./ui/Build') as typeof import('./ui/Build')).Approvals:null;
   const Leaderboard=screen==='leaderboard'?(require('./ui/Leaderboard') as typeof import('./ui/Leaderboard')).Leaderboard:null;
   const Record=screen==='record'?(require('./ui/Record') as typeof import('./ui/Record')).Record:null;
@@ -651,13 +665,14 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     {showDetails&&extras}
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
     {!p.ready || (openingLink && !p.selectedMatch && !p.error && screen==='matches') ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>
-      : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} history={history} onMenuDismissed={menuDismissed}/>
+      : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} menuFooter={analyticsLink} history={history} onMenuDismissed={menuDismissed}/>
       : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <Catalog viewport={catalogViewport} />
       : Calls ? <Calls key={chatScope} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store/>
       : screen==='daily-seed' ? <DailySeedPage/>
       : screen==='streak' ? <><Title>{copyText('Streak')}</Title><DailyPanel/></>
       : Build ? <Build onGame={id=>void openGame(id)} selected={screen==='feedback'?feedbackId:''} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
+      : Analytics ? <Analytics key={chatScope}/>
       : Approvals ? <Approvals selected={feedbackId} onSelect={openApproval} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Leaderboard ? <Leaderboard/>
       : Record ? <Record/>
@@ -679,6 +694,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
         {!boardVisible&&<Dialog drawer instant visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
           {drawerItems}
           {fullChats&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
+          {analyticsLink}
         </Dialog>}
         <View style={{flex:1,flexDirection:'row',minHeight:0,marginBottom:Platform.OS!=='web'&&call?.owner===chatScope?callControlsHeight:0}}>
           {(Build||Approvals)&&feedbackId&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:

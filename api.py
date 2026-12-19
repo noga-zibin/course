@@ -30,7 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
-from game_platform import i18n, observability, ratings
+from game_platform import i18n, observability, portal_analytics, ratings
 from game_platform.cosmetics import public_appearance
 from game_platform.game_input_metrics import game_input_metrics
 from game_platform.public_payload import PublicPayload, cached_public_payload
@@ -181,6 +181,8 @@ def _get_authenticated_user(
 ) -> User:
     user = platform.authenticate(user_id=x_user_id, password=x_user_password)
     request.state.metrics_user_id = user.id
+    if request.method == "POST":
+        portal_analytics.identify(request, user)
     # Apply private preferences only after verifying the account.
     if user.locale:
         request.state.locale = i18n.negotiate(
@@ -578,6 +580,40 @@ def request_account_deletion(platform: Platform, caller_id: CallerId, body: Dele
 def cancel_account_deletion(platform: Platform, caller_id: CallerId) -> UserOut:
     """Undo a deletion request before its deadline and before purge starts."""
     return UserOut.of(platform.cancel_account_deletion(caller_id=caller_id), own=True)
+
+
+@router.post("/users/me/analytics/page/{page}", status_code=HTTPStatus.NO_CONTENT)
+def analytics_page(page: str, request: Request, caller_id: CallerId) -> None:
+    if page not in portal_analytics.PAGES:
+        raise HTTPException(400, "Unknown page")
+    analytics, _, dimensions = request.state.analytics_actor
+    analytics.count("page/" + page, dimensions)
+
+
+@router.get("/users/me/analytics")
+def analytics_report(request: Request, response: Response,
+                     caller: Annotated[User, Depends(_get_authenticated_user)],
+                     metric: str = "live", dimension: str = "all",
+                     start: int | None = None, end: int | None = None):
+    from game_platform.bug_reports import can_review_feedback
+
+    if not can_review_feedback(caller, request.app.state.bug_report_config):
+        raise HTTPException(403, "Trusted access required")
+    allowed = {"all", *portal_analytics.DIMENSIONS}
+    if metric == "pages":
+        allowed.add("page")
+    if metric == "actions":
+        allowed.add("action")
+    params = request.query_params
+    if (metric not in portal_analytics.METRICS or dimension not in allowed
+            or any(key not in {"metric", "dimension", "start", "end", "lang"}
+                   or len(params.getlist(key)) > 1 for key in params)):
+        raise HTTPException(400, "Choose one metric and one breakdown")
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return request.app.state.analytics.query(metric, dimension, start, end)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/users/me/attention")
@@ -3443,7 +3479,11 @@ async def _choose_locale(
         saved="",
         accept_language=request.headers.get("accept-language"),
     )
-    response = await call_next(request)
+    token = portal_analytics.request_state.set(request.state)
+    try:
+        response = await call_next(request)
+    finally:
+        portal_analytics.request_state.reset(token)
     if response.headers.get("content-type", "").startswith("application/json"):
         response.headers["Content-Language"] = request.state.locale
         # GZip/CORS read a single Vary field when extending it. Consolidate
@@ -3616,6 +3656,7 @@ def create_app(
     observability.set_current(monitor)
     app.state.public_base_url = public_base_url
     app.state.started_at = time.monotonic()
+    app.state.analytics = portal_analytics.Analytics()
     app.state.auth_config = auth_config if auth_config is not None else AuthConfig()
     app.state.platform._apple_oauth_config = app.state.auth_config.oauth.get("apple")
     app.state.bug_report_config = bug_report_config if bug_report_config is not None else BugReportConfig()

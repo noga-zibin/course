@@ -62,7 +62,7 @@ export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,cloc
     <AccountActions {...actions} compact/>
   </View>;
 }
-type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals';
+type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals'|'analytics';
 
 function DrawerItem({kind,label,open,selected,count=0}:{
   kind:Exclude<Destination,'feedback'>;label:string;open:()=>void;selected:boolean;count?:number;
@@ -83,6 +83,10 @@ function DrawerItem({kind,label,open,selected,count=0}:{
     <Text style={[s.text,{color}]}>{label}</Text>
     {Platform.OS==='web'&&hint&&<Text nativeID={description} style={s.description}>{hint}</Text>}
   </Pressable>;
+}
+
+export function AnalyticsLink({selected,open}:{selected:boolean;open:()=>void}){
+  return <DrawerItem kind="analytics" label={copyText('Analytics')} selected={selected} open={open}/>;
 }
 
 export function PortalDrawerItems({menu=drawerItems,gamesLabel,matchesLabel,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,onApprovals,selected,attention,...actions}:Actions&{

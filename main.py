@@ -167,6 +167,7 @@ def main() -> None:
     monitor = observability.Monitor(config.monitoring)
     store: SavingStore
     snapshot_watch = None
+    analytics = None
     content = None
     prepared = None
     ram_client = None
@@ -346,6 +347,11 @@ def main() -> None:
         if config.monitoring.cloud_metrics_enabled:
             reporter.start()
         monitor.start()
+        from game_platform.portal_analytics import FirestoreMinutes, LocalMinutes
+        # Only the active slot writes analytics. Keep its I/O off the gameplay cache executor.
+        analytics = app.state.analytics
+        analytics.start(FirestoreMinutes(client, config.firestore.namespace) if config.firestore.enabled
+                        else LocalMinutes(data_file.with_suffix(".analytics.sqlite3")))
         platform.resume_computer_moves()
         host = "127.0.0.1" if args.slot_port else config.server.host
         port = args.slot_port or config.server.port
@@ -380,6 +386,8 @@ def main() -> None:
         else:
             uvicorn.run(app, **options)
     finally:
+        if analytics is not None:
+            analytics.close()
         if snapshot_watch is not None:
             snapshot_watch.unsubscribe()
         if content is not None:

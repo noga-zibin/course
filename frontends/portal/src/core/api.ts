@@ -1,3 +1,4 @@
+import {clientPlatform} from '../platform/client-platform';
 import {visitorId} from './visitor';
 import {rememberDiagnosticSecrets,startDiagnosticRequest} from './diagnostics';
 import type { Account } from './types';
@@ -28,6 +29,14 @@ export class PortalApi {
       const campaign=await readCampaignCode();
       if(campaign&&campaign!==account?.password)headers['X-Campaign-Code']=campaign;
       if (account) { headers['X-User-Id'] = account.id; headers['X-User-Password'] = account.password; }
+      if (account && method === 'POST' && /^\/(matches|messenger|invites|users\/me\/analytics)(\/|$)/.test(path)) {
+        headers['X-Portal-Platform'] = clientPlatform;
+        try {
+          const locale = globalThis.navigator?.language || Intl.DateTimeFormat().resolvedOptions().locale;
+          const region = new Intl.Locale(locale).region;
+          if (region) headers['X-Portal-Country'] = region;
+        } catch { /* Older runtimes may have no explicit region. */ }
+      }
       if (requestId) headers['Idempotency-Key'] = requestId;
       if (linkOpen!==undefined) headers['X-Link-Open'] = linkOpen?'1':'0';
       if (body !== undefined) headers['Content-Type'] = 'application/json';
