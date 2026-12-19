@@ -211,3 +211,40 @@ test('earlier conversation history, emoji and attachment viewers including recov
     await button('Close dialog').click();
   }
 });
+
+test('older group calls, participants and muting an unread room from the inbox',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Group organizer'));
+  await loginAs(page,user);
+  const group={id:'b'.repeat(64),title:'Friday club',members:{[user.id]:'Sam',peer:'Ada',second:'Leo'}};
+  const older={id:'d'.repeat(64),title:'Book club',members:{...group.members,third:'Jo'}};
+  const now=Date.now();
+  await page.route('**/messenger/inbox*',route=>{
+    const before=route.request().url().includes('before=');
+    const room=before?older:group;
+    return route.fulfill({json:{
+      items:[{sender:'peer',id:before?'last':'first',stamp:now-(before?86400000:300000),
+        room,kind:before?'audio':'video',text:''}],
+      older:before?null:2,summaries:{cursor:1,rooms:{[room.id]:{room:room.id,muted:before,unread:2}}},
+    }});
+  });
+  await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
+  await page.route('**/messenger/call-history',route=>route.fulfill({json:{
+    calls:route.request().postDataJSON().calls.map(()=>({outcome:'answered',duration_ms:69000})),
+  }}));
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await page.goto('/portal#calls');
+  await button('Earlier activity').click();
+  await button('Call info for Friday club').click();
+  await button('Profile').click();
+  const dialog=page.getByRole('dialog').last();
+  await expect(dialog.getByText('Ada',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('Leo',{exact:true})).toBeVisible();
+  await page.goto('/portal#chats');
+  await button('Earlier conversations').click();
+  await expect(page.getByText('Book club',{exact:true})).toBeVisible();
+  for(const [title,action] of [['Friday club','Mute chat'],['Book club','Unmute chat']]){
+    await page.getByText(title,{exact:true}).click({delay:800});
+    await expect(button(action)).toBeVisible();
+    await button('Close dialog').click();
+  }
+});

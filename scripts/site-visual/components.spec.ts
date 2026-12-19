@@ -12,3 +12,30 @@ for(const [state,text] of Object.entries({
     if(state==='graphics')await expect(page.locator('svg').first()).toBeVisible();
   });
 }
+
+for(const state of ['boards','invalid','visitors','ranked','unranked']){
+  test('shared rendering · '+state,async({page,baseURL})=>{
+    if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
+    await page.goto('/portal?visual-case='+state);
+    const panel=page.getByTestId('visual-case');
+    if(state==='invalid'){
+      await expect(panel.getByRole('alert')).toBeVisible();
+    }else if(state==='boards'){
+      await expect(panel.locator('svg polyline').first()).toBeVisible();
+      await expect(panel.locator('svg polygon').first()).toBeVisible();
+      await panel.locator('svg').first().hover();
+      await expect(panel.getByText('Next',{exact:true})).toBeVisible();
+    }else if(state==='visitors'){
+      await expect(panel.getByText('Continue to chats')).toBeVisible();
+    }else if(state==='ranked'){
+      await expect(panel.getByText('Player 12',{exact:true})).toBeVisible();
+      await expect(panel.getByText('Player 11',{exact:true})).toHaveCount(0);
+      await panel.getByRole('button',{name:'Show more'}).click({timeout:5000});
+      await expect(panel.getByText('Player 11',{exact:true})).toBeVisible();
+      await panel.getByRole('button',{name:'Show less'}).click({timeout:5000});
+      await expect(panel.getByTestId('leaderboard-standing')).toContainText('#12');
+    }else{
+      await expect(panel.getByText('No ranked players yet.')).toBeVisible();
+    }
+  });
+}

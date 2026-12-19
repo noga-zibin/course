@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Image, Pressable, StyleSheet, View} from 'react-native';
-import {Card, Copy, Notice, Title} from './components';
+import {Card, Copy, Notice, Title, colors} from './components';
 import {useApp} from './context';
 import {copyText} from '../platform/i18n';
 import type {AvatarCatalogEntry, AvatarPanelData} from '../core/feature-bundle';
@@ -81,7 +81,7 @@ export function AvatarPicker() {
         accessibilityState={{selected: entry.selected, disabled: !entry.owned}}
         disabled={!entry.owned}
         onPress={() => choose(entry.picture_url)}
-        style={s.choice}>
+        style={[s.choice,entry.selected && {borderColor:colors.accent}]}>
         <Image source={{uri: absolute(entry.picture_url)}} style={s.picture}/>
       </Pressable>)}
     </View> : null}
@@ -91,6 +91,6 @@ export function AvatarPicker() {
 const s = StyleSheet.create({
   card: {gap: 12},
   grid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
-  choice: {width: 60, height: 60, borderRadius: 30, overflow: 'hidden'},
+  choice: {width: 60, height: 60, borderRadius: 30, borderWidth: 3, borderColor: 'transparent', overflow: 'hidden'},
   picture: {width: '100%', height: '100%', backgroundColor: '#26321c'},
 });

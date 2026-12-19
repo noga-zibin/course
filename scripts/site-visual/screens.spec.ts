@@ -204,7 +204,7 @@ test('Build history, game link, delete confirmation, detailed response and attac
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByText(title,{exact:true}).click();
   await expect(page.getByText('The last move now has a highlight.')).toBeVisible();
-  await expect(page.getByRole('link',{name:'Tic-tac-toe'})).toBeInViewport();
+  await expect(page.getByTestId('conversation-history').getByRole('link',{name:'Tic-tac-toe',exact:true})).toBeInViewport();
 });
 
 test('avatar picker loads distinct artwork, saves a choice and shows it after reload',async({page,request})=>{
@@ -225,6 +225,7 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
   for(let i=0;i<3;i++){
     await page.goto('/portal');
     await selectDrawerItem(page,'account');
+    await picker.scrollIntoViewIfNeeded();
     await expect(picker.getByText('Loading…')).toBeVisible();
     if(i===0){
       await expect(picker.getByText('Cannot load pictures')).toBeVisible();
@@ -234,8 +235,33 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       await expect(choice(i===1?0:1)).toHaveAccessibleName('Current picture');
       if(i===1)await choice(1).click();
       await expect(choice(1)).toHaveAccessibleName('Current picture');
+      await choice(1).scrollIntoViewIfNeeded();
       await expect(choice(1)).toBeInViewport();
     }
-    await page.reload();
+    if(i<2)await page.reload();
   }
+});
+
+test('store details, favorites and the pass fallback for an equipped reward',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Pass owner')));
+  const id='avatar-animal-bat';
+  const tier={id:'three-wins',name:'Win three games',target:3,progress:3,done:true,claimed:false,
+    reward_tokens:0,reward_item_id:id,reward_name:'Bat'};
+  await page.route('**/me/record',route=>route.fulfill({json:{pass:{tiers:[tier],claimed:0,total:1}}}));
+  await page.route('**/users/me/store',route=>route.fulfill({json:{
+    token_balance:120,equipped_cosmetic_ids:[id],owned_cosmetic_ids:[id],
+  }}));
+  await page.goto('/portal#store');
+  const card=page.getByTestId('store-item-'+id);
+  const takeOff=card.getByRole('button',{name:'Take off',exact:true});
+  await takeOff.scrollIntoViewIfNeeded();
+  await expect(takeOff).toBeInViewport();
+  await card.getByRole('button',{name:'View details: Bat'}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Save favorite',exact:true}).click();
+  await expect(dialog.getByRole('button',{name:'Remove favorite',exact:true})).toBeInViewport();
+  await dialog.getByRole('button',{name:'Earn with the pass',exact:true}).click();
+  const pass=page.getByTestId('store-pass-three-wins');
+  await pass.scrollIntoViewIfNeeded();
+  await expect(pass.getByText(/Already owned: the pass awards/)).toBeInViewport();
 });

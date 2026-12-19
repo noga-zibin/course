@@ -2,12 +2,16 @@ name: Website screenshot coverage
 on:
   workflow_dispatch:
     inputs:
+      reference_run:
+        description: Optional earlier website run for diagnostic comparison only
+        type: string
       focus:
         type: choice
         options: [all, chat]
         default: all
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: website-visual-${{ github.ref }}
   cancel-in-progress: false
@@ -102,9 +106,25 @@ jobs:
       - run: pip install "Pillow>=12,<13"
       - run: python3 scripts/site-visual/report.py evidence | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+      - if: inputs.focus != 'chat' && inputs.reference_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: website-layouts
+          run-id: ${{ inputs.reference_run }}
+          github-token: ${{ github.token }}
+          path: reference
       - if: inputs.focus != 'chat'
-        run: python3 scripts/site-visual/compare.py evidence | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          args=()
+          if [[ -d reference ]]; then args=(reference); fi
+          python3 scripts/site-visual/compare.py evidence "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+      - if: always() && inputs.focus != 'chat'
+        uses: actions/upload-artifact@v4
+        with:
+          name: website-layouts
+          path: evidence/candidate
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -115,6 +135,7 @@ jobs:
             evidence/frames.json
             evidence/controls.json
             evidence/layouts.json
+            evidence/changes.html
             evidence/before
             evidence/candidate
             evidence/sheets

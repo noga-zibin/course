@@ -83,6 +83,26 @@ for name,report in counters.items():
         counts[kind+'total']+=len(values)
     row['unexecuted']=sorted(set(report['statementMap'][key]['start']['line'] for key,hits in report['s'].items() if not hits))
     row['branches']=[(report['branchMap'][key]['loc']['start']['line'],k) for key,hits in report['b'].items() for k,v in enumerate(hits) if not v]
+# Keep application files outside Metro's web dependency graph visible.
+# Native implementations, type definitions, unused files and modules replaced
+# by .web variants cannot legitimately count toward instrumented coverage.
+omitted = defaultdict(list)
+portal=Path('frontends/portal')
+for source in sorted((portal/'src').rglob('*')):
+    if source.suffix not in ('.ts','.tsx','.js','.jsx'):
+        continue
+    name=source.relative_to(portal).as_posix()
+    if name in files:
+        continue
+    reason='Other sources outside the measured web bundle'
+    if source.name.endswith('.d.ts'):
+        reason='Type declarations'
+    elif any(platform in source.name for platform in ['.native.','.ios.','.android.']):
+        reason='Native sources'
+    elif list(source.parent.glob(source.stem+'.web.*')):
+        reason='Replaced by a web implementation'
+    omitted[reason].append(name)
+
 def fraction(n,total):
     return f'{n}/{total} ({100*n/total:.1f}%)' if total else '—'
 visible=sum(bool(seen[k]) for k in sites)
@@ -90,7 +110,7 @@ summary=[f'{len(gallery)} screenshots', 'Visible JSX sites '+fraction(visible,le
 for kind,label in zip('sfb',['Statements','Functions','Branches']):
     summary.append(label+' '+fraction(counts[kind],counts[kind+'total']))
 print(' · '.join(summary))
-(root/'coverage.json').write_text(json.dumps(dict(summary=summary,files=files,seen=seen)))
+(root/'coverage.json').write_text(json.dumps(dict(summary=summary,files=files,seen=seen,omitted=omitted)))
 (root/'index.html').write_text('''<!doctype html><meta charset=utf-8><title>BuildPlay visual audit</title>
 <style>body{font:16px system-ui;background:#10141f;color:white;margin:24px}
 main{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
@@ -98,6 +118,7 @@ figure{margin:0;background:#202b42;padding:10px}img{width:100%;height:360px;obje
 details{margin:6px}a{color:#99dffa}pre{white-space:pre-wrap}</style>
 <h1>BuildPlay visual audit</h1><p>'''+' · '.join(summary)+'''</p>
 <p>JSX counts mounted call sites with a visible descendant at capture. Execution counts are cumulative for instrumented web modules, including code that produced no UI. Neither measure proves that every state was seen. See <a href="coverage.json">coverage data</a>.</p>'''
++''.join(f'<details><summary>{label} ({len(paths)})</summary><pre>'+html.escape('\n'.join(paths))+'</pre></details>' for label,paths in omitted.items())
 +''.join('<details><summary>'+html.escape(file)+' · '+fraction(len(row['jsx'])-len(row['missing']),len(row['jsx']))+
 ' visible</summary><pre>'+html.escape('\n'.join(row['missing'])+'\nMissed statements on lines '+str(row['unexecuted']))+'</pre></details>' for file,row in sorted(files.items()))
 +'''<p><a href="controls.json">Control labels and their screenshots</a> · <a href="frames.json">Frame index and possible overflow</a></p>
