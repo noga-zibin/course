@@ -91,8 +91,10 @@ def retain_entry_scripts(active_app: Path, next_app: Path, archive: Path, *, now
             if url in seen:
                 continue
             relative = url.removeprefix(ENTRY_PREFIX)
-            source = archive / relative
-            if source.is_symlink() or not source.is_file():
+            # The archive determines eligibility. Probe the exact file served
+            # by the outgoing release, including after a same-name rebuild.
+            source = active_app / relative
+            if source.is_symlink() or not source.is_file() or not (archive / relative).is_file():
                 continue
             target = next_app / relative
             target.parent.mkdir(parents=True, exist_ok=True)
