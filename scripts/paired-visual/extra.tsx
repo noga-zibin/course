@@ -108,7 +108,7 @@ export function Extra({state}){
     {state==='toolbar'?<GameToolbar account={account} baseUrl={p.baseUrl}/>:
      state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Ada'}}}
        readyToPlay onParticipants={noop} hangup={noop} play={noop} onControlsHeight={noop} headerClearance={54}/>:
-     state.startsWith('calls')?<Calls onCall={noop} onMessage={noop}/>:
+     state.startsWith('calls')?<Calls readable onCall={noop} onMessage={noop}/>:
      ['messages','thread','group','people-failed'].includes(state)?<Chats fill
        initialRoom={state==='thread'?'a'.repeat(64):state==='group'?'b'.repeat(64):''}
        friend="" friendCode="" openInvite={noop} onCall={noop}/>:

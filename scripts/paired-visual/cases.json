@@ -279,6 +279,11 @@
     "report-failed+Send report+Allow and send": "Report submission failed",
     "report-queued+Send report+Allow and send": "Report saved offline",
     "report-sent+Send report+Allow and send": "Report sent",
-    "platform-edge-analytics-error": "Analytics unavailable"
+    "platform-edge-analytics-error": "Analytics unavailable",
+    "calls-missed": "Missed call in recent calls",
+    "calls-missed+Call info for Ada": "Missed video call",
+    "calls-answered+Call info for Ada": "Answered call and duration",
+    "calls-ongoing+Call info for Ada": "Call in progress",
+    "calls-answered+Call info for Ada+Profile": "Caller profile"
   }
 }

@@ -37,13 +37,18 @@ export function services(state){
     dailySeedLeaderboard:async day=>({date,game_id:'bundled-tictactoe',game_name:starter.name,
       finalized:day==='yesterday',entries:day==='yesterday'?[{...result,user_id:'sample',display_name:'Sam',is_caller:true}]:[]}),
     loadSavedContacts:async()=>{if(state==='people-failed')throw Error('Unavailable');},
-    async messengerRequest(method,path){
+    async messengerRequest(method,path,body){
       if(path==='/messenger/people')return users;
       if(path.startsWith('/users?'))return person;
       if(path.endsWith('/info'))return active;
-      if(path==='/messenger/call-history')return {calls:[]};
+      if(path==='/messenger/call-history')return {calls:body.calls.map(call=>{
+        if(state==='calls-missed'&&call.room===room.id)return {outcome:'unanswered'};
+        if(state==='calls-ongoing')return {outcome:'answered',connected:true};
+        if(state==='calls')return {outcome:'unknown'};
+        return {outcome:'answered',duration_ms:83000};
+      })};
       if(path.startsWith('/v2/'))return {items:[{...starter,id:'bundled-tictactoe',version:1}],next_cursor:null};
-      if(path.startsWith('/messenger/inbox'))return {items:state==='calls-empty'?[]:state==='calls'?calls:feed,older:null,
+      if(path.startsWith('/messenger/inbox'))return {items:state==='calls-empty'?[]:state.startsWith('calls')?calls:feed,older:null,
         summaries:{[room.id]:{room:room.id,muted:false,unread:1,latest:null,sender:'peer'}}};
       return {items:messages,older:null,room:active};
     },
