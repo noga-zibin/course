@@ -590,6 +590,7 @@ test('phone chat keeps Send in view while typing',async({page,request})=>{
   const send=page.getByRole('button',{name:'Send',exact:true});
   // Emulated phones don't reproduce iOS focus zoom. Check the font before tapping.
   await expect(input).toBeVisible();
+  await expect(page.getByTestId('chat-layout')).toHaveCSS('touch-action','pan-x pan-y');
   expect(await input.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
   await input.click();
   await page.setViewportSize({width:390,height:340});

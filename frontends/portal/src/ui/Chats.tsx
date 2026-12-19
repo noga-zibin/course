@@ -910,7 +910,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
         })}
         {!!inbox.page.older&&<Button compact secondary onPress={()=>run(inbox.older)}>{copyText('Earlier conversations')}</Button>}</>}
   </>;
-  return <View style={[s.layout,fill&&s.fill,wide&&s.split]}>
+  return <View testID="chat-layout" style={[s.layout,fill&&s.fill,wide&&s.split]}>
     {matchNavigation&&!activeRoom&&<MatchChatBar navigation={matchNavigation}/>}
     {(wide||!room||compose)&&<View style={[s.panel,fill&&s.fill,fill&&s.fullList,wide&&{width:330,flexGrow:0,flexBasis:'auto'}]}>
       {fill?<ScrollView style={s.fill} contentContainerStyle={s.listContent} keyboardShouldPersistTaps="handled">{conversationList}</ScrollView>:conversationList}
@@ -969,7 +969,9 @@ const s=StyleSheet.create({
   conversation:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,paddingHorizontal:4,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.border},
   previewLine:{flexDirection:'row',alignItems:'center',gap:5},
   unread:{minWidth:22,height:22,paddingHorizontal:5,borderRadius:11,alignItems:'center',justifyContent:'center',backgroundColor:'#62d999'},
-  layout:{gap:14,alignItems:'stretch'},panel:{flexGrow:1,flexShrink:1,minWidth:0,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:20,padding:16,gap:14},
+  // Allow scrolling in chat while leaving pinch gestures to the game board.
+  layout:{gap:14,alignItems:'stretch',...(Platform.OS==='web'?{touchAction:'pan-x pan-y'}:{})} as ViewStyle,
+  panel:{flexGrow:1,flexShrink:1,minWidth:0,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:20,padding:16,gap:14},
   fill:{flex:1,minHeight:0},
   split:{flexDirection:'row',gap:0},
   fullList:{borderRadius:0,borderWidth:0},
