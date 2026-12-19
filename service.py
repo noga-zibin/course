@@ -1689,7 +1689,7 @@ class GamePlatform:
 
     def review_player(self, store: str) -> User:
         """Resolve a dedicated demo identity, seeding its wallet exactly once."""
-        from game_platform.review_accounts import NAMES
+        from game_platform.review_accounts import NAMES, STARTING_TOKENS
 
         if store not in NAMES:
             raise InvalidRequestError("Unknown review player")
@@ -1703,9 +1703,10 @@ class GamePlatform:
                 return user
             linked = LinkedAccount(kind="review", identifier=store, linked_at=self._clock())
             user = self.create_user(display_name=NAMES[store], linked_accounts=(linked,))
-            self._record_token_movement(user, 1000, reason="sign_in_bonus", source="review-start")
-            user = replace(user, token_balance=1000, verified_login_bonus_granted=True,
-                           free_tokens_granted=1000)
+            amount = STARTING_TOKENS[store]
+            self._record_token_movement(user, amount, reason="sign_in_bonus", source="review-start")
+            user = replace(user, token_balance=amount, verified_login_bonus_granted=True,
+                           free_tokens_granted=amount)
             self._store.put_user(user)
             return user
 
@@ -1943,6 +1944,9 @@ class GamePlatform:
                 user = replace(user, token_balance=user.token_balance + amount,
                                unminted_reward_tokens=0, updated_at=self._clock())
                 self._store.put_user(user)
+        # Shared test wallets can start empty and must stay empty across sign-ins.
+        if any(link.kind == "review" for link in user.linked_accounts):
+            return user
         issued = self._free_tokens_issued(user)
         first = not user.verified_login_bonus_granted
         today = self._clock().astimezone(dt.timezone.utc).date().isoformat()
@@ -8187,7 +8191,8 @@ class GamePlatform:
             issued = self._free_tokens_issued(user)
             utc_today = now.astimezone(dt.timezone.utc).date().isoformat()
             can_claim = bool(
-                user.linked_accounts and issued < core_rewards.DAILY_GRANT_LIFETIME_CAP
+                user.linked_accounts and not any(link.kind == "review" for link in user.linked_accounts)
+                and issued < core_rewards.DAILY_GRANT_LIFETIME_CAP
                 and (not user.verified_login_bonus_granted
                      or not user.last_token_grant_day or user.last_token_grant_day < utc_today))
             return {

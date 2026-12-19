@@ -957,10 +957,15 @@ def test_login_with_an_invalid_kind_is_rejected() -> None:
         platform.start_verification(kind="oauth", identifier="x")  # type: ignore[arg-type]
 
 
-def test_store_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
+def test_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
     import hashlib
     from game_platform import review_accounts
 
+    expected = {"appstore": 1000, "playstore": 1000}
+    for number, balance in enumerate([0] * 4 + [10] * 4 + [100] * 4 + [500] * 4 + [1000] * 4, 1):
+        expected[f"dot{number}"] = balance
+    assert review_accounts.NAMES.keys() == review_accounts.DIGESTS.keys() == expected.keys()
+    assert len(set(review_accounts.DIGESTS.values())) == len(expected)
     aliases = {name: name + "-fixture" + review_accounts.DOMAIN for name in review_accounts.NAMES}
     monkeypatch.setattr(review_accounts, "DIGESTS", {
         name: hashlib.sha256(address.encode()).hexdigest() for name, address in aliases.items()
@@ -975,14 +980,20 @@ def test_store_review_aliases_have_separate_wallets_and_never_link(monkeypatch):
         assert response["is_verified"] and response["user_id"] == seeded.id
         assert response["password"] == seeded.password
         assert address not in str(response)
-        assert seeded.token_balance == 1000
+        assert seeded.token_balance == seeded.free_tokens_granted == expected[key]
+        assert platform.claim_daily_login(caller_id=seeded.id).token_balance == expected[key]
+        assert not platform.daily_panel(caller_id=seeded.id)["daily_grant"]["can_claim"]
         logins.append(seeded)
-        platform._store.put_user(replace(seeded, token_balance=723))
+        remaining = max(0, expected[key] - 1)
+        platform._store.put_user(replace(seeded, token_balance=remaining))
         again = api.ok("POST", "/auth/email/start", json={"email": address})
         assert again["user_id"] == seeded.id
-        assert platform.claim_daily_login(caller_id=seeded.id).token_balance == 723
-    assert logins[0].id != logins[1].id
-    assert len(platform._store.list_token_movements(limit=10)) == 2
+        assert platform.claim_daily_login(caller_id=seeded.id).token_balance == remaining
+    assert len({user.id for user in logins}) == len(expected)
+    movements = platform._store.list_token_movements(limit=100)
+    assert sorted((m.user_id, m.amount) for m in movements) == sorted(
+        (user.id, user.token_balance) for user in logins if user.token_balance
+    )
     player = platform.create_user(display_name="Personal player")
     alias = aliases["playstore"]
     assert api.request("POST", "/auth/email/start", json={"email": alias},
