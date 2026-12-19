@@ -9,26 +9,43 @@ import {useApp} from './context';
 type Series = {label:string; total:number; unique?:number; points?:(number|null)[]};
 type Range = {start:number; end:number};
 type Acquisition = {total:number; sources:Record<string,number>; logins:Record<string,number>};
-type Report = Range & {step:number; series:Series[]; samples:number; warming:boolean; acquisition?:Acquisition|null};
+type Report = Range & {step:number; series:Series[]; samples:number; warming:boolean; estimated_unique?:boolean; acquisition?:Acquisition|null};
 type Labels = Record<string,string>;
-const week=7*24*60;
+const day=24*60,week=7*day;
 const now=()=>Math.floor(Date.now()/60000);
 const relative=(minutes:number,end=now())=>({start:end-minutes+1,end});
 const date=(minute:number)=>new Date(minute*60000);
 function localTime(minute:number){
   const value=date(minute);
-  return date(minute-value.getTimezoneOffset()).toISOString().slice(0,16);
+  const pad=(v:number)=>String(v).padStart(2,'0');
+  return String(value.getFullYear()).padStart(4,'0')+'-'+pad(value.getMonth()+1)+'-'+pad(value.getDate())
+    +'T'+pad(value.getHours())+':'+pad(value.getMinutes());
 }
 function parseTime(value:string){
-  const normalized=value.replace(' ','T');
-  const minute=Date.parse(normalized)/60000;
-  return Number.isInteger(minute)&&localTime(minute)===normalized?minute:NaN;
+  // Some datetime-local controls include seconds. Reports include the entire minute.
+  const normalized=value.trim().replace(' ','T').replace(/(:\d{2}):\d{2}(?:\.\d+)?$/,'$1');
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(normalized)||normalized.startsWith('0000'))return NaN;
+  const minute=Math.ceil(Date.parse(normalized)/60000);
+  return Number.isFinite(minute)&&localTime(minute)===normalized?minute:NaN;
+}
+const earliest=parseTime('0001-01-01T00:00'),latest=parseTime('9999-12-31T23:59');
+function stamp(minute:number,locale:string){
+  const value=date(minute);
+  return value.toLocaleString(locale,{year:value.getFullYear()===new Date().getFullYear()?undefined:'numeric',
+    month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+}
+function caption(metric:string,step:number,locale:string){
+  const unit=step%day===0?'day':step%60===0?'hour':'minute';
+  const count=step/(unit==='day'?day:unit==='hour'?60:1);
+  const interval=new Intl.NumberFormat(locale,{style:'unit',unit,unitDisplay:'long'}).format(count);
+  return metric==='live'?copyText('Peak live users per {interval}',{interval}):
+    metric==='unique'?copyText('Unique users per {interval}',{interval}):copyText('Total per {interval}',{interval});
 }
 
 function DateField({label,value,change}:{label:string;value:string;change:(v:string)=>void}){
   if(Platform.OS==='web')return <View style={{gap:5}}>
     <Copy small>{label}</Copy>
-    <input aria-label={label} type="datetime-local" value={value} min={localTime(now()-week+1)} max={localTime(now())}
+    <input aria-label={label} type="datetime-local" value={value}
       onChange={event=>change(event.target.value)} style={{colorScheme:'dark',fontSize:16,color:colors.text,
         background:colors.background,border:'1px solid '+colors.border,borderRadius:8,padding:10,minWidth:0}}/>
   </View>;
@@ -39,12 +56,12 @@ function DateField({label,value,change}:{label:string;value:string;change:(v:str
 function RangePicker({range,apply,close}:{range:Range;apply:(range:Range)=>void;close:()=>void}){
   const [from,setFrom]=useState(localTime(range.start)),[to,setTo]=useState(localTime(range.end));
   const start=parseTime(from),end=parseTime(to);
-  const valid=start<=end&&end<=now()&&start>=now()-week+1;
+  const valid=start<=end;
   return <Dialog visible title={copyText('Time range')} onClose={close}>
     <Copy muted>{Intl.DateTimeFormat().resolvedOptions().timeZone}</Copy>
     <DateField label={copyText('From')} value={from} change={setFrom}/>
     <DateField label={copyText('To')} value={to} change={setTo}/>
-    {!valid&&<Copy muted>{copyText('Choose a start and end within the last seven days.')}</Copy>}
+    {!valid&&<Copy muted>{copyText('Enter valid dates with the start at or before the end.')}</Copy>}
     <Button disabled={!valid} onPress={()=>apply({start,end})}>{copyText('Apply')}</Button>
   </Dialog>;
 }
@@ -101,24 +118,29 @@ function Chart({data,names,locale,zoom,picked,toggle}:{
   const x=(i:number)=>n===1?(left+right)/2:left+i*(right-left)/(n-1);
   const y=(v:number)=>16+190*(1-v/max);
   const minute=(i:number)=>data.start+i*data.step;
-  const selected=Math.min(n-1,cursor??n-1);
+  let last=n-1;
+  while(last>0&&lines[0].points![last]===null)last--;
+  const selected=Math.min(n-1,cursor??last);
+  const from=minute(selected),to=Math.min(data.end,from+data.step-1);
   const span=data.end-data.start+1;
-  const stamp=(m:number)=>date(m).toLocaleString(locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
-  const label=(i:number)=>date(minute(i)).toLocaleString(locale,span>1440?
-    {month:'short',day:'numeric'}:{hour:'2-digit',minute:'2-digit',hour12:false});
-  const tickCount=Math.min(n,width<480?3:6);
+  const crossYear=date(data.start).getFullYear()!==date(data.end).getFullYear();
+  const label=(i:number)=>date(minute(i)).toLocaleString(locale,span>day?
+    {year:crossYear?'numeric':undefined,month:'short',day:'numeric'}:{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const tickCount=Math.min(n,width<480?(crossYear?2:3):6);
   const gesture=useRef<{gap:number;mid:number;last:number}|null>(null);
   const clamp=(v:number)=>Math.max(0,Math.min(n-1,Math.round((v-left)/(right-left)*(n-1))));
   function zoomAt(factor:number,center:number){
-    const size=Math.max(1,Math.min(week,Math.round(span*factor)));
-    const end=Math.min(now(),Math.max(now()-week+size,center+Math.floor(size/2)));
+    const size=Math.max(1,Math.min(latest-earliest+1,Math.round(span*factor)));
+    const end=Math.max(earliest+size-1,Math.min(Math.max(now(),data.end),center+Math.floor(size/2)));
     zoom(relative(size,end));
   }
   return <>
     <Row style={{justifyContent:'space-between'}}>
-      <Copy small style={{fontVariant:['tabular-nums']}}>{stamp(minute(selected))}{data.step>1?' – '+date(Math.min(data.end,minute(selected)+data.step-1)).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit',hour12:false}):''}</Copy>
+      <Copy small style={{fontVariant:['tabular-nums']}}>{stamp(from,locale)}{to>from?' – '+(
+        date(from).toDateString()===date(to).toDateString()?
+          date(to).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):stamp(to,locale)):''}</Copy>
       <Row>
-        <Button compact secondary label={copyText('Zoom out')} disabled={span>=week} onPress={()=>zoomAt(2,minute(selected))}>−</Button>
+        <Button compact secondary label={copyText('Zoom out')} disabled={span>=latest-earliest+1} onPress={()=>zoomAt(2,minute(selected))}>−</Button>
         <Button compact secondary label={copyText('Zoom in')} disabled={span<=1} onPress={()=>zoomAt(.5,minute(selected))}>+</Button>
       </Row>
     </Row>
@@ -275,7 +297,7 @@ export function Analytics(){
         fail(false);
         // Rankings may change on refresh or zoom. An empty selection shows all lines.
         const labels=new Set(result.series.slice(0,10).map(row=>row.label));
-        setPicked(current=>current.filter(label=>labels.has(label)));
+        if(!result.warming)setPicked(current=>current.filter(label=>labels.has(label)));
         setReport({key,data:result});
         if(result.warming||typeof range==='number'){
           const poll=()=>{
@@ -323,8 +345,8 @@ export function Analytics(){
   const activeRange=typeof range==='number'?(data??relative(range)):range;
   const duration=activeRange.end-activeRange.start+1;
   const offsetRange=(delta:number)=>relative(duration,
-    Math.max(now()-week+duration,Math.min(now(),activeRange.end+delta)));
-  const format=(m:number)=>date(m).toLocaleString(p.locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+    Math.max(earliest+duration-1,Math.min(latest,activeRange.end+delta)));
+  const format=(m:number)=>stamp(m,p.locale);
   return <>
     <Row style={{justifyContent:'space-between'}}>
       <Title>{copyText('Analytics')}</Title>
@@ -345,15 +367,15 @@ export function Analytics(){
           {[copyText('1 hour'),copyText('6 hours'),copyText('24 hours'),copyText('7 days')][i]}
         </Button>)}</Row>
       <View style={{flexDirection:'row',alignItems:'center',gap:6,direction:'ltr'}}>
-        {duration<week&&<Button compact secondary disabled={activeRange.start<=now()-week+1}
-          label={format(offsetRange(-duration).start)} onPress={()=>setRange(offsetRange(-duration))}>‹</Button>}
+        <Button compact secondary disabled={activeRange.start<=earliest}
+          label={format(offsetRange(-duration).start)} onPress={()=>setRange(offsetRange(-duration))}>‹</Button>
         <View style={{flex:1}}>
           <Button compact secondary selected={typeof range!=='number'} onPress={()=>edit(true)} label={copyText('Time range')}>
             {format(activeRange.start)+'  –  '+format(activeRange.end)+'  ⌄'}
           </Button>
         </View>
-        {duration<week&&<Button compact secondary disabled={activeRange.end>=now()}
-          label={format(offsetRange(duration).end)} onPress={()=>setRange(offsetRange(duration))}>›</Button>}
+        <Button compact secondary disabled={activeRange.end>=latest}
+          label={format(offsetRange(duration).end)} onPress={()=>setRange(offsetRange(duration))}>›</Button>
       </View>
     </Card>
     {editing&&<RangePicker range={activeRange} close={()=>edit(false)} apply={next=>{setRange(next);edit(false);}}/>}
@@ -362,16 +384,17 @@ export function Analytics(){
       : <Card testID="analytics-plot" style={{padding:14,gap:12}}>
         <Title small>{metrics[metric]}</Title>
         {data.warming&&<Copy muted small>{copyText('Loading earlier samples…')}</Copy>}
-        {!data.series.length?<Copy muted>{copyText('No data in this time range.')}</Copy>:table?
+        {!data.series.length?(data.warming?null:<Copy muted>{copyText('No data in this time range.')}</Copy>):table?
           <Table data={data} names={names} title={dimension==='all'?copyText('Metric'):dimensions[dimension]} live={metric==='live'} locale={p.locale}/>:
           <>
-            <Copy muted small>{metric==='live'?copyText('Peak live users per {n} min',{n:data.step}):
-              metric==='unique'?copyText('Unique users per {n} min',{n:data.step}):copyText('Total per {n} min',{n:data.step})}</Copy>
+            <Copy muted small>{caption(metric,data.step,p.locale)}</Copy>
             <Chart key={key} picked={picked} toggle={toggle} data={data} names={names} locale={p.locale} zoom={setRange}/>
             {data.series.length>10&&<Button compact secondary onPress={()=>showTable(true)}>
               {copyText('Showing the top 10. View all {n} in the table',{n:data.series.length})}
             </Button>}
           </>}
+        {data.estimated_unique&&(metric==='unique'||table)&&
+          <Copy small muted>{copyText('Unique users are estimated for ranges that include archived data.')}</Copy>}
         {dimension==='country'&&<Copy small muted>{copyText('Country uses the device region.')}</Copy>}
       </Card>}
     {data?.acquisition&&<AcquisitionTables data={data.acquisition} locale={p.locale}/>}

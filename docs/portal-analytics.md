@@ -11,7 +11,9 @@ locale. It can differ from the user's location. Older apps can have unknown
 dimensions and do not report page views.
 
 Time presets follow the current minute. The date fields set a fixed range
-in local time. Drag on the plot to read a point. The buttons zoom around
+in local time, including both selected minutes. Any ordered dates work.
+The arrows move by a whole range. Times before collection started and
+future minutes have no samples. Drag on the plot to read a point. The buttons zoom around
 the selected point. Lines are ranked by the table total over the whole range.
 
 Tap a line or its legend button to isolate it. Tap other legend buttons to
@@ -37,7 +39,10 @@ always includes every group.
 
 The current minute is provisional. There is no historical log backfill.
 A missing minute has no sample. A measured minute with no activity counts
-as zero. The graph combines minutes into up to 360 intervals.
+as zero. The server groups samples into at most 360 intervals starting at the selected
+minute. A few days use hourly points, a month uses 24-hour points, and more
+than 360 days use multiples of 24 hours. Tables use the full range regardless
+of graph resolution.
 
 ## New users
 
@@ -59,7 +64,9 @@ A separate background worker pages through recent recruitment nodes by
 creation date and batch reads their signup and account records. The in-memory
 projection holds only hashed account keys, signup minutes, sources and method
 names. Committed account changes update it without additional database writes.
-The tables appear once this worker has finished loading.
+The tables appear once this worker has finished loading. For earlier dates,
+a bounded query reads older signups through the minute before the cache
+begins. Signup records can predate the first graph samples.
 
 ## Storage and operations
 
@@ -67,7 +74,13 @@ The active server owns the analytics collection. A worker loads the last
 week newest first and writes completed minutes off the gameplay thread.
 The private Firestore collection `<namespace>_portal_analytics` packs 15
 minutes per compressed block, splitting large blocks across documents.
-Expired blocks are removed after all their minutes leave the window.
+Once a block leaves the week of raw samples, the worker replaces it with
+minute totals and separate sparse HyperLogLog registers for each group.
+The archive omits account keys, connection times and individual dimension
+tuples. Live peaks, user-minutes and event counts remain exact. Unique
+users are exact for raw samples and labeled as estimates when archived
+registers contribute. Registers merge across the entire selection, so a
+returning account contributes the same register in both periods.
 Local JSON deployments use a sibling `.analytics.sqlite3` database.
 Shutdown saves the partial minute for the next process. A crash can lose
 the unflushed interval.
@@ -76,5 +89,7 @@ Each counter stores independent totals for each breakdown. Only live
 presence samples keep pseudonymous account keys, last-seen seconds and the
 three dimension values. No chat content, call media or page parameters
 are recorded. The report endpoint `GET /users/me/analytics` returns
-aggregates from RAM. Its optional `start` and `end` are inclusive Unix
+aggregates. Recent reports read from RAM. Historical reads page through
+the selected older blocks on up to two background threads. Long requests
+return `warming` while the client polls for completion. The optional `start` and `end` are inclusive Unix
 minutes. The graph receives points for at most ten series.

@@ -218,7 +218,9 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByTestId('analytics-table')).toContainText('India');
       await page.getByRole('button',{name:'Time range'}).click();
       await page.getByLabel('From',{exact:true}).fill('2000-01-01T00:00');
-      await expect(page.getByText(/within the last seven days/)).toBeVisible();
+      await expect(page.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
+      await page.getByLabel('To',{exact:true}).fill('1999-12-31T23:59');
+      await expect(page.getByText(/start at or before the end/)).toBeVisible();
     }
   });
 }

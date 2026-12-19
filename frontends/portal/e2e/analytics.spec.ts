@@ -193,3 +193,49 @@ test('analytics series selection isolates, combines and restores lines',async({p
   await expect(paths).toHaveCount(3);
   await expect(android).toHaveAttribute('aria-pressed','false');
 });
+
+test.describe('analytics date ranges',()=>{
+  test.use({timezoneId:'America/New_York'});
+  test('Apply accepts local dates, future ends, and ranges beyond a week',async({page,request})=>{
+    await loginAs(page,await createUser(request,uniqueName('Range')));
+    await page.clock.setFixedTime(new Date('2026-12-19T10:06:00-05:00'));
+    const ranges:number[][]=[];
+    await page.route('**/users/me/analytics?*',route=>{
+      const params=new URL(route.request().url()).searchParams;
+      const start=Number(params.get('start')),end=Number(params.get('end'));
+      ranges.push([start,end]);
+      const step=end-start>=15*1440?1440:60;
+      const points=Array.from({length:Math.ceil((end-start+1)/step)},(_,i)=>i%7);
+      const series=[{label:'all',total:937,unique:58,points}];
+      const acquisition={total:points.length,sources:{direct:points.length},logins:{google:points.length}};
+      return route.fulfill({json:{start,end,step,samples:points.length,series,acquisition}});
+    });
+    await page.goto('/portal#analytics');
+    const range=page.getByRole('button',{name:'Time range',exact:true});
+    const start=page.getByLabel('From',{exact:true}),end=page.getByLabel('To',{exact:true});
+    const apply=page.getByRole('button',{name:'Apply',exact:true});
+    const minutes=(value:string)=>Date.parse(value)/60000;
+    await range.click();
+    await start.fill('2026-12-18T10:06');
+    await end.fill('2026-12-19T22:05');
+    await expect(apply).toBeEnabled();
+    await apply.click();
+    await expect.poll(()=>ranges.at(-1)).toEqual([minutes('2026-12-18T15:06Z'),minutes('2026-12-20T03:05Z')]);
+    await range.click();
+    await end.fill('2025-08-31T23:59');
+    await expect(apply).toBeDisabled();
+    await start.fill('2025-08-01T00:00');
+    await apply.click();
+    await expect.poll(()=>ranges.at(-1)).toEqual([minutes('2025-08-01T04:00Z'),minutes('2025-09-01T03:59Z')]);
+    await expect(range).toContainText('2025');
+    await expect(page.getByTestId('analytics-plot')).toContainText('Peak live users per 1 day');
+    await expect(page.getByTestId('analytics-new-users')).toHaveText('31');
+    await expect(page.getByTestId('analytics-acquisition-google')).toContainText('31');
+    await test.info().attach('Monthly graph',{body:await page.getByTestId('analytics-plot').screenshot(),contentType:'image/png'});
+    await page.getByRole('button',{name:'Table',exact:true}).click();
+    await expect(page.getByTestId('analytics-table')).toContainText('937');
+    await page.getByRole('button',{name:'Graph',exact:true}).click();
+    await page.getByRole('button',{name:'Zoom out',exact:true}).click();
+    await expect.poll(()=>ranges.at(-1)![1]-ranges.at(-1)![0]+1).toBe(62*1440);
+  });
+});

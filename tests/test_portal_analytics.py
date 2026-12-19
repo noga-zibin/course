@@ -21,8 +21,11 @@ def test_trusted_reports_use_authenticated_attribution_and_committed_actions():
     assert api.request("GET", PATH).status_code == 401
     assert api.request("GET", PATH, as_user=user).status_code == 403
     for query in ("dimension=country&dimension=platform", "dimension=platform&country=US",
-                  "start=0&end=10080", "start=20&end=10", "metric=unsupported", "dimension=page"):
+                  "start=20&end=10", "metric=unsupported", "dimension=page"):
         assert api.request("GET", PATH + "?" + query, as_user=reader).status_code == 400
+
+    long_range = api.ok("GET", PATH + "?start=0&end=100800", as_user=reader)
+    assert long_range["start"] == 0 and long_range["end"] == 100800 and long_range["step"] == 1440
 
     headers = {"X-Portal-Platform": "ios", "X-Portal-Country": "fr", "X-Trusted": "true"}
     for path, body in (("/messenger/presence", {"players": [reader]}), (PATH + "/page/games", None)):
@@ -99,7 +102,7 @@ def test_top_ten_have_points_and_all_labels_have_totals():
 
 
 @pytest.mark.parametrize("firestore", [False, True])
-def test_restart_in_same_minute_warms_history_and_prunes_old_samples(tmp_path, firestore):
+def test_restart_in_same_minute_warms_history_and_compacts_old_samples(tmp_path, firestore):
     client = FakeClient()
     clock = 6000
 
@@ -125,9 +128,22 @@ def test_restart_in_same_minute_warms_history_and_prunes_old_samples(tmp_path, f
     assert client.reads == reads
     clock += (WEEK + 15)*60
     third.flush(final=True)
-    assert not restart().query("chat", "platform")["series"]
-    if firestore:
-        assert len(client.docs) == 1
+    fourth = restart()
+    assert not fourth.query("chat", "platform")["series"]
+    assert 100 not in fourth.history
+    past = fourth.query("chat", "platform", 99, 101)
+    assert past["series"] == [{"label": "web", "total": 2, "points": [None, 2, 0]}]
+    assert past["samples"] == 2
+    assert all(row[1] is None for _, row in fourth.storage.read(100, 101))
+    assert fourth.query("live", "country", 100, 100)["series"] == [
+        {"label": "CA", "total": 1, "unique": 1, "points": [1]}]
+    fourth.heartbeat("id", WEB, clock)
+    fourth.heartbeat("other", WEB, clock)
+    mixed = fourth.query("unique", "trust", 100, fourth.minute)
+    assert mixed["estimated_unique"]
+    assert mixed["series"][0]["total"] == 2
+    assert mixed["series"][0]["points"][0] == 1 and mixed["series"][0]["points"][-1] == 2
+    assert not fourth.query("unique", "trust")["estimated_unique"]
 
 
 def test_warm_newest_first_across_pages_without_a_descending_index(monkeypatch):
@@ -149,6 +165,10 @@ def test_warm_newest_first_across_pages_without_a_descending_index(monkeypatch):
     assert [minute for minute, row in cold.load(-1)] == [
         block * storage.BLOCK for block in reversed(range(18))]
     assert client.queries == 2
+    before = client.reads
+    assert list(cold.read(15, 29)) == [(15, [{}, {}])]
+    assert client.reads - before <= 2
+    assert list(cold.blocks) == [17]
 
 
 @pytest.mark.parametrize("firestore", [False, True])
@@ -199,6 +219,16 @@ def test_acquisition_uses_signup_source_current_distinct_providers_and_same_rang
     cold.warming = True
     cold.warm(lambda: recent_accounts(store, end - 2, analytics.stopping, client, "acquisition"), analytics.stopping)
     assert cold.report(end - 2, end) == expected
+    # Split the same selection between persisted signup records and warm accounts.
+    analytics.load_accounts = lambda start, stop: recent_accounts(
+        store, start - 1, analytics.stopping, client, "acquisition", end=stop)
+    analytics.clock = lambda: (end - 1 + WEEK) * 60
+    assert report(end - 1, end) == expected
+    analytics.acquisition.expire(end - 1)
+    assert report(end - 1, end) == expected
+    assert report(end - 1, end - 1)["total"] == 2
+    assert report(end - 60 * 24 * 365, end - 2)["total"] == 1
+    assert report(end, end)["total"] == 1
     api.platform.unlink_login(caller_id=chat.id, kind="apple", identifier="1")
     assert report(end - 1, end)["logins"] == {"none": 2, "google": 1}
     store.delete_user(chat.id)
@@ -226,3 +256,62 @@ def test_acquisition_rollbacks_and_warmup_races_do_not_resurrect_accounts():
     cold.deleted(user.id)
     cold.warm(lambda: [(user, {})], api.client.app.state.analytics.stopping)
     assert cold.report(minute, minute)["total"] == 0
+
+
+def test_hourly_daily_and_multiyear_buckets_include_boundaries_peaks_and_gaps():
+    day = 1440
+    end = day * 40
+    analytics = Analytics(lambda: end * 60)
+    analytics.history[end - 1] = ({}, {"a": (0, *WEB), "b": (0, *WEB)})
+    analytics.heartbeat("b", WEB, end * 60)
+    analytics.count("chat", WEB)
+    for span, step in [(3 * day, 60), (31 * day, day), (3650 * day, 11 * day)]:
+        start = end - span + 1
+        report = analytics.query("live", "all", start, end)
+        assert report["step"] == step and report["samples"] == 2
+        row, = report["series"]
+        assert row["unique"] == 2 and row["total"] == 3
+        assert row["points"][-1] == 2 and row["points"][0] is None
+        assert len(row["points"]) <= 360
+        assert analytics.query("chat", "all", start, end)["series"][0]["total"] == 1
+    assert analytics.query("chat", "all", end, end + 2)["series"][0]["points"] == [1, None, None]
+    assert not analytics.query("live", "all", end + 1, end + 10)["series"]
+
+
+def test_archived_unique_estimates_merge_repeated_sets_without_counting_twice():
+    from game_platform.portal_analytics import aggregate, archive
+
+    users = {str(i): (0, *WEB) for i in range(25000)}
+    result = aggregate([(1, archive(({}, users))), (2, ({}, users))], "unique", "all", 1, 2)
+    row, = result["series"]
+    assert result["estimated_unique"]
+    assert abs(row["total"] - len(users)) < len(users) * 0.04
+    assert row["points"] == [row["total"], len(users)]
+
+
+def test_slow_historical_report_polls_the_same_read_without_blocking_current_week(monkeypatch):
+    import concurrent.futures
+    import threading
+
+    requested = []
+    release = threading.Event()
+
+    class History:
+        def read(self, start, end):
+            requested.append((start, end))
+            assert release.wait(5)
+            return [(5, ({}, {}))]
+
+    analytics = Analytics(lambda: (WEEK + 20) * 60)
+    analytics.storage = History()
+    wait = concurrent.futures.wait
+    with monkeypatch.context() as patch:
+        patch.setattr(concurrent.futures, "wait", lambda tasks, timeout: wait(tasks, timeout=0))
+        for _ in range(2):
+            assert analytics.report("live", "all", 5, 10)["warming"]
+        assert not analytics.report("live", "all")["warming"]
+    release.set()
+    completed = analytics.report("live", "all", 5, 10)
+    assert not completed["warming"] and completed["samples"] == 1
+    assert requested == [(5, 10)]
+    analytics.readers.shutdown()

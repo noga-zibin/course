@@ -612,7 +612,7 @@ def analytics_report(request: Request, response: Response,
         raise HTTPException(400, "Choose one metric and one breakdown")
     response.headers["Cache-Control"] = "private, no-store"
     try:
-        return request.app.state.analytics.query(metric, dimension, start, end)
+        return request.app.state.analytics.report(metric, dimension, start, end)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

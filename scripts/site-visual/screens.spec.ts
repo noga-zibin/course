@@ -272,12 +272,12 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
 test('analytics recovers from service failure and shows empty and warming states',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Analytics recovery')));
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
-  let retry=false;
+  let retry=false,warming=true;
   await page.route('**/users/me/analytics?*',route=>{
     if(!retry)return route.fulfill({status:400,json:{detail:'Sample window unavailable'}});
     const params=new URL(route.request().url()).searchParams;
     const start=Number(params.get('start')),end=Number(params.get('end'));
-    return route.fulfill({json:{start,end,step:60,samples:0,series:[],warming:true}});
+    return route.fulfill({json:{start,end,step:60,samples:0,series:[],warming}});
   });
   await page.goto('/portal');
   await selectDrawerItem(page,'analytics');
@@ -285,5 +285,7 @@ test('analytics recovers from service failure and shows empty and warming states
   retry=true;
   await page.getByRole('button',{name:'Try again',exact:true}).click();
   await expect(page.getByText('Loading earlier samples…')).toBeVisible();
-  await expect(page.getByText('No data in this time range.')).toBeVisible();
+  warming=false;
+  await page.getByRole('button',{name:'6 hours',exact:true}).click();
+  await expect(page.getByText('No data in this time range.')).toBeVisible({timeout:8000});
 });

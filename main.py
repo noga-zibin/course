@@ -349,12 +349,12 @@ def main() -> None:
         if config.monitoring.cloud_metrics_enabled:
             reporter.start()
         monitor.start()
-        from game_platform.portal_analytics import FirestoreMinutes, LocalMinutes, WEEK
+        from game_platform.portal_analytics import FirestoreMinutes, LocalMinutes
         from game_platform.user_acquisition import recent_accounts
 
-        def load_accounts():
-            return recent_accounts(store, analytics.minute - WEEK, analytics.stopping,
-                                   client if config.firestore.enabled else None, config.firestore.namespace)
+        def load_accounts(start, end=None):
+            return recent_accounts(store, start - 1, analytics.stopping,
+                                   client if config.firestore.enabled else None, config.firestore.namespace, end=end)
 
         # Only the active slot writes analytics. Keep its I/O off the gameplay cache executor.
         analytics = app.state.analytics
