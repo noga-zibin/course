@@ -102,7 +102,9 @@ path.write_text(data)
 # Avoid live requests inside the in-app reader. The same HTML from our
 # disposable backend is served to WebKit and embedded in the native WebView.
 path=portal/'src/ui/PublicPageDialog.native.tsx'
-data=path.read_text().replace('source={{uri}}', "source={{html:require('../../reader.json')[page.id.slice(1)]}}")
+data=path.read_text().replace('source={{uri}}',
+    "source={{html:require('../../reader.json')[page.id.slice(1)]}} onLoad={()=>{globalThis.reviewPageLoaded=page.id;}}")
+assert 'globalThis.reviewPageLoaded' in data
 path.write_text(data.replace('if(url===uri)', "if(url==='about:blank'||url===uri)"))
 path=portal/'src/ui/Analytics.tsx'
 path.write_text(path.read_text().replace('function AcquisitionTables(', 'export function AcquisitionTables('))

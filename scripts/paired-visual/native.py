@@ -81,6 +81,8 @@ def blank_ios(index, result):
         # Exclude the system clock, status bar and home indicator.
         w,h = image.size
         top = 185 if w == 1179 else 60
+        if keys[index].startswith('reader-'):
+            top = max(top,round(h*.16))
         area = image.crop((0,top,w,h-70))
         return not any(high-low > 32 for low,high in area.getextrema()[:3])
 

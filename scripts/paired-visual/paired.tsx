@@ -52,14 +52,22 @@ export default function Paired(){
         failure='';
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
           createCases(state):Extra;
+        globalThis.reviewPageLoaded=null;
         setScreen(<Catch key={key}><Page state={state}/></Catch>);
         await delay(460);
         for(const command of commands){
           await activate(command);
           await delay(220);
         }
-        await delay(state.startsWith('reader-')?2000:state==='tutorial'?1500:420);
         await waitForDialogs();
+        // The first native WebView can need several seconds to start.
+        // A presented header alone is not evidence that the document loaded.
+        if(state.startsWith('reader-')&&state!=='reader-privacy'&&Platform.OS!=='web'){
+          const page='/'+state.slice(7);
+          for(let tries=0;globalThis.reviewPageLoaded!==page&&tries<150;tries++)await delay(100);
+          if(globalThis.reviewPageLoaded!==page)throw Error('Reader did not load '+page);
+        }
+        await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);
         if(Platform.OS==='ios')await delay(100);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');

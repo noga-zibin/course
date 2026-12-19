@@ -31,6 +31,10 @@ for size in sizes:
                 resolutions.add(image.size)
                 if not any(high-low>32 for low,high in image.getextrema()[:3]):
                     failures.append(f'{folder.name}/{path.name}: empty screen')
+                if keys[int(path.stem)].startswith('reader-'):
+                    body=image.crop((0,round(image.height*.16),image.width,round(image.height*.85)))
+                    if not any(high-low>32 for low,high in body.getextrema()[:3]):
+                        failures.append(f'{folder.name}/{path.name}: empty reader document')
                 image.thumbnail((224,284),Image.Resampling.BILINEAR)
                 images[size,platform,int(path.stem)] = image.convert('RGB')
         print(f'{folder.name} · {len(actual)} of {len(keys)} · {sorted(resolutions)}')
