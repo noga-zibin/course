@@ -1,0 +1,26 @@
+const {webkit}=require('@playwright/test');
+const fs=require('node:fs');
+const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
+(async()=>{
+  const browser=await webkit.launch();
+  try{
+    for(const [size,width,height] of [['phone',393,852],['tablet',820,1180],['laptop',1366,1024]]){
+      if(process.env.SIZE!==size)continue;
+      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:size==='phone'?3:1,
+        isMobile:size!=='laptop',hasTouch:size!=='laptop'});
+      page.on('pageerror',error=>console.warn(error.message));
+      await page.goto('http://127.0.0.1:8734/static/app/');
+      await page.waitForFunction(()=>typeof globalThis.pairedShow==='function');
+      fs.mkdirSync('shots',{recursive:true});
+      const errors=[];
+      for(const [index,key] of keys.entries()){
+        const result=await page.evaluate(i=>globalThis.pairedShow(i),index);
+        console.log(index,key,result.failure||'OK');
+        if(result.key!==key||result.failure)errors.push(result);
+        await page.screenshot({path:'shots/'+String(index).padStart(3,'0')+'.png',timeout:9000});
+      }
+      fs.writeFileSync('shots/errors.json',JSON.stringify(errors));
+      if(errors.length)process.exitCode=1;
+    }
+  }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

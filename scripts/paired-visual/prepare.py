@@ -1,0 +1,64 @@
+"""Build only in the disposable visual CI checkout."""
+import base64
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from PIL import Image, ImageDraw
+
+assert os.environ.get('GITHUB_ACTIONS') == 'true'
+portal = Path('frontends/portal')
+here = Path(__file__).parent
+cases = Path('scripts/site-visual/components.tsx').read_text()
+# A separate closure per scenario keeps the component fixture's mock services
+# scoped to their original state even if a promise resolves after unmount.
+imports = re.findall('^import .*$', cases, re.M)
+cases = re.sub('^import .*$', '', cases, flags=re.M)
+cases = cases[cases.index('const context='):].replace('location.origin', "'http://127.0.0.1:8734'")
+cases = cases.replace('export default function Cases','function Cases').replace('window.innerHeight','Dimensions.get("window").height')
+cases = cases.replace("const canvas=document.createElement('canvas');", '/* canvas */')
+start = cases.index('/* canvas */')
+end = cases.index('const cells=', start)
+cases = cases[:start]+cases[end:]
+icon = Image.new('RGBA',(32,32))
+for rect in [(2,13,29,18),(13,2,18,29)]:
+    ImageDraw.Draw(icon).rectangle(rect,fill='#79eac2')
+def png(im):
+    buf = io.BytesIO()
+    im.save(buf,format='PNG')
+    return 'data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode()
+cases = cases.replace('canvas.toDataURL()',json.dumps(png(icon)))
+backgrounds = json.loads(Path('static/backgrounds/catalog.json').read_text())
+for bg in backgrounds:
+    with Image.open(Path('static/backgrounds')/bg['file']) as im:
+        im.thumbnail((512,320))
+        bg['uri'] = png(im)
+animals = {}
+for name in ('ant','bat','bee','butterfly','canary'):
+    data = subprocess.check_output(['git','show','df0eea39676a51127702ed711e67b5314cdb3a06:static/avatars/shop/'+name+'.png'])
+    animals[name] = png(Image.open(io.BytesIO(data)))
+cases = cases.replace("'/static/backgrounds/'+backgrounds[index].file","backgrounds[index].uri")
+cases = cases.replace("'/static/avatars/shop/'+animal+'.png'","require('./animals.json')[animal]")
+(portal/'visual-backgrounds.json').write_text(json.dumps(backgrounds))
+(portal/'animals.json').write_text(json.dumps(animals))
+(portal/'pairedCases.tsx').write_text('\n'.join(imports)+"""
+import {Dimensions} from 'react-native';
+export function createCases(state){
+"""+cases+"\nreturn Cases;\n}\n")
+# Register the actual press callbacks. The visual client does not simulate
+# operating system input. The separate chat journeys exercise real keyboards.
+for name in ['components','Daily','ContactSelection','AccountDialog','Store','Chats','JoinCode','screens','AvatarPicker','MatchReactions']:
+    path=portal/'src/ui'/(name+'.tsx')
+    data=path.read_text()
+    if name=='ContactSelection':
+        data=data.replace('<Pressable key={index}', '<Pressable testID={`contact-${index}`} key={index}')
+    data=re.sub(r'<(/?)Pressable([\s>])',r'<\1ReviewPressable\2',data)
+    if name=='components':
+        data=data.replace('<TextInput {...props}', '<ReviewInput {...props}')
+    path.write_text("import {ReviewPressable,ReviewInput} from '../../controls';\n"+data)
+for file in ('controls.tsx','paired.tsx','extra.tsx','cases.json'):
+    shutil.copy(here/file,portal/file)
+(portal/'index.ts').write_text("import {registerRootComponent} from 'expo';import Paired from './paired';registerRootComponent(Paired);\n")

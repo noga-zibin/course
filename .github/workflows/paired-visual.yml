@@ -1,0 +1,101 @@
+name: Paired screen review
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Portal apps run with compatible simulator and APK artifacts
+        type: string
+        required: true
+      sizes:
+        description: Capture phone comparisons or the complete device matrix
+        type: choice
+        options: [all, phone]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: paired-visual-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.build_run }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'select(.head_branch=="main" and .path==".github/workflows/portal-apps.yml")|.head_sha')
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android}
+          pip install 'Pillow>=12,<13'
+          python3 scripts/paired-visual/prepare.py
+          cd frontends/portal
+          npm ci
+          npx --no-install expo export --platform all --output-dir "$RUNNER_TEMP/review/web"
+          cd "$RUNNER_TEMP/review"
+          for platform in ios android; do
+            cp web/_expo/static/js/$platform/*.hbc "$platform.hbc"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paired-export
+          path: ${{ runner.temp }}/review
+          retention-days: 2
+  capture:
+    needs: bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [web, ios, android]
+        size: ${{ fromJSON(inputs.sizes == 'phone' && '["phone"]' || '["phone","tablet","laptop"]') }}
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-latest' }}
+    timeout-minutes: 24
+    env:
+      SIZE: ${{ matrix.size }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: paired-export, path: bundle}
+      - if: matrix.platform != 'web'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.platform == 'ios' && 'BuildPlay-ios-simulator' || 'BuildPlay-android-apk' }}
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+          path: release
+      - if: matrix.platform == 'web'
+        uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - if: matrix.platform == 'web'
+        run: |
+          npm ci
+          npx playwright install --with-deps webkit
+          mv bundle/web static/app
+          python3 -m http.server 8734 --bind 127.0.0.1 &
+          node scripts/paired-visual/web.cjs
+      - if: matrix.platform == 'ios'
+        run: bash scripts/paired-visual/ios.sh
+      - if: matrix.platform == 'android'
+        run: bash scripts/chat-visual/android.sh
+      - if: matrix.platform == 'android'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -cores 2
+          script: bash scripts/paired-visual/android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paired-${{ matrix.platform }}-${{ matrix.size }}
+          path: shots/
+          if-no-files-found: error
+          retention-days: 14

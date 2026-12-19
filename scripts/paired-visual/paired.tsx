@@ -1,0 +1,69 @@
+// Test-only entry point. It never runs inside a distributed build.
+import React,{useEffect,useState} from 'react';
+import {Platform,View,StatusBar} from 'react-native';
+import {GestureHandlerRootView} from 'react-native-gesture-handler';
+import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
+import {activate,delay} from './controls';
+import {colors} from './src/ui/components';
+import {createCases} from './pairedCases';
+import {Extra} from './extra';
+import groups from './cases.json';
+
+const keys=Object.values(groups).flatMap(section=>Object.keys(section));
+const special=['guest','loading','error','offline','ready','claimed','boundary','graphics','boards','invalid','visitors','ranked','unranked'];
+let failure='';
+class Catch extends React.Component{
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true};}
+  componentDidCatch(error){failure=String(error)+' '+String(error.stack).slice(0,300);}
+  render(){return this.state.failed?null:this.props.children;}
+}
+async function connect(show){
+  if(Platform.OS==='web'){
+    globalThis.pairedShow=show;
+    return;
+  }
+  const {File,Paths}=require('expo-file-system');
+  const input=new File(Paths.document,'request.txt');
+  const output=new File(Paths.document,'result.json');
+  let last='';
+  output.write('{"ready":true}');
+  while(true){
+    await delay(90);
+    const ticket=input.exists?input.textSync():'';
+    if(!/^\d+$/.test(ticket)||ticket===last)continue;
+    last=ticket;
+    const result=await show(Number(ticket));
+    output.write(JSON.stringify({ticket,...result}));
+  }
+}
+export default function Paired(){
+  const [screen,setScreen]=useState(null);
+  useEffect(()=>{
+    connect(async index=>{
+      const key=keys[index];
+      try{
+        const [state,...commands]=key.split('+');
+        setScreen(null);
+        await delay(180);
+        failure='';
+        const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
+          createCases(state):Extra;
+        setScreen(<Catch key={key}><Page state={state}/></Catch>);
+        await delay(460);
+        for(const command of commands){
+          await activate(command);
+          await delay(220);
+        }
+        await delay(420);
+      }catch(error){failure=String(error);}
+      return {key,failure};
+    });
+  },[]);
+  return <GestureHandlerRootView style={{flex:1}}>
+    <SafeAreaProvider><SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
+      <StatusBar barStyle="light-content"/>
+      <View style={{flex:1}}>{screen}</View>
+    </SafeAreaView></SafeAreaProvider>
+  </GestureHandlerRootView>;
+}
