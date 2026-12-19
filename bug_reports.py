@@ -16,6 +16,7 @@ import time
 import uuid
 from collections import deque
 from dataclasses import replace
+from pathlib import Path
 from threading import Condition
 from typing import Annotated, Literal
 
@@ -39,6 +40,8 @@ MAX_INCOMING_DIAGNOSTIC_BYTES = 180_000
 _HISTORY_FIELDS = ("logs", "apiCalls", "events", "pages")
 REPORTS_PER_DAY = 20
 AUTOMATIC_DEDUPE_MINUTES = 5
+PORTAL_ENTRY = Path(__file__).parent / "static/app/entry.json"
+PORTAL_BUNDLE = re.compile(r"/static/app/_expo/static/js/web/index-[0-9a-f]{32}\.js")
 ReportStatus = Literal["open", "handling", "escalated", "handled"]
 _DIAGNOSTIC_SECRET = re.compile(
     r'''(?:password|passwd|passcode|secret|token|authorization|api[_-]?key)["']?\s*[:=]\s*'''
@@ -215,6 +218,22 @@ def take_report_slot(previous, now, *, automatic=False, fingerprint=None):
     return updated
 
 
+def stale_portal_resource(message, error, context):
+    """Recognize the old URL format and the privacy-filtered browser outbox."""
+    path = error.get("url") or message
+    if (path == "resource_error" and isinstance(context, dict)
+            and context.get("platform") == "web" and not context.get("embedded")):
+        path = f'/static/app/_expo/static/js/web/index-{context.get("portalBundle")}.js'
+    if not isinstance(path, str) or not PORTAL_BUNDLE.fullmatch(path):
+        return False
+    try:
+        scripts = json.loads(PORTAL_ENTRY.read_text())["scripts"]
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    return (isinstance(scripts, list) and path not in scripts
+            and any(isinstance(src, str) and PORTAL_BUNDLE.fullmatch(src) for src in scripts))
+
+
 def ignore_automatic_error(report):
     """Also protect the queue from previous app versions and persisted retries."""
     error = report.diagnostics.get("automatic_error")
@@ -226,6 +245,8 @@ def ignore_automatic_error(report):
     message = str(error.get("message") or (label[2] if label else report.text))
     if re.match(r"HTTP (408|502|503|504)\b", message, re.I):
         return True
+    if kind == "resource_error":
+        return stale_portal_resource(message, error, report.diagnostics.get("context"))
     if kind not in ("script_error", "unhandled_rejection"):
         return False
     if re.fullmatch(r"(?:(?:Uncaught )?(?:TypeError|Error): )?(?:failed to fetch|network request failed|"

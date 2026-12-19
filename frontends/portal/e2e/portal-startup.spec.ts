@@ -16,6 +16,16 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
     let documents = 0;
     let checks = 0;
     let failures = 0;
+    // Pre-authorize delivery so the absence of a report cannot be caused by
+    // the browser waiting for a consent decision.
+    await page.addInitScript(() => {
+      localStorage.setItem('buildplay.automatic-consent.v1.' + JSON.stringify([location.origin, null]), 'allow:test');
+    });
+    const sent: string[] = [];
+    await page.route(/\/(bug-reports|client-errors)$/, route => {
+      sent.push(new URL(route.request().url()).pathname);
+      return route.fulfill({status: 201, json: {id: 'fixture'}});
+    });
     await page.route(url => url.pathname === '/portal', route => {
       documents++;
       return route.fulfill({
@@ -40,15 +50,22 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
       expect(failures).toBe(1);
     } else if (scenario === 'still stale') {
       await expect.poll(() => failures).toBe(2);
+      await expect.poll(() => checks).toBe(2);
       await page.waitForLoadState();
       expect(documents).toBe(2);
       expect(await page.evaluate(() => sessionStorage.getItem('buildplay.portal-startup-retried'))).toBe('1');
     } else {
       await page.waitForLoadState();
+      await expect.poll(() => sent.slice().sort()).toEqual(['/bug-reports', '/client-errors']);
       expect(documents).toBe(1);
       expect(failures).toBe(1);
     }
-    expect(checks).toBe(1);
+    if (scenario !== 'current bundle failed') {
+      expect(sent).toEqual([]);
+      expect(await page.evaluate(() => Object.keys(localStorage)
+        .filter(key => key.startsWith('buildplay.bug-report.v1.auto.')))).toEqual([]);
+    }
+    expect(checks).toBe(scenario === 'still stale' ? 2 : 1);
     await expect(page).toHaveURL(/\/portal\?source=startup-test#browse$/);
   });
 }

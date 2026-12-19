@@ -84,8 +84,17 @@ HTTP 4xx and 5xx responses, excluding 404. Timeouts and temporary gateway
 or service failures (408, 502, 503 and 504), common fetch connection failures,
 and script errors with no usable source position stay local. They do not
 prompt for consent, send telemetry or use a report slot. A positive browser
-line number can supply a location when the exception lacks a stack. Portal web
-reports include the loaded bundle hash when available. Automatic reports contain technical
+line number can supply a location when the exception lacks a stack.
+
+When a Portal startup script fails, the page checks the live entry manifest
+before reporting. A replaced script triggers at most one reload and no consent
+prompt, telemetry or queued report. A failure of the current script remains
+reportable. The server also ignores automatic resource errors from older
+clients when the failed entry URL or the browser's saved bundle hash identifies
+a superseded build. Manual reports are unaffected.
+
+Portal web reports include the loaded bundle hash when available. Automatic
+reports contain technical
 details such as the error type, source offsets and response timings. The
 server can associate them with the signed-in account. Screenshots, raw error
 messages, console text, navigation history and interaction labels are omitted.

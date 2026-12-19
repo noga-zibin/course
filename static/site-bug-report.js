@@ -13,6 +13,7 @@
   let scope = null, sessionId = "", claimed = false, capture = null, capturePromise = null, portalHttpError;
   let control = null, dialog = null, captureBusy = false, opened = 0;
   let dismissConsent = null;
+  let portalHandlesStartup = false;
   let tabCaptureHandle;
   const topLevel = window.parent === window;
   const append = (list, value, limit) => {
@@ -254,6 +255,7 @@
   // takes over its own control and automatic reports after it mounts.
   window.SiteBugReporter = {active: true, recordLog, recordEvent, snapshot, reportIssue,
     rememberSecrets(values) {try {for (const value of values) if (typeof value === "string" && value) secrets.add(value);} catch { /* Redaction remains best effort. */ }},
+    claimPortalStartup() {portalHandlesStartup = true;},
     claimPortal(httpError) {claimed = true; dismissConsent?.(); portalHttpError = httpError; control?.remove(); if (dialog) closeDialog();},
     registerCapture(next) {capture = next;}, captureTab, open: openReport};
 
@@ -298,6 +300,7 @@
   window.addEventListener("error", event => {
     if (event instanceof ErrorEvent) reportIssue("script_error", {message: event.message, stack: event.error?.stack,
       url: event.filename}, {line: event.lineno, column: event.colno});
+    else if (portalHandlesStartup && event.target?.matches?.("script[data-portal-entry]")) return;
     else if (["SCRIPT", "LINK"].includes(event.target?.tagName)) reportIssue("resource_error", {message: path(event.target.src || event.target.href), url: event.target.src || event.target.href});
   }, true);
   window.addEventListener("unhandledrejection", event => reportIssue("unhandled_rejection", event.reason));

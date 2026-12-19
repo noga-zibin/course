@@ -170,3 +170,26 @@ def test_automatic_filter_preserves_actionable_errors_and_ignores_incidental_gat
                   {"kind": "http_error", "message": "HTTP 500 GET /health"}):
         body = payload(automatic=True, diagnostics={"automatic_error": error, "apiCalls": [{"status": 504}]})
         assert api.client.post("/bug-reports", json=body).status_code == 201
+
+
+def test_stale_web_entry_reports_from_old_clients_are_acknowledged(api, tmp_path, monkeypatch):
+    manifest = tmp_path / "entry.json"
+    monkeypatch.setattr("game_platform.bug_reports.PORTAL_ENTRY", manifest)
+    current = f"/static/app/_expo/static/js/web/index-{'b' * 32}.js"
+    old = f"/static/app/_expo/static/js/web/index-{'a' * 32}.js"
+    manifest.write_text('{"scripts":["' + current + '"]}')
+    legacy = payload(automatic=True, text=f"Automatic client error (resource_error): {old}", diagnostics={})
+    queued = payload(automatic=True, diagnostics={
+        "automatic_error": {"kind": "resource_error", "message": "resource_error"},
+        "context": {"platform": "web", "portalBundle": "a" * 32},
+    })
+    for body in (legacy, queued):
+        assert api.client.post("/bug-reports", json=body).json() == {"status": "ignored"}
+    assert not api.platform._store.list_bug_reports(status=None, limit=1)[0]
+    assert api.client.post("/bug-reports", json={**legacy, "automatic": False}).status_code == 201
+    for url in (current, "/static/unrelated.js"):
+        error = {"kind": "resource_error", "message": url, "url": url}
+        body = payload(automatic=True, diagnostics={"automatic_error": error, "context": queued["diagnostics"]["context"]})
+        assert api.client.post("/bug-reports", json=body).status_code == 201
+    manifest.unlink()
+    assert api.client.post("/bug-reports", json=queued).status_code == 201
