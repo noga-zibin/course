@@ -242,14 +242,14 @@ def visual_gate_reviews(runs, state):
     checked = state / "checked-visual"
     checked.mkdir(exist_ok=True, mode=0o700)
     for run in runs:
-        if run["event"] != "push" or run["conclusion"] != "failure":
+        if run["event"] != "push" or run["conclusion"] not in ("failure", "cancelled", "timed_out"):
             continue
         key = f"{run['id']}-{run['run_attempt']}"
         receipt = checked / key
         if receipt.exists() or (state / "attempted" / key).exists():
             continue
         gate = job(run, "Visual expectations")
-        if not gate or gate["conclusion"] == "success":
+        if not gate or gate["conclusion"] not in ("failure", "timed_out"):
             receipt.touch()
             continue
         reviews[key] = (
@@ -340,8 +340,11 @@ def main():
         # The evidence expires after 14 days. Include failed attempts even if
         # main has advanced since that CI run was started.
         since = (datetime.now(ET) - timedelta(days=14)).date().isoformat()
-        runs = github("actions/workflows/ci.yml/runs", branch="main", event="push",
-                      status="failure", created=f">={since}", per_page=100)["workflow_runs"]
+        # A timed-out device can give the workflow a cancelled conclusion
+        # even though the gate itself completed with a failure.
+        runs = [run for status in ("failure", "cancelled", "timed_out")
+                for run in github("actions/workflows/ci.yml/runs", branch="main", event="push",
+                                  status=status, created=f">={since}", per_page=100)["workflow_runs"]]
         repair(visual_gate_reviews(runs, args.state), args.workspace, args.state)
         return
     command("git", "fetch", "--quiet", "--no-tags", "origin", "main")

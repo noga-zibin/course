@@ -72,3 +72,8 @@ def test_visual_gate_reviews_superseded_runs_and_deduplicates_attempts(monkeypat
     assert not monitor.visual_gate_reviews(runs, tmp_path)
     assert gating.call_count == 2
     assert "12-2" in monitor.visual_gate_reviews([dict(failure, run_attempt=2)], tmp_path)
+    # GitHub can cancel the whole run on a device timeout even after all
+    # images were captured. A superseded pending run has no gate to inspect.
+    gating.side_effect = lambda run, name: {"conclusion": "failure"} if run["id"] == 14 else None
+    cancelled = dict(failure, id=14, conclusion="cancelled")
+    assert list(monitor.visual_gate_reviews([cancelled, dict(cancelled, id=15)], tmp_path)) == ["14-1"]
