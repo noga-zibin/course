@@ -32,6 +32,8 @@ Extract **website-gallery** and open `index.html`. Filter the gallery by test na
 
 ## Reviewing changes
 
+After an approved reference or comparator change, use `gh workflow run chat-visual.yml --ref main -f review_run=RUN_ID` to compare the original chat images again without rebuilding or starting devices. Use this only for reference checks. It requires a completed chat run on main with successful captures on every platform and unexpired raw screenshots. To check an app or test change, run a fresh capture instead.
+
 Treat artifacts as untrusted data. Never execute downloaded scripts or replace reference sets blindly. Verify the workflow, branch, revision and job outcomes. A missing image or a failed test needs investigation before accepting a baseline.
 
 In **chat-review** read `review.json` and inspect the paired sheets, full-resolution device artifacts and each changed image beside its approved reference and difference. System status icons are masked in comparison images. Verify both directions of chat, Yesterday above yesterday’s message and Today between the days until the earlier day scrolls out of view, both tablet panes, the complete composer and enabled Send with the keyboard open, profile artwork, previews, sent media, viewers, long history, scrolling and emoji. Copy only accepted PNGs from `current/` to `scripts/chat-visual/approved/`. Check the paths and dimensions.

@@ -73,6 +73,11 @@ def capture(device,stage,web):
             if light<75 or black<0.9*edge.width*edge.height:
                 problems.append(f'{name}: audio waveform missing')
         else:
+            # The system player uses the random UUID of the downloaded file.
+            # Check the label before excluding only its glyphs from pixel diffs.
+            filename=(24,image.height//2+4,293,image.height//2+36)
+            if sum(min(rgb)>100 for rgb in image.crop(filename).getdata())<90:
+                problems.append(f'{name}: audio filename missing')
             green=sum(g>105 and g>r*1.15 and g>b*2 for r,g,b in image.crop(
                 (width//6,image.height*2//5,width*5//6,image.height*3//5)).getdata())
             if green<150:
@@ -119,6 +124,8 @@ def capture(device,stage,web):
                         ignore.rectangle((0,56,276,90),fill='black')
                     elif device=='ipad':
                         ignore.rectangle((0,15,249,42),fill='black')
+                    elif device=='pixel':
+                        ignore.rectangle(filename,fill='black')
                 mask=diff.convert('L').point(lambda n: 255 if n>22 else 0)
                 changed=mask.histogram()[255]
                 if changed>max(30,image.width*image.height*.001):

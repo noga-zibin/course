@@ -8,14 +8,19 @@ on:
         description: Compatible Portal apps run (leave blank for latest available)
         type: string
         required: false
+      review_run:
+        description: Compare existing captures from this chat run only (no new tests)
+        type: string
+        required: false
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: chat-visual-${{ github.ref }}
+  group: chat-visual-${{ github.ref }}-${{ inputs.review_run && 'review' || 'capture' }}
   cancel-in-progress: false
 jobs:
   bundle:
+    if: inputs.review_run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 12
     outputs:
@@ -117,15 +122,32 @@ jobs:
             debug/**/maestro.log
           retention-days: 14
   review:
-    if: always() && needs.bundle.result == 'success'
-    name: Compare reviewed chat screenshots
+    if: always() && (needs.bundle.result == 'success' || inputs.review_run != '')
+    name: Compare chat screenshots from run ${{ inputs.review_run || github.run_id }}
     needs: [bundle, device, web]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Verify original captures before comparing against updated references
+        if: inputs.review_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.review_run }}
+          BUILD: ${{ inputs.build_run }}
+        run: |
+          [[ "$SOURCE" =~ ^[0-9]+$ && -z "$BUILD" ]]
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE"
+          gh api "$api" | jq -e '.head_branch=="main" and .path==".github/workflows/chat-visual.yml" and .status=="completed"'
+          gh api "$api/jobs" | jq -e '(["bundle","device (ipad)","device (iphone)","device (pixel)","web"] -
+            [.jobs[] | select(.conclusion=="success") | .name]) == []'
+          echo "Rechecking [existing captures]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$SOURCE). No new device tests ran." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@v4
-        with: {pattern: 'chat-*', path: captures}
+        with:
+          pattern: 'chat-{ipad,iphone,pixel,web}'
+          path: captures
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.review_run || github.run_id }}
       - run: |
           python3 -m pip install 'Pillow>=12,<13'
           python3 scripts/chat-visual/compare.py captures review | tee -a "$GITHUB_STEP_SUMMARY"
