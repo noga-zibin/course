@@ -59,8 +59,11 @@ def capture(device,stage,web):
         if device in ('iphone','ipad'):
             center=image.crop((width*3//8,image.height*3//8,width*5//8,image.height*5//8))
             light=sum(min(rgb)>70 for rgb in center.getdata())
-            black=sum(max(rgb)<8 for rgb in center.getdata())
-            if light<75 or black<0.55*center.width*center.height:
+            # The iPhone glyph fills most of its center. Check for a black
+            # player around it, where no waveform is expected on either device.
+            edge=image.crop((0,image.height*3//8,width//8,image.height*5//8))
+            black=sum(max(rgb)<8 for rgb in edge.getdata())
+            if light<75 or black<0.9*edge.width*edge.height:
                 problems.append(f'{name}: audio waveform missing')
         else:
             green=sum(g>105 and g>r*1.15 and g>b*2 for r,g,b in image.crop(
@@ -98,6 +101,17 @@ def capture(device,stage,web):
                 changes[name]='resized'
             else:
                 diff=ImageChops.difference(previous.convert('RGB'),image)
+                # Keep the actual captures intact. The emulator varies the
+                # contrast of the system navigation icons. Quick Look shows
+                # a random file prefix on every launch.
+                ignore=ImageDraw.Draw(diff)
+                if device=='pixel' and not web:
+                    ignore.rectangle((0,image.height-21,width,image.height),fill='black')
+                if not web and stage=='07-audio-viewer':
+                    if device=='iphone':
+                        ignore.rectangle((0,56,276,90),fill='black')
+                    elif device=='ipad':
+                        ignore.rectangle((0,15,249,42),fill='black')
                 mask=diff.convert('L').point(lambda n: 255 if n>22 else 0)
                 changed=mask.histogram()[255]
                 if changed>max(30,image.width*image.height*.001):

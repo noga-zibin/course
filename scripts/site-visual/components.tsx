@@ -291,7 +291,7 @@ import {PlayerIdentity} from './src/ui/PlayerIdentity';
 
 function Looks({page}){
   const frames=Object.keys(require('./assets/frames/fit.json'));
-  const backgrounds=require('../../static/backgrounds/catalog.json');
+  const backgrounds=require('./visual-backgrounds.json');
   const effects=['sunset','arcade','pulse','royal','aurora','inferno','cosmic','moonstone','opal','rose-quartz','jade','frosted'];
   // Exercise the same public appearance contract used by the chat header.
   return <View testID="public-looks" style={{gap:10,maxWidth:420}}>

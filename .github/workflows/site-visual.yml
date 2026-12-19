@@ -41,6 +41,7 @@ jobs:
           cp scripts/site-visual/babel.cjs frontends/portal/babel.config.js
           node scripts/site-visual/static.cjs
           cp scripts/site-visual/components.tsx frontends/portal/
+          cp static/backgrounds/catalog.json frontends/portal/visual-backgrounds.json
           sed -i "s|registerRootComponent(App);|registerRootComponent(new URLSearchParams(location.search).has('visual-case') ? require('./components').default : App);|" frontends/portal/index.ts
           npm run build:portal
           cp scripts/site-visual/{compat.spec.ts,components.spec.ts,public.spec.ts,chat-extra.spec.ts,screens.spec.ts,visual-fixture.ts} frontends/portal/e2e/

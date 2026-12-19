@@ -109,6 +109,11 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: '.*Scroll message 30.*'
     timeout: 15000
+- waitForAnimationToEnd
+- assertVisible:
+    text: '.*Scroll message 30.*'
+    above: 'Message.*'
+- assertNotVisible: '.*Hi from yesterday.*'
 - takeScreenshot: 08-long
 - swipe:
     start: 55%,30%

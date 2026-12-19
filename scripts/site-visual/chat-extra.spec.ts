@@ -399,6 +399,16 @@ test('call WebView displays local and remote cameras, compact locations and depa
     w.buildPlayMedia({type:'layout',compact:false,positions:{}});
     w.leave();
   });
+  // Wait for the re-enabled local camera to paint its first live frame.
+  // videoWidth stays set while the disabled track supplies black frames.
+  await page.waitForFunction(()=>{
+    const video=document.querySelector('article video');
+    if(!(video instanceof HTMLVideoElement)||video.readyState<2)return false;
+    const ctx=document.createElement('canvas').getContext('2d')!;
+    ctx.drawImage(video,10,10,1,1,0,0,1,1);
+    const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+    return g>90 && b>80 && r<90;
+  },null,{timeout:5000});
   await expect(page.locator('article')).toHaveCount(1);
   await expect(page.getByText('You')).toBeInViewport();
   await page.evaluate(()=>(window as any).buildPlayMedia({type:'close'}));
