@@ -26,6 +26,18 @@ appId: ${APP_ID}
 - inputText: 'T'
 - waitForAnimationToEnd
 - inputText: 'yping a reply'
+# An overloaded simulator can drop the first focus or part of the input.
+# Re-enter the draft once and still require the full text before capture.
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      platform: iOS
+      notVisible: '.*Typing a reply.*'
+    commands:
+      - tapOn: 'Message.*'
+      - waitForAnimationToEnd
+      - eraseText: 24
+      - inputText: 'Typing a reply'
 - extendedWaitUntil:
     visible: '.*Typing a reply.*'
     timeout: 15000
