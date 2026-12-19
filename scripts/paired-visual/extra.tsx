@@ -2,7 +2,7 @@ import React from 'react';
 import {ScrollView,View,useWindowDimensions} from 'react-native';
 import {Context} from './src/ui/context';
 import {ContactSelection} from './src/ui/ContactSelection';
-import {PortalDrawerItems,TrustedDrawerItems} from './src/ui/PortalHeader';
+import {ToolbarLinks,PortalDrawerItems,TrustedDrawerItems} from './src/ui/PortalHeader';
 import {Catalog} from './src/ui/screens';
 import {CatalogViewport} from './src/ui/catalog-viewport';
 import {Walkthrough} from './src/ui/Walkthrough';
@@ -24,7 +24,9 @@ import {GameSearch} from './src/ui/GameSearch';
 import {Title,Dialog} from './src/ui/components';
 import {Leaderboard} from './src/ui/Leaderboard';
 import {Store} from './src/ui/Store';
-import {AIConfirmation} from './src/ui/AIConsent';
+import {AcquisitionTables} from './src/ui/Analytics';
+import {EntryState} from './entryState';
+import {BuildSharingSettings,AIConfirmation} from './src/ui/AIConsent';
 import animals from './animals.json';
 import backgrounds from './visual-backgrounds.json';
 import starter from './src/core/bundled-tictactoe.json';
@@ -97,7 +99,12 @@ export function Extra({state}){
        {state==='trusted'&&<TrustedDrawerItems approvals={2} selected="games"/>}
      </Dialog>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
-       {state.startsWith('today-')?<DailySeedPage/>:
+       {['start','storage','invitation'].includes(state)?<EntryState state={state}/>:
+        state==='toolbar'?<ToolbarLinks onMatchChat={noop} onGames={noop} short centered turnStatus="Your turn"
+          account={account} ready unread={3} baseUrl={p.baseUrl} onAccount={noop} onNotifications={noop} onStore={noop}/>:
+        state.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} id={state}/>:
+        state==='acquisition'?<AcquisitionTables locale="en-US" data={{total:14,sources:{match:4,chat:3,direct:7},logins:{apple:5,google:5,email:2,none:2}}}/>:
+        state.startsWith('today-')?<DailySeedPage/>:
         state.startsWith('safety')?<SafetyReport reference="test" player="peer"/>:
         state.startsWith('avatars')?<AvatarPicker/>:
         state.startsWith('preferences')?<NotificationPreferences/>:

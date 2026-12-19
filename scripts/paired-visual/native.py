@@ -42,13 +42,13 @@ def screenshot(name):
 
 errors = []
 try:
-    wait_for('ready', True, 50)
+    wait_for('ready', True, 120)
     for index,key in enumerate(keys):
         if android:
             subprocess.run(['adb','shell',f'echo -n {index} > {folder}/request.txt; chmod 644 {folder}/request.txt'],check=True)
         else:
             Path(folder,'request.txt').write_text(str(index))
-        result = wait_for('ticket',str(index),20)
+        result = wait_for('ticket',str(index),45)
         print(index,key,result.get('failure') or 'OK',flush=True)
         if result['key']!=key or result.get('failure'):
             errors.append(result)

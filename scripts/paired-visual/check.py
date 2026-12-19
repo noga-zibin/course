@@ -2,13 +2,19 @@
 from pathlib import Path
 import json
 import sys
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 cases = json.loads(Path(__file__).with_name('cases.json').read_text())
 keys = [key for group in cases.values() for key in group]
 assert len(keys) == len(set(keys)) and keys
 sizes = ['phone'] if sys.argv[1]=='phone' else ['phone','tablet','laptop']
 failures = []
+out = Path('review')
+out.mkdir(exist_ok=True)
+(out/'cases.json').write_text(json.dumps(cases,ensure_ascii=False,indent=2))
+titles = [title for group in cases.values() for title in group.values()]
+font = ImageFont.load_default(size=17)
+images = {}
 for size in sizes:
     for platform in ['web','ios','android']:
         folder = Path('evidence')/f'paired-{platform}-{size}'
@@ -23,12 +29,37 @@ for size in sizes:
             with Image.open(path) as image:
                 image.load()
                 resolutions.add(image.size)
+                if not any(high-low>32 for low,high in image.getextrema()[:3]):
+                    failures.append(f'{folder.name}/{path.name}: empty screen')
+                image.thumbnail((224,284),Image.Resampling.BILINEAR)
+                images[size,platform,int(path.stem)] = image.convert('RGB')
         print(f'{folder.name} · {len(actual)} of {len(keys)} · {sorted(resolutions)}')
         if len(resolutions)!=1:
             failures.append(f'{folder.name}: unstable resolution')
         target={'phone':(1179,2556),'tablet':(1640,2360),'laptop':(2752,2064)}[size]
         if resolutions!={target}:
             failures.append(f'{folder.name}: expected {target}')
+# Same state across every target. Leave a visible red error if a device
+# failed, even when other captures exist. Never substitute another runtime.
+for start in range(0,len(keys),5):
+    rows = min(5,len(keys)-start)
+    sheet = Image.new('RGB',(len(sizes)*700,54+rows*320),'#eaeff1')
+    draw = ImageDraw.Draw(sheet)
+    for j,size in enumerate(sizes):
+        for k,platform in enumerate(['Web','iOS','Android']):
+            x = j*700+k*230+118
+            draw.text((x,25),f'{size.title()} / {platform}',fill='#162237',font=font,anchor='mm')
+            for i in range(start,start+rows):
+                y = 54+(i-start)*320
+                if k==0:
+                    draw.text((j*700+8,y),f'{i:03}   {titles[i]}',fill='#075a51',font=font)
+                frame = images.get((size,platform.lower(),i))
+                if frame:
+                    sheet.paste(frame,(x-frame.width//2,y+26))
+                else:
+                    draw.text((x,y+80),'MISSING',font=font,fill='#a40000',anchor='mm')
+    sheet.save(out/f'{start:03}.jpg',quality=90)
+
 for message in failures:
     print(message)
 if failures:

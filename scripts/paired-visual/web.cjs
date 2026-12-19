@@ -6,8 +6,9 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
   try{
     for(const [size,width,height] of [['phone',393,852],['tablet',820,1180],['laptop',1376,1032]]){
       if(process.env.SIZE!==size)continue;
-      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:size==='phone'?3:2,
+      const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:size==='phone'?3:2,
         isMobile:size!=='laptop',hasTouch:size!=='laptop'});
+      const page=await context.newPage();
       page.on('pageerror',error=>console.warn(error.message));
       await page.goto('http://127.0.0.1:8734/static/app/');
       await page.waitForFunction(()=>typeof globalThis.pairedShow==='function');
@@ -15,7 +16,7 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
       const errors=[];
       for(const [index,key] of keys.entries()){
         if(key.startsWith('reader-')){
-          const reader=await page.context().newPage();
+          const reader=await context.newPage();
           await reader.route('**/*',route=>route.abort());
           await reader.setContent(require('../../bundle/reader.json')[key.slice(7)]);
           await reader.screenshot({path:'shots/'+String(index).padStart(3,'0')+'.png'});

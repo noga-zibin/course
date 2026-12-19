@@ -33,6 +33,14 @@ def png(im):
 cases = cases.replace('const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);',
     '''const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
     React.useLayoutEffect(()=>viewport.resize(Dimensions.get('window').height),[viewport]);''')
+cases = cases.replace("record||removed?[]:[local]", "record||removed?[]:mode==='two'?[local,{...local,id:'other'}]:[local]")
+cases = cases.replace("selectedMatch:local};","""selectedMatch:mode==='payout'?
+    {...cloud,status:'over',token_payouts:{0:10},outcome:local.outcome,end_reason:'finished'}:
+    mode==='timer'?{...cloud,server_time:'2030-01-01T12:00:00Z',turn_deadline:'2030-01-01T12:03:00Z'}:local};
+    if(mode==='version'){store.game=null;store.selectedMatch=cloud;actions.presentationMessage=()=>null;store.sendingMoveIds=[cloud.id];}""")
+cases = cases.replace("mode==='result'?\n        <MatchStage ","""['result','payout','timer','version'].includes(mode)?
+        <MatchStage menuOpen={mode==='payout'||mode==='timer'} """)
+cases = cases.replace("'unlink','edit','region'", "'unlink','edit','edit-offline','region'").replace("network:mode!=='undo-offline'", "network:mode!=='edit-offline'&&mode!=='undo-offline'")
 cases = cases.replace('canvas.toDataURL()',json.dumps(png(icon)))
 backgrounds = json.loads(Path('static/backgrounds/catalog.json').read_text())
 for bg in backgrounds:
@@ -53,7 +61,7 @@ export function createCases(state){
 """+cases+"\nreturn Cases;\n}\n")
 # Register the actual press callbacks. The visual client does not simulate
 # operating system input. The separate chat journeys exercise real keyboards.
-for name in ['components','Daily','ContactSelection','AccountDialog','Store','Chats','JoinCode','screens','AvatarPicker','MatchReactions','Analytics']:
+for name in ['components','Daily','ContactSelection','AccountDialog','Store','Chats','JoinCode','screens','AvatarPicker','MatchReactions','Analytics','GameVote']:
     path=portal/'src/ui'/(name+'.tsx')
     data=path.read_text()
     if name=='ContactSelection':
@@ -92,3 +100,26 @@ path.write_text(data)
 path=portal/'src/ui/PublicPageDialog.native.tsx'
 data=path.read_text().replace('source={{uri}}', "source={{html:require('../../reader.json')[page.id.slice(1)]}}")
 path.write_text(data.replace('if(url===uri)', "if(url==='about:blank'||url===uri)"))
+path=portal/'src/ui/Analytics.tsx'
+path.write_text(path.read_text().replace('function AcquisitionTables(', 'export function AcquisitionTables('))
+path=portal/'src/ui/AIConsent.tsx'
+path.write_text(path.read_text().replace('void getItem(key).then(value',
+    "void (id==='sharing'?Promise.resolve('allowed'):id==='sharing-error'?Promise.reject(Error('Unavailable')):getItem(key)).then(value"))
+# Extract the inline fragments used by App without starting authentication
+# and background services for a simulated invitation.
+app=(portal/'src/App.tsx').read_text()
+invite=next(line.strip() for line in app.splitlines() if line.strip().startswith('{pendingInvite&&!p.account&&invitePreview?.usable&&'))
+loading=next(line.strip() for line in app.splitlines() if line.strip().startswith('{!p.ready || (openingLink')).split(' ? ',1)[1]
+storage=next(line.strip() for line in app.splitlines() if line.strip().startswith('{p.storageError &&'))
+(portal/'entryState.tsx').write_text("""
+import React from 'react';
+import {View,ActivityIndicator} from 'react-native';
+import {Button,Card,Title,Copy,Notice,Row,colors} from './src/ui/components';
+import {copyText} from './src/platform/i18n';
+export function EntryState({state}){
+  const pendingInvite='sample',invitePreview={usable:true};
+  const p={account:null,storageError:'Device storage is unavailable.'};
+  const s={loading:{minHeight:300,alignItems:'center',justifyContent:'center',gap:20}};
+  return state==='invitation'?<>"""+invite+"""</>:state==='storage'?<>"""+storage+"""</>:"""+loading+""";
+}
+""")
