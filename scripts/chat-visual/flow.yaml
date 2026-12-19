@@ -26,6 +26,9 @@ appId: ${APP_ID}
 - inputText: 'T'
 - waitForAnimationToEnd
 - inputText: 'yping a reply'
+- extendedWaitUntil:
+    visible: '.*Typing a reply.*'
+    timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: 02-keyboard
 - tapOn: 'Send'
@@ -114,12 +117,22 @@ appId: ${APP_ID}
     text: '.*Scroll message 30.*'
     above: 'Message.*'
 - assertNotVisible: '.*Hi from yesterday.*'
+- assertVisible: '.*Today.*'
 - takeScreenshot: 08-long
-- swipe:
-    start: 55%,30%
-    end: 55%,65%
-    duration: 900
+# Compare a stable end point instead of the distance travelled under inertia.
+# This also checks that the floating date changes back when scrolling up.
+- scrollUntilVisible:
+    element: '.*Hi from yesterday.*'
+    direction: UP
+    timeout: 45000
 - waitForAnimationToEnd
+- assertVisible:
+    text: '.*Yesterday.*'
+    above: '.*Hi from yesterday.*'
+- assertVisible:
+    text: '.*Today.*'
+    below: '.*Hi from yesterday.*'
+    above: '.*Good morning.*'
 - takeScreenshot: 09-scroll
 - tapOn:
     text: 'Emoji'
@@ -135,10 +148,10 @@ appId: ${APP_ID}
 
 # Audio uses the OS viewer or chooser. Exercise it after all in-app checks.
 - tapOn: 'Emoji'
-- swipe:
-    start: 55%,67%
-    end: 55%,18%
-    duration: 350
+- scrollUntilVisible:
+    element: '.*Scroll message 30.*'
+    direction: DOWN
+    timeout: 45000
 - waitForAnimationToEnd
 - tapOn: 'Menu'
 - tapOn: 'Send to Ada'

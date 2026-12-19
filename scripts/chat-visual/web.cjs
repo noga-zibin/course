@@ -74,10 +74,12 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     const transcript=page.getByTestId('chat-transcript');
     await expect(transcript.getByText('Scroll message 30',{exact:true})).toBeInViewport();
     await shot('08-long');
-    await transcript.evaluate(el=>el.scrollTop-=300);
-    await shot('09-scroll');
     await expect(pinned).toHaveText('Today');
     await expect(pinned).toBeInViewport({ratio:visibleRatio});
+    await transcript.evaluate(el=>el.scrollTop=0);
+    await expect(pinned).toHaveText('Yesterday');
+    await chronological();
+    await shot('09-scroll');
     await button('Emoji').click();
     await shot('10-emoji');
   }catch(error){await shot('error');throw error;}

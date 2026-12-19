@@ -139,7 +139,8 @@ function SeedState(){
 
 import {Build,Approvals} from './src/ui/Build';
 import {Store} from './src/ui/Store';
-import {GameDetail,Matches} from './src/ui/screens';
+import {Catalog,GameDetail,Matches} from './src/ui/screens';
+import {CatalogViewport} from './src/ui/catalog-viewport';
 import {MatchStage} from './src/ui/MatchStage';
 import {MatchReactions} from './src/ui/MatchReactions';
 
@@ -168,6 +169,7 @@ function PlatformState(){
       dismissLocalTurnFeedback:()=>setHandedOff(true),dismissMatchDeletion:()=>{}},
   };
   if(mode.startsWith('looks-'))return <Looks page={Number(mode.slice(6))}/>;
+  if(mode.startsWith('saved-'))return <SavedCases mode={mode.slice(6)} p={p} match={match}/>;
   if(mode.startsWith('edge-'))return <ScrollView contentContainerStyle={{gap:16}}>
     <EdgeState mode={mode.slice(5)} p={p} match={match}/>
   </ScrollView>;
@@ -181,6 +183,46 @@ function PlatformState(){
         openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}/>:
       <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}}
         history={{error:mode==='history'?'Could not load move history.':'',onScene:()=>{}}}/>}
+  </Context.Provider>;
+}
+
+function SavedCases({mode,p,match}){
+  const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
+  const local={...match,id:'local',match_kind:'computer',localMode:'computer',move_count:5,
+    players:[match.players[0],{player_index:1,name:'Computer',kind:'computer'}],
+    status:'over',end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},
+    dailySeed:{ranked:false,date:'2026-12-18'},cloud_pending:mode==='remove'};
+  const cloud={...match,move_count:3,bet_per_player:5,token_pot:10};
+  const actions={...p.actions,
+    presentationMessage:()=>({type:'state_changed',status:'over',move_count:5,my_player_index:0,
+      acting_for_player_index:null,view:{board:[0,0,0,1,1,-1,-1,-1,-1],winner:0,over:true}}),
+    async request(method,path){
+      if(method==='GET'&&path==='/matches/sample')return cloud;
+      if(method==='POST'&&path==='/matches/sample/maybeLeave')return {...cloud,pending_leave_payout:3};
+      throw Error('Unexpected match request');
+    },
+    async leaveMatch(){throw Error('Unable to leave this match.')},
+    async removeSavedMatch(){throw Error('Unable to remove this copy.')},
+  };
+  const guest=mode==='welcome';
+  const game={...require('./src/core/bundled-tictactoe.json'),id:match.game_id,version:1};
+  const store={...p,game,actions,network:!guest,account:guest?null:p.account,
+    presentation:{showSearch:false},gameCategories:[],popularGames:[game],
+    myMatches:mode==='leave'?[cloud]:[],localMatches:mode==='leave'?[]:[local],
+    selectedMatch:local};
+  // The confirmation dialogs display the failure inline. Consume only
+  // the two simulated rejections, as the app's global task runner would.
+  const run=async task=>{
+    try{return await task();}
+    catch(error){
+      if(!['Unable to leave this match.','Unable to remove this copy.'].includes(error.message))throw error;
+    }
+  };
+  return <Context.Provider value={{...context,p:store,run}}>
+    <ScrollView contentContainerStyle={{gap:16}}>
+      {guest?<Catalog viewport={viewport}/>:mode==='result'?
+        <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>:<Matches/>}
+    </ScrollView>
   </Context.Provider>;
 }
 
@@ -276,7 +318,7 @@ function EdgeState({mode,p,match}){
     bet_per_player:mode==='rematch'?5:0,pending:mode==='pending'?1:0,
     players:mode==='pending'?[match.players[0],{...match.players[1],active:false}]:match.players.slice(0,1)};
   const value={...context,openMatch:async()=>{},notificationDelivery:{busy:true,status:{permission:'denied'}},
-    p:{...p,actions,account,accounts:[],authConfig:{phone_login_enabled:true},game:{...require('./src/core/bundled-tictactoe.json'),
+    p:{...p,actions,account,accounts:[],authConfig:{phone_login_enabled:true,phone_call_enabled:mode==='region'},game:{...require('./src/core/bundled-tictactoe.json'),
         tutorial_text:'Place three marks in a row.'},
       pendingLink:mode==='switch'?{display_name:'Morgan',token_balance:25}:null,
       selectedGame:{...require('./src/core/bundled-tictactoe.json'),server_code:undefined},

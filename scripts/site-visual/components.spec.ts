@@ -302,3 +302,40 @@ for(const state of ['list','request']){
     await expect(notice).toBeInViewport();
   });
 }
+
+for(const mode of ['welcome','result','bulk','remove','leave']){
+  test('guest catalog and saved matches · '+mode,async({page})=>{
+    await page.goto('/portal?visual-case=platform-saved-'+mode);
+    const button=(name:string)=>page.getByRole('button',{name,exact:true});
+    if(mode==='welcome'){
+      await expect(page.getByText('Make yourself at home')).toBeInViewport();
+      await expect(button('Log in / continue as guest')).toBeInViewport();
+      await button('Propose a game').scrollIntoViewIfNeeded();
+      return;
+    }
+    if(mode==='leave'){
+      await button('Leave').click();
+      await button('Preview leaving').click();
+      await expect(page.getByText(/Your payout:.*3/)).toBeInViewport();
+      await button('Confirm leaving').click();
+      await expect(page.getByText('Unable to leave this match.')).toBeInViewport();
+      return;
+    }
+    const banner=page.getByTestId('daily-seed-banner');
+    await banner.scrollIntoViewIfNeeded();
+    await expect(banner).toContainText('practice attempt');
+    if(mode==='result'){
+      await expect(page.getByTestId('game-stage').locator('svg').first()).toBeVisible();
+      await expect(page.getByText('Finished',{exact:true}).first()).toBeVisible();
+    }else if(mode==='remove'){
+      await button('Remove saved copy…').click();
+      await button('Remove saved copy').click();
+      await expect(page.getByText('Unable to remove this copy.')).toBeInViewport();
+    }else{
+      await button('Select').click();
+      await page.getByTestId('computer-local-matches').getByRole('button',{name:'Select all'}).click();
+      await button('Delete selected (1)').click();
+      await expect(page.getByText('Single-player matches are deleted from your account and this device.')).toBeInViewport();
+    }
+  });
+}
