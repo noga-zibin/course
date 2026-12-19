@@ -49,7 +49,11 @@ def captures(size, folder):
             yield platform, slug(key), base / f'{i:03}.png'
         chat = folder / {'web': f'chat-web/web-{ios}', 'ios': f'chat-{ios}', 'android': f'chat-{android}'}[platform]
         for stage in stages:
-            path, = chat.rglob(stage+'.png')
+            matches = list(chat.rglob(stage+'.png'))
+            if not matches:
+                yield platform, 'chat-' + stage, None
+                continue
+            path, = matches
             if platform == 'ios' and size == 'laptop':
                 rotated = folder / 'chat-landscape-ios' / path.name
                 if rotated.exists():
@@ -77,7 +81,7 @@ def compare(before, after, platform):
     if before.size != after.size:
         return 'resized', None
     diff = ImageChops.difference(before, after)
-    if platform == 'android':
+    if platform == 'android' and diff.width == LAYOUTS['phone'][2]:
         # The Pixel 7 cutout pushes clock glyphs past the standard 24dp.
         ImageDraw.Draw(diff).rectangle((0, 0, diff.width-1, 33), fill='black')
     red, green, blue = diff.split()
@@ -123,6 +127,11 @@ def run(size, folder, expected, output):
     seen = set()
     for platform, name, path in captures(size, folder):
         item = f'{platform}/{name}.webp'
+        if path is None:
+            # Keep all available siblings for diagnosis. A missing stage is
+            # a capture failure even if its reference is missing too.
+            changes[item] = 'missing capture'
+            continue
         seen.add(item)
         image = normalize(path, platform, size, name)
         target = current/item
@@ -145,7 +154,7 @@ def run(size, folder, expected, output):
                             image.point(lambda x: x//3), mask).save(delta, lossless=True, method=1)
     for reference in expected.rglob('*.webp'):
         item = reference.relative_to(expected).as_posix()
-        if item not in seen:
+        if item not in seen and item not in changes:
             changes[item] = 'removed'
     for item in changes:
         if (expected/item).exists():

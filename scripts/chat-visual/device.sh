@@ -28,7 +28,7 @@ case "$DEVICE" in
     device=emulator-5554
     case "$DEVICE" in
       pixel) adb shell wm size 1080x2400; adb shell wm density 420 ;;
-      pixel-phone) adb shell wm size 1179x2556; adb shell wm density 480 ;;
+      pixel-phone) adb shell wm size 1179x2556; adb shell wm density 480; bash scripts/chat-visual/pixel-insets.sh ;;
       pixel-tablet) adb shell wm size 1640x2360; adb shell wm density 320 ;;
       pixel-wide) adb shell wm size 2752x2064; adb shell wm density 320 ;;
     esac
@@ -50,4 +50,12 @@ case "$DEVICE" in
 esac
 "$tmp/driver/maestro/bin/maestro" --device "$device" test -e "DEVICE=$DEVICE" -e "APP_ID=$app_id" \
   --debug-output "$GITHUB_WORKSPACE/debug" --test-output-dir "$GITHUB_WORKSPACE/shots" \
-  scripts/chat-visual/flow.yaml
+  scripts/chat-visual/flow.yaml || {
+    status=$?
+    # XCTest can stop responding without saving a failure frame in Maestro.
+    # Retain the simulator surface separately, never as a named checkpoint.
+    if [[ $DEVICE != pixel* ]]; then
+      xcrun simctl io "$device" screenshot "$GITHUB_WORKSPACE/shots/failure.png" || true
+    fi
+    exit "$status"
+  }

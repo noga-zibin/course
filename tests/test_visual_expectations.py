@@ -103,3 +103,18 @@ def test_android_tablet_controls_must_be_below_the_composer(width, height):
     assert not notice.tablet_navigation_visible(image)
     image.paste("#444444", (x, height-72, x+32, height-40))
     assert notice.tablet_navigation_visible(image)
+
+
+def test_incomplete_chat_fails_and_keeps_other_devices_for_review(tmp_path, monkeypatch):
+    path = tmp_path / 'android.png'
+    Image.new("RGB", (1179, 2556), 'navy').save(path)
+    name = 'chat-05-photo-viewer'
+    monkeypatch.setattr(screens, 'captures', lambda *_: [('ios', name, None), ('android', name, path)])
+    expected = tmp_path / 'expected'
+    output = tmp_path / 'review'
+    assert screens.run('phone', tmp_path, expected, output) == 1
+    assert json.loads((output / 'changes.json').read_text()) == {
+        f'ios/{name}.webp': 'missing capture', f'android/{name}.webp': 'added',
+    }
+    assert (output / 'current/android' / (name+'.webp')).is_file()
+    assert 'missing capture' in (output/'index.html').read_text()

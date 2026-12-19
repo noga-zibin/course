@@ -9,7 +9,7 @@ done
 adb wait-for-device
 [[ $(adb shell id -u | tr -d '\r') == 0 ]]
 case "$SIZE" in
-  phone) adb shell wm size 1179x2556; adb shell wm density 480 ;;
+  phone) adb shell wm size 1179x2556; adb shell wm density 480; bash scripts/chat-visual/pixel-insets.sh ;;
   tablet) adb shell wm size 1640x2360; adb shell wm density 320 ;;
   laptop) adb shell wm size 2752x2064; adb shell wm density 320 ;;
 esac
