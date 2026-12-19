@@ -41,12 +41,17 @@ def captures(size, folder):
     ios, android, *_ = LAYOUTS[size]
     for platform in PLATFORMS:
         base = folder / f'paired-{platform}-{size}'
-        if json.loads((base/'errors.json').read_text()) != []:
+        actual = {p.name for p in base.glob('*.png')}
+        expected = {f'{i:03}.png' for i in range(len(keys))}
+        # A stopped emulator can leave just a debug frame. Report each
+        # missing capture while retaining the other devices for inspection.
+        if actual - expected - ({'debug.png'} if expected - actual else set()):
+            raise ValueError(f'{base}: unexpected captures')
+        if actual and json.loads((base/'errors.json').read_text()) != []:
             raise ValueError(f'{base}: UI action failed')
-        if {p.name for p in base.glob('*.png')} != {f'{i:03}.png' for i in range(len(keys))}:
-            raise ValueError(f'{base}: incomplete or unexpected captures')
         for i, key in enumerate(keys):
-            yield platform, slug(key), base / f'{i:03}.png'
+            filename = f'{i:03}.png'
+            yield platform, slug(key), base / filename if filename in actual else None
         chat = folder / {'web': f'chat-web/web-{ios}', 'ios': f'chat-{ios}', 'android': f'chat-{android}'}[platform]
         for stage in stages:
             matches = list(chat.rglob(stage+'.png'))

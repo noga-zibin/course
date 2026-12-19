@@ -91,6 +91,26 @@ def test_reordered_captures_cannot_be_relabelled(tmp_path):
         list(screens.captures("phone", tmp_path))
 
 
+def test_stopped_emulator_preserves_other_devices_without_using_debug_frame(tmp_path, monkeypatch):
+    manifest = tmp_path / "comparison-sheets/cases.json"
+    manifest.parent.mkdir()
+    manifest.write_text('{"group": {"inbox": "Inbox"}}')
+    monkeypatch.setattr(screens, "inventory", lambda: (["inbox"], []))
+    for platform in screens.PLATFORMS:
+        folder = tmp_path / f"paired-{platform}-phone"
+        folder.mkdir()
+        (folder / "errors.json").write_text("[]")
+        (folder / ("debug.png" if platform == "ios" else "000.png")).touch()
+    assert list(screens.captures("phone", tmp_path)) == [
+        ("web", "inbox", tmp_path / "paired-web-phone/000.png"),
+        ("ios", "inbox", None),
+        ("android", "inbox", tmp_path / "paired-android-phone/000.png"),
+    ]
+    (tmp_path / "paired-ios-phone/000.png").touch()
+    with pytest.raises(ValueError, match="unexpected captures"):
+        list(screens.captures("phone", tmp_path))
+
+
 @pytest.mark.parametrize('width,height', [(1640,2360), (2752,2064)])
 def test_android_tablet_controls_must_be_below_the_composer(width, height):
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
