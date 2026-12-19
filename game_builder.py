@@ -112,6 +112,12 @@ GAME_DEFAULTS = """For a request to build a named traditional game, use its stan
 unless the player requests a variant. When a familiar name covers multiple variants
 and the player leaves the choice open, pick the most widely played conventional
 variant, state the choice, and proceed without asking for confirmation.
+For digital play, distinguish published online adjudication conventions from
+in-person tournament procedures. Unless the player specifies a competition
+ruleset, choose a widely used online convention for decisions that require
+an outside judge or unbounded future search. Verify it from a public source
+before locking the rules. Document the exact decision criterion for players,
+including its limits. Never silently approximate a promised rule.
 Look up unfamiliar rules and choose reasonable
 defaults for presentation and minor rule conventions. Use your own implementation and
 assets. A related game with different rules is not a duplicate. Ask for clarification
@@ -422,6 +428,10 @@ REPAIR_GUIDANCE = (
     "Check the reported failure, a neighboring legal route and a near miss in test_javascript. "
     "For private decisions vary only hidden values and confirm identical public options. "
     "Preserve all earlier repairs. "
+    "Distinguish platform settlement from game scoring. The host supplies standard payouts "
+    "from ctx.pot. Do not remove the adapter or request an API change to alter it. "
+    "When a finding concerns missing evidence, ensure the actual UI path works. The host "
+    "commissions supplemental tests when requested by the reviewer. "
 )
 PRESENTATION_EDITS = PATCH_GUIDANCE + "Use captions: [] unless replacing all five. "
 PRESENTATION_REPAIR = output_object({
@@ -2585,6 +2595,9 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "at decision time, every route that can satisfy it, and what remains legal after "
                             "each response. Check overlapping obligations at resource boundaries. "
                             "When sources differ, follow one conventional published ruleset consistently. "
+                            "In standard_rules identify the chosen published online convention and source for "
+                            "any adjudication that would otherwise require an arbitrator or exhaustive search "
+                            "of future play. Keep ordinary move legality, scoring and finishes exact. "
                             "Trace a concrete legal route from each starting region into its winning region. "
                             "If another seat starts there, make sure no movement restriction bars entry into "
                             "the goal once that seat has moved out. "

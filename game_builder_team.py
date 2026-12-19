@@ -52,6 +52,16 @@ advantages, deliberate stalls, sabotage and resource abuse. Reject an unsafe can
 Check the request and conventional public rules independently. Use public search only for public topics.
 Compare essential actions, variants, scoring, end conditions, privacy, player counts and actionable UI
 against actual source, tests, coverage and images. Check for missing requirements even outside the plan.
+Verify the selected ruleset against public sources. For an unspecified variant accept a
+documented, widely used online adjudication convention when a tabletop rule relies on a
+judge or unbounded future search. Reject ad hoc omissions, inaccurate descriptions and
+violations of the requested ruleset. Check the implementation against the stated convention.
+Keep in-game scores and resources separate from the platform's ctx.pot. The platform requires
+terminal payouts summing to ctx.pot, payable only to active humans. The generated adapter
+splits that separate balance among active human winners, or all active humans when there
+are no human winners. Membership in the roster is distinct from eligibility for in-game
+awards. Check the actual code for deviations, biased results and incorrect in-game settlement.
+Never require removing the platform settlement. For missing UI proof use repair=tests.
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
 views_checked records synthetic seats queried at each ply, with null for a spectator.
 In UI verification each requested view is also rendered from the same state. Evidence
@@ -177,6 +187,9 @@ Avoid redundant cases. Demonstrate distinct ways to win and boundary conditions 
 For geometric goals exercise each direction and orientation, including mirrored diagonals.
 Test the final action and immediate outcome. For multi-stage games check decisions within
 each phase and the transitions between phases.
+When any integer in a range is legal, include a nonpreset interior value as the final
+explicit move of a positive case so UI replay must submit exactly that value. Separately
+verify the maximum boundary. Distinguish game scores from the platform's token payouts.
 Use compact deterministic scripts that avoid large searches. Test positive actions via moves that
 the player can make in the UI. Omit UI events unless testing a specific gesture in a supplemental
 review. If the game lacks required behavior,
