@@ -209,3 +209,14 @@ data=data.replace('<Copy muted numberOfLines={2} style={{flex:1}}>{preview}</Cop
     '<Copy muted numberOfLines={2} onLayout={()=>globalThis.reviewPreviews.add(preview)} style={{flex:1}}>{preview}</Copy>')
 assert 'globalThis.reviewThread=true' in data and 'globalThis.reviewPreviews.add' in data
 path.write_text(data)
+
+# Keep UIKit's real spinners in their stopped, visible state. Their tint,
+# bounds and surrounding copy stay in the pixel comparison. Android already
+# disables animations in the emulator. WebKit pauses CSS in web.cjs.
+for relative in ['entryState.tsx', 'src/ui/LoadingSpinner.tsx', 'src/ui/MatchStage.tsx']:
+    path=portal/relative
+    data=path.read_text()
+    assert '<ActivityIndicator ' in data
+    path.write_text("import {Platform as CapturePlatform} from 'react-native';\n"+
+        data.replace('<ActivityIndicator ','''<ActivityIndicator
+          {...(CapturePlatform.OS==='ios'?{animating:false,hidesWhenStopped:false}:{})} '''))

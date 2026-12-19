@@ -35,6 +35,9 @@ def inventory():
 
 def captures(size, folder):
     keys, stages = inventory()
+    # Never label a numbered PNG using the order from a different build.
+    if cases(folder/'comparison-sheets/cases.json') != keys:
+        raise ValueError('Scenario inventory or capture order differs from this revision')
     ios, android, *_ = LAYOUTS[size]
     for platform in PLATFORMS:
         base = folder / f'paired-{platform}-{size}'

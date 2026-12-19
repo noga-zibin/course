@@ -79,3 +79,13 @@ def test_unavailable_suggestions_cannot_use_a_photo_of_the_inbox():
                      Image.open(folder / (screens.slug(key)+".webp")) as after:
                     assert not notice.action_visible(key, before, before)
                     assert notice.action_visible(key, before, after), (folder, key)
+
+
+def test_reordered_captures_cannot_be_relabelled(tmp_path):
+    manifest = tmp_path / "comparison-sheets/cases.json"
+    manifest.parent.mkdir()
+    keys, _ = screens.inventory()
+    keys[2], keys[4] = keys[4], keys[2]
+    manifest.write_text(json.dumps({"states": dict.fromkeys(keys)}))
+    with pytest.raises(ValueError, match="capture order"):
+        list(screens.captures("phone", tmp_path))

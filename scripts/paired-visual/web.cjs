@@ -12,6 +12,11 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
       page.on('pageerror',error=>console.warn(error.message));
       await page.goto('http://127.0.0.1:8734/static/app/');
       await page.waitForFunction(()=>typeof globalThis.pairedShow==='function');
+      await page.addStyleTag({content:`
+        [role="progressbar"], [role="progressbar"] *, [data-testid="loading-spinner"] * {
+          animation-play-state: paused !important;
+        }
+      `});
       fs.mkdirSync('shots',{recursive:true});
       const errors=[];
       for(const [index,key] of keys.entries()){

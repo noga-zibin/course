@@ -5,11 +5,11 @@ on:
     inputs:
       paired:
         description: Full paired run
-        default: '50507034262'
+        required: true
         type: string
       chat:
         description: Matched chat run
-        default: '50500760285'
+        required: true
         type: string
 permissions:
   contents: read
@@ -29,9 +29,9 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         uses: actions/download-artifact@v4
         with:
-          pattern: '{paired-*-${{ matrix.size }},chat-iphone,chat-ipad,chat-wide,chat-landscape-ios,chat-pixel-*,chat-web}'
+          pattern: '{comparison-sheets,paired-*-${{ matrix.size }},chat-iphone,chat-ipad,chat-wide,chat-landscape-ios,chat-pixel-*,chat-web}'
           path: evidence
-      - name: Retrieve the original review by scenario
+      - name: Retrieve archived captures for a diagnostic comparison
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,17 +40,8 @@ jobs:
           CHAT: ${{ inputs.chat }}
         run: |
           [[ "$PAIRED" =~ ^[0-9]+$ && "$CHAT" =~ ^[0-9]+$ ]]
-          if [[ "$PAIRED" == 50507034262 ]]; then
-            gh run download 50507034262 -p "paired-*-$SIZE" -p comparison-sheets -D original
-            gh run download 50512584582 -p "paired-*-$SIZE" -p comparison-sheets -D recovery
-            python3 scripts/visual-expect/archive.py "$SIZE"
-          else
-            gh run download "$PAIRED" -p "paired-*-$SIZE" -D evidence
-          fi
+          gh run download "$PAIRED" -p "paired-*-$SIZE" -p comparison-sheets -D evidence
           gh run download "$CHAT" -p 'chat-*' -D evidence
-          if [[ "$CHAT" == 50500760285 ]]; then
-            gh run download 50503057619 -n chat-landscape-ios -D evidence/chat-landscape-ios
-          fi
       - name: Compare each frame
         run: python3 scripts/visual-expect/screens.py "${{ matrix.size }}" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
