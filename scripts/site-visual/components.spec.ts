@@ -89,6 +89,12 @@ for(const [mode,text] of Object.entries({
     await page.goto('/portal?visual-case=platform-'+mode);
     const message=page.getByText(text).first();
     await expect(message).toBeVisible({timeout:5000});
+    if(mode==='sending'){
+      const indicator=page.getByTestId('sending-move');
+      await expect(indicator).toBeVisible();
+      const [label,spinner]=await Promise.all([message.boundingBox(),indicator.boundingBox()]);
+      expect(spinner!.y).toBeGreaterThanOrEqual(label!.y+label!.height-1);
+    }
     if(mode==='handoff'){
       await page.getByRole('button',{name:'Pass the device'}).click();
       await expect(page.getByRole('button',{name:'I’m ready'})).toBeVisible();
