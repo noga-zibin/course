@@ -476,7 +476,7 @@ test('opening feedback and chat clears only notifications for the loaded destina
   await page.goto('/portal#chat='+room);
   const bar=page.getByTestId('chat-bar');
   await expect(bar.getByRole('button',{name:'Visited chat',exact:true})).toBeVisible();
-  await bar.getByRole('button',{name:'Menu',exact:true}).click();
+  await page.getByRole('button',{name:'Menu',exact:true}).click();
   await expect(page.getByTestId('header-notifications')).toContainText('Unread notifications: 2');
   expect(items.map(entry=>entry.id)).toEqual(['Other chat','Call']);
 });
