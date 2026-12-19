@@ -1068,7 +1068,7 @@ def test_new_game_resumes_complete_draft_when_server_checks_fail(monkeypatch):
     assert len(attempts) == 2
 
 
-@pytest.mark.parametrize("structured", [False, True, "early_review"])
+@pytest.mark.parametrize("structured", [False, True, "early_review", "many_scenarios"])
 def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatch, structured):
     mock_review(monkeypatch)
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
@@ -1078,9 +1078,10 @@ def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatc
     requests = []
     reviewed = []
 
-    if structured == "early_review":
+    if structured in ("early_review", "many_scenarios"):
         def plan(team, *_):
-            team.lock({"mechanics": [f"Choice {i}" for i in range(12)]})
+            count = 12 if structured == "early_review" else 3
+            team.lock({"mechanics": [f"Choice {i}" for i in range(count)]})
 
         def review(team, candidate, play, *, finish_play):
             assert len(requests) == 1 and not play and team.authorized is None
@@ -1103,7 +1104,7 @@ def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatc
 
     def api(path, *, body):
         if path == "/game-test/publish":
-            if structured == "early_review":
+            if structured in ("early_review", "many_scenarios"):
                 assert reviewed == [draft]
             assert body == binding()
             return {"status": "published", "game_id": "example", "name": "Example"}
@@ -1113,6 +1114,8 @@ def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatc
             assert body["events"] == [event] and body["revision"] == 0
             return {"status": "review", "completed": [{"moves": 1}], **binding()}
         result = {"status": "playing", "scenario": 0, "revision": 0}
+        if structured == "many_scenarios":
+            result["scenario_count"] = 12
         if body.get("suggest"):
             result["suggested_events"] = [event]
         return result

@@ -85,7 +85,8 @@ while a choice remains or if the final state misrepresents the result.
 Verify that tests exercise what they claim, with meaningful assertions and a meaningful rejection.
 views_checked records synthetic seats queried at each ply, with null for a spectator.
 In UI verification each requested view is also rendered from the same state. Evidence
-includes counts of visible piece types and labels and enabled interactions on a fresh scene.
+includes visible piece types, scene labels by ID and enabled interactions on a fresh scene.
+labels_checked proves exact text by label ID, including after local navigation.
 Check this against the reducer and the actual assertions about hidden information.
 Coverage entries labeled fixture are synthetic boundary tests. Audit their setup, conservation,
 turn, legal choices and independent expectations against the actual source and rules. Reject
@@ -658,6 +659,9 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                     "unavailable_tap:'confirm'}. Use any seat index or null. Every query starts fresh. "
                     "Optional events (1–32) must be offered, change only local UI and emit no move. "
                     "Optional visible lists 1–16 piece IDs that must be visible after these events. "
+                    "For scene.labels, use labels:{id:'expected text'} with 1–16 label IDs and exact "
+                    "strings, up to 1200 bytes total. This works with or without local events. "
+                    "Probe with view_for alone to see label text. Assert each required checkpoint. "
                     "Optional unavailable_tap checks a tap ID is not offered AND that the reducer "
                     "ignores it without submitting. The host discards the probe frame, returns the usual "
                     "server view, and records the rendered evidence in views_checked in the UI pass. "

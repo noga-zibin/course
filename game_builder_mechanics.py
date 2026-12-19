@@ -36,7 +36,9 @@ the view for synthetic seat 1 at the current ply. Use {view_for:null} for a spec
 Compare visible fields against hidden information immediately after a private action,
 before the turn passes. Up to 32 view queries per case, including after the final
 move. The UI pass independently renders each requested view and reports its visible
-pieces and actions to the reviewer. Queries never advance play. Each move yields the resulting
+pieces, scene labels and actions to the reviewer. In UI tests use
+yield {view_for:0,labels:{score:'3'}} to require exact scene label text by ID.
+This returns the usual server view. Queries never advance play. Each move yields the resulting
 observation. Example for a game that rotates turns:
 let r=start; const m=r.moves[0]; r=yield {move:m}; return r.seat===(start.seat+1)%r.players.length;
 Use your game's real mechanics. Return boolean true only on success. Positive and edge must
@@ -292,10 +294,17 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request):
                 raise ValueError("The unavailable tap emitted a move.")
             record["unavailable_tap_checked"] = tap["id"]
         pieces = [p for p in visible_pieces(scene).values() if p.get("opacity", 1) > 0]
+        labels = {label["id"]: label["text"] for label in scene.get("labels", [])}
+        if labels:
+            record["labels"] = _excerpt(labels, 600)
+        if "labels" in request:
+            actual = {key: labels.get(key) for key in request["labels"]}
+            if request["labels"] != actual:
+                raise ValueError("Rendered scene label mismatch: " + _excerpt(actual, 800))
+            record["labels_checked"] = actual
         if events or "unavailable_tap" in request:
             record["local_path"] = _excerpt(events, 600)
             record["visible_pieces"] = _excerpt([[p["id"], p["type"], p.get("text")] for p in pieces], 1600)
-            record["labels"] = _excerpt([p.get("text") for p in scene.get("labels", [])], 600)
             record["offered_taps"] = _excerpt([e["id"] for e in offered_events(scene) if e["type"] == "tap"], 600)
         if "visible" in request:
             by_id = {p["id"]: p for p in pieces}
@@ -413,13 +422,19 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             failure["before"] = _excerpt(target[0]["state"], 1000)
         done, request = step(observation)
         while not done and isinstance(request, dict) and "view_for" in request:
-            if request.keys() - {"view_for", "events", "unavailable_tap", "visible"}:
+            if request.keys() - {"view_for", "events", "unavailable_tap", "visible", "labels"}:
                 raise ValueError("Unsupported view query field.")
             viewer = request["view_for"]
             if viewer is not None and (type(viewer) is not int or not 0 <= viewer < len(ctx["players"])):
                 raise ValueError("Use a synthetic seat index or null for the spectator.")
             if "events" in request:
                 _check_path(request["events"])
+            if "labels" in request:
+                labels = request["labels"]
+                if (not isinstance(labels, dict) or not 1 <= len(labels) <= 16
+                        or any(not 1 <= len(k) <= 80 or not isinstance(v, str) for k, v in labels.items())
+                        or len(json.dumps(labels, ensure_ascii=False).encode()) > 1200):
+                    raise ValueError("Specify 1–16 label IDs with expected text, up to 1200 bytes total.")
             ids = request.get("visible", [])
             if not isinstance(ids, list) or len(ids) > 16 or ("visible" in request and not ids):
                 raise ValueError("Specify 1–16 visible piece IDs.")

@@ -120,6 +120,10 @@ normal submission, server checks, and scene play tests afterward.
    reveal persists after the first trick is cleared. Check nested fields,
    legal moves and history for hidden identities. The renderer receives the
    projection, so hiding a piece visually does not protect its data.
+   When indistinguishable pieces can pass through private hands, swap two
+   identical copies and compare the public projections after each returns
+   to play. Expose a public placement ID independent of the physical copy.
+   Keep private move handles and internal history out of public records.
    Set `pass_and_play_handoff: false` when the board and gameplay
    information are shared and the rules conceal secrets from all seats. Keep
    the handoff for private hands, roles, clues or choices shown to one seat.

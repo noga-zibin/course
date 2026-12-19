@@ -130,7 +130,8 @@ own faces), the viewer's hand, public table cards or melds, and the stock and di
 where the rules use them. Hide opponents' private faces and identities. Reuse the shared card,
 card_pile, dice and counter piece types wherever they match a game object. Put a suited
 card's face in the card piece's text (for example Q♥) so the shared renderer draws its rank
-and suit. Give physical pieces stable IDs such as card_17.
+and suit. Use stable piece IDs while visible. After private mixing, use new public
+placement IDs so identical copies cannot be tracked through hidden possession.
 Check a small portrait phone and landscape at the default fitted zoom. Measure sizes after
 the host fits the board to the screen. Aim for at least 44×44 on-screen logical units for
 each primary touch target. Keep the art, suits and numbers readable and touchable. Use the
@@ -427,6 +428,8 @@ REPAIR_GUIDANCE = (
     "the action. For tentative selections verify the exact submission before enabling any shortcut. "
     "Check the reported failure, a neighboring legal route and a near miss in test_javascript. "
     "For private decisions vary only hidden values and confirm identical public options. "
+    "For a projection leak preserve accurate internal history and private move handles. "
+    "Redact in view_for and other outward projections. Check every affected viewer. "
     "Preserve all earlier repairs. "
     "Compare every repaired condition with the rules, UI instructions, tutorial and control labels. "
     "Update all affected explanations, including exceptions and whether prerequisites are alternatives "
@@ -459,6 +462,9 @@ RULE_BODY_BINDINGS = (
     "For a player, id is the string ctx.players[playerSeat].id. Use playerSeat for zero-based roster "
     "indexes and id for player identity, including winner_ids. For a spectator view, id is null and "
     "playerSeat is -1. Pass any values needed by shared helpers as explicit arguments. "
+    "Keep physical IDs of indistinguishable copies private when pieces can circulate through "
+    "hidden areas. Project the public face and a placement ID independent of the private copy. "
+    "Keep private move handles specific to the acting seat. "
 )
 SAME_MOVE = """
 function buildplaySameMove(a, b) {
@@ -1381,7 +1387,7 @@ changes call request_game_approval unless the host supplied approval for that ex
             nonlocal snapshots, rehearsed_key, visual_key, candidate
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
             check_time()
-            early_review = False
+            check_play_size = False
             # A play batch verifies the lease at play_tests below. Do not
             # oscillate between refining and play_tests on every batch.
             if tested is None or name not in {"play_game", "play_suggested"}:
@@ -1568,7 +1574,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                         # On larger games a rejected change can cost minutes
                         # of unnecessary play. Let the independent reviewer
                         # inspect the full mechanic evidence before that work.
-                        early_review = not game_id and team.plan and len(team.plan["mechanics"]) >= 12
+                        check_play_size = not game_id and bool(team.plan)
                         guided_restarts.clear()
                         play_progress = {}
                     args = {}
@@ -1584,6 +1590,8 @@ changes call request_game_approval unless the host supplied approval for that ex
                                  ("status", "scenario", "scenario_count", "move_count", "revision")
                                  if key in report}
                 accepted_play_events += report.get("events_applied", 0)
+                early_review = check_play_size and (len(team.plan["mechanics"]) >= 12
+                                                    or report.get("scenario_count", 0) >= 12)
                 if report["status"] == "review" or (early_review and report["status"] == "playing"):
                     binding = {"submission_id": tested["submission_id"], "inputs_hash": digest(candidate)}
 
@@ -1987,6 +1995,8 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "and preserve its visibility on later turns as the rules require. "
                             "Keep hidden identities out of all projected fields, including legal moves, history, "
                             "and nested objects. A piece hidden by the renderer can still leak through the view. "
+                            "Swap indistinguishable copies across private possession and compare all public "
+                            "fields after each returns to play. Public IDs, ordering and history must agree. "
                             "For every decision made before hidden information is revealed, compare states "
                             "with identical observations but different secrets. Legal choices, UI hints and "
                             "bot decisions must agree for the same random seed. Distinguish actions requiring "

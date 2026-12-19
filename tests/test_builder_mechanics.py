@@ -403,7 +403,10 @@ def test_local_navigation_and_unavailable_tap_never_replace_a_real_move(draft, c
         const result=original.call(this,input,local);
         for(const p of result.scene.pieces){
           p.actions=['tap'];
-          if(input.event?.id===p.id) p.id='detail';
+          if(input.event?.id===p.id){
+            p.id='detail';
+            result.scene.labels=[{id:'status',text:'Detail',x:10,y:15}];
+          }
         }
         return result;
       }
@@ -413,7 +416,7 @@ def test_local_navigation_and_unavailable_tap_never_replace_a_real_move(draft, c
         const r=yield {move:{cell:4}};
         for(const viewer of [0,1,null]){
           const view=yield {view_for:viewer, events:[{type:'tap',id:'piece_4'}],
-                            visible:['detail'], unavailable_tap:'cell_4'};
+                            visible:['detail'], labels:{status:'Detail'}, unavailable_tap:'cell_4'};
           if(view.board[4]!==0) return false;
         }
         return r.seat===1;
@@ -426,8 +429,35 @@ def test_local_navigation_and_unavailable_tap_never_replace_a_real_move(draft, c
     for record in evidence["views_checked"]:
         assert record["unavailable_tap_checked"] == "cell_4"
         assert json.loads(record["visible_checked"])[0]["id"] == "detail"
+        assert record["labels_checked"] == {"status": "Detail"}
     cases[0]["script"] = "yield {view_for:null,unavailable_tap:'cell_4'}; return true;"
     assert "explicit" in verify(draft, CHECKLIST, cases, ui=True)["error"]
+
+
+def test_view_can_assert_scene_text_before_and_after_a_real_move(draft, cases):
+    draft["declarative_ui"]["ui_code"] += """
+    {
+      const original=gameUI.reduce;
+      gameUI.reduce=function(input,local){
+        const result=original.call(this,input,local);
+        result.scene.labels=[{id:'progress',text:'Turn '+(input.move_count??0),x:5,y:10}];
+        return result;
+      }
+    }
+    """
+    cases[0]["script"] = """
+        yield {view_for:0,labels:{progress:'Turn 0'}};
+        const r=yield {move:{cell:4}};
+        yield {view_for:null,labels:{progress:'Turn 1'}};
+        return r.state.board[4]===0;
+    """
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert report["ok"], report
+    before, after = report["evidence"][0]["views_checked"]
+    assert json.loads(before["labels"]) == before["labels_checked"] == {"progress": "Turn 0"}
+    assert after["labels_checked"] == {"progress": "Turn 1"}
+    cases[0]["script"] = cases[0]["script"].replace("Turn 1", "Turn 2")
+    assert "label mismatch" in verify(draft, CHECKLIST, cases, ui=True)["error"]
 
 
 @pytest.mark.parametrize("query,reason", [
@@ -435,6 +465,9 @@ def test_local_navigation_and_unavailable_tap_never_replace_a_real_move(draft, c
     ("events:[{type:'tap',id:'cell_4'}]", "cannot submit"),
     ("events:[{type:'tap',id:'missing'}]", "not offered"),
     ("visible:['missing']", "missing"),
+    ("labels:{missing:'expected'}", "label mismatch"),
+    ("labels:{missing:null}", "label IDs"),
+    ("labels:{status:'x'.repeat(1201)}", "1200 bytes"),
     ("events:Array(33).fill({type:'tap',id:'cell_4'})", "1–32"),
 ])
 def test_local_view_checks_fail_closed(draft, cases, query, reason):
