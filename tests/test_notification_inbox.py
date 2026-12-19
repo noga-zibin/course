@@ -55,7 +55,9 @@ def test_inbox_works_without_push_and_is_private_and_idempotently_read():
     assert _feed(api, bob)["items"] == []
     attention = "/users/me/attention"
     assert api.request("GET", attention).status_code == 401
-    assert api.ok("GET", attention, as_user=bob) == {"matches": 1, "build": 0, "feedback": 0}
+    assert api.ok("GET", attention, as_user=bob) == {
+        "matches": 1, "build": 0, "feedback": 0, "chats": 0, "calls": 0, "streak": 0,
+    }
     assert api.ok("GET", attention, as_user=alice)["matches"] == 0
     assert api.move(match, as_user=bob, next_turn=None).status_code == 201
     assert api.ok("GET", attention, as_user=bob)["matches"] == 0

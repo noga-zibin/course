@@ -115,6 +115,37 @@ def daily(api: Api, user: str) -> dict:
     return api.ok("GET", "/users/me/daily", as_user=user)
 
 
+def test_streak_badge_tracks_the_first_qualifying_mission_each_day(api, monkeypatch):
+    user = api.new_user("Player")
+    platform = api.client.app.state.platform
+    store = platform._store
+    today = DAY
+    monkeypatch.setattr(platform, "_utc_today", lambda: today)
+
+    def badge():
+        return api.ok("GET", "/users/me/attention", as_user=user)["streak"]
+
+    def move(count):
+        with store.atomic():
+            player = store.get_user(user)
+            state, _ = engagement.record(player.daily, today, {"moves": count})
+            store.put_user(replace(player, daily=state))
+
+    assert badge() == 0
+    move(5)
+    assert badge() == 0
+    today = later(1)
+    assert badge() == 1
+    move(4)
+    assert badge() == 1
+    move(1)
+    assert badge() == 0
+    today = later(2)
+    assert badge() == 1
+    today = later(3)
+    assert badge() == 0
+
+
 @pytest.mark.parametrize("storage", ["memory", "firestore"])
 def test_a_match_against_people_fills_missions_boards_and_popularity(monkeypatch, storage):
     api = make_api(monkeypatch, storage)

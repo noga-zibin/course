@@ -95,7 +95,7 @@ async function openMatchMenu(page:Page){const menu=page.getByTestId('match-menu-
 test('the drawer shows account attention counts and hides cleared badges',async({page,request})=>{
   await loginAs(page,await createUser(request,'Menu badge fixture'));
   await page.setViewportSize({width:390,height:844});
-  let attention={matches:2,feedback:4};
+  let attention={matches:2,feedback:4,chats:3,calls:2,streak:1};
   await page.route('**/users/me/attention',route=>route.fulfill({json:attention}));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(5)}));
   await page.goto('/portal');
@@ -112,11 +112,18 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   await expect(build.getByText('4',{exact:true})).toBeVisible();
   await expect(feedback).toHaveCount(0);
   await expect(matches).toHaveAccessibleDescription('2 · Your turn');
+  const chats=page.getByTestId('header-chats'),calls=page.getByTestId('header-calls'),streak=page.getByTestId('header-streak');
+  await expect(chats.getByText('3',{exact:true})).toBeVisible();
+  await expect(chats).toHaveAccessibleDescription('3 unread messages');
+  await expect(calls.getByText('2',{exact:true})).toBeVisible();
+  await expect(calls).toHaveAccessibleDescription('2 · Missed');
+  await expect(streak.getByText('1',{exact:true})).toBeVisible();
+  await expect(streak).toHaveAccessibleDescription('Finish one mission today to keep your streak.');
   await expect(page.getByTestId('header-notifications').getByText('5',{exact:true})).toBeVisible();
   await closeTopDialog(page);
-  attention={matches:0,feedback:0};
+  attention={matches:0,feedback:0,chats:0,calls:0,streak:0};
   await openMatchMenu(page);
-  for(const [row,previous] of [[matches,'2'],[build,'4']] as const){
+  for(const [row,previous] of [[matches,'2'],[build,'4'],[chats,'3'],[calls,'2'],[streak,'1']] as const){
     await expect(row.getByText(previous,{exact:true})).toHaveCount(0);
     await expect(row.getByText('0',{exact:true})).toHaveCount(0);
   }

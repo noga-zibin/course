@@ -63,6 +63,68 @@ def test_declined_direct_call_stops_ringing_and_ends_callers_session(turn_secret
     assert not api.ok("GET", call + "/invitation", as_user=bob)["ringing"]
     assert api.request("GET", call, as_user=alice).status_code == 410
     assert api.request("POST", call + "/join", as_user=bob).status_code == 410
+    assert api.ok("GET", "/users/me/attention", as_user=bob)["calls"] == 0
+
+
+def test_chat_badge_sums_rooms_including_muted_messages_until_read():
+    api = Api(store=query_store("chat_badge"))
+    reader, alice, bob = [api.new_user(name) for name in ("Reader", "Alice", "Bob")]
+    messages = []
+    for sender in (alice, bob):
+        room = api.ok("POST", "/messenger/rooms", as_user=sender, json={"members": [reader]})["id"]
+        path = "/messenger/rooms/" + room
+        if sender == bob:
+            api.ok("PUT", path + "/mute?muted=true", as_user=reader)
+        for _ in range(2):
+            msg = {"room": room, "sender": sender, "id": str(uuid.uuid4())}
+            messages.append(msg)
+            api.ok("POST", path, as_user=sender, json={"nonce": msg["id"], "text": "Hello"})
+
+    def count(user):
+        return api.ok("GET", "/users/me/attention", as_user=user)["chats"]
+
+    assert count(alice) == count(bob) == 0
+    for state, batch, expected in (("delivered", messages, 4), ("read", messages[:1], 3), ("read", messages, 0)):
+        api.ok("POST", "/messenger/acknowledge", as_user=reader, json={"state": state, "messages": batch})
+        assert count(reader) == expected
+
+
+def test_missed_calls_are_private_and_clear_when_reviewed(monkeypatch, turn_secret):
+    api = Api(store=query_store("missed_calls"))
+    alice, bob, carol = [api.new_user(name) for name in ("Alice", "Bob", "Carol")]
+    room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob, carol]})["id"]
+    path = "/messenger/rooms/" + room
+
+    def attention(user):
+        return api.ok("GET", "/users/me/attention", as_user=user)
+
+    def invite(kind):
+        nonce = str(uuid.uuid4())
+        api.ok("POST", path, as_user=alice, json={"kind": kind, "nonce": nonce})
+        return {"room": room, "id": nonce}
+
+    missed = invite("audio")
+    history = {"calls": [missed], "mark_seen": True}
+    assert attention(bob)["calls"] == attention(bob)["chats"] == 0
+    api.ok("POST", "/messenger/call-history", as_user=bob, json=history)
+    api.ok("DELETE", path + "/calls/" + missed["id"], as_user=alice)
+    assert attention(alice)["calls"] == 0
+    assert attention(bob)["calls"] == attention(carol)["calls"] == 1
+
+    video = invite("video")
+    api.ok("POST", path + "/calls/" + video["id"] + "/join", as_user=carol)
+    clock = messenger_calls.time
+    monkeypatch.setattr(messenger_calls, "time", SimpleNamespace(
+        time=lambda: clock.time() + 181, monotonic=clock.monotonic, time_ns=clock.time_ns,
+    ))
+    assert attention(bob)["calls"] == 2
+    assert attention(carol)["calls"] == 1
+    for _ in range(2):
+        api.ok("POST", "/messenger/call-history", as_user=bob, json=history)
+        assert attention(bob)["calls"] == 1
+    api.ok("POST", "/messenger/call-history", as_user=bob, json={**history, "calls": [video]})
+    assert attention(bob)["calls"] == 0
+    assert attention(carol)["calls"] == 1
 
 
 def test_call_history_records_participant_outcomes_and_completed_duration(monkeypatch, turn_secret):
@@ -460,11 +522,12 @@ def test_list_previews_keep_private_unread_counts_and_mute_calls():
     assert len(notifier.messages) == 3 and notifier.messages[-1].subscription.user_id == second
     assert notifier.messages[-1].title == "BuildPlay"
     assert notifier.messages[-1].body == "Incoming video call"
-    assert summary(first)["muted"] and summary(first)["unread"] == summary(second)["unread"] == 2
+    # Incoming calls still appear in the thread but use the separate Calls badge.
+    assert summary(first)["muted"] and summary(first)["unread"] == summary(second)["unread"] == 1
     assert summary(sender)["unread"] == 0
     read(second, second_message)
     read(second, second_message)
-    assert summary(second)["unread"] == 1 and summary(first)["unread"] == 2
+    assert summary(second)["unread"] == 1 and summary(first)["unread"] == 1
     # The sender receives new checks without downloading a message or moving the room.
     query = f"?after={saved['latest']}&summary_after={saved['summaries']['cursor']}"
     delta = api.ok("GET", "/messenger/inbox" + query, as_user=sender)

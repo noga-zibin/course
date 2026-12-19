@@ -35,6 +35,29 @@ class HistoryCall(BaseModel):
 
 class CallHistory(BaseModel):
     calls: list[HistoryCall] = Field(max_length=24)
+    mark_seen: bool = False
+
+
+def missed_count(store, owner):
+    # Only invitations still awaiting a response or review are indexed.
+    # Timeouts need no scheduled write when the caller disconnects.
+    now = time.time()
+    total = 0
+    after = None
+    while True:
+        rows = store._query("messenger_receipts", [("pending_for", "array_contains", owner)],
+                            limit=100, after=after)
+        for row in rows:
+            invite = row.to_dict()
+            if invite.get("ended") or invite["expires"] <= now:
+                total += 1
+        if len(rows) < 100 or total >= 100:
+            return total
+        after = rows[-1].id
+
+
+def without_recipient(invite, caller):
+    return [uid for uid in invite.get("pending_for", ()) if uid != caller]
 
 
 def ice_servers(user):
@@ -108,6 +131,7 @@ def install(app):
                 update = {}
                 if caller in invite["recipients"] and caller not in invite["answered_by"]:
                     update["answered_by"] = [*invite["answered_by"], caller]
+                    update["pending_for"] = without_recipient(invite, caller)
                 if len(members) == 1 and caller not in members:
                     update["connected_at_ms"] = time.time_ns() // 1_000_000
                 if update:
@@ -164,8 +188,18 @@ def install(app):
             for key in keys:
                 expire_peers(platform, key, time.monotonic())
             connected = [len(calls.get(key, ())) >= 2 for key in keys]
-        with store.atomic():
-            return {"calls": [details(invite, active) for invite, active in zip(store._get_all(refs), connected)]}
+
+        def history():
+            results = []
+            for ref, invite, active in zip(refs, store._get_all(refs), connected):
+                result = details(invite, active)
+                results.append(result)
+                if (body.mark_seen and result["outcome"] == "unanswered"
+                        and caller_id in invite.get("pending_for", ())):
+                    store.raw_put(ref, dict(invite, pending_for=without_recipient(invite, caller_id)))
+            return {"calls": results}
+
+        return retry_transaction(store, history)
 
     @app.get(prefix + "/invitation")
     def invitation(room_id: str, call_id: str, platform: Platform, caller_id: CallerId):
@@ -191,7 +225,8 @@ def install(app):
                 ended = set(room["members"]) <= declined | {invite["sender"]}
                 if ended:
                     invite = close_interval(invite, time.time_ns() // 1_000_000)
-                store.raw_put(ref, dict(invite, declined=sorted(declined), ended=ended or invite.get("ended", False)))
+                store.raw_put(ref, dict(invite, declined=sorted(declined), ended=ended or invite.get("ended", False),
+                                        pending_for=without_recipient(invite, caller_id)))
                 return ended
 
             if retry_transaction(store, mark_declined):

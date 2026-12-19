@@ -9,6 +9,24 @@ def reference(store, owner, room):
     return store.ref("messenger_events", f"summary/{owner}/{room}")
 
 
+def unread_count(store, owner):
+    # Only room summaries carry 'muted'. Include muted rooms, which still
+    # accumulate unread messages even though they don't send notifications.
+    total = 0
+    for muted in (False, True):
+        after = None
+        while True:
+            rows = store._query("messenger_events", [("owner", "==", owner), ("muted", "==", muted)],
+                                limit=100, after=after)
+            total += sum(row.to_dict()["unread"] for row in rows)
+            if total >= 100 or len(rows) < 100:
+                break
+            after = rows[-1].id
+        if total >= 100:
+            break
+    return total
+
+
 def load(store, owner, room):
     saved = store.raw_get(reference(store, owner, room))
     if saved:

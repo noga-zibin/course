@@ -210,10 +210,11 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
     recipients = []
     sender_page = None
     pushes = []
+    counts_unread = notify and kind not in ("audio", "video")
     for user in users:
         if sender in user.blocked_user_ids or user.id in author.blocked_user_ids:
             continue
-        preview = previews.incoming(store, user.id, room["id"], sender, nonce, notify and user.id != sender)
+        preview = previews.incoming(store, user.id, room["id"], sender, nonce, counts_unread and user.id != sender)
         feed.append(store, f"inbox/{user.id}", event)
         page = feed.append(store, f"thread/{user.id}/{room['id']}", event)
         if user.id == sender:
@@ -245,11 +246,11 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
                           url=entry.url, tag=f"chat-{entry.id}", notification_id=entry.id,
                           delivery_proof=proof if sub.delivery != "expo" else "")
                           for sub in subscriptions)
-    store.raw_put(previous, {"sent": True, "owner": sender, "page": sender_page, "recipients": recipients, "push_proofs": push_proofs, "counts_unread": notify})
+    store.raw_put(previous, {"sent": True, "owner": sender, "page": sender_page, "recipients": recipients, "push_proofs": push_proofs, "counts_unread": counts_unread})
     if kind in ("audio", "video"):
         ref = store.ref("messenger_receipts", json.dumps([room["id"], str(nonce)]))
         store.raw_put(ref, {"sender": sender, "owner": sender, "expires": int(time.time()) + 180,
-                            "recipients": recipients, "answered_by": []})
+                            "recipients": recipients, "answered_by": [], "pending_for": recipients})
     if notify:
         portal_analytics.after_commit(store, kind if kind in ("audio", "video") else "chat")
     if pushes:

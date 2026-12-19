@@ -69,7 +69,11 @@ function DrawerItem({kind,label,open,selected,count=0}:{
   kind:Exclude<Destination,'feedback'>;label:string;open:()=>void;selected:boolean;count?:number;
 }){
   const description=useId();
-  const hint=count>0?count+' · '+copyText(kind==='matches'?'Your turn':kind==='approvals'?'Awaiting approval':'Waiting for your reply'):undefined;
+  const hint=count<=0?undefined:
+    kind==='chats'?copyText('{v0} unread messages',{v0:count}):
+    kind==='calls'?count+' · '+copyText('Missed'):
+    kind==='streak'?copyText('Finish one mission today to keep your streak.'):
+    count+' · '+copyText(kind==='matches'?'Your turn':kind==='approvals'?'Awaiting approval':'Waiting for your reply');
   const color=selected?colors.accent:colors.text;
   return <Pressable testID={`header-${kind}`} accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{selected}} accessibilityHint={hint}
@@ -112,7 +116,8 @@ export function PortalDrawerItems({menu=drawerItems,gamesLabel,matchesLabel,onGa
       if(kind==='store'||kind==='account'||kind==='notifications')
         return <AccountActions key={kind} {...actions} only={kind}/>;
       const [label,open]=links[kind];
-      const count=kind==='matches'?attention?.matches:kind==='build'?attention?.feedback:undefined;
+      const count=kind==='build'?attention?.feedback:
+        kind==='matches'||kind==='chats'||kind==='calls'||kind==='streak'?attention?.[kind]:undefined;
       return <DrawerItem key={kind} kind={kind} label={label} open={open}
         selected={selected===kind||(kind==='build'&&selected==='feedback')} count={count}/>;
     })}

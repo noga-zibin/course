@@ -637,23 +637,24 @@ export function Chats({matchReactionId,initialMembers,shared,removeShared,reveal
   </>;
   return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame,fill,menu,matchNavigation}}/>;
 }
-export function Calls({onCall,onMessage}:{onCall:(call:Call)=>void;onMessage:(room:string)=>void}){
+export function Calls({onCall,onMessage,readable}:{onCall:(call:Call)=>void;onMessage:(room:string)=>void;readable:boolean}){
   const {p,openAccount}=useApp();
   if(!p.account)return <View style={s.callToolbar}><Button secondary icon={<NavigationGlyph kind="account"/>} onPress={openAccount}>{copyText('Log in')}</Button></View>;
-  return <CallList key={JSON.stringify([p.baseUrl,p.account.id])} onCall={onCall} onMessage={onMessage}/>;
+  return <CallList key={JSON.stringify([p.baseUrl,p.account.id])} readable={readable} onCall={onCall} onMessage={onMessage}/>;
 }
 
 type CallRecord={outcome:'answered'|'unanswered'|'ringing'|'unknown';duration_ms?:number|null;connected?:boolean};
-function useCallRecords(calls:Item[],selected:Item|null,api:ReturnType<typeof useApp>['p']['actions']['messengerRequest']){
+function useCallRecords(calls:Item[],selected:Item|null,readable:boolean,api:ReturnType<typeof useApp>['p']['actions']['messengerRequest']){
   const known=useRef(new Map<string,CallRecord>());
   const [records,setRecords]=useState(known.current);
   const selectedKey=selected?messageKey(selected):null;
   useEffect(()=>{
+    if(!readable)return;
     let alive=true,timer:ReturnType<typeof setTimeout>;
     async function refresh(){
       const pending=calls.filter(item=>{
         const key=messageKey(item),record=known.current.get(key);
-        return key===selectedKey||!record||record.outcome==='ringing';
+        return selectedKey?key===selectedKey:!record||record.outcome==='ringing';
       });
       if(!pending.length)return;
       if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden)){
@@ -661,6 +662,7 @@ function useCallRecords(calls:Item[],selected:Item|null,api:ReturnType<typeof us
           for(let i=0;i<pending.length&&alive;i+=24){
             const batch=pending.slice(i,i+24);
             const result:{calls:CallRecord[]}=await api('POST','/messenger/call-history',{
+              mark_seen:true,
               calls:batch.map(item=>({room:item.room.id,id:item.id})),
             });
             if(!alive)return;
@@ -675,7 +677,7 @@ function useCallRecords(calls:Item[],selected:Item|null,api:ReturnType<typeof us
     }
     void refresh();
     return()=>{alive=false;clearTimeout(timer);};
-  },[api,calls,selectedKey]);
+  },[api,calls,selectedKey,readable]);
   return records;
 }
 
@@ -736,7 +738,7 @@ function CallInfo({item,me,record,close,message,start,pending}:{
   </>;
 }
 
-function CallList({onCall,onMessage}:Parameters<typeof Calls>[0]){
+function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
   const {p,run}=useApp(),account=p.account!,me=account.canonical_user_id||account.id;
   // The Calls view needs every invitation, including several from the same room.
   const feed=useFeed('/messenger/inbox',JSON.stringify([p.baseUrl,account.id,'calls']));
@@ -745,7 +747,7 @@ function CallList({onCall,onMessage}:Parameters<typeof Calls>[0]){
   const [compose,setCompose]=useState(false);
   const [selected,setSelected]=useState<Item|null>(null);
   const profileFor=usePlayerProfiles(selected?[]:calls.map(item=>peer(item.room,me)));
-  const records=useCallRecords(calls,selected,p.actions.messengerRequest);
+  const records=useCallRecords(calls,selected,readable,p.actions.messengerRequest);
   const {pending,perform}=usePendingAction();
   const start=async(video:boolean,room?:Room,recipients?:Recipients)=>{
     const api=p.actions.messengerRequest;

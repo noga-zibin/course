@@ -620,11 +620,16 @@ def analytics_report(request: Request, response: Response,
 @router.get("/users/me/attention")
 def attention_counts(platform: Platform, caller: Annotated[User, Depends(_get_authenticated_user)],
                      request: Request, response: Response) -> dict[str, int]:
+    from game_platform import messenger_calls, messenger_inbox
     from game_platform.bug_reports import can_review_feedback, pending_approvals
 
     store = platform._store
     response.headers["Cache-Control"] = "private, no-store"
+    daily = platform.daily_status(caller_id=caller.id)
     counts = {
+        "streak": int(daily["streak"] > 0 and not daily["counted_today"]),
+        "chats": 0,
+        "calls": 0,
         "matches": platform.count_matches_on_turn(caller.id),
         # Installed clients validate all three counts before displaying any badges.
         "build": 0,
@@ -633,6 +638,9 @@ def attention_counts(platform: Platform, caller: Annotated[User, Depends(_get_au
             if report["state"] == "pending_user" and not report["verification_requested"]
         ),
     }
+    if getattr(store, "scalable", False):
+        counts["chats"] = messenger_inbox.unread_count(store, caller.id)
+        counts["calls"] = messenger_calls.missed_count(store, caller.id)
     if can_review_feedback(caller, request.app.state.bug_report_config):
         counts["approvals"] = sum(1 for _ in pending_approvals(store))
     return counts

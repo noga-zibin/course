@@ -1002,9 +1002,11 @@ export class PortalStore {
     const guard = this.capture(), revision = ++this.attentionRequest;
     const counts = await this.request('GET', '/users/me/attention');
     guard();
-    if (revision === this.attentionRequest && counts && [counts.matches, counts.feedback].every(value =>
-      Number.isSafeInteger(value) && value >= 0) && (counts.approvals === undefined ||
-      Number.isSafeInteger(counts.approvals) && counts.approvals >= 0)) this.patch({attentionCounts: counts});
+    const valid = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    if (revision === this.attentionRequest && counts && valid(counts.matches) && valid(counts.feedback) &&
+        [counts.approvals, counts.chats, counts.calls, counts.streak].every(value => value === undefined || valid(value))) {
+      this.patch({attentionCounts: counts});
+    }
   }
 
   async refreshNotifications(more = false): Promise<void> {
