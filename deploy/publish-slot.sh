@@ -33,3 +33,4 @@ git merge --quiet --ff-only "$sha"
 test "$(git rev-parse HEAD)" = "$sha"
 ln -sfnT "/opt/game-platform/web-builds/$sha/app" static/app
 bash deploy/reload-production.sh
+python3 deploy/verify_portal_startup.py --retry "$sha"

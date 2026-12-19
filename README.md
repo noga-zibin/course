@@ -915,6 +915,11 @@ first and uses the archive only for missing hashed assets. The two recent
 versions in `previous-entry.json` keep release checks small. The archive does
 not change the current page, manifest or service worker download list.
 
+Both deployment workflows check the public match shell for the expected web revision.
+They fetch its external startup scripts and the retained Portal bundles from the
+serving stack, requiring HTTP 200 and a JavaScript content type. A failed startup
+check triggers the deployment rollback.
+
 ### Production configuration changes
 
 To apply configuration to the running production game service, run the following on the VM.

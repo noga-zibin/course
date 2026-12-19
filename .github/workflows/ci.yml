@@ -271,7 +271,25 @@ jobs:
           fi
           invocation=$(systemctl show game-platform.service --property=InvocationID --value)
           test -n "$invocation"
+          previous_app=$(readlink static/app)
+          update_assets() {
+            ln -sfnT "$1" static/app
+            if [ -f /usr/local/lib/buildplay/slot-manager.py ]; then
+              python3 /usr/local/lib/buildplay/slot-manager.py assets
+            fi
+          }
+          rollback_assets() {
+            trap - ERR
+            git checkout --quiet --detach "$previous"
+            update_assets "$previous_app"
+            echo "Deployment failed; restored prior revision and web link."
+            exit 1
+          }
+          set -E
+          trap rollback_assets ERR
           git merge --quiet --ff-only "$target"
+          update_assets "/opt/game-platform/web-builds/$target/app"
+          python3 deploy/verify_portal_startup.py --retry "$target"
           systemctl is-active --quiet game-platform.service
           test "$(systemctl show game-platform.service --property=InvocationID --value)" = "$invocation"
           echo "Published archive-only revision without restarting game-platform.service."
@@ -284,16 +302,11 @@ jobs:
               "sudo bash -s -- '$GITHUB_SHA'" < deploy/prepare-startup.sh
             ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
               "sudo bash -s -- '$GITHUB_SHA'" < deploy/publish-slot.sh
-          else
-            ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
-              "sudo ln -sfnT /opt/game-platform/web-builds/$GITHUB_SHA/app /opt/game-platform/game_platform/static/app"
-            ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
-              'if test -f /usr/local/lib/buildplay/slot-manager.py; then sudo python3 /usr/local/lib/buildplay/slot-manager.py assets; fi'
           fi
           ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
             "test \"\$(sudo git -C /opt/game-platform/game_platform rev-parse HEAD)\" = \"$GITHUB_SHA\""
           ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
-            "sudo ln -sfnT /opt/game-platform/web-builds/$GITHUB_SHA/app /opt/game-platform/game_platform/static/app && rm -f /tmp/buildplay-web-$GITHUB_SHA.tar.gz"
+            "rm -f /tmp/buildplay-web-$GITHUB_SHA.tar.gz"
       - name: Verify deployed service health
         if: steps.revision.outputs.current == 'true'
         env:
@@ -305,13 +318,7 @@ jobs:
           deadline=$((SECONDS + 180))
           while [ "$SECONDS" -lt "$deadline" ]; do
             if curl --fail --silent --show-error --max-time 10 https://buildplay.fun/health && \
-               curl --fail --silent --show-error --max-time 10 https://buildplay.fun/portal | grep -q '/static/app/_expo/static/js/web/'; then
-              curl --fail --silent --show-error --max-time 10 https://buildplay.fun/static/app/entry.json -o /tmp/buildplay-live-entry.json
-              curl --fail --silent --show-error --max-time 10 https://buildplay.fun/static/app/version.json -o /tmp/buildplay-live-version.json
-              python3 -c 'import json, os; assert json.load(open("/tmp/buildplay-live-version.json"))["commit"] == os.environ["EXPECTED_REVISION"]'
-              asset=$(python3 -c 'import json; print(json.load(open("/tmp/buildplay-live-entry.json"))["scripts"][0])')
-              case "$asset" in /static/app/_expo/static/js/web/*.js) ;; *) exit 1 ;; esac
-              curl --fail --silent --show-error --max-time 30 "https://buildplay.fun$asset" -o /dev/null
+               python3 deploy/verify_portal_startup.py "$EXPECTED_REVISION"; then
               ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'cd /opt/game-platform && sudo .venv/bin/python -m game_platform.account_deletion_worker --config /opt/game-platform/config.json --check-config >/dev/null'
               ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" 'test "$(curl --noproxy "*" -sS --max-time 10 -o /dev/null -w "%{http_code}" http://127.0.0.1:8003/admin/maintenance)" = 401'
               test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://buildplay.fun/admin/maintenance)" = 401

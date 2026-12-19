@@ -109,20 +109,22 @@ jobs:
           [[ "$staging" =~ ^/tmp/buildplay-tested\.[A-Za-z0-9]{8}$ ]]
           scp -i "$key" portal-web.tar.gz "$VM_USER@$VM_HOST:$staging/portal-web.tar.gz"
           ssh -i "$key" "$VM_USER@$VM_HOST" \
-            "sudo bash -s -- '$TESTED_SHA' '$ARCHIVE_SHA' '$CI_RUN_ID' '$staging' '$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT' '$FIRESTORE_WRITE_MODE'" <<'REMOTE'
+            "sudo bash -s -- '$TESTED_SHA' '$ARCHIVE_SHA' '$CI_RUN_ID' '$staging' '$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT' '$FIRESTORE_WRITE_MODE' '$GITHUB_SHA'" <<'REMOTE'
           set -Eeuo pipefail
-          sha=$1; archive_sha=$2; ci_run=$3; staging=$4; deployment=$5; write_mode=$6
+          sha=$1; archive_sha=$2; ci_run=$3; staging=$4; deployment=$5; write_mode=$6; workflow_sha=$7
           case "$write_mode" in keep|ram-first) ;; *) exit 1 ;; esac
           mode_marker=/opt/game-platform/ram-write-back.enabled
           previous_ram_first=false
           if [ -f "$mode_marker" ]; then previous_ram_first=true; fi
-          [[ "$sha" =~ ^[0-9a-f]{40}$ && "$archive_sha" =~ ^[0-9a-f]{64}$ && "$ci_run" =~ ^[0-9]+$ ]]
+          [[ "$workflow_sha" =~ ^[0-9a-f]{40}$ && "$sha" =~ ^[0-9a-f]{40}$ && "$archive_sha" =~ ^[0-9a-f]{64}$ && "$ci_run" =~ ^[0-9]+$ ]]
           [[ "$staging" =~ ^/tmp/buildplay-tested\.[A-Za-z0-9]{8}$ && "$deployment" =~ ^[0-9]+-[0-9]+$ ]]
           cd /opt/game-platform/game_platform
           git diff --quiet
           git diff --cached --quiet
           git fetch --quiet origin main >/dev/null 2>&1 || { echo 'Production source fetch failed.'; exit 1; }
           git merge-base --is-ancestor "$sha" origin/main
+          git merge-base --is-ancestor "$workflow_sha" origin/main
+          git cat-file -e "$workflow_sha:deploy/verify_portal_startup.py"
           if [ "$write_mode" = ram-first ]; then
             git cat-file -e "$sha:firestore_write_mode.py"
             if systemctl is-active --quiet game-platform-browser-audit.service; then
@@ -232,8 +234,11 @@ jobs:
           test "$(readlink static/app)" = "$release/app"
           git diff --quiet
           git diff --cached --quiet
-          EXPECTED_REVISION="$sha" EXPECTED_WRITE_MODE="$write_mode" python3 - <<'PY'
-          import http.client, json, os, re, time, urllib.request
+          WORKFLOW_REVISION="$workflow_sha" EXPECTED_REVISION="$sha" EXPECTED_WRITE_MODE="$write_mode" python3 - <<'PY'
+          import http.client, json, os, subprocess, time, urllib.request
+          verifier = subprocess.check_output([
+              "git", "show", os.environ["WORKFLOW_REVISION"] + ":deploy/verify_portal_startup.py",
+          ])
           def read(path):
               with urllib.request.urlopen('https://buildplay.fun' + path, timeout=10) as response:
                   return response.read()
@@ -241,12 +246,8 @@ jobs:
           while time.monotonic() < deadline:
               try:
                   read('/health')
-                  assert json.loads(read('/static/app/version.json'))['commit'] == os.environ['EXPECTED_REVISION']
-                  assert '/static/app/_expo/static/js/web/' in read('/portal').decode()
+                  subprocess.run(["python3", "-", os.environ["EXPECTED_REVISION"]], input=verifier, check=True)
                   assert json.loads(read('/games/schema'))['properties']['all_state_public']['type'] == 'boolean'
-                  asset = json.loads(read('/static/app/entry.json'))['scripts'][0]
-                  assert re.fullmatch(r'/static/app/_expo/static/js/web/[A-Za-z0-9._-]+\.js', asset)
-                  read(asset)
                   mode = os.environ['EXPECTED_WRITE_MODE']
                   connection = http.client.HTTPConnection('127.0.0.1', 8003, timeout=10)
                   try:
@@ -263,9 +264,10 @@ jobs:
                           assert json.load(reply)['write_mode'] == mode
                   finally:
                       connection.close()
-                  print('Verified exact deployed revision, health, portal asset and public-state API schema.')
+                  print('Verified exact deployed revision, health, current and retained Portal startup scripts, and public-state API schema.')
                   break
-              except Exception:
+              except Exception as error:
+                  print(f'Deployment verification retry after {type(error).__name__}.', flush=True)
                   time.sleep(5)
           else:
               raise SystemExit('Deployed service verification failed; prior revision/link are retained privately in release-state.')

@@ -1,10 +1,16 @@
+import functools
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import shutil
+from threading import Thread
+from urllib.request import urlopen
 
 from fastapi.testclient import TestClient
+import pytest
 
 from game_platform import api
 from game_platform.deploy.retain_portal_entry_scripts import archive_assets, retain_entry_scripts
+from game_platform.deploy.verify_portal_startup import MATCH_SHELL, ScriptSources, verify_startup
 
 
 def test_portal_deploy_keeps_two_previous_hashed_entry_scripts(tmp_path):
@@ -121,3 +127,87 @@ def test_older_pages_can_load_entry_and_lazy_scripts_after_release_cleanup(tmp_p
         assert client.get(prefix + link).status_code == 404
         assert client.get("/static/app/" + lazy).status_code == 404
         assert client.get(prefix + f"missing-{'0' * 32}.js").status_code == 404
+
+
+def test_portal_startup_gate_across_asset_cutover(tmp_path):
+    static = tmp_path / "static"
+    static.mkdir()
+    match_shell = tmp_path / MATCH_SHELL.lstrip("/") / "index.html"
+    match_shell.parent.mkdir(parents=True)
+    shared_url = "/static/startup.js?v=1"
+    (static / "startup.js").write_text("window.started = true;")
+
+    def release(revision, scripts):
+        app = tmp_path / revision
+        for url in scripts:
+            bundle = app / url.removeprefix("/static/app/")
+            bundle.parent.mkdir(parents=True, exist_ok=True)
+            bundle.write_text("window.bundleLoaded = true;")
+        (app / "version.json").write_text(json.dumps({"commit": revision}))
+        (app / "entry.json").write_text(json.dumps({"scripts": scripts}))
+        (app / "previous-entry.json").write_text('{"scripts":[]}')
+        return app
+
+    def serve(app, scripts):
+        public_app = static / "app"
+        public_app.unlink(missing_ok=True)
+        public_app.symlink_to(app)
+        match_shell.write_text("".join(
+            f'<script defer src="{url}"></script>' for url in [shared_url, *scripts]
+        ))
+
+    class MatchHandler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == MATCH_SHELL:
+                self.path += "/index.html"
+            elif self.path == "/static/startup.js?v=1" and self.server.html_fallback:
+                self.path = MATCH_SHELL + "/index.html"
+            super().do_GET()
+
+    prefix = "/static/app/_expo/static/js/web"
+    old_url = f"{prefix}/index-{'a' * 32}.js"
+    new_url = f"{prefix}/index-{'b' * 32}.js"
+    second_url = f"{prefix}/vendor-{'c' * 32}.js"
+    old = release("old", [old_url])
+    new = release("new", [new_url, second_url])
+    retain_entry_scripts(old, new)
+
+    handler = functools.partial(MatchHandler, directory=tmp_path)
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        server.html_fallback = False
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        origin = f"http://127.0.0.1:{server.server_port}"
+        try:
+            serve(old, [old_url])
+            assert verify_startup(origin, "old") == 2
+            cached_page = ScriptSources()
+            with urlopen(origin + MATCH_SHELL) as response:
+                cached_page.feed(response.read().decode())
+
+            serve(new, [new_url, second_url])
+            assert verify_startup(origin, "new") == 4
+            for url in cached_page.urls:
+                with urlopen(origin + url) as response:
+                    assert response.status == 200
+
+            second_script = new / second_url.removeprefix("/static/app/")
+            second_script.unlink()
+            with pytest.raises(ValueError, match="vendor-.*404"):
+                verify_startup(origin, "new")
+            second_script.write_text("window.secondBundleLoaded = true;")
+
+            (new / old_url.removeprefix("/static/app/")).unlink()
+            with pytest.raises(ValueError, match=f"index-{'a' * 32}.*404"):
+                verify_startup(origin, "new")
+
+            server.html_fallback = True
+            with pytest.raises(ValueError, match="startup.*200 with text/html"):
+                verify_startup(origin, "new")
+            server.html_fallback = False
+
+            serve(old, [old_url])
+            assert verify_startup(origin, "old") == 2
+        finally:
+            server.shutdown()
+            worker.join()
