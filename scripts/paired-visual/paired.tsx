@@ -58,7 +58,7 @@ export default function Paired(){
           await activate(command);
           await delay(220);
         }
-        await delay(420);
+        await delay(state.startsWith('reader-')?2000:420);
       }catch(error){failure=String(error);}
       return {key,failure};
     });

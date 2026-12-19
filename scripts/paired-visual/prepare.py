@@ -30,6 +30,9 @@ def png(im):
     buf = io.BytesIO()
     im.save(buf,format='PNG')
     return 'data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode()
+cases = cases.replace('const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);',
+    '''const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
+    React.useLayoutEffect(()=>viewport.resize(Dimensions.get('window').height),[viewport]);''')
 cases = cases.replace('canvas.toDataURL()',json.dumps(png(icon)))
 backgrounds = json.loads(Path('static/backgrounds/catalog.json').read_text())
 for bg in backgrounds:
@@ -50,7 +53,7 @@ export function createCases(state){
 """+cases+"\nreturn Cases;\n}\n")
 # Register the actual press callbacks. The visual client does not simulate
 # operating system input. The separate chat journeys exercise real keyboards.
-for name in ['components','Daily','ContactSelection','AccountDialog','Store','Chats','JoinCode','screens','AvatarPicker','MatchReactions']:
+for name in ['components','Daily','ContactSelection','AccountDialog','Store','Chats','JoinCode','screens','AvatarPicker','MatchReactions','Analytics']:
     path=portal/'src/ui'/(name+'.tsx')
     data=path.read_text()
     if name=='ContactSelection':
@@ -79,8 +82,13 @@ data=path.read_text().replace("require('../../../../static/shared/call-engine.js
 path.write_text(data)
 path=portal/'src/ui/CallOverlay.native.tsx'
 data=path.read_text()
-start=data.index('<WebView<object>')
+start=data.index('<WebView<object> ref=')
 end=data.index('/>',start)
 data=data[:start]+'<View style={{flex:1}}'+data[end:]
-data=data.replace('void api.request(\'DELETE\',path,undefined,account).catch(()=>{});','')
+data=data.replace('void api.request(\'DELETE\',path,undefined,account).catch(()=>{});','void 0;')
 path.write_text(data)
+# Avoid live requests inside the in-app reader. The same HTML from our
+# disposable backend is served to WebKit and embedded in the native WebView.
+path=portal/'src/ui/PublicPageDialog.native.tsx'
+data=path.read_text().replace('source={{uri}}', "source={{html:require('../../reader.json')[page.id.slice(1)]}}")
+path.write_text(data.replace('if(url===uri)', "if(url==='about:blank'||url===uri)"))

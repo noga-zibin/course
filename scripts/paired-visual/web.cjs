@@ -14,6 +14,14 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
       fs.mkdirSync('shots',{recursive:true});
       const errors=[];
       for(const [index,key] of keys.entries()){
+        if(key.startsWith('reader-')){
+          const reader=await page.context().newPage();
+          await reader.route('**/*',route=>route.abort());
+          await reader.setContent(require('../../bundle/reader.json')[key.slice(7)]);
+          await reader.screenshot({path:'shots/'+String(index).padStart(3,'0')+'.png'});
+          await reader.close();
+          continue;
+        }
         const result=await page.evaluate(i=>globalThis.pairedShow(i),index);
         console.log(index,key,result.failure||'OK');
         if(result.key!==key||result.failure)errors.push(result);

@@ -17,6 +17,7 @@ import {Build,Approvals} from './src/ui/Build';
 import {AvatarPicker} from './src/ui/AvatarPicker';
 import {BugReportForm} from './src/ui/BugReporter';
 import {NotificationPrompt,NotificationPreferences,NotificationInbox} from './src/ui/Notifications';
+import {PublicPageDialog} from './src/ui/PublicPageDialog';
 import {PrivacyDialog} from './src/ui/PrivacyDialog';
 import {GameInstructions} from './src/ui/GameInstructions';
 import {GameSearch} from './src/ui/GameSearch';
@@ -47,10 +48,11 @@ const items=['Your turn','Invitation to play','New message'].map((title,i)=>({id
 export function Extra({state}){
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
   const {height}=useWindowDimensions();
+  React.useLayoutEffect(()=>viewport.resize(height),[viewport,height]);
   const account=state==='login'||state==='signin'?null:{id:'sample',display_name:'Sam',picture_url:animals.bat,linked:[]};
   const service=services(state);
   const actions={
-    ...service,requestCode:async()=>({verification_id:"test"}),
+    ...service,observeGamesCarousel:noop,requestCode:async()=>({verification_id:"test"}),
     async request(method,path){
       if(path.startsWith('/leaderboard')){
         if(state==='leaders-error')throw Error('Rankings unavailable');
@@ -84,6 +86,7 @@ export function Extra({state}){
          draft={{current:'The last move is hard to see.'}} inputRef={{current:null}} onClose={noop} onSent={noop} onFeedback={noop}/>
      </Dialog>:
      state.startsWith('contacts')?<ContactSelection rows={state==='contacts-empty'?[]:people} busy={state==='contacts-busy'} close={noop} save={noop}/>:
+     state.startsWith('reader-')?<PublicPageDialog page={{id:'/'+state.slice(7),lang:'en'}} onClose={noop} onNavigate={noop} onAccount={noop}/>:
      state==='privacy'?<PrivacyDialog visible onClose={noop}/>:
      state==='tutorial'?<Walkthrough game={game} data={game.walkthrough} viewportHeight={height-110} onExit={noop}/>:state==='login'||state==='signin'?<AccountDialog visible onClose={noop}/>:
      state==='inbox'?<NotificationInbox visible onClose={noop} onOpen={noop}/>:

@@ -25,6 +25,8 @@ jobs:
         with: {fetch-depth: 0}
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.14'}
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.build_run }}
@@ -34,11 +36,16 @@ jobs:
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android}
           pip install 'Pillow>=12,<13'
+          pip install -r requirements.txt -r requirements-agent.txt
+          python3 tools/restore-copy.py
+          ln -s "$PWD" "$RUNNER_TEMP/game_platform"
+          PYTHONPATH="$RUNNER_TEMP" PORTAL_PLATFORM_CI=1 python3 scripts/paired-visual/public.py
           python3 scripts/paired-visual/prepare.py
           cd frontends/portal
           npm ci
           npx --no-install expo export --platform all --output-dir "$RUNNER_TEMP/review/web"
           cd "$RUNNER_TEMP/review"
+          cp "$GITHUB_WORKSPACE/frontends/portal/reader.json" .
           for platform in ios android; do
             cp web/_expo/static/js/$platform/*.hbc "$platform.hbc"
           done
