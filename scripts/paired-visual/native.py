@@ -66,7 +66,7 @@ def restart_ios():
     wait_for('ready',True,60)
 
 
-def blank_ios(index, result):
+def incomplete_ios(index, result):
     from PIL import Image
     path=shots/f'{index:03}.png'
     with Image.open(path) as image:
@@ -84,6 +84,12 @@ def blank_ios(index, result):
         if keys[index].startswith('reader-'):
             top = max(top,round(h*.16))
         area = image.crop((0,top,w,h-70))
+        if keys[index].startswith(('build+What','build-failed+','build-queued+')):
+            # All three results must replace the initial loading view.
+            loading=shots/f"{keys.index('build-loading'):03}.png"
+            with Image.open(loading) as previous:
+                if area.convert('RGB').tobytes()==previous.crop((0,top,w,h-70)).convert('RGB').tobytes():
+                    return True
         return not any(high-low > 32 for low,high in area.getextrema()[:3])
 
 
@@ -104,8 +110,8 @@ try:
             screenshot(f'{index:03}')
             if android:
                 break
-            if blank_ios(index,result):
-                result['failure']=result.get('failure') or 'Empty client area'
+            if incomplete_ios(index,result):
+                result['failure']=result.get('failure') or 'Empty or stale client area'
             if not result.get('failure') or attempt==2:
                 break
             print('Retry in fresh app',index,result['failure'],flush=True)

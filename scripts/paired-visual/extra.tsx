@@ -41,6 +41,8 @@ function ErrorReportPrompt(){
   React.useEffect(()=>{void askForReports();},[askForReports]);
   return reportPrompt;
 }
+// A retried run must still reach consent even after an earlier submission.
+const session=Date.now();
 const noop=()=>{};
 const game={...starter,id:'bundled-tictactoe',version:1};
 const players=['Ada','Sam','Alex','Bea','Noah'];
@@ -87,7 +89,7 @@ export function Extra({state}){
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
   const {width,height}=useWindowDimensions();
   React.useLayoutEffect(()=>viewport.resize(height),[viewport,height]);
-  const account=state==='login'||state==='signin'?null:{id:state.startsWith('build-')?state:'sample',display_name:'Sam',picture_url:animals.bat,linked:[]};
+  const account=state==='login'||state==='signin'?null:{id:state.startsWith('build-')?state+session:'sample',display_name:'Sam',picture_url:animals.bat,linked:[]};
   const service=services(state);
   const actions={
     ...service,observeGamesCarousel:noop,requestCode:async()=>({verification_id:"test"}),

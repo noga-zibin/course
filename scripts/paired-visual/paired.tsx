@@ -76,7 +76,9 @@ export default function Paired(){
           if(globalThis.reviewPageLoaded!==page)throw Error('Reader did not load '+page);
         }
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);
-        if(Platform.OS==='ios')await delay(100);
+        // A busy simulator can acknowledge edits while the loader is still
+        // on screen, particularly when dismissing the consent sheet.
+        if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');
       return {key,failure,width,height};
