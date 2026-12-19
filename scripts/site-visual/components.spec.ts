@@ -1,4 +1,8 @@
 import {test,expect} from '@playwright/test';
+
+test.beforeEach(({page})=>{
+  page.on('pageerror',error=>console.warn('Visual component page error',error.stack||error.message));
+});
 for(const [state,text] of Object.entries({
   guest:'Log in to see your streak',loading:'Loading…',error:'Daily progress unavailable',
   offline:'Offline',ready:'Daily grant ready',claimed:'is not available right now',
@@ -125,6 +129,13 @@ for(const [mode,text] of Object.entries({
     const message=page.getByText(text).first();
     await expect(message).toBeVisible({timeout:6000});
     await message.scrollIntoViewIfNeeded();
+    if(mode==='counted'||mode==='streak'){
+      await expect(page.getByTestId('welcome-back-streak')).toContainText('6-day streak');
+      await page.getByTestId('welcome-back-dismiss').click();
+      await page.getByTestId('daily-badge').click();
+      await expect(page.getByTestId('mission-moves')).toContainText(mode==='counted'?'5/5':'2/5');
+      await expect(page.getByTestId('daily-bonus')).toContainText(mode==='counted'?'Bonus +4':'Finish every mission');
+    }
     if(mode==='switch'){
       await page.getByText('Sign out and switch accounts').click();
       await expect(page.getByText('Could not switch accounts.')).toBeVisible();

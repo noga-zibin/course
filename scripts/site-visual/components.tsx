@@ -249,7 +249,9 @@ function EdgeState({mode,p,match}){
     async request(method,path,body){
       if(mode==='unavailable')throw Error('Shop temporarily unavailable.');
       if(path==='/users/me/daily')return {day:'2026-12-19',rewards_eligible:true,streak:6,
-        counted_today:mode==='counted',lost_streak:0,best_streak:8,missions:[],freezes:1,max_freezes:2,
+        counted_today:mode==='counted',lost_streak:0,best_streak:8,freezes:1,max_freezes:2,
+        missions:[{id:'moves',target:5,progress:mode==='counted'?5:2,done:mode==='counted',reward:3}],
+        bonus:{done:mode==='counted',paid:mode==='counted',reward:4},
         token_balance:42,freeze_price:10};
       if(path.endsWith('/vote'))return {game_id:match.game_id,my_vote:body?.vote??null,ratings:10,percent_up:90};
       if(path==='/join-codes/redeem'){

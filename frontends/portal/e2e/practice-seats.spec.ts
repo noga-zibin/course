@@ -343,6 +343,11 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
 
 for(const portable of [false,true])test(`Play again from a finished cloud computer match starts playable computer seats (${portable?'portable save':'legacy detail'})`,async({page},info)=>{
   await randomSeat(page,0.999999);
+  // The synthetic rules package has no backend catalog row. A finished
+  // game also requests its rating before showing the post-game prompt.
+  await page.route(url=>url.pathname==='/games/'+fixture.id+'/vote',route=>route.fulfill({
+    json:{game_id:fixture.id,my_vote:null,my_comment:'',ratings:null,percent_up:null},
+  }));
   const originalId='finished-cloud-computer',created='2026-01-01T00:00:00Z';
   let original:any;const rematchRequests:string[]=[];
   await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:fixture}));
@@ -387,6 +392,7 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
   await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('You won');
   expect((await savedMatch(page,nextId)).move_count).toBe(2);
+  await expect(page.getByText('game not found',{exact:true})).toHaveCount(0);
   expect(rematchRequests).toEqual([]);
   const retained=await page.evaluate(id=>{
     const key=Object.keys(localStorage).find(key=>key.startsWith('buildplay.shared.v1.')&&key.endsWith('.'+localStorage.getItem('game-platform.current-account.v1')));

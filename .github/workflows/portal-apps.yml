@@ -14,7 +14,14 @@ on:
         options: [macos-26-intel]
   push:
     branches: [main]
-    paths: ['frontends/portal/**', '.github/workflows/portal-apps.yml', 'tests/fixtures/declarative/svg-grid.json', 'tests/performance/**']
+    paths:
+      - 'frontends/portal/**'
+      # Browser-only fixtures run in web CI and have no native build inputs.
+      - '!frontends/portal/e2e/**'
+      - '!frontends/portal/playwright*.ts'
+      - '.github/workflows/portal-apps.yml'
+      - 'tests/fixtures/declarative/svg-grid.json'
+      - 'tests/performance/**'
 
 concurrency:
   # Keep the active tester build and replace its pending successor on each push.
