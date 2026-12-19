@@ -1,0 +1,58 @@
+name: Compare Android cold starts
+on:
+  workflow_dispatch:
+    inputs:
+      reference_run:
+        description: Earlier Portal apps run with an Android APK
+        required: true
+        type: string
+      candidate_run:
+        description: Portal apps run to compare on the same emulator
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: BuildPlay-android-apk
+          run-id: ${{ inputs.reference_run }}
+          github-token: ${{ github.token }}
+          path: reference
+      - uses: actions/download-artifact@v4
+        with:
+          name: BuildPlay-android-apk
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Identify the host and the exact APKs
+        run: |
+          sudo chmod a+rw /dev/kvm
+          lscpu
+          sha256sum {reference,candidate}/BuildPlay.apk
+      # Match the standalone release check. Reverse the order for the second
+      # pass to expose post-boot effects. Neither APK is rebuilt or published.
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: first-draw
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/compare-android-startup.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cold-start-samples
+          path: samples/*.json
+          retention-days: 14
