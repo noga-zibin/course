@@ -1,7 +1,9 @@
 const {chromium,webkit,expect}=require('@playwright/test');
 // WebKit snaps glyph bounds to fractional CSS pixels.
 const visibleRatio=0.999;
-const devices={
+const devices=process.env.MATCHED_SIZES==='true'?{
+  iphone:[webkit,393,852,3,326],ipad:[webkit,820,1180,2,380],wide:[webkit,1376,1032,2,0],
+}:{
   iphone:[webkit,393,852,3,326],pixel:[chromium,412,915,420/160,346],
   ipad:[webkit,820,1180,2,380],laptop:[chromium,1440,900,1,0],
 };

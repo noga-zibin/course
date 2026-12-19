@@ -4,8 +4,9 @@ tmp="$RUNNER_TEMP"
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 mkdir -p "$GITHUB_WORKSPACE/shots"
 case "$DEVICE" in
-  iphone|ipad)
+  iphone|ipad|wide)
     if [[ "$DEVICE" == iphone ]]; then model=iPhone-16; else model=iPad-Air-11-inch-M3; fi
+    if [[ "$DEVICE" == wide ]]; then model=iPad-Pro-13-inch-M4; fi
     runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[]|select(.isAvailable and (.identifier|contains(".iOS-")))]|sort_by(.version)|last.identifier')
     xcrun simctl list devicetypes | grep -E 'iPhone 16|iPad Air'
     defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
@@ -15,6 +16,12 @@ case "$DEVICE" in
     ditto -x -k release/BuildPlay-simulator.zip "$tmp/visual"
     app="$tmp/visual/BuildPlay.app"
     cp bundle/ios.hbc "$app/main.jsbundle"
+    if [[ "$DEVICE" == wide ]]; then
+      plutil -replace UIRequiresFullScreen -bool true "$app/Info.plist"
+      for key in UISupportedInterfaceOrientations 'UISupportedInterfaceOrientations~ipad'; do
+        plutil -replace "$key" -json '["UIInterfaceOrientationLandscapeLeft"]' "$app/Info.plist"
+      done
+    fi
     codesign --force --sign - --preserve-metadata=identifier,entitlements "$app"
     xcrun simctl install "$device" "$app"
     app_id=edu.columbia.gameportal.starter
@@ -22,10 +29,14 @@ case "$DEVICE" in
     sleep 6
     xcrun simctl io "$device" screenshot "$GITHUB_WORKSPACE/shots/launch.png"
     ;;
-  pixel)
+  pixel*)
     device=emulator-5554
-    adb shell wm size 1080x2400
-    adb shell wm density 420
+    case "$DEVICE" in
+      pixel) adb shell wm size 1080x2400; adb shell wm density 420 ;;
+      pixel-phone) adb shell wm size 1179x2556; adb shell wm density 480 ;;
+      pixel-tablet) adb shell wm size 1640x2360; adb shell wm density 320 ;;
+      pixel-wide) adb shell wm size 2752x2064; adb shell wm density 320 ;;
+    esac
     adb shell settings put secure show_ime_with_hard_keyboard 1
     adb install --no-streaming "$tmp/visual.apk"
     # Keep a compositor capture for diagnosing emulator / driver differences.

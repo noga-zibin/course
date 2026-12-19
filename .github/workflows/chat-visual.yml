@@ -8,6 +8,10 @@ on:
         description: Compatible Portal apps run (leave blank for latest available)
         type: string
         required: false
+      matched_sizes:
+        description: Exercise all three matched layouts on web, iOS and Android
+        type: boolean
+        default: false
       review_run:
         description: Compare existing captures from this chat run only (no new tests)
         type: string
@@ -65,7 +69,7 @@ jobs:
           npx playwright install --with-deps chromium webkit
           mv fixture/dist static/app
           python3 -m http.server 8734 --bind 127.0.0.1 &
-          node scripts/chat-visual/web.cjs
+          MATCHED_SIZES=${{ inputs.matched_sizes }} node scripts/chat-visual/web.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -77,8 +81,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone, ipad, pixel]
-    runs-on: ${{ matrix.device == 'pixel' && 'ubuntu-latest' || 'macos-26' }}
+        device: ${{ fromJSON(inputs.matched_sizes && '["iphone","ipad","wide","pixel-phone","pixel-tablet","pixel-wide"]' || '["iphone","ipad","pixel"]') }}
+    runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || 'macos-26' }}
     timeout-minutes: 22
     env:
       DEVICE: ${{ matrix.device }}
@@ -88,7 +92,7 @@ jobs:
         with: {distribution: temurin, java-version: '21'}
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ matrix.device == 'pixel' && 'BuildPlay-android-apk' || 'BuildPlay-ios-simulator' }}
+          name: ${{ startsWith(matrix.device, 'pixel') && 'BuildPlay-android-apk' || 'BuildPlay-ios-simulator' }}
           run-id: ${{ needs.bundle.outputs.source }}
           github-token: ${{ github.token }}
           path: release
@@ -97,11 +101,11 @@ jobs:
       - run: |
           mv fixture/native bundle
           bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
-      - if: matrix.device != 'pixel'
+      - if: ${{ !startsWith(matrix.device, 'pixel') }}
         run: bash scripts/chat-visual/device.sh
-      - if: matrix.device == 'pixel'
+      - if: startsWith(matrix.device, 'pixel')
         run: bash scripts/chat-visual/android.sh
-      - if: matrix.device == 'pixel'
+      - if: startsWith(matrix.device, 'pixel')
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -122,7 +126,7 @@ jobs:
             debug/**/maestro.log
           retention-days: 14
   review:
-    if: always() && (needs.bundle.result == 'success' || inputs.review_run != '')
+    if: always() && !inputs.matched_sizes && (needs.bundle.result == 'success' || inputs.review_run != '')
     name: Compare chat screenshots from run ${{ inputs.review_run || github.run_id }}
     needs: [bundle, device, web]
     runs-on: ubuntu-latest
@@ -158,3 +162,18 @@ jobs:
           name: chat-review
           path: review
           retention-days: 30
+
+  matched:
+    needs: [bundle, web, device]
+    if: always() && inputs.matched_sizes && inputs.review_run == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'chat-{iphone,ipad,wide,pixel-*,web}'
+          path: captures
+      - run: |
+          pip install 'Pillow>=12,<13'
+          python3 scripts/chat-visual/check-matched.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
