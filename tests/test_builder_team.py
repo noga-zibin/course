@@ -575,6 +575,46 @@ def test_interrupted_tester_resumes_the_same_rules_and_preserves_an_audit(monkey
     assert build.cases == base and len(calls) == 2 and build.repairs == 1
 
 
+@pytest.mark.parametrize("mode", ["stale", "same", "different_seed", "defect"])
+def test_only_a_stale_provisional_case_can_be_repaired_by_an_independent_tester(monkeypatch, mode):
+    replayed = []
+    base = dict(mechanic=1, players=2, seed=7)
+    cases = [dict(base, kind=kind, script=kind) for kind in ("positive", "negative", "edge")]
+    draft = {"server_code": "current"}
+
+    def respond(instructions, prompt, **options):
+        assert options["schema"] == team.AUDIT_CASE and not options["tools"]
+        assert json.loads(prompt)["original"] == cases[2]
+        replacement = {**cases[2], "script": "fixed"}
+        if mode == "different_seed":
+            replacement["seed"] += 1
+        return json.dumps({"replacement": replacement, "justification": "Field was renamed.",
+                           "defect": "Broken move" if mode == "defect" else ""})
+
+    def verify(inputs, mechanics, suite, **options):
+        replayed.append([item["script"] for item in suite])
+        if inputs == draft and suite[2]["script"] == "fixed":
+            return {"ok": True}
+        return {"ok": False, "case": 3, "error": "failed assertion"}
+
+    build = host(respond)
+    build.lock({"mechanics": ["Action"]})
+    build.cases = cases
+    build.provisional_sources[3] = build.rules_key(draft if mode == "same" else {"server_code": "old"})
+    monkeypatch.setattr(team.checks, "verify", verify)
+    if mode == "stale":
+        build.validate(draft)
+        assert replayed == [["positive", "negative", "edge"], ["positive", "negative", "fixed"]]
+        assert build.prior_findings[0]["original"] == cases[2] and build.authorized is None
+        with pytest.raises(ValueError, match="failed assertion"):
+            build.validate({"server_code": "later regression"})
+        assert build.count == 1
+    else:
+        with pytest.raises(ValueError, match="failed assertion|preserve case identity|Broken move"):
+            build.validate(draft)
+        assert build.cases == cases and not build.results and build.authorized is None
+
+
 def test_large_checklist_keeps_sections_provisional_until_full_replay(monkeypatch):
     from threading import Barrier
 

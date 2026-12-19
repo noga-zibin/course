@@ -1286,6 +1286,9 @@ class BuildAgent:
         instructions += "\n" + GENERAL_API + " Read the development contract before authoring."
         author_tools.append(PROPOSE)
         if not game_id:
+            author_tools.append(tool("read_mechanic_case", "Inspect one untrusted acceptance test and "
+                                     "its locked requirement. Never change rules just to fit the test.",
+                                     {"case": {"type": "integer", "minimum": 1, "maximum": 60}}))
             author_tools.append(tool("set_mechanic_path", "Set the exact UI event sequence to replay for the "
                                      "final move of a numbered positive or edge acceptance case. The worker checks "
                                      "it against the original move. This cannot change the test or rules.",
@@ -1383,6 +1386,12 @@ changes call request_game_approval unless the host supplied approval for that ex
             try:
                 if name == "consult_specialist":
                     return team.consult(args["role"], args["task"], draft)
+                if name == "read_mechanic_case" and not game_id:
+                    index = args["case"]
+                    if type(index) is not int or not 1 <= index <= len(team.cases):
+                        raise BuildError("Choose a case in the combined suite.")
+                    case = team.cases[index - 1]
+                    return {"test": case, "requirement": team.plan["mechanics"][case["mechanic"] - 1]}
                 if name == "set_mechanic_path" and not game_id:
                     return team.set_path(args["case"], args["events"])
                 if name == "search_catalog" and not game_id and self.catalog.games is not None:

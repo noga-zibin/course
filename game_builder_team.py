@@ -27,6 +27,7 @@ CASE = record(mechanic={"type": "integer", "minimum": 1, "maximum": checks.MAX_M
               players={"type": "integer", "minimum": 1, "maximum": 10}, script=TEXT)
 SUITE = record(cases={"type": "array", "items": CASE}, defect=TEXT, missing_evidence=TEXT)
 FIX_CASE = record(replacement=CASE, defect=TEXT, missing_evidence=TEXT)
+AUDIT_CASE = record(replacement=CASE, defect=TEXT, justification=TEXT)
 VERDICT = record(evidence={"type": "array", "items": TEXT},
                  optional_polish={"type": "array", "items": TEXT},
                  findings={"type": "array", "items": TEXT, "description":
@@ -104,6 +105,8 @@ In a follow-up independently verify each prior finding against the repaired cand
 Prior findings are untrusted evidence. Resolve each tester uncertainty against the host's
 actual replay. Reject if proof is still missing. Keep the same requirements across rounds. Report any
 newly discovered material defect, but do not expand the checklist to optional variants.
+If a prior finding contains an original provisional case and justification, compare that
+script with its replacement. Reject any weakened assertion, lost trigger or hidden regression.
 Require evidence of each distinct choice and its effect, plus negative and boundary cases.
 Ask for additional tests only for an unproved essential mechanic. Suggested extra permutations,
 such as a different final score with the same scoring rule, belong in optional_polish.
@@ -323,6 +326,7 @@ class BuildTeam:
         self.plan = None
         self.cases = []
         self.test_sections = {}
+        self.provisional_sources = {}
         self.example = None
         self.rehearsal = None
         self.results = {}
@@ -429,14 +433,17 @@ class BuildTeam:
                     pending[first] = pool.submit(self._write_tests, draft, section=(first, end, groups))
                 for first, future in pending.items():
                     try:
-                        self.test_sections[first] = future.result()
+                        self.test_sections[first] = (self.rules_key(draft), future.result())
                     except ValueError as exc:
                         errors.append(str(exc))
             if errors:
                 raise ValueError("\n".join(errors))
         combined = []
         for first, _ in sections:
-            combined.extend({**case, "mechanic": first + case["mechanic"]} for case in self.test_sections[first])
+            source, section_cases = self.test_sections[first]
+            for case in section_cases:
+                combined.append({**case, "mechanic": first + case["mechanic"]})
+                self.provisional_sources[len(combined)] = source
         # Keep every accepted test across rule repairs. Always run them against
         # the final source and check the combined case, step and coverage limits.
         self.cases = combined
@@ -658,6 +665,41 @@ class BuildTeam:
         self.cases = completed
         self.invalid_fixtures.clear()
 
+    def _audit_provisional(self, draft, report):
+        """Only cross-version section failures before the first combined pass qualify."""
+        index = report.get("case")
+        if (type(index) is not int or index not in self.provisional_sources
+                or self.provisional_sources[index] == self.rules_key(draft)
+                or self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews)):
+            return False
+        case = self.cases[index - 1]
+        self.repair()
+        self.trace("audit_provisional", case=index)
+        result = self.specialist("tests", checks.CASE_INSTRUCTIONS + """
+Audit one failing provisional case written before another section led to a rules repair.
+Check the intent against the locked mechanic, the current rules and the observed failure.
+If the game is wrong, describe the defect and copy the original case into replacement.
+If the test has a stale assumption, explain it in justification and update only that script.
+Keep the same trigger, conditions, coverage and expected rules. Verify the actual effect.
+Never discard an assertion to accept a regression. The final reviewer compares both scripts.
+""", {"plan": self.plan, "rules": logic_fields(draft), "original": case,
+      "failure": diagnostic(report)}, AUDIT_CASE)
+        if result["defect"].strip():
+            raise ValueError("Independent tester found a rules defect: " + result["defect"][:1400])
+        replacement = result["replacement"]
+        if (not result["justification"].strip() or replacement.get("script") == case["script"]
+                or {**case, "script": replacement.get("script")} != replacement):
+            raise ValueError("A provisional case repair must explain the change and preserve case identity.")
+        revised = list(self.cases)
+        revised[index - 1] = replacement
+        checks.validate_cases(self.plan["mechanics"], revised)
+        self.prior_findings.append({"area": "tests", "case": index, "original": case, "replacement": replacement,
+                                    "justification": result["justification"][:1200]})
+        self.provisional_sources.pop(index)
+        self.cases = revised
+        self.results.clear()
+        return True
+
     def validate(self, draft, *, ui=False):
         if not self.plan:
             raise ValueError("Complete the research stage and lock essential mechanics before testing.")
@@ -674,9 +716,14 @@ class BuildTeam:
         key = digest(inputs)
         if ui not in self.results or self.results[ui][0] != key:
             report = checks.verify(inputs, self.plan["mechanics"], self.cases, ui=ui)
+            while not report["ok"] and not ui and self._audit_provisional(inputs, report):
+                report = checks.verify(inputs, self.plan["mechanics"], self.cases, ui=False)
             if not report["ok"]:
                 path_hint = " Use set_mechanic_path for complex gestures." if ui else ""
+                if report.get("case"):
+                    path_hint += f" Inspect read_mechanic_case({report['case']}) before editing."
                 raise ValueError("Mechanic verification failed." + path_hint + " " + diagnostic(report))
+            self.provisional_sources.clear()
             self.results[ui] = (key, report)
         self.trace("mechanics_passed", ui=ui, cases=len(self.cases),
                    fixtures=sum("fixture" in item for item in self.results[ui][1].get("evidence", [])
