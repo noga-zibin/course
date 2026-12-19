@@ -1,7 +1,7 @@
 // The service controls presentation only. Handlers, permission checks and
 // routes come from this binary, including when an older app sees a new ID.
 export const drawerItems = ['chats','calls','games','matches','daily-seed','streak','leaderboard',
-  'record','notifications','store','account','build','approvals'] as const;
+  'record','notifications','store','account','build'] as const;
 export type DrawerItemId = typeof drawerItems[number];
 export type Presentation = {
   menu: DrawerItemId[];

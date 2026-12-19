@@ -23,6 +23,7 @@ test('trusted analytics starts with live users and expands all series in the tab
   await checkDrawer(page,async()=>{
     await attention;
     await expect(page.getByTestId('header-analytics')).toHaveCount(0);
+    await expect(page.getByTestId('trusted-drawer-items')).toHaveCount(0);
   });
   trusted=true;
   const viewport=page.viewportSize();
@@ -87,21 +88,28 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
     const close=drawer.getByRole('button',{name:'Close dialog',exact:true});
     const top=(await drawer.boundingBox())!.y;
     expect((await close.boundingBox())!.y-top).toBeLessThan(25);
-    async function checkSpacing(){
-      const [build,approval,last]=await Promise.all([page.getByTestId('header-build'),approvals,analytics]
-        .map(row=>row.boundingBox()));
-      const gap=approval!.y-build!.y-build!.height;
-      expect(Math.abs(last!.y-approval!.y-approval!.height-gap)).toBeLessThan(1);
-      expect(Math.abs(last!.width-approval!.width)).toBeLessThan(1);
+    const scroll=page.getByTestId('portal-dialog-scroll');
+    const trusted=page.getByTestId('trusted-drawer-items');
+    await expect(trusted.getByRole('button')).toHaveText(['Approvals','Analytics']);
+    await expect(scroll.getByTestId('header-approvals')).toHaveCount(0);
+    await expect(scroll.getByTestId('header-analytics')).toHaveCount(0);
+    async function checkFooter(){
+      await expect(approvals).toBeInViewport({ratio:1});
+      await expect(analytics).toBeInViewport({ratio:1});
+      const [menu,list,first,last]=await Promise.all([drawer,scroll,approvals,analytics].map(row=>row.boundingBox()));
+      expect(first!.y-list!.y-list!.height).toBeGreaterThan(5);
+      expect(last!.y-first!.y-first!.height).toBeCloseTo(5,0);
+      expect(menu!.y+menu!.height-last!.y-last!.height).toBeLessThan(25);
+      return [first!.y,last!.y];
     }
-    await checkSpacing();
+    await checkFooter();
     await test.info().attach('Trusted menu',{body:await drawer.screenshot(),contentType:'image/png'});
     await page.setViewportSize({width:390,height:600});
-    const scroll=page.getByTestId('portal-dialog-scroll');
     await expect.poll(()=>scroll.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeGreaterThan(100);
     const thumb=page.getByTestId('drawer-scroll-position');
     if(isMobile)await expect(thumb).toBeVisible();
-    const start=(await analytics.boundingBox())!.y;
+    const start=await checkFooter();
+    await test.info().attach('Short trusted menu',{body:await drawer.screenshot(),contentType:'image/png'});
     if(isMobile&&browserName==='chromium'){
       const session=await page.context().newCDPSession(page);
       const box=(await scroll.boundingBox())!;
@@ -114,10 +122,8 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
       await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       await session.detach();
     }else await scroll.evaluate(node=>{node.scrollTop=node.scrollHeight;});
-    await expect(approvals).toBeInViewport({ratio:1});
-    await expect(analytics).toBeInViewport({ratio:1});
-    await checkSpacing();
-    expect((await analytics.boundingBox())!.y).toBe(start);
+    await expect(page.getByTestId('header-build')).toBeInViewport({ratio:1});
+    expect(await checkFooter()).toEqual(start);
     if(isMobile)await expect.poll(()=>thumb.evaluate(node=>node.offsetTop)).toBeGreaterThan(10);
   });
 });

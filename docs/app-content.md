@@ -22,9 +22,12 @@ entries, or `[]` to restore them. Use each ID at most once per array.
 Keep at least one universally available action visible. The app falls back
 to the default menu if every item is hidden.
 
-The default order is `chats`, `calls`, `games`, `matches`, `daily-seed`,
+The default scrolling order is `chats`, `calls`, `games`, `matches`, `daily-seed`,
 `streak`, `leaderboard`, `record`, `notifications`, `store`, `account`,
-`build`, `approvals`. Clients ignore unfamiliar IDs. New screens and
+`build`. Trusted users always see Approvals and Analytics in that order
+below a divider at the bottom of the drawer. The server retains the
+`approvals` menu ID for older clients. Updated clients ignore it in the
+scrolling list. Clients ignore unfamiliar IDs. New screens and
 actions need client code. Hiding a menu entry leaves other entry points
 and API permissions unchanged. Account and role checks always apply.
 

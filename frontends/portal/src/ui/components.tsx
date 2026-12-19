@@ -109,8 +109,6 @@ export function Notice({children, error, onDismiss, busy, role='alert'}: {childr
   return <View role={role} style={[styles.notice, error && {borderColor: colors.error}]}>{busy&&<LoadingSpinner decorative color={colors.accent}/>}<Copy style={[{flex: 1}, error && {color: colors.error}]}>{children}</Copy>{onDismiss && <Button secondary compact label={copyText("Dismiss message")} onPress={onDismiss}>×</Button>}</View>;
 }
 
-export const drawerRowGap=5;
-
 // Touch browsers hide their scrollbars until the first swipe. Keep a position
 // indicator visible whenever the drawer has more rows than fit on screen.
 function DrawerBody({children,footer}:{children:ReactNode;footer?:ReactNode}) {
@@ -134,10 +132,10 @@ function DrawerBody({children,footer}:{children:ReactNode;footer?:ReactNode}) {
   }
   const overflow=content-height;
   const thumb=Math.min(height,Math.max(24,height*height/Math.max(content,1)));
-  // Only shrink the list when it overflows. Extra room belongs below the last row.
-  return <View style={{flex:1,minHeight:0,gap:drawerRowGap}}>
-    <View style={{flexShrink:1,minHeight:0}} onLayout={web?measureWeb:event=>setHeight(event.nativeEvent.layout.height)}>
-      <ScrollView ref={scroll} testID={web?'portal-dialog-scroll':undefined} style={{flexShrink:1,minHeight:0}}
+  // Reserve space for the trusted actions and let the regular menu scroll above them.
+  return <View style={{flex:1,minHeight:0,gap:8}}>
+    <View style={{flex:1,minHeight:0}} onLayout={web?measureWeb:event=>setHeight(event.nativeEvent.layout.height)}>
+      <ScrollView ref={scroll} testID={web?'portal-dialog-scroll':undefined} style={{flex:1,minHeight:0}}
         keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={web}
         contentContainerStyle={{gap:18,paddingBottom:footer?0:10,paddingEnd:8}}
         onContentSizeChange={web?measureWeb:(_,size)=>setContent(size)} scrollEventThrottle={32}
@@ -150,7 +148,7 @@ function DrawerBody({children,footer}:{children:ReactNode;footer?:ReactNode}) {
           top:(height-thumb)*Math.max(0,Math.min(1,offset/overflow))}}/>
       </View>}
     </View>
-    {footer&&<View style={{paddingEnd:8+gutter}}>{footer}</View>}
+    {footer&&<View style={{borderTopWidth:1,borderColor:colors.border,paddingTop:8,paddingEnd:8+gutter}}>{footer}</View>}
   </View>;
 }
 

@@ -46,7 +46,7 @@ import type {InAppNotification,Match} from './core/types';
 import {isSinglePlayerMatch} from './ui/match-kind';
 import {useNotificationDelivery} from './ui/useNotificationDelivery';
 import {NotificationInbox, NotificationItem, NotificationPrompt} from './ui/Notifications';
-import {AnalyticsLink,PortalDrawerItems,ToolbarLinks} from './ui/PortalHeader';
+import {PortalDrawerItems,ToolbarLinks,TrustedDrawerItems} from './ui/PortalHeader';
 import {useMatchHistory,type MatchHistoryController} from './ui/matchHistory';
 
 function AppLoginHandoff({session, accountName, onLogin, complete}: {
@@ -565,15 +565,16 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   React.useImperativeHandle(headerNavigation,()=>({feedback:openFeedback,games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
   const navigationProps={
     gamesLabel:t('ui.portal.nav_games','Games'),matchesLabel:t('ui.portal.nav_matches','Matches'),
-    onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onApprovals:()=>openApproval(''),onChats:()=>{setFriendCode('');setFriend('');setChat('');if(fullChats)setShareSession(n=>n+1);navigate('chats');},
+    onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onChats:()=>{setFriendCode('');setFriend('');setChat('');if(fullChats)setShareSession(n=>n+1);navigate('chats');},
   };
+  const drawerSelection=gameVisible||screen==='local'?'matches':screen;
   const drawerItems=<PortalDrawerItems menu={p.presentation?.menu} baseUrl={p.baseUrl} account={p.account} unread={p.unreadNotifications} ready={p.ready}
-        {...navigationProps} attention={p.attentionCounts} selected={gameVisible||screen==='local'?'matches':screen}
+        {...navigationProps} attention={p.attentionCounts} selected={drawerSelection}
         onAccount={()=>openHeaderDialog('account')} onNotifications={()=>openHeaderDialog('inbox')} onStore={()=>navigate('store')}/>;
-  // The authenticated menu response already checks the report permission.
-  // Cached or unavailable public capabilities must not hide a trusted link.
-  const analyticsLink=p.account&&p.attentionCounts?.approvals!==undefined
-    ? <AnalyticsLink selected={screen==='analytics'} open={()=>navigate('analytics')}/> : null;
+  // Only trusted accounts receive the approvals count, including when it is zero.
+  const trustedItems=p.account&&p.attentionCounts?.approvals!==undefined
+    ? <TrustedDrawerItems selected={drawerSelection} approvals={p.attentionCounts.approvals}
+        onApprovals={()=>openApproval('')} onAnalytics={()=>navigate('analytics')}/> : null;
   const chatBanner=notificationBanner&&chatReceipt(notificationBanner.url,p.baseUrl);
   useEffect(()=>{
     if(chatBanner&&!incomingCall&&!call)return playAlertSound('message');
@@ -667,7 +668,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     {showDetails&&extras}
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
     {!p.ready || (openingLink && !p.selectedMatch && !p.error && screen==='matches') ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>
-      : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} menuFooter={analyticsLink} history={history} onMenuDismissed={menuDismissed}/>
+      : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
       : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <Catalog viewport={catalogViewport} />
       : Calls ? <Calls key={chatScope} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store/>
@@ -693,7 +694,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
       <StatusBar barStyle="light-content" />
       {loginRequired ? (!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>) : <>
         {!matchFocused&&!fullChats&&<View style={{height:headerHeight}}/>}
-        {!boardVisible&&<Dialog drawer instant drawerFooter={analyticsLink} visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
+        {!boardVisible&&<Dialog drawer instant drawerFooter={trustedItems} visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
           {drawerItems}
           {fullChats&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
         </Dialog>}

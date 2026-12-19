@@ -5,12 +5,13 @@ import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import type {Account,AttentionCounts} from '../core/types';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 import {copyText,t} from '../platform/i18n';
-import {colors,drawerRowGap} from './components';
+import {colors} from './components';
 
 import {NavigationGlyph} from './NavigationGlyph';
 import {DOCKED_REPORT_BUTTON_WIDTH} from './bugPosition';
 
 const badgeColor = '#ff6868';
+const drawerRowGap=5;
 
 function CountBadge({count}:{count:number}){
   if (count <= 0) return null;
@@ -85,28 +86,33 @@ function DrawerItem({kind,label,open,selected,count=0}:{
   </Pressable>;
 }
 
-export function AnalyticsLink({selected,open}:{selected:boolean;open:()=>void}){
-  return <DrawerItem kind="analytics" label={copyText('Analytics')} selected={selected} open={open}/>;
+export function TrustedDrawerItems({selected,approvals,onApprovals,onAnalytics}:{
+  selected:Destination;approvals:number;onApprovals:()=>void;onAnalytics:()=>void;
+}){
+  return <View testID="trusted-drawer-items" style={{gap:drawerRowGap}}>
+    <DrawerItem kind="approvals" label={copyText('Approvals')} count={approvals}
+      selected={selected==='approvals'} open={onApprovals}/>
+    <DrawerItem kind="analytics" label={copyText('Analytics')}
+      selected={selected==='analytics'} open={onAnalytics}/>
+  </View>;
 }
 
-export function PortalDrawerItems({menu=drawerItems,gamesLabel,matchesLabel,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,onApprovals,selected,attention,...actions}:Actions&{
-  menu?:readonly DrawerItemId[];gamesLabel:string;matchesLabel:string;onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onBuild:()=>void;onApprovals:()=>void;selected:Destination;attention:AttentionCounts|null;
+export function PortalDrawerItems({menu=drawerItems,gamesLabel,matchesLabel,onGames,onMatches,onChats,onCalls,onDailySeed,onStreak,onLeaderboard,onRecord,onBuild,selected,attention,...actions}:Actions&{
+  menu?:readonly DrawerItemId[];gamesLabel:string;matchesLabel:string;onGames:()=>void;onMatches:()=>void;onChats:()=>void;onCalls:()=>void;onDailySeed:()=>void;onStreak:()=>void;onLeaderboard:()=>void;onRecord:()=>void;onBuild:()=>void;selected:Destination;attention:AttentionCounts|null;
 }){
   const links = {
     chats:[copyText('Chats'),onChats], calls:[copyText('Calls'),onCalls],
     games:[gamesLabel,onGames], matches:[matchesLabel,onMatches],
     'daily-seed':[copyText('Daily Seed'),onDailySeed], streak:[copyText('Streak'),onStreak],
     leaderboard:[copyText('Leaderboard'),onLeaderboard], record:[copyText('My record'),onRecord],
-    build:[copyText('Build'),onBuild], approvals:[copyText('Approvals'),onApprovals],
+    build:[copyText('Build'),onBuild],
   } as const;
   return <View testID="drawer-items" style={{gap:drawerRowGap}}>
     {menu.map(kind=>{
       if(kind==='store'||kind==='account'||kind==='notifications')
         return <AccountActions key={kind} {...actions} only={kind}/>;
-      if(kind==='approvals'&&(!actions.account||attention?.approvals===undefined))return null;
       const [label,open]=links[kind];
-      const count=kind==='matches'?attention?.matches:kind==='build'?attention?.feedback:
-        kind==='approvals'?attention?.approvals:undefined;
+      const count=kind==='matches'?attention?.matches:kind==='build'?attention?.feedback:undefined;
       return <DrawerItem key={kind} kind={kind} label={label} open={open}
         selected={selected===kind||(kind==='build'&&selected==='feedback')} count={count}/>;
     })}
