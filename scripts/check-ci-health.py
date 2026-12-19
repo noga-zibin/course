@@ -310,7 +310,12 @@ Limit work to ordinary CI/CD and defensive maintenance.
                 for key in pending:
                     (records / key).touch()
                 try:
-                    status = worker.wait(timeout=48 * 60)
+                    # The full screenshot matrix alone can take 45 minutes
+                    # with the iOS queue. Leave time to inspect all frames
+                    # and verify the follow-up push before ending a review.
+                    visual = any('VM release blocked by visual expectations' in issue
+                                 for issue in pending.values())
+                    status = worker.wait(timeout=(120 if visual else 48) * 60)
                 except subprocess.TimeoutExpired:
                     os.killpg(worker.pid, signal.SIGTERM)
                     try:
