@@ -52,7 +52,9 @@ test('legacy title tags stay hidden for cached pinned matches after the catalog 
   const joined=await request.post(`/matches/${match.id}/join`,{headers:{'X-User-Id':opponent.id,'X-User-Password':opponent.password},data:{}});expect(joined.ok(),await joined.text()).toBeTruthy();
   await loginAs(page,opponent);await page.goto(`/portal#match=${match.id}`);
   await expect(page.getByTestId('game-stage')).toBeVisible();await ensureMatchMenuOpen(page);
-  await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+  const pinnedTitle=page.getByRole('heading',{name,exact:true});
+  await pinnedTitle.scrollIntoViewIfNeeded();
+  await expect(pinnedTitle).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:rawName,exact:true})).toHaveCount(0);await ensureMatchMenuClosed(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   await expect.poll(()=>cachedName(page,gameId,1)).toEqual({id:gameId,version:1,name:rawName});
@@ -63,7 +65,8 @@ test('legacy title tags stay hidden for cached pinned matches after the catalog 
   await page.route(`**/games/${gameId}/versions/1`,route=>route.abort());
   await page.reload();
   await expect(page.getByTestId('game-stage')).toBeVisible();await ensureMatchMenuOpen(page);
-  await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+  await pinnedTitle.scrollIntoViewIfNeeded();
+  await expect(pinnedTitle).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:rawName,exact:true})).toHaveCount(0);await ensureMatchMenuClosed(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   await expect.poll(()=>cachedName(page,gameId,1)).toEqual({id:gameId,version:1,name:rawName});

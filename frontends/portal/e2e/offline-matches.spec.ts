@@ -59,7 +59,9 @@ test('match names and playable packages download without catalog entries and sur
   await page.getByRole('button',{name:'Cell 1',exact:true}).click();
   await expect(page.getByTestId('history-status')).toHaveText('Saved locally · waiting to sync');
   await ensureMatchMenuOpen(page);
-  await expect(page.getByText(/Your move is saved and waiting for server confirmation/)).toBeVisible();
+  const pendingMove=page.getByText(/Your move is saved and waiting for server confirmation/);
+  await pendingMove.scrollIntoViewIfNeeded();
+  await expect(pendingMove).toBeInViewport({ratio:1});
   const queued=()=>page.evaluate(({userId,matchId,gameId,version})=>{
     const key=Object.keys(localStorage).find(key=>key.startsWith('buildplay.shared.v1.')&&key.endsWith(`.${userId}`));
     const data=key?JSON.parse(localStorage.getItem(key)!):null;
@@ -67,8 +69,11 @@ test('match names and playable packages download without catalog entries and sur
   },{userId:player.id,matchId:match.id,gameId,version:match.game_version});
   await expect.poll(queued).toEqual({moves:[{move:{cell:0},expected_move_count:0}],packageSaved:true});
   await page.reload();await ensureMatchMenuOpen(page);
-  await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
-  await expect(page.getByText(/Your move is saved and waiting for server confirmation/)).toBeVisible();
+  const pinnedName=page.getByRole('heading',{name,exact:true});
+  await pinnedName.scrollIntoViewIfNeeded();
+  await expect(pinnedName).toBeInViewport({ratio:1});
+  await pendingMove.scrollIntoViewIfNeeded();
+  await expect(pendingMove).toBeInViewport({ratio:1});
   await expect.poll(queued).toEqual({moves:[{move:{cell:0},expected_move_count:0}],packageSaved:true});
   await page.screenshot({path:info.outputPath('downloaded-offline-match.png')});
   offline=false;

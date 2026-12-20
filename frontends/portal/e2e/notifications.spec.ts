@@ -212,7 +212,10 @@ test('a free rematch starts with both players and the opponent can open it from 
   const created=requester.waitForResponse(response=>response.request().method()==='POST'&&
     new URL(response.url()).pathname===`/matches/${match.id}/rematch`);
   await requester.getByTestId('match-menu-button').click();
-  await requester.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Play again',exact:true}).click();
+  const rematchButton=requester.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Play again',exact:true});
+  await rematchButton.scrollIntoViewIfNeeded();
+  await expect(rematchButton).toBeInViewport({ratio:1});
+  await rematchButton.click();
   const rematch=await created;expect(rematch.ok()).toBeTruthy();const next=await rematch.json();
   expect(next.status).toBe('ongoing');
   expect(next.players.map((player:any)=>player.user_id)).toEqual([alice.id,bob.id]);
@@ -245,15 +248,22 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='rematch_request'&&item.match_id===next.id);
   expect(entry).toBeTruthy();
   await loginAs(page,{...before,...bob});await page.goto('/portal#matches');
+  const originalCard=page.getByTestId(`match-card-${match.id}`);
+  await originalCard.scrollIntoViewIfNeeded();
+  await expect(originalCard.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
   await selectDrawerItem(page,'notifications');
   await page.getByTestId(`notification-${entry.id}`).click();
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await page.reload();
-  await expect(page.getByText('1 token per person',{exact:true})).toBeVisible();
-  await expect(page.getByText('1 token in the pot',{exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Decline rematch',exact:true})).toBeVisible();
+  const decline=page.getByRole('button',{name:'Decline rematch',exact:true});
+  const accept=page.getByRole('button',{name:'Accept rematch',exact:true});
+  await decline.scrollIntoViewIfNeeded();
+  await expect(page.getByText('1 token per person',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('1 token in the pot',{exact:true})).toBeInViewport({ratio:1});
+  await expect(decline).toBeInViewport({ratio:1});
+  await expect(accept).toBeInViewport({ratio:1});
   expect((await profile()).token_balance).toBe(before.token_balance);
-  await page.getByRole('button',{name:'Accept rematch',exact:true}).click();
+  await accept.click();
   await expect(page.getByTestId('game-stage')).toBeVisible();
   expect((await profile()).token_balance).toBe(before.token_balance-1);
 });
@@ -294,11 +304,15 @@ test('the inbox updates automatically, keeps one named opponent update per match
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
   await notification.click();await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
+  const availableCell=page.getByTestId('game-stage').getByRole('button',{name:'Cell 3',exact:true});
+  await expect(availableCell).toBeInViewport({ratio:1});
   expect((await inbox(request,bob)).items).toEqual([]);
   await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'notifications');
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();await expect(rows).toHaveCount(0);
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.reload();await ensureMatchMenuOpen(page);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.reload();
+  await expect(availableCell).toBeInViewport({ratio:1});
+  await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'notifications');
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();
 
