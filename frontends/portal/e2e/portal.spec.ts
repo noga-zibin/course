@@ -249,17 +249,27 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
     if (++reads===1) return route.fulfill({status:504,json:{detail:'Gateway timeout'}});
     return route.fulfill({json:{items:[card],next_cursor:null}});
   });
-  let covers=0;
-  await page.context().route('**'+coverPath,route=>{
+  let covers=0,releaseCover!:()=>void;
+  const waiting=new Promise<void>(resolve=>{releaseCover=resolve;});
+  await page.context().route('**'+coverPath,async route=>{
     if (++covers<=2) return route.fulfill({status:504});
+    await waiting;
     return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="blue"/></svg>'});
   });
-  await page.goto('/portal');
-  await expect(page.getByTestId('category-miscellaneous').getByRole('link',{name:'Play '+card.name,exact:true})).toBeVisible();
-  expect(manifests).toBe(3);
-  await expect(page.getByText('Gateway timeout',{exact:true})).toHaveCount(0);
-  expect(reads).toBe(2);
-  await expect(page.getByRole('img',{name:card.name,exact:true})).toBeVisible({timeout:15000});
+  const row=page.getByTestId('category-miscellaneous');
+  try{
+    await page.goto('/portal');
+    await expect(row.getByRole('link',{name:'Play '+card.name,exact:true})).toBeVisible();
+    expect(manifests).toBe(3);
+    await expect(page.getByText('Gateway timeout',{exact:true})).toHaveCount(0);
+    expect(reads).toBe(2);
+    await expect(row.getByText('◇',{exact:true})).toBeInViewport({ratio:1});
+  }finally{releaseCover();}
+  const art=page.getByRole('img',{name:card.name,exact:true});
+  await expect(art).toBeVisible({timeout:15000});
+  await art.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  await expect(art).toBeInViewport({ratio:1});
+  await expect(row.getByText('◇',{exact:true})).toHaveCount(0);
   expect(covers).toBe(3);
 });
 
@@ -278,8 +288,11 @@ test('the first play-mode tap works while an uncached game is downloading',async
   try {
     await page.goto('/portal');
     await page.getByRole('link',{name:'Play '+card.name,exact:true}).first().click();
-    await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+    const pass=page.getByRole('button',{name:'Pass and play',exact:true});
+    await pass.click();
     await expect.poll(()=>downloads).toBe(1);
+    await expect(pass).toBeDisabled();
+    await expect(pass.getByTestId('loading-spinner')).toBeInViewport({ratio:1});
     release();
     await expect(page).toHaveURL(/\/match\/[a-z]+$/);
     await expect(page.getByTestId('game-stage')).toBeVisible();
@@ -308,8 +321,10 @@ test('How to play opens from a catalog summary while the game package is downloa
     await detailRules.click();
     await expect(detailRules).toHaveAttribute('aria-expanded','true');
     await expect(page.getByText('Loading…',{exact:true})).toBeVisible();
+    await expect(page.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
     release();
     await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
+    await expect(page.getByTestId('game-instructions')).toBeInViewport({ratio:1});
     await expect(detailRules).toHaveAttribute('aria-expanded','true');
   } finally {release();}
 });
