@@ -1,4 +1,4 @@
-import {showFully,stubEmptyInbox} from './helpers';
+import {expectPaintedMarks,showFully,stubEmptyInbox} from './helpers';
 import {currentMatchId,createGame,createUser,loginAs,submitGameFixture,uniqueName} from './helpers';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,19 +16,6 @@ async function openPlayOption(page:Page,id:string,mode:'pass'|'online'){
   await action.scrollIntoViewIfNeeded();
   await expect(action).toBeInViewport({ratio:1});
   return action;
-}
-
-// Exiting marks are hidden from accessibility before the SVG stops painting
-// them. Inspect the board itself, including while input is inert during a send.
-async function expectPaintedMarks(page:Page,count:number){
-  const stage=page.getByTestId('game-stage');
-  // Observe both conditions in one render. An exiting piece loses its
-  // label before its ghost disappears, even when the new count is zero.
-  await expect.poll(()=>stage.evaluate(node=>({
-    marks:Array.from(node.querySelectorAll('g[aria-label="X"],g[aria-label="O"]'),piece=>getComputedStyle(piece).opacity),
-    ghosts:node.querySelectorAll('[data-testid="history-ghost"]').length,
-  }))).toEqual({marks:Array.from({length:count},()=>'1'),ghosts:0});
-  await expect(stage.getByTestId('history-ghost')).toHaveCount(0);
 }
 
 async function assertBoardUnchanged(page:Page){

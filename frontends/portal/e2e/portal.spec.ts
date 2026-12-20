@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
 import {test,expect,Page,APIRequestContext} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -618,16 +618,16 @@ test('a full legacy browser cache is evicted automatically while durable saves a
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await pass.scrollIntoViewIfNeeded();
   await expect(pass).toBeInViewport({ratio:1});
-  await pass.click();
   const first=page.getByRole('button',{name:'Cell 1',exact:true});
   const next=page.getByRole('button',{name:'Cell 2',exact:true});
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
+  await pass.click().then(()=>expect(first).toBeEnabled());
   await expect(first).toBeInViewport({ratio:1});
-  await first.click();
+  await first.click().then(()=>expectPaintedMarks(page,1));
   await expect(first).toHaveCount(0);
   await expect(next).toBeVisible();
   await expect(mark).toBeInViewport({ratio:1});
-  await page.reload();
+  await page.reload().then(()=>expectPaintedMarks(page,1));
   await expect(next).toBeVisible();
   await expect(first).toHaveCount(0);
   await expect(mark).toBeInViewport({ratio:1});
@@ -675,7 +675,7 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   // Install/cache the universal shell before taking the device offline.
   await page.evaluate(async()=>{if('serviceWorker'in navigator)await navigator.serviceWorker.ready;});
   await context.setOffline(true);
-  await page.getByRole('button',{name:'Cell 1',exact:true}).click();await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Cell 1',exact:true}).click().then(()=>expectPaintedMarks(page,1));await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Play history',exact:true})).toBeEnabled();
   await expect(page.getByRole('button',{name:'Previous move',exact:true})).toBeEnabled();
@@ -686,6 +686,7 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   for(const [index,cell] of remaining.entries()){
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});
     await target.click().then(async()=>{
+      await expectPaintedMarks(page,index+2);
       const next=remaining[index+1];
       if(next)await expect(page.getByRole('button',{name:`Cell ${next}`,exact:true})).toBeEnabled();
       else await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(3);
@@ -697,20 +698,20 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   await expect(outcome).toHaveText('Player 1 won');
   await outcome.scrollIntoViewIfNeeded();
   await expect(outcome).toBeInViewport({ratio:1});
-  await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click();await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
-  await page.getByRole('button',{name:'Play history',exact:true}).click();await expect(page.getByTestId('history-status')).toHaveCount(0);await ensureMatchMenuOpen(page);await expect(outcome).toHaveText('Player 1 won');await ensureMatchMenuClosed(page);await expect(page.getByRole('button',{name:'Play history',exact:true})).toBeVisible();
+  await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
+  await page.getByRole('button',{name:'Play history',exact:true}).click().then(()=>expectPaintedMarks(page,5));await expect(page.getByTestId('history-status')).toHaveCount(0);await ensureMatchMenuOpen(page);await expect(outcome).toHaveText('Player 1 won');await ensureMatchMenuClosed(page);await expect(page.getByRole('button',{name:'Play history',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Go to end',exact:true})).toBeDisabled();
   await context.setOffline(false);
-  await page.goto('/portal#local');
   const saved=page.getByTestId('pass-local-matches');
+  await page.goto('/portal#local').then(()=>expect(saved.getByText('Saved in the cloud',{exact:true})).toBeVisible());
   await expect(saved.getByTestId('match-outcome')).toHaveText('Player 1 won');
   await expect(saved.getByText('Saved in the cloud',{exact:true})).toBeInViewport({ratio:1});
 });
 
 test('a genuinely finished local draw stays translated offline in detail and match list',async({page,context})=>{
   await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
-  for(const cell of [1,2,3,5,4,6,8,7,9]){
-    const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click();await expect(target).toHaveCount(0);
+  for(const [index,cell] of [1,2,3,5,4,6,8,7,9].entries()){
+    const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click().then(()=>expectPaintedMarks(page,index+1));await expect(target).toHaveCount(0);
   }
   await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('Draw');

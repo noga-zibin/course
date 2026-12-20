@@ -17,6 +17,24 @@ export async function showFully(control: Locator) {
   }).toPass({timeout: 5000});
 }
 
+// Exiting marks are hidden from accessibility before the SVG stops painting
+// them. Inspect the board itself, including while input is inert during a send.
+export async function expectPaintedMarks(page:Page,count:number){
+  const stage=page.getByTestId('game-stage');
+  // Observe both conditions in one render. An exiting piece loses its
+  // label before its ghost disappears, even when the new count is zero.
+  await expect.poll(()=>stage.evaluate(node=>({
+    marks:Array.from(node.querySelectorAll('g[aria-label="X"],g[aria-label="O"]'),piece=>{
+      // A pulse can keep growing after the mark has reached full opacity.
+      const style=getComputedStyle(piece);
+      const transform=new DOMMatrixReadOnly(style.transform==='none'?undefined:style.transform);
+      return [style.opacity,transform.a,transform.d];
+    }),
+    ghosts:node.querySelectorAll('[data-testid="history-ghost"]').length,
+  }))).toEqual({marks:Array.from({length:count},()=>['1',1,1]),ghosts:0});
+  await expect(stage.getByTestId('history-ghost')).toHaveCount(0);
+}
+
 export async function expectReplyAboveKeyboard(page:Page,input:Locator,send:Locator) {
   const visibleHeight=320;
   const setViewport=async (top:number,event:'resize'|'scroll')=>{
