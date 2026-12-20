@@ -20,4 +20,4 @@ adb shell settings put secure spell_checker_enabled 0
 [[ $(adb shell settings get secure spell_checker_enabled | tr -d '\r') == 0 ]]
 adb install --no-streaming "$RUNNER_TEMP/visual.apk"
 adb shell am start -n fun.buildplay.debug/.MainActivity
-python3 scripts/paired-visual/native.py android /data/data/fun.buildplay.debug/files
+PYTHONPATH="$RUNNER_TEMP/png" python3 scripts/paired-visual/native.py android /data/data/fun.buildplay.debug/files
