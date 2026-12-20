@@ -261,9 +261,10 @@ function SavedCases({mode,p,match}){
       if(!['Unable to leave this match.','Unable to remove this copy.'].includes(error.message))throw error;
     }
   };
+  const showBoard=['result','result-pending','payout','timer','version'].includes(mode);
   return <Context.Provider value={{...context,p:store,run}}>
-    {mode==='result'||mode==='result-pending'?
-      <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>:
+    {showBoard?
+      <MatchStage menuOpen={mode==='payout'||mode==='timer'} openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>:
       <ScrollView><PageContent page={guest?'games':record?'record':'matches'}>
         {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches onOpenCode={async()=>{}}/>}
       </PageContent></ScrollView>}

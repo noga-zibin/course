@@ -56,13 +56,6 @@ cases = cases.replace("selectedMatch:local};","""selectedMatch:mode==='payout'?
     {...cloud,status:'over',token_payouts:{0:10},outcome:local.outcome,end_reason:'finished'}:
     mode==='timer'?{...cloud,server_time:'2030-01-01T12:00:00Z',turn_deadline:'2030-01-01T12:03:00Z'}:local};
     if(mode==='version'){store.game=null;store.selectedMatch=cloud;actions.presentationMessage=()=>null;store.sendingMoveIds=[];}""")
-# MatchStage needs a bounded parent, as in the app. Inside a ScrollView it
-# can use its own initial canvas height to measure the available space.
-stage="""<MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>"""
-result_branch="mode==='result'?\n      "+stage
-assert cases.count(result_branch)==1
-cases=cases.replace(result_branch, "['result','payout','timer','version'].includes(mode)?\n      "+
-                    stage.replace('<MatchStage ', "<MatchStage menuOpen={mode==='payout'||mode==='timer'} "))
 cases = cases.replace("'unlink','edit','region'", "'unlink','edit','edit-offline','edit-disconnect','region'").replace("network:online&&mode!=='undo-offline'", "network:online&&mode!=='edit-offline'&&mode!=='undo-offline'")
 cases = cases.replace('canvas.toDataURL()',json.dumps(png(icon)))
 backgrounds = json.loads(Path('static/backgrounds/catalog.json').read_text())
