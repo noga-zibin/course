@@ -33,6 +33,10 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   const user=await(await created).json();
   if(kind==='invite'){
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
+    const turn=page.getByTestId('history-status');
+    await expect(turn).toContainText(name);
+    await expect(turn).toBeInViewport({ratio:1});
+    await expect.poll(()=>turn.evaluate(node=>node.scrollHeight<=node.clientHeight+1 && node.scrollWidth<=node.clientWidth+1)).toBe(true);
   }else{
     await expect(page.getByRole('heading',{name:gameName,exact:true})).toBeInViewport();
     await expect(page.getByRole('button',{name:'Join match',exact:true})).toBeInViewport({ratio:1});
