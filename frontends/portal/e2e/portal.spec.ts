@@ -128,7 +128,10 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   await expect(page.getByRole('button',{name:'Find an open match',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true})).toBeVisible();
   const creation=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/matches');
-  await page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true}).click();
+  const invite=page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true});
+  await invite.scrollIntoViewIfNeeded();
+  await expect(invite).toBeInViewport({ratio:1});
+  await invite.click();
   await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Invite your friends to play',exact:true}).click();
   const submitted=await creation,body=submitted.postDataJSON();
   expect(body).toEqual({game_id:created.id,bet_per_player:0,turn_seconds:null,match_kind:'multiplayer',target_player_count:2,num_computer_opponents:0,client_match_id:expect.any(String)});
@@ -148,23 +151,32 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   await page.reload();
   await resumed;
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeVisible();
+  await page.getByTestId('match-code').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('match-code')).toHaveText(state.invite_code);
+  await expect(page.getByRole('button',{name:'Copy code',exact:true})).toBeInViewport({ratio:1});
   const inviteUrl=page.url();
   await expect(page).toHaveURL(new RegExp(`/match/${state.invite_code}$`));
   expect(await page.evaluate(id=>Object.keys(localStorage).filter(key=>key.startsWith('buildplay.shared.v1.')).some(key=>{const data=JSON.parse(localStorage.getItem(key)!);return data.selectedId===id&&data.responses?.[`/matches/${id}`]?.id===id;}),body.client_match_id)).toBe(true);
   const opened:string[]=[];page.on('request',request=>opened.push(new URL(request.url()).pathname));
   await page.goto('/portal#matches');
+  const waiting=page.getByTestId(`match-card-${selected}`);
+  await waiting.scrollIntoViewIfNeeded();
+  await expect(waiting.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
+  await expect(waiting.getByRole('button',{name:'Leave',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('Open matches you can join',{exact:true})).toHaveCount(0);
   expect(opened).not.toContain('/matches/open');expect(opened).not.toContain('/v2/matches/open');
   const guest=await account(request,'Copied link guest');
-  const guestContext=await browser.newContext({baseURL});
+  const guestContext=await browser.newContext({baseURL,viewport:page.viewportSize()!});
   try {
     const joined=await guestContext.newPage();
     await restore(joined,guest);
     await joined.goto(inviteUrl);
     await expect(joined.getByTestId('game-stage')).toBeVisible();
+    await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
     await expect(joined).toHaveURL(inviteUrl);
     await joined.reload();
     await expect(joined.getByTestId('game-stage')).toBeVisible();
+    await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
     await expect(joined).toHaveURL(inviteUrl);
   } finally { await guestContext.close(); }
 });
@@ -449,8 +461,12 @@ test('campaign arrival persists before login and attributes the guest signup',as
     const signup=await signupRequest;
     expect(signup.headers()['x-campaign-code']).toBe(key);
     expect(signup.headers()['authorization']).toBeUndefined();
+    await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByText('Loading games…',{exact:true})).toHaveCount(0);
     await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription(guestName));
     await page.reload();
+    await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByText('Loading games…',{exact:true})).toHaveCount(0);
     await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription(guestName));
     expect(await page.evaluate(()=>localStorage.getItem('game-platform.experiment-campaign.v1'))).toBe(key);
     const stats=await request.get('/admin/experiments',{headers:E2E_ADMIN_HEADERS});
