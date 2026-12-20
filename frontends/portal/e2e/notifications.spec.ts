@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import {logoutAndSignIn,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 
@@ -78,8 +78,7 @@ test('notification cards use the chat activity timestamp format',async({page,req
   const labels=['12:34 PM','Yesterday','Friday','Dec 1','Dec 31, 2025'];
   for(const [index,label] of labels.entries()){
     const card=page.getByTestId('notification-date-'+index);
-    await card.scrollIntoViewIfNeeded();
-    await expect(card).toBeInViewport({ratio:1});
+    await showFully(card);
     await expect(card.getByText(label,{exact:true})).toBeVisible();
     await expect(card.getByText(label,{exact:true})).toBeInViewport({ratio:1});
   }
@@ -131,8 +130,7 @@ test('a rejected enrollment from the previous account stays out of the next acco
   await selectDrawerItem(page,'account');
   const enabled=page.getByText('Enabled on this device',{exact:true});
   await expect(enabled).toBeVisible();
-  await enabled.scrollIntoViewIfNeeded();
-  await expect(enabled).toBeInViewport({ratio:1});
+  await showFully(enabled);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByText(marker,{exact:false})).toHaveCount(0);
   let report:any;
@@ -238,8 +236,7 @@ test('a free rematch starts with both players and the opponent can open it from 
     new URL(response.url()).pathname===`/matches/${match.id}/rematch`);
   await requester.getByTestId('match-menu-button').click();
   const rematchButton=requester.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Play again',exact:true});
-  await rematchButton.scrollIntoViewIfNeeded();
-  await expect(rematchButton).toBeInViewport({ratio:1});
+  await showFully(rematchButton);
   await rematchButton.click();
   const rematch=await created;expect(rematch.ok()).toBeTruthy();const next=await rematch.json();
   expect(next.status).toBe('ongoing');
