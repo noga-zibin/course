@@ -121,6 +121,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   const alive = useRef(true), revision = useRef(0), renderedRevision = useRef(-1), sent = useRef(false);
   const local = useRef<Json>(null), latest = useRef<StateMessage | null>(null), lastPaint = useRef<StateMessage | null>(null);
   const sceneRef = useRef<Scene>({}), queue = useRef(Promise.resolve());
+  const pendingSubmission = useRef<number | null>(null);
   const movePulses = useRef<{moveCount:number;pieces:Map<string,string>}|null>(null);
   const lastResponse = useRef<PresentationResult | null>(null);
   const lastTimelineKey = useRef<string | undefined>(undefined);
@@ -396,7 +397,10 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
           prepare_scene_ms:Math.round(prepared.prepareSceneMs),
           apply_scene_ms:Math.max(0,Math.round(performance.now()-started-prepared.gameUiMs-prepared.prepareSceneMs)),
         });
-        await callbacks.current.onMove(copy(result.make_move));return true;
+        pendingSubmission.current=atRevision;
+        try { await callbacks.current.onMove(copy(result.make_move)); }
+        finally { if(pendingSubmission.current===atRevision)pendingSubmission.current=null; }
+        return true;
       }
       catch (reason) {
         if(atRevision===revision.current){sent.current=false;setBusy(false);}
@@ -443,6 +447,13 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
     // motion wait gives it a chance to fire into the new scene.
     autoAdvance.interrupt();
     revision.current++;const atRevision=revision.current;
+    // The submitted turn is already painted. Its network acknowledgement
+    // must not hold a read-only history seek behind the POST. A new revision
+    // invalidates queued events, and the match still owns the input lock.
+    if(incoming.replay && pendingSubmission.current!==null){
+      pendingSubmission.current=null;
+      queue.current=Promise.resolve();
+    }
     sent.current=false;select(null);showPreview(null);dragFrames.finish('cancelled');gesture.current=null;setDrag(null);
     queue.current=queue.current.catch(()=>{}).then(async()=>{
       await waitForMotion();
