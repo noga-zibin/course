@@ -1332,7 +1332,8 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
     def materials(operation, draft, **details):
         calls.append(operation)
         if operation == "rehearse":
-            return {"turns": [{"move": {}, "player": "one", "after": {"outcome": {}}}], "initial_view": {}}
+            return {"turns": [{"move": {}, "player": "one", "after": {"outcome": {}}}],
+                    "initial_view": {}, "caption_move_numbers": [1], "caption_evidence": [[]]}
         assert "assets" in draft["declarative_ui"]
         return {"_review_scenes": {}, "images": [{"svg": COVER_SVG}],
                 "walkthrough": {"steps": [{"text": text} for text in details["captions"]]}}
@@ -1355,7 +1356,7 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
                                 svg_assets_json=json.dumps({"mark": COVER_SVG}), motion_json="{}",
                                 strings_json='{"server_illegal_move":"Illegal move"}',
                                 helpers="", reduce="return {scene:{}};", ui_instructions="Tap.",
-                                cover_svg=COVER_SVG, captions=["Goal", "One", "Two", "Three", "End"])
+                                cover_svg=COVER_SVG, captions=["Goal", "End"])
             turn = advance(json.dumps(presentation))
             assert isinstance(turn, ReviewTurn), turn
             assert turn.inputs == preview
@@ -1371,7 +1372,7 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
         assert isinstance(revised, ReviewTurn)
         changes = [{"field": "ui_instructions", "find": "a square", "source": "an empty square"}] if last_edit else []
         prompt, schema = advance(json.dumps({"changes": changes, "captions": []}))
-        assert schema["properties"]["es"]["properties"]["captions"]["minItems"] == 5
+        assert schema["properties"]["es"]["properties"]["captions"]["minItems"] == 2
         assert ("Tap an empty square." if last_edit else "Tap a square.") in prompt
         assert call_tool("read_game_draft", {"fields": ["match_display", "name", "description", "rules"]}) == {
             "match_display": {"fixed_frame": True}, "name": "Example", "description": "Desc", "rules": "Rules"}
@@ -1403,7 +1404,8 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
 
     def materials(operation, draft, **details):
         if operation == "rehearse":
-            return {"turns": [{"move": {}, "player": "one", "after": {"outcome": {}}}], "initial_view": {}}
+            return {"turns": [{"move": {}, "player": "one", "after": {"outcome": {}}}],
+                    "initial_view": {}, "caption_move_numbers": [1], "caption_evidence": [[]]}
         ui = draft["declarative_ui"]
         checks.append(ui["ui_code"])
         if "return {scene:{}}" not in ui["ui_code"]:
@@ -1426,7 +1428,7 @@ def test_rejected_presentation_resumes_with_a_checked_reducer_edit(monkeypatch):
                                 piece_types_json='{"mark":{"shape":"circle"}}',
                                 svg_assets_json="{}", motion_json="{}", strings_json='{"server_illegal_move":"Illegal move"}',
                                 helpers="", reduce="return;", ui_instructions="Tap.",
-                                cover_svg=COVER_SVG, captions=["Goal", "One", "Two", "Three", "End"])
+                                cover_svg=COVER_SVG, captions=["Goal", "End"])
             prompt, schema = advance(json.dumps(presentation))
             assert schema is game_builder.PRESENTATION_REPAIR and "no JSON for ui_event" in prompt
             raise game_builder.TransientBuildError("The game builder timed out.")
