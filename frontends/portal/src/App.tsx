@@ -467,7 +467,13 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       try {
         await bootstrap;
         const restored=portal.getSnapshot().selectedMatch;
-        if(!url&&restored)pageHistory.write(matchPath(restored.id),true);
+        // A resumed board has no prior in-memory history after process
+        // death. Back should return to its saved match card, and Forward
+        // should reopen it. Explicit launch links keep their own entry.
+        if(!url&&restored){
+          pageHistory.write(portalPath('matches'),true);
+          pageHistory.write(matchPath(restored.id));
+        }
       } finally {if(matchId)setOpeningLink(false);}
     }else{
       const url=window.location.href;
