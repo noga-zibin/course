@@ -1,20 +1,14 @@
-import {test, expect,type Locator,type Page} from '@playwright/test';
-import {createUser, loginAs} from './helpers';
+import {test, expect,type Page} from '@playwright/test';
+import {createUser, loginAs, showFully} from './helpers';
 async function openFilters(page:Page){await page.getByRole('button',{name:'Filters',exact:true}).click();}
 async function showItems(page:Page){await page.getByRole('button',{name:'Show items',exact:true}).click();}
 async function openMore(page:Page,name:string){await page.getByRole('button',{name:'More',exact:true}).click();await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();}
-
-async function showStoreControl(control: Locator) {
-  await control.evaluate(node => node.scrollIntoView({block: 'center', inline: 'nearest'}));
-  await expect(control).toBeVisible();
-  await expect(control).toBeInViewport({ratio: 1});
-}
 
 async function closeCompactPreview(page: Page) {
   if (page.viewportSize()!.width >= 1000) return;
   const review = page.getByRole('dialog', {name: 'Review your look'});
   await expect(review.getByText('Preview only · not equipped', {exact: true})).toBeInViewport();
-  await showStoreControl(review.getByTestId('store-apply-look'));
+  await showFully(review.getByTestId('store-apply-look'));
   await review.getByRole('button', {name: 'Close dialog', exact: true}).click();
 }
 
@@ -161,7 +155,7 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-item-details').getByText('Profile size',{exact:true})).toBeVisible();
   expect(applied).toEqual([]);
   const details=page.getByTestId('store-item-details');
-  await showStoreControl(details.getByRole('button',{name:'Remove favorite',exact:true}));
+  await showFully(details.getByRole('button',{name:'Remove favorite',exact:true}));
   await details.getByRole('button',{name:'Try in my look',exact:true}).click();
   await closeCompactPreview(page);
   await openMore(page,'Collections');
@@ -172,13 +166,13 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-collection-ocean')).toContainText('Leafy Seadragon');
   await page.getByTestId('store-collection-ocean').getByRole('button',{name:'Try complete look',exact:true}).click();
   await expect(page.getByTestId('store-apply-look')).toBeDisabled();
-  await showStoreControl(page.getByTestId('store-apply-look'));
+  await showFully(page.getByTestId('store-apply-look'));
   expect(applied).toEqual([]);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByTestId('store-collection-blossom').getByRole('button',{name:'Try complete look',exact:true}).click();
   await expect(page.getByTestId('store-look-review')).toBeVisible();
   await expect(page.getByTestId('store-apply-look')).toHaveText('Buy & wear · 355 tokens');
-  await showStoreControl(page.getByTestId('store-apply-look'));
+  await showFully(page.getByTestId('store-apply-look'));
   expect(applied).toEqual([]);
   await page.getByTestId('store-apply-look').click();
   await expect(page.getByTestId('store-look-review')).toHaveCount(0);
@@ -198,7 +192,7 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-item-frame-blossom')).toHaveCount(0);
   await expect(page.locator('[data-testid^="store-item-frame-"]').first()).toHaveAttribute('data-testid','store-item-frame-bronze');
   await openMore(page, 'Owned');
-  await showStoreControl(page.getByTestId('store-item-frame-blossom'));
+  await showFully(page.getByTestId('store-item-frame-blossom'));
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
 
@@ -218,8 +212,7 @@ test('shop claims existing pass goals and refreshes ownership',async({page,reque
   await openMore(page,'Owned');
   await expect(page.getByTestId('store-item-frame-bronze')).toBeVisible();
   const ownedFrame=page.getByTestId('store-item-frame-bronze');
-  await ownedFrame.scrollIntoViewIfNeeded();
-  await expect(ownedFrame).toBeInViewport({ratio:1});
+  await showFully(ownedFrame);
 });
 
 test('shop backgrounds preview safely and saved looks survive reload before explicit application',async({page,request,baseURL})=>{
@@ -258,17 +251,15 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   await page.getByRole('button',{name:'Save current look',exact:true}).click();
   const savedLook=page.getByTestId('store-saved-looks').getByText('Forest',{exact:true});
   const loadLook=page.getByRole('button',{name:'Load look',exact:true});
-  await loadLook.evaluate(node=>node.scrollIntoView({block:'center',inline:'center'}));
+  await showFully(loadLook);
   await expect(savedLook).toBeInViewport({ratio:1});
   await page.reload();await openMore(page,'Saved looks');
-  await loadLook.evaluate(node=>node.scrollIntoView({block:'center',inline:'center'}));
-  await expect(loadLook).toBeInViewport({ratio:1});
+  await showFully(loadLook);
   await expect(savedLook).toBeInViewport({ratio:1});
   await loadLook.click();
   await expect(page.getByTestId('store-look-review')).toContainText('75 tokens');
   const applyLook=page.getByTestId('store-apply-look');
-  await applyLook.evaluate(node=>node.scrollIntoView({block:'center',inline:'center'}));
-  await expect(applyLook).toBeInViewport({ratio:1});
+  await showFully(applyLook);
   expect(applied).toBe(0);
   await applyLook.click();await expect(page.getByTestId('store-look-review')).toHaveCount(0);
   const balance=page.getByTestId('store-token-balance');
@@ -283,8 +274,7 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   await accountDialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Delete saved look',exact:true}).click();
   const emptyLooks=page.getByText('Your saved looks will appear here.',{exact:true});
-  await emptyLooks.scrollIntoViewIfNeeded();
-  await expect(emptyLooks).toBeInViewport({ratio:1});
+  await showFully(emptyLooks);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
 
@@ -302,8 +292,7 @@ test('shop cosmetic pass groups wins first and orders targets within each group'
   await expect(page.getByTestId('store-pass-ten-games').getByRole('img',{name:'Capybara',exact:true})).toBeVisible();
   for(const id of [...winIds,'store-pass-ten-games','store-pass-seven-day-streak']){
     const card=page.getByTestId(id!);
-    await card.scrollIntoViewIfNeeded();
-    await expect(card).toBeInViewport({ratio:1});
+    await showFully(card);
     await expect(card.getByRole('button',{name:'Keep playing',exact:true})).toBeDisabled();
   }
 });
@@ -322,15 +311,15 @@ test('shop collection reward is explicit, refreshes the wallet and remains claim
   const claim=blossom.getByRole('button',{name:'Claim 25 tokens',exact:true});
   const receipt=blossom.getByText('Reward claimed',{exact:true});
   await expect(claim).toBeEnabled();
-  await showStoreControl(claim);
+  await showFully(claim);
   expect(claims).toBe(0);
   await claim.click();
-  await showStoreControl(receipt);
+  await showFully(receipt);
   const balance=page.getByTestId('store-token-balance');
   await expect(balance).toContainText('525');
-  await showStoreControl(balance);
+  await showFully(balance);
   await page.reload();await openMore(page,'Collections');
-  await showStoreControl(receipt);
+  await showFully(receipt);
   await expect(claim).toHaveCount(0);
   expect(claims).toBe(1);
 });

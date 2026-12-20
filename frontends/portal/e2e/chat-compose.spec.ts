@@ -1,4 +1,4 @@
-import {stubEmptyInbox} from './helpers';
+import {showFully,stubEmptyInbox} from './helpers';
 import {expect,test,type Page} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createGame,createUser,currentMatchId,loginAs,selectDrawerItem,uniqueName} from './helpers';
@@ -908,8 +908,7 @@ test('the chat game picker fills with favorites first and paginates past duplica
   await expect(page.getByRole('button',{name:'Solo favorite',exact:true})).toHaveCount(0);
   // The picker has its own scroll area. Text assertions include offscreen rows.
   for(const suggestion of await suggestions.all()){
-    await suggestion.scrollIntoViewIfNeeded();
-    await expect(suggestion).toBeInViewport({ratio:1});
+    await showFully(suggestion);
   }
   expect(requested).toEqual([
     'favorites:limit=12','favorites:limit=11&cursor=favorite-tail',

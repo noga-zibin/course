@@ -1,4 +1,4 @@
-import {selectDrawerItem,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 import policy from '../src/platform/privacy-policy.json';
@@ -20,8 +20,7 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   await page.getByRole('button',{name:'Edit profile',exact:true}).click();
   const draft=page.getByRole('textbox',{name:'Display name',exact:true});
   await draft.fill('Unsubmitted privacy profile draft');
-  await draft.scrollIntoViewIfNeeded();
-  await expect(draft).toBeInViewport({ratio:1});
+  await showFully(draft);
   await page.getByRole('button',{name:'Privacy',exact:true}).click();
   const content=page.getByTestId('privacy-policy-content');
   await expect(content).toBeVisible();
@@ -44,8 +43,7 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   await page.getByRole('button',{name:'Close dialog',exact:true}).last().click();
   await expect(content).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toBeVisible();
-  await draft.scrollIntoViewIfNeeded();
-  await expect(draft).toBeInViewport({ratio:1});
+  await showFully(draft);
   await expect(draft).toHaveValue('Unsubmitted privacy profile draft');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Single-player matches',exact:true})).toBeVisible();
@@ -67,8 +65,7 @@ test('players can read Privacy offline from the translated account dialog',async
   const phrases=copy as Record<string,Record<string,string>>;
   for(const source of ['How we use it',retention]){
     const section=content.getByText(phrases[source].fr,{exact:true});
-    await section.scrollIntoViewIfNeeded();
-    await expect(section).toBeInViewport({ratio:1});
+    await showFully(section);
   }
   await page.getByRole('button',{name:copy['Close dialog'].fr,exact:true}).last().click();
   await expect(content).toHaveCount(0);

@@ -5,6 +5,14 @@ import {expect,type APIRequestContext,type Locator,type Page} from '@playwright/
 export const E2E_ADMIN_HEADERS={Accept:'application/json',Authorization:'Bearer e2e-test-master'};
 export const uniqueName=(prefix:string)=>`${prefix} ${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
+// Scrolling to the nearest edge can leave a fractional row clipped at
+// mobile device scales. Center the control and still require every pixel.
+export async function showFully(control: Locator) {
+  await control.evaluate(node => node.scrollIntoView({block: 'center', inline: 'nearest'}));
+  await expect(control).toBeVisible();
+  await expect(control).toBeInViewport({ratio: 1});
+}
+
 export async function expectReplyAboveKeyboard(page:Page,input:Locator,send:Locator) {
   const visibleHeight=320;
   const setViewport=async (top:number,event:'resize'|'scroll')=>{
