@@ -357,3 +357,29 @@ def test_post_release_timings_include_queue_and_distinguish_advisories(capsys):
     jobs[3]["conclusion"] = "failure"
     assert timing.summary(run, jobs[:-1], None) == 4
     assert "5 of 23 jobs need review" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("case, expected_calls, status", [
+    ("startup", 2, 0), ("twice", 2, 7), ("assertion", 1, 7),
+    ("captured", 1, 7), ("running", 1, 7), ("connected", 1, 0),
+])
+def test_maestro_recovery_only_before_first_command(tmp_path, case, expected_calls, status):
+    import os
+    import subprocess
+    (tmp_path / "shots").mkdir()
+    script = tmp_path / "fake-maestro.sh"
+    script.write_text("""
+echo started >> calls
+if [[ $1 == connected ]] || [[ $1 == startup && $(wc -l < calls) == 2 ]]; then exit 0; fi
+if [[ $1 == assertion ]]; then echo 'Assertion failed'; exit 7; fi
+if [[ $1 == captured ]]; then mkdir shots/takeScreenshot; fi
+if [[ $1 == running ]]; then echo 'Running on iPhone'; fi
+echo 'LocalXCTestInstaller$IOSDriverTimeoutException'
+echo 'at MaestroSessionManager.newSession(MaestroSessionManager.kt:106)'
+exit 7
+""")
+    result = subprocess.run(["bash", ROOT / "scripts/chat-visual/start-driver.sh", "bash", script, case],
+                            cwd=tmp_path, env=dict(os.environ, RUNNER_TEMP=str(tmp_path),
+                                                   GITHUB_WORKSPACE=str(tmp_path)))
+    assert result.returncode == status
+    assert len((tmp_path / "calls").read_text().splitlines()) == expected_calls
