@@ -142,6 +142,7 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
 
 test('analytics series selection isolates, combines and restores lines',async({page,request,isMobile})=>{
   await loginAs(page,await createUser(request,uniqueName('Series')));
+  await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
   const ranges:number[]=[];
   await page.route('**/users/me/analytics?*',route=>{
     const params=new URL(route.request().url()).searchParams;
@@ -159,11 +160,14 @@ test('analytics series selection isolates, combines and restores lines',async({p
   await page.getByRole('button',{name:'Platform',exact:true}).click();
   const chart=page.getByTestId('analytics-chart'),paths=chart.locator('svg path');
   const web=page.getByTestId('analytics-series-web'),android=page.getByTestId('analytics-series-android');
+  const plot=page.getByTestId('analytics-plot');
   await expect(paths).toHaveCount(3);
   const beforeSelection=ranges.length;
   const webColor=await paths.nth(1).getAttribute('stroke');
   const webRow={position:{x:110,y:158}};
-  await chart.scrollIntoViewIfNeeded();
+  await plot.scrollIntoViewIfNeeded();
+  await expect(chart).toBeInViewport({ratio:1});
+  await expect(web).toBeInViewport({ratio:1});
   if(!isMobile){
     const box=(await chart.boundingBox())!;
     await page.mouse.move(box.x+110,box.y+158);
@@ -182,7 +186,7 @@ test('analytics series selection isolates, combines and restores lines',async({p
   await android.click();
   await expect(paths).toHaveCount(2);
   await expect(paths.nth(1)).toHaveAttribute('stroke',webColor!);
-  await test.info().attach('Selected series',{body:await page.getByTestId('analytics-plot').screenshot(),contentType:'image/png'});
+  await test.info().attach('Selected series',{body:await plot.screenshot(),contentType:'image/png'});
   if(isMobile)await web.tap();else await web.press('Enter');
   await expect(paths).toHaveCount(1);
   await expect(android).toHaveAttribute('aria-pressed','true');
@@ -194,6 +198,8 @@ test('analytics series selection isolates, combines and restores lines',async({p
   await expect(page.getByTestId('analytics-table').getByText('iOS',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Graph',exact:true}).click();
   await expect(paths).toHaveCount(1);
+  await plot.scrollIntoViewIfNeeded();
+  await expect(web).toBeInViewport({ratio:1});
   await android.click();
   await expect(paths).toHaveCount(3);
   await expect(android).toHaveAttribute('aria-pressed','false');
@@ -233,13 +239,19 @@ test.describe('analytics date ranges',()=>{
     await apply.click();
     await expect.poll(()=>ranges.at(-1)).toEqual([minutes('2025-08-01T04:00Z'),minutes('2025-09-01T03:59Z')]);
     await expect(range).toContainText('2025');
-    await expect(page.getByTestId('analytics-plot')).toContainText('Peak live users per 1 day');
+    const plot=page.getByTestId('analytics-plot');
+    await expect(plot).toContainText('Peak live users per 1 day');
     await expect(page.getByTestId('analytics-new-users')).toHaveText('31');
     await expect(page.getByTestId('analytics-acquisition-google')).toContainText('31');
-    await test.info().attach('Monthly graph',{body:await page.getByTestId('analytics-plot').screenshot(),contentType:'image/png'});
+    await plot.scrollIntoViewIfNeeded();
+    await expect(plot).toBeInViewport({ratio:1});
+    await test.info().attach('Monthly graph',{body:await plot.screenshot(),contentType:'image/png'});
     await page.getByRole('button',{name:'Table',exact:true}).click();
     await expect(page.getByTestId('analytics-table')).toContainText('937');
     await expect(page.getByText('Unique user counts are estimates.')).toBeVisible();
+    const google=page.getByTestId('analytics-acquisition-google');
+    await google.scrollIntoViewIfNeeded();
+    await expect(google).toBeInViewport({ratio:1});
     await page.getByRole('button',{name:'Graph',exact:true}).click();
     await page.getByRole('button',{name:'Zoom out',exact:true}).click();
     await expect.poll(()=>ranges.at(-1)![1]-ranges.at(-1)![0]+1).toBe(62*1440);

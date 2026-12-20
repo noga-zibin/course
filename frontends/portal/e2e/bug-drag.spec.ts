@@ -170,6 +170,11 @@ test('the docked match remote frees the board in focus mode and its compact cont
     }).toBeLessThan(1);
   }
   if(isMobile)await bug.tap();else await bug.click();
-  await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeVisible();
-  await expect(page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true})).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Remove screenshot',exact:true})).toBeInViewport({ratio:1});
+  const preview=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
+  await preview.evaluate(element=>(element as HTMLImageElement).decode());
+  await preview.scrollIntoViewIfNeeded();
+  await expect(preview).toBeInViewport({ratio:0.25});
+  await expect(page.getByRole('button',{name:'Send report',exact:true})).toBeInViewport({ratio:1});
 });
