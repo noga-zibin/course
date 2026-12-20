@@ -151,6 +151,30 @@ def test_incomplete_chat_fails_and_keeps_other_devices_for_review(tmp_path, monk
     assert 'missing capture' in (output/'index.html').read_text()
 
 
+@pytest.mark.parametrize('record', [None, '{', '[{"failure":"stale frame"}]'])
+def test_action_failure_blocks_even_if_all_pixels_match_and_keeps_siblings(tmp_path, monkeypatch, record):
+    monkeypatch.setattr(screens, 'inventory', lambda: (['thread'], []))
+    monkeypatch.setattr(screens, 'normalize', lambda *args: Image.new('RGB', (10, 10), 'navy'))
+    manifest = tmp_path / 'comparison-sheets/cases.json'
+    manifest.parent.mkdir()
+    manifest.write_text('{"chat":{"thread":"Thread"}}')
+    expected = tmp_path / 'expected'
+    for platform in screens.PLATFORMS:
+        folder = tmp_path / f'paired-{platform}-phone'
+        folder.mkdir()
+        (folder / '000.png').touch()
+        if platform != 'ios' or record is not None:
+            (folder / 'errors.json').write_text(record if platform == 'ios' else '[]')
+        (expected / platform).mkdir(parents=True)
+        Image.new('RGB', (10, 10), 'navy').save(expected / platform / 'thread.webp', lossless=True)
+    report = tmp_path / 'review'
+    assert screens.run('phone', tmp_path, expected, report) == 1
+    assert json.loads((report / 'changes.json').read_text()) == {}
+    assert 'paired-ios-phone' in (report / 'action-failures.json').read_text()
+    assert 'paired-ios-phone' in (report / 'index.html').read_text()
+    assert (report / 'current/android/thread.webp').is_file()
+
+
 def test_only_exact_reviewed_ios_word_suggestions_can_vary():
     for size, area in screens.PREDICTIONS.items():
         choices = list((screens.ROOT / 'ios-predictions' / size).glob('*.webp'))

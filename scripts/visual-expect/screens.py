@@ -47,8 +47,6 @@ def captures(size, folder):
         # missing capture while retaining the other devices for inspection.
         if actual - expected - ({'debug.png'} if expected - actual else set()):
             raise ValueError(f'{base}: unexpected captures')
-        if actual and json.loads((base/'errors.json').read_text()) != []:
-            raise ValueError(f'{base}: UI action failed')
         for i, key in enumerate(keys):
             filename = f'{i:03}.png'
             yield platform, slug(key), base / filename if filename in actual else None
@@ -127,10 +125,28 @@ def compare(before, after, platform):
 
 
 
-def gallery(size, output, seen, changes):
+def action_failures(size, folder):
+    # An interrupted runner can leave usable PNGs but no completion record.
+    # Block release while still comparing that device and all its siblings.
+    failures = []
+    for platform in PLATFORMS:
+        base = folder / f'paired-{platform}-{size}'
+        if not any(base.glob('*.png')):
+            continue  # captures() reports every missing image
+        try:
+            errors = json.loads((base/'errors.json').read_text())
+        except (OSError, ValueError):
+            failures.append(f'{base.name}: missing or invalid errors.json')
+        else:
+            if errors != []:
+                failures.append(f'{base.name}: UI action failed, inspect errors.json')
+    return failures
+
+
+def gallery(size, output, seen, changes, failures):
     """Keep matching siblings beside a change, including unchanged platforms."""
     from html import escape
-    rows = []
+    rows = [f'<p role="alert">{escape(message)}</p>' for message in failures]
     for name in sorted({item.split('/', 1)[1] for item in changes}):
         rows.append(f'<h2>{escape(name)}</h2><div>')
         for platform in PLATFORMS:
@@ -197,12 +213,16 @@ def run(size, folder, expected, output):
             dest = output / 'before' / item
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes((expected/item).read_bytes())
-    gallery(size, output, seen, changes)
+    failures = action_failures(size, folder)
+    for message in failures:
+        print(message)
+    gallery(size, output, seen, changes, failures)
+    (output/'action-failures.json').write_text(json.dumps(failures, indent=2)+'\n')
     (output/'changes.json').write_text(json.dumps(changes, indent=2)+'\n')
     print(f'{size} · {len(seen)} checked · {len(changes)} changes')
     for item, reason in list(changes.items())[:15]:
         print(f'- `{item}` · {reason}')
-    if changes:
+    if changes or failures:
         print('Inspect visual-'+size+' before, current and diff alongside all three platforms. See scripts/visual-expect/README.md.')
         return 1
     return 0
