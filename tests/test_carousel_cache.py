@@ -28,9 +28,17 @@ def setup_catalog():
     return store, api, owner, template, clock, jobs
 
 
-def test_carousel_cache_is_shared_and_keeps_serving_during_background_refresh():
+@pytest.mark.parametrize("expire_weekly", [False, True])
+def test_carousel_cache_is_shared_and_keeps_serving_during_background_refresh(expire_weekly):
     store, api, owner, game, clock, jobs = setup_catalog()
     try:
+        # The weekly-player query has its own one-second read cache.
+        # Control its clock and scheduler independently so runner load
+        # cannot race the assertion on the catalog refresh below.
+        read_time = [store._cache._clock()]
+        reads = []
+        store._cache._clock = lambda: read_time[0]
+        store._cache._submit = reads.append
         # A normal edit may both rewrite and remove stored code chunks.
         # Neither operation changes public catalog visibility.
         svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="blue"/></svg>'
@@ -57,6 +65,8 @@ def test_carousel_cache_is_shared_and_keeps_serving_during_background_refresh():
             query.assert_not_called()
 
             clock[0] = 181
+            if expire_weekly:
+                read_time[0] += 2
             assert api.ok('GET', path) == before
             assert len(jobs) == 1
             loading, release = threading.Event(), threading.Event()
@@ -85,7 +95,11 @@ def test_carousel_cache_is_shared_and_keeps_serving_during_background_refresh():
             assert refreshed['version'] == game.version
             assert refreshed['cover_url'] != cover_url
             assert api.client.get(refreshed['cover_url']).text == new_svg
-            assert query.call_count == 1
+            assert [call.args[0] for call in query.call_args_list] == ['games']
+            assert len(reads) == int(expire_weekly)
+            if expire_weekly:
+                reads.pop()()
+                assert [call.args[0] for call in query.call_args_list] == ['games', 'weekly_players']
     finally:
         api.client.close()
         store.close()
