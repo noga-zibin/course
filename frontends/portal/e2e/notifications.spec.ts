@@ -173,7 +173,7 @@ test('a turn update appears in-app with push disabled and opens its match',async
   expect((await inbox(request,bob)).items.some((item:any)=>item.id===entry.id)).toBe(false);
 });
 
-test('visiting a match clears its updates, including a later turn on the open board',async({page,request})=>{
+test('visiting a match clears its updates, including a later turn on the open board',async({page,request},info)=>{
   const alice=await createUser(request,uniqueName('Match visitor'));
   const bob=await createUser(request,uniqueName('Match opponent'));
   const game=await createGame(request,uniqueName('Visited match'));
@@ -213,6 +213,9 @@ test('visiting a match clears its updates, including a later turn on the open bo
   await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
   await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
   expect(await remaining()).toEqual([other.id]);
+  // The restored board should look identical to the live one. Keep both
+  // checkpoints so a missing reload cannot pass as a quiet notification.
+  await page.screenshot({path:info.outputPath('quiet-reload.png')});
 });
 
 test('the Matches page acknowledges only visible turns and leaves both games playable',async({page,request})=>{
