@@ -300,8 +300,13 @@ test('partial catalogs retain the required collection size and show an initial f
   await page.goto('/portal#store');
   await openMore(page,'Collections');
   const card=page.getByTestId('store-collection-snow-day');
-  await expect(card.getByTestId('store-avatar-initial')).toHaveText(/\S/);
-  await expect(card).toContainText('0 of 4 owned');
-  await expect(card.getByRole('button',{name:'Try complete look'})).toBeDisabled();
+  await card.scrollIntoViewIfNeeded();
+  const initial=card.getByTestId('store-avatar-initial');
+  await expect(initial).toHaveText('S');
+  await expect(initial).toBeInViewport({ratio:1});
+  await expect(card.getByText('0 of 4 owned',{exact:true})).toBeInViewport({ratio:1});
+  const tryLook=card.getByRole('button',{name:'Try complete look'});
+  await expect(tryLook).toBeDisabled();
+  await expect(tryLook).toBeInViewport({ratio:1});
   await expect(card).not.toContainText('Loading reward…');
 });

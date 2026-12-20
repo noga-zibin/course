@@ -188,9 +188,13 @@ test('the Matches page acknowledges only visible turns and leaves both games pla
   const unread=async()=>(await inbox(request,player)).items.map((entry:any)=>'match-card-'+entry.match_id);
   await expect.poll(unread).toEqual([second]);
   await expect(page.getByTestId('match-menu-button').getByText('2',{exact:true})).toBeVisible();
+  await expect(cards.first().getByRole('button',{name:'Open match',exact:true})).toBeEnabled();
   await cards.last().scrollIntoViewIfNeeded();
   await expect.poll(unread).toEqual([]);
   await expect(page.getByTestId('match-menu-button')).toHaveText('');
+  const openSecond=cards.last().getByRole('button',{name:'Open match',exact:true});
+  await expect(openSecond).toBeEnabled();
+  await expect(openSecond).toBeInViewport({ratio:1});
   expect(await unreadTurns(request,player)).toBe(0);
   await page.reload();
   await expect(cards).toHaveCount(2);
