@@ -33,7 +33,7 @@ function GameCard({game, height}: {game: Game; height: number}) {
   return <Card style={[s.gameCard,{height}]}><Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={copyText("Play {v0}",{v0:game.name})} onPress={()=>run(()=>openGame(game.id))} style={({pressed})=>({flex:1,gap:12,opacity:pressed?.75:1})}>
     <GameCover uri={game.cover_url?new URL(game.cover_url,p.baseUrl).href:undefined} label={playerText(game.name)}/>
     <Copy accessibilityRole="header" numberOfLines={2} style={s.gameCardTitle}>{game.name}</Copy><Copy small muted numberOfLines={3}>{game.description}</Copy>
-    {Boolean(game.allowed_player_counts?.length)&&<Copy small numberOfLines={1} style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:game.allowed_player_counts.join(', '))}</Copy>}
+    {Boolean(game.allowed_player_counts?.length)&&<Copy small numberOfLines={1} style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:[...game.allowed_player_counts].sort((a,b)=>a-b).join(', '))}</Copy>}
     <GameCardRating gameId={game.id} ratable={game.renderer_type!=='html'}/>
   </Pressable><Row><Button compact onPress={()=>run(()=>openGame(game.id))}>{copyText("Play")}</Button></Row></Card>;
 }
@@ -288,7 +288,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   };
   const hasInstructions=[game.tutorial_text,game.game_logic_rules,game.game_ui_rules]
     .some(value=>typeof value==='string'&&value.trim());
-  const counts=game.allowed_player_counts;
+  const counts=[...game.allowed_player_counts].sort((a,b)=>a-b);
   const multiplayerCounts=counts.filter(count=>count>1);
   const defaultPlayers=multiplayerCounts.length?Math.min(...multiplayerCounts):counts[0];
   const players=selectedPlayers!==null&&counts.includes(selectedPlayers)?selectedPlayers:defaultPlayers;

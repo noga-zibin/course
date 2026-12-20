@@ -112,6 +112,8 @@ test('a rejected local move shows feedback without filing a game report',async({
   await expect(stage.getByText('Wrong player',{exact:true})).toBeVisible();
   await expect(page.getByText('Wrong player',{exact:true})).toHaveCount(1);
   await expect(stage.getByRole('button',{name:'Advance',exact:true})).toBeEnabled();
+  await expect(stage.getByText('Painted move 0',{exact:true})).toBeInViewport({ratio:1});
+  await expect(stage.getByText('Wrong player',{exact:true})).toBeInViewport({ratio:1});
   await expect.poll(()=>reports).toBe(0);
 });
 
@@ -122,6 +124,7 @@ test('game details show a shared player count and align play actions',async({pag
   const cards=page.locator('[data-testid="play-computer"], [data-testid="play-online"], [data-testid="play-pass"]');
   const fourPlayers=page.getByRole('button',{name:'Players: 4',exact:true});
   await expect(page.getByRole('button',{name:'Players: 2',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('button',{name:/^Players: /})).toHaveText(['2','4']);
   await expect(cards).toHaveCount(3);
   expect(await fourPlayers.evaluate(button=>Boolean(button.compareDocumentPosition(document.querySelector('[data-testid="play-computer"]')!)&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await fourPlayers.click();
@@ -141,9 +144,10 @@ test('game details show a shared player count and align play actions',async({pag
   await expect(multiplayer.getByRole('button',{name:/^(?:Entry per player|Tokens per person): /}).first()).toBeVisible();
   await expect(multiplayer.getByRole('button',{name:/^Time per move: /}).first()).toBeVisible();
   const request=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/matches');
-  await multiplayer.getByRole('button',{name:'Invite your friends to play',exact:true}).click();
+  await multiplayer.getByRole('button',{name:'Invite your friends to play',exact:true}).click()
+    .then(()=>expect(page.getByTestId('match-code')).toHaveText('abcd'));
   expect((await request).postDataJSON()).toMatchObject({game_id:fixture.id,match_kind:'multiplayer',target_player_count:4});
-  await expect(page.getByTestId('match-code')).toHaveText('abcd');
+  await expect(page.getByTestId('match-details')).toContainText('0 moves · 1 player · Multiplayer');
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
   const seats=page.getByText(/^1 of 4 seats filled/);
   await expect(page.getByText('This game needs 2, 4 players.',{exact:true})).toBeVisible();
@@ -197,7 +201,9 @@ test('clicking a scene action submits edits made in browser text fields',async({
   };
   await page.route(url=>/^\/games\/practice-seat-fixture(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:game}));
   await page.goto('/portal#game=practice-seat-fixture');
-  await page.getByTestId('play-pass').getByRole('button').click();
+  const pass=page.getByTestId('play-pass').getByRole('button');
+  await showFully(pass);
+  await pass.click();
   await expect(page).toHaveURL(/#match=local-/);
   const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
   await page.getByRole('button',{name:'I’m ready',exact:true}).click();
@@ -212,6 +218,8 @@ test('clicking a scene action submits edits made in browser text fields',async({
   const card=page.getByTestId(`match-card-${id}`);
   await card.scrollIntoViewIfNeeded();
   await expect(card).toBeInViewport({ratio:1});
+  await expect(card.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
+  await expect(card.getByText('Saved in the cloud',{exact:true})).toBeInViewport({ratio:1});
   expect((await savedMatch(page,id))?.move_count).toBe(1);
 });
 
@@ -226,6 +234,7 @@ test('fixed-count and solo games skip the selector and mixed games default above
   await expect(page.getByTestId('play-computer')).toBeVisible();await expect(page.getByTestId('play-pass')).toBeVisible();
   await expect(page.getByRole('button',{name:/^Players: /})).toHaveCount(0);
   await page.goto('/portal#game=practice-mixed');
+  await expect(page.getByRole('button',{name:/^Players: /})).toHaveText(['1','3','4']);
   await expect(page.getByRole('button',{name:'Players: 3',exact:true})).toHaveAttribute('aria-pressed','true');
   await page.getByRole('button',{name:'Players: 1',exact:true}).click();
   await expect(page.getByRole('button',{name:'Start game',exact:true})).toBeVisible();
