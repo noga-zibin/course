@@ -15,11 +15,21 @@ test('destination navigation resets scrolling after a long saved-game list witho
   await expect(page.getByRole('button',{name:'Preferences',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
   await expect(page.getByText('● Online',{exact:true})).toHaveCount(0);
+  // The three saves form one horizontal row and fit without scrolling on desktop.
+  const viewport=page.viewportSize()!;
+  await page.setViewportSize({...viewport,height:390});
+  const practice=page.getByRole('button',{name:'Practice with a computer',exact:true});
+  await practice.evaluate(node=>node.scrollIntoView({block:'end',behavior:'instant'}));
+  await expect(practice).toBeInViewport({ratio:1});
+  await expect(page.getByRole('heading',{name:'Single-player matches',exact:true})).not.toBeInViewport();
   await selectDrawerItem(page,'matches');
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeInViewport({ratio:1});
+  await page.setViewportSize(viewport);
   // Opening a dialog retains the page underneath; switching destinations does not.
   await selectDrawerItem(page,'account');
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  const close=page.getByRole('button',{name:'Close dialog',exact:true});
+  await expect(close).toBeInViewport({ratio:1});
+  await close.click();
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeInViewport({ratio:1});
   await page.goto('/portal#local');
   await expect(page.getByRole('button',{name:'Open match',exact:true})).toHaveCount(3);

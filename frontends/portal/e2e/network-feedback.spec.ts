@@ -124,22 +124,34 @@ test('toggling push notifications shows immediate feedback and restores the cont
 test('retrying previous opponents keeps the button visible and prevents a second retry',async({page,request})=>{
   const {owner,match}=await createLobby(request);
   let attempts=0;
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
   await page.route(`**/matches/${match.id}/previous-opponents`,async route=>{
     attempts++;
     if(attempts===1) return route.fulfill({status:503,json:{detail:'Fixture unavailable'}});
-    await delay(3000);
+    await held;
     await route.fulfill({json:[]});
   });
   await loginAs(page,owner);
   await page.goto(`/portal#match=${match.id}`);
   const retry=page.getByRole('button',{name:'Retry',exact:true});
+  const error=page.getByText('Could not load previous opponents.',{exact:true});
   await expect(retry).toBeVisible();
+  await retry.scrollIntoViewIfNeeded();
+  await expect(error).toBeInViewport({ratio:1});
+  await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
-  await retry.click();
-  await expect(spinner(retry)).toBeVisible({timeout:1000});
-  await expect(retry).toBeDisabled();
-  await retry.dispatchEvent('click');
+  try{
+    await retry.click();
+    await expect(spinner(retry)).toBeVisible({timeout:1000});
+    await expect(spinner(retry)).toBeInViewport({ratio:1});
+    await expect(retry).toBeDisabled();
+    await retry.dispatchEvent('click');
+    await expect.poll(()=>attempts).toBe(2);
+  }finally{release();}
   await expect(retry).toHaveCount(0);
+  await expect(error).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
   expect(attempts).toBe(2);
 });
 

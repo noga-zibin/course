@@ -87,7 +87,18 @@ test('local carousels are newest first, show opponent labels and disappear indep
   await loginAs(page,await createUser(request,uniqueName('Single-player list owner')));
   await page.goto('/portal#matches');await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByTestId('computer-local-matches')).toHaveCount(0);await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
-  async function start(computer:boolean){await page.goto('/portal#local');await page.getByRole('button',{name:computer?'Practice with a computer':'Pass and play',exact:true}).click();await expect(page).toHaveURL(/\/match\/[a-z]+$/);return await currentMatchId(page);}
+  async function start(computer:boolean){
+    await page.goto('/portal#local');
+    const startButton=page.getByRole('button',{name:computer?'Practice with a computer':'Pass and play',exact:true});
+    await startButton.scrollIntoViewIfNeeded();
+    await expect(startButton).toBeInViewport({ratio:1});
+    // Start both practice games on the human turn, before a random computer opening.
+    if(computer)await page.evaluate(()=>{Math.random=()=>0;});
+    await startButton.click();
+    await expect(page).toHaveURL(/\/match\/[a-z]+$/);
+    await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveAttribute('aria-disabled','false');
+    return await currentMatchId(page);
+  }
   const oldComputer=await start(true),newComputer=await start(true),oldPass=await start(false),newPass=await start(false);
   for(const cell of [1,4,2,5,3]){
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});
@@ -114,7 +125,9 @@ test('local carousels are newest first, show opponent labels and disappear indep
   await frameCard(card(page,newPass));
   await card(page,newPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(card(page,newPass)).toHaveCount(0);await expect(card(page,oldPass)).toBeVisible();
   await card(page,oldPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(passes).toHaveCount(0);
-  await page.reload();await expect(page.getByTestId('computer-local-matches')).toHaveCount(0);await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport();
+  await expect(page.getByTestId('computer-local-matches')).toHaveCount(0);await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
 });
 
 test('every multiplayer category scrolls horizontally and keeps its match state when reopened',async({page,request,isMobile},info)=>{
