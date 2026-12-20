@@ -210,7 +210,7 @@ appId: ${APP_ID}
           timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: 06-video-viewer
-# Tap above the transport buttons and capture before AVKit hides them.
+# Tap above the transport buttons once, after the decoded-frame checkpoint.
 - runFlow:
     when:
       platform: iOS
@@ -219,6 +219,10 @@ appId: ${APP_ID}
           point: '50%,41%'
           retryTapIfNoChange: false
           waitToSettleTimeoutMs: 500
+      # XCTest can report a hierarchy change while the simulator still
+      # shows the exact pre-tap frame. Let AVKit's overlay finish drawing
+      # before the single capture used by both timeline checks.
+      - waitForAnimationToEnd
       - takeScreenshot: 06-video-controls
 # Exercise the standalone player's control after saving the end frame.
 - runFlow:
