@@ -78,7 +78,7 @@ function GameToolbar({account,baseUrl}){
       <Board/>
     </View>
     <BugButton toolbarLinks={reportControls=><ToolbarLinks account={account}
-        baseUrl={baseUrl} ready unread={3} centered={centered} reportControls={reportControls}
+        baseUrl={baseUrl} ready unread={3} navigation={{onBack:()=>false,canGoBack:false}} centered={centered} reportControls={reportControls}
         turnStatus={centered?'You won':undefined} onMatchChat={noop} short={width<440||(width>=640&&width<720)}
         onGames={noop} onAccount={noop} onNotifications={noop} onStore={noop}/>}
       menuLabel="Match menu" onMenuPress={noop} onToggleFocus={noop} matchStatus={centered?undefined:'You won'}
