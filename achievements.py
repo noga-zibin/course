@@ -22,7 +22,7 @@ EXTRA = (
 
 def award(user, day, *badges):
     dates = dict(user.badge_dates)
-    for badge in badges:
+    for badge in sorted(badges):
         dates.setdefault(badge, day)
     return replace(user, badge_dates=dates) if dates != user.badge_dates else user
 

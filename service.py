@@ -8059,7 +8059,7 @@ class GamePlatform:
         """
         tier = core_rewards.PASS_TIER_BY_ID.get(tier_id)
         if tier is None:
-            raise NotFoundError("pass tier not found")
+            raise NotFoundError("reward milestone not found")
         with self._lock:
             user = self._resolve_replaced(self._require_user(caller_id))
             stats = self._store.get_player_stats(user.id) or PlayerStats(user_id=user.id)
@@ -8071,7 +8071,7 @@ class GamePlatform:
                     None,
                 )
                 if state is None or not state.done:
-                    raise ConflictError("this pass goal is not finished yet")
+                    raise ConflictError("this milestone is not complete yet")
                 minted = 0
                 if tier.reward_item_id:
                     item = core_rewards.PASS_ITEM_BY_ID[tier.reward_item_id]
