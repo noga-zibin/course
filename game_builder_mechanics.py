@@ -56,7 +56,7 @@ or {bot:'computerMove'} or explicit moves. No more than 1000 requests per case,
 For rare branches use kind=edge. ONLY as the first yield, including in a probe, you may
 install one test fixture: const s=JSON.parse(JSON.stringify(start.state)); /* arrange s */
 const before=yield {fixture:{state:s,seat:0,ply:12,reason:'why this position is plausible'}};
-Use the actual seat and move count. Supply the entire schema-valid nonterminal state,
+Use the actual seat and move count. Keep reason within 350 characters. Supply the entire schema-valid nonterminal state,
 including its valid legal_moves when public. The host supplies roster, turn and view.
 Keep all invariants including counts, ownership, resources and prior scores. Before
 submitting, cross-check the complete legal choices and all recorded history against
@@ -153,7 +153,17 @@ def verify(draft, mechanics, cases, *, ui=False):
     return _execute(draft, mechanics, cases, ui=ui, explore=False)
 
 
-def _execute(draft, mechanics, cases, *, ui, explore, checkpoint=None, capture_seat=None):
+def diagnose_repair(draft, mechanics, cases, first, *, ui):
+    """Find another error quickly. A clean suffix can never supply acceptance evidence."""
+    if type(first) is not int or not 1 <= first <= len(cases):
+        raise ValueError("Choose an existing case for the repair.")
+    result = _execute(draft, mechanics, cases, ui=ui, explore=False, diagnostic_start=first)
+    if result.get("diagnostic_complete") is True:
+        return None
+    return {**{k: v for k, v in result.items() if k not in ("evidence", "coverage")}, "ok": False}
+
+
+def _execute(draft, mechanics, cases, *, ui, explore, checkpoint=None, capture_seat=None, diagnostic_start=None):
     """Never execute untrusted tests, rules or rendering in the host process."""
     try:
         validate_cases(mechanics, cases, explore=explore)
@@ -162,7 +172,7 @@ def _execute(draft, mechanics, cases, *, ui, explore, checkpoint=None, capture_s
         if ui:
             candidate["declarative_ui"] = draft["declarative_ui"]
         data = json.dumps(dict(draft=candidate, mechanics=mechanics, cases=cases, ui=ui, explore=explore,
-                               checkpoint=checkpoint, capture_seat=capture_seat),
+                               checkpoint=checkpoint, capture_seat=capture_seat, diagnostic_start=diagnostic_start),
                           allow_nan=False, ensure_ascii=False).encode()
         if len(data) > MAX_BYTES:
             raise ValueError("Mechanic verification input exceeds 8 MiB.")
@@ -650,7 +660,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     return evidence, budget
 
 
-def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None, capture_seat=None):
+def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None, capture_seat=None, diagnostic_start=None):
     from game_platform.declarative_ui import DeclarativeLogic
     from game_platform.game_contract import ContractLogic
 
@@ -662,6 +672,8 @@ def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None, capture_se
     if explore:
         cases = [{**cases[0], "seed": (cases[0]["seed"] + offset) % 2**32} for offset in range(explore)]
     for index, case in enumerate(cases, 1):
+        if diagnostic_start is not None and index < diagnostic_start:
+            continue
         context = {"case": index, "mechanic": case["mechanic"], "seed": case["seed"], "kind": case["kind"]}
         failure = dict(context)
         try:
@@ -679,6 +691,8 @@ def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None, capture_se
         count[case["kind"]] += 1
         count["ui"] += int(bool(record.get("ui_events")))
         evidence.append({**context, **record})
+    if diagnostic_start is not None:
+        return {"ok": False, "diagnostic_complete": True}
     return {"ok": True, "coverage": coverage, "evidence": evidence, "steps": MAX_STEPS - budget}
 
 

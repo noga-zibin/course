@@ -558,3 +558,18 @@ def test_unavailable_tap_cannot_emit_a_move(draft, cases):
     cases[0]["script"] = "yield {view_for:0,unavailable_tap:'disabled'};" + cases[0]["script"]
     report = verify(draft, CHECKLIST, cases, ui=True)
     assert not report["ok"] and "unavailable tap emitted" in report["error"], report
+
+
+def test_late_repair_probe_never_substitutes_for_full_replay(draft, cases):
+    from game_platform.game_builder_mechanics import diagnose_repair
+
+    cases[0]["script"] = 'throw Error("earlier failure")'
+    good = cases[-1]["script"]
+    cases[-1]["script"] = 'throw Error("later failure")'
+    failure = diagnose_repair(draft, CHECKLIST, cases, 2, ui=True)
+    assert failure["case"] == 3 and not failure["ok"] and "later failure" in failure["error"]
+    assert "evidence" not in failure and "coverage" not in failure
+    cases[-1]["script"] = good
+    assert diagnose_repair(draft, CHECKLIST, cases, 2, ui=True) is None
+    full = verify(draft, CHECKLIST, cases, ui=True)
+    assert not full["ok"] and full["case"] == 1 and "earlier failure" in full["error"]

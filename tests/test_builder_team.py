@@ -373,11 +373,15 @@ def test_retry_worker_uses_current_failed_scenario_and_only_returns_a_policy(mon
     assert len(calls) == 1
 
 
-def test_independent_case_repairs_keep_progress_across_multiple_failures(monkeypatch):
+@pytest.mark.parametrize("prefix", [0, 4])
+def test_independent_case_repairs_keep_progress_across_multiple_failures(monkeypatch, prefix):
+    runs = []
+
     def respond(instructions, prompt, **options):
         assert [tool["name"] for tool in options["tools"]] == ["explore_position"]
         advance = options["advance"]
-        result = advance(json.dumps({"cases": [{"script": "broken"}] * 3, "defect": ""}))
+        initial = [{"script": "ready"}] * prefix + [{"script": "broken"}] * 3
+        result = advance(json.dumps({"cases": initial, "defect": ""}))
         for n in range(3):
             assert result[1] is team.FIX_CASE
             result = advance(json.dumps({"replacement": {"script": str(n)}, "defect": ""}))
@@ -385,18 +389,22 @@ def test_independent_case_repairs_keep_progress_across_multiple_failures(monkeyp
         assert advance('{"cases": [], "defect": ""}') is None
         return "{}"
 
-    def verify(draft, mechanics, cases, **options):
-        for index, case in enumerate(cases):
+    def verify(draft, mechanics, cases, *, first=1, **options):
+        runs.append(first)
+        for index, case in enumerate(cases[first-1:], first):
             if case["script"] == "broken":
-                return {"ok": False, "case": index + 1}
-        return {"ok": True}
+                return {"ok": False, "case": index}
+        return {"ok": True} if first == 1 else None
 
     monkeypatch.setattr(team.checks, "verify", verify)
+    monkeypatch.setattr(team.checks, "diagnose_repair",
+                        lambda d, m, c, first, **kw: verify(d, m, c, first=first))
     build = host(respond)
     build.lock({"mechanics": ["Required choice"]})
     build.validate({})
     assert build.count == 1
-    assert [case["script"] for case in build.cases] == ["0", "1", "2"]
+    assert [case["script"] for case in build.cases] == ["ready"] * prefix + ["0", "1", "2"]
+    assert runs == ([1, 5, 6, 7, 1] if prefix else [1, 1, 1, 1])
 
 
 def test_missing_evidence_uses_one_repair_and_a_fresh_tester_on_the_same_draft(monkeypatch):

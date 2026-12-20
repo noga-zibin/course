@@ -627,6 +627,7 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                 # to the fresh reviewer. Never bypass a missing checklist item.
                 uncertainties.append(gap[:1400])
             try:
+                corrected_case = failed
                 if failed is not None:
                     cases[failed - 1] = bind_replay(result["replacement"], self.example)
                     failed = None
@@ -655,9 +656,17 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                         raise ValueError("Replace each disqualified fixture with a distinct new edge case "
                                          "for the same mechanic. Retain the original test intent.")
                 with self._validation_lock:
-                    logic_report = report = checks.verify(draft, plan["mechanics"], cases)
-                    if report["ok"] and presentation:
-                        report = checks.verify(draft, plan["mechanics"], cases, ui=True)
+                    report = None
+                    if corrected_case and corrected_case > 4:
+                        # On long suites, don't replay the same prefix on every failed edit.
+                        # The UI execution also applies and checks each server action.
+                        report = checks.diagnose_repair(draft, plan["mechanics"], cases, corrected_case,
+                                                        ui=bool(presentation))
+                        self.trace("repair_probe", first=corrected_case, failed=report is not None)
+                    if report is None:
+                        logic_report = report = checks.verify(draft, plan["mechanics"], cases)
+                        if report["ok"] and presentation:
+                            report = checks.verify(draft, plan["mechanics"], cases, ui=True)
                 if report["ok"]:
                     if section and report["steps"] > checks.MAX_STEPS // groups:
                         raise ValueError("Shorten fixture setup or use fewer replay steps in this section.")
