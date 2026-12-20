@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {createGame, createUser, loginAs, uniqueName} from './helpers';
+import {showFully, createGame, createUser, loginAs, uniqueName} from './helpers';
 
 test('the host can add a previous opponent and immediately play the first move', async ({page, request}) => {
   const host = await createUser(request, uniqueName('Host'));
@@ -13,7 +13,9 @@ test('the host can add a previous opponent and immediately play the first move',
 
   await loginAs(page, host);
   await page.goto(`/portal#game=${gameId}`);
-  await page.getByTestId('play-online').getByRole('button', {name: 'Invite your friends to play'}).click();
+  const invite=page.getByTestId('play-online').getByRole('button', {name: 'Invite your friends to play'});
+  await showFully(invite);
+  await invite.click();
   await page.getByRole('dialog', {name: 'Multiplayer', exact: true})
     .getByRole('button', {name: 'Invite your friends to play', exact: true}).click();
   await expect(page.getByText('Friends', {exact: true})).toBeVisible();
@@ -30,7 +32,18 @@ test('the host can add a previous opponent and immediately play the first move',
   await expect(cell).toBeVisible();
   const moved = page.waitForResponse(response =>
     response.request().method() === 'POST' && /\/matches\/[^/]+\/moves$/.test(new URL(response.url()).pathname));
-  await cell.click();
+  // The real response can arrive during a capture. Keep both the pending
+  // state and the acknowledged board observable on fast loopback servers.
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  await page.route(/\/matches\/[^/]+\/moves$/,async route=>{
+    if(route.request().method()==='POST')await held;
+    await route.continue();
+  });
+  try{
+    const sending=page.getByTestId('sending-move');
+    await cell.click().then(()=>expect(sending).toBeInViewport({ratio:1}));
+  }finally{release();}
   const move = await moved;
   expect(move.ok(), await move.text()).toBeTruthy();
   await expect(cell).toHaveCount(0);

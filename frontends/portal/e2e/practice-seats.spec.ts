@@ -390,9 +390,11 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
   const rematchSeat=humanSeat===0?count-1:0;
   await page.evaluate(value=>{Math.random=()=>value;},rematchSeat===0?0:0.999999);
   await ensureMatchMenuOpen(page);
-  await page.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Play again',exact:true}).click();
+  const again=page.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Play again',exact:true});
+  await showFully(again);
+  await again.click().then(()=>expect(advance).toBeEnabled());
   await expect(page).not.toHaveURL(new RegExp(`#match=${id}$`));
-  await expect(page.getByRole('button',{name:'Advance',exact:true})).toBeInViewport({ratio:1});
+  await expect(advance).toBeInViewport({ratio:1});
   const nextId=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!,next=await savedMatch(page,nextId);
   expect(next.players).toHaveLength(count);expect(next.players.filter((player:any)=>player.kind==='human')).toHaveLength(1);
   expect(next.players[rematchSeat]).toMatchObject({kind:'human',user_id:next.owner_user_id});expect(next.move_count).toBe(rematchSeat);
@@ -440,8 +442,10 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
     return text.left>=board.left && text.right<=board.right;
   })).toBe(true);
   await expect(page.getByRole('button',{name:'Play again',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Play again',exact:true}).click();
   const opener=page.getByRole('status').filter({hasText:'Computer 1 opens the rematch.'});
+  await page.getByRole('button',{name:'Play again',exact:true}).click()
+    .then(()=>expect(opener).toBeInViewport({ratio:1}))
+    .then(()=>expect(page.getByText('Painted move 1',{exact:true})).toBeInViewport({ratio:1}));
   await expect(opener).toBeInViewport({ratio:1});
   await expect(page).toHaveURL(/#match=local-/);
   await expect(page.getByRole('button',{name:'Advance',exact:true})).toBeInViewport({ratio:1});
