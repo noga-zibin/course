@@ -16,7 +16,11 @@ test('trusted analytics starts with live users and expands all series in the tab
     const start=Number(params.get('start')),end=Number(params.get('end'));
     const names=params.get('dimension')==='country'?['US','CA','FR','ES','IT','GB','DE','AU','NZ','CN','JP']:
       params.get('dimension')==='page'?['games','matches']:['all'];
-    const series=names.map((label,index)=>({label,total:111-index,unique:25-index,...(index<10?{points:[1,4,2]}:{})}));
+    // Identical country paths hide nine colors and make isolation look like a recolor.
+    const series=names.map((label,index)=>{
+      const points=params.get('dimension')==='country'?[21-index*2,24-index*2,22-index*2]:[1,4,2];
+      return {label,total:111-index,unique:25-index,...(index<10?{points}:{})};
+    });
     const acquisition=end-start===59?
       {total:0,sources:{direct:0,chat:0,match:0},logins:{none:0}}:
       {total:8,sources:{direct:4,chat:3,match:1},logins:{google:5,apple:2,email:1,none:2}};
@@ -94,6 +98,12 @@ test('trusted analytics starts with live users and expands all series in the tab
   await page.getByRole('button',{name:'Time range'}).click();
   await page.getByRole('button',{name:'Apply',exact:true}).click();
   await page.getByRole('button',{name:/Metric ·/}).click();
+  // The first screen ends at audio calls on desktop. Cover the challenge
+  // and page metrics in overlapping scroll positions before returning.
+  const picker=page.getByRole('dialog',{name:'Metric',exact:true});
+  for(const name of ['Verified challenge finishes','Page views · Calls','Page views · Streak','Page views · Analytics']){
+    await showFully(picker.getByRole('button',{name,exact:true}));
+  }
   await page.getByRole('button',{name:'Page views',exact:true}).click();
   await expect.poll(()=>queries.at(-1)?.get('dimension')).toBe('page');
   await showFully(table);
