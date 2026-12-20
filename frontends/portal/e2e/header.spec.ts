@@ -453,10 +453,15 @@ test('match menu opens inbox and account while the bug form opens from the heade
   expect(await choiceIds()).toEqual(initialChoices);
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
   await closeTopDialog(page);
-  await page.getByTestId('bug-report-button').click();
+  const preview=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
+  await page.getByTestId('bug-report-button').click().then(async()=>{
+    await preview.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode(),undefined,{timeout:12000});
+  });
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeVisible({timeout:12000});
-  await expect(page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true})).toBeVisible({timeout:12000});
+  await expect(preview).toBeVisible({timeout:12000});
   await page.getByRole('dialog',{name:'Report a bug or feature request',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(preview).toBeHidden();
+  await expect(mark).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-play')).toBeEnabled();
   await openMatchMenu(page);
   const closeMenu=page.getByTestId('portal-drawer').getByRole('button',{name:'Close dialog',exact:true});
@@ -467,6 +472,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await menu.click();await expect(account).toBeVisible();
   await page.getByRole('button',{name:'Games',exact:true}).click().then(()=>waitForAccountCatalog(page));await expect(menu).toHaveAttribute('aria-expanded','false');
   await page.screenshot({path:info.outputPath('header-avatar-actions.png')});
+  await showCatalogPlay(page);
 });
 
 test('game details and browsing share the left drawer without a full-screen button',async({page,request})=>{
