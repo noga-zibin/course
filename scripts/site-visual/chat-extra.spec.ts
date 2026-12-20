@@ -1,7 +1,7 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
-import {createUser,loginAs,stubEmptyInbox,uniqueName,selectDrawerItem} from './helpers';
+import {createUser,loginAs,showFully,stubEmptyInbox,uniqueName,selectDrawerItem} from './helpers';
 
 test.beforeEach(async({page})=>{
   // Intentional server errors may open the real diagnostic consent dialog.
@@ -218,7 +218,8 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await page.goto('/portal#calls');
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   try{
-    await button('New call').click();
+    await button('New call').click().then(()=>button('Unblock').waitFor());
+    await expect(button('Select')).toHaveCount(8);
     await expect(button('Audio call')).toBeDisabled();
     await expect(button('Video call')).toBeDisabled();
     await expect(page.getByText('Loading saved contacts…',{exact:true})).toBeInViewport({ratio:1});
@@ -235,7 +236,8 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await expect(limit).toBeInViewport({ratio:1});
   await expect(button('Audio call')).toBeDisabled();
   await expect(button('Video call')).toBeDisabled();
-  await button('Remove').last().scrollIntoViewIfNeeded();
+  // Leave room for the focus ring below the eighth recipient.
+  await showFully(button('Remove').last());
   await expect(button('Remove').last()).toBeInViewport({ratio:1});
   await button('Remove').first().click();
   await expect(button('Audio call')).toBeEnabled();
@@ -245,7 +247,7 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await button('Audio call').scrollIntoViewIfNeeded();
   await expect(button('Audio call')).toBeInViewport({ratio:1});
   await expect(button('Video call')).toBeInViewport({ratio:1});
-  await button('Unblock').scrollIntoViewIfNeeded();
+  await showFully(button('Unblock'));
   await expect(button('Unblock')).toBeInViewport({ratio:1});
   await button('More contacts').scrollIntoViewIfNeeded();
   await expect(button('More contacts')).toBeInViewport({ratio:1});
