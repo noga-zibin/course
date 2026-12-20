@@ -162,7 +162,7 @@ path.write_text(path.read_text().replace('void getItem(key).then(value',
 # and background services for a simulated invitation.
 app=(portal/'src/App.tsx').read_text()
 invite=next(line.strip() for line in app.splitlines() if line.strip().startswith('{pendingInvite&&!p.account&&invitePreview?.usable&&'))
-loading=next(line.strip() for line in app.splitlines() if line.strip().startswith('{!p.ready || (openingLink')).split(' ? ',1)[1]
+loading=next(line.strip() for line in app.splitlines() if line.strip().startswith('{!p.ready || loadingInvite')).split(' ? ',1)[1]
 storage=next(line.strip() for line in app.splitlines() if line.strip().startswith('{p.storageError &&'))
 (portal/'entryState.tsx').write_text("""
 import React from 'react';
@@ -170,7 +170,7 @@ import {View,ActivityIndicator} from 'react-native';
 import {Button,Card,Title,Copy,Notice,Row,colors} from './src/ui/components';
 import {copyText} from './src/platform/i18n';
 export function EntryState({state}){
-  const pendingInvite='sample',invitePreview={usable:true};
+  const pendingInvite='sample',invitePreview={usable:true},loadingInvite=false;
   const p={account:null,storageError:'Device storage is unavailable.'};
   const s={loading:{minHeight:300,alignItems:'center',justifyContent:'center',gap:20}};
   return state==='invitation'?<>"""+invite+"""</>:state==='storage'?<>"""+storage+"""</>:"""+loading+""";
