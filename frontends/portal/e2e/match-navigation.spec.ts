@@ -10,6 +10,13 @@ const backToMatches=(page:Page)=>page.getByRole('button',{name:/^←\s+Matches$/
 const matchesNavigation=(page:Page)=>page.getByRole('button',{name:'Matches',exact:true});
 async function activate(control:Locator,touch:boolean){if(touch)await control.tap();else await control.click();}
 
+// The server can acknowledge a move before the board finishes animating.
+async function expectOpeningMark(page:Page){
+  const stage=page.getByTestId('game-stage');
+  await expect(stage.locator('g[aria-label="X"]')).toHaveCSS('opacity','1');
+  await expect(stage.getByTestId('history-ghost')).toHaveCount(0);
+}
+
 test('fullscreen fits the board in both orientations and enables pinch zoom for a fixed board',async({page,request,isMobile},info)=>{
   const gameId=await createGame(request,uniqueName('Fullscreen board'));
   const host=await createUser(request,'Fullscreen host'),opponent=await createUser(request,'Fullscreen opponent');
@@ -180,6 +187,9 @@ test('match display fits a fixed board and shows only the held piece’s destina
   await expect(page.getByRole('button',{name:'Cell 7',exact:true})).toHaveCount(0);
   await page.mouse.up();
   await expect.poll(async()=>(await (await request.get(`/matches/${match.id}`,{headers})).json()).move_count).toBe(1);
+  await expectOpeningMark(page);
+  await expect(source).toHaveCount(0);
+  await expect(other).toHaveCount(0);
 });
 
 test('online matches use the shared navigation and retain their public game through the match menu and browser Back',async({page,request,isMobile},info)=>{
@@ -200,7 +210,7 @@ test('online matches use the shared navigation and retain their public game thro
   await loginAs(page,host);
   const mutations:string[]=[];
   page.on('request',request=>{const path=new URL(request.url()).pathname;if(/^\/matches(?:\/|$)/.test(path)&&!['GET','HEAD'].includes(request.method()))mutations.push(`${request.method()} ${path}`);});
-  await page.goto(`/portal#match=${match.id}`);
+  await page.goto(`/portal#match=${match.id}`).then(()=>expectOpeningMark(page));
 
   for(const viewport of viewports){
     await page.setViewportSize(viewport);
@@ -227,6 +237,7 @@ test('online matches use the shared navigation and retain their public game thro
     await expect(page.getByTestId(`match-card-${match.id}`).getByRole('heading',{name:`${name} against ${opponent.display_name}`,exact:true})).toBeVisible();
     const reopen=page.getByRole('button',{name:'Open match',exact:true});
     await expect(reopen).toHaveCount(1);await activate(reopen,isMobile);
+    await expectOpeningMark(page);
     await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
@@ -235,6 +246,7 @@ test('online matches use the shared navigation and retain their public game thro
     await expect(page).toHaveURL(/#matches$/);
     await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
     await activate(reopen,isMobile);
+    await expectOpeningMark(page);
     await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
     await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled();
   }
@@ -253,7 +265,10 @@ test('single-player matches use the shared navigation and resume the played boar
   await page.setViewportSize(viewports[0]);
   await page.goto('/portal#local');
   await activate(page.getByRole('button',{name:'Pass and play',exact:true}),isMobile);
-  await activate(page.getByRole('button',{name:'Cell 1',exact:true}),isMobile);
+  const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await expect(firstCell).toBeEnabled();
+  await activate(firstCell,isMobile);
+  await expectOpeningMark(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);const matchUrl=page.url();
@@ -274,6 +289,7 @@ test('single-player matches use the shared navigation and resume the played boar
     await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
     const reopen=page.getByRole('button',{name:'Open match',exact:true});
     await expect(reopen).toHaveCount(1);await activate(reopen,isMobile);
+    await expectOpeningMark(page);
     await expect(page).toHaveURL(matchUrl);
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
@@ -296,6 +312,7 @@ test('single-player matches use the shared navigation and resume the played boar
     await expect(page).toHaveURL(/#matches$/);
     await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
     await activate(reopen,isMobile);
+    await expectOpeningMark(page);
     await expect(page).toHaveURL(matchUrl);
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
