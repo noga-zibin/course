@@ -119,11 +119,27 @@ for(const [mode,text] of Object.entries({
   'chat-roster':'Loading…','chat-inbox':'Tic-tac-toe','chat-calls-error':'Call history unavailable',
 })){
   test('chat and access states · '+mode,async({page})=>{
-    await page.goto('/portal?visual-case=platform-'+mode);
+    if(mode==='chat-games'||mode==='chat-draft')await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
+    if(mode==='chat-games'){
+      let release!:()=>void;
+      const gate=new Promise<void>(resolve=>{release=resolve;});
+      await page.exposeFunction('releaseVisualSuggestions',()=>gate);
+      try{
+        await page.goto('/portal?visual-case=platform-'+mode);
+        await expect(page.getByLabel('Find a game',{exact:true})).toBeInViewport({ratio:1});
+        await expect(page.getByRole('button',{name:/Share Tic-tac-toe match/})).toBeInViewport({ratio:1});
+        await expect(page.getByText(text)).toBeHidden();
+      }finally{release();}
+    }else{
+      await page.goto('/portal?visual-case=platform-'+mode);
+    }
     await expect(page.getByText(text).first()).toBeVisible({timeout:6000});
     if(mode==='chat-draft'){
       await expect(page.getByRole('button',{name:/Open match/})).toBeInViewport();
-      await page.getByRole('button',{name:'Remove',exact:true}).click();
+      const remove=page.getByRole('button',{name:'Remove',exact:true});
+      await expect(remove).toBeInViewport({ratio:1});
+      await remove.click();
+      await expect(remove).toBeHidden();
       await expect(page.getByText(text)).toBeHidden();
     }
     if(mode==='chat-games'){
@@ -149,7 +165,18 @@ for(const [mode,text] of Object.entries({
 })){
   test('additional account and sharing states · '+mode,async({page})=>{
     if(mode==='analytics')await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
-    await page.goto('/portal?visual-case=platform-edge-'+mode);
+    if(mode==='visitor'){
+      let release!:()=>void;
+      const gate=new Promise<void>(resolve=>{release=resolve;});
+      await page.exposeFunction('releaseVisualRankings',()=>gate);
+      try{
+        await page.goto('/portal?visual-case=platform-edge-'+mode);
+        await expect(page.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
+      }finally{release();}
+      await expect(page.getByText('No players yet. Finish a multiplayer match to qualify.')).toBeInViewport({ratio:1});
+    }else{
+      await page.goto('/portal?visual-case=platform-edge-'+mode);
+    }
     const message=page.getByText(text).first();
     await expect(message).toBeVisible({timeout:6000});
     await message.scrollIntoViewIfNeeded();
@@ -197,6 +224,10 @@ for(const [mode,text] of Object.entries({
     if(mode==='visitor'){
       await page.getByText('Friends',{exact:true}).click();
       await expect(page.getByText('Sign in to see the friends leaderboard.')).toBeVisible();
+      const logins=page.getByRole('button',{name:'Log in',exact:true});
+      await expect(logins).toHaveCount(2);
+      await logins.last().scrollIntoViewIfNeeded();
+      await expect(logins.last()).toBeInViewport({ratio:1});
     }
     if(mode==='records')await expect(page.getByText('Loading…')).toHaveCount(2);
     if(mode==='sharing'){

@@ -278,7 +278,10 @@ function ChatState({mode,p,match}){
   const actions=React.useMemo(()=>({
     async messengerRequest(method,path){
       if(mode==='chat-calls-error')throw Error('Call history unavailable');
-      if(path.startsWith('/v2/'))throw Error('Game suggestions unavailable');
+      if(path.startsWith('/v2/')){
+        await window.releaseVisualSuggestions?.();
+        throw Error('Game suggestions unavailable');
+      }
       if(path==='/messenger/rooms'&&roster)return new Promise(()=>{});
       if(path.endsWith('/info'))return room;
       if(path.startsWith('/users?'))return [{id:'peer',display_name:'Ada'}];
@@ -336,6 +339,10 @@ function EdgeState({mode,p,match}){
       })};
     },
     async request(method,path,body){
+      if(mode==='visitor'&&path==='/leaderboard?scope=global'){
+        await window.releaseVisualRankings?.();
+        return {entries:[]};
+      }
       if(mode==='unavailable')throw Error('Shop temporarily unavailable.');
       if(mode==='store-rewards-unavailable'){
         switch(path){
