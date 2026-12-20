@@ -112,9 +112,11 @@ test('local carousels are newest first, show opponent labels and disappear indep
   for(const [index,cell] of [1,4,2,5,3].entries()){
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});
     await target.click().then(async()=>{
+      // Count assertions trigger gallery checkpoints, including inside this callback.
+      await expect.poll(()=>marks.evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).opacity)))
+        .toEqual(Array.from({length:index+1},()=>'1'));
       await expect(target).toHaveCount(0);
       await expect(marks).toHaveCount(index+1);
-      await expect.poll(()=>marks.evaluateAll(nodes=>nodes.every(node=>getComputedStyle(node).opacity==='1'))).toBe(true);
     });
   }
   await ensureMatchMenuOpen(page);

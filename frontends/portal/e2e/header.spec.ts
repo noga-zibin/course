@@ -414,9 +414,9 @@ test('match menu opens inbox and account while the bug form opens from the heade
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
   // The cell disappears before the replacement mark finishes scaling in.
   await firstCell.click().then(async()=>{
-    await expect(firstCell).toHaveCount(0);
     await expect(mark).toHaveCSS('opacity','1');
     await mark.scrollIntoViewIfNeeded();
+    await expect(firstCell).toHaveCount(0);
   });
   await expect(mark).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-play')).toBeEnabled();
