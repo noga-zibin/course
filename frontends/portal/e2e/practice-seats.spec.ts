@@ -1,4 +1,4 @@
-import {selectDrawerItem,checkDrawer,ensureMatchMenuOpen,ensureMatchMenuClosed,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,checkDrawer,ensureMatchMenuOpen,ensureMatchMenuClosed,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 
 const cloudByPage=new WeakMap<Page,Map<string,any>>();
@@ -269,7 +269,9 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
   expect((await savedMatch(page,id)).moves).toHaveLength(13);
   await ensureMatchMenuOpen(page);
-  await page.getByRole('button',{name:'Resign',exact:true}).click();
+  const resign=page.getByRole('button',{name:'Resign',exact:true});
+  await showFully(resign);
+  await resign.click();
   await page.getByRole('dialog',{name:'Resign this match?'}).getByRole('button',{name:'Resign',exact:true}).click();
   await expect.poll(()=>savedMatch(page,id)).toMatchObject({status:'over',outcome:{kind:'loss'},turn_of_player_indices:null,move_count:13});
   const outcome=page.getByTestId('match-outcome');
@@ -294,7 +296,7 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
   await ready.click();
   await ensureMatchMenuOpen(page);
-  await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();
+  await showFully(page.getByText('Saved in the cloud',{exact:true}));
   await ensureMatchMenuClosed(page);
   for(let seat=0;seat<4;seat++){
     if(seat){
@@ -346,7 +348,10 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
   await expect(page.getByRole('heading',{name:fixture.name,exact:true})).toBeVisible();
   await page.getByRole('button',{name:`Players: ${count}`,exact:true}).click();
   await expect(page.getByRole('button',{name:/^Your seat against computers:/})).toHaveCount(0);
-  await page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true}).click();
+  const advance=page.getByRole('button',{name:'Advance',exact:true});
+  await page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true}).click()
+    .then(()=>expect(advance).toBeEnabled());
+  await expect(page.getByText(`Painted move ${humanSeat}`,{exact:true})).toBeInViewport({ratio:1});
   await expect(page).toHaveURL(/#match=local-/);const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
   await expect(page.getByText(`Your seat ${humanSeat+1}`,{exact:true})).toBeVisible();
   const opened=await savedMatch(page,id);expect(opened.players).toHaveLength(count);expect(opened.players[humanSeat]).toMatchObject({kind:'human',user_id:opened.owner_user_id});
@@ -362,7 +367,7 @@ for(const count of [2,4])for(const humanSeat of [0,count-1])test(`computer pract
     }
     inspect();return observed;
   }):null;
-  await page.getByRole('button',{name:'Advance',exact:true}).click();
+  await advance.click().then(()=>expect(page.getByText(`Painted move ${count}`,{exact:true})).toBeVisible());
   if(resultTiming){
     await expect(page.getByText('Painted move 4',{exact:true})).toBeVisible();
     await expect(page.getByRole('button',{name:'Play again',exact:true})).toBeVisible();
@@ -422,7 +427,8 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
     return route.fallback();
   });
   page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname.endsWith('/rematch'))rematchRequests.push(request.url());});
-  await page.goto(`/portal#match=${originalId}`);
+  await page.goto(`/portal#match=${originalId}`).then(()=>
+    expect(page.getByText('Painted move 2',{exact:true})).toBeVisible());
   await expect(page.getByTestId('game-stage')).toBeVisible();
   // Cloud owner IDs are wider than the local seat markers. Keep the full
   // private marker inside the board on both portable and legacy restores.

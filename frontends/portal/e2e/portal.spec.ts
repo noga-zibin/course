@@ -50,6 +50,9 @@ test('host controls and the offline starter game retain all eight languages with
           await label.scrollIntoViewIfNeeded();
           await expect(label).toBeInViewport({ratio:1});
         }
+        // The copy action can wrap onto a separate line below the roster.
+        await showFully(page.getByRole('button',{name:copy('Copy code',locale),exact:true}));
+        await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
       }
     }
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);

@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {showFully,selectDrawerItem,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
@@ -52,11 +53,16 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
 });
 
 test('players can read Privacy offline from the translated account dialog',async({page,context,request})=>{
-  await loginAs(page,await createUser(request,uniqueName('Translated privacy player')));
-  await page.goto('/portal');
+  await stubAccountCatalog(context);
+  const player=await createUser(request,uniqueName('Translated privacy player'));
+  await loginAs(page,player);
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
   await selectDrawerItem(page,'account');
+  const saved=page.waitForResponse(response=>response.request().method()==='PATCH'&&
+    new URL(response.url()).pathname===`/users/${player.id}`&&response.request().postDataJSON()?.locale==='fr');
   await page.getByRole('button').filter({hasText:'Français'}).last().click();
+  expect((await saved).ok()).toBeTruthy();
   await expect(page.locator('html')).toHaveAttribute('lang','fr');
   await context.setOffline(true);
   await page.getByRole('button',{name:copy.Privacy.fr,exact:true}).click();

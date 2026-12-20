@@ -1,5 +1,5 @@
 import {expect, test, type Route} from '@playwright/test';
-import {createGame, createUser, loginAs, uniqueName} from './helpers';
+import {showFully, createGame, createUser, loginAs, uniqueName} from './helpers';
 
 test('Random opponent plays and rematches in viewable matches', async ({page, request}) => {
   const first = await createUser(request, uniqueName('First player'));
@@ -80,7 +80,9 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   await page.goto(`/portal#game=${gameId}`);
   const queued = page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/matches/random-opponent');
-  await page.getByTestId('play-random').getByRole('button', {name: 'Random opponent', exact: true}).click();
+  const random = page.getByTestId('play-random').getByRole('button', {name: 'Random opponent', exact: true});
+  await showFully(random);
+  await random.click();
   const lobby = await (await queued).json();
   const browse = page.getByRole('button', {name: 'Play another game', exact: true});
   const practice = page.getByRole('button', {name: 'Play against the computer', exact: true});
