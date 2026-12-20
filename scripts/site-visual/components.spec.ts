@@ -174,6 +174,16 @@ for(const [mode,text] of Object.entries({
         await expect(page.getByText('Loading…',{exact:true})).toBeInViewport({ratio:1});
       }finally{release();}
       await expect(page.getByText('No players yet. Finish a multiplayer match to qualify.')).toBeInViewport({ratio:1});
+    }else if(mode==='unlink'){
+      // The picker above Linked logins changes the scroll extent when it loads.
+      await page.goto('/portal?visual-case=platform-edge-'+mode).then(async()=>{
+        const picker=page.getByTestId('avatar-picker');
+        const images=picker.locator('img');
+        await images.nth(1).waitFor({state:'attached'});
+        await images.evaluateAll(nodes=>Promise.all(nodes.map(image=>(image as HTMLImageElement).decode())));
+        await expect(images).toHaveCount(2);
+        await expect(picker.getByRole('button')).toHaveCount(2);
+      });
     }else{
       await page.goto('/portal?visual-case=platform-edge-'+mode);
     }
@@ -203,7 +213,11 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByText('Could not switch accounts.')).toBeVisible();
     }
     if(mode==='unlink'){
-      await page.getByRole('button',{name:/Unlink .*sam@example/}).click();
+      const unlink=page.getByRole('button',{name:/Unlink .*sam@example/});
+      await unlink.scrollIntoViewIfNeeded();
+      await expect(unlink).toBeInViewport({ratio:1});
+      await expect(page.getByRole('button',{name:'Current picture',exact:true})).toBeInViewport({ratio:1});
+      await unlink.click();
       await expect(page.getByText(/This is your last login/)).toBeVisible();
       await page.getByRole('button',{name:'Unlink login',exact:true}).click();
       await expect(page.getByText('Could not unlink this login.')).toBeVisible();

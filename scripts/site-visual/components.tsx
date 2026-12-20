@@ -340,6 +340,10 @@ function EdgeState({mode,p,match}){
       })};
     },
     async request(method,path,body){
+      if(method==='GET'&&path==='/me/avatar')return {catalog:[
+        {picture_url:'/static/avatars/shop/ant.png',owned:true,selected:true},
+        {picture_url:'/static/avatars/shop/bat.png',owned:true,selected:false},
+      ]};
       if(mode==='visitor'&&path==='/leaderboard?scope=global'){
         await window.releaseVisualRankings?.();
         return {entries:[]};
@@ -373,7 +377,7 @@ function EdgeState({mode,p,match}){
     random_opponent:mode==='random',awaiting_rematch_confirmation:mode==='rematch',
     bet_per_player:stake,token_pot:stake,pending:mode==='pending'?1:0,
     players:mode==='roster'?match.players:mode==='pending'?[match.players[0],{...match.players[1],active:false}]:match.players.slice(0,1)};
-  const value={...context,openMatch:async()=>{},notificationDelivery:{busy:true,status:{permission:'denied'}},
+  const value={...context,openMatch:async()=>{},notificationDelivery:{busy:mode==='permissions',status:{permission:'denied'}},
     p:{...p,actions,account,accounts:[],authConfig:{phone_login_enabled:true,phone_call_enabled:mode==='region'},game:mode==='roster'?
         {name:'Sample multiplayer game',allowed_player_counts:[2,3]}:
         {...require('./src/core/bundled-tictactoe.json'),
