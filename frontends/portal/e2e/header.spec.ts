@@ -133,7 +133,13 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   await stubEmptyInbox(page);
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
   await page.route('**/me/feedback-approvals',route=>route.fulfill({json:{items:[]}}));
-  await page.clock.setFixedTime(new Date('2026-12-18T12:00:00Z'));
+  const day='2026-12-18';
+  await page.clock.setFixedTime(new Date(day+'T12:00:00Z'));
+  // The server uses the actual UTC day even when the browser clock is fixed.
+  await page.route('**/users/me/daily',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),day}});
+  });
   await page.route('**/users/me/analytics?*',route=>{
     const params=new URL(route.request().url()).searchParams;
     return route.fulfill({json:{start:Number(params.get('start')),end:Number(params.get('end')),step:60,series:[]}});
@@ -173,6 +179,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         await expect(page.getByTestId('page-title')).toHaveText('Leaderboard');
         await page.getByRole('button',{name:'Challenges & Rankings',exact:true}).click();
         await page.getByText('Streak milestones',{exact:true}).waitFor();
+        await expect(page.getByText('12h 0m left',{exact:true}).first()).toBeInViewport({ratio:1});
       }
       if(id==='analytics')await expect(page.getByText('No data in this time range.',{exact:true})).toBeVisible();
     });
