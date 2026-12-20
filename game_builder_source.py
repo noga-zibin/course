@@ -140,3 +140,53 @@ class CoreSnapshot:
         return {"commit": self.commit, "path": path, "text": text, "start_line": start_line,
                 "next_line": line_index + 1 if line_index < len(lines) else None,
                 "next_column": column}
+
+    def search(self, query, *, filenames=False, offset=0):
+        """Use Git only for candidate names. Check regular blobs against the usual read policy."""
+        if (not isinstance(query, str) or not 1 <= len(query) <= 128 or any(c in query for c in "\r\n\0")
+                or type(filenames) is not bool or type(offset) is not int or offset < 0):
+            raise CoreSourceError("Use a single literal search string and a nonnegative offset.")
+        try:
+            entries = self.repository.git("ls-tree", "-rlz", self.commit)
+            if not filenames:
+                try:
+                    names = self.repository.git("grep", "--threads=1", "--no-textconv", "-I", "-F", "-i",
+                                                "-l", "-z", "-e", query, self.commit, "--")
+                except subprocess.CalledProcessError as error:
+                    if error.returncode != 1:
+                        raise
+                    names = b""
+                selected = {record.partition(b":")[2] for record in names.split(b"\0")}
+            found = []
+            needle = query.lower()
+            for entry in entries.split(b"\0"):
+                if not entry:
+                    continue
+                meta, raw = entry.split(b"\t", 1)
+                mode, _, oid, size = meta.split()
+                if mode not in (b"100644", b"100755") or int(size) > 4 * 1024**2:
+                    continue
+                path = "core/" + raw.decode("utf-8", errors="replace")
+                if (needle in path.lower()) if filenames else (raw in selected):
+                    found.append((path, oid.decode("ascii")))
+            matches = []
+            for path, oid in found[offset:offset + 12]:
+                if filenames:
+                    matches.append({"path": path})
+                    continue
+                blob = self.repository.git("cat-file", "blob", oid)
+                try:
+                    if b"\0" in blob:
+                        continue
+                    text = blob.decode("utf-8")
+                except UnicodeDecodeError:
+                    continue
+                for number, line in enumerate(text.splitlines(), 1):
+                    at = line.lower().find(needle)
+                    if at >= 0:
+                        matches.append({"path": path, "line": number, "snippet": line[max(0, at-60):at+160]})
+                        break
+            return {"commit": self.commit, "matches": matches,
+                    "next_offset": offset + 12 if offset + 12 < len(found) else None}
+        except subprocess.SubprocessError:
+            raise CoreSourceError("Core search failed.") from None

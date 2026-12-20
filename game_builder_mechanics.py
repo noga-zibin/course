@@ -136,23 +136,24 @@ function* findBranch(root, depth, matches) {
 """
 
 
-def explore_position(draft, *, players, seed, script, seeds=1, checkpoint=None, ui=False):
+def explore_position(draft, *, players, seed, script, seeds=1, checkpoint=None, ui=False, capture_seat=None):
     if type(seeds) is not int or not 1 <= seeds <= 32:
         return {"error": "Choose 1 to 32 consecutive seeds."}
     if isinstance(script, str) and "findBranch" in script:
         script += "\n" + BRANCH_SEARCH
     case = dict(mechanic=1, kind="positive", players=players, seed=seed, script=script)
-    result = _execute(draft, ["Explore"], [case], ui=ui and seeds == 1, explore=seeds, checkpoint=checkpoint)
+    result = _execute(draft, ["Explore"], [case], ui=ui and seeds == 1, explore=seeds,
+                      checkpoint=checkpoint, capture_seat=capture_seat)
     return {k: result[k] for k in ("sample", "seed", "error", "ply", "excerpt", "ui_path",
                                      "enabled_before_each_event", "offered_events", "target_move",
-                                     "views_checked", "explicit_paths", "opening_draws") if k in result}
+                                     "views_checked", "explicit_paths", "opening_draws", "capture", "attempted", "before") if k in result}
 
 
 def verify(draft, mechanics, cases, *, ui=False):
     return _execute(draft, mechanics, cases, ui=ui, explore=False)
 
 
-def _execute(draft, mechanics, cases, *, ui, explore, checkpoint=None):
+def _execute(draft, mechanics, cases, *, ui, explore, checkpoint=None, capture_seat=None):
     """Never execute untrusted tests, rules or rendering in the host process."""
     try:
         validate_cases(mechanics, cases, explore=explore)
@@ -161,7 +162,7 @@ def _execute(draft, mechanics, cases, *, ui, explore, checkpoint=None):
         if ui:
             candidate["declarative_ui"] = draft["declarative_ui"]
         data = json.dumps(dict(draft=candidate, mechanics=mechanics, cases=cases, ui=ui, explore=explore,
-                               checkpoint=checkpoint),
+                               checkpoint=checkpoint, capture_seat=capture_seat),
                           allow_nan=False, ensure_ascii=False).encode()
         if len(data) > MAX_BYTES:
             raise ValueError("Mechanic verification input exceeds 8 MiB.")
@@ -411,7 +412,7 @@ def _opening_draws(logic, ctx, seed, original):
     return draws
 
 
-def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkpoint=None):
+def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkpoint=None, capture_seat=None):
     from game_platform.game_logic import InvalidMoveError
     from game_platform.game_traces import MAX_MOVES_PER_MATCH
     from game_platform.game_walkthrough import _players
@@ -512,7 +513,13 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                     sample["views_checked"] = inspected
                 if explicit_paths:
                     sample["explicit_paths"] = explicit_paths
-                if ui is not None and target and "move" in target[3]:
+                if capture_seat is not None:
+                    from game_platform.game_ui_actions import ui_message
+                    message = ui_message(logic, result, ctx, capture_seat, seed, ui.spec.get("strings"),
+                                         public_rules_state=public)
+                    scene = ui.reduce(message)["scene"]
+                    sample["capture"] = {**message, "state": {}, "view": scene}
+                elif ui is not None and target and "move" in target[3]:
                     path, controls, _ = _ui_path(ui, logic, public, case, target, failure, target_local)
                     sample.update(ui_path=_excerpt(path, 2000), enabled_before_each_event=_excerpt(controls, 2000))
                 return sample, budget
@@ -643,7 +650,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     return evidence, budget
 
 
-def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None):
+def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None, capture_seat=None):
     from game_platform.declarative_ui import DeclarativeLogic
     from game_platform.game_contract import ContractLogic
 
@@ -661,7 +668,7 @@ def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None):
             if case["players"] not in draft["allowed_player_counts"]:
                 raise ValueError("Unsupported case player count.")
             record, budget = _run_case(case, logic, draft.get("all_state_public", False), renderer, budget, failure,
-                                       explore=explore, checkpoint=checkpoint)
+                                       explore=explore, checkpoint=checkpoint, capture_seat=capture_seat)
             if explore:
                 if record["sample"] == "null" and index < len(cases) and budget > 0:
                     continue

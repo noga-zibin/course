@@ -59,7 +59,7 @@ def grid_warnings(spec, pieces, targets):
     return warnings[:4]
 
 
-def review_input(spec, cover, snapshots):
+def review_input(spec, cover, snapshots, *, viewport=None):
     # Bind only precomputed scenes to a fixed reducer. Never pass authored JS, the
     # rules state, conversation, URLs or a game credential to the browser.
     static = {**spec, "ui_code": "const gameUI = {reduce(input) {return {scene:input.view}}};"}
@@ -71,7 +71,7 @@ def review_input(spec, cover, snapshots):
         controls = scene.get("controls", [])
         warnings = grid_warnings(spec, pieces, scene.get("targets", []))
         sizes = [(360, 540), (640, 300)] if label == "busy turn" else [(360, 540)]
-        for width, height in sizes:
+        for width, height in ([viewport] if viewport else sizes):
             frames.append({"message": message, "width": width, "height": height})
             report.append({"sample": label, "size": [width, height], "pieces": len(pieces),
                            "actionable_pieces": sum(bool(p.get("actions")) for p in pieces),

@@ -942,7 +942,7 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
         names = {item["name"] for item in tools}
         assert names >= {"test_game", "play_game", "read_scratch_file", "write_scratch_file", "search_catalog"}
         assert {name for name in names if "core" in name or "catalog" in name} == {
-            "list_core_directory", "read_core_file", "search_catalog",
+            "list_core_directory", "read_core_file", "search_core", "search_catalog",
         }
         assert not any("playwright" in name for name in names)
         action = {"revision": 0, "events": [{"type": "tap", "id": "start"}], "restart": False}

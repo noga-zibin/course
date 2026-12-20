@@ -34,6 +34,21 @@ class ReviewTurn:
     effort: str | None = None
 
 
+@dataclass(frozen=True)
+class ToolImage:
+    """Only host-rendered data may become an inputImage item."""
+    info: dict
+    url: str
+
+
+def content_items(content):
+    if isinstance(content, ToolImage):
+        if not content.url.startswith(("data:image/png;base64,", "data:image/jpeg;base64,")):
+            raise ValueError("Expected inline preview.")
+        return [*content_items(content.info), {"type": "inputImage", "imageUrl": content.url}]
+    return [{"type": "inputText", "text": json.dumps(content, ensure_ascii=False)}]
+
+
 class CodexError(Exception):
     pass
 
@@ -243,7 +258,7 @@ class Session:
                 content = call_tool(params["tool"], params["arguments"])
                 success = not isinstance(content, dict) or "error" not in content
                 self.send({"id": event["id"], "result": {"success": success,
-                           "contentItems": [{"type": "inputText", "text": json.dumps(content, ensure_ascii=False)}]}})
+                           "contentItems": content_items(content)}})
                 generation_deadline = min(turn_deadline, time.monotonic() + 360)
                 deadline = min(generation_deadline, time.monotonic() + IDLE_SECONDS)
             elif method and "id" in event:

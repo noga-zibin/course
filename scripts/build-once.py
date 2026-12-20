@@ -62,9 +62,53 @@ def reopen(path):
     return query_store("build_once", client)
 
 
+def check_tools(agent, sandbox, cli):
+    """Manual readiness check with synthetic data. This never starts an agent."""
+    from game_platform.game_builder_diagnostics import Diagnostics
+    lab = Diagnostics()
+    draft = json.loads((ROOT / 'examples/agent-game.json').read_text())
+    core = agent.core_repository.refresh()
+    assert lab.search(core, {"query": "class CoreSnapshot"})["matches"]
+    code = """import os, socket, resource
+from pathlib import Path
+assert draft['allowed_player_counts'] == [1]
+assert Path('scratch/example').read_text() == 'input'
+assert set(os.environ) <= {'HOME', 'TMPDIR', 'LANG', 'PATH', 'PWD'}
+assert not any(Path(p).exists() for p in ('/proc', '/home', '/etc/passwd', '/opt', '/sys', '/run'))
+assert resource.getrlimit(resource.RLIMIT_FSIZE)[1] <= 8388608
+assert os.statvfs('.').f_files <= 512
+for operation in (socket.socket, lambda: socket.socket(socket.AF_UNIX), lambda: open('/outside', 'w')):
+    try:
+        operation()
+    except OSError:
+        continue
+    raise AssertionError('Missing isolation')
+Path('disposable').write_text('temporary')
+print('isolated')"""
+    assert sandbox.run('python', code, draft, {'example': 'input'}) == {'output': 'isolated\n'}
+    node = """const fs=require('fs');
+if(fs.existsSync('disposable') || fs.readdirSync('scratch').length) throw Error('state retained');
+console.log(draft.allowed_player_counts[0]);"""
+    assert sandbox.run('node', node, draft, {}) == {'output': '1\n'}
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle r="4"/></svg>'
+    png = sandbox.run('svg', svg, {}, {})['png']
+    assert sandbox.run('image', png, {}, {})['png']
+    pdf = sandbox.run('python', """from PIL import Image
+import io,base64
+buf=io.BytesIO()
+Image.new('RGB',(12,12)).save(buf,format='PDF')
+print(base64.b64encode(buf.getvalue()).decode())""", {}, {})['output']
+    assert 'output' in sandbox.run('pdf', pdf.strip(), {}, {})
+    result = lab.simulate(draft, {"players": 1, "seed": 2, "script": "return start.ply;", "screenshot": True})
+    assert isinstance(result, cli.ToolImage), str(result)[:400]
+    assert cli.content_items(result)[1]['type'] == 'inputImage'
+    note('tools_ready')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('prompt', help="One short, synthetic player request")
+    parser.add_argument('--check-tools', action='store_true', help='Check sandbox and rendering before authoring')
     parser.add_argument('--store', type=Path, help='Save in a new private .sexp file outside the checkout')
     repair = parser.add_mutually_exclusive_group()
     repair.add_argument('--repair-fixture', action='store_true',
@@ -179,6 +223,9 @@ def run(work, sock, args):
     # The public renderer is bind-mounted as a file for a different dynamic UID.
     (work/'game_builder_preview.cjs').chmod(0o644)
     preview.ROOT = work
+    from game_platform import game_builder_sandbox as sandbox
+    original_command = sandbox.command
+    sandbox.command = lambda: ['sudo', '-n', *original_command()]
     original_preview = preview.preview_command
     preview.preview_command = lambda: ['sudo','-n', *original_preview()]
 
@@ -190,6 +237,8 @@ def run(work, sock, args):
             note('preview_error', detail=error.stderr.decode(errors='replace')[:600])
             raise
     preview.subprocess = SimpleNamespace(**{**vars(subprocess), 'run': render_process})
+    if args.check_tools:
+        check_tools(agent, sandbox, cli)
 
     # Collect bounded operational measurements, never authentication or game packages.
     peak, fraction, previews, events = 0, 0, 0, 0
