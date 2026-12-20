@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import {logoutAndSignIn,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 
@@ -99,8 +99,8 @@ test('a current account still sees a failed notification enrollment',async({page
   const alice=await createUser(request,uniqueName('Current enrollment'));
   await fakeWebPush(page);await loginAs(page,alice);
   await page.route('**/push/subscriptions',route=>route.fulfill(route.request().method()==='POST'?{status:503,json:{detail:'Current device enrollment failed.'}}:{json:[]}));
-  await page.goto('/portal');
-  await waitForAccountCatalog(page);await selectDrawerItem(page,'account');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Enable on this device',exact:true}).click();
   await expect(page.getByText('Not enabled on this device',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
@@ -125,8 +125,8 @@ test('a rejected enrollment from the previous account stays out of the next acco
     }
     return route.fulfill({json:subscriptions.has(id)?[subscriptions.get(id)]:[]});
   });
-  await page.goto('/portal');
-  await waitForAccountCatalog(page);await selectDrawerItem(page,'account');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Enable on this device',exact:true}).click();await requested;
   await logoutAndSignIn(page,bob);
   const failed=page.waitForResponse(response=>response.url().endsWith('/push/subscriptions')&&response.request().method()==='POST'&&response.status()===403);
@@ -185,7 +185,8 @@ test('visiting a match clears its updates, including a later turn on the open bo
 
   await loginAs(page,alice);
   const marks=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
-  await page.goto('/match/'+visited.invite_code).then(()=>expect(marks).toHaveCount(1));
+  await page.goto('/match/'+visited.invite_code).then(()=>expectPaintedMarks(page,1));
+  await expect(marks).toHaveCount(1);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled();
   const remaining=async()=>(await inbox(request,alice)).items.map((item:any)=>item.match_id);
   await expect.poll(remaining).toEqual([other.id]);
@@ -196,15 +197,19 @@ test('visiting a match clears its updates, including a later turn on the open bo
   await move(request,alice,visited.id,3,1);
   await move(request,bob,visited.id,4,2);
   // Cell 3 was also available before either move. Wait for the new board.
+  await expect.poll(()=>marks.count(),{timeout:15000}).toBe(2);
+  await expectPaintedMarks(page,3);
   await expect(marks).toHaveCount(2,{timeout:15000});
   await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeEnabled();
   await expect.poll(remaining,{timeout:15000}).toEqual([other.id]);
   expect(await unreadTurns(request,alice)).toBe(1);
   // Reload the board with a warm list cache. A transient list during navigation
   // must never consume the other match's notification.
-  await page.reload().then(()=>expect(marks).toHaveCount(2));
+  await page.reload().then(()=>expectPaintedMarks(page,3));
+  await expect(marks).toHaveCount(2);
   await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeEnabled();
   await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
+  await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
   expect(await remaining()).toEqual([other.id]);
 });
 

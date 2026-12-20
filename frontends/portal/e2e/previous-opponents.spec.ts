@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {showFully, createGame, createUser, loginAs, uniqueName} from './helpers';
+import {expectPaintedMarks, showFully, createGame, createUser, loginAs, uniqueName} from './helpers';
 
 test('the host can add a previous opponent and immediately play the first move', async ({page, request}) => {
   const host = await createUser(request, uniqueName('Host'));
@@ -27,8 +27,8 @@ test('the host can add a previous opponent and immediately play the first move',
   await expect(page.getByText(opponent.display_name, {exact: true})).toBeInViewport({ratio:1});
   await expect(page.getByText('1500 Elo', {exact: true}).last()).toBeInViewport({ratio:1});
   await expect(add).toBeInViewport({ratio:1});
-  await add.click();
   const cell = page.getByRole('button', {name: 'Cell 1', exact: true});
+  await add.click().then(()=>cell.waitFor());
   await expect(cell).toBeVisible();
   const moved = page.waitForResponse(response =>
     response.request().method() === 'POST' && /\/matches\/[^/]+\/moves$/.test(new URL(response.url()).pathname));
@@ -46,7 +46,11 @@ test('the host can add a previous opponent and immediately play the first move',
   }finally{release();}
   const move = await moved;
   expect(move.ok(), await move.text()).toBeTruthy();
+  await expectPaintedMarks(page,1);
   await expect(cell).toHaveCount(0);
   await expect(page.getByTestId('sending-move')).toHaveCount(0);
+  const turn=page.getByTestId('history-status');
+  await expect(turn).toContainText(opponent.display_name);
+  await expect.poll(()=>turn.evaluate(node=>node.scrollHeight<=node.clientHeight+1&&node.scrollWidth<=node.clientWidth+1)).toBe(true);
   await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toBeInViewport({ratio:1});
 });
