@@ -1,12 +1,12 @@
-import {pageLabels} from './ui/pageLabels';
+import {PageLayout} from './ui/PageLayout';
 import {randomUUID} from 'expo-crypto';
 import {matchPlayerLabel} from './core/player-label';
 import {AccountScopeChangedError,visibleErrorMessage} from './core/account-scope';
 import {prepareAlertSounds,playAlertSound} from './platform/alert-sound';
 import {copyText} from './platform/i18n';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
-import {SafeAreaProvider, SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
+import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {usePortal} from './core';
 import {menuBadgeCount} from './core/presentation';
 import {readIncomingShare} from './platform/chat-share';
@@ -14,7 +14,7 @@ import type {IncomingShare} from './platform/chat-share-types';
 import {nativeLaunch} from './nativeLaunch';
 import {Button, Card, Copy, Dialog, Notice, Row, Title, applyTheme, colors, pagePadding} from './ui/components';
 import {Context, Screen, text} from './ui/context';
-import {CHAT_SPLIT_WIDTH,ChatViewport} from './ui/ChatViewport';
+import {CHAT_SPLIT_WIDTH} from './ui/ChatViewport';
 import {PresenceProvider} from './ui/Presence';
 import type {Call} from './ui/CallOverlay';
 import {DailySeedPage} from './ui/DailySeed';
@@ -84,7 +84,7 @@ function AppLoginHandoff({session, accountName, onLogin, complete}: {
 }
 
 type HeaderNavigation={feedback:(id:string)=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
-function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,threadHeader,onThreadHeader,history}: {loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
+function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,threadHeader,onThreadHeader,history}: {toolbar:React.ReactNode;loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
   // The signed-in user's theme choice (account setting) restyles the
   // portal: applyTheme swaps the shared palette and rebuilds the shared
   // styles, and the version bump re-renders the tree with them.
@@ -544,7 +544,6 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
 
   const gameVisible = p.selectedMatch !== null;
   const fullChats=p.ready&&screen==='chats'&&!gameVisible;
-  const fullCalls=p.ready&&screen==='calls'&&!gameVisible;
   const headerHeight=threadHeader?62:matchDockSize(width,insets,boardVisible).height+4;
   const MatchStage=gameVisible?(require('./ui/MatchStage') as typeof import('./ui/MatchStage')).MatchStage:null;
   const showDetails = !boardVisible;
@@ -675,6 +674,9 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const AccountDialog=(accountVisible||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
   const CallOverlay=call?(require('./ui/CallOverlay') as typeof import('./ui/CallOverlay')).CallOverlay:null;
   const loadingInvite=!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error;
+  const conversation=!!((Build||Approvals)&&feedbackId&&p.account&&!gameVisible);
+  const page=loginRequired||!p.ready||loadingInvite||gameVisible||gameDetails||conversation||screen==='local'||
+    (openingLink&&!p.error&&screen==='matches') ? null : screen==='feedback'?'build':screen;
   const contentBody=<>
     {(notice || p.error) && <Notice error={notice!=='Call ended'} onDismiss={()=>{setNotice('');p.actions.clearError();}}>{notice || p.error}</Notice>}
     {statusMessage && <Notice role="status" onDismiss={()=>notifyStatus('')}>{statusMessage}</Notice>}
@@ -694,7 +696,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
       : Calls ? <Calls key={chatScope} readable={destinationVisible} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store/>
       : screen==='daily-seed' ? <DailySeedPage/>
-      : screen==='streak' ? <><Title>{pageLabels.streak()}</Title><DailyPanel/></>
+      : screen==='streak' ? <DailyPanel/>
       : Build ? <Build onGame={id=>void openGame(id)} selected={screen==='feedback'?feedbackId:''} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Analytics ? <Analytics key={chatScope}/>
       : Approvals ? <Approvals selected={feedbackId} onSelect={openApproval} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
@@ -710,42 +712,12 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
       {game_id:gameId,target_player_count:target,nonce:randomUUID()});
     await openMatch(match.id,match);
   }} : undefined;
-  return <Context.Provider value={{p,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
-    <SafeAreaView style={[s.safe,{direction:getDirection()}]} edges={['top','bottom','left','right']}>
-      <StatusBar barStyle="light-content" />
-      {loginRequired ? (!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>) : <>
-        {!matchFocused&&!fullChats&&<View style={{height:headerHeight}}/>}
+  const overlays=<>
+      {!loginRequired&&<>
         {!boardVisible&&<Dialog drawer instant drawerFooter={trustedItems} visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
           {drawerItems}
           {threadHeader&&<Button secondary onPress={()=>openHeaderDialog('report')}>{copyText('Report a bug')}</Button>}
         </Dialog>}
-        <View style={{flex:1,flexDirection:'row',minHeight:0,marginBottom:Platform.OS!=='web'&&call?.owner===chatScope?callControlsHeight:0}}>
-          {(Build||Approvals)&&feedbackId&&p.account&&!gameVisible?<View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>:
-          fixedFrame||fillBoard?<View style={s.boardFrame}>{contentBody}</View>:
-          fullChats?<ChatViewport callHeight={call?.owner===chatScope?callControlsHeight:0}>
-            {!threadHeader&&<View style={{height:headerHeight}}/>}
-            <View style={[s.boardFrame,!threadHeader&&{gap:s.content.gap}]}>{contentBody}</View>
-          </ChatViewport>:
-          fullCalls?<View style={{flex:1,minWidth:0,gap:s.content.gap,marginBottom:Platform.OS==='web'&&call?.owner===chatScope?callControlsHeight:0}}>{contentBody}</View>:
-          <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
-            contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:detailPadding}]}
-            keyboardShouldPersistTaps="handled"
-            onLayout={contentKey==='games' ? event=>catalogViewport.resize(event.nativeEvent.layout.height)
-              : gameDetails ? ({nativeEvent:{layout}})=>{
-                setDetailViewportHeight(layout.height);
-                if(Platform.OS!=='web')recordDiagnosticEvent('game_detail_viewport',{
-                  height:Math.round(layout.height),width:Math.round(layout.width),
-                });
-              } : undefined}
-            onScroll={contentKey==='games' ? event=>catalogViewport.update(event.nativeEvent.contentOffset.y,event.nativeEvent.layoutMeasurement.height) : undefined}
-            onContentSizeChange={gameDetails&&Platform.OS!=='web' ? (_,height)=>recordDiagnosticEvent('game_detail_content_size',{height:Math.round(height)}) : undefined}
-            onScrollEndDrag={gameDetails&&Platform.OS!=='web' ? ({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>recordDiagnosticEvent('game_detail_scroll',{
-              offset:Math.round(contentOffset.y),contentHeight:Math.round(contentSize.height),viewportHeight:Math.round(layoutMeasurement.height),
-            }) : undefined}
-            scrollEventThrottle={32}>
-            {gameDetails?<View style={[s.content,s.detailContent,{padding:detailPadding}]}>{contentBody}</View>:contentBody}
-          </ScrollView>}
-        </View>
         {banner}
         {incomingCall?.owner===chatScope&&!call&&<Dialog instant visible title={copyText(incomingCall.video?'Incoming video call':'Incoming audio call')} onClose={()=>void respondToCall(false)}>
           <Title>{incomingCall.caller}</Title>
@@ -764,7 +736,32 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
         onClose={()=>setAccount(false)} loginError={loginRequired?notice||p.storageError||p.error:undefined}>{accountVisible&&reader}</AccountDialog>}
       {!accountVisible&&reader}
       {p.ready&&reportPrompt}
-    </SafeAreaView>
+  </>;
+  return <Context.Provider value={{p,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
+    <PageLayout toolbar={toolbar} page={page} scrollRef={content} catalog={catalogViewport} overlays={overlays}
+      headerHeight={loginRequired||matchFocused||threadHeader?0:headerHeight}
+      callHeight={call?.owner===chatScope?callControlsHeight:0}>
+      {loginRequired ? (!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>)
+        : page ? contentBody
+        : conversation ? <View style={{flex:1,minHeight:0,padding:detailPadding}}>{contentBody}</View>
+        : fixedFrame||fillBoard ? <View style={s.boardFrame}>{contentBody}</View>
+        : <ScrollView ref={content} key={contentKey} testID={gameDetails?'game-detail-scroll':undefined} style={{flex:1,minWidth:0}} scrollEnabled={!fittedBoard}
+            contentContainerStyle={gameDetails?s.detailScrollContent:[s.content,gameVisible&&{maxWidth:920},fittedBoard?s.fittedBoard:{padding:detailPadding}]}
+            keyboardShouldPersistTaps="handled"
+            onLayout={gameDetails ? ({nativeEvent:{layout}})=>{
+                setDetailViewportHeight(layout.height);
+                if(Platform.OS!=='web')recordDiagnosticEvent('game_detail_viewport',{
+                  height:Math.round(layout.height),width:Math.round(layout.width),
+                });
+              } : undefined}
+            onContentSizeChange={gameDetails&&Platform.OS!=='web' ? (_,height)=>recordDiagnosticEvent('game_detail_content_size',{height:Math.round(height)}) : undefined}
+            onScrollEndDrag={gameDetails&&Platform.OS!=='web' ? ({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>recordDiagnosticEvent('game_detail_scroll',{
+              offset:Math.round(contentOffset.y),contentHeight:Math.round(contentSize.height),viewportHeight:Math.round(layoutMeasurement.height),
+            }) : undefined}
+            scrollEventThrottle={32}>
+            {gameDetails?<View style={[s.content,s.detailContent,{padding:detailPadding}]}>{contentBody}</View>:contentBody}
+          </ScrollView>}
+    </PageLayout>
   </Context.Provider>;
 }
 export default function App() {
@@ -831,17 +828,7 @@ export default function App() {
   // Embedded previews and the offline native UI fixtures run without a player session.
   const loginRequired=!embedded&&!localOnly&&!p.account;
   const EmbeddedGameHost=embedded?(require('./game/EmbeddedGameHost') as typeof import('./game/EmbeddedGameHost')).EmbeddedGameHost:null;
-  return <NativeGestureRoot>
-    <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly}>
-      <ErrorBoundary>
-        {EmbeddedGameHost&&embedded?<EmbeddedGameHost spec={JSON.parse(embedded.textContent||'null')}/>:
-          <PortalApp loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
-      </ErrorBoundary>
-      <BugReporter onFeedback={id=>{
-        if(headerNavigation.current)headerNavigation.current.feedback(id);
-        else if(Platform.OS==='web')window.location.assign(id ? '/portal#feedback='+encodeURIComponent(id) : '/portal#feedback');
-      }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={loginRequired?'login':p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
-      {!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
+  const toolbar=!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
         onMatchChat={boardVisible?openMatchChat:undefined}
@@ -850,12 +837,21 @@ export default function App() {
         focused={matchFocused} matchStatus={boardVisible&&!centerToolbar?matchStatus:undefined}
         matchClock={centerToolbar?undefined:turnClock}
         onToggleFocus={boardVisible?toggleMatchFocus:undefined}
-        history={boardVisible?{...history.controls,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>}
+        history={boardVisible?{...history.controls,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>;
+  return <NativeGestureRoot>
+    <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly}>
+      <ErrorBoundary>
+        {EmbeddedGameHost&&embedded?<EmbeddedGameHost spec={JSON.parse(embedded.textContent||'null')}/>:
+          <PortalApp toolbar={toolbar} loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}
+      </ErrorBoundary>
+      <BugReporter onFeedback={id=>{
+        if(headerNavigation.current)headerNavigation.current.feedback(id);
+        else if(Platform.OS==='web')window.location.assign(id ? '/portal#feedback='+encodeURIComponent(id) : '/portal#feedback');
+      }} key={JSON.stringify([p.baseUrl,p.account?.id??'visitor'])} p={p} screen={loginRequired?'login':p.selectedMatch?'match':p.selectedGameId?'game':'portal'}/>
     </PresenceProvider></SafeAreaProvider>
   </NativeGestureRoot>;
 }
 const s = StyleSheet.create({
-  safe:{flex:1,backgroundColor:colors.background},
   boardFrame:{flex:1,minWidth:0,minHeight:0},
   fittedBoard:{height:'100%',maxWidth:'100%',gap:0},
   detailScrollContent:{alignItems:'center'},

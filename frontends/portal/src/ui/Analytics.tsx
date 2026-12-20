@@ -1,4 +1,3 @@
-import {pageLabels} from './pageLabels';
 import React, {useEffect, useRef, useState} from 'react';
 import {AppState, Platform, Pressable, View} from 'react-native';
 import Svg, {Circle, Line, Path, Text as SvgText} from 'react-native-svg';
@@ -349,11 +348,8 @@ export function Analytics(){
     Math.max(earliest+duration-1,Math.min(latest,activeRange.end+delta)));
   const format=(m:number)=>stamp(m,p.locale);
   return <>
-    <Row style={{justifyContent:'space-between'}}>
-      <Title>{pageLabels.analytics()}</Title>
-      <Row>{[false,true].map(mode=><Button key={String(mode)} compact secondary selected={table===mode}
-        onPress={()=>showTable(mode)}>{mode?copyText('Table'):copyText('Graph')}</Button>)}</Row>
-    </Row>
+    <Row>{[false,true].map(mode=><Button key={String(mode)} compact secondary selected={table===mode}
+      onPress={()=>showTable(mode)}>{mode?copyText('Table'):copyText('Graph')}</Button>)}</Row>
     <Card style={{padding:14,gap:12}}>
       <Row style={{alignItems:'stretch'}}>
         <Picker label={copyText('Metric')} labels={metrics} value={metric} change={m=>{

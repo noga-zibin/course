@@ -1,5 +1,5 @@
 import {CHAT_SPLIT_WIDTH} from './ChatViewport';
-import {pageLabels} from './pageLabels';
+import {PageContent} from './PageLayout';
 import {portalDimensions} from '../core/api';
 import {SafetyReport} from './SafetyReport';
 import {AttachmentPicker} from './AttachmentPicker';
@@ -23,7 +23,7 @@ import {RecipientPicker, type Recipients} from './RecipientPicker';
 import {ContactSelection} from './ContactSelection';
 import GoogleContactsButton from './GoogleContactsButton';
 import {shareInvite} from '../platform/share';
-import {Button,Copy,Dialog,Field,Notice,Row,Title,colors,pagePadding,usePendingAction} from './components';
+import {Button,Copy,Dialog,Field,Notice,Row,Title,colors,usePendingAction} from './components';
 import {NavigationGlyph} from './NavigationGlyph';
 import {MenuGlyph} from './MenuGlyph';
 import {copyText,unreadMessageLabel} from '../platform/i18n';
@@ -638,27 +638,19 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
 
 export function Chats({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:ShareProps & {fill?:boolean;initialMembers?:string;readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
   const {p,openAccount}=useApp();
-  const {width}=useWindowDimensions();
-  if(!p.account)return <>
-    {matchNavigation&&<MatchChatBar navigation={matchNavigation}/>}
-    <View style={[s.panel,fill&&!matchNavigation&&s.fullList,fill&&!matchNavigation&&{padding:pagePadding(width)}]}>
-      {!matchNavigation&&<Title>{pageLabels.chats()}</Title>}
-      <Copy>{copyText('Message friends, make a call, or play a game together.')}</Copy><Button onPress={openAccount}>{copyText('Continue to chats')}</Button>
-    </View>
-  </>;
+  if(!p.account){
+    const signIn=<>
+      <Copy>{copyText('Message friends, make a call, or play a game together.')}</Copy>
+      <Button onPress={openAccount}>{copyText('Continue to chats')}</Button>
+    </>;
+    return matchNavigation ? <><MatchChatBar navigation={matchNavigation}/><View style={s.panel}>{signIn}</View></>
+      : <PageContent page="chats">{signIn}</PageContent>;
+  }
   return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame,fill,menu,matchNavigation}}/>;
 }
-function CallsHeader({children}:{children:React.ReactNode}){
-  const padding=pagePadding(useWindowDimensions().width);
-  return <Row style={{justifyContent:'space-between',paddingTop:padding,paddingHorizontal:padding,paddingBottom:10}}>
-    <Title>{pageLabels.calls()}</Title>
-    {children}
-  </Row>;
-}
-
 export function Calls({onCall,onMessage,readable}:{onCall:(call:Call)=>void;onMessage:(room:string)=>void;readable:boolean}){
   const {p,openAccount}=useApp();
-  if(!p.account)return <View style={s.callsScreen}><CallsHeader><Button secondary icon={<NavigationGlyph kind="account"/>} onPress={openAccount}>{copyText('Log in')}</Button></CallsHeader></View>;
+  if(!p.account)return <PageContent page="calls"><Button secondary icon={<NavigationGlyph kind="account"/>} onPress={openAccount}>{copyText('Log in')}</Button></PageContent>;
   return <CallList key={JSON.stringify([p.baseUrl,p.account.id])} readable={readable} onCall={onCall} onMessage={onMessage}/>;
 }
 
@@ -764,7 +756,6 @@ function CallInfo({item,me,record,close,message,start,pending}:{
 
 function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
   const {p,run}=useApp(),account=p.account!,me=account.canonical_user_id||account.id;
-  const padding=pagePadding(useWindowDimensions().width);
   // The Calls view needs every invitation, including several from the same room.
   const feed=useFeed('/messenger/inbox',JSON.stringify([p.baseUrl,account.id,'calls']));
   const calls=useMemo(()=>feed.page.items.filter(i=>i.kind==='audio'||i.kind==='video').reverse(),[feed.page.items]);
@@ -782,52 +773,56 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
     setCompose(false);onCall({room:target.id,id,video,members:target.members});
     await feed.refresh();
   };
-  return <View style={s.callsScreen}>
-    {selected?<CallInfo key={messageKey(selected)} item={selected} me={me} record={records.get(messageKey(selected))}
+  if(selected)return <View style={s.fill}>
+    <CallInfo key={messageKey(selected)} item={selected} me={me} record={records.get(messageKey(selected))}
       close={()=>setSelected(null)} message={()=>onMessage(selected.room.id)}
-      start={video=>perform(()=>run(()=>start(video,selected.room)))} pending={pending}/>:<>
-    <CallsHeader>
-      <Button compact secondary expanded={compose} icon={<NavigationGlyph kind={compose?'close':'plus'}/>}
-        onPress={()=>setCompose(!compose)}>{copyText(compose?'Cancel':'New call')}</Button>
-    </CallsHeader>
-    <ScrollView style={s.fill} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:padding,paddingBottom:padding}}>
-    {compose&&<RecipientPicker actions={(recipients,disabled)=><Row>
-      {[false,true].map(video=><Button key={String(video)} secondary icon={<NavigationGlyph kind={video?'video':'calls'}/>}
-        compact disabled={pending||disabled} onPress={()=>perform(()=>run(()=>start(video,undefined,recipients)))}>
-        {copyText(video?'Video call':'Audio call')}</Button>)}
-    </Row>}/>}
-    {feed.error&&<Notice error>{feed.error}</Notice>}
-    {!calls.length&&<Copy muted>{copyText('No recent calls')}</Copy>}
-    {calls.map((item,index)=>{
-      const id=peer(item.room,me),profile=profileFor(id);
-      const label=profile?.display_name||name(item.room,me),outgoing=item.sender===me;
-      const video=item.kind==='video',glyph=video?'video':'calls';
-      const unanswered=records.get(messageKey(item))?.outcome==='unanswered';
-      const status=copyText(outgoing?unanswered?'No answer':'Outgoing':unanswered?'Missed':'Incoming');
-      const statusColor=unanswered?colors.error:colors.muted;
-      return <View key={messageKey(item)} style={s.callRow}>
-        <View style={[s.callDetails,{borderColor:colors.border}]}>
-          <PlayerIdentity presence={id} label={label} profile={profile} index={index} style={{flex:1}} singleLine
-            nameStyle={unanswered&&!outgoing&&!profile?.name_color&&!profile?.name_effect?{color:colors.error}:undefined}>
-            <View style={s.callStatus} accessible accessibilityLabel={`${status} · ${copyText(summary(item))}`}>
-              <NavigationGlyph kind={outgoing?'outgoing':'incoming'} size={12} color={statusColor}/>
-              <NavigationGlyph kind={glyph} size={16} color={statusColor}/>
-              <Copy small style={[s.callStatusText,{color:statusColor}]}>{status}</Copy>
-            </View>
-          </PlayerIdentity>
-          <Copy muted small>{formatActivityTimestamp(item.stamp,p.locale,{today})}</Copy>
-          <Pressable accessibilityRole="button" accessibilityLabel={copyText('Call info for {name}',{name:label})}
-            onPress={()=>setSelected(item)}
-            style={({pressed,focused}: {pressed:boolean;focused?:boolean})=>[s.callButton,pressed&&{backgroundColor:colors.raised},
-              focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2}]}>
-            <NavigationGlyph kind="callInfo" size={22} color={colors.blue}/>
-          </Pressable>
-        </View>
-      </View>;
-    })}
-    {!!feed.page.older&&<Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button>}
-    </ScrollView></>}
+      start={video=>perform(()=>run(()=>start(video,selected.room)))} pending={pending}/>
   </View>;
+  return <ScrollView style={s.fill} keyboardShouldPersistTaps="handled">
+    <PageContent page="calls">
+      <Row>
+        <Button compact secondary expanded={compose} icon={<NavigationGlyph kind={compose?'close':'plus'}/>}
+          onPress={()=>setCompose(!compose)}>{copyText(compose?'Cancel':'New call')}</Button>
+      </Row>
+      <View>
+        {compose&&<RecipientPicker actions={(recipients,disabled)=><Row>
+          {[false,true].map(video=><Button key={String(video)} secondary icon={<NavigationGlyph kind={video?'video':'calls'}/>}
+            compact disabled={pending||disabled} onPress={()=>perform(()=>run(()=>start(video,undefined,recipients)))}>
+            {copyText(video?'Video call':'Audio call')}</Button>)}
+        </Row>}/>}
+        {feed.error&&<Notice error>{feed.error}</Notice>}
+        {!calls.length&&<Copy muted>{copyText('No recent calls')}</Copy>}
+        {calls.map((item,index)=>{
+          const id=peer(item.room,me),profile=profileFor(id);
+          const label=profile?.display_name||name(item.room,me),outgoing=item.sender===me;
+          const video=item.kind==='video',glyph=video?'video':'calls';
+          const unanswered=records.get(messageKey(item))?.outcome==='unanswered';
+          const status=copyText(outgoing?unanswered?'No answer':'Outgoing':unanswered?'Missed':'Incoming');
+          const statusColor=unanswered?colors.error:colors.muted;
+          return <View key={messageKey(item)} style={s.callRow}>
+            <View style={[s.callDetails,{borderColor:colors.border}]}>
+              <PlayerIdentity presence={id} label={label} profile={profile} index={index} style={{flex:1}} singleLine
+                nameStyle={unanswered&&!outgoing&&!profile?.name_color&&!profile?.name_effect?{color:colors.error}:undefined}>
+                <View style={s.callStatus} accessible accessibilityLabel={`${status} · ${copyText(summary(item))}`}>
+                  <NavigationGlyph kind={outgoing?'outgoing':'incoming'} size={12} color={statusColor}/>
+                  <NavigationGlyph kind={glyph} size={16} color={statusColor}/>
+                  <Copy small style={[s.callStatusText,{color:statusColor}]}>{status}</Copy>
+                </View>
+              </PlayerIdentity>
+              <Copy muted small>{formatActivityTimestamp(item.stamp,p.locale,{today})}</Copy>
+              <Pressable accessibilityRole="button" accessibilityLabel={copyText('Call info for {name}',{name:label})}
+                onPress={()=>setSelected(item)}
+                style={({pressed,focused}: {pressed:boolean;focused?:boolean})=>[s.callButton,pressed&&{backgroundColor:colors.raised},
+                  focused&&{outlineColor:colors.blue,outlineStyle:'solid',outlineWidth:2}]}>
+                <NavigationGlyph kind="callInfo" size={22} color={colors.blue}/>
+              </Pressable>
+            </View>
+          </View>;
+        })}
+        {!!feed.page.older&&<Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button>}
+      </View>
+    </PageContent>
+  </ScrollView>;
 }
 function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:Parameters<typeof Chats>[0]){
   const {p,run}=useApp(),scope=JSON.stringify([p.baseUrl,p.account!.id]);
@@ -908,8 +903,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
     <Copy muted>{copyText('Loading…')}</Copy>
   </>;
   const activeRoom=compose?null:room;
-  const conversationList=<>
-      {!matchNavigation&&<Title>{pageLabels.chats()}</Title>}
+  const conversationList=<View style={s.listContent}>
       {!!shared?.length&&<Row><Copy>{copyText('Choose a conversation for your shared items.')}</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>{copyText('Discard share')}</Button></Row>}
       <Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>
       {!compose && <Copy small muted>{copyText('Open New chat to find your saved contacts.')}</Copy>}
@@ -959,11 +953,12 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
           </Pressable>;
         })}
         {!!inbox.page.older&&<Button compact secondary onPress={()=>run(inbox.older)}>{copyText('Earlier conversations')}</Button>}</>}
-  </>;
+  </View>;
+  const list=matchNavigation ? conversationList : <PageContent page="chats">{conversationList}</PageContent>;
   return <View testID="chat-layout" style={[s.layout,fill&&s.fill,wide&&s.split]}>
     {matchNavigation&&!activeRoom&&<MatchChatBar navigation={matchNavigation}/>}
-    {(wide||!room||compose)&&<View style={[s.panel,fill&&s.fill,fill&&s.fullList,fill&&!matchNavigation&&{padding:pagePadding(width)},wide&&{flexBasis:330,flexGrow:0,flexShrink:0}]}>
-      {fill?<ScrollView style={s.fill} contentContainerStyle={s.listContent} keyboardShouldPersistTaps="handled">{conversationList}</ScrollView>:conversationList}
+    {(wide||!room||compose)&&<View style={[fill&&s.fill,matchNavigation&&{padding:16},wide&&{flexBasis:330,flexGrow:0,flexShrink:0}]}>
+      {fill?<ScrollView style={s.fill} keyboardShouldPersistTaps="handled">{list}</ScrollView>:list}
     </View>}
     {contacts&&<ContactSelection rows={contacts} busy={importing} close={()=>setContacts(null)}
       save={book=>run(async()=>{
@@ -1000,7 +995,6 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
   </View>;
 }
 const s=StyleSheet.create({
-  callsScreen:{flex:1,minHeight:0,width:'100%',maxWidth:920,alignSelf:'center'},
   callRow:{flexDirection:'row',alignItems:'center',gap:12},
   callDetails:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:8,minHeight:57,paddingVertical:6,borderBottomWidth:StyleSheet.hairlineWidth},
   callStatus:{flexDirection:'row',alignItems:'center',gap:3},
@@ -1022,7 +1016,6 @@ const s=StyleSheet.create({
   panel:{flexGrow:1,flexShrink:1,minWidth:0,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:20,padding:16,gap:14},
   fill:{flex:1,minHeight:0},
   split:{flexDirection:'row',gap:0},
-  fullList:{borderRadius:0,borderWidth:0,backgroundColor:'transparent'},
   threadFrame:{flexGrow:1,flexShrink:1,minWidth:0},
   chatBar:{minHeight:62,flexShrink:0,flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:8,borderBottomWidth:StyleSheet.hairlineWidth},
   chatIcon:{width:44,height:44,borderRadius:14,alignItems:'center',justifyContent:'center'},

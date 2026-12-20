@@ -1,4 +1,3 @@
-import {pageLabels} from './pageLabels';
 import React, {useEffect, useRef, useState} from 'react';
 import {Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions} from 'react-native';
 import {Button, Card, Copy, Dialog, Notice, Row, Title, colors, usePendingAction} from './components';
@@ -189,7 +188,6 @@ export function Store() {
   }));
 
   if (!account) return <View style={s.panel}>
-    <Title>{pageLabels.store()}</Title>
     <Copy muted>{t('ui.store.login_note', {}, 'Log in to spend your tokens.')}</Copy>
     <Button secondary onPress={openAccount}>{copyText('Log in')}</Button>
   </View>;
@@ -368,10 +366,7 @@ export function Store() {
   </Card>;
 
   return <View style={[s.page,{gap:small?16:24}]}>
-    <View testID="store-heading" style={{gap:10}}>
-      <Title>{pageLabels.store()}</Title>
-      <Copy muted>{copyText('Find your animal. Add your finishing touch.')}</Copy>
-    </View>
+    <Copy muted>{copyText('Find your animal. Add your finishing touch.')}</Copy>
     {error ? <Notice error>{error}</Notice> : null}
     <View testID="store-layout" onLayout={event=>setLayoutWidth(event.nativeEvent.layout.width)} style={[s.layout, {gap,flexDirection: wide ? 'row' : 'column'}]}>
       <View style={[s.sidebar, wide ? {width: sidebarWidth, ...(Platform.OS==='web'?{position:'sticky' as any,top:16}:{})} : {width: '100%'}]}>

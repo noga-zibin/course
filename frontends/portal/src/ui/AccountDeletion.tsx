@@ -31,6 +31,7 @@ export function AccountDeletionBanner() {
   const {p}=useApp(),[error,setError]=useState('');
   const scope=JSON.stringify([p.baseUrl,p.account?.id]),current=useRef(scope);current.current=scope;
   useEffect(()=>setError(''),[scope]);
+  if(!error&&!accountDeletion(p.account,p.profile).pending)return null;
   return <View style={{gap:8}}>
     <AccountDeletionStatus testID="account-deletion-warning" onUndo={async()=>{
       const own=scope;setError('');

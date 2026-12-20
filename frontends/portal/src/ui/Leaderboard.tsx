@@ -1,8 +1,7 @@
-import {pageLabels} from './pageLabels';
 import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
-import {Button, Card, Choices, Copy, Notice, Row, Title} from './components';
+import {Button, Card, Choices, Copy, Notice, Row} from './components';
 import {useApp} from './context';
 import {copyText, tokensEarnedLabel} from '../platform/i18n';
 import type {LeaderboardData, LeaderboardEntry} from '../core/feature-bundle';
@@ -50,7 +49,6 @@ export function Leaderboard() {
   };
 
   return <View style={s.page}>
-    <Title>{pageLabels.leaderboard()}</Title>
     <Choices
       label={copyText('Leaderboard')}
       value={scope}
@@ -88,7 +86,7 @@ export function Leaderboard() {
 }
 
 const s = StyleSheet.create({
-  page: {gap: 14, width: '100%', maxWidth: 960, alignSelf: 'center'},
+  page: {gap: 14},
   note: {gap: 12},
   entry: {padding: 14},
   rank: {fontWeight: '800', minWidth: 28},

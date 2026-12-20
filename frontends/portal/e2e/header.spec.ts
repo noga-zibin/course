@@ -95,8 +95,12 @@ async function openMatchMenu(page:Page){const menu=page.getByTestId('match-menu-
 test('page headings match the drawer and share one toolbar',async({page,request})=>{
   await loginAs(page,await createUser(request,'Page headings'));
   await stubEmptyInbox(page);
+  await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
+  await page.route('**/me/feedback-approvals',route=>route.fulfill({json:{items:[]}}));
+  await page.route('**/users/me/analytics?*',route=>route.fulfill({json:{start:0,end:60,step:1,series:[]}}));
   await page.goto('/portal');
-  for(const id of ['matches','chats','calls','games','store','build']){
+  let reference:{x:number;y:number;gap:number}|undefined;
+  for(const id of ['matches','chats','calls','games','store','build','daily-seed','streak','leaderboard','record','approvals','analytics']){
     await openMatchMenu(page);
     const item=page.getByTestId('header-'+id);
     const name=await item.getAttribute('aria-label');
@@ -109,7 +113,15 @@ test('page headings match the drawer and share one toolbar',async({page,request}
       await expect(page.getByTestId(control)).toBeInViewport();
     }
     const toolbar=(await page.getByTestId('toolbar-brand').boundingBox())!;
-    expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(toolbar.y+toolbar.height);
+    const layout=await page.getByTestId('page-title').evaluate(node=>{
+      const title=node.getBoundingClientRect();
+      const body=node.nextElementSibling!.getBoundingClientRect();
+      return {x:title.x,y:title.y,gap:body.top-title.bottom};
+    });
+    expect(layout.y).toBeGreaterThanOrEqual(toolbar.y+toolbar.height);
+    expect(layout.gap).toBeGreaterThan(0);
+    reference??=layout;
+    expect(layout,id).toEqual(reference);
   }
 });
 
