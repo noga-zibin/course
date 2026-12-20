@@ -172,6 +172,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     {!singlePlayer&&match.cloud_pending&&<Notice busy={creatingMatch}>
       {creatingMatch
         ?copyText('Saving match…')
+        :p.network?copyText('Saved locally · waiting to sync')
         :copyText('Match saved locally. Connect to save it in the cloud and get an invite link.')}
     </Notice>}
     {singlePlayer&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}
@@ -240,7 +241,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
             <Button secondary onPress={()=>navigate('games')}>{copyText('Play another game')}</Button></Row>
         </>}
         {owner&&!randomOpponent&&game?.allowed_player_counts.some(count=>count>=2&&targetPlayers!==null&&count<targetPlayers)&&<Copy small muted>{copyText("You can start early when enough players have joined.")}</Copy>}
-        {owner&&!randomOpponent&&!game?.allowed_player_counts.includes(activePlayers)&&<Copy small muted>{copyText("This game needs")} {game?.allowed_player_counts.filter(count=>targetPlayers===null||count<=targetPlayers).join(', ')} {copyText("players.")}</Copy>}</Card>
+        {owner&&!randomOpponent&&!game?.allowed_player_counts.includes(activePlayers)&&<Copy small muted>{copyText("This game needs")} {game?.allowed_player_counts.filter(count=>targetPlayers===null||count<=targetPlayers).sort((a,b)=>a-b).join(', ')} {copyText("players.")}</Copy>}</Card>
       :match.awaitingHandoff&&feedbackText?<Card style={{alignItems:'center',padding:40}}>
         <Title small>{feedbackText}</Title>
         <Button onPress={p.actions.dismissLocalTurnFeedback}>{copyText("Pass the device")}</Button>

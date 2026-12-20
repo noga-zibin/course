@@ -5,7 +5,8 @@ const cloudByPage=new WeakMap<Page,Map<string,any>>();
 
 test.beforeEach(async({baseURL,page,request})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Practice checks require a disposable loopback server.');
-  await loginAs(page,await createUser(request,uniqueName('Practice owner')));
+  const owner=await createUser(request,uniqueName('Practice owner'));
+  await loginAs(page,owner);
   // These renderer/seat fixtures deliberately have no catalog records. Keep the
   // cloud transport explicit; real persistence is covered by cloud-single-player.
   // The practice packages aren't in the server catalog. Details read both
@@ -30,7 +31,22 @@ test.beforeEach(async({baseURL,page,request})=>{
     const saved=cloud.get(new URL(route.request().url()).pathname.split('/').at(-1)!);
     if(saved&&route.request().method()==='GET')await route.fulfill({json:saved});else await route.continue();
   });
-  await page.route(url=>['/matches','/v2/matches'].includes(url.pathname),route=>{
+  await page.route(url=>['/matches','/v2/matches'].includes(url.pathname),async route=>{
+    // Creation returns one acknowledged lobby, never the GET collection.
+    if(route.request().method()==='POST'){
+      const body=route.request().postDataJSON();
+      const id=body.client_match_id,user=owner.canonical_user_id||owner.id,now=new Date().toISOString();
+      const match={id,game_id:body.game_id,game_version:1,match_kind:body.match_kind,
+        target_player_count:body.target_player_count,owner_user_id:user,invite_code:'abcd',
+        players:[{id:user,user_id:user,name:owner.display_name,player_index:0,kind:'human',active:true}],
+        created_at:now,updated_at:now,status:'waiting_for_players',state:null,turn_of_player_indices:null,
+        move_count:0,bet_per_player:body.bet_per_player,token_pot:0,turn_seconds:body.turn_seconds};
+      cloud.set(id,match);
+      await page.route('**/matches/'+id,read=>read.fulfill({json:match}));
+      await page.route('**/matches/'+id+'/previous-opponents',read=>read.fulfill({json:[]}));
+      return route.fulfill({status:201,json:match});
+    }
+    if(route.request().method()!=='GET')return route.fallback();
     const url=new URL(route.request().url()),status=url.searchParams.get('status');
     const items=[...cloud.values()].filter(match=>!status||match.status===status)
       .map(({state,single_player_state,last_move_player_index,...summary})=>summary);
@@ -122,6 +138,12 @@ test('game details show a shared player count and align play actions',async({pag
   const request=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/matches');
   await multiplayer.getByRole('button',{name:'Invite your friends to play',exact:true}).click();
   expect((await request).postDataJSON()).toMatchObject({game_id:fixture.id,match_kind:'multiplayer',target_player_count:4});
+  await expect(page.getByTestId('match-code')).toHaveText('abcd');
+  await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
+  const seats=page.getByText(/^1 of 4 seats filled/);
+  await expect(page.getByText('This game needs 2, 4 players.',{exact:true})).toBeVisible();
+  await seats.scrollIntoViewIfNeeded();
+  await expect(seats).toBeInViewport({ratio:1});
 });
 
 test('phone game details keep the rules and all play modes reachable',async({page})=>{
@@ -141,6 +163,11 @@ test('phone game details keep the rules and all play modes reachable',async({pag
   expect(onlineBounds!.y).toBeGreaterThanOrEqual(computerBounds!.y+computerBounds!.height);
   await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).scrollIntoViewIfNeeded();
   await expect(page.getByTestId('play-pass')).toBeInViewport();
+  for(const mode of ['computer','online','pass','random']){
+    const action=page.getByTestId('play-'+mode).getByRole('button');
+    await action.scrollIntoViewIfNeeded();
+    await expect(action).toBeInViewport({ratio:1});
+  }
 });
 
 test('clicking a scene action submits edits made in browser text fields',async({page})=>{
@@ -171,10 +198,15 @@ test('clicking a scene action submits edits made in browser text fields',async({
   await page.getByRole('button',{name:'I’m ready',exact:true}).click();
   await page.getByRole('textbox',{name:'First answer'}).fill('alpha');
   await page.getByRole('textbox',{name:'Second answer'}).fill('beta');
-  await page.getByRole('button',{name:'Send answers'}).click();
+  const send=page.getByRole('button',{name:'Send answers'});
+  await expect(send).toBeInViewport({ratio:1});
+  await send.click();
   await expect.poll(async()=> (await savedMatch(page,id))?.move_count).toBe(1);
   await selectDrawerItem(page,'matches');
   await expect(page).toHaveURL(/#matches$/);
+  const card=page.getByTestId(`match-card-${id}`);
+  await card.scrollIntoViewIfNeeded();
+  await expect(card).toBeInViewport({ratio:1});
   expect((await savedMatch(page,id))?.move_count).toBe(1);
 });
 
