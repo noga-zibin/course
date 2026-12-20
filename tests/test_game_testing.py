@@ -248,6 +248,26 @@ def test_no_walk_completed_within_the_budget_is_reported_too_slow(monkeypatch):
     assert report.too_slow or any("time limit" in f.message for f in report.failures)
 
 
+@pytest.mark.parametrize("wall,cpu,passed", [(90, 45, True), (119, 60, False), (120, 45, False)])
+def test_build_walk_has_separate_cpu_and_elapsed_limits(monkeypatch, wall, cpu, passed):
+    elapsed = [0]
+    used = [0]
+    monkeypatch.setattr(game_testing.time, "monotonic", lambda: elapsed[0])
+    monkeypatch.setattr(game_testing.time, "process_time", lambda: used[0])
+    original = game_testing._Walk.run
+
+    def delayed(walk, moves):
+        elapsed[0], used[0] = wall, cpu
+        return original(walk, moves)
+
+    monkeypatch.setattr(game_testing._Walk, "run", delayed)
+    report = run_game_tests(GOOD_GAME, rules=RULES, run_seed=7, budget_seconds=8,
+                            build_regressions=[], first_walk_budget_seconds=60)
+    assert report.passed is passed
+    assert report.too_slow is not passed
+    assert report.walks_completed == int(passed)
+
+
 @pytest.mark.parametrize('first_budget,reported_budget', [(None, 8), (30, 30), (2, 8)])
 def test_slow_first_walk_reports_its_effective_allowance(monkeypatch, first_budget, reported_budget):
     now = [0.0]

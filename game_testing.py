@@ -222,7 +222,12 @@ def test_server_code(
     deadline = started + budget_seconds
     first_walk_budget = max(budget_seconds, first_walk_budget_seconds) \
         if first_walk_budget_seconds is not None else budget_seconds
-    first_walk_deadline = started + first_walk_budget
+    # A throttled Build validator can take two seconds of elapsed time to
+    # receive one CPU second. Keep both clocks bounded. Ordinary checks and
+    # subsequent walks always use the original elapsed-time budget.
+    throttled = build_regressions is not None and first_walk_budget_seconds is not None
+    first_walk_cpu_deadline = time.process_time() + first_walk_budget if throttled else None
+    first_walk_deadline = started + first_walk_budget * (2 if throttled else 1)
     walk_seeds = [
         *regression_seeds,
         *(master.getrandbits(32) for _ in range(max_walks)),
@@ -245,6 +250,7 @@ def test_server_code(
             # separately bounded allowance. Further walks keep the ordinary
             # total budget, so fast imports do not spend this extra time.
             deadline=first_walk_deadline if walks_completed == 0 else deadline,
+            cpu_deadline=first_walk_cpu_deadline if walks_completed == 0 else None,
             sample_observer=sample_observer,
             public_rules_state=public_rules_state,
         )
@@ -270,6 +276,7 @@ def test_server_code(
                 message=(
                     "too slow: no random walk finished within the "
                     f"{first_walk_budget:g}-second test budget"
+                    + (f" (CPU time, {2 * first_walk_budget:g}s elapsed maximum)" if throttled else "")
                 ),
                 seed=walk_seeds[0] if walk_seeds else 0,
                 player_count=0,
@@ -376,6 +383,7 @@ class _Walk:
         rules: GameRules,
         seed: int,
         deadline: float,
+        cpu_deadline: float | None = None,
         sample_observer: Callable[[str, tuple[Any, ...], Any], None] | None = None,
         public_rules_state: bool = False,
         replay_moves: list | tuple = (),
@@ -384,6 +392,7 @@ class _Walk:
         self._rules = rules
         self._seed = seed
         self._deadline = deadline
+        self._cpu_deadline = cpu_deadline
         self._sample_observer = sample_observer
         self._public_rules_state = public_rules_state
         self._rng = random.Random(seed)
@@ -567,7 +576,8 @@ class _Walk:
         while turn is not None:
             if steps >= max_moves:
                 break
-            if time.monotonic() >= self._deadline:
+            if time.monotonic() >= self._deadline or (
+                    self._cpu_deadline is not None and time.process_time() >= self._cpu_deadline):
                 return False
             steps += 1
             event = self._maybe_event(state)

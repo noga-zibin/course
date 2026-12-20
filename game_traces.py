@@ -297,21 +297,26 @@ def run_server_checks_subprocess(body, *, regressions=None):
     request (mirrors agent_import.verify_submission)."""
     from game_platform.game_builder_worker import environment
     command = [sys.executable, "-m", "game_platform.game_traces"]
+    timeout = SERVER_CHECK_TIMEOUT_SECONDS
     if regressions is not None:
         command.append("--build-check")
+        # Allow the first walk to run under the half-core authoring quota.
+        # Keep the subprocess CPU limit at SERVER_CHECK_TIMEOUT_SECONDS.
+        from game_platform.game_checks import FIRST_WALK_BUDGET_SECONDS
+        timeout += FIRST_WALK_BUDGET_SECONDS
     try:
         result = subprocess.run(
             command, **({"env": environment()} if regressions is not None else {}),
             input=json.dumps({"body": body.model_dump(), "regressions": regressions}),
             text=True,
             capture_output=True,
-            timeout=SERVER_CHECK_TIMEOUT_SECONDS,
+            timeout=timeout,
             check=False,
         )
     except subprocess.TimeoutExpired:
         return {
             "passed": False,
-            "error": f"server checks exceeded the {SERVER_CHECK_TIMEOUT_SECONDS} second limit",
+            "error": f"server checks exceeded the {timeout} second limit",
         }
     if result.returncode:
         return {"passed": False, "error": "server checks could not run"}
