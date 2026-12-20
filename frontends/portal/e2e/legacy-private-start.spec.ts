@@ -49,6 +49,10 @@ test('canonical owner explicitly starts a preserved private computer draft and c
   await expect(pending).toBeVisible();
   await pending.scrollIntoViewIfNeeded();
   await expect(pending).toBeInViewport({ratio:1});
+  const remove=page.getByRole('button',{name:'Remove saved copy…',exact:true});
+  await remove.scrollIntoViewIfNeeded();
+  await expect(remove).toBeInViewport({ratio:1});
+  await expect(pending).toBeInViewport({ratio:1});
 });
 
 test('another account cannot start a cached private draft',async({page,request})=>{

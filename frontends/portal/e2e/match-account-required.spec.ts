@@ -30,7 +30,10 @@ test('a game deep link requires login and resumes at the requested game',async({
     .then(()=>expect(destination).toBeVisible());
   await expect(login).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/game/${game}$`));
-  await page.getByTestId('play-pass').getByRole('button').click();
+  const pass=page.getByTestId('play-pass').getByRole('button');
+  await pass.scrollIntoViewIfNeeded();
+  await expect(pass).toBeInViewport({ratio:1});
+  await pass.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1}));
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-catalog-during-game-login','true');
 });

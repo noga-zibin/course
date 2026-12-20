@@ -39,7 +39,11 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
     expect(result.status).toBe('over');expect(result.players.find((player:any)=>player.user_id===guest.id).active).toBe(false);
   }
   expect((await listedMatches(request,guest)).some((item:any)=>item.id===match.id)).toBe(true);
-  await loginAs(page,guest);await page.goto(`/portal#match=${match.id}`);await ensureMatchMenuOpen(page);
+  await loginAs(page,guest);
+  await page.goto(`/portal#match=${match.id}`).then(()=>ending==='played'
+    ? expect(page.getByRole('button',{name:'Play again',exact:true})).toBeEnabled()
+    : expect(page.getByTestId('finished-match')).toBeVisible());
+  await ensureMatchMenuOpen(page);
   await expect(page.getByRole('button',{name:'Leave match',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Delete match',exact:true})).toHaveCount(0);
@@ -72,6 +76,9 @@ test('the host uses Leave match to close a waiting lobby',async({page,request})=
   await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeEnabled();
   await expect(page.getByText(guest.display_name,{exact:true})).toBeInViewport();
   await expect(page.getByRole('button',{name:'Delete match',exact:true})).toHaveCount(0);
+  const inviteHelp=page.getByText('Friends who open this link join an available seat or watch the match.',{exact:true});
+  await inviteHelp.scrollIntoViewIfNeeded();
+  await expect(inviteHelp).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Leave match',exact:true}).click();
   await expect(page.getByText('Leaving closes this lobby for everyone and refunds any tokens.',{exact:true})).toBeInViewport({ratio:1});
   const empty=page.getByText('No multiplayer matches yet.',{exact:true});

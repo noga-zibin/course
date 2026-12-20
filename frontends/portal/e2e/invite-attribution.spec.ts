@@ -25,7 +25,11 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   await cancel.scrollIntoViewIfNeeded();
   await expect(cancel).toBeInViewport({ratio:1});
   await expect(submit).toBeInViewport({ratio:1});
-  await submit.click();
+  // The saved-account cases below hold the loading screens open. Here the
+  // response may finish between frames, so capture the actual destination.
+  await submit.click().then(()=>kind==='invite'
+    ? expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1})
+    : expect(page.getByRole('heading',{name:gameName,exact:true})).toBeInViewport());
   const user=await(await created).json();
   if(kind==='invite'){
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
@@ -48,6 +52,12 @@ for(const kind of ['match','invite'] as const)test(`a saved existing account rec
   let releaseSignedIn!:()=>void;
   const signedInGate=new Promise<void>(resolve=>{releaseSignedIn=resolve;});
   const source=kind==='invite'?`/invites/${match.invite_code}`:`/matches/${match.id}`;
+  if(kind==='invite'){
+    await page.route(`**${source}/accept`,async route=>{
+      await signedInGate;
+      await route.continue();
+    });
+  }
   await page.route(`**${source}`,async route=>{
     if(route.request().headers()['x-user-id']){
       if(kind==='match')await signedInGate;
@@ -62,7 +72,10 @@ for(const kind of ['match','invite'] as const)test(`a saved existing account rec
     // The source detail has not returned, so rendered selectedMatch cannot be
     // the account handoff's only source of match/invitation context.
     await page.getByRole('button',{name:`Sign in as ${existing.display_name}`,exact:true}).click();
-    if(kind==='match'){
+    if(kind==='invite'){
+      await expect(page.getByText('Loading match invitation…',{exact:true})).toBeInViewport();
+      releaseSignedIn();
+    }else{
       await expect(page.getByText('Loading BuildPlay…',{exact:true})).toBeInViewport();
       await expect(page.getByRole('heading',{name:'Matches',exact:true})).toHaveCount(0);
       releaseSignedIn();
