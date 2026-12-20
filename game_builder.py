@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from game_platform.build_policy import (
     BuildError, GENERAL_API, ONE_GAME, PROPOSAL_FIELDS, DELEGATED_FIELDS, REVISION_FIELDS, TransientBuildError, proposal_bytes,
-    verify_revision, verify_tutorial,
+    static_tutorial, verify_revision, verify_tutorial,
 )
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
 from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized
@@ -1251,6 +1251,9 @@ class BuildAgent:
         if saved_game and target is None:
             raise BuildError("The requested game is no longer available.")
         try:
+            tutorial = payload.get("tutorial")
+            if isinstance(tutorial, dict) and tutorial.keys() == {"text"}:
+                payload = {**payload, "tutorial": static_tutorial(tutorial["text"])}
             if target:
                 if payload.keys() - (DELEGATED_FIELDS if delegated else REVISION_FIELDS):
                     if delegated:
@@ -1314,7 +1317,10 @@ class BuildAgent:
         context = {**turn_context(history), "revision": bool(game_id)}
         if game_id:
             context["current_game"] = row.get("title")
-            instructions += " Read the current game before editing. It may differ from earlier turns. "
+            instructions += (
+                " Read the current game before editing. It may differ from earlier turns. "
+                'For a new tutorial caption supply only tutorial: {"text":"..."}. The host generates safe HTML. '
+            )
         if game_id and not delegated:
             instructions += (
                 "Make only a small requested correction. For a substantially different game, "
@@ -1332,7 +1338,7 @@ class BuildAgent:
                         and (not game_id or delegated or entry["name"] != "make_game_materials")]
         instructions += "\n" + GENERAL_API + " Read the development contract before authoring."
         author_tools.append(PROPOSE)
-        if not game_id:
+        if not game_id or delegated:
             author_tools.append(tool("read_mechanic_case", "Inspect one untrusted acceptance test and "
                                      "its locked requirement. Never change rules just to fit the test.",
                                      {"case": {"type": "integer", "minimum": 1, "maximum": 60}}))
@@ -1513,13 +1519,13 @@ changes call request_game_approval unless the host supplied approval for that ex
                         fields = {k: private_rules[k] for k in RULE_STAGE["properties"] if k in private_rules}
                         return team.consult("mechanics", args["task"], draft, pending_rules=fields)
                     return team.consult(args["role"], args["task"], working_package())
-                if name == "read_mechanic_case" and not game_id:
+                if name == "read_mechanic_case" and name in tool_names:
                     index = args["case"]
                     if type(index) is not int or not 1 <= index <= len(team.cases):
                         raise BuildError("Choose a case in the combined suite.")
                     case = team.cases[index - 1]
                     return {"test": case, "requirement": team.plan["mechanics"][case["mechanic"] - 1]}
-                if name == "set_mechanic_path" and not game_id:
+                if name == "set_mechanic_path" and name in tool_names:
                     return team.set_path(args["case"], args["events"])
                 if name == "search_catalog" and self.catalog.games is not None:
                     return self.catalog.search(args)

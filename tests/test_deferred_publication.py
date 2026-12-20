@@ -171,6 +171,11 @@ def test_isolated_small_server_edit_binds_both_versions_and_keeps_tests(api, del
     if delegated:
         revised += "a" * 2050
     agent = BuildAgent("builder", "http://127.0.0.1")
+    caption = "Choose <one> option."
+    tutorial, normalized, _ = agent.prepare_candidate(
+        {"package": {"tutorial": {"text": caption}}}, identifier, platform, delegated=delegated)
+    assert tutorial.tutorial == normalized["tutorial"]
+    assert "&lt;one&gt;" in tutorial.tutorial["html"] and "<one>" not in tutorial.tutorial["html"]
     patch = {"server_code": revised, "description": source.description + "!"}
     if delegated:
         from game_platform.build_policy import BuildError

@@ -121,6 +121,12 @@ server, tests and play settings together beyond those limits. The host checks
 the reporter's current trust and binds the change to the same game. The
 reviewer checks the requested scope, updated tests and unaffected play.
 No human approval is needed for that request or its verified platform needs.
+A rules or server change in a trusted handoff gets an independent suite for
+the revision. It checks legal actions, rejected moves, boundary conditions
+and real UI paths. The reviewer can require more executable checks for any
+edit. A fresh decision sees those results alongside the original comparison
+and the same completed play scenarios. An optional rehearsal may take
+different moves from the submitted walkthrough, which is replayed separately.
 
 Server checks and actual UI play must pass. A fresh independent reviewer
 inspects the original, requested scope, proposed changes and results. Even

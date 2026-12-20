@@ -554,13 +554,28 @@ def test_revision_requires_a_fresh_review_of_the_original_and_the_exact_change()
     assert build.revision["original_hash"] == team.digest(original)
 
 
-def test_trusted_rules_revision_still_requires_independent_review_and_preserves_identity():
-    original = {"game_id": "one", "declarative_ui": {}, "server_code": "original",
+def test_trusted_rules_revision_still_requires_independent_review_and_preserves_identity(monkeypatch):
+    original = {"game_id": "one", "declarative_ui": {"ui_code": "render"}, "server_code": "original",
                 "unit_tests": {"cases": ["old"]}, "rules": "old"}
     revised = {**original, "server_code": "new rules", "rules": "more than a local correction " * 10,
                "unit_tests": {"cases": ["old", "new"]}}
 
+    calls = []
+    def verify(draft, mechanics, cases, *, ui=False):
+        calls.append(ui)
+        return {"ok": True, "evidence": [{"case": 1, "ui_path": ["confirmed"]}]}
+
+    monkeypatch.setattr(team.checks, "verify", verify)
     def respond(instructions, prompt, **options):
+        context = json.loads(prompt)
+        if options["schema"] is team.SUITE:
+            assert context["original_rules"] == "old"
+            assert context["rules"]["rules"] == revised["rules"]
+            assert "revision" in instructions and context["player_messages"]
+            assert options["advance"](json.dumps({"cases": [{"script": "boundary"}], "defect": ""})) is None
+            return "{}"
+        assert context["coverage"]["evidence"][0]["ui_path"] == ["confirmed"]
+        assert context["cases"] == [{"script": "boundary"}]
         assert "major rules" in instructions and "Authorize only a small" not in instructions
         assert options["security_review"] and not options["tools"]
         data = json.loads(prompt)["comparison"]
@@ -576,6 +591,7 @@ def test_trusted_rules_revision_still_requires_independent_review_and_preserves_
     build.set_revision(original, revised, delegated=True)
     with pytest.raises(ValueError, match="Unrelated change"):
         build.review(revised, {}, revision=True)
+    assert calls == [False, True]
     assert build.authorized is None
 
 
@@ -1016,3 +1032,27 @@ def test_computation_is_scoped_to_consulted_specialist_inputs():
     build.specialist("review", "", {}, team.VERDICT)
     assert calls == [{"server_code": "rules"}] * 3 + [
         {"server_code": "rules", "declarative_ui": {"ui_code": "ui"}}] * 3
+
+
+def test_revision_preserves_original_when_reviewer_requests_more_play_evidence(monkeypatch):
+    package = {"declarative_ui": {"ui_code": "render"}, "description": "typo"}
+    revised = {**package, "description": "type"}
+    def respond(instructions, prompt, **options):
+        context = json.loads(prompt)
+        if options["schema"] is team.SUITE:
+            assert "verify a visible effect" in context["review"]
+            assert options["advance"](json.dumps({"cases": [{"script": "extra"}], "defect": ""})) is None
+            return "{}"
+        assert context["revision"] and "Authorize only a small" in instructions
+        assert context["comparison"]["original_description"] == "typo"
+        assert context["completed_scenarios"] == ["won"]
+        if context["cases"]:
+            assert context["coverage"]["ok"]
+            return json.dumps({"approved": True, "repair": "none", "findings": [], "evidence": ["confirmed"]})
+        return json.dumps({"approved": False, "repair": "tests", "findings": ["verify a visible effect"]})
+
+    monkeypatch.setattr(team.checks, "verify", lambda *_a, **_kw: {"ok": True})
+    build = host(respond)
+    build.set_revision(package, revised)
+    build.review(revised, {"completed": ["won"]}, revision=True)
+    assert build.reviews == 2 and build.authorized == team.digest(revised)
