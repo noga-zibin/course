@@ -340,7 +340,15 @@ appId: ${APP_ID}
           notVisible: 'Send'
           timeout: 30000
       - assertVisible: '.*[Tt]one.*'
-      - waitForAnimationToEnd
+      # Quick Look can pause with a temporary 00:00 label above the
+      # scrubber. A single animation check can finish before it fades.
+      - evalScript: ${output.audioReadyAt = Date.now() + 4000}
+      - repeat:
+          while:
+            true: ${Date.now() < output.audioReadyAt}
+          commands:
+            - waitForAnimationToEnd
+      - assertVisible: '.*[Tt]one.*'
 # Opening the system player is asynchronous. Both the inbox and the
 # message already say tone.wav, but only the player shows the cache ID
 # assigned by bundle.sh in matched captures.
