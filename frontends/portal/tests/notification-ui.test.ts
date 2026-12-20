@@ -92,6 +92,33 @@ test('the first confirmed multiplayer handoff prompts once and persists the acco
   }finally{f.restore();}
 });
 
+test('a turn prompt survives a poll of the same turn but closes when the active seats change',async()=>{
+  const f=await fixture();try{
+    await f.store.actions.submitMove({cell:0});
+    await f.store.actions.claimNotificationPrompt();
+    await f.store.actions.refreshMatch();
+    assert.equal(f.store.getSnapshot().notificationPromptReady,true);
+    f.setMatch({...after,turn_of_player_indices:[0]});
+    await f.store.actions.refreshMatch();
+    assert.equal(f.store.getSnapshot().notificationPrompt,false);
+    assert.equal(f.store.getSnapshot().notificationPromptReady,false);
+  }finally{f.restore();}
+});
+
+test('leaving the board during the profile check cancels a turn prompt but not a creation reminder',async()=>{
+  const f=await fixture();try{
+    await f.store.actions.selectMatch('m',after);
+    const offering=f.store['offerNotificationPrompt'](before,after);
+    f.store.actions.clearMatch();
+    await offering;
+    assert.equal(f.store.getSnapshot().notificationPrompt,false);
+    await f.store.actions.requestRematch(before);
+    await f.store.actions.selectMatch('m',before);
+    assert.equal(f.store.getSnapshot().creationReminder,true);
+    assert.equal(f.store.getSnapshot().notificationPrompt,true);
+  }finally{f.restore();}
+});
+
 test('creation checks the device and honors the account snooze even when the legacy prompt was seen',async()=>{
   const f=await fixture();
   const create=async(subscribed=false)=>{

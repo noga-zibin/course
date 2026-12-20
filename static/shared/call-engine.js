@@ -3,9 +3,28 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.BuildPlayCall = factory();
 })(globalThis, function () {
-  function start({me, video, request, changed, ended}) {
+  const connected = pc => ['connected','completed'].includes(pc.iceConnectionState);
+  function start({me, video, request, changed, ended, onConnectionStatus}) {
     const peers = new Map(), streams = new Map(), waiting = new Map();
     let local, stopped = false, timer, sequence = 0, hadPeer = false;
+    let connectingSince = null, lastStatus;
+    function reportConnection() {
+      if (!onConnectionStatus || stopped) return;
+      // Remote tracks can be delivered before ICE has found a working path.
+      let status;
+      if (!peers.size || Array.from(peers.values()).some(({pc}) => connected(pc))) {
+        connectingSince = null;
+        status = peers.size ? 'connected' : 'waiting';
+      } else {
+        const now = Date.now();
+        connectingSince ??= now;
+        status = now - connectingSince >= 20000 ? 'stalled' : 'connecting';
+      }
+      if (status !== lastStatus) {
+        lastStatus = status;
+        onConnectionStatus(status);
+      }
+    }
     const send = (peer, kind, data) => request('POST', '', {peer, kind, data:JSON.stringify(data)});
     function publish() { if (!stopped) changed(Object.fromEntries(streams)); }
     function close() {
@@ -53,7 +72,7 @@
           if (!others.includes(id)) {
             pc.close(); peers.delete(id); waiting.delete(id); streams.delete(id); publish();
           } else if (me < id && !state.relayed && iceServers.length > 1 && pc.signalingState === 'stable'
-              && !['connected','completed'].includes(pc.iceConnectionState) && Date.now()-state.started >= 7500) {
+              && !connected(pc) && Date.now()-state.started >= 7500) {
             state.relayed=true;
             pc.setConfiguration({iceServers});
             await pc.setLocalDescription(await pc.createOffer({iceRestart:true}));
@@ -78,6 +97,7 @@
             }
           }
         }
+        reportConnection();
         if (!stopped) timer=setTimeout(() => void poll().catch(fail), 900);
       }
       await poll();

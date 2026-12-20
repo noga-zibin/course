@@ -99,10 +99,11 @@ test('chat creation requires another player and sends each recipient once',async
   await expect(page.getByLabel('User codes',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Share code',exact:true})).toHaveCount(0);
   const open=page.getByRole('button',{name:'Open conversation',exact:true});
-  await expect(open).toBeDisabled();
+  await expect(open).toHaveCount(0);
   const search=page.getByLabel('Search people',{exact:true});
   await search.fill('My friend');
   await page.getByRole('button',{name:'Select',exact:true}).click();
+  await expect(open).toBeVisible();
   await search.fill('Previous player');
   await page.getByRole('button',{name:'Select',exact:true}).click();
   await expect(open).toBeEnabled();
@@ -428,6 +429,8 @@ test('a single friend code previews the player before opening a direct chat',asy
   await page.getByRole('button',{name:'New chat',exact:true}).click();
   await page.getByLabel('Friend’s user code').fill(friend.user_code.toUpperCase());
   await expect(page.getByText(friend.display_name,{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open conversation',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Start chat',exact:true})).toBeEnabled();
   expect(await people()).not.toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
   await page.getByRole('button',{name:'Start chat',exact:true}).click();
   await expect(page.getByTestId('chat-bar').getByRole('button',{name:friend.display_name,exact:true})).toBeVisible();

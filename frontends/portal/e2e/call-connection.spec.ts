@@ -1,0 +1,54 @@
+import {expect,test} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+import {createUser,loginAs,stubEmptyInbox,uniqueName} from './helpers';
+
+test('early video tracks do not hide a stalled call and ICE recovery clears the compact warning',async({page,request,baseURL})=>{
+  if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Call checks require a disposable loopback server.');
+  const me=await createUser(request,uniqueName('Video caller'));
+  const room={id:'c'.repeat(64),title:'',members:{[me.id]:me.display_name,peer:'Other caller'}};
+  const thread='/messenger/rooms/'+room.id;
+  const now=Date.now();
+  const item={id:randomUUID(),sender:me.id,room,kind:'video',text:'',stamp:now};
+  await loginAs(page,me);
+  await stubEmptyInbox(page);
+  await page.clock.setFixedTime(now);
+  await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{
+    items:new URL(r.request().url()).searchParams.has('after')?[]:[item],room,older:null,
+  }}));
+  const peers=[me.id];
+  await page.route('**'+thread+'/calls/**',r=>r.fulfill({json:{peers,iceServers:[],events:[]}}));
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>new MediaStream()});
+    (window as any).RTCPeerConnection=class {
+      iceConnectionState='checking';
+      constructor(){(window as any).peer=this;}
+      set ontrack(handler:(event:{streams:MediaStream[]})=>void){handler({streams:[new MediaStream()]});}
+      createOffer(){return {type:'offer',sdp:''};}
+      setLocalDescription(){}
+      close(){}
+    };
+  });
+  await page.goto('/portal#chat='+room.id);
+  await page.getByRole('button',{name:'Join call',exact:true}).click();
+  await expect(page.getByText('Waiting for others to join…',{exact:true})).toBeVisible();
+  peers.push('peer');
+  await expect(page.locator('video')).toHaveCount(2);
+  const connecting=page.getByText('Connecting…',{exact:true});
+  await expect(connecting).toBeVisible();
+  await page.clock.setFixedTime(now+20000);
+  const warning=page.getByText('Still trying to connect. Check your network or end the call and try again.',{exact:true});
+  await expect(warning).toBeVisible();
+  await page.getByRole('button',{name:'Minimize',exact:true}).click();
+  await expect(warning).toBeInViewport();
+  const end=page.getByRole('button',{name:'End call',exact:true});
+  await expect(end).toBeEnabled();
+  await page.evaluate(()=>{(window as any).peer.iceConnectionState='completed';});
+  await expect(warning).toHaveCount(0);
+  await page.getByRole('button',{name:'Expand',exact:true}).click();
+  await expect(page.getByText('Video call',{exact:true})).toBeVisible();
+  await page.evaluate(()=>{(window as any).peer.iceConnectionState='disconnected';});
+  await expect(connecting).toBeVisible();
+  await end.click();
+  await expect(end).toHaveCount(0);
+});

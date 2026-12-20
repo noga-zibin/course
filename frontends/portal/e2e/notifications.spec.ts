@@ -303,6 +303,40 @@ test('the inbox updates automatically, keeps one named opponent update per match
   await expect(page.getByTestId(`notification-${next.id}`)).toBeVisible({timeout:15000});await expect(rows).toHaveCount(1);
 });
 
+test('a guest opens the invitation without an empty list and can play again when the host replies during the prompt',async({page,request})=>{
+  const host=await createUser(request,uniqueName('Invitation host'));
+  const match=await createMatch(request,host,await createGame(request,uniqueName('Guest handoff')));
+  await verifiedSignInFixtures(page,[]);
+  await fakeWebPush(page);
+  await page.addInitScript(()=>{
+    const observer=new MutationObserver(()=>{
+      if(document.body?.textContent?.includes('No multiplayer matches yet.')){
+        document.documentElement.dataset.emptyMatches='shown';
+        observer.disconnect();
+      }
+    });
+    observer.observe(document,{subtree:true,childList:true,characterData:true});
+  });
+  await page.goto('/match/'+match.invite_code);
+  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
+  await page.getByRole('textbox',{name:/Your name|Display name/}).fill(uniqueName('Invited guest'));
+  await page.getByRole('button',{name:'Continue as guest',exact:true}).click();
+  const first=page.getByRole('button',{name:'Cell 1',exact:true});
+  await expect(first).toBeEnabled({timeout:15000});
+  expect(await page.locator('html').getAttribute('data-empty-matches')).toBeNull();
+  await first.click();
+  const prompt=page.getByRole('heading',{name:'Know when it’s your turn',exact:true});
+  await expect(prompt).toBeVisible();
+  await move(request,host,match.id,3,1);
+  await expect(prompt).toHaveCount(0,{timeout:15000});
+  await page.getByRole('button',{name:'Cell 2',exact:true}).click();
+  await expect.poll(async()=>{
+    const response=await request.get('/matches/'+match.id,{headers:headers(host)});
+    return (await response.json()).move_count;
+  }).toBe(3);
+  expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(0);
+});
+
 test('first confirmed turn handoff asks once and profile controls register and disable web push',async({page,request})=>{
   const alice=await createUser(request,uniqueName('Notification player')),bob=await createUser(request,uniqueName('Other player'));
   const match=await createMatch(request,bob,await createGame(request,uniqueName('Consent game')));await acceptInvite(request,bob,alice,match.id);

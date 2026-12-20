@@ -924,7 +924,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
       {compose&&<FriendCode open={open}/>}
       {compose?<RecipientPicker actions={(recipients,disabled)=><>
         {recipients.members.length>1&&<Field label={copyText('Group name')} value={title} maxLength={80} onChangeText={setTitle}/>}
-        <Button disabled={disabled} onPress={()=>run(()=>open(recipients.members,recipients.members.length>1?title:''))}>{copyText('Open conversation')}</Button>
+        {recipients.members.length>0&&<Button disabled={disabled} onPress={()=>run(()=>open(recipients.members,recipients.members.length>1?title:''))}>{copyText('Open conversation')}</Button>}
       </>}/>:<>
         {inbox.error&&<Notice error>{inbox.error}</Notice>}
         {!existing.length&&!inbox.page.items.length&&<Copy muted>{copyText('Your conversations will appear here.')}</Copy>}

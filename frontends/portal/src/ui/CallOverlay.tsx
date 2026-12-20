@@ -38,6 +38,7 @@ export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,han
   const profileFor=usePlayerProfiles(Object.keys(call.members),true);
   const [minimized,setMinimized]=useState(false);
   const [streams,setStreams]=useState<Record<string,any>>({});
+  const [status,setStatus]=useState<'waiting'|'connecting'|'connected'|'stalled'>('connecting');
   const [muted,setMuted]=useState(false),[camera,setCamera]=useState(call.video);
   const finish=useRef(hangup);finish.current=hangup;
   const alert=useRef(notify);alert.current=notify;
@@ -48,7 +49,7 @@ export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,han
     const engine=require('../../../../static/shared/call-engine.js');
     let invitationEnded=false;
     let active=true;
-    const live=engine.start({me,video:call.video,changed:setStreams,ended:(message:string)=>{
+    const live=engine.start({me,video:call.video,changed:setStreams,onConnectionStatus:setStatus,ended:(message:string)=>{
       alert.current(message);
       finish.current(invitationEnded);
     },request:async(method:string,suffix:string,body?:unknown)=>{
@@ -64,13 +65,17 @@ export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,han
     session.current=live;
     return ()=>{active=false;live.close();session.current=null;};
   },[call.id,me,p.baseUrl,p.account?.id]);
-  const local=streams[me],entries=Object.entries(streams);
+  const entries=Object.entries(streams);
+  const label=status==='waiting'?copyText('Waiting for others to join…')
+    :status==='connected'?copyText(call.video?'Video call':'Audio call')
+    :status==='stalled'?copyText('Still trying to connect. Check your network or end the call and try again.')
+    :copyText('Connecting…');
   const compact=minimized||!!p.selectedMatch;
   const title=Object.entries(call.members).filter(([id])=>id!==me).map(([,n])=>n).join(', ');
 
   return <View pointerEvents={compact?'box-none':'auto'} style={{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:5,
     ...(compact?{}:{backgroundColor:colors.background,padding:18,paddingTop:64})}}>
-    {!compact&&<><Title>{title}</Title><Copy muted>{entries.length>1?(call.video?'Video call':'Audio call'):local?'Waiting for others to join…':'Connecting…'}</Copy>
+    {!compact&&<><Title>{title}</Title><Copy muted={status!=='stalled'}>{label}</Copy>
       <View style={{flex:1,flexDirection:'row',flexWrap:'wrap',alignContent:'center',justifyContent:'center',gap:10,paddingBottom:64}}>
       {entries.map(([id,stream])=><View key={id} style={{width:entries.length===1?'94%':'46%',height:entries.length>4?'25%':'40%',
         minHeight:84,backgroundColor:colors.raised,borderRadius:18,overflow:'hidden'}}>
@@ -84,7 +89,8 @@ export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,han
 
     {compact&&entries.map(([id,stream],i)=><Tile key={id} stream={stream} local={id===me} label={id===me?'You':call.members[id]||'Participant'} index={i} headerClearance={headerClearance}/>)}
     <View onLayout={({nativeEvent:{layout}})=>onControlsHeight(layout.height+8)}
-      style={{position:'absolute',bottom:8,alignSelf:'center',padding:6,borderRadius:14,backgroundColor:colors.surface}}>
+      style={{position:'absolute',bottom:8,alignSelf:'center',maxWidth:'100%',padding:6,borderRadius:14,backgroundColor:colors.surface}}>
+      {compact&&status==='stalled'&&<Copy>{label}</Copy>}
       <Row><Button compact secondary onPress={()=>{session.current?.mute(!muted);setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
       {call.video&&<Button compact secondary onPress={()=>{session.current?.camera(!camera);setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
       <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>

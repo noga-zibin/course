@@ -44,6 +44,11 @@ export { t } from '../platform/i18n';
 const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
+function sameTurn(previous: Match | null, current: Match | null | undefined) {
+  return previous?.status === 'ongoing' && current?.status === 'ongoing'
+    && previous.id === current.id && previous.move_count === current.move_count
+    && equal(previous.turn_of_player_indices, current.turn_of_player_indices);
+}
 const validList = (value: any, format: ListFormat) => {
   const items = format === 'paged' ? value?.items : value;
   return Array.isArray(items) && items.every(item => typeof item?.id === 'string');
@@ -169,7 +174,19 @@ export class PortalStore {
   private unknownOnlineMoves = new Map<string,{moveCount:number;message:string}>();
   getSnapshot = () => this.state;
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
-  private patch(update: Partial<PortalState>) { if (Object.hasOwn(update, 'selectedMatch')) update.selected = update.selectedMatch; if (Object.hasOwn(update, 'game')) update.selectedGame = update.game; this.state = { ...this.state, ...update }; setDiagnosticScope(JSON.stringify([this.state.baseUrl, this.identity()])); this.listeners.forEach(fn => fn()); }
+  private patch(update: Partial<PortalState>) {
+    if (Object.hasOwn(update, 'selectedMatch')) {
+      update.selected = update.selectedMatch;
+      if (this.state.notificationPrompt && !this.state.creationReminder && !sameTurn(this.state.selectedMatch, update.selectedMatch)) {
+        update.notificationPrompt = false;
+        update.notificationPromptReady = false;
+      }
+    }
+    if (Object.hasOwn(update, 'game')) update.selectedGame = update.game;
+    this.state = { ...this.state, ...update };
+    setDiagnosticScope(JSON.stringify([this.state.baseUrl, this.identity()]));
+    this.listeners.forEach(fn => fn());
+  }
   private localize() { this.patch({ locale: getLocale(), matchGames:this.downloadedGameNames(),
     categoryGames: Object.fromEntries(Object.entries(this.state.categoryGames).map(([key, games]) => [key, games.map(localizeGame)])), games: this.state.games.map(localizeGame), savedGames: this.state.savedGames.map(localizeGame), popularGames: this.state.popularGames.map(localizeGame), recentGames: this.state.recentGames.map(localizeGame), game: this.state.game ? localizeGame(this.state.game) : null }); }
   private identity() { return this.state.account?.id || 'visitor'; }
@@ -1087,7 +1104,7 @@ export class PortalStore {
     const guard = this.capture();
     try {
       await this.refreshProfile(); guard();
-      if (this.state.profile?.notification_prompt_seen || this.state.profile?.notifications_enabled === false) return;
+      if (!sameTurn(after, this.state.selectedMatch) || this.state.profile?.notification_prompt_seen || this.state.profile?.notifications_enabled === false) return;
       this.patch({notificationPrompt: true});
     } catch { /* Notification permission must never make an accepted move fail. */ }
   }

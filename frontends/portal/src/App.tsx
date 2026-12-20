@@ -213,11 +213,20 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     await p.actions.selectMatch(id,initialMatch);
   };
   const openInvite = async (token: string) => {
-    const epoch=++navigation.current;acceptingInvite.current='';setPendingInvite('');setInvitePreview(null);setScreen('match');
-    const preview=await p.actions.openInvite(token);
-    if(epoch!==navigation.current||!preview)return;
-    if(!preview.usable){replaceMatchRoute(preview.match);return;}
-    setPendingInvite(token);setInvitePreview(preview);
+    const epoch=++navigation.current;acceptingInvite.current='';setPendingInvite(token);setInvitePreview(null);setScreen('match');
+    try {
+      const preview=await p.actions.openInvite(token);
+      if(epoch!==navigation.current)return;
+      if(!preview?.usable){
+        setPendingInvite('');
+        if(preview)replaceMatchRoute(preview.match);
+        return;
+      }
+      setInvitePreview(preview);
+    } catch(error) {
+      if(epoch===navigation.current)setPendingInvite('');
+      throw error;
+    }
   };
   const [callInvite,setCallInvite]=useState<{url:string;scope:string;notificationId?:string}|null>(null);
   useEffect(prepareAlertSounds,[]);
@@ -462,9 +471,15 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     acceptingInvite.current=key;
     const epoch=navigation.current;
     void run(async()=>{
-      const match=await p.actions.acceptInvite(pendingInvite);
-      if(epoch!==navigation.current||!match)return;
-      setPendingInvite('');setInvitePreview(null);setScreen('match');replaceMatchRoute(match);
+      try {
+        const match=await p.actions.acceptInvite(pendingInvite);
+        if(epoch!==navigation.current||acceptingInvite.current!==key||!match)return;
+        setScreen('match');replaceMatchRoute(match);
+      } finally {
+        if(epoch===navigation.current&&acceptingInvite.current===key){
+          acceptingInvite.current='';setPendingInvite('');setInvitePreview(null);
+        }
+      }
     });
   },[p.ready,p.baseUrl,p.account?.id,pendingInvite,invitePreview]);
   const previousInviteRoute=useRef<{id:string;code?:string|null}|null>(null);
@@ -659,6 +674,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
   const accountVisible=loginRequired?p.ready:!!account||!!p.pendingLink;
   const AccountDialog=(accountVisible||account!==null)?(require('./ui/AccountDialog') as typeof import('./ui/AccountDialog')).AccountDialog:null;
   const CallOverlay=call?(require('./ui/CallOverlay') as typeof import('./ui/CallOverlay')).CallOverlay:null;
+  const loadingInvite=!!pendingInvite&&requestedScreen==='match'&&!p.selectedMatch&&!p.error;
   const contentBody=<>
     {(notice || p.error) && <Notice error={notice!=='Call ended'} onDismiss={()=>{setNotice('');p.actions.clearError();}}>{notice || p.error}</Notice>}
     {statusMessage && <Notice role="status" onDismiss={()=>notifyStatus('')}>{statusMessage}</Notice>}
@@ -672,7 +688,7 @@ function PortalApp({loginRequired,localOnly,openMatchChat,matchChatOpen,closeMat
     />}
     {showDetails&&extras}
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
-    {!p.ready || (openingLink && !p.selectedMatch && !p.error && screen==='matches') ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>
+    {!p.ready || loadingInvite || (openingLink && !p.selectedMatch && !p.error && screen==='matches') ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{loadingInvite?copyText('Loading match invitation…'):copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
       : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <Catalog viewport={catalogViewport} />
       : Calls ? <Calls key={chatScope} readable={destinationVisible} onCall={enterCall} onMessage={openConversation}/>
