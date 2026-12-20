@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
-import {createUser,loginAs,stubEmptyInbox,uniqueName} from './helpers';
+import {createUser,loginAs,uniqueName} from './helpers';
 
 test('early video tracks do not hide a stalled call and ICE recovery clears the compact warning',async({page,request,baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Call checks require a disposable loopback server.');
@@ -10,7 +10,10 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
   const now=Date.now();
   const item={id:randomUUID(),sender:me.id,room,kind:'video',text:'',stamp:now};
   await loginAs(page,me);
-  await stubEmptyInbox(page);
+  await page.route('**/messenger/inbox*',r=>r.fulfill({json:{
+    items:new URL(r.request().url()).searchParams.has('after')?[]:[item],older:null,
+  }}));
+  await page.route('**/messenger/acknowledge',r=>r.fulfill({json:{ok:true}}));
   await page.clock.setFixedTime(now);
   await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{
@@ -29,8 +32,13 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
       close(){}
     };
   });
-  await page.goto('/portal#chat='+room.id);
-  await page.getByRole('button',{name:'Join call',exact:true}).click();
+  const join=page.getByRole('button',{name:'Join call',exact:true});
+  const conversation=page.getByTestId('chat-layout').getByRole('button').filter({hasText:'Other caller'}).filter({hasText:'Video call'});
+  await page.goto('/portal#chat='+room.id).then(async()=>{
+    await expect(join).toBeInViewport({ratio:1});
+    if(page.viewportSize()!.width>=820)await expect(conversation).toBeInViewport({ratio:1});
+  });
+  await join.click();
   await expect(page.getByText('Waiting for others to join…',{exact:true})).toBeVisible();
   peers.push('peer');
   await expect(page.locator('video')).toHaveCount(2);
@@ -59,6 +67,6 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
   await expect(page.getByText('Video call',{exact:true})).toBeVisible();
   await page.evaluate(()=>{(window as any).peer.iceConnectionState='disconnected';});
   await expect(connecting).toBeVisible();
-  await end.click();
+  await end.click().then(()=>expect(join).toBeInViewport({ratio:1}));
   await expect(end).toHaveCount(0);
 });
