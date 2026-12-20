@@ -141,19 +141,25 @@ test('rapid local inputs cannot replace an animation before its controls lock',a
   await mount(page,request,specification());
   const rotate=page.getByRole('button',{name:'Rotate plate',exact:true});
   await watch(page,['Rotating plate']);
-  // Keep the double click in one browser task. Freeze each rotation at the
-  // same elapsed time for the gallery, then let the normal unlock timer run.
-  const captureRotation=async()=>{
+  // The control can lock before the first animation frame. Advance by
+  // individual frames to capture the same visible tilt on both turns.
+  const captureRotation=async(from:number)=>{
     await page.clock.runFor(208);
+    expect(await rotate.isDisabled()).toBe(true);
+    await expect.poll(async()=>{
+      await page.clock.runFor(16);
+      return angle(page,'Rotating plate');
+    },{intervals:[10]}).toBeGreaterThan(from+30);
+    expect(await angle(page,'Rotating plate')).toBeLessThan(from+82);
     await expect(rotate).toBeDisabled();
   };
   await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
-  await rotate.evaluate(node=>{(node as HTMLButtonElement).click();(node as HTMLButtonElement).click();}).then(captureRotation);
+  await rotate.evaluate(node=>{(node as HTMLButtonElement).click();(node as HTMLButtonElement).click();}).then(()=>captureRotation(0));
   await page.clock.resume();
   await settled(page,'Rotating plate',90);await expect(rotate).toBeEnabled();
   expect((await frames(page)).every(frame=>frame.angles['Rotating plate']<=90)).toBe(true);
   await page.clock.pauseAt(new Date('2026-01-01T00:02:00Z'));
-  await rotate.click().then(captureRotation);
+  await rotate.click().then(()=>captureRotation(90));
   await page.clock.resume();
   await settled(page,'Rotating plate',180);await expect(rotate).toBeEnabled();
   await noMoves(page);
