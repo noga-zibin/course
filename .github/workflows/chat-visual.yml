@@ -97,6 +97,7 @@ jobs:
     timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || 30 }}
     env:
       DEVICE: ${{ matrix.device }}
+      MATCHED_SIZES: ${{ inputs.matched_sizes }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

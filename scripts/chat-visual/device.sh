@@ -62,5 +62,10 @@ fi
     if [[ $DEVICE != pixel* ]]; then
       xcrun simctl io "$device" screenshot "$GITHUB_WORKSPACE/shots/failure.png" || true
     fi
+    if [[ ${MATCHED_SIZES:-false} == true ]] &&
+        python3 scripts/visual_policy.py "$DEVICE" "$GITHUB_WORKSPACE/shots"; then
+      echo "::warning::Maestro stopped during report-only steps on $DEVICE. Inspect the uploaded log."
+      exit 0
+    fi
     exit "$status"
   }

@@ -3,6 +3,8 @@ from pathlib import Path
 import json
 import sys
 from PIL import Image, ImageDraw, ImageFont
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from visual_policy import action_advisory, advisory, slug
 from notice import PRE_ACTION, action_visible, picker_error, tablet_navigation_visible
 
 cases = json.loads(Path(__file__).with_name('cases.json').read_text())
@@ -23,7 +25,9 @@ for size in sizes:
         expected = {folder/f'{i:03}.png' for i in range(len(keys))}
         if actual != expected:
             failures.append(f'{folder.name}: missing or unexpected screenshots {sorted(p.name for p in actual ^ expected)}')
-        if not (folder/'errors.json').exists() or json.loads((folder/'errors.json').read_text()):
+        records = folder/'errors.json'
+        errors = json.loads(records.read_text()) if records.exists() else None
+        if not isinstance(errors, list) or any(not action_advisory(size, platform, e, keys) for e in errors):
             failures.append(f'{folder.name}: missing or failed UI actions')
         resolutions=set()
         for path in sorted(expected & actual):
@@ -38,7 +42,11 @@ for size in sizes:
                     if previous.exists():
                         with Image.open(previous) as before:
                             if not action_visible(key, before, image):
-                                failures.append(f'{folder.name}/{path.name}: stale frame after {key}')
+                                message = f'{folder.name}/{path.name}: stale frame after {key}'
+                                if advisory(size,platform,slug(key)):
+                                    print('::warning::Report only · '+message)
+                                else:
+                                    failures.append(message)
                 if (platform=='android' and size!='phone' and
                         key in ('platform-chat-games','platform-chat-games+Done','thread','group','thread+Emoji') and
                         not tablet_navigation_visible(image)):

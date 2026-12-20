@@ -51,7 +51,7 @@ def test_superseded_gate_attempts_and_device_timeouts(review, tmp_path):
     for _ in range(2):
         review.discover(q, review.GATE, runs, tmp_path, api)
     assert [r["id"] for r in q["open"]] == [12, 13]
-    assert api.call_count == 3
+    assert api.call_count == 4
     review.discover(q, review.GATE, [run(12, "push", run_attempt=2)], tmp_path, api)
     assert q["open"][-1]["attempt"] == 2
     for term in ("visual-phone", "visual-tablet", "visual-laptop", "web,", "OPEN"):
@@ -146,3 +146,19 @@ def test_timeout_preserves_work_and_resumes_one_worker_per_tick(review, tmp_path
     worker.assert_called_once()
     assert worker.call_args.args[1]["session"] == session
     assert (folder / "progress.md").read_text() == "remaining groups"
+
+
+def test_nonblocking_diffs_still_reach_the_agent_once(review, tmp_path):
+    q = queue()
+    jobs = [{"name": "Visual expectations", "conclusion": "success"},
+            {"name": "compare / compare (phone)", "conclusion": "success", "steps": [
+                {"name": "Report-only screenshot differences", "conclusion": "success"}]}]
+    api = Mock(return_value={"jobs": jobs})
+    successful = run(25, "push", "success")
+    for _ in range(2):
+        review.discover(q, review.GATE, [successful], tmp_path, api)
+    assert [item["id"] for item in q["open"]] == [25]
+    assert review.gate_result(api, successful) == "success"
+    jobs[1]["steps"][0]["conclusion"] = "skipped"
+    review.discover(q, review.GATE, [run(26, "push", "success")], tmp_path, api)
+    assert len(q["open"]) == 1

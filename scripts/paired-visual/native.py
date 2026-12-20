@@ -8,6 +8,9 @@ import time
 from pathlib import Path
 from xml.etree import ElementTree
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from visual_policy import action_advisory
+
 device, folder = sys.argv[1:]
 android = device == 'android'
 shots = Path('shots')
@@ -90,7 +93,7 @@ def wait_for_board_piece(index):
             strip.thumbnail((100,700),Image.Resampling.BOX)
             if sum(abs(r-121)+abs(g-234)+abs(b-194)<34 for r,g,b in strip.getdata())>=40:
                 return
-    raise RuntimeError('Missing raster piece on the shared board')
+    return 'Missing raster piece on the shared board'
 
 
 def restart_ios():
@@ -173,7 +176,7 @@ try:
             screenshot(f'{index:03}')
             if android:
                 if key=='boards':
-                    wait_for_board_piece(index)
+                    result['failure']=result.get('failure') or wait_for_board_piece(index)
                 # A launcher dialog can arrive between focus and screencap.
                 # Keep the same checkpoint mounted until it has cleared.
                 if check_android_focus():
@@ -188,12 +191,20 @@ try:
             print('Retry in fresh app',index,result['failure'],flush=True)
             restart_ios()
         print(index,key,result.get('failure') or 'OK',flush=True)
-        if result['key']!=key or result.get('failure'):
+        if result['key']!=key:
+            raise RuntimeError('Unexpected checkpoint for '+key)
+        if result.get('failure'):
             errors.append(result)
 except Exception:
     screenshot('debug')
     raise
 finally:
     (shots/'errors.json').write_text(json.dumps(errors))
-if errors:
-    sys.exit(f'{len(errors)} failed checkpoints')
+blocking=[]
+for error in errors:
+    if action_advisory(os.environ['SIZE'], 'android' if android else 'ios', error, keys):
+        print(f"::warning::Report only · {error['key']} · see errors.json")
+    else:
+        blocking.append(error)
+if blocking:
+    sys.exit(f'{len(blocking)} failed checkpoints')

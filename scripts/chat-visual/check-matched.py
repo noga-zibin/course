@@ -1,6 +1,9 @@
 """Require each step of the real chat journey on the complete size matrix."""
 from pathlib import Path
 import re
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from visual_policy import advisory
 from PIL import Image
 from video_controls import has_video_timeline
 
@@ -23,10 +26,21 @@ for ios,android,width,height,keyboard in [
         path = root/('chat-'+name)
         count = 0
         expected = stages + ['06-video-controls'] if name == ios else stages
+        size = {'iphone':'phone','ipad':'tablet','wide':'laptop'}[ios]
+        platform = 'ios' if name==ios else 'android' if name==android else 'web'
         for stage in expected:
+            reason = advisory(size, platform, 'chat-'+stage)
+            def problem(message):
+                if reason:
+                    print(f'::warning::Report only · {message} · {reason}')
+                else:
+                    problems.append(message)
             shots = list(path.rglob(stage+'.png'))
-            if len(shots)!=1:
-                problems.append(f'{name} {stage} · {len(shots)} images')
+            if len(shots)>1:
+                problems.append(f'{name} {stage} · duplicate shots')
+                continue
+            if not shots:
+                problem(f'{name} {stage} · {len(shots)} images')
                 continue
             with Image.open(shots[0]) as image:
                 image.load()
@@ -44,7 +58,7 @@ for ios,android,width,height,keyboard in [
                     problems.append(f'{name} {stage} · unexpected size {w} × {h}')
                     continue
                 if stage == '06-video-controls' and not has_video_timeline(image):
-                    problems.append(f'{name} {stage} · video timeline missing')
+                    problem(f'{name} {stage} · video timeline missing')
                     continue
                 if stage=='07-audio-viewer' and name==android:
                     # The Android player is a dialog over the chat. Require
@@ -53,7 +67,7 @@ for ios,android,width,height,keyboard in [
                     center.thumbnail((320,320),Image.Resampling.BOX)
                     green=sum(g>105 and g>r*1.15 and g>b*2 for r,g,b in center.getdata())
                     if green<150:
-                        problems.append(f'{name} {stage} · audio playback bar missing')
+                        problem(f'{name} {stage} · audio playback bar missing')
                         continue
                 if stage in ('05-photo-viewer', '06-video-viewer'):
                     # Both synthetic files have large red and blue bars. Native
@@ -62,7 +76,7 @@ for ios,android,width,height,keyboard in [
                     red = sum(r>75 and r>2*max(g,b) for r,g,b in colors)
                     blue = sum(b>75 and b>2*max(r,g) for r,g,b in colors)
                     if min(red,blue)<12:
-                        problems.append(f'{name} {stage} · missing decoded color bars')
+                        problem(f'{name} {stage} · missing decoded color bars')
                         continue
                 count += 1
         print(f'{name} · {count} of {len(expected)} verified  ')

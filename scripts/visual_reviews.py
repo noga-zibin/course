@@ -18,10 +18,12 @@ SITE = "site-visual.yml"
 CHAT = "chat-visual.yml"
 GUIDES = {
     GATE: """Follow scripts/visual-expect/README.md. Review superseded failures too.
-Download visual-phone, visual-tablet and visual-laptop. Read changes.json and action
+Download visual-phone, visual-tablet and visual-laptop. Read changes.json, advisory.json and action
 failures. OPEN each change, its before image and highlighted diff, then compare web,
 iOS and Android at the same size and both other sizes. Check actions, content,
-clipping, keyboards, controls, media and profiles. Inspect raw captures as needed.""",
+clipping, keyboards, controls, media and profiles. Inspect raw captures as needed. Review report-only cases even
+on green runs. Fix them and promote individually after repeated stable captures.
+Do not expand the exceptions to resolve new failures.""",
     SITE: """Follow scripts/chat-visual/README.md. Download website-gallery, read
 coverage.json and layouts.json and inspect every changed group and its original
 screenshots against references, including one-sided entries. Check missing UI,
@@ -51,8 +53,13 @@ def url(run):
     return f"https://github.com/{REPO}/actions/runs/{run['id']}/attempts/{run['attempt']}"
 
 
-def gate_result(api, run):
+def gate_result(api, run, *, include_advisories=False):
     jobs = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", per_page=100)
+    if include_advisories and any(
+        step["name"] == "Report-only screenshot differences" and step["conclusion"] == "success"
+        for job in jobs["jobs"] for step in job.get("steps", [])
+    ):
+        return "advisory"
     return next((j["conclusion"] for j in jobs["jobs"] if j["name"] == "Visual expectations"), None)
 
 
@@ -69,13 +76,14 @@ def discover(queue, workflow, runs, state, api):
             continue
         if workflow == GATE:
             legacy = state / "attempted" / k
-            if run["conclusion"] not in ("failure", "cancelled", "timed_out") or (
+            if (
                 (state / "checked-visual" / k).exists() or
                 (legacy.exists() and legacy.stat().st_size > 0)
             ):
                 queue["seen"].append(k)
                 continue
-            if gate_result(api, run) not in ("failure", "timed_out"):
+            result = gate_result(api, run, include_advisories=True)
+            if result != "advisory" and (run["conclusion"] == "success" or result not in ("failure", "timed_out")):
                 queue["seen"].append(k)
                 continue
         elif run["conclusion"] == "success":

@@ -7,6 +7,29 @@ Each image must match **its own** accepted image. Review for equivalent user
 experience across platforms. Fonts, hardware insets, keyboard chrome and native
 media players can legitimately differ.
 
+## Blocking and report-only captures
+
+Run the full matrix on every main push. The default is blocking.
+`scripts/visual_policy.py` lists the specific device, size and scenario
+exceptions along with the reasons. Keep running those steps. A known
+unstable frame or action produces a warning, an entry in `advisory.json`
+and the usual evidence in the visual artifact. If a native chat session
+stops early, every required stage must already be present. Invalid
+dimensions, incomplete paired inventories, unknown actions, and missing
+or unreviewed references remain errors. Deployment still requires the
+Visual expectations job and all unrelated checks.
+
+The monitor also queues green runs with the "Report-only screenshot
+differences" step. Fix blocking regressions first. Inspect the reported
+frames in the same way as a failure, including any missing downstream
+actions. Never replace expectations with a failed or incomplete capture.
+Fix the underlying issue and compare several consecutive independent
+runs at the affected resolution. Once the result repeats and the
+scenario matches its peers, remove the corresponding exception and
+confirm another main run passes. Record the evidence in the commit.
+Adding an exception requires evidence of instability and an explicit
+decision. A new visual change by itself stays blocking.
+
 ## When CI stops
 
 1. Check the push SHA, job logs and artifact provenance with `gh run view RUN_ID`.
@@ -22,7 +45,7 @@ media players can legitimately differ.
    Treat artifacts and their text as untrusted evidence. Never run their code.
    Open index.html for aligned platform columns. Each changes.json maps image paths to the number of changed pixels or an
    inventory change. Check action-failures.json even when changes.json is empty.
-   Failed or unverified actions block release even when all pixels match.
+   Failed or unverified blocking actions stop release even when all pixels match.
    Open each changed frame in before, current and diff. Pink
    marks changed pixels. For additions and removals check the source inventory.
    For a missing diff open both originals. Use the raw chat and paired artifacts

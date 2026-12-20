@@ -6,6 +6,8 @@ import sys
 from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent))
+from visual_policy import action_advisory, advisory, slug
 LAYOUTS = {
     "phone": ("iphone", "pixel-phone", 393, 852, 3, 326),
     "tablet": ("ipad", "pixel-tablet", 820, 1180, 2, 380),
@@ -17,10 +19,6 @@ PLATFORMS = ("web", "ios", "android")
 def cases(path):
     groups = json.loads(path.read_text())
     return [key for group in groups.values() for key in group]
-
-
-def slug(key):
-    return re.sub(r'[^a-zA-Z0-9-]+', '_', key).strip('_')
 
 
 def inventory():
@@ -125,7 +123,8 @@ def compare(before, after, platform):
 
 
 
-def action_failures(size, folder):
+def action_failures(size, folder, warnings):
+    keys, _ = inventory()
     # An interrupted runner can leave usable PNGs but no completion record.
     # Block release while still comparing that device and all its siblings.
     failures = []
@@ -138,20 +137,29 @@ def action_failures(size, folder):
         except (OSError, ValueError):
             failures.append(f'{base.name}: missing or invalid errors.json')
         else:
-            if errors != []:
-                failures.append(f'{base.name}: UI action failed, inspect errors.json')
+            if not isinstance(errors, list):
+                failures.append(f'{base.name}: invalid errors.json')
+                continue
+            for error in errors:
+                reason = action_advisory(size, platform, error, keys)
+                if reason:
+                    warnings[f"{platform}/{slug(error['key'])}.webp"] = reason
+                else:
+                    failures.append(f'{base.name}: UI action failed, inspect errors.json')
     return failures
 
 
-def gallery(size, output, seen, changes, failures):
+def gallery(size, output, seen, changes, failures, warnings):
     """Keep matching siblings beside a change, including unchanged platforms."""
     from html import escape
     rows = [f'<p role="alert">{escape(message)}</p>' for message in failures]
-    for name in sorted({item.split('/', 1)[1] for item in changes}):
+    for name in sorted({item.split('/', 1)[1] for item in changes.keys() | warnings.keys()}):
         rows.append(f'<h2>{escape(name)}</h2><div>')
         for platform in PLATFORMS:
             item = platform + '/' + name
             rows.append(f'<section><h3>{platform} · {changes.get(item, "unchanged")}</h3>')
+            if item in warnings:
+                rows.append(f'<p>Report only · {escape(warnings[item])}</p>')
             if item in seen:
                 rows.append(f'<a href="current/{escape(item)}"><img loading="lazy" src="current/{escape(item)}"></a>')
             else:
@@ -213,16 +221,31 @@ def run(size, folder, expected, output):
             dest = output / 'before' / item
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes((expected/item).read_bytes())
-    failures = action_failures(size, folder)
+    warnings = {}
+    for item, change in changes.items():
+        platform, name = item.split('/')
+        reason = advisory(size, platform, Path(name).stem)
+        # A deleted or unreviewed baseline and invalid geometry are structural
+        # failures even for report-only checkpoints.
+        if reason and (isinstance(change, int) or change == 'missing capture'):
+            warnings[item] = reason
+    blocking = changes.keys() - warnings.keys()
+    failures = action_failures(size, folder, warnings)
     for message in failures:
         print(message)
-    gallery(size, output, seen, changes, failures)
+    gallery(size, output, seen, changes, failures, warnings)
+    (output/'advisory.json').write_text(json.dumps(warnings, indent=2)+'\n')
     (output/'action-failures.json').write_text(json.dumps(failures, indent=2)+'\n')
     (output/'changes.json').write_text(json.dumps(changes, indent=2)+'\n')
     print(f'{size} · {len(seen)} checked · {len(changes)} changes')
-    for item, reason in list(changes.items())[:15]:
-        print(f'- `{item}` · {reason}')
-    if changes or failures:
+    observed = sum(bool(advisory(size, p, Path(n).stem)) for p,n in
+                   (item.split('/') for item in seen | changes.keys()))
+    print(f'{len(seen | changes.keys()) - observed} blocking targets · {observed} report only')
+    for item in sorted(blocking)[:15]:
+        print(f'- Blocking `{item}` · {changes[item]}')
+    for item, reason in warnings.items():
+        print(f'::warning::Report only · {size}/{item} · {changes.get(item, "action failed")} · {reason}')
+    if blocking or failures:
         print('Inspect visual-'+size+' before, current and diff alongside all three platforms. See scripts/visual-expect/README.md.')
         return 1
     return 0

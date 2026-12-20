@@ -42,8 +42,16 @@ jobs:
           [[ "$PAIRED" =~ ^[0-9]+$ && "$CHAT" =~ ^[0-9]+$ ]]
           python3 scripts/visual-expect/archives.py "$PAIRED" "$CHAT" "$SIZE"
       - name: Compare each frame
-        run: python3 scripts/visual-expect/screens.py "${{ matrix.size }}" | tee -a "$GITHUB_STEP_SUMMARY"
+        id: frames
         shell: bash
+        run: |
+          python3 scripts/visual-expect/screens.py "${{ matrix.size }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if jq -e 'length > 0' report/advisory.json >/dev/null; then
+            echo "review=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Report-only screenshot differences
+        if: steps.frames.outputs.review == 'true'
+        run: echo "Inspect advisory.json in visual-${{ matrix.size }}." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

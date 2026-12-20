@@ -239,3 +239,67 @@ def test_ios_catalog_requires_the_first_game_card():
         assert notice.stale_chat_frame(key, frame)
         draw.line(points[2:], fill='#55ccff', width=scale)
         assert not notice.stale_chat_frame(key, frame)
+
+
+def test_diagnostic_changes_keep_evidence_but_only_stable_diffs_fail(tmp_path, monkeypatch):
+    from visual_policy import TARGETS
+    diagnostic = 'platform-reactions'
+    source = tmp_path / 'changed.png'
+    expected = tmp_path / 'expected'
+    (expected/'android').mkdir(parents=True)
+    for name in [diagnostic, 'messages']:
+        Image.new('RGB', (8,8), 'navy').save(expected/'android'/(name+'.webp'), lossless=True)
+    image = Image.new('RGB', (8,8), 'navy')
+    image.putpixel((2,3), (255,255,255))
+    image.save(source)
+    monkeypatch.setattr(screens, 'normalize', lambda path,*_: Image.open(path).convert('RGB'))
+    captures = [('android', diagnostic, source), ('android', 'messages', expected/'android/messages.webp')]
+    monkeypatch.setattr(screens, 'captures', lambda *_: captures)
+    report = tmp_path/'diagnostic'
+    assert screens.run('laptop', tmp_path, expected, report) == 0
+    key = 'android/'+diagnostic+'.webp'
+    assert key in json.loads((report/'advisory.json').read_text())
+    assert json.loads((report/'changes.json').read_text()) == {key:1}
+    for stage in ('before','current','diff'):
+        assert (report/stage/key).is_file()
+    assert screens.run('tablet', tmp_path, expected, tmp_path/'other-size') == 1
+    captures[1] = ('android', 'messages', source)
+    assert screens.run('laptop', tmp_path, expected, tmp_path/'mixed') == 1
+    captures[1] = ('android', 'messages', expected/'android/messages.webp')
+    monkeypatch.delitem(TARGETS, ('laptop','android',diagnostic))
+    assert screens.run('laptop', tmp_path, expected, tmp_path/'promoted') == 1
+
+
+def test_interrupted_maestro_requires_every_blocking_frame(tmp_path):
+    from visual_policy import interrupted_chat
+    assert not interrupted_chat('iphone', tmp_path)
+    for stage in ('01-history','02-keyboard','03-sent'):
+        (tmp_path/(stage+'.png')).touch()
+    assert interrupted_chat('iphone', tmp_path)
+    assert not interrupted_chat('ipad', tmp_path)
+    (tmp_path/'03-sent.png').unlink()
+    assert not interrupted_chat('iphone', tmp_path)
+
+
+def test_report_only_exceptions_are_known_and_narrow():
+    from visual_policy import TARGETS, REPORT_ONLY, advisory
+    keys, stages = screens.inventory()
+    names = {screens.slug(key) for key in keys} | {'chat-'+stage for stage in stages}
+    for size, platform, name in TARGETS:
+        assert size in screens.LAYOUTS and platform in screens.PLATFORMS and name in names
+    for platform, name in REPORT_ONLY:
+        assert platform in screens.PLATFORMS and name in names | {'chat-06-video-controls'}
+    for size in screens.LAYOUTS:
+        for platform in screens.PLATFORMS:
+            assert not advisory(size, platform, 'messages_New_chat')
+            assert not advisory(size, platform, 'platform-chat-games')
+            assert not advisory(size, platform, 'chat-01-history')
+
+
+def test_known_action_exception_cannot_hide_unexpected_failure():
+    from visual_policy import action_advisory
+    error = {'key':'boards','failure':'decode timed out'}
+    assert action_advisory('laptop','android',error,['boards'])
+    assert not action_advisory('laptop','android',error,['other'])
+    assert not action_advisory('laptop','ios',error,['boards'])
+    assert not action_advisory('laptop','android',{},['boards'])
