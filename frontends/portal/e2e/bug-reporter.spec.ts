@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {selectDrawerItem,checkDrawer,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,checkDrawer,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
 
@@ -123,8 +123,10 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
   await expect.poll(()=>sent.length).toBe(3);
   expect(sent[2].body.diagnostics.automatic_error.stack).toBe('12:9');
   expect(sent[2].body.diagnostics.context.portalBundle).toMatch(/^[0-9a-f]{32}$/);
-  await selectDrawerItem(page,'account');
-  await page.getByRole('button',{name:'Turn off automatic reports',exact:true}).click();
+  const withdraw=page.getByRole('button',{name:'Turn off automatic reports',exact:true});
+  await selectDrawerItem(page,'account').then(()=>showFully(withdraw));
+  await withdraw.click().then(()=>showFully(allow));
+  await expect(withdraw).toHaveCount(0);
   await expect(allow).toBeVisible();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.evaluate(()=>window.dispatchEvent(new ErrorEvent('error',{message:'After withdrawal',lineno:1,colno:10})));
@@ -196,7 +198,10 @@ test('an account change cancels a screenshot captured for the previous account',
     const decode=HTMLImageElement.prototype.decode;
     HTMLImageElement.prototype.decode=function(){
       if(this.src.startsWith('data:image/svg+xml')&&this.src.includes('%3CforeignObject'))return new Promise<void>((resolve,reject)=>{
-        (window as any).__releasePrivateCapture=()=>decode.call(this).then(resolve,reject);
+        (window as any).__releasePrivateCapture=()=>{
+          HTMLImageElement.prototype.decode=decode;
+          return decode.call(this).then(resolve,reject);
+        };
       });
       return decode.call(this);
     };
@@ -207,7 +212,12 @@ test('an account change cancels a screenshot captured for the previous account',
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name));
   await page.evaluate(()=>(window as any).__releasePrivateCapture());
   await waitForAccountCatalog(page);
-  await expect(page.getByRole('textbox',{name:'Bug or feature request'})).toHaveCount(0);
+  const input=page.getByRole('textbox',{name:'Bug or feature request'});
+  await expect(input).toHaveCount(0);
+  // Releasing the previous capture must also leave the next account free to report.
+  await page.getByRole('button',{name:label,exact:true}).click();
+  await expect(input).toHaveValue('');
+  await expect(page.getByRole('img',{name:'Screenshot captured before opening this report'})).toBeVisible();
 });
 
 test('a rejected capture from a previous account cannot enter the next report diagnostics',async({page,request})=>{
