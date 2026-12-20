@@ -236,6 +236,15 @@ test('opening your own chat link explains who to send it to without accepting or
   expect(unexpected).toEqual([]);
 });
 
+async function showInviteStarter(page:Page){
+  // The warning and challenge push the starter below the desktop fold.
+  // Center the row so the cover and its sibling action fit together.
+  const starter=page.getByTestId('category-new');
+  await showFully(starter);
+  await expect(starter.getByRole('img')).toBeInViewport({ratio:1});
+  await expect(starter.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
+}
+
 test('signing in as the sender explains the invite even after leaving the link URL', async ({page,request})=>{
   const sender=await createUser(request,uniqueName('Returning sender'));
   await page.goto('/user/'+sender.user_code);
@@ -248,7 +257,7 @@ test('signing in as the sender explains the invite even after leaving the link U
   const warning=page.getByRole('status').filter({hasText:'You can’t invite yourself.'});
   await expect(warning).toBeVisible();
   await expect(warning).toBeInViewport({ratio:1});
-  await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
+  await showInviteStarter(page);
   await expect.poll(()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem('game-platform.chat-invite.v1'))).toBeNull();
 });
 
@@ -282,7 +291,7 @@ test('a chat invite still connects both players after the sign-in handoff leaves
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   expect((await accepted).ok()).toBeTruthy();
   await showFully(page.getByTestId('daily-seed-play'));
-  await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
+  await showInviteStarter(page);
   const headers={'X-User-Id':sender.id,'X-User-Password':sender.password};
   const people=await request.get('/messenger/people',{headers});
   expect(await people.json()).toEqual(expect.arrayContaining([expect.objectContaining({id:recipient.id,is_friend:true})]));

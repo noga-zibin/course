@@ -258,14 +258,19 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
     const previous = page.getByTestId(`catalog-previous-${kind}`);
     const next = page.getByTestId(`catalog-next-${kind}`);
     await expect(previous).toBeDisabled();
-    await next.focus();
-    await next.press('Enter');
-    await expect.poll(() => row.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
-    await expect(previous).toBeEnabled();
     const step=await row.evaluate(element=>{
       const [first,second]=element.querySelectorAll('[role="link"]');
       return second.getBoundingClientRect().left-first.getBoundingClientRect().left;
     });
+    await next.focus();
+    // At 390px Next advances one card. Do not capture the smooth scroll
+    // while parts of three cards are visible or interrupt it with scroll(15).
+    await next.press('Enter').then(async()=>{
+      await expect.poll(()=>row.evaluate(element=>element.scrollLeft)).toBeGreaterThan(0);
+      await expect.poll(()=>row.evaluate(element=>element.scrollLeft)).toBe(Math.round(step));
+    });
+    await expect(previous).toBeEnabled();
+    await expect(row.getByRole('link',{name:'Play Card 2',exact:true})).toBeInViewport({ratio:1});
     const scroll=async(index:number)=>row.evaluate((element,left)=>{element.scrollLeft=left;},index*step);
     await expect(async()=>{
       await scroll(15);
