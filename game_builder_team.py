@@ -74,6 +74,9 @@ awards. Check the actual code for deviations, biased results and incorrect in-ga
 Never require removing the platform settlement. For missing UI proof use repair=tests.
 For terminal cases settlement_checks replays the final action with a positive synthetic
 pot and varied human/computer seats. The host checks an identical result and exact payouts.
+opening_draws contains up to 16 random values consumed during a second synthetic
+initialization with the same seed and identical state and turn. Use this evidence
+with assertions about the starting position to verify random setup branches.
 For joint winners expect kind=win with every winning ID, even when all seats share victory.
 A genuine draw has no winners. Check the ruleset's actual tie convention.
 Only an active seat can submit game moves. Leaving a match is a separate platform operation.

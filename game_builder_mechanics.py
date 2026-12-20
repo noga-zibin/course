@@ -31,6 +31,11 @@ from a fresh seeded newMatch. start is {state,turn,view,moves,player,seat,
 players,outcome,ply}. state is full synthetic state, turn is player IDs or null, view
 is first actor's view, moves is its legal_moves (or legal when present), player is
 the actor ID, seat its zero-based index, players the roster, ply the move count.
+For random setup evidence, the FIRST request may be
+const draws=yield {opening_draws:true}; to read the first 16 raw random values
+actually drawn by a replay of this synthetic newMatch (fewer if it used fewer).
+Assert the sequence and its effect on start, then make the required real move.
+Use seeds in exploration to find a branch. No checkpoint or fixture in that case.
 For simultaneous privacy checks, const other = yield {view_for:1}; returns just
 the view for synthetic seat 1 at the current ply. Use {view_for:null} for a spectator.
 Compare visible fields against hidden information immediately after a private action,
@@ -140,7 +145,7 @@ def explore_position(draft, *, players, seed, script, seeds=1, checkpoint=None, 
     result = _execute(draft, ["Explore"], [case], ui=ui and seeds == 1, explore=seeds, checkpoint=checkpoint)
     return {k: result[k] for k in ("sample", "seed", "error", "ply", "excerpt", "ui_path",
                                      "enabled_before_each_event", "offered_events", "target_move",
-                                     "views_checked", "explicit_paths") if k in result}
+                                     "views_checked", "explicit_paths", "opening_draws") if k in result}
 
 
 def verify(draft, mechanics, cases, *, ui=False):
@@ -377,6 +382,35 @@ def _array_totals(state):
             and all(type(n) is int and abs(n) <= 2**31 for n in values)}
 
 
+def _opening_draws(logic, ctx, seed, original):
+    """Instrument only a second, disposable initialization in the synthetic worker."""
+    from game_platform.game_contract import ContractLogic
+
+    if type(seed) is not int or not 0 <= seed < 2**32 or ctx["move_count"] != 0:
+        raise ValueError("Opening evidence requires a synthetic numeric seed at ply zero.")
+    probe = ContractLogic(logic._server_code, logic.contract, isolate_calls=False)
+    probe.load()
+    # Keep the recorder in the VM. There is no Python callback and the
+    # original game and its uninstrumented replay remain authoritative.
+    read = probe._context.eval("""(() => {
+        const next = __random, encode = JSON.stringify, seen = [];
+        Math.random = __random = function() {
+            const value = next();
+            if (seen.length < 16) seen.push(value);
+            return value;
+        };
+        return () => encode(seen);
+    })()""")
+    replayed = probe.call("newMatch", ctx=ctx, seed=seed)
+    if json.dumps(replayed, sort_keys=True) != json.dumps(original, sort_keys=True):
+        raise ValueError("Traced newMatch differed from the original initialization.")
+    draws = json.loads(read())
+    if (not isinstance(draws, list) or len(draws) > 16
+            or any(type(x) not in (float, int) or not 0 <= x < 1 for x in draws)):
+        raise ValueError("Invalid opening evidence.")
+    return draws
+
+
 def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkpoint=None):
     from game_platform.game_logic import InvalidMoveError
     from game_platform.game_traces import MAX_MOVES_PER_MATCH
@@ -410,6 +444,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     inspected = []
     explicit_paths = []
     fixture = None
+    opening = None
+    first = True
     previous_ui = target_local = None
 
     def continued_local(query, seat):
@@ -432,6 +468,13 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         if target:
             failure["before"] = _excerpt(target[0]["state"], 1000)
         done, request = step(observation)
+        if first and not done and isinstance(request, dict) and request.keys() == {"opening_draws"}:
+            if request["opening_draws"] is not True or checkpoint is not None or budget < 1:
+                raise ValueError("Opening evidence requires opening_draws:true and a fresh match.")
+            budget -= 1
+            opening = _opening_draws(logic, ctx, seed, result)
+            done, request = step(opening)
+        first = False
         while not done and isinstance(request, dict) and "view_for" in request:
             if request.keys() - {"view_for", "events", "unavailable_tap", "visible", "labels", "continue_ui"}:
                 raise ValueError("Unsupported view query field.")
@@ -463,6 +506,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         if done:
             if explore:
                 sample = {"sample": _excerpt(request, 5000), "ply": ply}
+                if opening is not None:
+                    sample["opening_draws"] = opening
                 if inspected:
                     sample["views_checked"] = inspected
                 if explicit_paths:
@@ -481,6 +526,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             raise ValueError("Too many mechanic actions. Shorten setup.")
         budget -= 1
         if isinstance(request, dict) and request.keys() == {"fixture"}:
+            if opening is not None:
+                raise ValueError("A fixture cannot establish a seeded opening.")
             if (not explore and case["kind"] != "edge") or target is not None or fixture is not None or inspected:
                 raise ValueError("Only an edge case or probe may start with one fixture.")
             fixture = request["fixture"]
@@ -569,6 +616,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     evidence = {"requests_hash": trace.hexdigest(),
                 "seat": target[2], "ply": ctx["move_count"], "move": failure["attempted"],
                 "recent": list(recent), "terminal": result["turn"] is None}
+    if opening is not None:
+        evidence["opening_draws"] = opening
     if inspected:
         evidence["views_checked"] = inspected
     if rejected:

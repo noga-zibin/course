@@ -246,6 +246,33 @@ def test_supplemental_probe_replays_ui_without_granting_acceptance(draft):
     assert "must end by emitting" in probe([tap, tap])["error"]
 
 
+def test_opening_evidence_replays_numeric_setup_without_replacing_real_moves(draft, cases):
+    from game_platform.game_builder_mechanics import explore_position
+
+    draft["server_code"] = draft["server_code"].replace(
+        "return {state:fresh(),turn:", """
+        const state=fresh();
+        for(let i=0;i<24;i++){
+          const x=ctx.random();
+          if(i===2) state.roll=Math.floor(x*6)+1;
+        }
+        return {state,turn:""")
+    script = """
+        const draws=yield {opening_draws:true};
+        if(draws.length!==16 || start.state.roll!==1+Math.floor(draws[2]*6)) return false;
+    """
+    cases[0]["script"] = script + cases[0]["script"]
+    report = verify(draft, CHECKLIST, cases, ui=True)
+    assert report["ok"], report
+    probe = explore_position(draft, players=2, seed=66, script=script+"return true;")
+    assert probe["opening_draws"] == report["evidence"][0]["opening_draws"]
+    assert "opening_draws" not in report["evidence"][1]
+    cases[0]["script"] = script + "return true;"
+    assert "explicit" in verify(draft, CHECKLIST, cases)["error"]
+    cases[0]["script"] = script + "yield {fixture:{}};"
+    assert "seeded opening" in verify(draft, CHECKLIST, cases)["error"]
+
+
 def test_explorations_observe_only_synthetic_play_and_never_grant_coverage(draft):
     from game_platform.game_builder_mechanics import explore_position
 
