@@ -2,6 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createUser,loginAs,uniqueName} from './helpers';
+import {stubDailyChallenge} from './daily-challenge';
 
 const packageFixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bundled-tictactoe.json'),'utf8'));
 const coverArt=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8')).images[0].svg;
@@ -30,6 +31,7 @@ async function checkPlayChoices(page:Page){
 }
 
 async function catalog(page:Page,searchReply?:(prefix:string)=>Promise<void>){
+  await stubDailyChallenge(page,'not_played');
   const queries:string[]=[],invalid:string[]=[],libraryWrites:string[]=[],opens:string[]=[];
   page.on('request',request=>{if(/\/saved-games\//.test(new URL(request.url()).pathname)&&request.method()!=='GET')libraryWrites.push(request.method());});
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{pagination:true,search:'word-prefix'}}));
@@ -68,23 +70,30 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   for(const name of ['All games','Saved games','Refresh','Load more games'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'All games',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:/^(?:Save|Unsave) /})).toHaveCount(0);
+  const loading=page.getByTestId('game-search').getByText(/^Loading games/);
   await search.fill('c');await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toBeVisible();
+  await expect(loading).toHaveCount(0);
   await page.waitForTimeout(250);expect(observed.queries).toEqual([]);
   await search.fill('?!');await expect(page.getByRole('listbox')).toHaveCount(0);expect(observed.queries).toEqual([]);
-  await search.fill('co');await expect.poll(()=>observed.queries.includes('co')).toBe(true);
-  await expect(page.getByRole('option')).toHaveCount(6);
+  await search.fill('co').then(()=>expect(page.getByRole('option')).toHaveCount(6));
+  await expect.poll(()=>observed.queries.includes('co')).toBe(true);
   await search.press('ArrowDown');
   const selected=page.getByRole('option').first();await expect(selected).toHaveAttribute('aria-selected','true');
   await expect(search).toHaveAttribute('aria-activedescendant',(await selected.getAttribute('id'))!);
   await search.press('Escape');await expect(page.getByRole('listbox')).toHaveCount(0);
-  await search.fill('x'.repeat(80));await expect.poll(()=>observed.queries.some(query=>query.length===24)).toBe(true);
+  await search.fill('x'.repeat(80)).then(async()=>{
+    await expect.poll(()=>observed.queries.some(query=>query.length===24)).toBe(true);
+    await expect(loading).toHaveCount(0);
+    await expect(page.getByText('No games found. Try another search.',{exact:true})).toBeVisible();
+  });
   await expect(page.getByRole('option')).toHaveCount(0);
-  await search.fill('Cobalt fo');await expect(page.getByRole('option',{name:'Cobalt Foxtrot',exact:true})).toBeVisible();
-  await search.fill('Former Cove');
+  const foxtrot=page.getByRole('option',{name:'Cobalt Foxtrot',exact:true});
+  await search.fill('Cobalt fo').then(()=>expect(foxtrot).toBeVisible());
+  await search.fill('Former Cove').then(()=>expect(foxtrot).toBeVisible());
   await expect(page.getByRole('option',{name:'Cobalt Foxtrot',exact:true})).toHaveText('Cobalt Foxtrot');
   await expect(page.getByRole('option',{name:/Former Cove/})).toHaveCount(0);
-  await search.fill('arctic f');
   const alternate=page.getByRole('option',{name:'Cobalt Foxtrot (Arctic Fox)',exact:true});
+  await search.fill('arctic f').then(()=>expect(alternate).toBeVisible());
   await expect(alternate).toHaveText('Cobalt Foxtrot (Arctic Fox)');
   await expect(page.getByRole('option')).toHaveCount(1);await search.press('ArrowDown');await search.press('Enter');
   await expect(page.getByRole('heading',{name:'Cobalt Foxtrot',exact:true})).toBeVisible();
@@ -103,11 +112,16 @@ test('late suggestions cannot replace newer typing and a real suggestion tap ope
   const observed=await catalog(page,async prefix=>{if(prefix==='co'){entered();await gate;}});
   try{
     await page.goto('/portal#games');const search=page.getByRole('combobox',{name:'Search games',exact:true});
-    await search.fill('co');await started;
+    const first=page.waitForResponse(response=>new URL(response.url()).pathname==='/v2/games'&&new URL(response.url()).searchParams.get('q')==='co');
+    await search.fill('co').then(()=>started);
     const latest=page.waitForResponse(response=>new URL(response.url()).pathname==='/v2/games'&&new URL(response.url()).searchParams.get('q')==='quartz');
-    await search.fill('quartz');await (await latest).finished();await expect(page.getByRole('option',{name:'Quartz',exact:true})).toBeVisible();
+    await search.fill('quartz').then(async()=>{
+      await (await latest).finished();
+      await expect(page.getByTestId('game-search').getByText(/^Loading games/)).toHaveCount(0);
+      await expect(page.getByRole('option',{name:'Quartz',exact:true})).toBeVisible();
+    });
     await expect.poll(()=>observed.queries.includes('quartz')).toBe(true);
-    release();await page.waitForTimeout(150);
+    release();await (await first).finished();
     await expect(page.getByRole('option')).toHaveCount(1);await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toHaveCount(0);
     if(info.project.name==='mobile')await page.getByRole('option',{name:'Quartz',exact:true}).tap();
     else await page.getByRole('option',{name:'Quartz',exact:true}).click();
@@ -190,6 +204,8 @@ test('both game carousels load additional pages at the horizontal edge',async({p
     await expect(last).toBeVisible();
     await row.evaluate(element=>{element.scrollLeft=element.scrollWidth;});
     await expect(last).toBeInViewport({ratio:1});
+    await expect(row.getByRole('button',{name:'Play',exact:true}).last()).toBeInViewport({ratio:1});
+    await expect(page.getByTestId('catalog-next-'+kind)).toBeDisabled();
   }
 });
 
@@ -363,7 +379,8 @@ test('Favorites covers render while startup reads recover from a transport failu
   await expect(page.getByRole('heading',{name:'Classical Board Games'})).toBeVisible();
   await expect.poll(()=>matchReads).toBeGreaterThan(0);
   const recovered=page.getByTestId('category-board').getByRole('link',{name:'Play Cobalt Alpha',exact:true});
-  await recovered.scrollIntoViewIfNeeded();
+  await page.getByTestId('category-board').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('category-board').getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
   await expect(recovered).toBeInViewport({ratio:1});
   // Include the first catalog poll after bootstrap, with profile reads still failing.
   await expect.poll(()=>favoritesReads,{timeout:10000}).toBeGreaterThan(2);
@@ -412,6 +429,10 @@ test('catalog waits for Favorites and reserves carousel height before cards arri
     await expect(page.getByRole('heading',{name:/^(New Games|Recently played)$/i})).toHaveCount(0);
     const offset=(element:Element)=>element.getBoundingClientRect().top-
       document.querySelector('[data-testid="page-content"]')!.getBoundingClientRect().top;
+    // Show the space reserved for the delayed board row before it fills.
+    await expect(page.getByTestId('daily-seed-play')).toBeVisible();
+    await lowerHeading.scrollIntoViewIfNeeded();
+    await expect(lowerHeading).toBeInViewport({ratio:1});
     const top=await lowerHeading.evaluate(offset);
     showCards();
     await page.getByRole('heading',{name:'Classical Board Games',exact:true}).scrollIntoViewIfNeeded();
@@ -421,8 +442,10 @@ test('catalog waits for Favorites and reserves carousel height before cards arri
     // Preserve the offset comparison before scrolling to inspect both rows.
     for(const id of ['category-board','category-cards']){
       if(id==='category-cards')await lowerHeading.scrollIntoViewIfNeeded();
-      const first=page.getByTestId(id).getByRole('link',{name:'Play Cobalt Alpha',exact:true});
-      await first.scrollIntoViewIfNeeded();
+      const row=page.getByTestId(id);
+      const first=row.getByRole('link',{name:'Play Cobalt Alpha',exact:true});
+      await row.scrollIntoViewIfNeeded();
+      await expect(row.getByRole('button',{name:'Play',exact:true}).first()).toBeInViewport({ratio:1});
       await expect(first).toBeInViewport({ratio:1});
     }
   } finally {

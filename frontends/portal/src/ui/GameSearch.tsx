@@ -2,7 +2,7 @@ import React,{useEffect,useId,useRef,useState} from 'react';
 import {Platform,Pressable,ScrollView,View} from 'react-native';
 import type {Game} from '../core/types';
 import {ApiError} from '../core/api';
-import {gameSearchWords,gameSuggestionMatches} from '../core/game-search';
+import {gameSearchPrefix,gameSearchWords,gameSuggestionMatches} from '../core/game-search';
 import {copyText} from '../platform/i18n';
 import {Button,Copy,Field,colors} from './components';
 import {text,useApp} from './context';
@@ -19,7 +19,8 @@ export function GameSearch(){
   const visible=expanded&&gameSearchWords(query).length>0;
   useEffect(()=>{
     let alive=true;
-    if(!visible)return;
+    // Single-character words only match the local games already shown above.
+    if(!visible||!gameSearchPrefix(query))return;
     setResponse({query,scope,games:[],loading:true,error:null});
     const timer=setTimeout(()=>{
       void p.actions.suggestGames(query).then(games=>{if(alive)setResponse({query,scope,games,loading:false,error:null});},error=>{
