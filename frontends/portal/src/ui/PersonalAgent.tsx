@@ -19,7 +19,7 @@ function context(p:Portal,screen:string,room:string){
   const board=m?{id:m.id,game_id:m.game_id,move_count:m.move_count,status:m.status,
     turn:m.turn_of_player_indices,players:m.players.map(({user_id,player_index})=>({user_id,player_index})),
     state:m.state,move_schema:g?.game_schemas?.move}:undefined;
-  const data={screen,room:screen==='chats'?room:undefined,locale:p.locale,game:p.selectedGameId,
+  const data={screen,room:room||undefined,locale:p.locale,game:p.selectedGameId,
     title:g?.name,description:g?.description?.slice(0,2000),board};
   if(JSON.stringify(data).length>32000&&board)board.move_schema=undefined;
   if(JSON.stringify(data).length>32000&&board)board.state=undefined;
@@ -47,7 +47,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   const [allowed,setAllowed]=useState<boolean|null>(null),[draft,setDraft]=useState('');
   const [state,update]=useState<Conversation|null>(null),[error,setError]=useState(''),[status,setStatus]=useState('');
   const [working,setWorking]=useState(false);
-  const scroll=useRef<ScrollView>(null),active=useRef(true),submitted=useRef<string|null>(null);
+  const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null),active=useRef(true),submitted=useRef<string|null>(null);
   const {height}=useWindowDimensions();
   const request=p.actions.messengerRequest;
   const current=()=>active.current&&portal.getSnapshot().account?.id===p.account?.id&&portal.getSnapshot().baseUrl===p.baseUrl;
@@ -98,7 +98,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
       try{
         const result:Conversation=await request('GET','/personal-agent');
         if(done||!current())return;
-        if(state&&result.version!==state.version&&result.version!==null&&result.busy){update({...state});return;}
+        if(state&&result.version!==state.version&&!result.version){update({...state});return;}
         update(result);
         if(result.action&&submitted.current===result.version&&navigation.includes(result.action.kind)){
           submitted.current=null;
@@ -121,7 +121,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   const suggestion=state?.action;
   const greeting=discovery?'Want help finding a game? Tell me what you like, or who you’re playing with.':
     screen==='match'?'Want a hint, a rules explanation, or help choosing your next move?':'What would you like to do? I can find a game, check on friends, or help with a match.';
-  return <Dialog visible title={copyText('Personal agent')} onClose={close} headerAction={<AgentMark/>} fixedBody>
+  return <Dialog visible title={copyText('Personal agent')} onClose={close} headerAction={<AgentMark/>} fixedBody={allowed===true}>
     {allowed===false?<View style={{gap:16}}>
       <Copy>{copyText('Allow BuildPlay to share your requests, conversation, saved notes, game activity and relevant chats, friends and match views with OpenAI? The agent can search the web for public information.')}</Copy>
       <Copy small muted>{copyText('BuildPlay saves recent conversation and preferences in your account. You can ask me to forget preferences. Change sharing in Account on this device.')}</Copy>

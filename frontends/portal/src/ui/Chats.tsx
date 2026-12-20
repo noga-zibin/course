@@ -1,3 +1,4 @@
+import {AgentMark} from './AgentMark';
 import {pageLabels} from './pageLabels';
 import {CHAT_SPLIT_WIDTH} from './ChatViewport';
 import {PageContent} from './PageLayout';
@@ -253,7 +254,7 @@ function MatchChatBar({navigation}:{navigation:MatchChatNavigation}){
 }
 
 function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,fill,menu,matchNavigation}:ShareProps & {fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPageBack?:()=>boolean;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
-  const {p,run,openMatch,notify,callGame,openPlayerUrl}=useApp();
+  const {p,run,openMatch,notify,callGame,openPlayerUrl,openAgent}=useApp();
   const interactions=usePlayerInteractions();
   const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
@@ -575,6 +576,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
           style={{flex:1}} nameStyle={{fontWeight:'800'}}/>
         {muted&&<NavigationGlyph kind="bellOff" color={colors.muted} size={16}/>}
       </Pressable>
+      {(menu||matchNavigation)&&openAgent&&<ChatIcon label={copyText('Personal agent')} onPress={()=>openAgent(room.id)}><AgentMark/></ChatIcon>}
       <ChatIcon label={copyText('Audio call')} onPress={()=>run(()=>send('audio'))}><NavigationGlyph kind="calls"/></ChatIcon>
       <ChatIcon label={copyText('Video call')} onPress={()=>run(()=>send('video'))}><NavigationGlyph kind="video"/></ChatIcon>
     </View>

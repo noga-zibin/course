@@ -120,7 +120,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const [call,setCall]=useState<(Call & {owner:string;participants:number})|null>(null);
   const [callControlsHeight,setCallControlsHeight]=useState(0);
   const [endedCalls,setEndedCalls]=useState<{scope:string;ids:ReadonlySet<string>}|null>(null);
-  const [agent,setAgent]=useState<{scope:string;discovery:boolean}|null>(null);
+  const [agent,setAgent]=useState<{scope:string;discovery:boolean;room?:string}|null>(null);
   const [activeRoom,setActiveRoom]=useState('');
   const chatScope=JSON.stringify([p.baseUrl,p.account?.id]);
   useEffect(()=>{setAgent(null);setActiveRoom('');setCall(null);setIncomingCall(null);},[chatScope]);
@@ -780,7 +780,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
           onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
             ? {...current,participants:count}:current)}
           play={()=>{setPickGame(v=>v+1);openConversation(call.room);}}/>}
-        {agent?.scope===chatScope&&p.personalAgent&&p.account&&<PersonalAgent key={chatScope} screen={screen} room={activeRoom||chat}
+        {agent?.scope===chatScope&&p.personalAgent&&p.account&&<PersonalAgent key={chatScope} screen={screen} room={agent.room||(screen==='chats'?activeRoom||chat:'')}
           discovery={agent.discovery} close={()=>setAgent(null)} openChat={openConversation}/>}
         {!agent&&!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
         {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
@@ -790,7 +790,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       {!accountVisible&&reader}
       {p.ready&&reportPrompt}
   </>;
-  return <Context.Provider value={{p,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
+  return <Context.Provider value={{p,openAgent:p.personalAgent&&p.account?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
     <PlayerInteractions key={JSON.stringify([p.baseUrl,p.account?.id])}>
     <PageLayout toolbar={toolbar(goBack,pageHistory.canGoBack)} page={page} scrollRef={content} catalog={catalogViewport} overlays={overlays}
       headerHeight={loginRequired||matchFocused||threadHeader?0:headerHeight}

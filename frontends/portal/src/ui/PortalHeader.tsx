@@ -43,13 +43,13 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,onBack,canGoBack,cente
   const safeWidth=width-insets.left-insets.right;
   const short=safeWidth<(onMatchChat?480:390)||Boolean(onMatchChat&&safeWidth>=640&&safeWidth<760);
   const tight=safeWidth<(onAgent?380:336);
-  const tiny=!!onAgent&&!!onMatchChat&&safeWidth<352;
-  const buttonWidth=tiny?30:tight?s.tightButton.width:s.iconButton.width;
-  const markSize=centered?18:28;
+  const tiny=!!onAgent&&!!onMatchChat&&safeWidth<360;
+  const buttonWidth=tiny?28:tight?s.tightButton.width:s.iconButton.width;
+  const markSize=centered?18:tiny?18:28;
   const backLabel=pageLabels.back();
   const backDisabled=!actions.ready||!canGoBack;
   const back=<Pressable testID="toolbar-back" accessibilityRole="button" accessibilityLabel={backLabel} disabled={backDisabled}
-    onPress={onBack} style={({pressed})=>[s.iconButton,tight&&s.tightButton,tiny&&{width:30},centered&&s.centerBack,pressed&&s.pressed,backDisabled&&s.disabled]}>
+    onPress={onBack} style={({pressed})=>[s.iconButton,tight&&s.tightButton,tiny&&{width:28},centered&&s.centerBack,pressed&&s.pressed,backDisabled&&s.disabled]}>
     <NavigationGlyph kind="back"/>
   </Pressable>;
   const brand=<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
@@ -58,8 +58,8 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,onBack,canGoBack,cente
     {centered&&<Text numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
   </Pressable>;
   const agent=onAgent&&<Pressable testID="toolbar-agent" accessibilityRole="button" accessibilityLabel={copyText('Personal agent')}
-    style={({pressed})=>[s.iconButton,tight&&s.tightButton,tiny&&{width:30},pressed&&s.pressed]} onPress={onAgent}><AgentMark/></Pressable>;
-  const actionWidth=(onAgent?buttonWidth:0)+(tiny?12:0)+(onMatchChat?4*buttonWidth+2*DOCKED_REPORT_BUTTON_WIDTH:3*buttonWidth+DOCKED_REPORT_BUTTON_WIDTH);
+    style={({pressed})=>[s.iconButton,tight&&s.tightButton,tiny&&{width:28},pressed&&s.pressed]} onPress={onAgent}><AgentMark/></Pressable>;
+  const actionWidth=(onAgent?buttonWidth:0)+(tiny?16:0)+(onMatchChat?4*buttonWidth+2*DOCKED_REPORT_BUTTON_WIDTH:3*buttonWidth+DOCKED_REPORT_BUTTON_WIDTH);
   return <View pointerEvents="box-none" style={[s.toolbar,centered?s.wideToolbar:{minWidth:actionWidth+markSize+2*s.brand.paddingHorizontal}]}>
     {centered?<View pointerEvents="box-none" style={s.toolbarCenter}>
       {brand}
@@ -72,7 +72,7 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,onBack,canGoBack,cente
     {centered?clock:<View style={{flex:1}}/>}
     {centered&&agent}
     {onMatchChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')}
-      style={[s.iconButton,tight&&s.tightButton,tiny&&{width:30}]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
+      style={[s.iconButton,tight&&s.tightButton,tiny&&{width:28}]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
     {reportControls}
     <AccountActions {...actions} compact tight={tight}/>
   </View>;
