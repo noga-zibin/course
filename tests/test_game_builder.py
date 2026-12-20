@@ -1916,3 +1916,42 @@ def test_only_host_delegation_can_skip_owner_decision_for_same_game(monkeypatch,
     assert result["game_id"] == "one"
     assert result["stage"] == ("approval" if not delegated else "answered" if other else "awaiting_reply")
     assert observed == (["Square Game"] if delegated and not other else [])
+
+
+@pytest.mark.parametrize("delegated", [False, True])
+def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, delegated):
+    agent = BuildAgent("builder", "http://127.0.0.1")
+    existing = {"server_code": "before", "allowed_player_counts": [2], "unit_tests": {"cases": []},
+                "declarative_ui": {"strings": {}}, "walkthrough": {"steps": []}}
+    target = SimpleNamespace(model_dump=lambda **kw: dict(existing))
+    monkeypatch.setattr(game_builder, "merge_update", lambda *_: (target, set()))
+    platform = SimpleNamespace(find_game_by_id=lambda key: target if key == "one" else None)
+
+    def materials(operation, package, **options):
+        assert package["server_code"] == "after"
+        assert package["unit_tests"] == existing["unit_tests"]
+        if operation == "rehearse":
+            assert package["allowed_player_counts"] == [2]
+            return {"turns": [{"player": "first", "move": {}, "after": {"outcome": "win"}}],
+                    "initial_view": {}, "caption_move_numbers": [1], "caption_evidence": [["finished"]]}
+        assert delegated and operation == "complete" and package["declarative_ui"] == existing["declarative_ui"]
+        return {"_review_scenes": {}, "walkthrough": {"steps": [{"text": "revised"}]}}
+
+    def respond(_instructions, _prompt, **options):
+        call = options["call_tool"]
+        assert ("make_game_materials" in {t["name"] for t in options["tools"]}) == delegated
+        assert not call("save_game_draft", {"fields": {"server_code": "after"}})["published"]
+        assert call("rehearse_game_draft", {})["move_count"] == 1
+        if delegated:
+            result = call("make_game_materials", {"captions": ["Start", "Finish"], "cover_svg": ""})
+            assert result["saved"] == ["walkthrough"]
+        changes = call("read_game_draft", {"fields": list(existing)})
+        assert set(changes) == ({"server_code", "walkthrough"} if delegated else {"server_code"})
+        return json.dumps({"outcome": "clarification", "message": "Which option?"})
+
+    monkeypatch.setattr(agent, "draft_materials", materials)
+    monkeypatch.setattr(agent, "respond", respond)
+    row = {"game_id": "one", "title": "Example", "delegated_by": "trusted" if delegated else None}
+    agent.author(row, [{"role": "user", "text": "Revise the rules"}], platform,
+                 lambda *a, **kw: None, lambda *a: pytest.fail("Unexpected publication"))
+    assert existing["server_code"] == "before"

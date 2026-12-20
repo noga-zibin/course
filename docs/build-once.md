@@ -29,6 +29,12 @@ Require an admission event with `delegated` set to true. The script simulates
 the worker decision and checks the actual host job, authoring and release.
 It never launches a full-access agent. CI covers the decision and resumption.
 
+Combine `--trusted-handoff --revise-rules` with a request that changes the
+available actions of the bundled synthetic example. The check requires
+changed server code, written rules, move schema and UI under the original
+identity, followed by the usual independent review and local publication.
+Use `--repair-server-fixture` separately for an exact restoration check.
+
 ### Operator readiness check
 
 Add `--check-tools` to the command above on a newly provisioned VM or

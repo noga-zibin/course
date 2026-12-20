@@ -1325,7 +1325,9 @@ class BuildAgent:
         if catalog_review is not None:
             context["catalog_review"] = catalog_review
             instructions += " Use the agreed name and rules from the catalog review for the new game."
-        author_tools = [entry for entry in TOOLS if game_id or entry["name"] != "read_current_game"]
+        author_tools = [entry for entry in TOOLS
+                        if (game_id or entry["name"] != "read_current_game")
+                        and (not game_id or delegated or entry["name"] != "make_game_materials")]
         instructions += "\n" + GENERAL_API + " Read the development contract before authoring."
         author_tools.append(PROPOSE)
         if not game_id:
@@ -1348,7 +1350,7 @@ class BuildAgent:
 Delegate focused subtasks to consult_specialist when helpful. Verify all advice. The host commissions
 acceptance tests and independent review. The checklist is locked before rules. Never drop a decision
 to pass a check. Preserve valid choices and legal continuations. Repair review findings and resubmit.
-After changing rules or UI, rehearse changed rules and refresh make_game_materials before testing."""
+For a new game, rehearse changed rules and refresh make_game_materials before testing."""
         instructions += "\n" + REPORT_INSTRUCTIONS
         if delegated:
             instructions += """
@@ -1361,7 +1363,11 @@ checks it independently. The game can resume once the change is verified."""
 Apply the requested revision, including substantial mechanics or rules changes, to the same
 game. Preserve unrelated behavior, identity and catalog settings. Update affected server code,
 schemas, unit tests, roster and mode constraints, presentation, walkthrough and translations
-consistently. Preserve private information. Explain the changes and return outcome=submit.
+consistently. Save changed fields only. Rehearsal and localization use the current package
+with those fields applied. Use rehearse_game_draft to check revised rules. If the examples
+are no longer valid, make_game_materials can regenerate example cases, the walkthrough and
+images. Retain unaffected test coverage and artwork. Keep display names unchanged in each
+locale. Preserve private information. Explain the changes and return outcome=submit.
 The host runs the normal tests, guided play and independent review before publication.
 Ask for clarification only when the intended change is unclear."""
         elif game_id:
@@ -1469,6 +1475,9 @@ changes call request_game_approval unless the host supplied approval for that ex
             current, _ = merge_update(target, GameUpdate())
             return current.model_dump(exclude={"client_code", "game_id"}, exclude_none=True)
 
+        def working_package():
+            return {**current_package(), **draft} if game_id else draft
+
         def replace_draft(updated):
             nonlocal draft, tested, candidate, rehearsal, rehearsed_key, visual_key, snapshots
             if updated == draft:
@@ -1501,7 +1510,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                             and current_stage_fields() is private_rules):
                         fields = {k: private_rules[k] for k in RULE_STAGE["properties"] if k in private_rules}
                         return team.consult("mechanics", args["task"], draft, pending_rules=fields)
-                    return team.consult(args["role"], args["task"], draft)
+                    return team.consult(args["role"], args["task"], working_package())
                 if name == "read_mechanic_case" and not game_id:
                     index = args["case"]
                     if type(index) is not int or not 1 <= index <= len(team.cases):
@@ -1533,7 +1542,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                 if name in lab_names:
                     lab.charge(name)
                     trace_build(row, "diagnostic", tool=name)
-                    package = {**current_package(), **draft} if game_id else draft
+                    package = working_package()
                     if name in {"inspect_draft", "run_draft_code"} and (
                             args.get("stage_fields") or (not package and current_stage_fields() is not None)):
                         fields = current_stage_fields()
@@ -1575,28 +1584,30 @@ changes call request_game_approval unless the host supplied approval for that ex
                 if name == "read_game_draft":
                     return {field: draft[field] for field in args["fields"] if field in draft}
                 if name == "rehearse_game_draft":
-                    if game_id or not all(field in draft for field in
+                    package = working_package()
+                    if not all(field in package for field in
                                            ("server_code", "allowed_player_counts", "unit_tests")):
                         raise BuildError("Save original rules, player counts and unit-test schemas first.")
                     if rehearsals >= RULE_ATTEMPTS:
                         raise BuildError("The draft reached its rehearsal limit.")
                     rehearsals += 1
-                    input_draft = {key: draft[key] for key in ("server_code", "allowed_player_counts", "unit_tests")}
-                    input_draft["all_state_public"] = draft.get("all_state_public", False)
-                    input_draft["supported_match_kinds"] = draft.get("supported_match_kinds")
+                    input_draft = {key: package[key] for key in ("server_code", "allowed_player_counts", "unit_tests")}
+                    input_draft["all_state_public"] = package.get("all_state_public", False)
+                    input_draft["supported_match_kinds"] = package.get("supported_match_kinds")
                     rehearsal = self.draft_materials("rehearse", input_draft, regressions=rehearsal_regressions)
                     turns = rehearsal["turns"]
                     caption_moves = rehearsal["caption_move_numbers"]
                     team.caption_evidence = rehearsal.get("caption_evidence", [])
-                    team.rehearsal = (team.rules_key(draft), turns)
+                    team.rehearsal = (team.rules_key(package), turns)
                     team.example = {"seed": rehearsal.get("seed"), "moves": len(turns),
                                     "players": len(turns[0].get("ctx", {}).get("players", [])),
                                     "replays": rehearsal.get("replays", []),
                                     "opening": [turns[number - 1]["move"] for number in caption_moves[:-1]],
                                     "finish": turns[-1]["move"],
                                     "initial_view_excerpt": json.dumps(rehearsal["initial_view"])[:5000]}
-                    team.validate(draft)
-                    rehearsed_key = team.rules_key(draft)
+                    if not game_id:
+                        team.validate(draft)
+                    rehearsed_key = team.rules_key(package)
                     return {
                         "move_count": len(turns),
                         "caption_moves": [
@@ -1607,32 +1618,35 @@ changes call request_game_approval unless the host supplied approval for that ex
                         "outcome": turns[-1]["after"].get("outcome"),
                         "initial_state": rehearsal["initial_view"],
                     }
-                if name == "make_game_materials":
-                    if rehearsal is None or "declarative_ui" not in draft:
+                if name == "make_game_materials" and (not game_id or delegated):
+                    package = working_package()
+                    if rehearsal is None or "declarative_ui" not in package:
                         raise BuildError("Rehearse the current rules and save the complete presentation first.")
-                    input_draft = {key: draft[key] for key in ("declarative_ui", "unit_tests", "server_code")}
-                    input_draft["all_state_public"] = draft.get("all_state_public", False)
-                    input_draft["category"] = draft.get("category")
+                    input_draft = {key: package[key] for key in ("declarative_ui", "unit_tests", "server_code")}
+                    input_draft["all_state_public"] = package.get("all_state_public", False)
+                    input_draft["category"] = package.get("category")
                     additions = self.draft_materials("complete", input_draft, rehearsal=rehearsal,
                                                      captions=args["captions"], cover_svg=args["cover_svg"],
                                                      action_paths=args.get("action_paths"))
                     snapshots = additions.pop("_review_scenes")
-                    team.validate(draft, ui=True)
-                    visual_key = digest(draft["declarative_ui"])
+                    if not game_id:
+                        team.validate(draft, ui=True)
+                    visual_key = digest(package["declarative_ui"])
                     team.frames = None
                     updated = {**draft, **additions}
                     self.check_candidate_fields(updated)
                     tested = None
                     draft = updated
                     return {"saved": sorted(additions), "tutorial_strings": args["captions"],
-                            "client_strings": list(draft["declarative_ui"].get("strings", {}).items())}
+                            "client_strings": list(package["declarative_ui"].get("strings", {}).items())}
                 if name == "save_game_localizations":
-                    if "walkthrough" not in draft or "declarative_ui" not in draft:
+                    package = working_package()
+                    if "walkthrough" not in package or "declarative_ui" not in package:
                         raise BuildError("Save the walkthrough and presentation before localizing them.")
-                    locales = set(LOCALE_CODES) - {draft.get("language", "en")}
-                    translations = dict(draft.get("translations", {}))
-                    captions = translation_captions(draft)
-                    keys = tuple(draft["declarative_ui"].get("strings", {}))
+                    locales = set(LOCALE_CODES) - {package.get("language", "en")}
+                    translations = dict(package.get("translations", {}))
+                    captions = translation_captions(package)
+                    keys = tuple(package["declarative_ui"].get("strings", {}))
                     for locale, values in args["locales"].items():
                         if locale not in locales:
                             raise BuildError("Use a supported translation language other than the source.")

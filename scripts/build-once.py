@@ -134,6 +134,8 @@ def main():
     parser.add_argument('--check-tools', action='store_true', help='Check sandbox and rendering before authoring')
     parser.add_argument('--store', type=Path, help='Save in a new private .sexp file outside the checkout')
     repair = parser.add_mutually_exclusive_group()
+    repair.add_argument('--revise-rules', action='store_true',
+                        help='Require a trusted change to the example rules, server, move schema and UI')
     repair.add_argument('--repair-fixture', action='store_true',
                         help='Check a description typo fix on the bundled generic example')
     repair.add_argument('--repair-server-fixture', nargs=2, metavar=('CORRECT', 'BROKEN'),
@@ -141,7 +143,9 @@ def main():
     parser.add_argument('--players', type=int, help='Require this supported seat count')
     parser.add_argument('--app', type=Path, default=Path('/opt/game-platform/game_platform/static/app'))
     args = parser.parse_args()
-    args.revision = args.repair_fixture or bool(args.repair_server_fixture)
+    if args.revise_rules and not args.trusted_handoff:
+        parser.error("--revise-rules needs --trusted-handoff")
+    args.revision = args.revise_rules or args.repair_fixture or bool(args.repair_server_fixture)
     if args.store:
         args.store = args.store.absolute()
         if args.store.suffix != '.sexp' or args.store.resolve().is_relative_to(ROOT):
@@ -437,7 +441,7 @@ def run(work, sock, args):
             seeded = fixture.model_copy(update={'server_code': fixture.server_code.replace(correct, broken)})
             original = publish_new_game(platform, seeded, package=verify_submission(fixture))
         else:
-            seeded = fixture.model_copy(update={'description': fixture.description[0] + fixture.description})
+            seeded = fixture if args.revise_rules else fixture.model_copy(update={'description': fixture.description[0] + fixture.description})
             original = publish_new_game(platform, seeded)
         note('seeded_example', players=fixture.allowed_player_counts)
     jobs = ReportBuild(db)
@@ -471,13 +475,20 @@ def run(work, sock, args):
         assert 'read_contract' in dynamic_tools, "Agent did not read the authoring contract"
         assert events and peak > 0
         if args.revision:
-            assert game.id == original.id and game.description == fixture.description
+            assert game.id == original.id and game.name == fixture.name
+            assert 'read_current_game' in dynamic_tools
+        if args.revise_rules:
+            assert game.server_code != fixture.server_code
+            assert game.import_package['rules_text'] != fixture.rules
+            assert game.import_package['unit_tests']['move_schema'] != fixture.unit_tests['move_schema']
+            assert game.import_package['declarative_ui'] != fixture.declarative_ui
+        elif args.revision:
+            assert game.description == fixture.description
             assert game.server_code == fixture.server_code and game.rules == fixture.game_rules()
             assert game.import_package['unit_tests'] == fixture.unit_tests
             assert game.import_package['declarative_ui'] == fixture.declarative_ui
             for locale, text in fixture.translations.items():
                 assert game.import_package['translations'][locale] == text.model_dump()
-            assert 'read_current_game' in dynamic_tools
         else:
             assert previews and coverage == {False, True} and 'tests' in specialists
         assert creation_units == ([] if args.revision else [units[1]])
