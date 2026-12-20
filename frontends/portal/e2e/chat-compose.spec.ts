@@ -824,7 +824,12 @@ test('a chat message sent offline survives navigation and is delivered once on r
   await expect(page.getByTestId('toolbar-brand')).toBeVisible();
   await context.setOffline(false);
   await expect.poll(()=>nonces.length).toBe(1);
+  // Leaving the conversation now records the inbox in browser history.
+  await expect(page).toHaveURL(/#chats$/);
   await page.reload();
+  await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL('/portal#chat='+room.id);
   await expect(input).toBeVisible();
   expect(nonces).toHaveLength(1);
 });

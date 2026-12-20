@@ -58,9 +58,10 @@ async function settled(page:Page,label:string,rotation:number){
   await expect.poll(()=>angle(page,label),{timeout:10000}).toBeCloseTo(rotation,6);
 }
 type Frame={angles:Record<string,number>;positions:Record<string,number[]>};
-async function watch(page:Page,labels:string[]){
-  await page.evaluate(labels=>{
+async function watch(page:Page,labels:string[],perFrame=false){
+  await page.evaluate(({labels,perFrame})=>{
     const global=window as any;global.__sceneObserver?.disconnect();global.__sceneFrames=[];
+    if(global.__sceneRaf)cancelAnimationFrame(global.__sceneRaf);
     let previous='';
     const record=()=>{
       const frame:Frame={angles:{},positions:{}};
@@ -74,9 +75,17 @@ async function watch(page:Page,labels:string[]){
       const encoded=JSON.stringify(frame);
       if(encoded!==previous){global.__sceneFrames.push(frame);previous=encoded;}
     };
-    record();global.__sceneObserver=new MutationObserver(record);
+    record();
+    if(perFrame){
+      // The virtual clock drains mutation observers between callbacks with
+      // the same frame timestamp. Sample both pieces once per rendered frame.
+      const sample=()=>{record();global.__sceneRaf=requestAnimationFrame(sample);};
+      global.__sceneRaf=requestAnimationFrame(sample);
+      return;
+    }
+    global.__sceneObserver=new MutationObserver(record);
     global.__sceneObserver.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
-  },labels);
+  },{labels,perFrame});
 }
 async function frames(page:Page):Promise<Frame[]>{return page.evaluate(()=>(window as any).__sceneFrames);}
 async function noMoves(page:Page){expect(await page.evaluate(()=>(window as any).__moves)).toEqual([]);}
@@ -107,7 +116,7 @@ async function startRotation(page:Page){
 test('a local UI interaction animates a plate and marble together while the move count stays unchanged',async({page,request},info)=>{
   await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
   await mount(page,request,specification(),state({move_count:4}));
-  const labels=['Rotating plate','Riding marble'];await watch(page,labels);
+  const labels=['Rotating plate','Riding marble'];await watch(page,labels,true);
   const rotate=page.getByRole('button',{name:'Rotate plate',exact:true});
   await startRotation(page);
   await settled(page,labels[0],90);await expect(rotate).toBeEnabled();
