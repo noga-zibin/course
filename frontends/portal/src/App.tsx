@@ -657,7 +657,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     </View>;
   const extras=<>
     <AccountDeletionBanner/>
-    {(!p.network || p.pending>0) && <Notice>{p.network ? t('ui.offline.online','Online') : t('ui.offline.offline','Offline')} · {p.pending} {copyText('pending saves')}. {p.localMatches.some(match=>match.saving_on_device)?copyText('Saving on this device…'):p.pending ? copyText('Your progress is saved locally and will sync to the cloud when connected.') : copyText('Downloaded single-player games keep working offline; progress syncs when you reconnect.')}</Notice>}
+    {(!p.network || p.pending>0) && <Notice>{p.network ? t('ui.offline.online','Online') : t('ui.offline.offline','Offline')} · {copyText('pending saves')}: {p.pending}. {p.localMatches.some(match=>match.saving_on_device)?copyText('Saving on this device…'):p.pending ? copyText('Your progress is saved locally and will sync to the cloud when connected.') : copyText('Downloaded single-player games keep working offline; progress syncs when you reconnect.')}</Notice>}
   </>;
   const Chats=(matchChatOpen||screen==='chats')?(require('./ui/Chats') as typeof import('./ui/Chats')).Chats:null;
   const enterCall=(next:Call)=>{

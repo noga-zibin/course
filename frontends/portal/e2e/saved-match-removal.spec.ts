@@ -60,7 +60,9 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   await expect(page.getByTestId(`match-card-${target}`)).toHaveCount(0);
   await retainedCard.scrollIntoViewIfNeeded();
   await expect(retainedCard).toBeInViewport({ratio:1});
-  await expect(page.getByText(/1 pending saves/)).toBeVisible();
+  const pending=page.getByText(/pending saves: 1\./);
+  await pending.scrollIntoViewIfNeeded();
+  await expect(pending).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:'Preserved previous app data',exact:true})).toHaveCount(0);
   const after=await read();
   expect(after.data.local[target]).toBeUndefined();expect(after.data.conflicts[target]).toBeUndefined();

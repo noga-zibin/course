@@ -263,6 +263,7 @@ test('a multiplayer move blocks board input while the remote can review and leav
     await matchMenu(page).getByTestId('header-matches').click();
     await expect(page).toHaveURL(/#matches$/);
     await expect(spinner).toHaveCount(0);
+    await expect(page.getByText(/Online · pending saves: 1\./)).toBeInViewport({ratio:1});
     const pendingCard=page.getByTestId(`match-card-${id}`);
     await expect(pendingCard.getByRole('button',{name:'Leave',exact:true})).toBeDisabled();
     const pendingMessage=pendingCard.getByText('Sync or resolve pending actions before leaving or deleting this match.',{exact:true});
