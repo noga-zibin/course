@@ -1870,9 +1870,14 @@ export class PortalStore {
       throw error;
     }
   }
+  private requireSyncedForLeave(id: string) {
+    if (this.data.queues[id]?.length || this.data.conflicts[id] || this.unknownOnlineMoves.has(id) || this.data.creations?.[id]) {
+      throw new Error(copyText('Sync or resolve pending actions before leaving or deleting this match.'));
+    }
+  }
   async leaveMatch(id?: string, bulk = false) {
     const guard = this.capture();
-    if (id && (this.data.queues[id]?.length || this.data.conflicts[id])) throw new Error(copyText('Sync or resolve pending actions before leaving or deleting this match.'));
+    if (id) this.requireSyncedForLeave(id);
     let match: Match | null | undefined;
     if (id) {
       try { match = await this.request('GET', `/matches/${encodeURIComponent(id)}`) as Match; }
@@ -1880,7 +1885,7 @@ export class PortalStore {
     } else match = this.state.selectedMatch;
     guard(); if (!match) return;
     this.requireNoSendingMove(match.id);
-    if (id && (this.data.queues[id]?.length || this.data.conflicts[id])) throw new Error(copyText('Sync or resolve pending actions before leaving or deleting this match.'));
+    this.requireSyncedForLeave(match.id);
     const waiting = match.status === 'waiting_for_players', over = match.status === 'over';
     if (over || waiting && !match.random_opponent && match.owner_user_id === this.state.account?.id) {
       // The existing endpoint hides a finished match for this player, or
@@ -1899,9 +1904,7 @@ export class PortalStore {
         // still needs a current preview before it will release the seat.
         await this.request('POST', `/matches/${encodeURIComponent(match.id)}/maybeLeave`);
         guard();
-        if (this.data.queues[match.id]?.length || this.data.conflicts[match.id]) {
-          throw new Error(copyText('Sync or resolve pending actions before leaving or deleting this match.'));
-        }
+        this.requireSyncedForLeave(match.id);
       }
       result = await this.requestMatchAction(match,waiting ? 'leave' : 'playerLeft');
       if (bulk && result?.status === 'over') {

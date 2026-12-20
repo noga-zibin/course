@@ -93,6 +93,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const canLeave=over?Boolean(p.account&&match.players.some(player=>player.kind==='human'&&player.user_id===p.account?.id)):participant&&(waiting||Boolean(game?.allows_leave_mid_match));
   const turns=match.turn_of_player_indices||[],yourTurn=participant&&Boolean(seat&&turns.includes(seat.player_index));
   const conflict=p.conflicts[match.id],pending=match.pending||0;
+  const leaveDisabled=sendingMove||!canLeave||!p.network||Boolean(match.cloud_pending||pending||match.conflict||conflict);
   const message=p.actions.presentationMessage();
   const feedbackText = p.actions.localTurnFeedback();
   const handoffNotice=match.awaitingHandoff&&p.replayIndex===null&&message
@@ -201,7 +202,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         {awaitingRematch?copyText('Accept rematch'):match.can_accept_opponent_invite?copyText('Accept invitation'):p.account?t('ui.match.join','Join match'):copyText('Log in to join')}</Button>}
         {awaitingRematch&&match.can_respond_to_rematch&&<Button icon={<NavigationGlyph kind="close"/>} secondary disabled={p.loading||!p.network} onPress={()=>run(async()=>{await p.actions.matchAction('decline-rematch');navigate('matches');})}>{copyText('Decline rematch')}</Button>}
         {waiting&&owner&&!awaitingRematch&&!randomOpponent&&<Button icon={<NavigationGlyph kind="play" color={colors.ink}/>} disabled={Boolean(match.cloud_pending)||!p.network||activePlayers<2||!game?.allowed_player_counts.includes(activePlayers)} onPress={()=>run(()=>p.actions.matchAction('start'))}>{t('ui.match.start_match','Start match')}</Button>}
-        {(participant||canLeave)&&<Button icon={<NavigationGlyph kind="leave"/>} danger disabled={sendingMove||!canLeave||Boolean(match.cloud_pending)||!p.network} onPress={()=>setConfirm('leave')}>{t('ui.match.leave','Leave match')}</Button>}
+        {(participant||canLeave)&&<Button icon={<NavigationGlyph kind="leave"/>} danger disabled={leaveDisabled} onPress={()=>setConfirm('leave')}>{t('ui.match.leave','Leave match')}</Button>}
         {playAgainButton}
       </Row>
     </Card>}
@@ -269,7 +270,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       </>:confirm?<>
       <Copy>{confirm==='resolve'?copyText("Your pending branch will be kept in an archive before loading the server board."):over?copyText("This removes the match from your list. Other players can still see it."):waiting&&randomOpponent?copyText("Your seat will become available to another player."):waiting&&owner?copyText("Leaving closes this lobby for everyone and refunds any tokens."):copyText("Your seat will leave the match. The server calculates any token settlement.")}</Copy>
       {confirm==='leave'&&!waiting&&!over&&match.pending_leave_payout!==null&&match.pending_leave_payout!==undefined&&<Copy>{copyText("Your payout:")} {tokenCountLabel(match.pending_leave_payout)}</Copy>}
-      <Button icon={<NavigationGlyph kind={confirm==='resolve'?'earlier':'leave'}/>} danger disabled={sendingMove} onPress={()=>run(async()=>{if(confirm==='resolve')await p.actions.resolveConflict(match.id);else if(waiting||over){await p.actions.leaveMatch();navigate('matches');}else if(match.pending_leave_player_id)await p.actions.leaveMatch();else{await p.actions.matchAction('maybeLeave');return;}setConfirm('');})}>{confirm==='resolve'?copyText("Use server version"):!waiting&&!over&&!match.pending_leave_player_id?copyText("Preview leaving"):copyText("Confirm leaving")}</Button>
+      <Button icon={<NavigationGlyph kind={confirm==='resolve'?'earlier':'leave'}/>} danger disabled={confirm==='resolve'?sendingMove:leaveDisabled} onPress={()=>run(async()=>{if(confirm==='resolve')await p.actions.resolveConflict(match.id);else if(waiting||over){await p.actions.leaveMatch();navigate('matches');}else if(match.pending_leave_player_id)await p.actions.leaveMatch();else{await p.actions.matchAction('maybeLeave');return;}setConfirm('');})}>{confirm==='resolve'?copyText("Use server version"):!waiting&&!over&&!match.pending_leave_player_id?copyText("Preview leaving"):copyText("Confirm leaving")}</Button>
       </>:help&&game?<GameInstructions game={game} summaryFirst/>:<>{menuHeader}{menuExtras}{privateMatchActions}{Platform.OS==='web'&&<View style={{gap:6}}><Button icon={<NavigationGlyph kind={soundEnabled?'sound':'muted'}/>} testID="match-sound-toggle" compact secondary selected={soundEnabled} disabled={!soundPreferenceLoaded} onPress={toggleGameSounds}>{soundEnabled?copyText('Sound on'):copyText('Sound off')}</Button><Copy small muted>{copyText('Sound effects are quiet and only play for new moves.')}</Copy></View>}{details}{shareButton}</>}
     </Dialog>
   </View>;

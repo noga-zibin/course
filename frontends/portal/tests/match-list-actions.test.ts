@@ -63,6 +63,20 @@ test('a list action refuses preserved pending conflicts before making a server m
   }finally{f.restore();}
 });
 
+test('leaving from the match menu preserves an unresolved branch before any server mutation',async()=>{
+  const f=fixture('ongoing','bob');
+  try{
+    const store=new PortalStore(async()=>({}));await store.bootstrap(base);await store.actions.selectMatch('listed-target');
+    const repository=new AccountRepository(base);
+    await repository.mutate('alice',data=>{data.conflicts['listed-target']={message:'Preserved conflicting branch'};});
+    await store.actions.refresh();
+    await assert.rejects(store.actions.leaveMatch(),/pending actions/);
+    assert.deepEqual(f.mutations,[]);
+    assert.equal(store.getSnapshot().selectedMatch?.id,'listed-target');
+    assert.equal((await repository.read('alice')).conflicts['listed-target'].message,'Preserved conflicting branch');
+  }finally{f.restore();}
+});
+
 test('a late list-action lookup cannot mutate or archive after the account changes',async()=>{
   const f=fixture();let release!:()=>void,entered!:()=>void;
   const gate=new Promise<void>(done=>{release=done;}),started=new Promise<void>(done=>{entered=done;});

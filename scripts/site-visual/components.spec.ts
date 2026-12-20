@@ -163,6 +163,7 @@ for(const [mode,text] of Object.entries({
     if(['random','pending','rematch'].includes(mode)){
       await expect(page.getByTestId('match-details')).toContainText('0 moves');
       if(mode==='pending'){
+        await expect(page.getByRole('button',{name:'Leave match',exact:true})).toBeDisabled();
         const needed=page.getByText('This game needs 2 players.');
         await needed.scrollIntoViewIfNeeded();
         await expect(needed).toBeInViewport();
