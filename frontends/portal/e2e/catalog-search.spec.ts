@@ -262,8 +262,13 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
   }
 
   await lastHeading.scrollIntoViewIfNeeded();
-  const lastCard=page.getByTestId('category-miscellaneous').getByRole('link');
+  const lastRow=page.getByTestId('category-miscellaneous');
+  const lastCard=lastRow.getByRole('link');
   await lastCard.scrollIntoViewIfNeeded();
+  await expect(lastCard).toBeInViewport({ratio:1});
+  // Play is a sibling of the cover and description link.
+  await lastRow.scrollIntoViewIfNeeded();
+  await expect(lastRow.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
   await expect(lastCard).toBeInViewport({ratio:1});
   expect(lowerRows.filter(row=>row==='miscellaneous')).toHaveLength(1);
 });

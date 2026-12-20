@@ -317,7 +317,12 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   user.picture_url='/header-avatar-unavailable';
   let balance=999;
   await page.addInitScript(account=>{if(window!==window.top)return;localStorage.setItem('game-platform.accounts.v1',JSON.stringify([account]));localStorage.setItem('game-platform.current-account.v1',account.id);},user);
-  await page.route(`**/users/${user.id}`,async route=>{const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),token_balance:balance,picture_url:'/header-avatar-unavailable'}});});
+  // Opening the last drawer refreshes the profile during teardown. Read the
+  // fixture once so that no intercepted refresh waits on an upstream fetch.
+  const initial=await request.get(`/users/${user.id}`,{headers:{'X-User-Id':user.id,'X-User-Password':user.password}});
+  expect(initial.ok()).toBeTruthy();
+  const account=await initial.json();
+  await page.route(`**/users/${user.id}`,route=>route.fulfill({json:{...account,token_balance:balance,picture_url:'/header-avatar-unavailable'}}));
   await page.route('**/header-avatar-unavailable',route=>route.fulfill({status:404,body:''}));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(150)}));
   await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
