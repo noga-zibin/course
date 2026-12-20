@@ -25,7 +25,7 @@ test('host controls and the offline starter game retain all eight languages with
   await page.evaluate(names=>{for(const key of Object.keys(localStorage).filter(key=>key.startsWith('buildplay.shared.v1.'))){const data=JSON.parse(localStorage.getItem(key)!);for(const match of Object.values(data.local||{}) as any[])match.players.forEach((player:any,index:number)=>{player.name=names[index%names.length];});localStorage.setItem(key,JSON.stringify(data));}},names);
   await page.reload();await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   const saves=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>key.startsWith('buildplay.shared.v1.')).map(key=>[key,JSON.parse(localStorage.getItem(key)!).local])));
-  const original=await saves();let current='en';
+  const original=await saves();
   await ensureMatchMenuOpen(page);
   const board=await page.getByTestId('game-stage').locator('svg').first().elementHandle();
   for(const locale of ['es','fr','de','pt','zh','hi','ar','en']){
@@ -43,8 +43,15 @@ test('host controls and the offline starter game retain all eight languages with
     for(const size of [{width:320,height:480},{width:480,height:320},{width:820,height:1180},{width:1180,height:820}]){
       await page.setViewportSize(size);
       for(const name of names){const label=page.getByText(name,{exact:true});await expect(label).toHaveText(name);await expect.poll(async()=>{const box=(await label.boundingBox())!;return box.x>=-1&&box.x+box.width<=size.width+1;}).toBe(true);}
+      if(size.width===320&&(locale==='ar'||locale==='en')){
+        for(const name of names){
+          const label=page.getByText(name,{exact:true});
+          await label.scrollIntoViewIfNeeded();
+          await expect(label).toBeInViewport({ratio:1});
+        }
+      }
     }
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);current=locale;
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   }
   expect(await saves()).toEqual(original);
 });
@@ -172,14 +179,23 @@ test('spectators can watch existing matches after the game leaves the catalog',a
   const withdrawal=await request.post(`/games/${created.id}/unpublish`,{headers:E2E_ADMIN_HEADERS});expect(withdrawal.ok(),await withdrawal.text()).toBeTruthy();
   expect((await request.get(`/games/${created.id}/versions/${created.version}`)).status()).toBe(404);
   const packageResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/matches/${match.id}/game`);
-  await page.goto(`/portal#match=${match.id}`);expect((await packageResponse).ok()).toBeTruthy();await ensureMatchMenuOpen(page);
-  await expect(page.getByRole('heading',{name:created.name,exact:true})).toBeVisible();
-  await expect(page.getByTestId('game-stage')).toBeVisible();
-  await expect(page.getByText('Game in progress',{exact:true})).toBeVisible();
-  await expect(page.getByText(/^(?:Public match|Invite only)$/)).toHaveCount(0);
-  await page.reload();await ensureMatchMenuOpen(page);await expect(page.getByRole('heading',{name:created.name,exact:true})).toBeVisible();
-  await expect(page.getByTestId('game-stage')).toBeVisible();
-  await expect(page.getByText('Game in progress',{exact:true})).toBeVisible();
+  await page.goto(`/portal#match=${match.id}`);
+  expect((await packageResponse).ok()).toBeTruthy();
+  const board=page.getByTestId('game-stage');
+  const details=page.getByTestId('match-details');
+  const title=details.getByRole('heading',{name:created.name,exact:true});
+  const status=details.getByText('Game in progress',{exact:true});
+  for(const reload of [false,true]){
+    if(reload){await page.reload();}
+    await expect(board.locator('svg').first()).toBeInViewport({ratio:1});
+    await expect(board.locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
+    await ensureMatchMenuOpen(page);
+    await expect(title).toHaveText(created.name);
+    await status.scrollIntoViewIfNeeded();
+    await expect(title).toBeInViewport({ratio:1});
+    await expect(status).toBeInViewport({ratio:1});
+    await expect(page.getByText(/^(?:Public match|Invite only)$/)).toHaveCount(0);
+  }
 });
 
 test('a failed direct game load offers a return to the catalog',async({page,request})=>{
@@ -360,6 +376,7 @@ test('full localized instructions remain available between public turns, at game
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[0].text]);
   await page.getByTestId('walkthrough-next').click();
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[1].text]);
+  await expect(caption).toBeInViewport({ratio:1});
   await expect(page.getByTestId('walkthrough-stage')).toBeVisible();
   await page.getByTestId('walkthrough-exit').click();
   await selectDrawerItem(page,'account');await page.getByRole('button').filter({hasText:'English'}).last().click();
@@ -384,7 +401,10 @@ test('full localized instructions remain available between public turns, at game
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click();await expect(target).toHaveCount(0);
   }
   await ensureMatchMenuOpen(page);
-  await expect(page.getByTestId('match-outcome')).toHaveText('Player 1 won');
+  const outcome=page.getByTestId('match-outcome');
+  await expect(outcome).toHaveText('Player 1 won');
+  await outcome.scrollIntoViewIfNeeded();
+  await expect(outcome).toBeInViewport({ratio:1});
   const svg=await page.getByTestId('game-stage').locator('svg').first().elementHandle();
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_ui_rules);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();expect(await svg!.evaluate(node=>node===document.querySelector('[data-testid="game-stage"] svg'))).toBe(true);
@@ -392,7 +412,7 @@ test('full localized instructions remain available between public turns, at game
   await ensureMatchMenuOpen(page);
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
   await expect(page.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.getByTestId('match-outcome')).toHaveText('Player 1 won');
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(outcome).toHaveText('Player 1 won');
 });
 
 test('a delayed browser Back response cannot replace newer Matches navigation',async({page,request})=>{
@@ -539,6 +559,7 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await selectDrawerItem(page,'matches');
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport({ratio:1});
   await selectDrawerItem(page,'account');
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -564,13 +585,18 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
   for(const cell of [4,2,5,3]){await page.getByRole('button',{name:`Cell ${cell}`,exact:true}).click();await expect(page.getByRole('button',{name:'Cell '+cell,exact:true})).toHaveCount(0);}
   await ensureMatchMenuOpen(page);
-  await expect(page.getByTestId('match-outcome')).toHaveText('Player 1 won');
+  const outcome=page.getByTestId('match-outcome');
+  await expect(outcome).toHaveText('Player 1 won');
+  await outcome.scrollIntoViewIfNeeded();
+  await expect(outcome).toBeInViewport({ratio:1});
   await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click();await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
-  await page.getByRole('button',{name:'Play history',exact:true}).click();await expect(page.getByTestId('history-status')).toHaveCount(0);await ensureMatchMenuOpen(page);await expect(page.getByTestId('match-outcome')).toHaveText('Player 1 won');await ensureMatchMenuClosed(page);await expect(page.getByRole('button',{name:'Play history',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Play history',exact:true}).click();await expect(page.getByTestId('history-status')).toHaveCount(0);await ensureMatchMenuOpen(page);await expect(outcome).toHaveText('Player 1 won');await ensureMatchMenuClosed(page);await expect(page.getByRole('button',{name:'Play history',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Go to end',exact:true})).toBeDisabled();
   await context.setOffline(false);
   await page.goto('/portal#local');
-  await expect(page.getByTestId('match-outcome')).toHaveText('Player 1 won');
+  const saved=page.getByTestId('pass-local-matches');
+  await expect(saved.getByTestId('match-outcome')).toHaveText('Player 1 won');
+  await expect(saved.getByText('Saved in the cloud',{exact:true})).toBeInViewport({ratio:1});
 });
 
 test('a genuinely finished local draw stays translated offline in detail and match list',async({page,context})=>{
@@ -632,13 +658,14 @@ test('a signed-in player opening a started match watches without taking a seat',
   const detail=await(await request.get(`/matches/${match.id}`,{headers})).json();expect(detail.players).toHaveLength(2);expect(detail.players.some((player:any)=>player.user_id===viewer.id)).toBe(false);
 });
 
-test('two browser players share turns, a lost reply cannot duplicate a move, and offline actions sync',async({page,browser,request,baseURL})=>{
+test('two browser players share turns, a lost reply cannot duplicate a move, and offline actions sync',async({page,browser,request,baseURL,isMobile})=>{
   test.setTimeout(120000);
   const a=await account(request,'Shared Alice'),b=await account(request,'Shared Bob');
   const created=await game(request,`Shared cross-device ${Date.now()}`),headers={'X-User-Id':b.id,'X-User-Password':b.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
   await restore(page,a);await page.goto('/portal#matches');
-  const partner=await browser.newContext({baseURL});const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`);
+  const partner=await browser.newContext({baseURL,viewport:page.viewportSize(),isMobile,hasTouch:isMobile});
+  const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`);
   await expect(bob.getByTestId('match-code')).toHaveText(match.invite_code);
   await expect(bob.getByRole('button',{name:'Copy code',exact:true})).toBeVisible();
   const input=page.getByLabel('Match code or link',{exact:true});
@@ -658,15 +685,22 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   await page.context().setOffline(true);await page.getByRole('button',{name:'Cell 2',exact:true}).click();
   await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('match-code')).toHaveText(match.invite_code);
-  await expect(page.getByText(/Your move is saved and waiting/)).toBeVisible();
+  const queuedMove=page.getByText(/Your move is saved and waiting/);
+  await queuedMove.scrollIntoViewIfNeeded();
+  await expect(queuedMove).toBeInViewport({ratio:1});
   await ensureMatchMenuClosed(page);
   await page.context().setOffline(false);await expect(bob.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible({timeout:20000});
   await bob.getByRole('button',{name:'Cell 5',exact:true}).click();await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeVisible();await page.getByRole('button',{name:'Cell 3',exact:true}).click();
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('You won');
   await expect(bob.getByTestId('finished-board-outcome')).toHaveText('You lost · Shared Alice won');
   await ensureMatchMenuOpen(page);await ensureMatchMenuOpen(bob);
-  await expect(page.getByTestId('match-outcome')).toHaveText('You won');
-  await expect(bob.getByTestId('match-outcome')).toHaveText('You lost · Shared Alice won');
+  const won=page.getByTestId('match-outcome'),lostOutcome=bob.getByTestId('match-outcome');
+  await expect(won).toHaveText('You won');
+  await expect(lostOutcome).toHaveText('You lost · Shared Alice won');
+  await won.scrollIntoViewIfNeeded();
+  await lostOutcome.scrollIntoViewIfNeeded();
+  await expect(won).toBeInViewport({ratio:1});
+  await expect(lostOutcome).toBeInViewport({ratio:1});
   const final=await(await request.get(`/matches/${match.id}`,{headers})).json();
   expect(final.move_count).toBe(5);
   expect(final.outcome).toEqual({kind:'win',winner_indices:[0]});
