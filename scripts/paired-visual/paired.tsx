@@ -95,6 +95,15 @@ export default function Paired(){
           if(command==='Select'&&state==='messages'){
             await waitForLayout(()=>registered('Open conversation'),'open conversation button');
           }
+          if(command==='game-vote-down'){
+            await waitForLayout(()=>registered('What could be better?','')&&
+              registered('Skip')&&!registered('game-vote-down'),'vote feedback form');
+          }
+          if(command==='Select all'){
+            const count=state==='platform-saved-two'?2:1;
+            await waitForLayout(()=>registered(`Delete selected (${count})`)&&
+              !registered('Delete selected (0)'),'selected match count');
+          }
           if(command==='New chat'||command==='New call'){
             await waitForLayout(()=>registered('Select')&&registered('Unblock'),'recipient list');
           }
@@ -142,7 +151,8 @@ export default function Paired(){
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
         if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:
-          state.startsWith('platform-chat-')||state.startsWith('calls')||['messages','thread','group','contacts'].includes(state)?1250:200);
+          state.startsWith('platform-chat-')||state.startsWith('calls')||['messages','thread','group','contacts'].includes(state)||
+          commands.includes('game-vote-down')||commands.includes('Select all')?1250:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');
       return {key,failure,width,height};
