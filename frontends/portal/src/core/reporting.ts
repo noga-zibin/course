@@ -71,6 +71,10 @@ export function isFriendCodeBadRequest(method:string,path:string,status:number) 
   return status===400&&['GET','POST','PUT'].includes(method.toUpperCase())&&/^\/friends\/[^/]+\/?$/.test(path);
 }
 
+export function isApprovalsAccessDenied(method:string,path:string,status:number) {
+  return status===403&&method.toUpperCase()==='GET'&&/^\/me\/feedback-approvals\/?$/.test(path);
+}
+
 export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown}) {
   if(!Number.isInteger(status)||status<400||status===404||status>=600)return;
   const path=diagnosticPath(url);
@@ -101,6 +105,14 @@ export function reportHttpError(method:string,url:string,status:number,response?
     // PortalApi distinguishes self-code validation from unexpected bad requests.
     if(!response)return;
     if(response.code==='choose_another_player_code')return;
+  }
+  if(isApprovalsAccessDenied(verb,path,status)){
+    // PortalApi checks the server's reason when it reads the response body.
+    if(!response)return;
+    if(response.detail==='Trusted reporter access required'){
+      recordDiagnosticLog('warn',message);
+      return;
+    }
   }
   if(status===409&&verb==='POST'&&/^\/(?:users\/me\/cosmetics\/[^/]+|store\/purchase)\/?$/.test(path)){
     // The Store refreshes the wallet and reports conflicts it cannot explain.

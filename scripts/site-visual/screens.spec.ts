@@ -18,6 +18,9 @@ for(const member of [false,true]){
       await page.goto('/portal#'+screen);
       await page.waitForTimeout(750);
       await expect(page.locator('body')).toBeVisible();
+      if(member&&screen==='approvals'){
+        await expect(page.getByText('Trusted reporter access required',{exact:true})).toBeInViewport({ratio:1});
+      }
       const panels=await page.evaluateHandle(()=>Array.from(document.querySelectorAll<HTMLElement>('#root *')).filter(el=>
         el.clientHeight>100&&el.scrollHeight>el.clientHeight+5&&/auto|scroll/.test(getComputedStyle(el).overflowY)));
       const count=await panels.evaluate(els=>els.length);

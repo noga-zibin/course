@@ -104,6 +104,21 @@ test('native fetch reports unexpected HTTP failures without consuming the respon
   }finally{configureReporter(()=>{});}
 });
 
+test('expected Approvals access denial stays visible without an automatic report',async()=>{
+  const reports:string[]=[];
+  configureReporter((kind,error)=>{if(kind==='http_error')reports.push(String(error));});
+  try{
+    let detail='Trusted reporter access required';
+    const fetcher=observeHttpResponses(async()=>Response.json({detail},{status:403}));
+    const api=new PortalApi('https://example.test',()=> 'en',fetcher);
+    await assert.rejects(api.request('GET','/me/feedback-approvals'),{message:detail});
+    assert.deepEqual(reports,[]);
+    detail='Unexpected denial';
+    await assert.rejects(api.request('GET','/me/feedback-approvals'),{message:detail});
+    assert.deepEqual(reports,['HTTP 403 GET /me/feedback-approvals']);
+  }finally{configureReporter(()=>{});}
+});
+
 test('native transport defers only cosmetic purchase conflicts to the Store',async()=>{
   const reports:string[]=[];
   configureReporter((kind,error)=>{if(kind==='http_error')reports.push(String(error));});

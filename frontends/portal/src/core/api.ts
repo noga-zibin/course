@@ -3,7 +3,7 @@ import {visitorId} from './visitor';
 import {rememberDiagnosticSecrets,startDiagnosticRequest} from './diagnostics';
 import type { Account } from './types';
 import { readCampaignCode } from './attribution';
-import {isCallGameConflict,isFriendCodeBadRequest,isMatchReactionRateLimit,reportHttpError} from './reporting';
+import {isApprovalsAccessDenied,isCallGameConflict,isFriendCodeBadRequest,isMatchReactionRateLimit,reportHttpError} from './reporting';
 export function portalDimensions(){
   const headers:Record<string,string>={'X-Portal-Platform':clientPlatform};
   try {
@@ -57,7 +57,7 @@ export class PortalApi {
       catch { throw new ApiError(response.status || 502, 'Invalid server response'); }
       finally {
         if(isCallGameConflict(method,path,response.status)||isFriendCodeBadRequest(method,path,response.status)||
-           isMatchReactionRateLimit(method,path,response.status)){
+           isMatchReactionRateLimit(method,path,response.status)||isApprovalsAccessDenied(method,path,response.status)){
           reportHttpError(method,path,response.status,{detail:value?.detail,code:value?.code});
         }
       }
