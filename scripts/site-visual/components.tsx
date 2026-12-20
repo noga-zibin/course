@@ -161,6 +161,7 @@ import {MatchReactions} from './src/ui/MatchReactions';
 function PlatformState(){
   const mode=state.slice('platform-'.length);
   const [picker,setPicker]=React.useState(mode==='picker');
+  const [hasMore,setHasMore]=React.useState(mode==='more');
   const [handedOff,setHandedOff]=React.useState(false);
   const match={
     id:'sample',created_at:new Date(Date.now()-60000).toISOString(),game_id:'bundled-tictactoe',game_version:1,status:mode==='declined'?'over':'ongoing',
@@ -181,13 +182,18 @@ function PlatformState(){
     ...match,id:'remaining-'+i,move_count:2+i*2,turn_of_player_indices:[0],
     players:[match.players[0],{...match.players[1],name:i?'Lee':'Ada',user_id:'peer-'+i}],
   }));
+  if(mode==='more'&&!hasMore)myMatches.push({...match,move_count:3});
   const p={...context.p,notifications:[],myMatches,localMatches:[],profiles:{},selectedMatch:match,
-    games:[],savedGames:[],recentGames:[],popularGames:[],conflicts:{},cursors:{myMatches:mode==='more'?'cursor':null},
+    games:[],savedGames:[],recentGames:[],popularGames:[],conflicts:{},cursors:{myMatches:hasMore?'cursor':null},
     matchIndexReady:true,
     blockedReactionMatchIds:[],sendingMoveIds:mode==='sending'?[match.id]:[],creatingMatchIds:[],replayIndex:null,
     account:mode.startsWith('guest')?null:context.p.account,
     matchDeletion,
     actions:{...context.p.actions,presentationMessage:()=>null,localTurnFeedback:()=>handedOff?null:'Turn complete',
+      async loadMore(key){
+        if(key!=='myMatches'||!hasMore)throw Error('Unexpected next page');
+        setHasMore(false);
+      },
       dismissLocalTurnFeedback:()=>setHandedOff(true),dismissMatchDeletion:()=>{}},
   };
   if(mode.startsWith('looks-'))return <Looks page={Number(mode.slice(6))}/>;

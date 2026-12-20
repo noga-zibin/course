@@ -574,7 +574,7 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
           </Row>
           {matches.length?<MatchCarousel matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>:<Empty>{copyText("No matches here yet.")}</Empty>}
         </View>;
-      }):p.account?<Empty>{copyText("No multiplayer matches yet.")}</Empty>:null}
+      }):p.account&&!p.cursors.myMatches?<Empty>{copyText("No multiplayer matches yet.")}</Empty>:null}
     </>}
     <LocalMatchCarousels/>
     {!loadingMatches&&p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}

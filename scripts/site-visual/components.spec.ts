@@ -90,6 +90,16 @@ for(const [mode,text] of Object.entries({
     await page.goto('/portal?visual-case=platform-'+mode);
     const message=page.getByText(text).first();
     await expect(message).toBeVisible({timeout:5000});
+    if(mode==='more'){
+      const more=page.getByRole('button',{name:'Load more matches',exact:true});
+      await expect(more).toBeInViewport({ratio:1});
+      await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toHaveCount(0);
+      const card=page.getByTestId('match-card-sample');
+      await more.click().then(()=>card.scrollIntoViewIfNeeded());
+      await expect(card).toBeInViewport({ratio:1});
+      await expect(card).toContainText('3 moves');
+      await expect(more).toHaveCount(0);
+    }
     if(['deleting','failed','partial','one-failure','one-success'].includes(mode)){
       const cards=page.getByTestId(/^match-card-remaining-/);
       const count=mode==='partial'||mode==='one-failure'?1:2;
@@ -499,9 +509,16 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       if(mode==='result')await expect(share).toBeEnabled();
       else await expect(share).toBeDisabled();
     }else if(mode==='remove'){
-      await button('Remove saved copy…').click();
-      await button('Remove saved copy').click();
-      await expect(page.getByText('Unable to remove this copy.')).toBeInViewport();
+      const remove=button('Remove saved copy…');
+      await remove.scrollIntoViewIfNeeded();
+      await expect(remove).toBeInViewport({ratio:1});
+      await remove.click();
+      const confirm=button('Remove saved copy');
+      await expect(confirm).toBeInViewport({ratio:1});
+      await confirm.click();
+      await expect(page.getByText('Unable to remove this copy.')).toBeInViewport({ratio:1});
+      await expect(confirm).toBeEnabled();
+      await expect(confirm).toBeInViewport({ratio:1});
     }else{
       await button('Select').click();
       await page.getByTestId('computer-local-matches').getByRole('button',{name:'Select all'}).click();
