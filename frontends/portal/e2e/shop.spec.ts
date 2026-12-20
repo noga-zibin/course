@@ -281,7 +281,8 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
     expect(route.request().postDataJSON()).toEqual({cosmetic_ids:['background-woodland'],buy_missing:true,replace_equipped:true});
     applied++;wallet={token_balance:425,owned_cosmetic_ids:['background-woodland'],equipped_cosmetic_ids:['background-woodland']};return route.fulfill({json:wallet});
   });
-  await page.goto('/portal#store');await page.getByRole('button',{name:'Backgrounds',exact:true}).click();
+  await page.goto('/portal#store').then(()=>waitForStoreArt(page));
+  await page.getByRole('button',{name:'Backgrounds',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Profile backgrounds',exact:true})).toHaveCount(0);
   await expect(page.locator('[data-testid^="store-item-background-"]')).toHaveCount(25);
   for(const tier of ['Common','Uncommon','Rare','Super Rare','Legendary'])await expect(page.getByRole('button',{name:`${tier} (5)`,exact:true})).toBeVisible();
@@ -302,7 +303,8 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   const loadLook=page.getByRole('button',{name:'Load look',exact:true});
   await showFully(loadLook);
   await expect(savedLook).toBeInViewport({ratio:1});
-  await page.reload();await openMore(page,'Saved looks');
+  await page.reload().then(()=>waitForStoreArt(page));
+  await openMore(page,'Saved looks');
   await showFully(loadLook);
   await expect(savedLook).toBeInViewport({ratio:1});
   const review=page.getByTestId('store-look-review');
