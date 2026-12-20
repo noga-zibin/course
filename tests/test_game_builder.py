@@ -1955,3 +1955,22 @@ def test_revision_rehearses_merged_package_and_keeps_patch_minimal(monkeypatch, 
     agent.author(row, [{"role": "user", "text": "Revise the rules"}], platform,
                  lambda *a, **kw: None, lambda *a: pytest.fail("Unexpected publication"))
     assert existing["server_code"] == "before"
+
+
+def test_later_trust_cannot_auto_approve_an_earlier_build_proposal():
+    store = query_store("proposal_scope")
+    platform = ScalablePlatform(store=store)
+    user = platform.create_user(display_name="Builder")
+    settings = create_app(platform).state.bug_report_config
+    identifier = "b" * 32
+    store.raw_put(store.ref("bug_reports", identifier),
+                  {"id": identifier, "reporter_user_id": user.id, "updated_at": "v1", "status": "open"})
+    jobs = ReportBuild(store)
+    assert jobs.poll(identifier, "v1")["stage"] == "running"
+    job = jobs.claim(identifier)
+    store.put_user(replace(user, trusted_reporter=True))
+    assert jobs.poll(identifier, "v1", delegate_game=True, settings=settings)["stage"] == "failed"
+    proposal = {"kind": "feature", "major": True, "summary": "Add a reusable display control."}
+    jobs.update(job, stage="proposal", message="Review.", proposal=proposal)
+    assert jobs.poll(identifier, "v1", delegate_game=True, settings=settings)["stage"] == "failed"
+    assert jobs.poll(identifier, "v1")["proposal"] == proposal

@@ -418,7 +418,10 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game,
         if delegated:
             prompt += (" The host verified a trusted manual game request. Implement the necessary reusable "
                        "capability, including major changes, without an owner decision. Independently verify "
-                       "safety, scope and need. For an ambiguous requirement use pending_user, never pending_owner.")
+                       "safety, scope and need. This authority is limited to reusable platform support "
+                       "for game development. Reject changes to permissions, sandbox controls, credentials, "
+                       "review policy, billing or accounts. For an ambiguous requirement use pending_user, "
+                       "never pending_owner.")
         result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False, security_review=True), True,
                                 current_state=row.get("feedback_state"))
         if result.get("game_id") or result["scope"] == "game_change":

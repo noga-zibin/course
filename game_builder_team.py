@@ -1057,9 +1057,13 @@ Never discard an assertion to accept a regression. The final reviewer compares b
         if delegated:
             self.revision["delegated"] = True
             self.revision["rules_contract"] = {
-                k: {"original": original.get(k), "candidate": proposed.get(k)}
+                k: ({"original": original.get(k), "candidate": proposed.get(k)}
+                    if k in self.revision["changed_fields"] else {"unchanged": proposed.get(k)})
                 for k in sorted(DELEGATED_FIELDS - REVISION_FIELDS)}
-        if {"description", "rules", "ui_instructions"}.intersection(self.revision["changed_fields"]):
+        # Changed translations are already shown in full below. Repeating them
+        # can crowd the actual rules comparison out of the fresh review.
+        if ("translations" not in self.revision["changed_fields"]
+                and {"description", "rules", "ui_instructions"}.intersection(self.revision["changed_fields"])):
             self.revision["localized_text"] = {
                 locale: {k: value for k, value in text.items() if k in ("short_description", "game_logic_rules", "game_ui_rules")}
                 for locale, text in proposed.get("translations", {}).items()}

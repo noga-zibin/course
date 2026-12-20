@@ -96,8 +96,13 @@ class ReportBuild:
                 return {"stage": "failed", "message": "This request no longer has trusted game access."}
             result = self.store.raw_get(header.collection("body").document("build-result"))
             if result and result["version"] == version:
-                return result
+                if delegated_by and result.get("delegated_by") != delegated_by:
+                    return {"stage": "failed", "message": "The request changed authority. Please submit it again."}
+                return {k: v for k, v in result.items() if k != "delegated_by"}
             active = self.store.raw_get(job)
+            if (delegated_by and active and active.get("report_version") == version
+                    and active.get("delegated_by") != delegated_by):
+                return {"stage": "failed", "message": "The request changed authority. Please submit it again."}
             if not active or active.get("report_version") != version:
                 now = time.time()
                 row = {"id": identifier, "report_version": version,
@@ -226,6 +231,8 @@ class ReportBuild:
                     result = {"stage": stage, "message": message[:4000], "version": row["report_version"],
                               "proposal": changes.get("proposal"), "links": links or [],
                               "game_id": report.get("game_id"), "draft_name": report.get("draft_name")}
+                    if active.get("delegated_by"):
+                        result["delegated_by"] = active["delegated_by"]
                     self.store.raw_put(header.collection("body").document("build-result"), result)
                     self.store.raw_put(job, None)
                 return previous
