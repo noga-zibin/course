@@ -49,6 +49,11 @@ test('game details keep all play options reachable at tablet widths',async({page
   const random=page.getByTestId('play-random').getByRole('button');
   await expect(pass).toBeInViewport({ratio:1});
   await expect(random).toBeInViewport({ratio:1});
+  const ranking=page.getByText('No ranked players yet.',{exact:true});
+  await expect(ranking).toBeInViewport({ratio:1});
+  for(const mode of ['computer','online']){
+    await expect(page.getByTestId('play-'+mode).getByRole('button')).toBeInViewport({ratio:1});
+  }
   const first=await page.getByTestId('play-computer').boundingBox();
   const second=await page.getByTestId('play-pass').boundingBox();
   expect(second!.y-first!.y).toBeLessThan(285);
@@ -61,5 +66,6 @@ test('game details keep all play options reachable at tablet widths',async({page
   await page.mouse.wheel(0,1500);
   await expect(pass).toBeInViewport({ratio:1});
   await expect(random).toBeInViewport({ratio:1});
+  await expect(ranking).toBeInViewport({ratio:1});
   await expect.poll(()=>scroll.evaluate(node=>Math.abs(node.scrollHeight-node.clientHeight-node.scrollTop))).toBeLessThan(2);
 });
