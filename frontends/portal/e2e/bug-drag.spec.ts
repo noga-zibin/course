@@ -144,6 +144,12 @@ test('the docked match remote frees the board in focus mode and its compact cont
   await expect(group.getByTestId('toolbar-store')).toHaveCount(0);
   await expect(group.getByRole('button',{name:'Back to matches',exact:true})).toHaveCount(0);
   const initial=await assertPair();
+  if(page.viewportSize()!.width>=1160){
+    const back=(await group.getByTestId('toolbar-back').boundingBox())!;
+    const brand=(await group.getByTestId('toolbar-brand').boundingBox())!;
+    const status=(await group.getByTestId('history-status').boundingBox())!;
+    expect(back.x+back.width).toBeLessThanOrEqual(Math.min(brand.x,status.x));
+  }
   const bugBox=(await bug.boundingBox())!,bellBox=(await group.getByTestId('toolbar-notifications').boundingBox())!;
   expect(Math.abs(bugBox.y-bellBox.y)).toBeLessThan(1);
   expect(Math.abs(bugBox.x+bugBox.width-bellBox.x)).toBeLessThan(1);
@@ -171,6 +177,12 @@ test('the docked match remote frees the board in focus mode and its compact cont
     const close=drawer.getByRole('button',{name:'Close dialog',exact:true});
     if(isMobile)await close.tap();else await close.click();
     await expect(menu).toHaveAttribute('aria-expanded','false');await expect(page.getByTestId('drawer-items')).toHaveCount(0);
+    if(viewport.width===320){
+      const status=group.getByTestId('history-status');
+      await expect(status).toHaveText(owner.display_name);
+      await expect(status).toHaveAttribute('title',`Current turn · ${owner.display_name}`);
+      await expect(status).toBeInViewport({ratio:1});
+    }
     const dock=(await group.boundingBox())!;
     if(isMobile)await focus.tap();else await focus.click();
     await expect(group.getByRole('button')).toHaveCount(2);

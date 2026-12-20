@@ -76,9 +76,9 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,navigation,centered,tu
   const agent=onAgent&&<Pressable testID="toolbar-agent" accessibilityRole="button" accessibilityLabel={copyText('Personal agent')}
     style={({pressed})=>[s.iconButton,{width:buttonWidth},pressed&&s.pressed]} onPress={onAgent}><AgentMark/></Pressable>;
   return <View pointerEvents="box-none" style={[s.toolbar,centered?s.wideToolbar:{minWidth:actionWidth+brandWidth}]}>
+    {centered&&<View pointerEvents="box-none" style={s.centerNavigation}>{historyButtons}</View>}
     {centered?<View pointerEvents="box-none" style={s.toolbarCenter}>
       {brand}
-      <View pointerEvents="box-none" style={[s.centerNavigation,onForward&&{left:s.centerNavigation.left-buttonWidth}]}>{historyButtons}</View>
       {turnStatus&&(Platform.OS==='web'
         ? <span data-testid="history-status" aria-live="polite" title={turnStatus} dir="auto"
             style={{...s.turnStatus,lineHeight:'13px',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{turnStatus}</span>
@@ -152,7 +152,7 @@ const s=StyleSheet.create({
   toolbar:{flex:1,minWidth:0,height:44,alignSelf:'flex-start',flexDirection:'row',alignItems:'center'},
   wideToolbar:{position:'absolute',left:0,right:0,top:0,justifyContent:'flex-end'},
   toolbarCenter:{position:'absolute',left:'50%',marginLeft:-170,width:340,height:44,alignItems:'center',justifyContent:'center'},
-  centerNavigation:{position:'absolute',left:112,top:0,flexDirection:'row'},
+  centerNavigation:{position:'absolute',right:'50%',marginRight:170,top:0,flexDirection:'row'},
   centerBrand:{height:18,width:'100%',justifyContent:'center'},
   turnStatus:{fontSize:13,lineHeight:13,fontWeight:'600',color:colors.text,maxWidth:'100%',textAlign:'center'},
   brandReturn:{position:'absolute',right:0,maxWidth:102,fontSize:12,color:colors.text,textDecorationLine:'underline'},

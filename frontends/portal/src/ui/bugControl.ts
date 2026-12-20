@@ -10,6 +10,7 @@ export type BugButtonProps={
   menuExpanded?:boolean;
   history?:MatchHistoryControls;
   matchStatus?:string;
+  compactTurnNames?:string;
   matchClock?:ReactNode;
   focused?:boolean;
   onToggleFocus?:()=>void;
