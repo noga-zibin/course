@@ -199,8 +199,15 @@ completion still leaves intervening dispatches and due-time changes open.
 Use an unfinished follow-up's due time and the
 snapshot time to distinguish scheduled waiting from overdue work. For a
 finished job, the interval from saved due time to finish can include both
-waiting and processing. The worker can
-enqueue a successor before recording its predecessor's completion. If the
+waiting and processing. When both start and finish are present, report the
+interval from saved due time to start separately from the interval from
+start to finish. The worker can schedule a new pending or verification
+follow-up at twice the previous delay, up to 24 hours. Distinguish that
+scheduled poll from a retry of the same run. An unfinished run with a
+recorded start and no later evidence of rescheduling can be in flight at
+the snapshot. Use its observed elapsed time and explicit failure events
+when assessing whether it is stuck. The worker can enqueue a successor
+before recording its predecessor's completion. If the
 packet omits report identity, neighboring events alone cannot establish a
 predecessor-successor relationship. Dispatch orders eligible jobs by
 priority and then queue sequence, excludes reports with active work and
