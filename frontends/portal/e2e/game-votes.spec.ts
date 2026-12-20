@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {stubDailyChallenge} from './daily-challenge';
 import path from 'node:path';
 import {test, expect, type APIRequestContext, type Page} from '@playwright/test';
-import {createGame, createUser, loginAs} from './helpers';
+import {createGame, createUser, expectPaintedMarks, loginAs} from './helpers';
 
 const EVIDENCE = process.env.GAME_VOTES_EVIDENCE_DIR;
 // Optional extra viewport for screenshots (e.g. "844x390" for an iPhone held sideways).
@@ -69,7 +69,16 @@ test('rate a game after a match, edit the vote and see the public rating on its 
       if (await card.isVisible()) return true;
       const remaining = await cells.count();
       return remaining > 0 && remaining < before && await cells.first().isEnabled();
-    }, {timeout: 30000}).toBe(true));
+    }, {timeout: 30000}).toBe(true)).then(async () => {
+      // The prompt can appear while the final mark is still pulsing.
+      // A finished board no longer exposes its empty cells as buttons.
+      const finished = await card.isVisible();
+      const count = finished
+        ? await page.getByTestId('game-stage').locator('g[aria-label="X"],g[aria-label="O"]').count()
+        : 9 - await cells.count();
+      expect(count).toBeGreaterThan(9 - before);
+      await expectPaintedMarks(page, count);
+    });
   }
   // The card asks once the finished match is saved; it leaves the result and Play again in view.
   await expect(card).toBeInViewport({ratio: 1, timeout: 30000});
