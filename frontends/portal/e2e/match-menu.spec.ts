@@ -128,7 +128,10 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();expect(page.url()).toBe(matchUrl);
   await page.screenshot({path:info.outputPath(`board-and-remote-${width}.png`)});
-  await page.reload();await expect(menu).toHaveAttribute('aria-expanded','false');
+  // A restored toolbar can precede the board. The empty loading grid
+  // also has no Cell 1, so wait for the saved move before the checkpoint.
+  await page.reload().then(()=>expectPaintedMarks(page,1));
+  await expect(menu).toHaveAttribute('aria-expanded','false');
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
   if(width===1440){
@@ -415,7 +418,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(bar.getByRole('button',{name:guest.display_name,exact:true})).toBeVisible();
     await expect(bar.getByRole('button',{name:'Menu',exact:true})).toHaveCount(0);
     await expect(chat.getByRole('heading',{name:'Chats',exact:true})).toHaveCount(0);
-    await expect(chat.getByText('Match message 23',{exact:true})).toBeInViewport();
+    await expect(chat.getByText('Match message 23',{exact:true})).toBeInViewport({ratio:1});
     await expect(chat.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
     await expect(chat.getByRole('button',{name:'Send',exact:true})).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('full-screen-match-chat.png')});
@@ -425,6 +428,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     expect(page.url()).toBe(matchUrl);
     await page.getByTestId('match-menu-button').click();await expect(matchMenu(page)).toBeVisible();
     const details=matchMenu(page).getByTestId('match-details');
+    await showFully(details.getByRole('heading').first());
     const hostName=details.getByText(host.display_name,{exact:true});
     const guestName=details.getByText(guest.display_name,{exact:true});
     await hostName.scrollIntoViewIfNeeded();
@@ -470,7 +474,8 @@ test('a private match can be deleted from its menu while the match is ongoing',a
   await expect(remove).toBeEnabled();
   await showFully(matchMenu(page).getByTestId('match-details').getByRole('heading').first());
   await showFully(remove);
-  await expect(matchMenu(page).getByRole('button',{name:'Back to matches',exact:true})).toBeVisible();
+  await expect(matchMenu(page).getByRole('button',{name:'Back to matches',exact:true})).toBeInViewport({ratio:1});
+  await expect(matchMenu(page).getByRole('button',{name:'Leave match',exact:true})).toHaveCount(0);
   await remove.click();
   const confirm=page.getByRole('dialog',{name:'Delete this match?',exact:true});
   await expect(confirm).toBeVisible();
