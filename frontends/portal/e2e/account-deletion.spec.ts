@@ -1,6 +1,6 @@
 import {selectDrawerItem,createUser,loginAs,uniqueName} from './helpers';
 import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
-import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
+import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 
 test.use({timezoneId:'UTC'});
@@ -11,6 +11,17 @@ test.beforeEach(async({baseURL})=>{
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
 async function profile(request:APIRequestContext,user:any){const response=await request.get(`/users/${user.id}`,{headers:headers(user)});expect(response.ok()).toBeTruthy();return response.json();}
 async function openAccount(page:Page){await selectDrawerItem(page,'account');return page.getByRole('dialog');}
+async function centerPanel(panel:Locator){
+  await panel.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+  await expect(panel).toBeInViewport({ratio:1});
+}
+async function showConfirmation(dialog:Locator){
+  const panel=dialog.getByTestId('account-deletion-confirmation');
+  await dialog.getByRole('button',{name:'Request account deletion',exact:true}).click()
+    .then(()=>centerPanel(panel));
+  await expect(panel.getByRole('button',{name:'Confirm account deletion',exact:true})).toBeInViewport({ratio:1});
+  await expect(panel.getByRole('button',{name:'Keep my account',exact:true})).toBeInViewport({ratio:1});
+}
 const deletionResponse=(page:Page,method:string)=>page.waitForResponse(response=>response.request().method()===method&&new URL(response.url()).pathname==='/users/me/deletion-request');
 
 test('public deletion instructions explain login, profile, confirmation and the undo window',async({page})=>{
@@ -30,12 +41,12 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   await loginAs(page,user);await page.goto('/portal');
   const mutations:string[]=[];page.on('request',r=>{if(new URL(r.url()).pathname==='/users/me/deletion-request')mutations.push(r.method());});
   let dialog=await openAccount(page);
-  await dialog.getByRole('button',{name:'Request account deletion',exact:true}).click();
+  await showConfirmation(dialog);
   await expect(dialog.getByRole('heading',{name:'Delete this account?',exact:true})).toBeVisible();
   await page.screenshot({path:test.info().outputPath('deletion-confirmation.png')});
   await dialog.getByRole('button',{name:'Keep my account',exact:true}).click();
   expect(mutations).toEqual([]);expect((await profile(request,user)).deletion_scheduled_at).toBeNull();
-  await dialog.getByRole('button',{name:'Request account deletion',exact:true}).click();
+  await showConfirmation(dialog);
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(mutations).toEqual([]);
   dialog=await openAccount(page);
@@ -44,9 +55,10 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeDisabled();
   await context.setOffline(false);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled({timeout:15000});
-  await dialog.getByRole('button',{name:'Request account deletion',exact:true}).click();
+  await showConfirmation(dialog);
   const scheduled=deletionResponse(page,'POST');
-  await dialog.getByRole('button',{name:'Confirm account deletion',exact:true}).click();
+  await dialog.getByRole('button',{name:'Confirm account deletion',exact:true}).click()
+    .then(()=>centerPanel(dialog.getByTestId('account-deletion-status')));
   const response=await scheduled;expect(response.status()).toBe(200);const accepted=await response.json();
   await expect(dialog.getByTestId('account-deletion-status')).toContainText('Account deletion scheduled');
   const deadline=await page.evaluate(value=>{
@@ -75,18 +87,21 @@ test('a saved request and its confirmation remain isolated to the selected accou
   await verifiedSignInFixtures(page,[alice,bob]);
   await page.addInitScript(({alice,bob})=>{localStorage.setItem('game-platform.accounts.v1',JSON.stringify([alice,bob]));localStorage.setItem('game-platform.current-account.v1',alice.id);},{alice,bob});
   await page.goto('/portal');let dialog=await openAccount(page);
-  await dialog.getByRole('button',{name:'Request account deletion',exact:true}).click();
-  const accepted=deletionResponse(page,'POST');await dialog.getByRole('button',{name:'Confirm account deletion',exact:true}).click();expect((await accepted).status()).toBe(200);
+  await showConfirmation(dialog);
+  const accepted=deletionResponse(page,'POST');await dialog.getByRole('button',{name:'Confirm account deletion',exact:true}).click()
+    .then(()=>centerPanel(dialog.getByTestId('account-deletion-status')));expect((await accepted).status()).toBe(200);
   await logoutAndSignIn(page,bob);
   await expect(dialog).toHaveCount(0);dialog=await openAccount(page);
   await expect(dialog.getByRole('heading',{name:bob.display_name,exact:true})).toBeVisible();
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
-  await dialog.getByRole('button',{name:'Request account deletion',exact:true}).click();
+  await showConfirmation(dialog);
   await expect(dialog.getByTestId('account-deletion-confirmation')).toBeVisible();
   await logoutAndSignIn(page,alice);
   await expect(dialog).toHaveCount(0);dialog=await openAccount(page);
-  await expect(dialog.getByTestId('account-deletion-confirmation')).toHaveCount(0);
+  await centerPanel(dialog.getByTestId('account-deletion-status'));
   await expect(dialog.getByTestId('account-deletion-status')).toBeVisible();
+  await expect(dialog.getByTestId('account-deletion-confirmation')).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:'Undo account deletion',exact:true})).toBeInViewport({ratio:1});
   expect((await profile(request,bob)).deletion_scheduled_at).toBeNull();
   const undone=deletionResponse(page,'DELETE');await dialog.getByRole('button',{name:'Undo account deletion',exact:true}).click();expect((await undone).status()).toBe(200);
   expect((await profile(request,alice)).deletion_scheduled_at).toBeNull();
