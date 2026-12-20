@@ -108,6 +108,7 @@
   "error.deleted_match_recreate": "this match was deleted; create a new match",
   "error.save_game_version_required": "game_id and game_version are required",
   "error.single_player_restart": "start a new single-player match to play again",
+  "error.multiplayer_not_supported": "this game version does not support multiplayer",
   "error.multiplayer_two_humans_required": "multiplayer matches need at least two human players",
   "error.single_player_delete_instead_of_leave": "delete a single-player save instead of leaving its seats",
   "error.single_player_sync_required": "save single-player turns with /matches/single-player-sync",

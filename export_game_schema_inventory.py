@@ -54,9 +54,13 @@ def export_game_schema_inventory(
             raise ValueError(f"game version not found: {ref}")
         if game.server_code is None:
             raise ValueError(f"version is not server-side: {ref}")
+        rules = dataclasses.asdict(game.rules)
+        if game.rules.supported_match_kinds is None:
+            # Legacy packages omit this optional declaration entirely.
+            rules.pop("supported_match_kinds")
         inventory[ref] = {
             "name": game.name,
-            "rules": dataclasses.asdict(game.rules),
+            "rules": rules,
             "server_code": game.server_code,
             "game_schemas": game.game_schemas,
         }

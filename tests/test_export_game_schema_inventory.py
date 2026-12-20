@@ -10,7 +10,8 @@ from game_platform.models import Game, GameRules
 from game_platform.store import InMemoryStore
 
 
-def test_export_contains_only_requested_game_logic_fields():
+@pytest.mark.parametrize("kinds", [None, ("multiplayer",)])
+def test_export_contains_only_requested_game_logic_fields(kinds):
     store = InMemoryStore()
     game = Game(
         id="private-game-id",
@@ -21,6 +22,7 @@ def test_export_contains_only_requested_game_logic_fields():
             allowed_player_counts=(2,),
             allows_leave_mid_match=False,
             allows_join_mid_match=False,
+            supported_match_kinds=kinds,
         ),
         code="<p>client</p>",
         server_code="const game = {};",
@@ -39,6 +41,7 @@ def test_export_contains_only_requested_game_logic_fields():
                 "allowed_player_counts": (2,),
                 "allows_leave_mid_match": False,
                 "allows_join_mid_match": False,
+                **({"supported_match_kinds": kinds} if kinds is not None else {}),
             },
             "server_code": "const game = {};",
             "game_schemas": None,
