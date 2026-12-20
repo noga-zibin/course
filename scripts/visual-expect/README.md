@@ -126,6 +126,11 @@ expectations for application content.
 Run 50610806325 showed the iPhone combination “reply”, “replace” and
 “replaced”. Only those suggestion glyphs changed in the full frame.
 
+Run 50658924325 showed pending suggestions on the portrait iPad. The
+quoted “T” remained visible while “The” and “To” were absent. All 279
+changed pixels were inside the existing 240 × 28 suggestion crop. The
+draft, Send button, keys and message history were unchanged.
+
 The initial reviewed crops come from runs 50528548871 (pending suggestions
 on phone and landscape), 50528410808 (“To” on phone and tablet, “This” in
 landscape) and 50533481390 attempt 1 (“This” on tablet, “To” in landscape). Run 50542176810 also showed “This” on the phone.
