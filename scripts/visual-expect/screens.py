@@ -81,11 +81,11 @@ def normalize(path, platform, size, name):
 
 
 # The simulator offers different QuickType completions for the same text.
-# Landscape iPad sometimes suggests completions for "reply" instead of "T".
-# Include its quoted suggestion in the exact crop there. The actual draft,
+# iPhone and landscape iPad can quote "reply" instead of "T" in the
+# suggestion strip. Include those exact suggestions. The actual draft,
 # composer, keyboard boundary and all other controls remain in the full diff.
 PREDICTIONS = {
-    "phone": (165, 529, 360, 555),
+    "phone": (24, 529, 377, 555),
     "tablet": (378, 861, 618, 889),
     "laptop": (420, 549, 942, 580),
 }

@@ -68,6 +68,11 @@ def stale_chat_frame(key, image):
 # Compare the actual frame with its pre-action view. A completed React
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
+    'calls+Call info for Ada': 'calls',
+    'calls-missed+Call info for Ada': 'calls-missed',
+    'calls-answered+Call info for Ada+Profile': 'calls-answered+Call info for Ada',
+    'calls+New call': 'calls',
+    'calls+New call+Select': 'calls+New call',
     'search+Search games=Tic': 'search',
     'search+Search games=xyz': 'search',
     'thread+Emoji': 'thread',

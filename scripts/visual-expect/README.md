@@ -72,9 +72,9 @@ successful pipeline can ship. A reviewer outage keeps changed output blocked.
 
 QuickType can offer “To” or “This” or leave the two suggested completions
 empty for the same typed draft. Only exact, visually reviewed crops of these
-OS suggestions in `ios-predictions/SIZE` are interchangeable. The landscape
-iPad also quotes either “T” or “reply” inside those exact crops. Run
-50572237709 showed “reply”, “really” and “remember” for the same complete
+OS suggestions in `ios-predictions/SIZE` are interchangeable. The iPhone and
+landscape iPad quote either “T” or “reply” inside those crops. Runs
+50574537675 and 50572237709 showed “reply”, “really” and “remember” for the same complete
 draft. The draft, composer, Send button, keyboard edges and keys are compared
 normally. A new suggestion image fails the check and needs inspection.
 Keep the unmodified full screenshot in the report. Never add alternative

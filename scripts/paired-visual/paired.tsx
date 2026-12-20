@@ -81,6 +81,10 @@ export default function Paired(){
         for(const command of commands){
           await activate(command);
           await delay(220);
+          if(command==='Call info for Ada'){
+            await waitForLayout(()=>registered('Profile')&&registered('Message')&&
+              registered('Audio')&&registered('Video'),'call details');
+          }
           if(command==='New chat'||command==='New call'){
             await waitForLayout(()=>registered('Select')&&registered('Unblock'),'recipient list');
           }
@@ -128,7 +132,7 @@ export default function Paired(){
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
         if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:
-          state.startsWith('platform-chat-')||['messages','thread','group','contacts'].includes(state)?1250:200);
+          state.startsWith('platform-chat-')||state.startsWith('calls')||['messages','thread','group','contacts'].includes(state)?1250:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');
       return {key,failure,width,height};
