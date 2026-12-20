@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createUser,loginAs,uniqueName} from './helpers';
 
-test('early video tracks do not hide a stalled call and ICE recovery clears the compact warning',async({page,request,baseURL})=>{
+test('early video tracks do not hide a stalled call and ICE recovery clears the compact warning',async({page,request,baseURL},info)=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Call checks require a disposable loopback server.');
   const me=await createUser(request,uniqueName('Video caller'));
   const room={id:'c'.repeat(64),title:'',members:{[me.id]:me.display_name,peer:'Other caller'}};
@@ -71,4 +71,8 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
   await expect(connecting).toBeVisible();
   await end.click().then(()=>expect(join).toBeInViewport({ratio:1}));
   await expect(end).toHaveCount(0);
+  await expect(tiles).toHaveCount(0);
+  if(page.viewportSize()!.width>=820)await expect(conversation).toBeInViewport({ratio:1});
+  // The same invitation is visible before joining and after hanging up.
+  await page.screenshot({path:info.outputPath('conversation-after-hangup.png')});
 });
