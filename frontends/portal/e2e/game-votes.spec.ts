@@ -51,16 +51,24 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   await loginAs(page, player);
   await page.goto(`/portal#game=${gameId}`);
 
-  // Play the computer until the match ends, always taking the first free cell.
-  await page.getByTestId('play-computer').getByRole('button', {name: 'Play against the computer', exact: true}).click();
+  // Use a repeatable seat and practice seed for the rating journey.
+  // The rules sandbox still plays the computer's moves.
+  const random = await page.evaluateHandle(() => Math.random);
+  await page.evaluate(() => { Math.random = () => 0.125; });
   const card = page.getByTestId('game-vote-card');
   const cells = page.getByTestId('game-stage').getByRole('button', {name: /^Cell \d$/});
+  await page.getByTestId('play-computer').getByRole('button', {name: 'Play against the computer', exact: true}).click()
+    .then(() => expect(cells.first()).toBeEnabled({timeout: 30000}));
+  await random.evaluate(original => { Math.random = original; });
+  await random.dispose();
   for (let turn = 0; turn < 9 && !(await card.isVisible()); turn++) {
-    await expect.poll(async () => (await card.isVisible()) || (await cells.count()) > 0, {timeout: 30000}).toBe(true);
-    if (await card.isVisible()) break;
     const before = await cells.count();
-    await cells.first().click();
-    await expect.poll(async () => (await card.isVisible()) || (await cells.count()) < before, {timeout: 30000}).toBe(true);
+    // Zero available cells also occurs while the computer is thinking.
+    await cells.first().click().then(() => expect.poll(async () => {
+      if (await card.isVisible()) return true;
+      const remaining = await cells.count();
+      return remaining > 0 && remaining < before && await cells.first().isEnabled();
+    }, {timeout: 30000}).toBe(true));
   }
   // The card asks once the finished match is saved; it leaves the result and Play again in view.
   await expect(card).toBeInViewport({ratio: 1, timeout: 30000});
@@ -96,6 +104,9 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   await rating.getByTestId('game-vote-down').click();
   await expect(comment).toHaveValue('The computer is too easy to beat.');
   await comment.clear();
+  await expect(comment).toHaveValue('');
+  await expect(rating.getByRole('button', {name: 'Send', exact: true})).toBeDisabled();
+  await expect(rating.getByRole('button', {name: 'Remove comment', exact: true})).toBeInViewport({ratio: 1});
   await rating.getByRole('button', {name: 'Skip', exact: true}).click();
   expect(await mine()).toMatchObject({my_vote: 'down', my_comment: 'The computer is too easy to beat.'});
   await rating.getByTestId('game-vote-change').click();
@@ -122,8 +133,8 @@ test('rate a game after a match, edit the vote and see the public rating on its 
     }
   }
   // Players now see the rating on the details page.
-  await page.reload();
   const summary = page.getByTestId('game-rating-label');
+  await page.reload().then(() => expect(summary).toBeVisible());
   await expect(summary).toHaveText('40% 👍 · 5 ratings');
   await expect(summary).toBeInViewport({ratio: 1});
   await shot(page, 'details-rating', info.project.name);
