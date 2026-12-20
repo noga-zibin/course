@@ -1,5 +1,5 @@
 import {showFully,expectTurnName,checkDrawer,createGame,createUser,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
-import {test,expect,type APIRequestContext} from '@playwright/test';
+import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import {verifiedSignInFixtures} from './auth-fixtures';
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Invite attribution checks require a disposable loopback server.');});
@@ -7,6 +7,16 @@ async function lobby(request:APIRequestContext){
   const host=await createUser(request,uniqueName('Invite host')),name=uniqueName('Invite game'),gameId=await createGame(request,name);
   const response=await request.post('/matches',{headers:{'X-User-Id':host.id,'X-User-Password':host.password},data:{game_id:gameId}});expect(response.ok(),await response.text()).toBeTruthy();return {host,name,match:await response.json()};
 }
+async function checkUnjoinedLobby(page:Page,code:string){
+  await expect(page.getByRole('button',{name:'Back to matches',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Leave match',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Join match',exact:true})).toBeInViewport({ratio:1});
+  await showFully(page.getByRole('button',{name:'Share link',exact:true}));
+  await expect(page.getByTestId('match-code')).toHaveText(code);
+  await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
+  await expect(page.getByText('Friends who open this link join an available seat or watch the match.',{exact:true})).toBeInViewport({ratio:1});
+}
+
 async function attribution(request:APIRequestContext,id:string){
   const response=await request.get(`/admin/recruitment/${id}`,{headers:E2E_ADMIN_HEADERS});
   expect(response.status()).toBe(200);
@@ -41,10 +51,7 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
     await expectTurnName(page,name);
   }else{
     await expect(page.getByRole('heading',{name:gameName,exact:true})).toBeInViewport();
-    await expect(page.getByRole('button',{name:'Join match',exact:true})).toBeInViewport({ratio:1});
-    await showFully(page.getByRole('button',{name:'Share link',exact:true}));
-    await expect(page.getByTestId('match-code')).toHaveText(match.invite_code);
-    await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
+    await checkUnjoinedLobby(page,match.invite_code);
   }
   await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleDescription(name));
   await expect.poll(()=>attribution(request,user.id)).toMatchObject({inviter_user_id:host.id,invite_source:1,via_match_id:match.id});
@@ -89,6 +96,7 @@ for(const kind of ['match','invite'] as const)test(`a saved existing account rec
       await expect(page.getByRole('heading',{name:'Matches',exact:true})).toHaveCount(0);
       releaseSignedIn();
       await expect(page.getByRole('heading',{name,exact:true})).toBeInViewport();
+      await checkUnjoinedLobby(page,match.invite_code);
     }
     await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleDescription(existing.display_name));
     await expect.poll(()=>attribution(request,existing.id)).toMatchObject({inviter_user_id:host.id,invite_source:1,via_match_id:match.id});

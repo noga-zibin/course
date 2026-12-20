@@ -177,7 +177,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         :copyText('Match saved locally. Connect to save it in the cloud and get an invite link.')}
     </Notice>}
     {singlePlayer&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}
-    {(singlePlayer||(!participant&&!canLeave))&&<Button icon={<NavigationGlyph kind="back"/>} secondary onPress={()=>navigate('matches')}>{t('ui.match.leave','Leave match')}</Button>}
+    {(singlePlayer||(!participant&&!canLeave))&&<Button icon={<NavigationGlyph kind="back"/>} secondary onPress={()=>navigate('matches')}>{singlePlayer?t('ui.match.leave','Leave match'):copyText('Back to matches')}</Button>}
     {local&&matchKind(match)==='computer'&&!over&&!waiting&&<Button icon={<NavigationGlyph kind="flag"/>} danger onPress={()=>setConfirm('resign')}>{copyText('Resign')}</Button>}
     <Row>{match.players.map(player=>{const profile=profileFor(player.user_id??undefined);const label=matchPlayerLabel(player,p);return <Card key={player.player_index} style={{padding:12,flexGrow:1,flexBasis:150,borderColor:turns.includes(player.player_index)?colors.accent:colors.border}}>
       {player.user_id?<PlayerIdentity profile={profile} presence={player.user_id} label={label} size={32}/>
