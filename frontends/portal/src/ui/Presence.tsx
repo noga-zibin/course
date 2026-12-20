@@ -46,7 +46,10 @@ export function PresenceProvider({children,enabled,p,matchId}:{children:React.Re
       }catch{if(active)setOnline(new Set());}
       finally{busy=false;if(active)schedule(again?100:25000);again=false;}
     }
-    wake.current=()=>schedule(100);
+    wake.current=()=>{
+      if(busy)again=true;
+      else schedule(100);
+    };
     const resume=AppState.addEventListener('change',wake.current);
     schedule(100);
     return()=>{active=false;clearTimeout(timer);resume.remove();wake.current=()=>{};};

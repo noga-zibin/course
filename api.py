@@ -102,6 +102,7 @@ from game_platform.schemas import (
     StoreOut,
     TranslationOut,
     TranslationSet,
+    UserActivityOut,
     UserCreate,
     UserOut,
     UserUpdate,
@@ -932,17 +933,21 @@ def list_users(
 
 @router.get("/users/{user_id}")
 def get_user(platform: Platform, user_id: str, caller_id: OptionalCallerId, response: Response,
-             activity: bool = False) -> UserOut:
+             activity: bool = False) -> UserActivityOut | UserOut:
     """Any BuildPlay account can request a public profile with live activity."""
     user = platform.get_user(user_id)
     result = UserOut.of(user, own=caller_id == user.id)
-    if activity:
-        response.headers["Cache-Control"] = "private, no-store"
-        if caller_id is not None and getattr(platform._store, "scalable", False):
-            from game_platform.messenger import player_activity
+    if not activity:
+        return result
 
-            result.online, result.current_match, result.blocked_by_you = player_activity(platform, caller_id, user.id)
-    return result
+    response.headers["Cache-Control"] = "private, no-store"
+    online = current_match = blocked_by_you = None
+    if caller_id is not None and getattr(platform._store, "scalable", False):
+        from game_platform.messenger import player_activity
+
+        online, current_match, blocked_by_you = player_activity(platform, caller_id, user.id)
+    return UserActivityOut(**result.model_dump(), online=online, current_match=current_match,
+                           blocked_by_you=blocked_by_you)
 
 
 @router.patch("/users/{user_id}")

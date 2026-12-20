@@ -493,7 +493,8 @@ test('people can watch an active player and manage guest blocking from Account',
   await openPeople();
   await openPlayer(player);
   await dialog.getByRole('button',{name:'Watch '+gameName,exact:true}).click();
-  await expect.poll(()=>currentMatchId(page)).toBe(match.id);
+  await expect(page).toHaveURL(/#match=|\/match\/[a-z]+$/);
+  expect(await currentMatchId(page)).toBe(match.id);
 
   await openPeople();
   await openPlayer(player);

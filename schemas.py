@@ -186,9 +186,6 @@ class CurrentMatchOut(BaseModel):
 
 
 class UserOut(PublicAppearance):
-    online: bool | None = None
-    blocked_by_you: bool | None = None
-    current_match: CurrentMatchOut | None = None
     user_code: str = ""
     id: str
     display_name: str
@@ -247,6 +244,12 @@ class UserOut(PublicAppearance):
             created_at=user.created_at if own else None,
             updated_at=user.updated_at if own else None,
         )
+
+
+class UserActivityOut(UserOut):
+    online: bool | None
+    blocked_by_you: bool | None
+    current_match: CurrentMatchOut | None
 
 
 class DailySeedResultOut(BaseModel):
