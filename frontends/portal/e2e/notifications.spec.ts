@@ -379,20 +379,28 @@ test('first confirmed turn handoff asks once and profile controls register and d
   await selectDrawerItem(page,'account');
   const previews=page.getByRole('switch',{name:'Show message previews',exact:true});
   await expect(previews).toBeChecked();
+  await previews.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+  await expect(previews).toBeInViewport({ratio:1});
   await previews.click();
   await expect(previews).not.toBeChecked();
   const toggle=page.getByRole('switch',{name:'Push notifications',exact:true});await expect(toggle).toBeChecked();
   await toggle.click();await expect(toggle).not.toBeChecked();
+  await expect(page.getByText('Push notifications are off for your account.',{exact:true})).toBeInViewport({ratio:1});
   await expect.poll(async()=>(await (await request.get(`/users/${alice.id}`,{headers:headers(alice)})).json()).notifications_enabled).toBe(false);
   await toggle.click();await expect(toggle).toBeChecked();await expect(page.getByText('Enabled on this device',{exact:true})).toBeVisible();
+  await expect(page.getByText('Enabled on this device',{exact:true})).toBeInViewport({ratio:1});
   await expect(previews).not.toBeChecked();
   await previews.click();
   await expect(previews).toBeChecked();
   expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(1);
   const subscriptions=await request.get('/push/subscriptions',{headers:headers(alice)});expect((await subscriptions.json()).length).toBe(1);
   await toggle.click();await expect(toggle).not.toBeChecked();
+  await expect(page.getByText('Push notifications are off for your account.',{exact:true})).toBeInViewport({ratio:1});
   await expect.poll(async()=>(await (await request.get('/push/subscriptions',{headers:headers(alice)})).json()).length).toBe(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.reload();
+  await expect(page.getByTestId('history-status')).toHaveText(`Waiting for ${bob.display_name}`);
+  await expect(page.getByTestId('game-stage').getByLabel('Game board. Use pieces and highlighted destinations.')).toBeVisible();
+  await expect(page.getByTestId('game-stage').getByLabel('Loading game board')).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'Know when it’s your turn',exact:true})).toHaveCount(0);
 });
 
@@ -437,12 +445,24 @@ test('dismissing a floating chat alert preserves its badge and opening a new ale
   test.setTimeout(60_000);
   const user=await createUser(request,uniqueName('Chat recipient'));
   const room='a'.repeat(64),sender='friend';
-  const item=(id:string)=>({id,event:'text',title:'Ada',body:id,url:`/portal#chat=${room}&sender=${sender}&message=00000000-0000-4000-8000-000000000001`,created_at:new Date().toISOString(),read_at:null});
+  const conversation={id:room,members:{[user.id]:user.display_name,friend:'Ada'},title:''};
+  const messageId=(id:string)=>'00000000-0000-4000-8000-'+(id==='first'?'000000000001':'000000000002');
+  const item=(id:string)=>({id,event:'text',title:'Ada',body:id,url:`/portal#chat=${room}&sender=${sender}&message=${messageId(id)}`,created_at:new Date().toISOString(),read_at:null});
   let items:ReturnType<typeof item>[]=[];
   await loginAs(page,user);
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
   await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
-  await page.route('**/messenger/rooms/'+room+'/info',route=>route.fulfill({json:{id:room,members:{[user.id]:user.display_name,friend:'Ada'},title:''}}));
+  await page.route('**/messenger/rooms/'+room+'/info',route=>route.fulfill({json:conversation}));
+  // The memory server has no query storage. Use the same notifications
+  // for the inbox preview and the transcript opened by the second alert.
+  await page.route(url=>url.pathname==='/messenger/inbox'||url.pathname==='/messenger/rooms/'+room,route=>{
+    const url=new URL(route.request().url());
+    const messages=items.map(entry=>({
+      id:messageId(entry.id),sender,room:conversation,kind:'text',text:entry.body,stamp:Date.parse(entry.created_at),
+    }));
+    const feed=url.pathname==='/messenger/inbox'?messages.slice(0,1):messages;
+    return route.fulfill({json:{items:url.searchParams.has('after')?[]:feed,older:null,room:conversation}});
+  });
   await page.route('**/users/me/notifications/second/read',route=>route.fulfill({json:{ok:true}}));
   const initial=page.waitForResponse(response=>response.url().includes('/users/me/notifications?'));
   await page.goto('/portal#matches');
@@ -458,6 +478,10 @@ test('dismissing a floating chat alert preserves its badge and opening a new ale
   await alert.click();
   await expect(page).toHaveURL(new RegExp('#chat='+room+'$'));
   await expect(page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true})).toBeVisible();
+  const transcript=page.getByTestId('chat-transcript');
+  await expect(transcript.getByText('first',{exact:true})).toBeInViewport({ratio:1});
+  await expect(transcript.getByText('second',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('Messaging requires query storage',{exact:true})).toHaveCount(0);
 });
 
 test('a foreground turn banner leaves the portrait board touch targets clear',async({page,request})=>{
