@@ -168,8 +168,9 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
 test('My record recovers from a failed read, shows past games and claims an earned pass tier',async({page,request})=>{
   const user=await createUser(request,uniqueName('Record owner'));
   await loginAs(page,user);
-  const game={game_id:'tictactoe',game_name:'Tic-tac-toe',wins:2,losses:1,draws:1,matches:4};
-  const match={id:'a'.repeat(32),game_id:game.game_id,game_name:game.game_name,game_version:1,
+  const game={game_id:'bundled-tictactoe',wins:2,losses:1,draws:1,matches:4};
+  const match={id:'a'.repeat(32),game_id:game.game_id,game_version:1,
+    end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},
     match_kind:'multiplayer',status:'over',move_count:5,created_at:'2026-12-17T12:00:00Z',
     players:[{player_index:0,user_id:user.id,name:'Sam'},{player_index:1,user_id:'other',name:'Ada'}],
     target_player_count:2,turn_of_player_indices:null,bet_per_player:0,token_pot:0};
@@ -194,10 +195,22 @@ test('My record recovers from a failed read, shows past games and claims an earn
   await expect(page.getByTestId('record-revive')).toBeVisible();
   await page.getByTestId('record-pass').scrollIntoViewIfNeeded();
   await expect(page.getByText('You have 1 reward to claim!')).toBeVisible();
-  await page.getByTestId('pass-tier-wins-2').getByRole('button').click();
+  const tier=page.getByTestId('pass-tier-wins-2');
+  const claim=tier.getByRole('button',{name:'Claim',exact:true});
+  await claim.scrollIntoViewIfNeeded();
+  await expect(claim).toBeInViewport({ratio:1});
+  await claim.click();
+  await expect(tier.getByText('Claimed',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('2 of 3 claimed')).toBeVisible();
   await page.getByText('Finished matches',{exact:true}).scrollIntoViewIfNeeded();
   await expect(page.getByText('Finished matches',{exact:true})).toBeInViewport();
+  const finished=page.getByTestId('record-match-'+match.id);
+  await finished.scrollIntoViewIfNeeded();
+  await expect(finished.getByText('Tic-tac-toe against Ada',{exact:true})).toBeInViewport({ratio:1});
+  await expect(finished.getByTestId('match-outcome')).toHaveText('You won');
+  await expect(finished.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
+  await expect(finished.getByRole('button',{name:'Play again',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText(game.game_id,{exact:true})).toHaveCount(0);
 });
 
 test('select matches in each state and check the batch confirmation before cancelling',async({page,request})=>{

@@ -8,7 +8,7 @@ import type {RecordData} from '../core/feature-bundle';
 import {canBuyFreeze, canRevive} from '../core/daily';
 import {claimableTiers, nextGoal, tierProgressPercent} from '../core/pass';
 import {finishedRecordMatches, recentForm, type FormResult} from '../core/record';
-import {matchGameName} from './match-game';
+import {matchGameName, recordGameNames} from './match-game';
 import {MatchOutcome} from './MatchOutcome';
 import {formatActivityTimestamp} from './activity-timestamp';
 import type {Match} from '../core/types';
@@ -52,6 +52,12 @@ export function Record() {
   const refresh = () => setVersion(count => count + 1);
   const identity = p.profile?.id || p.account?.canonical_user_id || p.account?.id || 'visitor';
   const finished = finishedRecordMatches(p.myMatches);
+  const names = recordGameNames(p);
+  for (const match of finished) {
+    if (names.has(match.game_id)) continue;
+    const title = matchGameName(match, p);
+    if (title) names.set(match.game_id, title);
+  }
   const form = recentForm(p.myMatches, identity);
   const rematch = (match: Match) => run(async () => {
     if (rematching) return;
@@ -92,7 +98,7 @@ export function Record() {
   };
 
   const renderFinished = (match: Match) => {
-    const name = matchGameName(match, p) || match.game_id;
+    const name = matchGameName(match, p) || names.get(match.game_id) || copyText('Multiplayer game');
     const opponents = match.players.filter(player => player.user_id !== identity).map(player =>
       player.name || p.profiles[player.user_id || '']?.display_name || copyText('Player {v0}', {v0: player.player_index + 1}));
     const title = opponents.length ? copyText('{v0} against {v1}', {v0: name, v1: opponents.join(', ')}) : name;
@@ -130,7 +136,7 @@ export function Record() {
         </Card>
       : error
         ? <Card style={s.note}>
-            <Notice error>{error}</Notice>
+            {p.error !== error && <Notice error>{error}</Notice>}
             <Button compact secondary onPress={refresh}>{copyText('Try again')}</Button>
           </Card>
         : !data
@@ -203,11 +209,11 @@ export function Record() {
               {data.played_games.length === 0
                 ? <Copy small muted>{copyText('No games played yet.')}</Copy>
                 : data.played_games.map(entry => {
-                    const game = p.games.find(item => item.id === entry.game_id);
+                    const name = names.get(entry.game_id) || copyText('Multiplayer game');
                     const winShare = entry.matches ? Math.round(100 * entry.wins / entry.matches) : 0;
                     return <View key={entry.game_id} style={{gap: 4}}>
                       <Row style={{justifyContent: 'space-between'}}>
-                        <Copy style={{fontWeight: '700'}}>{game?.name || entry.game_id}</Copy>
+                        <Copy style={{fontWeight: '700'}}>{name}</Copy>
                         <Copy small muted>{copyText('{wins}W · {losses}L · {draws}D · {matches} played', {wins: entry.wins, losses: entry.losses, draws: entry.draws, matches: entry.matches})}</Copy>
                       </Row>
                       <View style={s.track}><View style={[s.fill, {width: `${winShare}%`}]}/></View>

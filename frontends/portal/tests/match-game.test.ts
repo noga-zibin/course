@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Game} from '../src/core/types';
-import {matchGameName,matchHandoffNotice} from '../src/ui/match-game';
+import {matchGameName,matchHandoffNotice,recordGameNames} from '../src/ui/match-game';
 
 const game = (id: string, name: string, version = 1): Game => ({id, name, version, description: '', allowed_player_counts: [2]});
 const match = {game_id: 'fixture-match-game', game_version: 1};
@@ -12,6 +12,17 @@ test('downloaded match name survives a catalog search or a missing catalog page'
   assert.equal(matchGameName(match, sources), 'Example');
   sources.games = [];
   assert.equal(matchGameName(match, sources), 'Example');
+});
+
+test('record totals use the latest named version even outside the current search page', () => {
+  const sources = {...empty(), games:[game('other','Other')], savedGames:[game(match.game_id, 'Saved', 2)],
+    matchGames:{'example@1':game('example','Downloaded'), 'example@3':game('example',' ',3),
+      [`${match.game_id}@1`]:game(match.game_id,'Pinned')}};
+  const names = recordGameNames(sources);
+  assert.equal(names.get(match.game_id), 'Saved');
+  assert.equal(names.get('example'), 'Downloaded');
+  assert.equal(names.get('missing'), undefined);
+  assert.equal(matchGameName(match, sources), 'Pinned');
 });
 
 test('pinned package name wins over a selected or catalog version', () => {
