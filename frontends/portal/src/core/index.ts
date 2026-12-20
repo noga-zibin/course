@@ -1547,7 +1547,7 @@ export class PortalStore {
     const guard = this.capture();
     try {
       await this.reloadData(); guard();
-      this.patch({ games: savedList(this.data.responses['/games']), myMatches: savedList(this.data.responses['/matches']), savedGames: savedList(this.data.responses[listPaths.savedGames]).map(localizeGame), ...cachedCarousels(this.data.responses, true) }); await this.refresh(); guard();
+      this.patch({ games: savedList(this.data.responses['/games']), myMatches: savedList(this.data.responses['/matches']), savedGames: savedList<Game>(this.data.responses[listPaths.savedGames]).map(localizeGame), ...cachedCarousels(this.data.responses, true) }); await this.refresh(); guard();
       const linkCompleted = await this.completeLinkLogin(target);guard();
       if(pendingGame&&this.requestedLink===pendingGame){await this.selectGame(pendingGame.id);guard();}
       const latest=await newAccountAttribution(this.state.accounts);guard();
