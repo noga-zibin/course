@@ -529,7 +529,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
   if(feed.page.older!==null)children.push(
     <Button key="older" compact secondary onPress={()=>run(feed.older)}>{copyText('Earlier messages')}</Button>
   );
-  if(!timeline.length)children.push(<Copy key="empty" muted>{copyText('Send the first message or invite the group to a game.')}</Copy>);
+  if(!feed.error&&!timeline.length)children.push(<Copy key="empty" muted>{copyText('Send the first message or invite the group to a game.')}</Copy>);
   for(const [day,rows] of days){
     children.push(<View key={day} style={s.dayRows} onLayout={event=>{
       dayOffsets.current.set(day,event.nativeEvent.layout.y);
@@ -813,7 +813,7 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
             {copyText(video?'Video call':'Audio call')}</Button>)}
         </Row>}/>}
         {feed.error&&<Notice error>{feed.error}</Notice>}
-        {!calls.length&&<Copy muted>{copyText('No recent calls')}</Copy>}
+        {!feed.error&&!calls.length&&<Copy muted>{copyText('No recent calls')}</Copy>}
         {calls.map((item,index)=>{
           const id=peer(item.room,me),profile=profileFor(id);
           const label=profile?.display_name||name(item.room,me),outgoing=item.sender===me;
@@ -944,7 +944,7 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
         {recipients.members.length>0&&<Button disabled={disabled} onPress={()=>run(()=>open(recipients.members,recipients.members.length>1?title:''))}>{copyText('Open conversation')}</Button>}
       </>}/>:<>
         {inbox.error&&<Notice error>{inbox.error}</Notice>}
-        {!existing.length&&!inbox.page.items.length&&<Copy muted>{copyText('Your conversations will appear here.')}</Copy>}
+        {!inbox.error&&!existing.length&&!inbox.page.items.length&&<Copy muted>{copyText('Your conversations will appear here.')}</Copy>}
         {[...inbox.page.items].reverse().map((i,j)=>{
           const info=inbox.page.summaries?.[i.room.id],unread=info?.unread??0;
           const checks=info?.latest===i.id&&info.sender===me?info.status:i.status;

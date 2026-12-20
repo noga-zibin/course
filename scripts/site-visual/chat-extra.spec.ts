@@ -528,3 +528,73 @@ test('call WebView displays local and remote cameras, compact locations and depa
   await page.evaluate(()=>(window as any).buildPlayMedia({type:'close'}));
   await expect(page.locator('article')).toHaveCount(0);
 });
+
+test('unavailable inbox and thread recover without announcing an empty conversation',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Recovering chat'));
+  await loginAs(page,user);
+  await page.setViewportSize({width:393,height:852});
+  const room={id:'c'.repeat(64),title:'',members:{[user.id]:'Sam',peer:'Ada'}};
+  const item={room,sender:'peer',id:'hello',stamp:Date.now()-300000,text:'See you Saturday',kind:'text'};
+  let inboxReady=false,roomReady=false;
+  const text=(value:string)=>page.getByText(value,{exact:true});
+  await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
+  await page.route('**/messenger/inbox*',route=>inboxReady
+    ?route.fulfill({json:{items:[item],older:null}})
+    :route.fulfill({status:400,json:{detail:'Inbox unavailable'}}));
+  const thread='/messenger/rooms/'+room.id;
+  await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>roomReady
+    ?route.fulfill({json:{items:[item],room,older:null}})
+    :route.fulfill({status:400,json:{detail:'Conversation unavailable'}}));
+
+  await page.goto('/portal#calls');
+  await expect(text('Inbox unavailable')).toBeInViewport({ratio:1});
+  await expect(text('No recent calls')).toHaveCount(0);
+  await page.goto('/portal#chats');
+  await expect(text('Inbox unavailable')).toBeInViewport({ratio:1});
+  await expect(text('Your conversations will appear here.')).toHaveCount(0);
+  inboxReady=true;
+  await expect(text(item.text)).toBeVisible({timeout:15000});
+  await expect(text('Inbox unavailable')).toHaveCount(0);
+  await text(item.text).click();
+  await expect(text('Conversation unavailable')).toBeInViewport({ratio:1});
+  await expect(page.getByText(/Send the first message/)).toHaveCount(0);
+  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
+  roomReady=true;
+  await expect(page.getByTestId('chat-transcript').getByText(item.text)).toBeInViewport({ratio:1,timeout:15000});
+  await expect(text('Conversation unavailable')).toHaveCount(0);
+});
+
+test('direct chat and call profiles show the same public badges, outfit and current match',async({page,request})=>{
+  const user=await createUser(request,uniqueName('Profile viewer'));
+  await page.setViewportSize({width:393,height:852});
+  const room={id:'a'.repeat(64),title:'',members:{[user.id]:'Me',peer:'Ada'}};
+  await page.route('**/users?ids=peer',route=>route.fulfill({json:[{id:'peer',display_name:'Ada',
+    picture_url:'/static/avatars/shop/ant.png',frame:'frame-tide',
+    background:'/static/backgrounds/woodland.png',name_effect:'effect-sunset'}]}));
+  await page.route('**/users/peer?activity=true',route=>route.fulfill({json:{
+    online:true,showcased_badges:['first-match','first-win'],
+    current_match:{id:'current',game_name:'Tic-tac-toe'},
+  }}));
+  const verifyProfile=async()=>{
+    const dialog=page.getByRole('dialog').last();
+    await expect(dialog.getByTestId('cosmetic-frame-frame-tide')).toBeInViewport({ratio:1});
+    await expect(dialog.locator('.bp-name.effect-sunset')).toHaveText('Ada');
+    await expect(dialog.getByText(/First match/)).toBeInViewport({ratio:1});
+    await expect(dialog.getByText(/First victory/)).toBeInViewport({ratio:1});
+    await expect(dialog.getByRole('button',{name:'Watch Tic-tac-toe'})).toBeInViewport({ratio:1});
+  };
+  await openRoom(page,user);
+  await page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true}).click();
+  await verifyProfile();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  const call={room,sender:'peer',id:'previous',stamp:Date.now()-600000,text:'',kind:'audio'};
+  await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:[call],older:null}}));
+  await page.route('**/messenger/call-history',route=>route.fulfill({json:{
+    calls:[{outcome:'answered',duration_ms:69000}],
+  }}));
+  await page.goto('/portal#calls');
+  await page.getByRole('button',{name:'Call info for Ada',exact:true}).click();
+  await page.getByRole('button',{name:'Profile',exact:true}).click();
+  await verifyProfile();
+});
