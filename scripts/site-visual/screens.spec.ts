@@ -99,12 +99,20 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
     ]}});
   });
   await page.goto('/portal#leaderboard');
-  await page.getByRole('button',{name:'Try again',exact:true}).click();
+  const retry=page.getByRole('button',{name:'Try again',exact:true});
+  await expect(retry).toBeInViewport({ratio:1});
+  await expect(page.getByText('Rankings unavailable',{exact:true})).toHaveCount(1);
+  await retry.click();
   await expect(page.getByTestId('leaderboard-entry-ada')).toBeVisible();
+  const last=page.getByTestId('leaderboard-entry-leo');
+  await expect(last).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'How the leaderboard works'}).click();
   await expect(page.getByText(/Wins, losses and draws count/)).toBeVisible();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Leaderboard: Friends',exact:true}).click();
   await expect(page.getByText(/No friends appear/)).toBeVisible();
+  await expect(page.getByText(/No friends appear/)).toBeInViewport({ratio:1});
 });
 
 for(const status of ['ranked','started','not_played','rejected']){
@@ -191,7 +199,10 @@ test('My record recovers from a failed read, shows past games and claims an earn
     return route.fulfill({json:data});
   });
   await page.goto('/portal#record');
-  await page.getByRole('button',{name:'Try again',exact:true}).click();
+  const retry=page.getByRole('button',{name:'Try again',exact:true});
+  await expect(retry).toBeInViewport({ratio:1});
+  await expect(page.getByText('Record unavailable',{exact:true})).toHaveCount(1);
+  await retry.click();
   await expect(page.getByTestId('record-revive')).toBeVisible();
   await page.getByTestId('record-pass').scrollIntoViewIfNeeded();
   await expect(page.getByText('You have 1 reward to claim!')).toBeVisible();
@@ -235,7 +246,11 @@ test('select matches in each state and check the batch confirmation before cance
   await expect(page.getByText('Result unavailable',{exact:true})).toHaveCount(0);
   const boxes=page.getByRole('checkbox',{name:'Select match'});
   await expect(boxes).toHaveCount(3);
-  for(const box of await boxes.all()){
+  for(const match of matches){
+    const row=page.getByTestId('match-card-'+match.id);
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeInViewport({ratio:1});
+    const box=row.getByRole('checkbox',{name:'Select match'});
     await box.click();
     await expect(box).toBeChecked();
   }
@@ -248,6 +263,11 @@ test('select matches in each state and check the batch confirmation before cance
   await button('Cancel').click();
   await button('Delete all').click();
   await expect(button('Delete 3 matches')).toBeEnabled();
+  await expect(button('Delete 3 matches')).toBeInViewport({ratio:1});
+  await page.getByRole('dialog').getByRole('button',{name:'Close dialog'}).click();
+  await expect(button('Delete 3 matches')).toHaveCount(0);
+  await expect(page.getByTestId(/^match-card-/)).toHaveCount(3);
+  await expect(button('Select')).toBeInViewport({ratio:1});
 });
 
 test('Build history, game link, delete confirmation, detailed response and attachment',async({page,request})=>{

@@ -74,7 +74,7 @@ export function Leaderboard() {
         </Card>
       : error
         ? <Card style={s.note}>
-            <Notice error>{error}</Notice>
+            {p.error !== error && <Notice error>{error}</Notice>}
             <Button compact secondary onPress={() => setVersion(current => current + 1)}>{copyText('Try again')}</Button>
           </Card>
         : !data
