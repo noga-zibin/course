@@ -1,5 +1,5 @@
 import {stubEmptyInbox} from './helpers';
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 import {createGame,createUser,loginAs,uniqueName} from './helpers';
 
@@ -16,6 +16,11 @@ function notificationPage(count:number){
 const avatar='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="#70d5ff"/></svg>').toString('base64');
 const translated=(source:string,locale:string)=>locale==='en'?source:(copy as Record<string,Record<string,string>>)[source]?.[locale]??source;
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Header checks require a disposable loopback server.');});
+
+async function centerStoreCheckpoint(locator:Locator){
+  await locator.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+  await expect(locator).toBeInViewport({ratio:1});
+}
 
 test('the Store shows the exact wallet balance and updates it when a purchase succeeds', async ({page,request})=>{
   const user=await createUser(request,'Store wallet fixture');
@@ -47,14 +52,20 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
     ready();
   }
   await expect(balance.getByText('1,245',{exact:true})).toBeVisible();
-  await expect(equipped.getByText('1/5',{exact:true})).toBeVisible();
+  await expect(equipped.getByText('1/5',{exact:true})).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Frames',exact:true}).click();
   await page.getByTestId('store-item-frame-bronze').getByRole('button',{name:/Buy/}).click();
-  await expect(balance.getByText('1,225',{exact:true})).toBeVisible();
+  const purchasedBalance=balance.getByText('1,225',{exact:true});
+  await expect(purchasedBalance).toBeVisible();
+  await centerStoreCheckpoint(balance);
   const silver=page.getByTestId('store-item-frame-silver');
   await silver.getByRole('button',{name:/Buy/}).click();
-  await expect(balance.getByText('15',{exact:true})).toBeVisible();
-  await expect(silver.getByRole('button',{name:/Buy/})).toBeDisabled();
+  const reconciledBalance=balance.getByText('15',{exact:true});
+  await expect(reconciledBalance).toBeVisible();
+  const buySilver=silver.getByRole('button',{name:/Buy/});
+  await expect(buySilver).toBeDisabled();
+  await centerStoreCheckpoint(silver);
+  await centerStoreCheckpoint(balance);
 });
 
 test('the Store reconciles purchase conflicts with the server wallet and disables unaffordable items', async ({page,request})=>{
@@ -85,9 +96,12 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
   await page.getByRole('button',{name:'Frames',exact:true}).click();
   await bronze.getByRole('button',{name:/Buy/}).click();
   await expect(bronze.getByText('Owned',{exact:true})).toBeVisible();
+  await centerStoreCheckpoint(bronze);
   await silver.getByRole('button',{name:/Buy/}).click();
   await expect(balance.getByText('25',{exact:true})).toBeVisible();
   await expect(silver.getByRole('button',{name:/Buy/})).toBeDisabled();
+  await centerStoreCheckpoint(silver);
+  await centerStoreCheckpoint(balance);
   expect(purchases).toEqual(['frame-bronze','frame-silver']);
 });
 
@@ -219,8 +233,12 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   await expect(page.getByTestId('header-notifications').getByText('99+',{exact:true})).toBeVisible();
   for(const nextBalance of [999,hugeBalance]){
     balance=nextBalance;
+    const refreshed=page.waitForResponse(async response=>
+      new URL(response.url()).pathname===`/users/${user.id}`&&response.ok()&&
+      (await response.json()).token_balance===nextBalance);
     await page.getByTestId('header-notifications').click();
     await expect(page.getByRole('heading',{name:translated('Notifications',locale),exact:true})).toBeVisible();
+    await refreshed;
     await closeTopDialog(page,translated('Close dialog',locale));await openMatchMenu(page);
     for(const width of [320,390,799,800,1024,1279,1280,1440]){
       await page.setViewportSize({width,height:844});
@@ -229,6 +247,15 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
       expect(boxes[0].y).toBeLessThan(boxes[1].y);
       if(width===320&&balance===hugeBalance)await page.screenshot({path:info.outputPath(`compact-header-${locale}.png`)});
     }
+    await page.setViewportSize({width:320,height:844});
+    await page.getByTestId('header-account').click();
+    const profile=page.getByRole('dialog').getByTestId('profile-backdrop').first();
+    const exactBalance=profile.getByText(new RegExp(`(?:^|\\D)${nextBalance}(?:\\D|$)`));
+    await expect(exactBalance).toBeVisible();
+    await profile.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+    await expect(exactBalance).toBeInViewport({ratio:1});
+    await closeTopDialog(page,translated('Close dialog',locale));
+    await openMatchMenu(page);
   }
 });
 
