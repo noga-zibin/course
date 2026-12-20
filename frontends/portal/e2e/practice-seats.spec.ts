@@ -248,20 +248,35 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await page.emulateMedia({reducedMotion:'no-preference'});
   await randomSeat(page,0);
   await page.route(url=>/^\/games\/practice-batch(?:\/versions\/1)?$/.test(url.pathname),route=>route.fulfill({json:batch}));
+  await page.clock.install();
   await page.goto('/portal#game=practice-batch');
   await page.getByRole('button',{name:'Players: 4',exact:true}).click();
   await page.getByTestId('play-computer').getByRole('button',{name:'Play against the computer',exact:true}).click();
   await expect(page.getByRole('dialog',{name:'Play against the computer',exact:true})).toHaveCount(0);
   await expect(page.getByText('Accepted step 0',{exact:true})).toBeVisible();
+  const advance=page.getByRole('button',{name:'Advance',exact:true});
+  await expect(advance).toBeEnabled();
+  await page.clock.pauseAt(new Date(Date.now()+1000));
   await page.evaluate(()=>{
     (window as any).__batchPaint=[];
     new MutationObserver(()=>{const labels=[...document.querySelectorAll('[data-testid="game-stage"] svg text')];const n=Number(labels.find(node=>node.textContent?.startsWith('Accepted step '))?.textContent?.slice(14)),history=Number(labels.find(node=>node.textContent?.startsWith('Reducer history '))?.textContent?.slice(16)),seen=(window as any).__batchPaint;if(Number.isInteger(n)&&n!==seen.at(-1)?.n)seen.push({n,history});}).observe(document.body,{subtree:true,childList:true,characterData:true});
   });
-  await page.getByRole('button',{name:'Advance',exact:true}).click();
+  await advance.click();
+  // A computer turn spans four accepted boards. Hold the first computer
+  // board for inspection even when capturing the preceding click is slow.
+  const firstComputer=page.getByText('Accepted step 2',{exact:true});
+  await expect.poll(async()=>{
+    await page.clock.runFor(16);
+    return firstComputer.isVisible();
+  },{intervals:[10]}).toBe(true);
+  await page.clock.runFor(48);
+  await expect(firstComputer).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-status')).toHaveText(/Current turn · Computer 2/);
+  await page.clock.resume();
   // Every accepted frame includes the package's settle/turn pause, so the
   // complete ordered batch can outlast the usual five-second UI assertion.
-  await expect(page.getByText('Accepted step 13',{exact:true})).toBeVisible({timeout:20000});
+  await expect(page.getByText('Accepted step 13',{exact:true})).toBeVisible({timeout:20000})
+    .then(()=>expect(advance).toBeEnabled());
   await expect(page.getByText('Reducer history 12',{exact:true})).toBeInViewport({ratio:1});
   const frames=await page.evaluate(()=>(window as any).__batchPaint as {n:number;history:number}[]);
   expect(frames.filter(frame=>frame.n>=2).map(frame=>frame.n)).toEqual(Array.from({length:12},(_,i)=>i+2));
@@ -271,8 +286,9 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await ensureMatchMenuOpen(page);
   const resign=page.getByRole('button',{name:'Resign',exact:true});
   await showFully(resign);
-  await resign.click();
-  await page.getByRole('dialog',{name:'Resign this match?'}).getByRole('button',{name:'Resign',exact:true}).click();
+  const confirm=page.getByRole('dialog',{name:'Resign this match?'}).getByRole('button',{name:'Resign',exact:true});
+  await resign.click().then(()=>expect(confirm).toBeInViewport({ratio:1}));
+  await confirm.click();
   await expect.poll(()=>savedMatch(page,id)).toMatchObject({status:'over',outcome:{kind:'loss'},turn_of_player_indices:null,move_count:13});
   const outcome=page.getByTestId('match-outcome');
   await outcome.scrollIntoViewIfNeeded();
