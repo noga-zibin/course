@@ -83,12 +83,13 @@ def normalize(path, platform, size, name):
 
 
 # The simulator offers different QuickType completions for the same text.
-# These rectangles contain only the two OS-proposed words. The quoted input,
+# Landscape iPad sometimes suggests completions for "reply" instead of "T".
+# Include its quoted suggestion in the exact crop there. The actual draft,
 # composer, keyboard boundary and all other controls remain in the full diff.
 PREDICTIONS = {
     "phone": (165, 529, 360, 555),
     "tablet": (378, 861, 618, 889),
-    "laptop": (655, 549, 942, 580),
+    "laptop": (420, 549, 942, 580),
 }
 
 
