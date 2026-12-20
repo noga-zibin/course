@@ -1,6 +1,19 @@
 appId: ${APP_ID}
 ---
-- launchApp
+# device.sh already launched the fixture on a fresh simulator. Bring it
+# forward without granting every permission or stopping it a second time.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          stopApp: false
+          permissions: {}
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp
 - runFlow:
     when:
       true: ${DEVICE == 'wide'}
@@ -62,7 +75,22 @@ appId: ${APP_ID}
           timeout: 30000
       - waitForAnimationToEnd
 - takeScreenshot: 02-keyboard
-- tapOn: 'Send'
+# A Send tap can reach the app while XCTest is still waiting for idle.
+# Tap once and rely on the keyboard and transcript checks below.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: 'Send'
+          enabled: true
+          retryTapIfNoChange: false
+          waitToSettleTimeoutMs: 500
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: 'Send'
 # On iOS Maestro can report a failed hideKeyboard after the keyboard has
 # already disappeared. Dismiss it with a tap in the transcript instead.
 - runFlow:

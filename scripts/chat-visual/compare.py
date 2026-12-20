@@ -121,11 +121,13 @@ def capture(device,stage,web):
                     bar=(0,image.height-42,width,image.height)
                     actual=image.crop(bar).tobytes()
                     if actual!=expected.crop(bar).tobytes():
-                        with Image.open(approved/'dark-navigation'/name) as dark:
-                            if dark.size==image.size and actual==dark.crop(bar).convert('RGB').tobytes():
-                                expected.paste(dark.crop(bar),bar)
-                            else:
-                                new_navigation=True
+                        for variant in ('dark-navigation', 'dark-navigation-2'):
+                            with Image.open(approved/variant/name) as dark:
+                                if dark.size==image.size and actual==dark.crop(bar).convert('RGB').tobytes():
+                                    expected.paste(dark.crop(bar),bar)
+                                    break
+                        else:
+                            new_navigation=True
                 diff=ImageChops.difference(expected,image)
                 # Keep the actual captures intact. The emulator varies the
                 # contrast of the system navigation icons. Quick Look shows
