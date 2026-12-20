@@ -20,6 +20,23 @@ def picker_error(image, split=True):
 
 
 def stale_chat_frame(key, image):
+    if key.startswith('platform-edge-rating+game-vote-down') or key == 'platform-saved-bulk+Select+Select all':
+        # The simulator can still show the rating prompt or an unchecked
+        # match after React has registered the updated controls. Look for
+        # the green Send button or filled checkbox. The green "You won"
+        # text alone has no solid block this tall.
+        scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
+        top, bottom = (160, 320) if key.startswith('platform-edge-rating') else (420, 800)
+        area = image.crop((0, top*scale, 210*scale, bottom*scale)).convert('RGB')
+        area = area.resize((210, bottom-top), Image.Resampling.BOX)
+        consecutive = 0
+        for y in range(area.height):
+            row = area.crop((0, y, area.width, y+1))
+            filled = sum(g>90 and g>r and g>2*b for r,g,b in row.getdata())
+            consecutive = consecutive+1 if filled >= 14 else 0
+            if consecutive >= 14:
+                return False
+        return True
     if key == 'platform-chat-games':
         return not picker_error(image)
     if key == 'platform-chat-calls-error':

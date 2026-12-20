@@ -99,7 +99,10 @@ export default function Paired(){
             await waitForLayout(()=>registered('What could be better?','')&&
               registered('Skip')&&!registered('game-vote-down'),'vote feedback form');
           }
-          if(command==='Select all'){
+          if(command.startsWith('What could be better?=')){
+            await waitForLayout(()=>registered('What could be better?',command.split('=')[1]),'game feedback text');
+          }
+          if(command==='Select all'&&['platform-saved-bulk','platform-saved-two'].includes(state)){
             const count=state==='platform-saved-two'?2:1;
             await waitForLayout(()=>registered(`Delete selected (${count})`)&&
               !registered('Delete selected (0)'),'selected match count');
