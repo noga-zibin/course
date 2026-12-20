@@ -76,7 +76,17 @@ assert Path('scratch/example').read_text() == 'input'
 assert set(os.environ) <= {'HOME', 'TMPDIR', 'LANG', 'PATH', 'PWD'}
 assert not any(Path(p).exists() for p in ('/proc', '/home', '/etc/passwd', '/opt', '/sys', '/run'))
 assert resource.getrlimit(resource.RLIMIT_FSIZE)[1] <= 8388608
-assert os.statvfs('.').f_files <= 512
+stat = os.statvfs('.')
+assert stat.f_files <= 512 and stat.f_blocks * stat.f_frsize <= 32 * 1024**2
+assert os.statvfs('/usr/bin/node').f_flag & os.ST_RDONLY
+try:
+    pid = os.fork()
+except PermissionError:
+    pass
+else:
+    if not pid:
+        os._exit(1)
+    raise AssertionError('Unexpected fork')
 for operation in (socket.socket, lambda: socket.socket(socket.AF_UNIX), lambda: open('/outside', 'w')):
     try:
         operation()
@@ -102,7 +112,17 @@ print(base64.b64encode(buf.getvalue()).decode())""", {}, {})['output']
     result = lab.simulate(draft, {"players": 1, "seed": 2, "script": "return start.ply;", "screenshot": True})
     assert isinstance(result, cli.ToolImage), str(result)[:400]
     assert cli.content_items(result)[1]['type'] == 'inputImage'
-    note('tools_ready')
+    try:
+        sandbox.run('node', "process.stdout.write('a'.repeat(70000))", {}, {})
+    except ValueError as error:
+        assert 'output limit' in str(error)
+    else:
+        raise AssertionError('Missing stdout limit')
+    start = time.monotonic()
+    assert 'error' in sandbox.run('python', 'import time; time.sleep(25)', {}, {})
+    elapsed = time.monotonic() - start
+    assert 11 <= elapsed < 16, 'Expected systemd to enforce the service deadline'
+    note('tools_ready', timeout_seconds=round(elapsed, 1))
 
 
 def main():
@@ -349,7 +369,16 @@ def run(work, sock, args):
         call_tool = options.get('call_tool')
         if call_tool:
             def measured_tool(name, arguments):
+                started = time.monotonic()
                 result = call_tool(name, arguments)
+                if name in {"run_draft_code", "inspect_asset", "simulate_draft", "inspect_draft",
+                            "patch_draft", "search_core"}:
+                    mode = arguments.get("runtime", arguments.get("format"))
+                    note("diagnostic_result", tool=name,
+                         mode=mode if mode in ("python", "node", "image", "svg", "pdf") else None,
+                         ok=not (isinstance(result, dict) and "error" in result),
+                         image=isinstance(result, cli.ToolImage),
+                         elapsed_ms=round((time.monotonic()-started)*1000))
                 if name in {'test_game_draft', 'test_game', 'make_game_materials'} and 'error' in result:
                     note('tool_diagnostic', name=name, detail=result['error'][:500])
                 if name not in dynamic_tools and not (isinstance(result, dict) and 'error' in result):
