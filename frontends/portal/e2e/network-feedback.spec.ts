@@ -53,14 +53,33 @@ test('opening a match from its card shows immediate feedback on both open contro
   await page.goto('/portal#matches');
   const card=page.getByTestId(`match-card-${match.id}`);
   const link=card.getByRole('link'),button=card.getByRole('button',{name:'Open match',exact:true});
-  await expect(link).toBeVisible();
-  const reads=await slowRequest(page,request=>request.method()==='GET'&&path(request)===`/matches/${match.id}`&&request.headers()['x-link-open']==='1');
-  await link.click();
-  await expect(spinner(link)).toBeVisible({timeout:1000});
-  await expect(button).toBeDisabled();
-  await button.dispatchEvent('click');
-  await expect(page.getByText('Your lobby is ready',{exact:true})).toBeVisible();
-  expect(reads()).toBe(1);
+  await card.scrollIntoViewIfNeeded();
+  await expect(link).toBeInViewport({ratio:1});
+  await expect(button).toBeInViewport({ratio:1});
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  let reads=0;
+  await page.route(url=>url.pathname===`/matches/${match.id}`,async route=>{
+    const request=route.request();
+    if(request.method()==='GET'&&request.headers()['x-link-open']==='1'){
+      reads++;
+      await held;
+    }
+    await route.fallback();
+  });
+  try{
+    await link.click();
+    await expect(spinner(link)).toBeVisible({timeout:1000});
+    await expect(spinner(link)).toBeInViewport({ratio:1});
+    await expect(spinner(button)).toBeInViewport({ratio:1});
+    await expect(button).toBeDisabled();
+    await button.dispatchEvent('click');
+    release();
+    const lobby=page.getByText('Your lobby is ready',{exact:true});
+    await lobby.scrollIntoViewIfNeeded();
+    await expect(lobby).toBeInViewport({ratio:1});
+    expect(reads).toBe(1);
+  }finally{release();}
 });
 
 test('seeking match history shows immediate feedback while the frame loads',async({page,request})=>{

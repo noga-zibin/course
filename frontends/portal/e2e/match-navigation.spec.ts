@@ -199,8 +199,10 @@ test('online matches use the shared navigation and retain their public game thro
     await expect(backToMatches(page)).toHaveCount(0);
     await activate(page.getByTestId('match-menu-button'),isMobile);
     await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toBeVisible();
-    await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
     await expect(matchesNavigation(page)).toBeVisible();
+    const gameTitle=page.getByRole('heading',{name,exact:true});
+    await gameTitle.scrollIntoViewIfNeeded();
+    await expect(gameTitle).toBeInViewport({ratio:1});
     await expect(page.getByText(/^(?:Public match|Invite only)$/)).toHaveCount(0);
     await page.screenshot({path:info.outputPath(`online-navigation-${viewport.width}.png`)});
 
@@ -247,7 +249,9 @@ test('single-player matches use the shared navigation and resume the played boar
     await expect(page.getByText(/^(?:On this device|Saved on this device)$/)).toHaveCount(0);
     await expect(matchesNavigation(page)).toHaveCount(0);
     await activate(page.getByTestId('match-menu-button'),isMobile);
-    await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();
+    const cloudStatus=page.getByRole('dialog',{name:'Match menu',exact:true}).getByText('Saved in the cloud',{exact:true});
+    await cloudStatus.scrollIntoViewIfNeeded();
+    await expect(cloudStatus).toBeInViewport({ratio:1});
     await expect(matchesNavigation(page)).toHaveCount(1);
     await activate(matchesNavigation(page),isMobile);
     await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toHaveCount(0);
@@ -260,7 +264,9 @@ test('single-player matches use the shared navigation and resume the played boar
     await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
     await expect(matchesNavigation(page)).toHaveCount(0);
     await activate(page.getByTestId('match-menu-button'),isMobile);
-    await expect(page.getByText('1 move · 2 players · Pass and play',{exact:true})).toBeVisible();
+    const moveCount=page.getByText('1 move · 2 players · Pass and play',{exact:true});
+    await moveCount.scrollIntoViewIfNeeded();
+    await expect(moveCount).toBeInViewport({ratio:1});
     await activate(page.getByTestId('portal-drawer').getByRole('button',{name:'Close dialog',exact:true}),isMobile);
     await expect(matchesNavigation(page)).toHaveCount(0);
     await expect(backToMatches(page)).toHaveCount(0);

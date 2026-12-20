@@ -88,6 +88,9 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await expect(matchMenu(page).getByText('1 move · 2 players · Pass and play',{exact:true})).toBeVisible();
   await expect(matchMenu(page).getByText('Game in progress',{exact:true})).toBeVisible();
   await expect(matchMenu(page).getByText('Current turn',{exact:true})).toBeVisible();
+  const moveCount=matchMenu(page).getByText('1 move · 2 players · Pass and play',{exact:true});
+  await moveCount.scrollIntoViewIfNeeded();
+  await expect(moveCount).toBeInViewport({ratio:1});
   await matchMenu(page).getByRole('button',{name:'How to play',exact:true}).click();
   await expect(page.getByTestId('game-instructions')).toContainText(game.game_logic_rules);
   await page.getByRole('dialog',{name:'How to play',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
