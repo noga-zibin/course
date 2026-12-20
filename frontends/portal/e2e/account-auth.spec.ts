@@ -191,6 +191,14 @@ async function openLinkConfirmation(page:Page){
   return confirmation;
 }
 
+async function showLinkMethod(page:Page,label:'Email'|'Phone number'){
+  const field=page.getByRole('textbox',{name:label,exact:true});
+  const send=page.getByRole('button',{name:'Send code',exact:true});
+  await page.getByRole('button',{name:`Continue with: ${label}`,exact:true}).click()
+    .then(()=>showFully(field));
+  await expect(send).toBeInViewport({ratio:1});
+}
+
 for(const method of ['email','phone'] as const)test(`linking ${method} confirms first, stays on the same account, and shows the verified balance`,async({page,request},info)=>{
   const user=await createUser(request,`Auth ${method} fixture`);await seedAccounts(page,[user]);await verifiedSignInFixtures(page,[user]);
   const identifier=method==='email'?'player@example.test':'+12025550123';
@@ -211,18 +219,22 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     await expect(page.getByRole('button',{name:'Continue with: Guest',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Continue as guest',exact:true})).toHaveCount(0);
     const label=method==='email'?'Email':'Phone number';
-    await page.getByRole('button',{name:`Continue with: ${label}`,exact:true}).click();
+    await showLinkMethod(page,label);
     if(method==='phone'&&attempt===0){
       const number=page.getByRole('textbox',{name:label,exact:true});
-      await page.getByRole('button',{name:'Choose phone country or region',exact:true}).click();
-      await page.getByRole('textbox',{name:'Search countries or regions',exact:true}).fill('United States');
-      await page.getByRole('button',{name:'United States (+1)',exact:true}).click();
+      const search=page.getByRole('textbox',{name:'Search countries or regions',exact:true});
+      const country=page.getByRole('button',{name:'United States (+1)',exact:true});
+      await page.getByRole('button',{name:'Choose phone country or region',exact:true}).click().then(()=>showFully(search));
+      await search.fill('United States').then(()=>showFully(country));
+      await country.click().then(()=>showFully(number));
       await expect(page.getByText('Local numbers use +1. For another country, include + and the country code.')).toBeVisible();
       await number.fill('123');
-      await page.getByRole('button',{name:'Send code',exact:true}).click();
       const error=page.getByTestId('verification-request-error');
       const retry=page.getByRole('button',{name:'Send code',exact:true});
-      await showFully(retry);
+      await retry.click().then(async()=>{
+        await error.waitFor({state:'visible'});
+        await showFully(retry);
+      });
       await expect(error).toBeInViewport({ratio:1});
       await expect(error).toHaveText('Enter a valid phone number. For another country, include + and the country code.');
       expect(await error.evaluate(node=>node.previousElementSibling?.querySelector('input')?.getAttribute('aria-label'))).toBe(label);
@@ -233,7 +245,8 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
       await page.getByRole('textbox',{name:label,exact:true}).fill(identifier);
     }
     const started=page.waitForRequest(req=>new URL(req.url()).pathname===`/auth/${method}/start`);
-    await page.getByRole('button',{name:'Send code',exact:true}).click();
+    const resend=page.getByRole('button',{name:'Use another address or resend',exact:true});
+    await page.getByRole('button',{name:'Send code',exact:true}).click().then(()=>showFully(resend));
     expect((await started).postDataJSON()).toEqual(method==='phone'?{phone_number:identifier,delivery_method:'sms'}:{email:identifier});
     const code=page.getByRole('textbox',{name:'Verification code',exact:true});
     await expect(code).toHaveJSProperty('type','text');
@@ -306,8 +319,8 @@ test('verified-account Google linking requires confirmation, ignores closed call
   await openLinkConfirmation(page);
   await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await page.evaluate(id=>{(window as any).__testGoogle.token=id;},user.id);
-  await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
-  await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click();
+  await showLinkMethod(page,'Email');
+  await showLinkMethod(page,'Phone number');
   await expect(page.getByRole('button',{name:'Continue with: Google',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click()
     .then(()=>expect(page.getByText('Google login verified and linked.')).toBeVisible());
