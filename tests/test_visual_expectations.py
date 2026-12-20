@@ -331,3 +331,27 @@ def test_known_action_exception_cannot_hide_unexpected_failure():
     assert not action_advisory('laptop','android',{},['boards'])
     assert not action_advisory('laptop','android',{'key':'platform-reactions','failure':'stale'},
                                ['boards','platform-reactions'])
+
+
+def test_post_release_timings_include_queue_and_distinguish_advisories(capsys):
+    spec = spec_from_file_location("timing", ROOT / "scripts/visual-expect/timing.py")
+    timing = module_from_spec(spec)
+    spec.loader.exec_module(timing)
+    run = dict(created_at="2026-12-20T10:00:00Z", updated_at="2026-12-20T10:31:10Z",
+               status="completed", run_attempt=1)
+    jobs = [dict(name=name, created_at="2026-12-20T10:01:00Z", started_at="2026-12-20T10:03:04Z",
+                 completed_at="2026-12-20T10:15:09Z", conclusion="success", steps=[])
+            for name in timing.REQUIRED]
+    assert len(jobs) == len(set(timing.REQUIRED)) == 23
+    assert timing.summary(run, jobs, None) == 0
+    output = capsys.readouterr().out
+    assert "31m 10s" in output and "0 of 23 jobs need review" in output
+    assert "paired / capture (ios, laptop) | success | 2m 04s | 12m 05s" in output
+    jobs[0]["steps"] = [dict(name="Report-only screenshot differences", conclusion="success")]
+    assert timing.summary(run, jobs, None) == 0
+    assert "1 of 23 jobs need review" in capsys.readouterr().out
+    jobs[1]["steps"] = [dict(name="Post-release visual warning", conclusion="success")]
+    jobs[2]["conclusion"] = "skipped"
+    jobs[3]["conclusion"] = "failure"
+    assert timing.summary(run, jobs[:-1], None) == 4
+    assert "5 of 23 jobs need review" in capsys.readouterr().out

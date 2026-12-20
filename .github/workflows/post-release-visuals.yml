@@ -50,12 +50,15 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/visual-expect/timing.py
+          sparse-checkout-cone-mode: false
       - name: Summarize visual checks
         env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          echo 'Review visual-phone, visual-tablet and visual-laptop.' >> "$GITHUB_STEP_SUMMARY"
-          jq -r 'to_entries[] | "\(.key) — \(.value.result)"' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"
-          if ! jq -e 'all(.[]; .result == "success")' <<< "$RESULTS" >/dev/null; then
-            echo "::warning::Some post-release visual checks did not complete successfully."
-          fi
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: python3 scripts/visual-expect/timing.py "$GITHUB_RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Post-release visual warning
+        if: failure()
+        run: echo "::warning::Review the screenshot job summary and affected device artifacts."

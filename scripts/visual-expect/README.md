@@ -16,6 +16,9 @@ receipt. The comparison jobs use the scenario order published by the bundle
 so they can run alongside the sheet generator. Both must finish.
 
 Measure from workflow creation through the final summary, including runner queues.
+The Visual expectations summary shows the elapsed time when the summary runs.
+For the final duration run `python3 scripts/visual-expect/timing.py RUN_ID`
+once the workflow finishes. Use only first attempts to assess stability.
 Check every device job, report-only warning and comparison artifact. Workflow
 success alone does not establish a clean run. Leave checks post-release until
 repeated complete runs have no failures or unexplained differences and take
