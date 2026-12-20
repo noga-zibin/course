@@ -1,5 +1,6 @@
 import React from 'react';
 import {ScrollView,View,useWindowDimensions} from 'react-native';
+import {PageContent} from './src/ui/PageLayout';
 import {Context} from './src/ui/context';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BugButton} from './src/ui/BugButton';
@@ -142,21 +143,24 @@ export function Extra({state}){
        <PortalDrawerItems account={account} selected="games" baseUrl={p.baseUrl} ready unread={3}
          attention={{matches:1,feedback:2,chats:1,calls:2,streak:1}}/>
      </Dialog>:
+     state.startsWith('today-')?<ScrollView><PageContent page="daily-seed"><DailySeedPage/></PageContent></ScrollView>:
+     state.startsWith('record')?<ScrollView><PageContent page="record"><PlayerRecord/></PageContent></ScrollView>:
+     state.startsWith('approvals')?<ScrollView><PageContent page="approvals"><Approvals selected="" onSelect={noop}/></PageContent></ScrollView>:
+     state.startsWith('build')?<ScrollView><PageContent page="build"><Build selected="" onSelect={noop} readable={false} onGame={noop}/></PageContent></ScrollView>:
+     state==='catalog'?<ScrollView><PageContent page="games"><Catalog viewport={viewport}/></PageContent></ScrollView>:
+     state.startsWith('leaders')?<ScrollView><PageContent page="leaderboard"><Leaderboard/></PageContent></ScrollView>:
+     state.startsWith('shop')?<ScrollView><PageContent page="store"><Store/></PageContent></ScrollView>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
        {['start','storage','invitation'].includes(state)?<EntryState state={state}/>:
         state==='automatic'?<AutomaticSettings base={p.baseUrl} id={state}/>:
         state.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} id={state}/>:
         state==='acquisition'?<AcquisitionTables locale="en-US" data={{total:14,sources:{match:4,chat:3,direct:7},logins:{apple:5,google:5,email:2,none:2}}}/>:
-        state.startsWith('today-')?<DailySeedPage/>:
         state.startsWith('safety')?<SafetyReport reference="test" player="peer"/>:
         state.startsWith('avatars')?<AvatarPicker/>:
         state.startsWith('preferences')?<NotificationPreferences/>:
-        state.startsWith('record')?<PlayerRecord/>:
-        state.startsWith('approvals')?<Approvals selected="" onSelect={noop}/>:
-        state.startsWith('build')||state==='detail'?<Build selected={state==='detail'?id:''} onSelect={noop} readable={false} onGame={noop}/>:
-        state==='catalog'?<Catalog viewport={viewport}/>:state==='search'?<GameSearch/>:
-        state==='instructions'?<><Title>{game.name}</Title><GameInstructions game={{...game,tutorial_text:game.description}}/></>:
-        state.startsWith('leaders')?<Leaderboard/>:state.startsWith('shop')?<Store/>:null}
+        state==='detail'?<Build selected={id} onSelect={noop} readable={false} onGame={noop}/>:
+        state==='search'?<GameSearch/>:
+        state==='instructions'?<><Title>{game.name}</Title><GameInstructions game={{...game,tutorial_text:game.description}}/></>:null}
      </ScrollView>}
   </Context.Provider>;
 }

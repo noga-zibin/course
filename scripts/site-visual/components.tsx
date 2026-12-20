@@ -3,6 +3,7 @@
 import React from 'react';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {View,ScrollView} from 'react-native';
+import {PageContent} from './src/ui/PageLayout';
 import {AccountDialog} from './src/ui/AccountDialog';
 import Svg,{Circle} from 'react-native-svg';
 import {Context} from './src/ui/context';
@@ -123,7 +124,7 @@ function Boards(){
 
 function Guests(){
   return <Context.Provider value={{...context,p:{...context.p,account:null}}}>
-    <DailySeedPage/>
+    <PageContent page="daily-seed"><DailySeedPage/></PageContent>
     <Chats initialRoom="" friend="" friendCode="" onCall={()=>{}} openInvite={async()=>{}}/>
     <Calls onCall={()=>{}} onMessage={()=>{}}/>
   </Context.Provider>;
@@ -144,7 +145,7 @@ function SeedState(){
     },
   };
   return <Context.Provider value={{...context,p:{...context.p,actions}}}>
-    {state==='seed-error'?<DailySeedPage/>:state==='seed-loading'||state==='seed-failed'?
+    {state==='seed-error'?<PageContent page="daily-seed"><DailySeedPage/></PageContent>:state==='seed-loading'||state==='seed-failed'?
       <DailySeedLeaderboardDialog visible onClose={()=>{}}/>:
       <View style={{gap:20}}>
         {[{ranked:false},{ranked:true,cloud_pending:true},{ranked:true,yesterday:true},{ranked:true}].map((row,i)=>
@@ -195,9 +196,10 @@ function PlatformState(){
   </ScrollView>;
   if(mode.startsWith('chat-'))return <ChatState mode={mode} p={p} match={match}/>;
   return <Context.Provider value={{...context,p}}>
-    {mode==='guest-store'?<Store/>:mode==='guest-build'?
-      <Build selected="" onSelect={()=>{}} readable={false} onGame={()=>{}}/>:
-      mode==='guest-approvals'?<Approvals selected="" onSelect={()=>{}}/>:p.matchDeletion||mode==='guest-matches'||mode==='more'?<Matches/>:
+    {mode==='guest-store'?<PageContent page="store"><Store/></PageContent>:mode==='guest-build'?
+      <PageContent page="build"><Build selected="" onSelect={()=>{}} readable={false} onGame={()=>{}}/></PageContent>:
+      mode==='guest-approvals'?<PageContent page="approvals"><Approvals selected="" onSelect={()=>{}}/></PageContent>:
+      p.matchDeletion||mode==='guest-matches'||mode==='more'?<PageContent page="matches"><Matches/></PageContent>:
       mode==='picker'||mode==='reactions'?<MatchReactions match={match}
         chat={picker?actions=><View style={{padding:14}}>{actions}</View>:undefined}
         openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}/>:
@@ -255,10 +257,11 @@ function SavedCases({mode,p,match}){
     }
   };
   return <Context.Provider value={{...context,p:store,run}}>
-    <ScrollView contentContainerStyle={{gap:16}}>
-      {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:mode==='result'?
-        <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>:<Matches/>}
-    </ScrollView>
+    {mode==='result'?
+      <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>:
+      <ScrollView><PageContent page={guest?'games':record?'record':'matches'}>
+        {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches/>}
+      </PageContent></ScrollView>}
   </Context.Provider>;
 }
 
@@ -361,18 +364,20 @@ function EdgeState({mode,p,match}){
       notificationCursor:'next',selectedMatch:waiting,network:mode!=='undo-offline'&&mode!=='download'}};
   return <Context.Provider value={value}>
     {['download','stakes'].includes(mode)?<GameDetail viewportHeight={window.innerHeight}/>:
-      mode.startsWith('approvals-')?<Approvals selected={mode==='approvals-list'?'':'sample'} onSelect={()=>{}}/>:
+      mode==='approvals-list'?<PageContent page="approvals"><Approvals selected="" onSelect={()=>{}}/></PageContent>:
+      mode.startsWith('approvals-')?<Approvals selected="sample" onSelect={()=>{}}/>:
       ['switch','unlink','edit','region'].includes(mode)?<AccountDialog visible onClose={()=>{}}/>:
-      mode==='unavailable'?<Store/>:scheduled?<AccountDeletionBanner/>:
-      mode==='visitor'||mode==='records'?<><PlayerRecord/><Leaderboard/></>:
-      mode==='seed'?<DailySeedPage/>:
+      mode==='unavailable'?<PageContent page="store"><Store/></PageContent>:scheduled?<AccountDeletionBanner/>:
+      mode==='visitor'||mode==='records'?<><PageContent page="record"><PlayerRecord/></PageContent>
+        <PageContent page="leaderboard"><Leaderboard/></PageContent></>:
+      mode==='seed'?<PageContent page="daily-seed"><DailySeedPage/></PageContent>:
       mode==='counted'||mode==='streak'?<DailyBadge onBalanceChanged={()=>{}}/>:
       mode==='invites'?<><JoinWithCodePanel/><PreviousOpponents match={match}/></>:
       mode==='rating'?<GameVoteCard gameTitle="Tic-tac-toe" match={{...match,status:'over',end_reason:'finished'}}/>:
       mode.startsWith('sharing')?<SharingState mode={mode} base={p.baseUrl} id={p.account.id}/>:
       mode==='permissions'?<NotificationPreferences/>:
       mode==='inbox'?<NotificationInbox visible onClose={()=>{}} onOpen={async()=>{}}/>:
-      mode.startsWith('analytics')?<Analytics/>:
+      mode.startsWith('analytics')?<PageContent page="analytics"><Analytics/></PageContent>:
       <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>}
   </Context.Provider>;
 }

@@ -54,16 +54,10 @@ cases = cases.replace("selectedMatch:local};","""selectedMatch:mode==='payout'?
 # MatchStage needs a bounded parent, as in the app. Inside a ScrollView it
 # can use its own initial canvas height to measure the available space.
 stage="""<MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>"""
-result_branch="mode==='result'?\n        "+stage+":<Matches/>"
+result_branch="mode==='result'?\n      "+stage
 assert cases.count(result_branch)==1
-cases=cases.replace(result_branch, "<Matches/>")
-catalog="""<ScrollView contentContainerStyle={{gap:16}}>
-      {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches/>}
-    </ScrollView>"""
-assert catalog in cases
-cases=cases.replace(catalog, """{['result','payout','timer','version'].includes(mode)?
-      """+stage.replace('<MatchStage ', "<MatchStage menuOpen={mode==='payout'||mode==='timer'} ")+
-      ":"+catalog+"}")
+cases=cases.replace(result_branch, "['result','payout','timer','version'].includes(mode)?\n      "+
+                    stage.replace('<MatchStage ', "<MatchStage menuOpen={mode==='payout'||mode==='timer'} "))
 cases = cases.replace("'unlink','edit','region'", "'unlink','edit','edit-offline','edit-disconnect','region'").replace("network:online&&mode!=='undo-offline'", "network:online&&mode!=='edit-offline'&&mode!=='undo-offline'")
 cases = cases.replace('canvas.toDataURL()',json.dumps(png(icon)))
 backgrounds = json.loads(Path('static/backgrounds/catalog.json').read_text())
