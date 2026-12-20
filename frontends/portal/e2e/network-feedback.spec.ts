@@ -165,7 +165,7 @@ test('retrying previous opponents keeps the button visible and prevents a second
   const error=page.getByText('Could not load previous opponents.',{exact:true});
   await page.goto(`/portal#match=${match.id}`).then(()=>error.waitFor());
   await expect(retry).toBeVisible();
-  await retry.scrollIntoViewIfNeeded();
+  await showFully(retry);
   await expect(error).toBeInViewport({ratio:1});
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);

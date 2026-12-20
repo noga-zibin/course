@@ -43,7 +43,10 @@ test('destination navigation resets scrolling after a long saved-game list witho
   // the Play action is below the cover, so check the reset before scrolling.
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
   await expect(challenge.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
-  await showFully(page.getByTestId('recentGames').getByRole('button',{name:'Play',exact:true}));
+  const recent=page.getByTestId('recentGames');
+  // Center the card body so the artwork and the separate action both fit.
+  await showFully(recent.getByRole('link',{name:/^Play /}));
+  await expect(recent.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:'Preferences',exact:true})).toHaveCount(0);
 });
 
