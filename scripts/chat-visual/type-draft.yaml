@@ -1,0 +1,16 @@
+appId: ${APP_ID}
+---
+# XCTest can report successful input while the composer is still unfocused.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: chat-keyboard-open
+          timeout: 30000
+# Give iOS time to unshift after T. Use the same keystrokes on recovery
+# so QuickType receives the same input sequence in both paths.
+- inputText: 'T'
+- waitForAnimationToEnd
+- inputText: 'yping a reply'
