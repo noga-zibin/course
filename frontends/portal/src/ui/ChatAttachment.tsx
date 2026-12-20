@@ -56,13 +56,14 @@ export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:stri
         {movie&&!mediaError&&<video src={src} controls playsInline autoPlay aria-label={name}
           onError={()=>setMediaError(copyText('This video could not be played.'))}
           style={{width:'100%',height:0,flexGrow:1,objectFit:'contain'}}/>}
-        {attachment.format==='pdf'&&<iframe src={src} title={name} style={{width:'100%',height:0,flexGrow:1,border:0}}/>}
         {attachment.format==='audio'&&<audio src={src} controls aria-label={name}
           onError={()=>setMediaError(copyText('This audio could not be played.'))}/>}
         {attachment.format==='text'&&<pre style={{color:'white',whiteSpace:'pre-wrap',overflowWrap:'anywhere',overflow:'auto'}}>{attachment.text}</pre>}
         {!!mediaError&&<Notice error>{mediaError}</Notice>}
-        {kind==='file'&&attachment.format==='other'&&<Notice>{copyText('Download this file to open it on your device.')}</Notice>}
+        {kind==='file'&&(attachment.format==='other'||(attachment.format==='pdf'&&navigator.pdfViewerEnabled===false))&&<Notice>{copyText('Download this file to open it on your device.')}</Notice>}
         {(kind==='file'||mediaError)&&<a href={src} download={name} style={{color:'white'}}>{copyText('Download')} {name}</a>}
+        {/* Keep Download beside the filename even if the browser paints an empty PDF frame. */}
+        {attachment.format==='pdf'&&<iframe src={src} title={name} style={{width:'100%',height:0,flexGrow:1,border:0}}/>}
       </>:error?<><Notice error>{error}</Notice><Button compact secondary onPress={show}>{copyText('Retry attachment')}</Button></>:
         <Notice busy>{copyText('Loading attachment…')}</Notice>}
     </Dialog>}

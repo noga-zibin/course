@@ -724,7 +724,15 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   const download=page.getByRole('link',{name:'Download notes.pdf',exact:true});
   await page.getByRole('button',{name:'notes.pdf',exact:true}).click().then(()=>download.waitFor({state:'visible'}));
   await expect(page.getByRole('heading',{name:'notes.pdf',exact:true})).toBeVisible();
-  await expect(page.locator('iframe[title="notes.pdf"]')).toHaveAttribute('src',/^blob:/);
+  const pdf=page.locator('iframe[title="notes.pdf"]');
+  await expect(pdf).toHaveAttribute('src',/^blob:/);
+  await expect(pdf).toBeInViewport({ratio:1});
+  if(await page.evaluate(()=>navigator.pdfViewerEnabled===false)){
+    await expect(page.getByText('Download this file to open it on your device.',{exact:true})).toBeInViewport({ratio:1});
+  }
+  await expect(download).toHaveAttribute('href',(await pdf.getAttribute('src'))!);
+  const frameBox=(await pdf.boundingBox())!,linkBox=(await download.boundingBox())!;
+  expect(linkBox.y+linkBox.height).toBeLessThanOrEqual(frameBox.y);
   await expect(download).toHaveAttribute('download','notes.pdf');
   await expect(download).toBeInViewport({ratio:1});
   const bytes=await download.evaluate(async link=>{
