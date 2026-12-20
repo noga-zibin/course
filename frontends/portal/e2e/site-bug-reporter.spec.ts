@@ -79,14 +79,15 @@ for(const scenario of ['standalone tab','Portal tab','permission denied','differ
     const portal=scenario==='Portal tab';
     if(portal)await stubAccountCatalog(page.context());
     if(portal)await loginAs(page,await createUser(request,uniqueName('Portal tab reporter')));
-    await page.goto(portal?'/portal#games':'/site-bug-fixture');
-    if(portal)await waitForAccountCatalog(page);
+    if(portal)await page.goto('/portal#games').then(()=>waitForAccountCatalog(page));
+    else await page.goto('/site-bug-fixture');
     if(portal)await expect(page.locator('#site-bug-button')).toHaveCount(0);
     if(!portal&&scenario!=='private content')await page.locator('input[type=password]').evaluate(node=>node.remove());
     const bug=page.getByRole('button',{name:label,exact:true});
     if(isMobile)await bug.tap();else await bug.click();
     const image=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
     await expect(image).toBeVisible();
+    if(portal)await expect(image).toBeInViewport({ratio:1});
     const pixel=await image.evaluate(async node=>{
       const image=node as HTMLImageElement;
       await image.decode();

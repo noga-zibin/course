@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {showFully,stubEmptyInbox} from './helpers';
+import {expectTurnName,showFully,stubEmptyInbox} from './helpers';
 import {expect,test,type Page} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createGame,createUser,currentMatchId,loginAs,selectDrawerItem,uniqueName} from './helpers';
@@ -540,6 +540,8 @@ test('people can watch an active player and manage guest blocking from Account',
   await dialog.getByRole('button',{name:'Watch '+gameName,exact:true}).click();
   await expect(page).toHaveURL(/#match=|\/match\/[a-z]+$/);
   expect(await currentMatchId(page)).toBe(match.id);
+  await expectTurnName(page,opponent.display_name);
+  await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
 
   await openPeople();
   await openPlayer(player);

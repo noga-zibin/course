@@ -216,6 +216,7 @@ test('header Back and Forward follow browser page history and skip dialogs',asyn
   await expect(page).toHaveURL(/#matches$/);
   await expect(back).toBeEnabled();
   await page.getByTestId('toolbar-account').click();
+  await showFully(page.getByRole('dialog').getByRole('heading',{name:'Header history',exact:true}));
   await closeTopDialog(page);
   await expect(page).toHaveURL(/#matches$/);
   await expect(forward).toHaveCount(0);
