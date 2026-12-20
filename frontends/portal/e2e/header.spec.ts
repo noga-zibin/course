@@ -141,6 +141,43 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   }
 });
 
+test('header Back follows browser page history and skips dialogs',async({page,request})=>{
+  await loginAs(page,await createUser(request,'Header history'));
+  await stubEmptyInbox(page);
+  await page.setViewportSize({width:320,height:720});
+  await page.goto('/portal');
+
+  const back=page.getByTestId('toolbar-back');
+  await expect(page.getByRole('heading',{name:'Games',exact:true})).toBeVisible();
+  await expect(back).toBeDisabled();
+  await expect(back).toHaveAccessibleName('Back');
+  await expect(page.getByTestId('toolbar-brand')).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('toolbar-brand').getByText('BuildPlay',{exact:true})).toHaveCount(0);
+
+  await openMatchMenu(page);
+  await page.getByTestId('header-matches').click();
+  await expect(page).toHaveURL(/#matches$/);
+  await expect(back).toBeEnabled();
+  await page.getByTestId('toolbar-account').click();
+  await closeTopDialog(page);
+  await expect(page).toHaveURL(/#matches$/);
+
+  await openMatchMenu(page);
+  await page.getByTestId('header-store').click();
+  await expect(page).toHaveURL(/#store$/);
+  await expect(page.getByTestId('toolbar-account')).toBeInViewport({ratio:1});
+  await back.click();
+  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+
+  await page.goForward();
+  await expect(page.getByRole('heading',{name:'Store',exact:true})).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  await back.click();
+  await expect(page.getByRole('heading',{name:'Games',exact:true})).toBeVisible();
+  await expect(back).toBeDisabled();
+});
+
 test('the drawer shows account attention counts and hides cleared badges',async({page,request})=>{
   await loginAs(page,await createUser(request,'Menu badge fixture'));
   await page.setViewportSize({width:390,height:844});

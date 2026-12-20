@@ -3,7 +3,8 @@ import {drawerItemCount,drawerItems,type DrawerItemId} from '../core/presentatio
 import {badgeColor,CountBadge} from './CountBadge';
 import {PresenceDot} from './Presence';
 import React,{useId,useState} from 'react';
-import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
+import {Image,Platform,Pressable,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type {Account,AttentionCounts} from '../core/types';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 import {copyText,unreadMessageLabel} from '../platform/i18n';
@@ -15,7 +16,7 @@ import {DOCKED_REPORT_BUTTON_WIDTH} from './bugPosition';
 const drawerRowGap=5;
 
 type Actions={account:Account|null;baseUrl:string;unread:number;ready:boolean;onAccount:()=>void;onNotifications:()=>void;onStore:()=>void};
-function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false,only}:{compact?:boolean;only?:'notifications'|'account'|'store'}&Actions){
+function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false,tight=false,only}:{compact?:boolean;tight?:boolean;only?:'notifications'|'account'|'store'}&Actions){
   const description=useId();
   const [failed,setFailed]=useState('');
   let picture='';
@@ -26,7 +27,7 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     const hint=bell?(unread?copyText('Unread notifications: {v0}',{v0:unread}):undefined):store?undefined:account?.display_name;
     return <Pressable key={kind} testID={`${compact?'toolbar':'header'}-${kind}`} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
       {...(Platform.OS==='web'&&hint?{'aria-describedby':description+kind}:{})} disabled={!ready} onPress={bell&&account?onNotifications:store?onStore:onAccount}
-      style={({pressed})=>[compact?s.iconButton:s.row,pressed&&s.pressed]}>
+      style={({pressed})=>[compact?s.iconButton:s.row,tight&&s.tightButton,pressed&&s.pressed]}>
       <View style={s.icon}>{!bell&&!store&&picture&&failed!==picture?<Image source={{uri:picture}} onError={()=>setFailed(picture)} accessible={false} style={s.avatar}/>:<NavigationGlyph kind={kind} color={bell && unread > 0 ? badgeColor : undefined}/>}
         {kind==='account'&&<PresenceDot id={account?.canonical_user_id||account?.id} overlay/>}{bell&&<CountBadge count={unread}/>}</View>
       {!compact&&<Text style={s.text}>{label}</Text>}
@@ -34,29 +35,41 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     </Pressable>;
   })}</>;
 }
-export function ToolbarLinks({onMatchChat,onGames,short,centered,turnStatus,clock,reportControls,...actions}:Actions&{
-  onMatchChat?:()=>void;onGames:()=>void;short:boolean;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
+export function ToolbarLinks({onMatchChat,onGames,onBack,canGoBack,centered,turnStatus,clock,reportControls,...actions}:Actions&{
+  onMatchChat?:()=>void;onGames:()=>void;onBack:()=>void;canGoBack:boolean;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
 }){
+  const {width}=useWindowDimensions(),insets=useSafeAreaInsets();
+  const safeWidth=width-insets.left-insets.right;
+  const short=safeWidth<(onMatchChat?480:390)||Boolean(onMatchChat&&safeWidth>=640&&safeWidth<760);
+  const tight=safeWidth<336;
+  const buttonWidth=tight?s.tightButton.width:s.iconButton.width;
   const markSize=centered?18:28;
+  const backLabel=pageLabels.back();
+  const backDisabled=!actions.ready||!canGoBack;
+  const back=<Pressable testID="toolbar-back" accessibilityRole="button" accessibilityLabel={backLabel} disabled={backDisabled}
+    onPress={onBack} style={({pressed})=>[s.iconButton,tight&&s.tightButton,centered&&s.centerBack,pressed&&s.pressed,backDisabled&&s.disabled]}>
+    <NavigationGlyph kind="back"/>
+  </Pressable>;
   const brand=<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
     testID="toolbar-brand" onPress={onGames} style={({pressed})=>[s.brand,centered&&s.centerBrand,pressed&&s.pressed]}>
     <Image accessible={false} source={require('../../assets/home-mark.png')} style={{width:markSize,height:markSize}}/>{!short&&<Text numberOfLines={1} style={s.wordmark}>BuildPlay</Text>}
     {centered&&<Text numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
   </Pressable>;
-  const actionWidth=onMatchChat?3*s.iconButton.width+2*DOCKED_REPORT_BUTTON_WIDTH:2*s.iconButton.width+DOCKED_REPORT_BUTTON_WIDTH;
+  const actionWidth=onMatchChat?4*buttonWidth+2*DOCKED_REPORT_BUTTON_WIDTH:3*buttonWidth+DOCKED_REPORT_BUTTON_WIDTH;
   return <View pointerEvents="box-none" style={[s.toolbar,centered?s.wideToolbar:{minWidth:actionWidth+markSize+2*s.brand.paddingHorizontal}]}>
     {centered?<View pointerEvents="box-none" style={s.toolbarCenter}>
       {brand}
+      {back}
       {turnStatus&&(Platform.OS==='web'
         ? <span data-testid="history-status" aria-live="polite" title={turnStatus} dir="auto"
             style={{...s.turnStatus,lineHeight:'13px',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{turnStatus}</span>
         : <Text testID="history-status" accessibilityLiveRegion="polite" numberOfLines={2} style={s.turnStatus}>{turnStatus}</Text>)}
-    </View>:brand}
+    </View>:<>{back}{brand}</>}
     {centered?clock:<View style={{flex:1}}/>}
     {onMatchChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')}
-      style={s.iconButton} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
+      style={[s.iconButton,tight&&s.tightButton]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
     {reportControls}
-    <AccountActions {...actions} compact/>
+    <AccountActions {...actions} compact tight={tight}/>
   </View>;
 }
 type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals'|'analytics';
@@ -119,6 +132,7 @@ const s=StyleSheet.create({
   toolbar:{flex:1,minWidth:0,height:44,alignSelf:'flex-start',flexDirection:'row',alignItems:'center'},
   wideToolbar:{position:'absolute',left:0,right:0,top:0,justifyContent:'flex-end'},
   toolbarCenter:{position:'absolute',left:'50%',marginLeft:-170,width:340,height:44,alignItems:'center',justifyContent:'center'},
+  centerBack:{position:'absolute',left:112,top:0},
   centerBrand:{height:18,width:'100%',justifyContent:'center'},
   turnStatus:{fontSize:13,lineHeight:13,fontWeight:'600',color:colors.text,maxWidth:'100%',textAlign:'center'},
   brandReturn:{position:'absolute',right:0,maxWidth:102,fontSize:12,color:colors.text,textDecorationLine:'underline'},
@@ -126,6 +140,7 @@ const s=StyleSheet.create({
   description:{position:'absolute',width:1,height:1,overflow:'hidden',opacity:0},
   wordmark:{color:colors.text,fontSize:17,letterSpacing:-.6,fontWeight:'800',flexShrink:1},
   iconButton:{width:40,height:44,alignItems:'center',justifyContent:'center'},
+  tightButton:{width:36},disabled:{opacity:.35},
   row:{minHeight:44,paddingHorizontal:14,gap:12,borderRadius:8,flexDirection:'row',alignItems:'center'},
   icon:{width:26,height:26,alignItems:'center',justifyContent:'center'},
   avatar:{width:26,height:26,borderRadius:13},

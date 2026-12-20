@@ -7,7 +7,7 @@ import {copyText} from './platform/i18n';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, AppState, BackHandler, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
-import {usePortal} from './core';
+import {portal,usePortal} from './core';
 import {menuBadgeCount} from './core/presentation';
 import {readIncomingShare} from './platform/chat-share';
 import type {IncomingShare} from './platform/chat-share-types';
@@ -51,6 +51,7 @@ import {useNotificationDelivery} from './ui/useNotificationDelivery';
 import {NotificationInbox, NotificationItem, NotificationPrompt} from './ui/Notifications';
 import {PortalDrawerItems,ToolbarLinks,TrustedDrawerItems} from './ui/PortalHeader';
 import {useMatchHistory,type MatchHistoryController} from './ui/matchHistory';
+import {matchPath,portalPath,usePageHistory} from './ui/pageHistory';
 
 function AppLoginHandoff({session, accountName, onLogin, complete}: {
   session: string;
@@ -85,7 +86,7 @@ function AppLoginHandoff({session, accountName, onLogin, complete}: {
 }
 
 type HeaderNavigation={feedback:(id:string)=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
-function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,threadHeader,onThreadHeader,history}: {toolbar:React.ReactNode;loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
+function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,threadHeader,onThreadHeader,history}: {toolbar:(onBack:()=>void,canGoBack:boolean)=>React.ReactNode;loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
   // The signed-in user's theme choice (account setting) restyles the
   // portal: applyTheme swaps the shared palette and rebuilds the shared
   // styles, and the version bump re-renders the tree with them.
@@ -178,42 +179,41 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const routeBase = Platform.OS === 'web' ? window.location.origin : process.env.EXPO_PUBLIC_API_URL || 'https://buildplay.fun';
   const errorScope=reportScope(p.baseUrl||routeBase,p.account?.id);
   const {askForReports,reportPrompt}=useAutomaticPrompt(errorScope);
-  const writeRoute = (fragment: string) => { if (Platform.OS === 'web') {const url = new URL(window.location.href); if(url.pathname==='/portal'&&!url.search&&url.hash.slice(1)===fragment)return; url.pathname = '/portal'; url.search = ''; url.hash = fragment; window.history.pushState(null, '', url);}};
+  const pageHistory=usePageHistory();
   const replaceMatchRoute = (match: Match) => {
-    if(Platform.OS!=='web')return;
-    const path=matchInvitePath(match.invite_code||'');
-    if(!path)return;
-    if(window.location.pathname!==path||window.location.search||window.location.hash)window.history.replaceState(null,'',path);
+    const path=Platform.OS==='web'?matchInvitePath(match.invite_code||''):matchPath(match.id);
+    if(path)pageHistory.write(path,true,match.id);
   };
   const clearInvite = () => {navigation.current++; acceptingInvite.current=''; setPendingInvite(''); setInvitePreview(null);};
-  const navigate = (next: Screen) => {setFeedbackId('');onCloseMatchMenu();history.stopPlayback();clearInvite();if(next==='games')p.actions.clearGame();else p.actions.clearMatch(); setScreen(next); writeRoute(next);};
-  const openGame = async (id: string, replace = false) => {
-    clearInvite();
+  const showScreen = (next: Screen) => {
+    onCloseMatchMenu();closeMatchChat();history.stopPlayback();clearInvite();
+    p.actions.clearGame();setFeedbackId('');setScreen(next);
+    setFriendCode('');setFriend('');setChat('');
+  };
+  const navigate = (next: Screen) => {showScreen(next);pageHistory.write(portalPath(next));};
+  const openGame = async (id: string, record=true) => {
+    clearInvite();closeMatchChat();onCloseMatchMenu();
     setScreen('games');
-    if (Platform.OS === 'web') {
-      const path = `/game/${encodeURIComponent(id)}`;
-      if (window.location.pathname !== path || window.location.search || window.location.hash) {
-        if (replace) window.history.replaceState(null, '', path);
-        else window.history.pushState(null, '', path);
-      }
-    }
+    if(record)pageHistory.write(`/game/${encodeURIComponent(id)}`);
     await p.actions.selectGame(id);
   };
   const showSelectedMatch = (id:string,code?:string|null) => {
     clearInvite();setScreen('match');
-    const path=code&&matchInvitePath(code);
-    if(Platform.OS==='web'&&path){
-      if(window.location.pathname!==path)window.history.pushState(null,'',path);
-    }else writeRoute(`match=${encodeURIComponent(id)}`);
+    const path=Platform.OS==='web'&&code?matchInvitePath(code):null;
+    pageHistory.write(path||matchPath(id),false,id);
   };
-  const openMatch = async (id: string, initialMatch?: Match) => {
-    closeMatchChat();
-    const match=initialMatch??(p.selectedMatch?.id===id?p.selectedMatch:p.myMatches.find(item=>item.id===id));
-    const code=match?.invite_code;
-    if(Platform.OS!=='web'||!code||window.location.pathname!==matchInvitePath(code))showSelectedMatch(id,code);
+  const openMatch = async (id: string, initialMatch?: Match, record=true) => {
+    closeMatchChat();onCloseMatchMenu();history.stopPlayback();
+    if(record){
+      const match=initialMatch??(p.selectedMatch?.id===id?p.selectedMatch:p.myMatches.find(item=>item.id===id));
+      showSelectedMatch(id,match?.invite_code);
+    }else{clearInvite();setScreen('match');}
     await p.actions.selectMatch(id,initialMatch);
   };
-  const openInvite = async (token: string, fromMatches=false) => {
+  const openInvite = async (token: string, fromMatches=false,record=true) => {
+    const path=matchInvitePath(token)||`/invite/${encodeURIComponent(token)}`;
+    if(record&&!fromMatches)pageHistory.write(path);
+    closeMatchChat();
     const epoch=++navigation.current;
     acceptingInvite.current='';
     setInvitePreview(null);
@@ -224,12 +224,9 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       const preview=await p.actions.openInvite(token);
       if(epoch!==navigation.current)return;
       if(fromMatches){
-        const path=matchInvitePath(token);
-        if(path){
-          await p.actions.rememberAttribution(path);
-          if(epoch!==navigation.current)return;
-          if(Platform.OS==='web')window.history.pushState(null,'',path);
-        }
+        await p.actions.rememberAttribution(path);
+        if(epoch!==navigation.current)return;
+        pageHistory.write(path);
         setScreen('match');
         setPendingInvite(token);
       }
@@ -279,7 +276,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     await p.actions.messengerRequest('POST','/messenger/acknowledge',{state:'read',messages:[message]});
   };
   const completingLink=useRef<string|null>(null);
-  const receiveLink = async (raw: string | null, attributed=false) => {
+  const receiveLink = async (raw: string | null, attributed=false, mode:'push'|'initial'|'restore'='push') => {
     if(!raw)return;
     onCloseMatchMenu();
     const target=playerLink(raw,routeBase);
@@ -290,7 +287,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       }
       return;
     }
-    if(Platform.OS!=='web'&&target&&target.kind!=='app-login'){
+    if((Platform.OS!=='web'||mode==='restore')&&target&&target.kind!=='app-login'){
       setPublicPage(null);
       setAccount(current=>current===null?null:false);
       setInbox(current=>current===null?null:false);
@@ -306,7 +303,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       completingLink.current=proof;
       try {
         setAccount(true);
-        if(Platform.OS==='web'&&window.location.href===homeUrl.href)window.history.replaceState(null,'','/portal');
+        if(Platform.OS==='web'&&window.location.href===homeUrl.href)pageHistory.write('/portal',true);
         if(provider&&ticket)await p.actions.completeOAuthLink(provider,ticket);
         else if(emailToken)await p.actions.completeEmailLink(emailToken);
       } finally {
@@ -323,37 +320,61 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       return;
     }
     if (Platform.OS === 'web' && target?.kind === 'app-login') { setAppSession(target.id); return; }
-    if(!attributed)await p.actions.rememberAttribution(raw);
-    if(!target)return;
-    if(target.kind==='feedback'||target.kind==='approvals'){p.actions.clearGame();setFeedbackId(target.id);setScreen(target.kind);}
-    else if(target.kind==='invite')await openInvite(target.id);
-    else if(target.kind==='match')await openMatch(target.id);
-    else if(target.kind==='game')await openGame(target.id,true);
-    else if(target.kind==='rematch')await openMatch(target.id);
-    else if(target.kind==='chat'||target.kind==='friend'||target.kind==='user') {
-      setFriendCode(target.kind==='user'?target.id:'');
-      clearInvite();p.actions.clearGame();setChat(target.kind==='chat'?target.id:'');setFriend(target.kind==='friend'?target.id:'');setScreen('chats');
-      if(target.kind==='chat')await openChatMessage(raw);
+    const epoch=++navigation.current;
+    if(!attributed&&mode!=='restore')await p.actions.rememberAttribution(raw);
+    if(epoch!==navigation.current||!target)return;
+
+    const {kind,id}=target;
+    if(kind==='app-login')return;
+    const encoded=encodeURIComponent(id);
+    const path=kind==='game'?'/game/'+encoded
+      :kind==='invite'?matchInvitePath(id)||'/invite/'+encoded
+      :kind==='user'?'/user/'+encoded
+      :kind==='screen'?portalPath(id)
+      :kind==='rematch'?matchPath(id):portalPath(kind+'='+encoded);
+    if(mode==='push'||mode==='initial'&&Platform.OS!=='web')pageHistory.write(path,mode==='initial');
+
+    if(kind==='invite')await openInvite(id,false,false);
+    else if(kind==='match'||kind==='rematch')await openMatch(id,undefined,false);
+    else if(kind==='game')await openGame(id,false);
+    else {
+      showScreen(kind==='screen'?id:kind==='feedback'||kind==='approvals'?kind:'chats');
+      if(kind==='feedback'||kind==='approvals')setFeedbackId(id);
+      if(kind==='user')setFriendCode(id);
+      if(kind==='friend')setFriend(id);
+      if(kind==='screen'&&id==='chats')setShareSession(n=>n+1);
+      if(kind==='chat'){
+        setChat(id);setShareSession(n=>n+1);
+        if(mode!=='restore')await openChatMessage(raw);
+      }
     }
-    else if(target.kind==='screen') {setFeedbackId('');clearInvite();p.actions.clearGame();setScreen(target.id);}
   };
+  const receiveLatestLink=useRef(receiveLink);
+  receiveLatestLink.current=receiveLink;
 
   const openPlayerUrl=async(url:string)=>{
     if(inAppDestination(url,routeBase))await receiveLink(url);
     else if(!playerLink(url,routeBase))await Linking.openURL(url);
   };
 
-  const openFeedback=(id:string)=>{navigate(id?'feedback':'build');setFeedbackId(id);if(id)writeRoute('feedback='+id);};
-  const openApproval=(id:string)=>{navigate('approvals');setFeedbackId(id);if(id)writeRoute('approvals='+encodeURIComponent(id));};
+  const openFeedback=(id:string)=>{
+    showScreen(id?'feedback':'build');setFeedbackId(id);
+    pageHistory.write(portalPath(id?'feedback='+encodeURIComponent(id):'build'));
+  };
+  const openApproval=(id:string)=>{
+    showScreen('approvals');setFeedbackId(id);
+    pageHistory.write(portalPath(id?'approvals='+encodeURIComponent(id):'approvals'));
+  };
   const openConversation=(id:string)=>{
-    navigate('chats');setFriendCode('');setFriend('');setChat(id);setShareSession(n=>n+1);writeRoute('chat='+id);
+    showScreen('chats');setChat(id);setShareSession(n=>n+1);
+    pageHistory.write(portalPath('chat='+encodeURIComponent(id)));
   };
   const openNotificationUrl = async (raw: string) => {
     const scope = notificationScope.current, guard = () => {if (scope !== notificationScope.current) throw new AccountScopeChangedError();};
     const target = notificationTarget(raw, p.baseUrl); if (!target) throw new Error(copyText('This notification link is unavailable.'));
     if(target.kind==='feedback')openFeedback(target.id);
     else if (target.kind === 'invite') {await openInvite(target.id); guard();}
-    else if(target.kind==='friend'){navigate('chats');setChat('');setFriendCode('');setFriend(target.id);writeRoute('friend='+encodeURIComponent(target.id));}
+    else if(target.kind==='friend'){showScreen('chats');setFriend(target.id);pageHistory.write(portalPath('friend='+encodeURIComponent(target.id)));}
     else if(target.kind==='chat'){openConversation(target.id);await openChatMessage(raw);}
     else await openMatch(target.id);
   };
@@ -431,16 +452,20 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   }, [publicPage,matchMenuOpen,account,inbox,p.account?.id,p.baseUrl,p.notificationPrompt,p.creationReminder,p.notificationPromptReady,p.profile?.notifications_enabled,notificationDelivery.status,notificationDelivery.checkStatus]);
 
   const [openingLink,setOpeningLink]=useState(false);
-  const [launchLink,setLaunchLink]=useState<{url:string;attributed:boolean}|null>(null);
+  const [launchLink,setLaunchLink]=useState<{url:string;attributed:boolean;initial?:boolean}|null>(null);
   useEffect(() => {void run(async () => {
     if(Platform.OS!=='web'){
       const {url,matchId,bootstrap}=await nativeLaunch();
-      if(matchId){setScreen('match');setOpeningLink(true);}
-      else if(url)setLaunchLink(current=>current??{url,attributed:true});
-      try {await bootstrap;} finally {if(matchId)setOpeningLink(false);}
+      if(matchId){pageHistory.write(matchPath(matchId),true);setScreen('match');setOpeningLink(true);}
+      else if(url)setLaunchLink(current=>current??{url,attributed:true,initial:true});
+      try {
+        await bootstrap;
+        const restored=portal.getSnapshot().selectedMatch;
+        if(!url&&restored)pageHistory.write(matchPath(restored.id),true);
+      } finally {if(matchId)setOpeningLink(false);}
     }else{
       const url=window.location.href;
-      setLaunchLink({url,attributed:!p.ready});
+      setLaunchLink({url,attributed:!p.ready,initial:true});
       await p.actions.bootstrap(undefined,localOnly,url);
       installWebApp();
     }
@@ -449,11 +474,11 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     if(!launchLink)return;
     if(!p.ready&&playerLink(launchLink.url,routeBase)?.kind!=='public')return;
     setLaunchLink(null);
-    void run(()=>receiveLink(launchLink.url,launchLink.attributed));
+    void run(()=>receiveLink(launchLink.url,launchLink.attributed,launchLink.initial?'initial':'push'));
   },[p.ready,launchLink]);
   useEffect(() => {
     const subscription = Linking.addEventListener('url', ({url}) => {
-      if (Platform.OS === 'web') void run(()=>receiveLink(url));
+      if (Platform.OS === 'web') void run(()=>receiveLatestLink.current(url));
       else setLaunchLink({url,attributed:false});
     });
     const resume = AppState.addEventListener('change', state => {
@@ -464,7 +489,10 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       }
       if(state==='background')void p.actions.flushDeviceTurns().catch(()=>{});
     });
-    const pop = () => {void run(()=>receiveLink(window.location.href));};
+    const pop = () => {
+      const href=pageHistory.readBrowserLocation();
+      if(href)void run(()=>receiveLatestLink.current(href,false,'restore'));
+    };
     const savedInAnotherTab=(event:StorageEvent)=>{void p.actions.refreshLocalMatchFromStorage(event.key).catch(()=>{});};
     if (Platform.OS === 'web') {
       window.addEventListener('popstate',pop);
@@ -520,18 +548,16 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     const poll=async()=>{try{if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden)){if(p.selectedMatch)await p.actions.refreshMatch();else await p.actions.refresh();}}catch{/* Store exposes connection status and preserves the last board. */}finally{if(!stopped)timer=setTimeout(poll,interval);}};
     timer=setTimeout(poll,localGame?interval:1000);return()=>{stopped=true;clearTimeout(timer);};
   },[p.ready,p.selectedMatch?.id,p.selectedMatch?.status,p.selectedMatch?.localMode,p.account?.id]);
+  const goBack=()=>pageHistory.back(path=>void run(()=>receiveLink(path,false,'restore')));
   useEffect(()=>{
     if(Platform.OS!=='android')return;
     const listener=BackHandler.addEventListener('hardwareBackPress',()=>{
       if(account){setAccount(false);return true;}
       if(matchMenuOpen){onCloseMatchMenu();return true;}
-      if(p.selectedMatch){navigate('matches');return true;}
-      if(p.selectedGameId){p.actions.clearGame();setScreen('games');return true;}
-      if(screen==='feedback'&&feedbackId){navigate('build');return true;}
-      if(screen!=='games'){navigate('games');return true;}
-      return false;
+      if(matchChatOpen){closeMatchChat();return true;}
+      return goBack();
     });return()=>listener.remove();
-  },[account,screen,feedbackId,p.selectedMatch?.id,p.selectedGameId,matchMenuOpen]);
+  });
   useEffect(()=>{
     if(localOnly){
       configureReporter(()=>{});
@@ -600,7 +626,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const menuDismissed=()=>{const destination=menuDestination;setMenuDestination(null);showHeaderDialog(destination);};
   React.useImperativeHandle(headerNavigation,()=>({feedback:openFeedback,games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
   const navigationProps={
-    onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onChats:()=>{setFriendCode('');setFriend('');setChat('');if(fullChats)setShareSession(n=>n+1);navigate('chats');},
+    onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onChats:()=>{if(fullChats)setShareSession(n=>n+1);navigate('chats');},
   };
   const drawerSelection=gameVisible||screen==='local'?'matches':screen;
   const drawerItems=<PortalDrawerItems menu={p.presentation?.menu} baseUrl={p.baseUrl} account={p.account} unread={p.unreadNotifications} ready={p.ready}
@@ -663,7 +689,10 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       if(next.notificationId&&notificationScope.current===next.owner)await p.actions.readNotification(next.notificationId);
     });
   };
-  const chatView=screen==='chats'&&Chats&&<Chats key={shareSession} fill={fullChats} menu={fullChats&&width<CHAT_SPLIT_WIDTH?{onVisibilityChange:onThreadHeader,open:onOpenMatchMenu,expanded:matchMenuOpen,count:menuBadgeCount(p)}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
+  const recordChatRoom=useCallback((id:string)=>{
+    pageHistory.write(portalPath(id?'chat='+encodeURIComponent(id):'chats'));
+  },[pageHistory.write]);
+  const chatView=screen==='chats'&&Chats&&<Chats key={shareSession} fill={fullChats} onRoomChange={recordChatRoom} onPageBack={goBack} menu={fullChats&&width<CHAT_SPLIT_WIDTH?{onVisibilityChange:onThreadHeader,open:onOpenMatchMenu,expanded:matchMenuOpen,count:menuBadgeCount(p)}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
   const boardMatch=p.selectedMatch;
   const activePlayers=boardMatch?.players.filter(player=>player.kind==='human'&&player.active!==false&&player.user_id)??[];
   const ownsSeat=activePlayers.some(player=>player.user_id===p.account?.id||player.user_id===p.account?.canonical_user_id);
@@ -745,7 +774,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
           readyToPlay={readyToPlay} headerClearance={headerHeight+insets.top} onControlsHeight={setCallControlsHeight}
           onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
             ? {...current,participants:count}:current)}
-          play={()=>{setPickGame(v=>v+1);navigate('chats');setFriendCode('');setFriend('');setChat(call.room);}}/>}
+          play={()=>{setPickGame(v=>v+1);openConversation(call.room);}}/>}
         {!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
         {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
       </>}
@@ -756,7 +785,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   </>;
   return <Context.Provider value={{p,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
     <PlayerInteractions key={JSON.stringify([p.baseUrl,p.account?.id])}>
-    <PageLayout toolbar={toolbar} page={page} scrollRef={content} catalog={catalogViewport} overlays={overlays}
+    <PageLayout toolbar={toolbar(goBack,pageHistory.canGoBack)} page={page} scrollRef={content} catalog={catalogViewport} overlays={overlays}
       headerHeight={loginRequired||matchFocused||threadHeader?0:headerHeight}
       callHeight={call?.owner===chatScope?callControlsHeight:0}>
       {loginRequired ? (!p.ready&&<View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{copyText("Loading BuildPlay…")}</Copy></View>)
@@ -851,11 +880,11 @@ export default function App() {
   // Embedded previews and the offline native UI fixtures run without a player session.
   const loginRequired=!embedded&&!localOnly&&!p.account;
   const EmbeddedGameHost=embedded?(require('./game/EmbeddedGameHost') as typeof import('./game/EmbeddedGameHost')).EmbeddedGameHost:null;
-  const toolbar=!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
+  const toolbar=(onBack:()=>void,canGoBack:boolean)=>!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
         onMatchChat={boardVisible?openMatchChat:undefined}
-        short={width<(boardVisible?440:350)||(boardVisible&&width>=640&&width<720)} onGames={()=>headerNavigation.current?.games()}
+        onBack={onBack} canGoBack={canGoBack} onGames={()=>headerNavigation.current?.games()}
         onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen} menuCount={menuBadgeCount(p)}
         focused={matchFocused} matchStatus={boardVisible&&!centerToolbar?matchStatus:undefined}
         matchClock={centerToolbar?undefined:turnClock}

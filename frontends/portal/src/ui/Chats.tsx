@@ -1,3 +1,4 @@
+import {pageLabels} from './pageLabels';
 import {CHAT_SPLIT_WIDTH} from './ChatViewport';
 import {PageContent} from './PageLayout';
 import {portalDimensions} from '../core/api';
@@ -251,7 +252,7 @@ function MatchChatBar({navigation}:{navigation:MatchChatNavigation}){
   </>;
 }
 
-function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,fill,menu,matchNavigation}:ShareProps & {fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
+function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,fill,menu,matchNavigation}:ShareProps & {fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPageBack?:()=>boolean;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
   const {p,run,openMatch,notify,callGame,openPlayerUrl}=useApp();
   const interactions=usePlayerInteractions();
   const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
@@ -565,7 +566,8 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   return <View style={[s.threadFrame,fill&&s.fill,{backgroundColor:colors.background}]}>
     <View style={[s.chatBar,{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
       {matchNavigation?<MatchChatClose close={matchNavigation.close}/>
-        :menu?<ChatMenuButton menu={menu}/>:<ChatIcon label={copyText('Chats')} onPress={back}><NavigationGlyph kind="back"/></ChatIcon>}
+        :menu?<><ChatMenuButton menu={menu}/><ChatIcon label={pageLabels.back()} onPress={()=>{if(!onPageBack?.())back();}}><NavigationGlyph kind="back"/></ChatIcon></>
+        :<ChatIcon label={copyText('Chats')} onPress={back}><NavigationGlyph kind="back"/></ChatIcon>}
       <Pressable accessibilityRole="button" accessibilityLabel={heading} accessibilityHint={copyText('Conversation options')}
         accessibilityState={{expanded:settings}} style={s.chatIdentity}
         onPress={()=>{setGroupName(room.title||'');setSettings(true);}}>
@@ -641,7 +643,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
   </View>;
 }
 
-export function Chats({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:ShareProps & {fill?:boolean;initialMembers?:string;readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
+export function Chats({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:ShareProps & {onRoomChange?:(id:string)=>void;onPageBack?:()=>boolean;fill?:boolean;initialMembers?:string;readable?:boolean;pickGame?:number;initialRoom:string;friend:string;friendCode:string;onCall:(v:Call)=>void;openInvite:(v:string)=>Promise<void>;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
   const {p,openAccount}=useApp();
   if(!p.account){
     const signIn=<>
@@ -651,7 +653,7 @@ export function Chats({matchReactionId,initialMembers,shared,removeShared,reveal
     return matchNavigation ? <><MatchChatBar navigation={matchNavigation}/><View style={s.panel}>{signIn}</View></>
       : <PageContent page="chats">{signIn}</PageContent>;
   }
-  return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame,fill,menu,matchNavigation}}/>;
+  return <Inbox key={JSON.stringify([p.baseUrl,p.account.id])} {...{onRoomChange,onPageBack,matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable,pickGame,fill,menu,matchNavigation}}/>;
 }
 export function Calls({onCall,onMessage,readable}:{onCall:(call:Call)=>void;onMessage:(room:string)=>void;readable:boolean}){
   const {p,openAccount}=useApp();
@@ -830,7 +832,7 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
     </PageContent>
   </ScrollView>;
 }
-function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:Parameters<typeof Chats>[0]){
+function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:Parameters<typeof Chats>[0]){
   const {p,run}=useApp(),scope=JSON.stringify([p.baseUrl,p.account!.id]);
   const me=p.account!.canonical_user_id||p.account!.id;
   const {width}=useWindowDimensions();
@@ -855,10 +857,11 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
   };
   const ownCode=p.profile?.user_code || p.account?.user_code;
   const inviteUrl = friendInviteUrl(ownCode, p.baseUrl);
-  const open=useCallback(async(members:string[],group='')=>{
+  const open=useCallback(async(members:string[],group='',record=true)=>{
     const r=await api('POST','/messenger/rooms',{members,title:group});
     setRoom(r);setCompose(false);setTitle('');
-  },[api]);
+    if(record)onRoomChange?.(r.id);
+  },[api,onRoomChange]);
   useEffect(()=>{
     let live=true;
     if(initialRoom||initialMembers||friend||friendCode)void run(async()=>{
@@ -875,7 +878,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
         if(live){setRoom(result);setCompose(false);}
       } else {
         const id=friendCode?await acceptChatInvite(friendCode):friend;
-        if(live&&id&&id!==me)await open([id]);
+        if(live&&id&&id!==me)await open([id],'',false);
       }
     });
     return()=>{live=false;};
@@ -913,7 +916,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
       {!!shared?.length&&<Row><Copy>{copyText('Choose a conversation for your shared items.')}</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>{copyText('Discard share')}</Button></Row>}
       <Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>
       {!compose && <Copy small muted>{copyText('Open New chat to find your saved contacts.')}</Copy>}
-      <Row><Button compact onPress={()=>{setCompose(!compose);setRoom(null);}}>{compose?'Inbox':'New chat'}</Button>
+      <Row><Button compact onPress={()=>{setCompose(!compose);setRoom(null);if(room)onRoomChange?.('');}}>{compose?'Inbox':'New chat'}</Button>
         {Platform.OS==='web'
           ? <GoogleContactsButton googleId={p.authConfig?.google_client_id} onImport={importContacts} busy={importing}/>
           : <Button compact secondary disabled={importing} onPress={()=>importContacts(readContacts)}>{copyText('Import contacts')}</Button>}
@@ -936,7 +939,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
           const match=i.kind==='match'?referencedMatch(i,p.myMatches):undefined;
           const gameName=(match&&matchGameName(match,p))||i.game_name;
           const preview=(i.sender!==me&&Object.keys(i.room.members).length>2?i.room.members[i.sender]+': ':'')+(gameName?gameName+' · ':'')+(i.kind==='text'?i.text:copyText(summary(i)));
-          return <Pressable key={i.room.id} accessibilityRole="button" onPress={()=>setRoom(i.room)} onLongPress={()=>setOptions(i.room)} style={[s.conversation,i.room.id===room?.id&&s.active]}>
+          return <Pressable key={i.room.id} accessibilityRole="button" onPress={()=>{setRoom(i.room);onRoomChange?.(i.room.id);}} onLongPress={()=>setOptions(i.room)} style={[s.conversation,i.room.id===room?.id&&s.active]}>
             <PlayerIdentity presence={id} profilePress={false} profile={profile} label={label} index={j} singleLine style={{flex:1}}
               trailing={<Copy small style={{color:unread?'#62d999':colors.muted}}>{formatActivityTimestamp(i.stamp,p.locale)}</Copy>}>
               <View style={s.previewLine}>
@@ -996,7 +999,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
     </Dialog>}
     {activeRoom?<Thread key={activeRoom.id} matchReactionId={activeRoom.id===matchRoom.current?matchReactionId:undefined} muted={inbox.page.summaries?.[activeRoom.id]?.muted??false}
       setMuted={muted=>changeMute(activeRoom,muted)} rename={title=>rename(activeRoom,title)} room={currentRoom(activeRoom)}
-      {...{shared,removeShared,revealSharedDraft,endedCalls,me,scope,onCall,openInvite,pickGame,readable,fill,menu,matchNavigation}} back={()=>setRoom(null)} onPeople={()=>setCompose(true)}/>:
+      {...{shared,removeShared,revealSharedDraft,endedCalls,me,scope,onCall,openInvite,pickGame,readable,fill,menu,matchNavigation}} back={()=>{setRoom(null);onRoomChange?.('');}} onPageBack={onPageBack} onPeople={()=>setCompose(true)}/>:
      wide&&<View style={[s.panel,s.empty]}><Title small>{copyText('Choose a conversation')}</Title><Copy muted>{copyText('Messages, calls, and shared games appear here.')}</Copy></View>}
   </View>;
 }
