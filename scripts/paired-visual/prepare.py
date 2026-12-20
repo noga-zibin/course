@@ -104,7 +104,7 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','S
         assert data.count(carousel)==1
         data=data.replace(carousel,carousel+"showsHorizontalScrollIndicator={Platform.OS!=='android'} ")
     if name=='Badges':
-        tier="<Pressable key={b.id} testID={'pass-tier-'+b.id}"
+        tier="testID={'pass-tier-'+b.id}"
         assert data.count(tier)==1
         data=data.replace(tier,tier+' onLayout={globalThis.reviewBadge(b.id)}')
     if name=='Store':
