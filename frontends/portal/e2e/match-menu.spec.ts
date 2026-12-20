@@ -1,4 +1,4 @@
-import {stubEmptyInbox} from './helpers';
+import {showFully,stubEmptyInbox} from './helpers';
 import {currentMatchId,createGame,createUser,loginAs,submitGameFixture,uniqueName} from './helpers';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,9 +22,12 @@ async function openPlayOption(page:Page,id:string,mode:'pass'|'online'){
 // them. Inspect the board itself, including while input is inert during a send.
 async function expectPaintedMarks(page:Page,count:number){
   const stage=page.getByTestId('game-stage');
-  const pieces=stage.locator('g[aria-label="X"],g[aria-label="O"]');
-  await expect.poll(()=>pieces.evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).opacity)))
-    .toEqual(Array(count).fill('1'));
+  // Observe both conditions in one render. An exiting piece loses its
+  // label before its ghost disappears, even when the new count is zero.
+  await expect.poll(()=>stage.evaluate(node=>({
+    marks:Array.from(node.querySelectorAll('g[aria-label="X"],g[aria-label="O"]'),piece=>getComputedStyle(piece).opacity),
+    ghosts:node.querySelectorAll('[data-testid="history-ghost"]').length,
+  }))).toEqual({marks:Array.from({length:count},()=>'1'),ghosts:0});
   await expect(stage.getByTestId('history-ghost')).toHaveCount(0);
 }
 
@@ -95,7 +98,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   await expect(page.getByTestId('drawer-items')).toHaveCount(0);await expect(title).toHaveCount(0);
   await expect(page.getByRole('button',{name:'How to play',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:/^(?:Focus mode|Exit focus mode|← Previous|Next →|Live board)$/})).toHaveCount(0);
-  await page.getByRole('button',{name:'Cell 1',exact:true}).click();
+  await page.getByRole('button',{name:'Cell 1',exact:true}).click().then(()=>expectPaintedMarks(page,1));
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
   await expect(page.getByTestId('history-play')).toBeEnabled();
@@ -116,6 +119,7 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   const currentTurn=matchMenu(page).getByText('Current turn',{exact:true});
   await currentTurn.scrollIntoViewIfNeeded();
   await expect(currentTurn).toBeInViewport({ratio:1});
+  await showFully(matchMenu(page).getByRole('button',{name:'How to play',exact:true}));
   await matchMenu(page).getByRole('button',{name:'How to play',exact:true}).click();
   await expect(page.getByTestId('game-instructions')).toContainText(game.game_logic_rules);
   await page.getByRole('dialog',{name:'How to play',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -212,6 +216,13 @@ test('a timed match shows its countdown in live play and explains when time expi
   await expect(mark).toBeVisible();
   await expect(clock).toBeInViewport({ratio:1});
   await expect(clock).toHaveText(/^\d+:\d{2}$/);
+  const currentName=active.user_id===owner.id?guest.display_name:owner.display_name;
+  const turn=group.getByTestId('history-status');
+  await expect(turn).toHaveText(currentName);
+  await expect(turn).toBeInViewport({ratio:1});
+  await expect.poll(()=>turn.evaluate(node=>node.scrollHeight<=node.clientHeight+1)).toBe(true);
+  const turnBox=(await turn.boundingBox())!;
+  expect(turnBox.y+turnBox.height).toBeLessThanOrEqual((await clock.boundingBox())!.y+1);
   await group.getByTestId('history-start').click().then(()=>expectPaintedMarks(page,0));
   await expect(group.getByTestId('history-status')).toHaveText('Move 0 of 1');
   await expect(clock).toHaveCount(0);
@@ -370,12 +381,15 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   const invite=await openPlayOption(page,gameId,'online');
   const created=page.waitForResponse(response=>new URL(response.url()).pathname==='/matches'&&response.request().method()==='POST');
   await invite.click();
-  await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Invite your friends to play',exact:true}).click();
+  const share=page.getByRole('button',{name:'Share link',exact:true});
+  await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Invite your friends to play',exact:true}).click()
+    .then(()=>expect(share).toBeEnabled());
   const response=await created;
   expect(response.ok(),await response.text()).toBeTruthy();const match=await response.json();
   expect(match.target_player_count).toBe(2);
   const seats=page.getByText('1 of 2 seats filled. The match starts automatically when all seats are filled.',{exact:true});
   await expect(seats).toBeVisible();
+  await showFully(share);
   await seats.scrollIntoViewIfNeeded();
   await expect(seats).toBeInViewport({ratio:1});
   await expect(page.getByTestId('match-menu-button')).toBeVisible();await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeDisabled();
@@ -385,6 +399,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     const guestPage=await guestContext.newPage();await loginAs(guestPage,guest);await guestPage.goto(`/portal#match=${match.id}`);
     await expect(guestPage.getByTestId('match-menu-button')).toBeVisible();
     const join=guestPage.getByRole('button',{name:'Join match',exact:true,disabled:false});
+    await showFully(guestPage.getByText('Friends who open this link join an available seat or watch the match.',{exact:true}));
     await join.scrollIntoViewIfNeeded();
     await expect(join).toBeInViewport({ratio:1});
     await join.click();
@@ -463,6 +478,8 @@ test('a private match can be deleted from its menu while the match is ongoing',a
   await remove.scrollIntoViewIfNeeded();
   await expect(remove).toBeInViewport({ratio:1});
   await expect(remove).toBeEnabled();
+  await showFully(matchMenu(page).getByTestId('match-details').getByRole('heading').first());
+  await showFully(remove);
   await expect(matchMenu(page).getByRole('button',{name:'Back to matches',exact:true})).toBeVisible();
   await remove.click();
   const confirm=page.getByRole('dialog',{name:'Delete this match?',exact:true});

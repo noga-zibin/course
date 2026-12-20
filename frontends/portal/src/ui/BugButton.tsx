@@ -22,7 +22,9 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
   const {width:controlWidth,height:controlHeight}=size;
   const split=docked&&size.height>MATCH_DOCK_HEIGHT;
   // The five replay controls leave only 76px for a turn at 320px.
-  const statusText=split&&controlWidth<350&&compactTurnNames?compactTurnNames:matchStatus;
+  // Keep two lines for the active name above a 16px countdown.
+  const timedRow=split&&Boolean(matchClock);
+  const statusText=(timedRow||(split&&controlWidth<350))&&compactTurnNames?compactTurnNames:matchStatus;
   const threeLines=split&&!matchClock&&needsThirdStatusLine(controlWidth,statusText);
   const bounds=bugBounds(width,height,insets,undefined,size);
   const point=resolveBugPoint(docked?null:saved,bounds);
@@ -150,7 +152,7 @@ export function BugButton({toolbarLinks,onMenuPress,menuLabel,menuCount=0,menuEx
     {buttons.map((control,index)=><Pressable android_ripple={{color:'#465572'}} key={control.id} accessibilityRole="button" accessibilityLabel={control.label} accessibilityState={{disabled:control.disabled,busy:control.busy}} disabled={control.disabled}
       onPress={()=>{if(!control.disabled){recordDiagnosticEvent('press',{label:control.label});control.onPress();}}} style={state=>[buttonStyle(state),split&&{position:'absolute',left:index*slotWidth,top:45},control.disabled&&styles.disabled]} testID={control.id}>{control.busy?<LoadingSpinner decorative color="#eef0f5"/>:<HistoryGlyph kind={control.kind}/>}</Pressable>)}
     {docked&&(matchStatus||matchClock)&&<View pointerEvents="none" style={[styles.historySummary,split&&{position:'absolute',left:220,right:0,top:47}]}>
-      {matchStatus&&<Text testID="history-status" accessibilityLabel={matchStatus} accessibilityLiveRegion="polite" numberOfLines={matchClock?1:threeLines?3:2} style={[styles.historyStatus,threeLines&&{fontSize:12,lineHeight:14}]}>{statusText}</Text>}
+      {matchStatus&&<Text testID="history-status" accessibilityLabel={matchStatus} accessibilityLiveRegion="polite" numberOfLines={timedRow?2:matchClock?1:threeLines?3:2} adjustsFontSizeToFit={timedRow} minimumFontScale={0.9} style={[styles.historyStatus,threeLines&&{fontSize:12,lineHeight:14},timedRow&&{fontSize:12,lineHeight:13}]}>{statusText}</Text>}
       {matchClock}
     </View>}
     {docked?toolbarLinks(reportControls):reportControls}
