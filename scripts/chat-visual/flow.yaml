@@ -269,8 +269,11 @@ appId: ${APP_ID}
       visible:
         id: 'chat-emoji-closed'
     commands:
+      # The first tap can open the tray between the visibility check and
+      # this retry. The open state and the emoji below are still required.
       - tapOn:
           id: 'chat-emoji-closed'
+          optional: true
           retryTapIfNoChange: false
       - waitForAnimationToEnd
 - extendedWaitUntil:
