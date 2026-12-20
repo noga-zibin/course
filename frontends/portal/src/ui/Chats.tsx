@@ -557,7 +557,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       }))}>{game.name}</Button>)}
       {p.myMatches.filter(m=>m.match_kind==='multiplayer'&&!m.cloud_pending&&m.status!=='over').map(m=><Button key={m.id} secondary compact onPress={()=>run(()=>send('match',m.id))}>Share {matchGameName(m,p)||m.game_id} match</Button>)}</View>;
   const attachmentDrafts=queued.map(item=><View key={item.id} style={s.section}>{item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}<Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
-    <Button compact disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
+    <Button compact testID="chat-send-attachment" disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
     <Button compact secondary disabled={mediaAction.pending} onPress={()=>run(()=>removeItem(item))}>{copyText('Remove')}</Button></Row></View>);
 
   return <View style={[s.threadFrame,fill&&s.fill,{backgroundColor:colors.background}]}>

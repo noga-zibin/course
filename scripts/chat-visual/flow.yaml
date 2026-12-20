@@ -108,13 +108,16 @@ appId: ${APP_ID}
       PREVIEW: 'Typing a reply'
 - waitForAnimationToEnd
 - takeScreenshot: 03-sent
-- tapOn: 'Menu'
+- runFlow:
+    file: stage-share.yaml
 - assertVisible: 'Send to Ada'
 - waitForAnimationToEnd
 - takeScreenshot: 04-preview
-- tapOn: 'Send to Ada'
+- tapOn:
+    id: 'chat-send-attachment'
 - extendedWaitUntil:
-    notVisible: 'Send to Ada'
+    notVisible:
+      id: 'chat-send-attachment'
     timeout: 15000
 - extendedWaitUntil:
     visible: 'Open photo'
@@ -136,10 +139,13 @@ appId: ${APP_ID}
 - waitForAnimationToEnd
 - takeScreenshot: 05-photo-viewer
 - tapOn: 'Close dialog'
-- tapOn: 'Menu'
-- tapOn: 'Send to Ada'
+- runFlow:
+    file: stage-share.yaml
+- tapOn:
+    id: 'chat-send-attachment'
 - extendedWaitUntil:
-    notVisible: 'Send to Ada'
+    notVisible:
+      id: 'chat-send-attachment'
     timeout: 15000
 - extendedWaitUntil:
     visible: 'Play video'
@@ -174,6 +180,16 @@ appId: ${APP_ID}
           timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: 06-video-viewer
+# AVKit hides its controls during playback. Tap away from the transport
+# buttons and retain a separate frame for reviewing the revealed controls.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: '30%,50%'
+          retryTapIfNoChange: false
+      - takeScreenshot: 06-video-controls
 # Exercise the standalone player's control after saving the end frame.
 - runFlow:
     when:
@@ -184,10 +200,13 @@ appId: ${APP_ID}
           text: 'Play'
           retryTapIfNoChange: false
 - tapOn: 'Close dialog'
-- tapOn: 'Menu'
-- tapOn: 'Send to Ada'
+- runFlow:
+    file: stage-share.yaml
+- tapOn:
+    id: 'chat-send-attachment'
 - extendedWaitUntil:
-    notVisible: 'Send to Ada'
+    notVisible:
+      id: 'chat-send-attachment'
     timeout: 15000
 - extendedWaitUntil:
     visible: 'tone.wav'
@@ -286,10 +305,13 @@ appId: ${APP_ID}
           duration: 260
       - waitForAnimationToEnd
 - waitForAnimationToEnd
-- tapOn: 'Menu'
-- tapOn: 'Send to Ada'
+- runFlow:
+    file: stage-share.yaml
+- tapOn:
+    id: 'chat-send-attachment'
 - extendedWaitUntil:
-    notVisible: 'Send to Ada'
+    notVisible:
+      id: 'chat-send-attachment'
     timeout: 15000
 - extendedWaitUntil:
     visible: 'tone.wav'

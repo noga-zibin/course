@@ -1,0 +1,15 @@
+appId: ${APP_ID}
+---
+# Return to the chat hierarchy before staging the next attachment. XCTest
+# can keep the dismissed media viewer in its snapshot during the transition.
+- extendedWaitUntil:
+    notVisible: 'Close dialog'
+    timeout: 30000
+- tapOn: 'Menu'
+# Staging copies fixture files asynchronously. Wait for the enabled button
+# before pressing it, including when XCTest takes longer to refresh its tree.
+- extendedWaitUntil:
+    visible:
+      id: 'chat-send-attachment'
+      enabled: true
+    timeout: 60000
