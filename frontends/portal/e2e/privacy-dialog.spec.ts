@@ -64,8 +64,14 @@ test('players can read Privacy offline from the translated account dialog',async
   await page.getByRole('button').filter({hasText:'Français'}).last().click();
   expect((await saved).ok()).toBeTruthy();
   await expect(page.locator('html')).toHaveAttribute('lang','fr');
+  const picker=page.getByTestId('avatar-picker');
+  await expect(picker.getByRole('button').first()).toBeVisible();
+  await showFully(picker);
   await context.setOffline(true);
-  await page.getByRole('button',{name:copy.Privacy.fr,exact:true}).click();
+  await expect(picker.getByRole('button')).toHaveCount(0);
+  const privacy=page.getByRole('button',{name:copy.Privacy.fr,exact:true});
+  await showFully(privacy);
+  await privacy.click();
   const content=page.getByTestId('privacy-policy-content');
   await expect(page.getByRole('heading',{name:(copy as Record<string,Record<string,string>>)['Privacy Policy for BuildPlay'].fr,exact:true})).toBeVisible();
   const phrases=copy as Record<string,Record<string,string>>;
@@ -73,6 +79,8 @@ test('players can read Privacy offline from the translated account dialog',async
     const section=content.getByText(phrases[source].fr,{exact:true});
     await showFully(section);
   }
+  const footer=policy.blocks.find(block=>block.kind==='footer')!.text;
+  await showFully(content.getByText(phrases[footer]?.fr||footer,{exact:true}));
   await page.getByRole('button',{name:copy['Close dialog'].fr,exact:true}).last().click();
   await expect(content).toHaveCount(0);
   await expect(page.getByRole('button',{name:copy.Privacy.fr,exact:true})).toBeVisible();
