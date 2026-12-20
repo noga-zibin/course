@@ -778,7 +778,14 @@ test('a chat message sent offline survives navigation and is delivered once on r
   await expect(input).toHaveValue('');
   await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
   expect(nonces).toEqual([]);
-  if(page.viewportSize()!.width<820)await page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true}).click();
+  await page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true}).click();
+  const options=page.getByRole('dialog');
+  await expect(options.getByRole('heading',{name:'Participants',exact:true})).toBeInViewport({ratio:1});
+  if(page.viewportSize()!.width>=820){
+    // Wide conversations return through the chat bar instead of the dialog.
+    await options.getByRole('button',{name:'Close dialog',exact:true}).click();
+    await expect(options).toHaveCount(0);
+  }
   await page.getByRole('button',{name:'Chats',exact:true}).click();
   await expect(page.getByTestId('toolbar-brand')).toBeVisible();
   await context.setOffline(false);
@@ -860,6 +867,11 @@ test('the chat game picker fills with favorites first and paginates past duplica
     'Favorite 1','Favorite 2',...Array.from({length:10},(_,i)=>'Weekly game '+(i+1)),
   ]);
   await expect(page.getByRole('button',{name:'Solo favorite',exact:true})).toHaveCount(0);
+  // The picker has its own scroll area. Text assertions include offscreen rows.
+  for(const suggestion of await suggestions.all()){
+    await suggestion.scrollIntoViewIfNeeded();
+    await expect(suggestion).toBeInViewport({ratio:1});
+  }
   expect(requested).toEqual([
     'favorites:limit=12','favorites:limit=11&cursor=favorite-tail',
     'popular:limit=10','popular:limit=1&cursor=popular-tail',
