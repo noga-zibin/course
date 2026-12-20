@@ -41,7 +41,7 @@ import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCa
 export * from './types';
 export { t } from '../platform/i18n';
 
-const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 function sameTurn(previous: Match | null, current: Match | null | undefined) {
@@ -1449,7 +1449,7 @@ export class PortalStore {
     await this.loadProfiles().catch(() => {});
     if (token === this.selection) await this.recoverPresentation(match).catch(() => {});
   }
-  clearMatch() { this.requestedLink=null;this.selectedInvite = null; ++this.selection; this.patch({ selectedMatch: null, selectedGameLoading: false, history: null, replayIndex: null }); void this.repository.mutate(this.identity(), data => { data.selectedId = null; },{optionalCache:true}).catch(error => reportCacheFailure('selection',error)); }
+  clearMatch() { this.requestedLink=null;this.selectedInvite = null; ++this.selection; this.patch({ selectedMatch: null, matchLinkLoading: false, selectedGameLoading: false, history: null, replayIndex: null }); void this.repository.mutate(this.identity(), data => { data.selectedId = null; },{optionalCache:true}).catch(error => reportCacheFailure('selection',error)); }
   clearGame() { this.clearMatch(); this.repository.protectGame(this.identity(),null);this.patch({ selectedGameId: null, game: null }); }
   private writeSelection(id:string,guard:()=>void) {
     const write=this.accountSelectionWrites.then(async()=>{
@@ -1532,6 +1532,7 @@ export class PortalStore {
     intentGuard?.();
     const account = this.state.accounts.find(a => a.id === id); if (!account) throw new Error('Account not found on this device');
     const gameLink=!this.state.account&&this.requestedLink?.kind==='game'?this.requestedLink:null;
+    const matchLink=!this.state.account&&this.requestedLink?.kind==='match'?this.requestedLink:null;
     const transition = ++this.generation; ++this.selection; this.refreshPromise = null; this.syncPromise = null; this.notificationPromise = null; this.dismissedNotificationIds.clear(); this.deliveredChatNotifications.clear(); this.notificationPromptClaim = null; this.observations.clear();
     const current=()=>{if(transition!==this.generation)throw new AccountScopeChangedError();intentGuard?.();};
     await this.writeSelection(id,current).catch(()=>{});current();
@@ -1539,11 +1540,13 @@ export class PortalStore {
     const { ready, baseUrl, accounts, authConfig, locale, storageError, presentation } = this.state;
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear();
     // Keep the requested destination visible while the new account loads its
-    // own data. The account reset still clears the previous game's package.
+    // own data. The account reset clears the visitor's match and game data.
     const pendingGame = this.requestedLink === gameLink ? gameLink : null;
+    const pendingMatch = !!matchLink&&this.requestedLink===matchLink&&target.invite_match_id===matchLink.id;
     this.data = emptyAccountData();
     this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, locale, storageError, presentation,
-      network: !this.localOnly && isOnline(), selectedGameId: pendingGame?.id ?? null, selectedGameLoading: !!pendingGame });
+      network: !this.localOnly && isOnline(), selectedGameId: pendingGame?.id ?? null, selectedGameLoading: !!pendingGame,
+      matchLinkLoading: pendingMatch });
     const guard = this.capture();
     try {
       await this.reloadData(); guard();
@@ -1554,6 +1557,7 @@ export class PortalStore {
       if(linkCompleted&&equal(latest,target))await forgetMatchAttribution();
     } finally {
       if(pendingGame&&transition===this.generation&&this.requestedLink===pendingGame)this.patch({selectedGameLoading:false});
+      if(pendingMatch&&transition===this.generation)this.patch({matchLinkLoading:false});
     }
   }
   private async acceptChatInvite(code: string): Promise<string | null> {

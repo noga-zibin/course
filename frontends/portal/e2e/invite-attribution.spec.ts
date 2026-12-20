@@ -4,8 +4,8 @@ import {verifiedSignInFixtures} from './auth-fixtures';
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Invite attribution checks require a disposable loopback server.');});
 async function lobby(request:APIRequestContext){
-  const host=await createUser(request,uniqueName('Invite host')),gameId=await createGame(request,uniqueName('Invite game'));
-  const response=await request.post('/matches',{headers:{'X-User-Id':host.id,'X-User-Password':host.password},data:{game_id:gameId}});expect(response.ok(),await response.text()).toBeTruthy();return {host,match:await response.json()};
+  const host=await createUser(request,uniqueName('Invite host')),name=uniqueName('Invite game'),gameId=await createGame(request,name);
+  const response=await request.post('/matches',{headers:{'X-User-Id':host.id,'X-User-Password':host.password},data:{game_id:gameId}});expect(response.ok(),await response.text()).toBeTruthy();return {host,name,match:await response.json()};
 }
 async function attribution(request:APIRequestContext,id:string){
   const response=await request.get(`/admin/recruitment/${id}`,{headers:E2E_ADMIN_HEADERS});
@@ -31,11 +31,16 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
 });
 
 for(const kind of ['match','invite'] as const)test(`a saved existing account receives attribution after opening an anonymous ${kind} link`,async({page,request})=>{
-  const {host,match}=await lobby(request),existing=await createUser(request,uniqueName('Existing recruit'));
+  const {host,name,match}=await lobby(request),existing=await createUser(request,uniqueName('Existing recruit'));
   let release!:()=>void,started!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),anonymousStarted=new Promise<void>(resolve=>{started=resolve;});
+  let releaseSignedIn!:()=>void;
+  const signedInGate=new Promise<void>(resolve=>{releaseSignedIn=resolve;});
   const source=kind==='invite'?`/invites/${match.invite_code}`:`/matches/${match.id}`;
   await page.route(`**${source}`,async route=>{
-    if(route.request().headers()['x-user-id'])return route.continue();
+    if(route.request().headers()['x-user-id']){
+      if(kind==='match')await signedInGate;
+      return route.continue();
+    }
     const response=await route.fetch();
     started();await gate;await route.fulfill({response});
   });
@@ -45,6 +50,12 @@ for(const kind of ['match','invite'] as const)test(`a saved existing account rec
     // The source detail has not returned, so rendered selectedMatch cannot be
     // the account handoff's only source of match/invitation context.
     await page.getByRole('button',{name:`Sign in as ${existing.display_name}`,exact:true}).click();
+    if(kind==='match'){
+      await expect(page.getByText('Loading BuildPlay…',{exact:true})).toBeInViewport();
+      await expect(page.getByRole('heading',{name:'Matches',exact:true})).toHaveCount(0);
+      releaseSignedIn();
+      await expect(page.getByRole('heading',{name,exact:true})).toBeInViewport();
+    }
     await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleDescription(existing.display_name));
     await expect.poll(()=>attribution(request,existing.id)).toMatchObject({inviter_user_id:host.id,invite_source:1,via_match_id:match.id});
     await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.invite-match.v1')||localStorage.getItem('game-platform.invite-token.v1'))).toBeNull();
@@ -55,5 +66,5 @@ for(const kind of ['match','invite'] as const)test(`a saved existing account rec
       const {items}=await response.json();
       return items.filter((event:{event:string})=>event.event==='link_opened').length;
     }).toBe(1);
-  }finally{release();}
+  }finally{releaseSignedIn();release();}
 });
