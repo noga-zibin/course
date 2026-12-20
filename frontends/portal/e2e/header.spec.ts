@@ -385,11 +385,19 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
     await expect(exactBalance).toBeVisible();
     await profile.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
     await expect(exactBalance).toBeInViewport({ratio:1});
+    await expect(profile.getByRole('heading',{name:user.display_name,exact:true})).toBeInViewport({ratio:1});
     const deletion=page.getByRole('dialog').getByRole('button',{name:translated('Request account deletion',locale),exact:true});
     await deletion.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
     await expect(deletion).toBeInViewport({ratio:1});
     await expect(exactBalance).toBeInViewport({ratio:1});
     await closeTopDialog(page,translated('Close dialog',locale));
+    // At 320px the replay controls leave three lines for the active name.
+    // Keep the full identity available even when the visible text wraps past them.
+    const turn=page.getByTestId('history-status');
+    await expect(turn).toHaveText(user.display_name);
+    await expect(turn).toHaveAttribute('title',new RegExp(user.display_name+'$'));
+    await expect(turn).toHaveAttribute('aria-label',new RegExp(user.display_name+'$'));
+    await expect(turn).toBeInViewport({ratio:1});
     await openMatchMenu(page);
   }
 });
