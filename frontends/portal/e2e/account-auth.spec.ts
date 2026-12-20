@@ -366,10 +366,13 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await remove.click();
   await expect(page.getByRole('dialog')).toContainText('create a new account');
   await expect(page.getByRole('dialog')).toContainText('Link a verified login');
-  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click().then(()=>showFully(remove));
+  await expect(page.getByText('Google (2)',{exact:true})).toBeInViewport({ratio:1});
   expect(removed).toEqual([]);
-  await remove.click();
-  await page.getByRole('button',{name:'Unlink login',exact:true}).click();
+  const confirm=page.getByRole('button',{name:'Unlink login',exact:true});
+  await remove.click().then(()=>showFully(confirm));
+  await expect(page.getByRole('dialog')).toContainText('two@example.test');
+  await confirm.click().then(()=>showFully(page.getByText('Login unlinked.',{exact:true})));
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
   expect(removed).toEqual([{kind:'google',identifier:'two'}]);
   const remaining=page.getByText('one@example.test',{exact:true});
