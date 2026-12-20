@@ -37,7 +37,15 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
   const sending=useRef(false);
   const layoutRecorded=useRef(false);
   const formScroll=useScrollAtEnd();
+  const {height}=useWindowDimensions();
+  const compactPreview=Platform.OS==='web'&&height<600;
   if(sent)return <View style={{gap:18}}><Notice>{sent.id?copyText("Thanks! Your report was sent."):copyText("Report saved on this device. It will send when you reconnect.")}</Notice>{sent.id&&<Copy small muted>{copyText("Report {v0}",{v0:sent.id})}</Copy>}<Button secondary onPress={()=>{onClose();onFeedback(p.account ? sent.id ?? '' : '');}}>{copyText("View conversation")}</Button><Button onPress={onClose}>{copyText("Close")}</Button></View>;
+  const thumbnail=screenshot&&includeImage&&<Image source={{uri:screenshot}}
+    accessibilityLabel={copyText("Screenshot captured before opening this report")} resizeMode="contain"
+    style={{width:compactPreview?'30%':'100%',height:compactPreview?56:220,borderRadius:8,backgroundColor:'#10141f'}}/>;
+  const toggle=screenshot&&<Button compact secondary onPress={()=>setIncludeImage(value=>!value)}>
+    {copyText(includeImage?'Remove screenshot':'Restore screenshot')}
+  </Button>;
   const preview=<>
     <View collapsable={false} onLayout={()=>{
       if(layoutRecorded.current)return;
@@ -46,8 +54,9 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
     }}>
     <Copy muted>{copyText("Describe what happened, what you expected, or the feature you would like.")}</Copy>
     </View>
-    {screenshot&&includeImage&&<Image source={{uri:screenshot}} accessibilityLabel={copyText("Screenshot captured before opening this report")} resizeMode="contain" style={{width:'100%',height:220,borderRadius:8,backgroundColor:'#10141f'}}/>}
-    {screenshot&&<Button compact secondary onPress={()=>setIncludeImage(value=>!value)}>{copyText(includeImage?'Remove screenshot':'Restore screenshot')}</Button>}
+    {compactPreview&&screenshot?<View style={{flexDirection:'row',alignItems:'center',gap:10}}>
+      {thumbnail}<View style={{flex:1}}>{toggle}</View>
+    </View>:<>{thumbnail}{toggle}</>}
     {captureError&&<Notice error>{copyText("Screenshot unavailable: {v0}",{v0:captureError})}</Notice>}
   </>;
   const input=<Field ref={inputRef} label={copyText("Bug or feature request")} multiline value={text} onChangeText={value=>{draft.current=value;setText(value);}} maxLength={10000}/>;

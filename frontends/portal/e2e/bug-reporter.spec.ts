@@ -14,6 +14,9 @@ test('the report composer and send button stay visible below the preview on a sh
   await expect(dialog.getByRole('img',{name:'Screenshot captured before opening this report'})).toBeVisible();
   const preview=dialog.getByTestId('bug-report-scroll');
   await expect.poll(()=>preview.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
+  const image=dialog.getByRole('img',{name:'Screenshot captured before opening this report'});
+  await expect(image).toBeInViewport({ratio:1});
+  await expect(dialog.getByRole('button',{name:'Remove screenshot'})).toBeInViewport({ratio:1});
   const input=dialog.getByRole('textbox',{name:'Bug or feature request'});
   const send=dialog.getByRole('button',{name:'Send report',exact:true});
   await expect(input).toBeInViewport({ratio:1});
@@ -22,6 +25,12 @@ test('the report composer and send button stay visible below the preview on a sh
   await expect(send).toBeEnabled();
   await expect(dialog.getByTestId('bug-report-button')).toHaveCount(0);
   await expect(input).toBeFocused();
+  await expect(input).toHaveValue('The report controls are visible on a short screen.');
+  await dialog.getByRole('button',{name:'Remove screenshot'}).click();
+  await expect(image).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Restore screenshot'}).click();
+  await expect(image).toBeInViewport({ratio:1});
+  await expect(send).toBeInViewport({ratio:1});
   await expect(input).toHaveValue('The report controls are visible on a short screen.');
 });
 
