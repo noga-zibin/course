@@ -167,6 +167,8 @@ test('a turn update appears in-app with push disabled and opens its match',async
   await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
+  await expectPaintedMarks(page,1);
+  await expectTurnName(page,bob.display_name);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeInViewport({ratio:1});
   expect((await inbox(request,bob)).items.some((item:any)=>item.id===entry.id)).toBe(false);
 });
@@ -403,7 +405,10 @@ test('a guest opens the invitation without an empty list and can play again when
   const second=page.getByRole('button',{name:'Cell 2',exact:true});
   await expect(prompt).toHaveCount(0,{timeout:15000}).then(()=>expect(second).toBeEnabled());
   await expect(page.getByTestId('game-stage').getByRole('img',{name:'O',exact:true})).toBeInViewport({ratio:1});
-  await second.click().then(()=>expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(2));
+  await expectPaintedMarks(page,2);
+  await second.click().then(()=>expectPaintedMarks(page,3));
+  await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(2);
+  await expectTurnName(page,host.display_name);
   await expect.poll(async()=>{
     const response=await request.get('/matches/'+match.id,{headers:headers(host)});
     return (await response.json()).move_count;
@@ -495,6 +500,9 @@ test('a late refresh of the previous match cannot undo opening a turn notificati
     // The next poll must follow the notification's board after the old response settles.
     const next=await page.waitForRequest(request=>new URL(request.url()).pathname.match(/^\/matches\/[^/]+$/)!==null);
     expect(new URL(next.url()).pathname).toBe('/matches/'+ongoing.id);
+    await expect(page).toHaveURL(new RegExp('/match/'+ongoing.invite_code+'$'));
+    await expectPaintedMarks(page,1);
+    await expectTurnName(page,owner.display_name);
     await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled();
   } finally {releaseNew();releaseOld();}
 });
