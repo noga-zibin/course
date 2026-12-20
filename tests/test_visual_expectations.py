@@ -382,6 +382,12 @@ def test_post_release_timings_include_queue_and_distinguish_advisories(capsys):
     output = capsys.readouterr().out
     assert "31m 10s" in output and "0 of 23 jobs need review" in output
     assert "paired / capture (ios, laptop) | success | 2m 04s | 12m 05s" in output
+    web_only = [job for job in jobs if not job["name"].startswith((
+        "paired / capture (ios,", "paired / capture (android,", "chat / device ("))]
+    assert timing.summary(run, web_only, None) == 12
+    web_output = capsys.readouterr().out
+    assert "paired / capture (web, phone) | success" in web_output
+    assert "chat / device (iphone) | missing" in web_output
     jobs[0]["steps"] = [dict(name="Report-only screenshot differences", conclusion="success")]
     assert timing.summary(run, jobs, None) == 0
     assert "1 of 23 jobs need review" in capsys.readouterr().out

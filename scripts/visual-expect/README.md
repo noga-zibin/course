@@ -18,7 +18,9 @@ so they can run alongside the sheet generator. Both must finish.
 To benchmark three shared iOS simulators, append `-f share_simulators=true`
 to the benchmark command. Both flags are required. Each Mac runs the chat
 walkthrough, archives the evidence, uninstalls the app, and installs the
-paired inventory using the same compatible binary. The three iOS inventory
+paired inventory using the same compatible binary. The two exports are prepared
+in parallel. The second app checks the shared iPad orientation before deciding
+whether to rotate again. The three iOS inventory
 rows show time inside each device job. A missing capture or upload still
 requires review. Deployment runs keep separate simulators.
 
@@ -34,6 +36,10 @@ less than 30 minutes each.
 ## Post-release warnings
 
 Run the full matrix for the deployed revision. Failures produce warnings for review.
+If the native build is incompatible, WebKit still runs at all three sizes.
+The native jobs cannot run in that case. The comparison and summary must flag
+the missing evidence. Exclude that run from speed and stability measurements
+and run a full comparison when compatible artifacts are available.
 `scripts/visual_policy.py` lists the specific device, size and scenario
 exceptions along with the reasons. Keep running those steps. A known
 unstable frame or action produces a warning, an entry in `advisory.json`

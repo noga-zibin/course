@@ -8,6 +8,9 @@ on:
       bundle_only:
         type: boolean
         default: false
+      prepared_bundle:
+        type: boolean
+        default: false
       prepared_source:
         type: string
         default: ''
@@ -40,7 +43,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   bundle:
-    if: ${{ !inputs.prepared_source }}
+    if: ${{ !inputs.prepared_bundle }}
     continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -58,6 +61,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.14'}
       - id: source
+        # Keep independent WebKit coverage when native dependencies changed.
+        # A standalone run must still fail on an incompatible requested build.
+        continue-on-error: ${{ inputs.revision != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.build_run }}
@@ -70,6 +76,8 @@ jobs:
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android}
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
+      - name: Export paired web and native fixtures
+        run: |
           pip install 'Pillow>=12,<13'
           pip install -r requirements.txt -r requirements-agent.txt
           python3 tools/restore-copy.py
@@ -99,16 +107,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Post-release visual warning
-        if: failure() && inputs.revision != ''
+        if: (failure() || steps.source.outcome == 'failure') && inputs.revision != ''
         run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
 
   capture:
     needs: bundle
-    if: ${{ !cancelled() && !inputs.bundle_only && (inputs.prepared_source || needs.bundle.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.bundle_only && (inputs.prepared_bundle || needs.bundle.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(inputs.prepared_source && '["web","android"]' || '["web","ios","android"]') }}
+        # If the required binary is still building, keep the web evidence.
+        # Missing native captures remain failures in sheets, compare and timing.
+        platform: ${{ fromJSON(inputs.prepared_source && '["web","android"]' || needs.bundle.outputs.source && '["web","ios","android"]' || '["web"]') }}
         size: ${{ fromJSON(inputs.sizes == 'phone' && '["phone"]' || '["phone","tablet","laptop"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-latest' }}

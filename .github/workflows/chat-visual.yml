@@ -58,6 +58,9 @@ jobs:
           ref: ${{ inputs.revision || github.sha }}
           fetch-depth: 0
       - id: source
+        # Keep independent WebKit coverage when native dependencies changed.
+        # A standalone run must still fail on an incompatible requested build.
+        continue-on-error: ${{ inputs.revision != '' }}
         if: ${{ !inputs.bundle_only }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,7 +86,7 @@ jobs:
           path: ${{ runner.temp }}/chat
           retention-days: 2
       - name: Post-release visual warning
-        if: failure() && inputs.revision != ''
+        if: (failure() || steps.source.outcome == 'failure') && inputs.revision != ''
         run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
 
   web:
@@ -118,7 +121,7 @@ jobs:
 
   device:
     needs: bundle
-    if: ${{ !cancelled() && !inputs.bundle_only && !inputs.review_run && (inputs.prepared_chat || needs.bundle.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.bundle_only && !inputs.review_run && (inputs.paired_source || needs.bundle.outputs.source) }}
     strategy:
       fail-fast: false
       matrix:
@@ -133,9 +136,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.revision || github.sha }}
-      - name: Require a compatible shared build
-        if: inputs.prepared_chat && !inputs.paired_source
-        run: exit 1
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
       - uses: actions/download-artifact@v4

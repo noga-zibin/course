@@ -47,6 +47,7 @@ jobs:
     with:
       revision: ${{ inputs.revision }}
       sizes: all
+      prepared_bundle: ${{ inputs.benchmark && inputs.share_simulators }}
       prepared_source: ${{ needs.fixtures.outputs.source }}
 
   chat:
