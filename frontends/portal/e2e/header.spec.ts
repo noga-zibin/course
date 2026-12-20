@@ -296,7 +296,8 @@ test('match menu opens inbox and account while the bug form opens from the heade
 test('game details and browsing share the left drawer without a full-screen button',async({page,request})=>{
   await stubEmptyInbox(page);
   const name=uniqueName('Navigation game'),id=await createGame(request,name);
-  await loginAs(page,await createUser(request,uniqueName('Navigation player')));
+  const player=await createUser(request,uniqueName('Navigation player'));
+  await loginAs(page,player);
   for(const width of [320,390,1440]){
     await page.setViewportSize({width,height:844});await page.goto(`/portal#game=${id}`);
     await expect(page.getByTestId('game-detail-scroll').getByRole('heading',{name,exact:true})).toBeVisible();
@@ -312,7 +313,19 @@ test('game details and browsing share the left drawer without a full-screen butt
     await page.getByTestId('header-calls').click();await expect(page).toHaveURL(/#calls$/);
     await expect(page.getByRole('button',{name:'New call',exact:true})).toBeVisible();
     await page.getByTestId('toolbar-notifications').click();await closeTopDialog(page);
-    await page.getByTestId('toolbar-account').click();await closeTopDialog(page);
+    await page.getByTestId('toolbar-account').click();
+    if(width===320){
+      const profile=page.getByRole('dialog').getByTestId('profile-backdrop').first();
+      const heading=profile.getByRole('heading',{name:player.display_name,exact:true});
+      const signOut=page.getByRole('dialog').getByRole('button',{name:'Log out',exact:true});
+      await signOut.scrollIntoViewIfNeeded();
+      await expect(heading).toBeInViewport({ratio:1});
+      const profileBox=(await profile.boundingBox())!;
+      const headingBox=(await heading.boundingBox())!;
+      expect(headingBox.width).toBeGreaterThan(profileBox.width/2);
+      await expect(signOut).toBeInViewport({ratio:1});
+    }
+    await closeTopDialog(page);
     await page.getByTestId('toolbar-brand').click();await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
     await expect(focus).toHaveCount(0);
   }
