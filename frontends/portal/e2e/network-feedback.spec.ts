@@ -38,6 +38,7 @@ test('creating an invite shows immediate feedback and accepts one press',async({
   const create=page.getByRole('dialog',{name:'Multiplayer'}).getByRole('button',{name:'Invite your friends to play'});
   const posts=await holdRequest(page,request=>request.method()==='POST'&&path(request)==='/matches');
   const download=await holdRequest(page,request=>request.method()==='GET'&&path(request)===`/games/${gameId}`);
+  const ready=page.getByText('Your lobby is ready',{exact:true});
   const saving=page.getByRole('alert').filter({hasText:'Saving match…'});
   try{
     await create.click();
@@ -48,6 +49,9 @@ test('creating an invite shows immediate feedback and accepts one press',async({
     download.release();
     await expect(spinner(saving)).toBeVisible();
     await expect(spinner(saving)).toBeInViewport({ratio:1});
+    await expect(ready).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Share link',exact:true})).toHaveCount(0);
+    await showFully(page.getByText(/1 of 2 seats filled/));
     await expect.poll(posts.count).toBe(1);
   }finally{download.release();posts.release();}
   await expect(page.getByRole('heading',{name:'Invite friends'})).toBeVisible();
@@ -56,6 +60,7 @@ test('creating an invite shows immediate feedback and accepts one press',async({
   await share.scrollIntoViewIfNeeded();
   await expect(share).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Copy code',exact:true})).toBeInViewport({ratio:1});
+  await showFully(ready);
   expect(posts.count()).toBe(1);
 });
 
