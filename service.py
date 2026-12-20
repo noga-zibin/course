@@ -317,31 +317,6 @@ INVITE_ATTEMPTS_PER_LENGTH: Final = 5
 # frontends/portal/src/ui/theme.ts); the server only stores the choice.
 THEME_KEYS: Final = ("", "gamenight")
 
-# Join codes: a second, short lived code carried on the same Invite record
-# (purpose "join_code"), distinct from the permanent 4 letter match link
-# code above, whose behavior and format do not change. The alphabet is
-# Crockford base32, which excludes I, L, O and U, so a typed code can never
-# be confused with the permanent lowercase link code.
-JOIN_CODE_LENGTH: Final = 8
-JOIN_CODE_ALPHABET: Final = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-JOIN_CODE_TTL: Final = dt.timedelta(hours=24)
-JOIN_CODE_NOT_FOUND_MESSAGE: Final = "join code not found or no longer valid"
-# Redeem attempt limits per rolling hour (see _check_join_code_redeem_limit).
-JOIN_CODE_REDEEM_LIMIT_PER_USER: Final = 10
-JOIN_CODE_REDEEM_LIMIT_PER_SOURCE: Final = 30
-JOIN_CODE_REDEEM_LIMIT_TOTAL: Final = 1000
-JOIN_CODE_REDEEM_WINDOW_SECONDS: Final = 3600.0
-
-
-def _new_join_code() -> str:
-    return "".join(secrets.choice(JOIN_CODE_ALPHABET) for _ in range(JOIN_CODE_LENGTH))
-
-
-def _normalize_join_code(code: str) -> str:
-    """A user typed join code: case, spaces and hyphens do not matter."""
-    return "".join(code.split()).replace("-", "").upper()
-
-
 def _new_verification_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
@@ -650,11 +625,6 @@ class GamePlatform:
         self._link_lock = threading.Lock()
         self._pending_links: dict[str, _PendingLink] = {}
         self._verifications: dict[str, _Verification] = {}
-        # Join code redeem attempts, by limiter key, as monotonic timestamps
-        # inside the rolling window (see _check_join_code_redeem_limit).
-        # In-memory, like the verification attempt limiters: a restart only
-        # ever loosens the limit briefly.
-        self._join_code_redeem_attempts: dict[str, list[float]] = {}
         self._verification_starts: dict[str, list[dt.datetime]] = {}
         self._verification_client_starts: dict[str, list[dt.datetime]] = {}
         # Each public method is a read-modify-write on the store; the server handles
@@ -6003,167 +5973,6 @@ class GamePlatform:
                 user_id=caller_id, invite_allocation_id=conversion_funnel.allocation_id(invite))
             return revoked
 
-    # Join codes: short lived 8 character codes on Invite records with
-    # purpose "join_code". They seat a player exactly like the permanent
-    # match link (accept_invite does the seating, so invite attribution and
-    # invitee scoring are identical), but they expire after 24 hours and
-    # die with the waiting room.
-
-    def _join_code_invites(self, match_id: str) -> list[Invite]:
-        return [
-            invite
-            for invite in self._store.list_invites(match_id=match_id)
-            if invite.purpose == "join_code"
-        ]
-
-    def _revoke_join_codes(self, match_id: str) -> None:
-        """Marks every live join code of [match_id] revoked. The caller holds the lock."""
-        for invite in self._join_code_invites(match_id):
-            if not invite.revoked:
-                self._store.put_invite(replace(invite, revoked=True))
-
-    def _join_code_match_full(self, match: Match, *, caller_id: str | None = None) -> bool:
-        held = 0 if caller_id in match.reserved_for_user_ids else match.held_seats()
-        return len(match.seats) + held >= self._match_capacity(match)
-
-    def _live_join_code(self, match: Match) -> Invite | None:
-        """The match's current live join code, or None when there is none.
-
-        Lazy lifecycle check, backing up the eager revocation in [_save]:
-        a code is only live while its match is still waiting with a seat
-        free, and only until its 24 hour expiry.
-        """
-        live = None
-        for invite in self._join_code_invites(match.id):
-            if invite.revoked:
-                continue
-            if invite.expires_at is not None and self._clock() >= invite.expires_at:
-                self._store.put_invite(replace(invite, revoked=True))
-                continue
-            live = invite
-        if live is None:
-            return None
-        if match.status != "waiting_for_players" or self._join_code_match_full(match):
-            self._store.put_invite(replace(live, revoked=True))
-            return None
-        return live
-
-    def create_join_code(self, *, caller_id: str, match_id: str) -> Invite:
-        """Creates the match's live join code, revoking the previous one, so
-        a match has at most one live code. Only a player in the match may
-        create one, and only while the match is waiting for players."""
-        with self._lock:
-            match = self._get_match(match_id)
-            if not match.involves(caller_id):
-                raise ForbiddenError("you are not a player in this match")
-            if match.status != "waiting_for_players":
-                raise ConflictError("the match is not waiting for players")
-            self._revoke_join_codes(match_id)
-            now = self._clock()
-            claimed = getattr(self._store, "invite_code_is_claimed", None)
-            if claimed is None:
-                claimed = lambda code: self._store.get_invite(code) is not None
-            code = _new_join_code()
-            attempts = 0
-            while claimed(code):
-                attempts += 1
-                if attempts > 100:
-                    raise PlatformError("could not allocate a join code")
-                code = _new_join_code()
-            invite = Invite(
-                token=code,
-                match_id=match.id,
-                created_by_user_id=caller_id,
-                created_at=now,
-                expires_at=now + JOIN_CODE_TTL,
-                purpose="join_code",
-            )
-            self._store.put_invite(invite)
-            return invite
-
-    def get_join_code(self, *, caller_id: str, match_id: str) -> Invite | None:
-        """The match's live join code for a player in it, or None."""
-        with self._lock:
-            match = self._get_match(match_id)
-            if not match.involves(caller_id):
-                raise ForbiddenError("you are not a player in this match")
-            return self._live_join_code(match)
-
-    def revoke_join_code(self, *, caller_id: str, match_id: str) -> None:
-        """Revokes the match's live join code, if any. Players only."""
-        with self._lock:
-            match = self._get_match(match_id)
-            if not match.involves(caller_id):
-                raise ForbiddenError("you are not a player in this match")
-            self._revoke_join_codes(match_id)
-
-    def _check_join_code_redeem_limit(self, *, caller_id: str, source: str | None) -> None:
-        """Rolling hour limits on redeem attempts, counted before any code
-        lookup, so guessing is throttled identically whether or not the
-        code exists. Raises TooManyRequestsError past a limit."""
-        now = time.monotonic()
-        window_start = now - JOIN_CODE_REDEEM_WINDOW_SECONDS
-        limits = (
-            ("user:" + caller_id, JOIN_CODE_REDEEM_LIMIT_PER_USER),
-            ("source:" + (source or "unknown"), JOIN_CODE_REDEEM_LIMIT_PER_SOURCE),
-            ("total", JOIN_CODE_REDEEM_LIMIT_TOTAL),
-        )
-        for key, limit in limits:
-            attempts = [
-                stamp
-                for stamp in self._join_code_redeem_attempts.get(key, [])
-                if stamp > window_start
-            ]
-            if len(attempts) >= limit:
-                self._join_code_redeem_attempts[key] = attempts
-                raise TooManyRequestsError(
-                    "too many join code attempts; try again later"
-                )
-            attempts.append(now)
-            self._join_code_redeem_attempts[key] = attempts
-
-    def redeem_join_code(
-        self, *, caller_id: str, code: str, source: str | None = None,
-        visitor_id: str | None = None,
-    ) -> Match:
-        """Seats [caller_id] in the match named by a live join code.
-
-        Every failure (an unknown, expired, revoked or dead code, an empty
-        code, or a match that is gone, full, started or finished) raises
-        the same NotFoundError, so a response never reveals which case it
-        was. Seating itself is [accept_invite] on the code's Invite record,
-        so attribution and scoring match the link path exactly, and a user
-        who is already seated takes no second seat.
-        """
-        with self._lock:
-            self._check_join_code_redeem_limit(caller_id=caller_id, source=source)
-            normalized = _normalize_join_code(code)
-            invite = self._store.get_invite(normalized) if normalized else None
-            if invite is None or invite.purpose != "join_code" or invite.revoked:
-                raise NotFoundError(JOIN_CODE_NOT_FOUND_MESSAGE)
-            if invite.expires_at is not None and self._clock() >= invite.expires_at:
-                raise NotFoundError(JOIN_CODE_NOT_FOUND_MESSAGE)
-            match = self._store.get_match(invite.match_id)
-            if match is None:
-                raise NotFoundError(JOIN_CODE_NOT_FOUND_MESSAGE)
-            if match.seat_of(caller_id) is not None:
-                return match
-            if (
-                match.status != "waiting_for_players"
-                or self._join_code_match_full(match, caller_id=caller_id)
-            ):
-                self._store.put_invite(replace(invite, revoked=True))
-                raise NotFoundError(JOIN_CODE_NOT_FOUND_MESSAGE)
-            try:
-                joined = self.accept_invite(
-                    caller_id=caller_id, token=invite.token, visitor_id=visitor_id
-                )
-            except (NotFoundError, ConflictError):
-                raise NotFoundError(JOIN_CODE_NOT_FOUND_MESSAGE) from None
-            if joined.seat_of(caller_id) is None:
-                raise NotFoundError(JOIN_CODE_NOT_FOUND_MESSAGE)
-            return joined
-
     def list_invites(
         self, *, caller_id: str, match_id: str | None = None
     ) -> list[Invite]:
@@ -7899,16 +7708,6 @@ class GamePlatform:
             self._record_match_missions(before, match, payout_order)
         if match.status == "over" and (finish_previous is None or finish_previous.status != "over"):
             self._record_match_finish(match)
-        if (
-            match.effective_match_kind == "multiplayer"
-            and match.status != "waiting_for_players"
-            and (previous is None or previous.status == "waiting_for_players")
-        ):
-            # Join codes die the moment their match leaves the waiting room
-            # (it filled and started, was started, or finished). Deletion
-            # removes the codes with the match in _delete_match_and_invites,
-            # and redeem/get re-check liveness lazily as a backstop.
-            self._revoke_join_codes(match.id)
         return match
 
     # Core rewards (core_rewards.py): stats, streaks, challenges, minting.

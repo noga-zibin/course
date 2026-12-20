@@ -4,7 +4,6 @@ import {
   authFromHandoffMessage,
   authFromStorageValue,
   configuredOAuthProviders,
-  joinCodeLive,
   oauthStartUrl,
   storePurchaseBody,
   validAuthResponse,
@@ -44,14 +43,6 @@ test('stored auth responses parse defensively', () => {
   assert.equal(authFromStorageValue(JSON.stringify({user_id: 'bob'})), null);
   assert.equal(validAuthResponse({id: 'carol', password: 'synthetic-secret'})?.id, 'carol');
   assert.equal(validAuthResponse({user_id: '', password: 'x'}), null);
-});
-
-test('join code liveness follows the polled GET shape', () => {
-  const now = Date.parse('2026-12-10T12:00:00Z');
-  assert.equal(joinCodeLive(null, now), false);
-  assert.equal(joinCodeLive({match_id: 'm', code: null, created_at: null, expires_at: null}, now), false);
-  assert.equal(joinCodeLive({match_id: 'm', code: 'ABCD2345', created_at: '2026-12-10T11:00:00Z', expires_at: '2026-12-11T11:00:00Z'}, now), true);
-  assert.equal(joinCodeLive({match_id: 'm', code: 'ABCD2345', created_at: '2026-12-09T11:00:00Z', expires_at: '2026-12-10T11:00:00Z'}, now), false);
 });
 
 test('store purchases carry the item and an idempotency key', () => {

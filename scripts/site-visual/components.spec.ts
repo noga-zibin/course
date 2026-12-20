@@ -13,15 +13,6 @@ for(const [state,text] of Object.entries({
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
     await page.goto('/portal?visual-case='+state);
     await expect(page.getByTestId('visual-case')).toContainText(text);
-    if(state==='ready'){
-      const card=page.getByTestId('join-code-share');
-      for(const text of [/^ABC123YZ$/,/^Expires /]){
-        const label=card.getByText(text);
-        await expect(label).toBeInViewport({ratio:1});
-        const box=(await card.boundingBox())!,line=(await label.boundingBox())!;
-        expect(line.y+line.height).toBeLessThanOrEqual(box.y+box.height);
-      }
-    }
     if(state==='graphics')await expect(page.locator('svg').first()).toBeVisible();
   });
 }
@@ -134,7 +125,7 @@ for(const [mode,text] of Object.entries({
   unavailable:'Shop temporarily unavailable.',
   visitor:'Log in to see your record.',records:'Loading…',seed:'Loading today’s challenge…',
   counted:'Today counts toward your streak',streak:'Finish one mission today',
-  invites:'Invited',rating:'Did you enjoy Tic-tac-toe?',permissions:'Notifications are blocked',
+  invites:'Invited',entry:'Match code or link',rating:'Did you enjoy Tic-tac-toe?',permissions:'Notifications are blocked',
   inbox:'Load more notifications',sharing:'You allowed BuildPlay','sharing-error':'Could not access AI preferences',
   'undo-offline':'Connect to the internet to update account deletion.',
   'undo-expired':'The undo deadline has passed.',undo:'Undo account deletion',
@@ -202,11 +193,13 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByText('Could not cancel account deletion.')).toBeVisible();
     }
     if(mode==='invites'){
-      for(const [code,status] of [['EXPIRED','That code did not work'],['ABC123YZ','You joined the match.']]){
-        await page.getByLabel('Enter a join code').fill(code);
-        await page.getByRole('button',{name:'Join match'}).click();
-        await expect(page.getByText(status)).toBeVisible();
-      }
+      await expect(page.getByTestId('match-code')).toHaveText('abcd');
+      await expect(page.getByText(/\/match\/abcd$/)).toBeVisible();
+    }
+    if(mode==='entry'){
+      await page.getByLabel('Match code or link').fill('1234');
+      await page.getByRole('button',{name:'Join match'}).click();
+      await expect(page.getByText('Enter a valid match code or link.')).toBeVisible();
     }
     if(mode==='rating'){
       await page.getByTestId('game-vote-down').click();

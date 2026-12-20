@@ -596,12 +596,7 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   const owner=await account(request,'Invite host'),created=await game(request,`Shared invite ${Date.now()}`),headers={'X-User-Id':owner.id,'X-User-Password':owner.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
   expect(match.invite_code).toMatch(/^[a-z]{4}$/);
-  let joinCodeReads = 0;
-  page.on('request', request => {
-    if (request.method() === 'GET' && new URL(request.url()).pathname === `/matches/${match.id}/join-code`) joinCodeReads++;
-  });
   await page.goto(`/match/${match.invite_code}`);await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
-  await expect(page.getByTestId('join-code-share')).toHaveCount(0);
   await expect(page.getByRole('textbox',{name:/Invite link|Player code or ID|Open a match or invite link/})).toHaveCount(0);
   await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');await page.getByRole('button',{name:'Continue as guest',exact:true}).click();
@@ -614,7 +609,6 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   const detail=await(await request.get(`/matches/${match.id}`,{headers})).json();
   expect(detail.players.map((player:any)=>player.user_id)).toEqual([expect.any(String),owner.id]);
   expect(detail.last_move_player_index).toBe(0);
-  expect(joinCodeReads).toBe(0);
   await page.reload();await expect(page.getByTestId('game-stage')).toBeVisible();
 });
 
@@ -635,19 +629,17 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   const a=await account(request,'Shared Alice'),b=await account(request,'Shared Bob');
   const created=await game(request,`Shared cross-device ${Date.now()}`),headers={'X-User-Id':b.id,'X-User-Password':b.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
-  await restore(page,a);await page.goto(`/portal#match=${match.id}`);
-  const partner=await browser.newContext({baseURL,timezoneId:'UTC'});const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`);
-  const joinCodeCard=bob.getByTestId('join-code-share');
-  const codeCreated=bob.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`/matches/${match.id}/join-code`);
-  await joinCodeCard.getByRole('button',{name:'Create code',exact:true}).click();
-  const codeResponse=await codeCreated;
-  expect(codeResponse.status()).toBe(201);
-  const expiry=await bob.evaluate(value=>{
-    const date=new Date(value);
-    return date.toLocaleDateString('en',{month:'short',day:'numeric',year:date.getFullYear()===new Date().getFullYear()?undefined:'numeric'});
-  },(await codeResponse.json()).expires_at);
-  await expect(joinCodeCard.getByText(`Expires ${expiry}`,{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Join match',exact:true,disabled:false}).click();
+  await restore(page,a);await page.goto('/portal#matches');
+  const partner=await browser.newContext({baseURL});const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`);
+  await expect(bob.getByTestId('match-code')).toHaveText(match.invite_code);
+  await expect(bob.getByRole('button',{name:'Copy code',exact:true})).toBeVisible();
+  const input=page.getByLabel('Match code or link',{exact:true});
+  await input.fill('1234');
+  await page.getByRole('button',{name:'Join match',exact:true}).click();
+  await expect(page.getByText('Enter a valid match code or link.')).toBeVisible();
+  await input.fill(match.invite_code.toUpperCase());
+  await page.getByRole('button',{name:'Join match',exact:true}).click();
+  await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   let lost=false;
   await page.context().route(`**/matches/${match.id}/moves`,async route=>{if(route.request().method()==='POST'&&!lost){lost=true;await route.fetch();await route.abort('failed');}else await route.continue();});
@@ -657,6 +649,7 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   const state=await request.get(`/matches/${match.id}`,{headers});expect((await state.json()).move_count).toBe(2);
   await page.context().setOffline(true);await page.getByRole('button',{name:'Cell 2',exact:true}).click();
   await ensureMatchMenuOpen(page);
+  await expect(page.getByTestId('match-code')).toHaveText(match.invite_code);
   await expect(page.getByText(/Your move is saved and waiting/)).toBeVisible();
   await ensureMatchMenuClosed(page);
   await page.context().setOffline(false);await expect(bob.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible({timeout:20000});

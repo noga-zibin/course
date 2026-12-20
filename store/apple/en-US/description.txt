@@ -8,7 +8,7 @@ BUILD YOUR GAME
 Start with a goal, a theme or one funny rule. Answer questions from the agent and follow along as it builds and checks your game. When it’s ready, open the play link in your conversation. Want a closer finish? Ask for a change in the same chat.
 
 PLAY WITH FRIENDS
-Send a game invitation in a private or group chat, share a match link or join with a code. Set a clock for a quick round or take turns when you have time. Turn on notifications to hear when it’s your move.
+Send a game invitation in a private or group chat, share a match link or enter a match code. Set a clock for a quick round or take turns when you have time. Turn on notifications to hear when it’s your move.
 
 SEE THEIR REACTION
 Start a voice or video call in BuildPlay. Once your friend joins, tap Play a game. Keep talking while you make your moves. Drag the video tiles out of the way so you can see the board.

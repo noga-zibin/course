@@ -783,11 +783,6 @@ class InviteAcceptance:
     signed_up: bool = False
 
 
-# What an Invite record is for: the permanent match link code, or a short
-# lived join code (see GamePlatform.create_join_code in service.py).
-InvitePurpose = Literal["match_link", "join_code"]
-
-
 @dataclass(frozen=True, kw_only=True)
 class Invite:
     """A match's active URL code, with legacy referral metadata."""
@@ -802,9 +797,6 @@ class Invite:
     # None means unlimited.
     max_uses: int | None = None
     revoked: bool = False
-    # Which kind of code this record carries. Older records are all the
-    # permanent match link; join codes are the short lived second kind.
-    purpose: InvitePurpose = "match_link"
     # Who used the invite, oldest first; the referral record.
     acceptances: tuple[InviteAcceptance, ...] = ()
     # Permanent identity of this allocation, also used by historical records from before codes became permanent.

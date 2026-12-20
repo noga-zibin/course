@@ -1429,32 +1429,6 @@ class InviteViewOut(BaseModel):
     unusable_code: str | None = None
 
 
-class JoinCodeRedeem(_Request):
-    """The join code as the user typed it; the server normalizes it."""
-
-    code: str
-
-
-class JoinCodeOut(BaseModel):
-    """A match's live join code, or code None when the match has none live."""
-
-    match_id: str
-    code: str | None
-    created_at: dt.datetime | None
-    expires_at: dt.datetime | None
-
-    @classmethod
-    def of(cls, invite: Invite | None, *, match_id: str) -> "JoinCodeOut":
-        if invite is None:
-            return cls(match_id=match_id, code=None, created_at=None, expires_at=None)
-        return cls(
-            match_id=match_id,
-            code=invite.token,
-            created_at=invite.created_at,
-            expires_at=invite.expires_at,
-        )
-
-
 class ReferralsOut(BaseModel):
     """The caller's invite links and who came through them."""
 

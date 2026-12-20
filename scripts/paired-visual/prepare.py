@@ -79,7 +79,7 @@ export function createCases(state){
 """+cases+"\nreturn Cases;\n}\n")
 # Register the actual press callbacks. The visual client does not simulate
 # operating system input. The separate chat journeys exercise real keyboards.
-for name in ['components','Daily','ContactSelection','AccountDialog','Store','Chats','JoinCode','screens','AvatarPicker','GameSearch','MatchReactions','Analytics','GameVote']:
+for name in ['components','Daily','ContactSelection','AccountDialog','Store','Chats','screens','AvatarPicker','GameSearch','MatchReactions','Analytics','GameVote']:
     path=portal/'src/ui'/(name+'.tsx')
     data=path.read_text()
     if name=='ContactSelection':
@@ -124,8 +124,6 @@ path=portal/'src/ui/Build.tsx'
 path.write_text(path.read_text().replace('new PortalApi(p.baseUrl,()=>p.locale)', 'p.actions'))
 path=portal/'src/ui/BugReporter.tsx'
 path.write_text(path.read_text().replace('function BugReportForm(', 'export function BugReportForm('))
-path=portal/'src/ui/JoinCode.tsx'
-path.write_text(path.read_text().replace('<TextInput','<ReviewInput'))
 shutil.copy(here/'service.ts',portal/'service.ts')
 # Show the real call controls in the connecting state without asking the
 # runner for camera/microphone permission or making signaling requests.

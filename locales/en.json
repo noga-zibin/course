@@ -382,7 +382,6 @@
   "ui.site_bug.send_failed": "The report could not be sent. Your text is saved here; try again.",
   "ui.site_bug.close_dialog": "Close dialog",
   "ui.site_bug.report_id": "Report {id}",
-  "error.match_not_waiting_for_players": "the match is not waiting for players",
   "error.store_item_not_found": "store item not found",
   "error.store_item_already_owned": "you already own this item",
   "error.picture_not_catalog_avatar": "picture_url is not a catalog avatar",

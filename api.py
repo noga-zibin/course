@@ -73,8 +73,6 @@ from game_platform.schemas import (
     PreviousOpponentOut,
     InviteOut,
     InviteViewOut,
-    JoinCodeOut,
-    JoinCodeRedeem,
     MatchCreate,
     MatchRemovalBatch,
     MatchRemovalResult,
@@ -2430,48 +2428,6 @@ def revoke_invite(
     The referral record is kept."""
     invite = platform.revoke_invite(caller_id=caller_id, token=token)
     return InviteOut.of_invite(invite, base_url=_public_base_url(request))
-
-
-@router.post("/matches/{match_id}/join-code", status_code=HTTPStatus.CREATED)
-def create_join_code(
-    platform: Platform, caller_id: CallerId, match_id: str
-) -> JoinCodeOut:
-    """Creates (or rotates) the match's join code: 8 characters, live for 24
-    hours while the match waits. The previous code stops working."""
-    invite = platform.create_join_code(caller_id=caller_id, match_id=match_id)
-    return JoinCodeOut.of(invite, match_id=match_id)
-
-
-@router.get("/matches/{match_id}/join-code")
-def get_join_code(
-    platform: Platform, caller_id: CallerId, match_id: str
-) -> JoinCodeOut:
-    """The match's live join code and its expiry, or code null when none is live."""
-    invite = platform.get_join_code(caller_id=caller_id, match_id=match_id)
-    return JoinCodeOut.of(invite, match_id=match_id)
-
-
-@router.post("/matches/{match_id}/join-code/revoke", status_code=HTTPStatus.NO_CONTENT)
-def revoke_join_code(
-    platform: Platform, caller_id: CallerId, match_id: str
-) -> Response:
-    """Stops the match's current join code from seating anyone else."""
-    platform.revoke_join_code(caller_id=caller_id, match_id=match_id)
-    return Response(status_code=HTTPStatus.NO_CONTENT)
-
-
-@router.post("/join-codes/redeem")
-def redeem_join_code(
-    platform: Platform, request: Request, caller_id: CallerId, body: JoinCodeRedeem,
-    x_visitor_id: Annotated[str | None, Header()] = None,
-) -> MatchOut:
-    """Takes a seat in the match named by a join code. Unknown, expired,
-    revoked and dead codes all answer the same 404."""
-    source = request.client.host if request.client is not None else None
-    match = platform.redeem_join_code(
-        caller_id=caller_id, code=body.code, source=source, visitor_id=x_visitor_id
-    )
-    return _match_out(platform, match, caller_id=caller_id)
 
 
 # Languages: the catalogs of texts that frontends show, so they all share translations.

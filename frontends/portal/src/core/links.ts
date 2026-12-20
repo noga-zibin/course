@@ -64,6 +64,15 @@ export function friendInviteUrl(code: string | undefined, baseUrl: string): stri
   try { return new URL('/user/' + code, baseUrl).href; } catch { return null; }
 }
 
+// A match code can grow beyond four letters as short codes are allocated.
+// Only extract the code from a trusted match URL. Never navigate to pasted text.
+export function matchCodeFromInput(input: string, baseUrl: string): string | null {
+  const value = input.trim();
+  if (/^[a-z]{4,}$/i.test(value)) return value.toLowerCase();
+  const target = playerLink(value, baseUrl);
+  return target?.kind === 'invite' && /^[a-z]{4,}$/.test(target.id) ? target.id : null;
+}
+
 export function matchInvitePath(code: string): string | null {
   return /^[a-z]+$/.test(code) ? `/match/${code}` : null;
 }

@@ -212,11 +212,26 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     if(Platform.OS!=='web'||!code||window.location.pathname!==matchInvitePath(code))showSelectedMatch(id,code);
     await p.actions.selectMatch(id,initialMatch);
   };
-  const openInvite = async (token: string) => {
-    const epoch=++navigation.current;acceptingInvite.current='';setPendingInvite(token);setInvitePreview(null);setScreen('match');
+  const openInvite = async (token: string, fromMatches=false) => {
+    const epoch=++navigation.current;
+    acceptingInvite.current='';
+    setInvitePreview(null);
+    if(fromMatches)setNotice('');
+    // Keep the field mounted while looking up a typed code so mistakes are easy to correct.
+    if(!fromMatches){setPendingInvite(token);setScreen('match');}
     try {
       const preview=await p.actions.openInvite(token);
       if(epoch!==navigation.current)return;
+      if(fromMatches){
+        const path=matchInvitePath(token);
+        if(path){
+          await p.actions.rememberAttribution(path);
+          if(epoch!==navigation.current)return;
+          if(Platform.OS==='web')window.history.pushState(null,'',path);
+        }
+        setScreen('match');
+        setPendingInvite(token);
+      }
       if(!preview?.usable){
         setPendingInvite('');
         if(preview)replaceMatchRoute(preview.match);
@@ -703,7 +718,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       : Leaderboard ? <Leaderboard/>
       : Record ? <Record/>
       : screen==='chats' ? chatView
-      : screen==='matches' ? <Matches readable={destinationVisible&&requestedScreen==='matches'}/>
+      : screen==='matches' ? <Matches readable={destinationVisible&&requestedScreen==='matches'} onOpenCode={code=>openInvite(code,true)}/>
       : <LocalMatches />}
   </>;
   const readyToPlay=Boolean(call&&call.participants>=2);

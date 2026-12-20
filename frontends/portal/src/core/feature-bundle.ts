@@ -1,6 +1,6 @@
 import type {PublicAppearance} from './types';
 // Client contract for the feature bundle: leaderboard, daily panel, avatar
-// picker, store v1 catalog, join codes and the expanded login surface. The
+// picker, store v1 catalog and the expanded login surface. The
 // shapes mirror the backend responses exactly. This module is pure data and
 // helpers, so tests can pin the contract without rendering any UI.
 
@@ -125,13 +125,6 @@ export interface StoreWallet {
   equipped_cosmetic_ids: string[];
 }
 
-export interface JoinCodeData {
-  match_id: string;
-  code: string | null;
-  created_at: string | null;
-  expires_at: string | null;
-}
-
 export interface AuthConfigData {
   google_client_id?: string;
   google_redirect_origins?: string[];
@@ -206,15 +199,6 @@ export function authFromStorageValue(raw: string | null): any | null {
   } catch {
     return null;
   }
-}
-
-// GET join-code answers code and time fields all null when no code is live.
-// Callers poll that endpoint instead of caching a create response.
-export function joinCodeLive(data: JoinCodeData | null | undefined, now: number = Date.now()): boolean {
-  if (!data?.code) return false;
-  if (!data.expires_at) return true;
-  const expiry = Date.parse(data.expires_at);
-  return Number.isNaN(expiry) || expiry > now;
 }
 
 export function storePurchaseBody(itemId: string, idempotencyKey: string): {item_id: string; idempotency_key: string} {

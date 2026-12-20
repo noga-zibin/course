@@ -96,7 +96,10 @@ game leaves the random-opponent lobby active. Players who were waiting receive
 an in-app notification when the final player joins and the match starts.
 
 Every cloud match has a permanent `/match/<code>` address. Share from the match
-menu or the finished board. Regular multiplayer lobbies can seat eligible
+menu or the finished board. The code shown in the lobby and match menu is
+the same code as in that address. On **Matches**, type it (case insensitive)
+or paste the link into **Match code or link** and choose **Join match**.
+Both use the normal link flow. Regular multiplayer lobbies can seat eligible
 visitors. Other visitors watch the public board. A match created offline gets
 its permanent address when the server first acknowledges it.
 

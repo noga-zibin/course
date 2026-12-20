@@ -45,11 +45,11 @@ test('Choices exposes the current selection and reports the selected value', asy
 
 test('Field exposes its accessible label and hint and reports text changes', async () => {
   const change = jest.fn();
-  await render(<Field label="Join code" hint="Ask the host for a code" onChangeText={change}/>);
+  await render(<Field label="Match code" hint="Ask the host for a code" onChangeText={change}/>);
 
   expect(screen.getByText('Ask the host for a code')).toBeVisible();
-  await fireEvent.changeText(screen.getByLabelText('Join code'), 'AB12');
-  expect(change).toHaveBeenCalledWith('AB12');
+  await fireEvent.changeText(screen.getByLabelText('Match code'), 'abcd');
+  expect(change).toHaveBeenCalledWith('abcd');
 });
 
 test('LoadingSpinner announces loading when it stands on its own', async () => {

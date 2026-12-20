@@ -1,12 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PortalStore} from '../src/core';
-import {inAppDestination, matchInviteUrl, playerLink} from '../src/core/links';
+import {inAppDestination, matchCodeFromInput, matchInviteUrl, playerLink} from '../src/core/links';
 import {rememberUrlAttribution, newAccountAttribution} from '../src/core/attribution';
 import {notificationTarget} from '../src/core/notifications';
 import {notificationData} from '../src/platform/notifications-shared';
 
 const base='https://buildplay.fun';
+test('match entry accepts typed codes and trusted match links only',()=>{
+  assert.equal(matchCodeFromInput('  AbCd  ',base),'abcd');
+  assert.equal(matchCodeFromInput('abcde',base),'abcde');
+  for(const raw of ['/match/abcd','https://www.buildplay.fun/match/abcd/?lang=fr','buildplay://match/abcd'])
+    assert.equal(matchCodeFromInput(raw,base),'abcd');
+  for(const raw of ['','abc','ab12','abcd/ef','https://other.test/match/abcd','/user/abcd','/game/abcd','/portal#match=abcd'])
+    assert.equal(matchCodeFromInput(raw,base),null,raw);
+});
+
 test('canonical invite URLs work for browser history, universal links and custom scheme events',()=>{
   for(const raw of [`${base}/match/abcd`,`${base}/match/abcd/`,'https://www.buildplay.fun/match/abcd','buildplay://match/abcd','buildplay:///match/abcd'])assert.deepEqual(playerLink(raw,base),{kind:'invite',id:'abcd'},raw);
   assert.equal(matchInviteUrl('abcd',base),`${base}/match/abcd`);

@@ -29,7 +29,7 @@ import type {MatchHistoryController} from './matchHistory';
 import {matchGameName,matchHandoffNotice} from './match-game';
 import {PreviousOpponents} from './PreviousOpponents';
 import {GameVoteCard} from './GameVote';
-import {JoinCodeShareCard, JoinWithCodePanel} from './JoinCode';
+import {MatchCode} from './MatchCode';
 
 export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,menuHeader,menuExtras,menuFooter,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode)=>ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;menuFooter?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
   const {p,run,navigate,notify,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
@@ -107,7 +107,8 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     return()=>{current=false;};
   },[]);
   useEffect(()=>{if(!menuOpen){setHelp(false);setConfirm('');}},[menuOpen]);
-  const inviteUrl=match.invite_code?matchInviteUrl(match.invite_code,p.baseUrl):null;
+  const code=match.invite_code;
+  const inviteUrl=code?matchInviteUrl(code,p.baseUrl):null;
   const recordShare=(channel:InviteShareChannel)=>p.account&&currentSharingScope.current===sharingScope?p.actions.recordInviteShare(match.id,channel):Promise.resolve();
   const shareMatch=()=>run(async()=>{if(inviteUrl&&await performInviteShare('share_link',()=>shareInvite(inviteUrl),recordShare)==='copied')notifyStatus(copyText('Invite link copied.'));});
   const shareButton=<Button icon={<NavigationGlyph kind="share"/>} compact secondary disabled={!inviteUrl} onPress={shareMatch}>{copyText('Share match')}</Button>;
@@ -204,13 +205,12 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         {playAgainButton}
       </Row>
     </Card>}
-    {!singlePlayer&&!randomOpponent&&waiting&&!awaitingRematch&&inviteUrl&&<Card><Title small>{copyText('Invite friends')}</Title><Copy selectable style={{direction:'ltr'}}>{inviteUrl}</Copy><Row><Button icon={<NavigationGlyph kind="share" color={colors.ink}/>} onPress={shareMatch}>{copyText('Share link')}</Button></Row><Copy small muted>{copyText('Friends who open this link join an available seat or watch the match.')}</Copy>
+    {!singlePlayer&&!randomOpponent&&waiting&&!awaitingRematch&&code&&inviteUrl&&<Card><Title small>{copyText('Invite friends')}</Title>
+      <MatchCode code={code}/>
+      <Copy selectable style={{direction:'ltr'}}>{inviteUrl}</Copy><Row><Button icon={<NavigationGlyph kind="share" color={colors.ink}/>} onPress={shareMatch}>{copyText('Share link')}</Button></Row><Copy small muted>{copyText('Friends who open this link join an available seat or watch the match.')}</Copy>
       {owner&&<PreviousOpponents key={sharingScope} match={match}/>}
     </Card>}
-    {!singlePlayer&&<>
-      {waiting&&participant&&p.account&&!match.cloud_pending&&<JoinCodeShareCard matchId={match.id}/>}
-      <JoinWithCodePanel/>
-    </>}
+    {!waiting&&code&&inviteUrl&&<MatchCode code={code}/>}
     {hasInstructions&&<Row><View style={{flex:1}}/><Button icon={<NavigationGlyph kind="help"/>} compact secondary onPress={()=>setHelp(true)}>{t('ui.game.rules','How to play')}</Button></Row>}
     </View>;
   if(declined)return <Card><Title>{gameTitle}</Title><Notice>{copyText('Rematch declined. Any stakes were returned.')}</Notice>

@@ -11,6 +11,7 @@ import {categoryKey, CAROUSEL_PAGE_SIZE} from '../core';
 import type {Game, GameCarousel, Match} from '../core/types';
 import {Button, Card, Choices, Copy, Dialog, Empty, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
 import {text, useApp} from './context';
+import {MatchCodeEntry} from './MatchCode';
 import {MatchOutcome} from './MatchOutcome';
 import {GameInstructions} from './GameInstructions';
 import {walkthroughOf} from '../game/walkthrough';
@@ -480,7 +481,7 @@ function deletionResult(deleted:number, failures:number) {
   return deleted===1?copyText('Deleted 1 match.'):copyText('Deleted {v0} matches.',{v0:deleted});
 }
 
-export function Matches({readable=false}:{readable?:boolean}) {
+export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCode:(code:string)=>Promise<void>}) {
   const {p,run,openAccount}=useApp(),t=useText();
   const [selecting,setSelecting]=useState(false);
   const [selected,setSelected]=useState<ReadonlySet<string>>(new Set());
@@ -512,6 +513,7 @@ export function Matches({readable=false}:{readable?:boolean}) {
   const sections:MatchSection[]=['your-turn','opponent-turn','finished'];
   if(groups.waiting.length)sections.push('waiting');
   return <MatchSelectionContext.Provider value={selection}>
+    {!selecting&&<MatchCodeEntry onOpen={onOpenCode}/>}
     {p.account&&(selecting
       ?<Row><Button secondary compact onPress={()=>selectMany(eligible.map(target=>target.match.id))}>{copyText('Select all')}</Button><Button secondary compact disabled={!selected.size} onPress={()=>setSelected(new Set())}>{copyText('Clear')}</Button><Button secondary compact danger disabled={!selectedTargets.length||!p.network} onPress={()=>setBulkConfirm(selectedTargets)}>{copyText('Delete selected ({v0})',{v0:selectedTargets.length})}</Button><Button secondary compact onPress={exitSelecting}>{copyText('Cancel')}</Button></Row>
       :<Row><Button secondary compact disabled={!eligible.length||deletion?.running} onPress={()=>{p.actions.dismissMatchDeletion();setSelecting(true);}}>{copyText('Select')}</Button><Button secondary compact danger disabled={!eligible.length||!p.network||deletion?.running} onPress={()=>setBulkConfirm(eligible)}>{copyText('Delete all')}</Button></Row>)}

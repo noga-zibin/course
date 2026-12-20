@@ -9,7 +9,6 @@ import Svg,{Circle} from 'react-native-svg';
 import {Context} from './src/ui/context';
 import {DailySeedPage,DailySeedLeaderboardDialog,DailySeedBanner} from './src/ui/DailySeed';
 import {DailyPanel} from './src/ui/DailyPanel';
-import {JoinCodeShareCard} from './src/ui/JoinCode';
 import {ErrorBoundary} from './src/ui/ErrorBoundary';
 import {TabletopGraphic} from './src/game/TabletopGraphic';
 import {ReactionEmote} from './src/ui/ReactionEmote';
@@ -35,8 +34,7 @@ const context={
           entries:state==='ranked'?Array.from({length:12},(_,i)=>({
             rank:i+1,display_name:'Player '+(i+1),rating:1600-i*12,you:i===11,
           })):[]};
-        if(!path.endsWith('/join-code')||state==='error')throw Error('Code unavailable');
-        return {code:state==='ready'?'ABC123YZ':null,expires_at:'2099-12-01T21:00:00Z'};
+        throw Error('Daily progress unavailable');
       },
     }},
   run:async task=>task(),openAccount:()=>{},notify:()=>{},
@@ -67,7 +65,7 @@ export default function Cases(){
       {state.startsWith('platform-')?<PlatformState/>:state.startsWith('seed-')?<SeedState/>:state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
         state==='ranked'||state==='unranked'?<GameLeaderboard gameId="tictactoe"/>:
         state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:<>
-        <DailyPanel/><JoinCodeShareCard matchId="sample"/>
+        <DailyPanel/>
         {state==='ready'&&<AIConfirmation inline cancel={()=>{}} confirm={async()=>{}} busy={false}/>}
       </>}
     </View>
@@ -199,7 +197,7 @@ function PlatformState(){
     {mode==='guest-store'?<PageContent page="store"><Store/></PageContent>:mode==='guest-build'?
       <PageContent page="build"><Build selected="" onSelect={()=>{}} readable={false} onGame={()=>{}}/></PageContent>:
       mode==='guest-approvals'?<PageContent page="approvals"><Approvals selected="" onSelect={()=>{}}/></PageContent>:
-      p.matchDeletion||mode==='guest-matches'||mode==='more'?<PageContent page="matches"><Matches/></PageContent>:
+      p.matchDeletion||mode==='guest-matches'||mode==='more'?<PageContent page="matches"><Matches onOpenCode={async()=>{}}/></PageContent>:
       mode==='picker'||mode==='reactions'?<MatchReactions match={match}
         chat={picker?actions=><View style={{padding:14}}>{actions}</View>:undefined}
         openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}/>:
@@ -260,7 +258,7 @@ function SavedCases({mode,p,match}){
     {mode==='result'?
       <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>:
       <ScrollView><PageContent page={guest?'games':record?'record':'matches'}>
-        {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches/>}
+        {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches onOpenCode={async()=>{}}/>}
       </PageContent></ScrollView>}
   </Context.Provider>;
 }
@@ -298,8 +296,6 @@ function ChatState({mode,p,match}){
 import {Record as PlayerRecord} from './src/ui/Record';
 import {Leaderboard} from './src/ui/Leaderboard';
 import {DailyBadge} from './src/ui/Daily';
-import {JoinWithCodePanel} from './src/ui/JoinCode';
-import {PreviousOpponents} from './src/ui/PreviousOpponents';
 import {GameVoteCard} from './src/ui/GameVote';
 import {AccountDeletionBanner} from './src/ui/AccountDeletion';
 import {BuildSharingSettings} from './src/ui/AIConsent';
@@ -340,10 +336,6 @@ function EdgeState({mode,p,match}){
         bonus:{done:mode==='counted',paid:mode==='counted',reward:4},
         token_balance:42,freeze_price:10};
       if(path.endsWith('/vote'))return {game_id:match.game_id,my_vote:body?.vote??null,ratings:10,percent_up:90};
-      if(path==='/join-codes/redeem'){
-        if(body.code==='ABC123YZ')return match;
-        throw Error('Expired code');
-      }
       return pending();
     },
   };
@@ -352,7 +344,7 @@ function EdgeState({mode,p,match}){
     linked:mode==='switch'?[]:[{kind:'email',identifier:'sam@example.test'}]};
   const account=mode==='visitor'||mode==='region'?null:scheduled?{...p.account,
     deletion_scheduled_at:new Date(Date.now()+(mode==='undo-expired'?-1:1)*3600000).toISOString()}:identity;
-  const waiting={...match,move_count:0,status:'waiting_for_players',target_player_count:2,turn_seconds:60,
+  const waiting={...match,invite_code:mode==='invites'?'abcd':null,move_count:0,status:'waiting_for_players',target_player_count:2,turn_seconds:60,
     random_opponent:mode==='random',awaiting_rematch_confirmation:mode==='rematch',
     bet_per_player:mode==='rematch'?5:0,pending:mode==='pending'?1:0,
     players:mode==='pending'?[match.players[0],{...match.players[1],active:false}]:match.players.slice(0,1)};
@@ -372,7 +364,7 @@ function EdgeState({mode,p,match}){
         <PageContent page="leaderboard"><Leaderboard/></PageContent></>:
       mode==='seed'?<PageContent page="daily-seed"><DailySeedPage/></PageContent>:
       mode==='counted'||mode==='streak'?<DailyBadge onBalanceChanged={()=>{}}/>:
-      mode==='invites'?<><JoinWithCodePanel/><PreviousOpponents match={match}/></>:
+      mode==='entry'?<PageContent page="matches"><Matches onOpenCode={async()=>{}}/></PageContent>:
       mode==='rating'?<GameVoteCard gameTitle="Tic-tac-toe" match={{...match,status:'over',end_reason:'finished'}}/>:
       mode.startsWith('sharing')?<SharingState mode={mode} base={p.baseUrl} id={p.account.id}/>:
       mode==='permissions'?<NotificationPreferences/>:
