@@ -74,13 +74,26 @@ class ReportBuild:
             self.store.raw_put(ref, row)
             return row
 
-    def poll(self, identifier, version, *, approve_game=False):
+    def trusted_reporter(self, report, settings):
+        from game_platform.bug_reports import can_review_feedback
+        identifier = report.get("reporter_user_id")
+        if (settings is None or not identifier or report.get("automatic")
+                or (report.get("authorization") or {}).get("decision") == "declined"
+                or report.get("status") == "escalated"):
+            return None
+        user = self.store.get_user(identifier)
+        return identifier if can_review_feedback(user, settings) and user.id == identifier else None
+
+    def poll(self, identifier, version, *, approve_game=False, delegate_game=False, settings=None):
         header = self.store.ref("bug_reports", identifier)
         job = self.ref(identifier)
         with self.store.atomic():
             report = self.store.raw_get(header)
             if not current(report, version):
                 return {"stage": "superseded"}
+            delegated_by = self.trusted_reporter(report, settings) if delegate_game else None
+            if delegate_game and not delegated_by:
+                return {"stage": "failed", "message": "This request no longer has trusted game access."}
             result = self.store.raw_get(header.collection("body").document("build-result"))
             if result and result["version"] == version:
                 return result
@@ -93,6 +106,8 @@ class ReportBuild:
                        "game_id": report.get("game_id"), "title": report.get("game_name", ""),
                        "draft_name": report.get("draft_name"),
                        "read_only": bool(report.get("automatic") or not report.get("reporter_user_id"))}
+                if delegated_by:
+                    row["delegated_by"] = delegated_by
                 if (approve_game and row["game_id"] and report.get("game_approval")
                         and report["status"] == "escalated"
                         and (report.get("authorization") or {}).get("decision") == "approved"):
@@ -156,7 +171,7 @@ class ReportBuild:
             raise BuildDeleted()
         return job["stage"]
 
-    def publication_job(self, identifier, submission):
+    def publication_job(self, identifier, submission, *, settings=None):
         """Called inside the same transaction that will save the game and conversation."""
         job = self.store.raw_get(self.ref(identifier))
         report = self.store.raw_get(self.store.ref("bug_reports", identifier))
@@ -170,6 +185,8 @@ class ReportBuild:
                 or job.get("reviewed_hash") != submission["inputs_hash"]
                 or job.get("reviewed_lease") != job["lease"]):
             raise ValueError("The reviewed submission no longer belongs to an active Build request.")
+        if job.get("delegated_by") and self.trusted_reporter(report, settings) != job["delegated_by"]:
+            raise ValueError("Trusted game access changed during review.")
         if target is None and (not report.get("draft_name")
                                or normalized(report["draft_name"]) != normalized(submission["game_name"])):
             raise ValueError("The new game does not match the Build conversation.")

@@ -18,6 +18,9 @@ PROPOSAL_FIELDS = {
 REVISION_FIELDS = frozenset({"server_code", "description", "rules",
                              "declarative_ui", "translations", "images", "cover", "ui_instructions",
                              "walkthrough", "tutorial"})
+DELEGATED_FIELDS = REVISION_FIELDS | {"unit_tests", "allowed_player_counts", "supported_match_kinds",
+                                      "all_state_public", "allows_leave_mid_match", "allows_join_mid_match",
+                                      "pass_and_play_handoff", "match_display"}
 
 
 def static_tutorial(text):
@@ -53,10 +56,11 @@ def changed_span(before, after, *, code=False):
     return {"offset_bytes": start, "removed_bytes": len(a)-start-end, "added_bytes": len(b)-start-end}
 
 
-def verify_revision(original, candidate):
+def verify_revision(original, candidate, *, delegated=False):
     """Protect the mechanics contract and bound source and text edits before and after review."""
     def protected(package):
-        fields = {k: v for k, v in package.items() if k not in REVISION_FIELDS and k != "client_code"}
+        allowed = DELEGATED_FIELDS if delegated else REVISION_FIELDS
+        fields = {k: v for k, v in package.items() if k not in allowed and k != "client_code"}
         fields["translations"] = {
             locale: {key: value for key, value in values.items() if key not in {
                 "client_strings", "game_ui_rules", "tutorial_strings", "short_description", "game_logic_rules"}}
@@ -64,9 +68,13 @@ def verify_revision(original, candidate):
         return json.dumps(fields, sort_keys=True, allow_nan=False)
 
     if protected(original) != protected(candidate):
+        if delegated:
+            raise ValueError("Keep the original identity and catalog settings.")
         raise ValueError("Keep the original identity, tests, visibility, player counts and catalog settings.")
     if original.get("tutorial") != candidate.get("tutorial"):
         verify_tutorial(candidate.get("tutorial"))
+    if delegated:
+        return {}
     spans = {}
     for key in ("server_code", "description", "rules"):
         if original.get(key) != candidate.get(key):

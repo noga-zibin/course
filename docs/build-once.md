@@ -21,6 +21,14 @@ browser depot and the public web bundle. Use `--app PATH` to select another buil
 bundle. Run from a committed checkout so the read-only Git tools see the same
 source as the Python worker.
 
+### Trusted game handoff
+
+Add `--trusted-handoff` to exercise the isolated pipeline after a trusted agent
+recognizes game work. Only the synthetic local reporter is marked trusted.
+Require an admission event with `delegated` set to true. The script simulates
+the worker decision and checks the actual host job, authoring and release.
+It never launches a full-access agent. CI covers the decision and resumption.
+
 ### Operator readiness check
 
 Add `--check-tools` to the command above on a newly provisioned VM or

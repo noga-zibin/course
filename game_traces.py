@@ -1228,9 +1228,9 @@ def make_router(platform_dependency, require_local):
 
     @router.post("/game-test/publish", dependencies=[Depends(validation_slot)])
     def publish_candidate(request: Request, payload: PublishIn, platform=Depends(platform_dependency)):
-        return play_or_publish(platform, payload)
+        return play_or_publish(platform, payload, settings=request.app.state.bug_report_config)
 
-    def play_or_publish(platform, payload):
+    def play_or_publish(platform, payload, *, settings=None):
         from game_platform import ui_authoring
         from game_platform.agent_import import (
             GameUpdate, game_edit_target, merge_update, publish_game_update,
@@ -1310,13 +1310,14 @@ def make_router(platform_dependency, require_local):
                 if submission.get("build_id"):
                     from game_platform.report_build import ReportBuild
                     jobs = ReportBuild(store)
-                    job = jobs.publication_job(submission["build_id"], submission)
+                    job = jobs.publication_job(submission["build_id"], submission, settings=settings)
                     if target:
                         from game_platform.build_policy import verify_revision
                         original, _ = merge_update(target, GameUpdate())
                         if job.get("original_hash") != _submission_hash(original.model_dump(), deferred=True):
                             raise ConflictError("The original game differs from the version examined by the reviewer")
-                        verify_revision(original.model_dump(), merged.model_dump())
+                        verify_revision(original.model_dump(), merged.model_dump(),
+                                        delegated=bool(job.get("delegated_by")))
                 if target is None:
                     game = publish_new_game(platform, candidate, verified)
                 elif changed:

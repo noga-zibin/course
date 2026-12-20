@@ -276,7 +276,8 @@ def finish(state, job, delivery=None, *, event="review completed"):
         log_event(db, job["seq"], event)
 
 
-def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=(), security_review=False):
+def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, images=(), security_review=False,
+                      allow_delegation=False):
     # Match a worker-generated rejection and add fixed guidance without passing job error text through.
     if job["error"] == f"review: ReviewResultError: {CLOSURE_ASSESSMENT_ERROR}":
         prompt += (" The worker rejected the previous closure because its score or changes_summary was missing. "
@@ -292,7 +293,8 @@ def conversation_turn(repo, prompt, thread, row, job, api, live_updates, *, imag
     endpoint = "/admin/bug-reports/" + row["id"] + "/events"
     next_check = 0
     with ThreadPoolExecutor(max_workers=1) as pool:
-        turn = pool.submit(agent.invoke, repo, prompt, agent.REPORT, thread_file=thread,
+        contract = agent.TRUSTED_REPORT if allow_delegation and not security_review else agent.REPORT
+        turn = pool.submit(agent.invoke, repo, prompt, contract, thread_file=thread,
                            run=job["run"], images=images, security_review=security_review)
         while not turn.done():
             if time.monotonic() >= next_check:
@@ -379,11 +381,11 @@ def disposition(message, *, state="closed", next_steps="", **details):
                 commit="", reproduced=False, **details)
 
 
-def platform_review(state, config, job, row, api, policy, proposal, resume_game):
+def platform_review(state, config, job, row, api, policy, proposal, resume_game, *, delegated=False):
     # Never put the report, reporter identity, ledger, transcript or attachments
     # in this checkout. A reviewer only needs the small, independently validated file.
     data = agent.proposal_bytes(proposal)
-    approved = bool(policy["explicitly_authorized"] and row.get("platform_proposal") == proposal)
+    approved = delegated or bool(policy["explicitly_authorized"] and row.get("platform_proposal") == proposal)
     if proposal["major"] and not approved:
         return disposition("A trusted reviewer needs to approve this platform change.",
                            state="pending_owner", next_steps=proposal["summary"][:500],
@@ -413,17 +415,23 @@ def platform_review(state, config, job, row, api, policy, proposal, resume_game)
             f"{CLOSURE_ASSESSMENT_INSTRUCTIONS} "
             "Always supply investigation, rationale, a concise public message "
             "and next_steps for pending work. Leave game_id empty.")
+        if delegated:
+            prompt += (" The host verified a trusted manual game request. Implement the necessary reusable "
+                       "capability, including major changes, without an owner decision. Independently verify "
+                       "safety, scope and need. For an ambiguous requirement use pending_user, never pending_owner.")
         result = checked_result(conversation_turn(repo, prompt, None, row, job, api, False, security_review=True), True,
                                 current_state=row.get("feedback_state"))
         if result.get("game_id") or result["scope"] == "game_change":
             raise ReviewResultError("Platform review cannot change a game")
         verify_authority(result, {**policy, "preauthorized": False, "explicitly_authorized": approved})
         verify_publication(repo, result, api)
+        if delegated and result["state"] == "pending_owner":
+            return disposition(result["next_steps"], state="pending_user", next_steps=result["next_steps"])
         result.update(platform_proposal=proposal, resume_game=resume_game)
         return result
 
 
-def restricted_turn(state, config, job, row, api, policy):
+def restricted_turn(state, config, job, row, api, policy, *, delegated=False):
     if policy["authorization_declined"]:
         return disposition("The proposed change was declined. No changes were made.")
     if policy["authorization_pending"]:
@@ -432,10 +440,10 @@ def restricted_turn(state, config, job, row, api, policy):
     if row.get("platform_proposal") and row.get("feedback_state") in (
             "pending_owner", "pending", "pending_verification"):
         return platform_review(state, config, job, row, api, policy, row["platform_proposal"],
-                               row.get("resume_game", False))
+                               row.get("resume_game", False), delegated=delegated)
     try:
         reply = api.request("/admin/bug-reports/" + review.report_id(row["id"]) + "/build",
-                            method="POST", body={"version": row["updated_at"],
+                            method="POST", body={"version": row["updated_at"], **({"delegate_game": True} if delegated else {}),
                                                  "approve_game": bool(policy["explicitly_authorized"]
                                                                       and row.get("game_approval"))})
     except RuntimeError as exc:
@@ -467,9 +475,11 @@ def restricted_turn(state, config, job, row, api, policy):
         return disposition("You can continue in this conversation.", state="pending_user", too_long=False)
     if stage == "proposal":
         return platform_review(state, config, job, row, api, policy, reply["proposal"],
-                               bool(reply.get("game_id") or reply.get("draft_name")))
+                               bool(delegated or reply.get("game_id") or reply.get("draft_name")), delegated=delegated)
     message = reply["message"]
     if stage == "approval":
+        if delegated:
+            raise ReviewResultError("Delegated game unexpectedly requested approval")
         return disposition("A trusted reviewer needs to approve this game change.", state="pending_owner",
                            next_steps=message, game_approval=True)
     if stage in ("awaiting_reply", "failed"):
@@ -483,17 +493,36 @@ def investigate(state, config, job, row, evidence, api):
     policy = review.with_review_policy(config, row, review.authorizations(state, config))["_review_policy"]
     if row.get("approval_requested_at") and not has_decision(row):
         policy["explicitly_authorized"] = False
-    direct = bool(policy["preauthorized"] and row.get("reporter_user_id") and not row.get("automatic")
-                  and not row.get("platform_proposal") and not row.get("game_approval"))
-    if direct:
+    manual = bool(policy["preauthorized"] and row.get("reporter_user_id") and not row.get("automatic"))
+    eligible = manual and not policy.get("authorization_pending") and not policy.get("authorization_declined")
+    direct = eligible and not row.get("platform_proposal") and not row.get("game_approval")
+    # This is the worker's durable job input, never a client-supplied report field.
+    delegated = bool(eligible and evidence.get("delegated_by") == row["reporter_user_id"]
+                     and evidence.get("version") == row["updated_at"])
+    if delegated:
+        result = restricted_turn(state, config, job, row, api, policy, delegated=True)
+    elif direct:
         result = trusted_turn(state, config, job, row, evidence, api, policy)
+        if result["state"] == "delegate_game":
+            # Save before the first poll. Recovery and later polls must not invoke
+            # the general agent again or silently authorize a different turn.
+            with queue.database(state) as db:
+                payload = {**evidence, "version": row["updated_at"], "delegated_by": row["reporter_user_id"]}
+                changed = db.execute("UPDATE jobs SET input=? WHERE seq=? AND report=? AND finished IS NULL",
+                                     (json.dumps(payload), job["seq"], row["id"]))
+                if not changed.rowcount:
+                    return None
+                log_event(db, job["seq"], "game delegated")
+            delegated = True
+            result = restricted_turn(state, config, job, row, api, policy, delegated=True)
     else:
         result = restricted_turn(state, config, job, row, api, policy)
     if result is not None and row.get("too_long"):
         result["too_long"] = False
     if result is None:
         return None
-    return {"result": result, "expected": row["updated_at"], "status": row["status"], "trusted": direct}
+    return {"result": result, "expected": row["updated_at"], "status": row["status"], "trusted": direct,
+            **({"delegated_by": row["reporter_user_id"]} if delegated else {})}
 
 
 def trusted_turn(state, config, job, row, evidence, api, policy):
@@ -530,8 +559,12 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
                   "attachment shows, answer using visible details. Return the requested result. "
                   "This is an authenticated trusted account with standing authority for their requested work, "
                   "including substantial platform changes. Respect pending decisions and declines. "
-                  "Before game work read GAME_DEVELOPMENT_GUIDE.md and check the catalog for duplicates. "
-                  "Return game_id for the selected or newly published game, otherwise an empty string. "
+                  "When the player asks to create or revise a game, including major rule changes, "
+                  "immediately return state=delegate_game, scope=game_change and empty game_id, commit and "
+                  "changes_summary. The host passes the original conversation to the isolated builder for "
+                  "catalog selection, authoring, testing and publication. Never directly author or publish "
+                  "a game or ask for approval. Answer discussions and handle platform-only work here. "
+                  "Leave game_id empty on all direct responses. Use game_change only for delegation. "
                   "Respect the report's game_id. Never switch games in this conversation. "
                   "Keep all game-specific code in the game package. "
                   "For pending_owner keep next_steps within 500 characters. Do not change reports or send mail.")
@@ -539,20 +572,22 @@ def trusted_turn(state, config, job, row, evidence, api, policy):
                           and row.get("feedback_state") in (None, "investigating")
                           and not row.get("investigation_announced")
                           and job["source"] != "followup")
+        response = conversation_turn(repo, prompt, thread, row, job, api, initial_update,
+                                     images=images, allow_delegation=True)
+        if response.get("state") == "delegate_game":
+            if (response.get("scope") != "game_change" or response.get("commit")
+                    or response.get("game_id") or response.get("changes_summary")):
+                raise ReviewResultError("Delegate before selecting or modifying a game")
+            return {"state": "delegate_game"}
         result = checked_result(
-            conversation_turn(repo, prompt, thread, row, job, api, initial_update,
-                              images=images), contactable,
+            response, contactable,
             handled_reply=job["source"] == "reply" and (row["status"] == "handled" or row.get("reply_to_handled", False)),
             current_state=row.get("feedback_state"),
         )
+        if result.get("game_id") or result["scope"] == "game_change":
+            raise ReviewResultError("Game changes require the isolated handoff")
         verify_authority(result, policy)
         verify_publication(repo, result, api)
-        if result.get("game_id"):
-            if not re.fullmatch("[a-zA-Z0-9_-]{1,128}", result["game_id"]):
-                raise ReviewResultError("Invalid game link")
-            if row.get("game_id") and result["game_id"] != row["game_id"]:
-                raise ReviewResultError("Cannot switch games")
-            result["game"] = {"id": result["game_id"], "name": result["game_id"]}
         return result
 
 
@@ -626,9 +661,12 @@ def process(state, config, job):
         review.complete_authorization(state, config, row["id"])
         if stage == "verified" and result.get("resume_game"):
             with queue.database(state) as db:
-                queue.enqueue(db, row["id"], "resume:" + job["run"], "followup", {"version": row["updated_at"]})
+                queue.enqueue(db, row["id"], "resume:" + job["run"], "followup",
+                              {"version": row["updated_at"], "delegated_by": saved.get("delegated_by")})
     if stage in ("pending", "pending_verification"):
         followup = {"version": row["updated_at"]}
+        if saved.get("delegated_by"):
+            followup["delegated_by"] = saved["delegated_by"]
         delay = 600
         priority = 5
         delay_key = "verification_delay" if stage == "pending_verification" else "pending_delay"

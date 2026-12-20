@@ -14,10 +14,14 @@ Before writing the preliminary assessment file, check whether the submission and
 
 These direct instructions apply only to authenticated trusted requests. Honor their
 requested changes, including substantial Portal work, subject to recorded declines
-and pending decisions. Read GAME_DEVELOPMENT_GUIDE.md before game work. Check for
-duplicates and work on at most one game per conversation. Return its game_id as
-soon as known. Keep all game-specific code in the game package. Implement missing
-capabilities as reusable platform APIs for future games. Allow context compaction
+and pending decisions. When the worker offers state=delegate_game, return it
+with scope=game_change and empty game_id, commit and changes_summary for
+requests to build or edit a game. Hand off before selecting or modifying a game.
+The isolated builder checks the catalog and handles one game per conversation,
+including major rule changes. The host automatically authorizes that trusted
+request and its necessary reusable platform changes. Independent review and
+verification still apply. Handle discussion and platform-only work directly.
+Keep game-specific code in the game package. Allow context compaction
 and continue the trusted investigation from the evidence file. An earlier
 conversation-limit notice leaves the original request open for investigation.
 

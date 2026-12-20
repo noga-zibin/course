@@ -236,12 +236,22 @@ Open **Build** at the bottom of the Portal menu to submit a bug, suggestion or g
 All Build conversations use the report queue and its existing ownership,
 attachment, notification and deletion checks. The worker rechecks identity
 and trust on every turn. Only authenticated trusted manual requests go directly
-to a full-access agent. All other requests use the isolated game builder through
+to a full-access agent. When that agent recognizes a game creation or edit it
+returns `delegate_game` before doing the work. The worker records the authenticated
+reporter and version in its private queue and passes the conversation to the
+same isolated builder. A manual trusted handoff automatically authorizes
+requested changes to one game, including major rule changes and necessary
+reusable platform support. The platform reviewer still verifies the bounded
+proposal independently. After verified deployment the worker resumes the game.
+The service checks current trust at admission and again during publication.
+The handoff gives the builder no additional tools or account access.
+
+All other requests use the isolated game builder through
 the admin-only versioned build job. Its tools provide read-only tracked source,
 the public catalog, search and scoped game APIs. It receives only its own report
 and conversation. An approval never upgrades an account or resumes an old agent.
 
-The restricted agent may publish a nonduplicate new game or a beneficial UI edit.
+Without trusted delegation, the restricted agent may publish a nonduplicate new game or a beneficial UI edit.
 It can also make [small reviewed corrections](build-mechanics.md#reviewing-changes-to-an-existing-game)
 to server code, descriptions, rules and translations. Uncertain requests pause for a trusted decision. Game work stays
 bound to one game. Missing APIs must be reusable. The trusted platform reviewer

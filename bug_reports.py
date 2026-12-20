@@ -902,12 +902,15 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
     def restricted_build(identifier: str, request: Request,
                          version: Annotated[str, Body(min_length=1, max_length=100)],
                          approve_game: Annotated[bool, Body(strict=True)] = False,
+                         delegate_game: Annotated[bool, Body(strict=True)] = False,
                          platform=Depends(platform_dependency)):
         from game_platform.report_build import ReportBuild
         wake_build = request.app.state.report_build_wake
         if wake_build is None:
             raise HTTPException(503, "Build is unavailable")
-        result = ReportBuild(platform._store).poll(identifier, version, approve_game=approve_game)
+        result = ReportBuild(platform._store).poll(identifier, version, approve_game=approve_game,
+                                                   delegate_game=delegate_game,
+                                                   settings=request.app.state.bug_report_config)
         if result["stage"] == "running":
             wake_build.set()
         return result

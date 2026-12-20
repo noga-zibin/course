@@ -554,6 +554,31 @@ def test_revision_requires_a_fresh_review_of_the_original_and_the_exact_change()
     assert build.revision["original_hash"] == team.digest(original)
 
 
+def test_trusted_rules_revision_still_requires_independent_review_and_preserves_identity():
+    original = {"game_id": "one", "declarative_ui": {}, "server_code": "original",
+                "unit_tests": {"cases": ["old"]}, "rules": "old"}
+    revised = {**original, "server_code": "new rules", "rules": "more than a local correction " * 10,
+               "unit_tests": {"cases": ["old", "new"]}}
+
+    def respond(instructions, prompt, **options):
+        assert "major rules" in instructions and "Authorize only a small" not in instructions
+        assert options["security_review"] and not options["tools"]
+        data = json.loads(prompt)["comparison"]
+        assert data["rules_contract"]["unit_tests"] == {
+            "original": original["unit_tests"], "candidate": revised["unit_tests"]}
+        return json.dumps({"approved": False, "repair": "rules", "findings": ["Unrelated change"]})
+
+    build = host(respond)
+    with pytest.raises(ValueError, match="original identity"):
+        build.set_revision(original, revised)
+    with pytest.raises(ValueError, match="original identity"):
+        build.set_revision(original, dict(revised, game_id="other"), delegated=True)
+    build.set_revision(original, revised, delegated=True)
+    with pytest.raises(ValueError, match="Unrelated change"):
+        build.review(revised, {}, revision=True)
+    assert build.authorized is None
+
+
 def test_revision_shows_changed_artwork_even_outside_sampled_frames():
     svg = {"media_type": "image/svg+xml", "uri": "data:image/svg+xml;base64,PHN2Zy8+"}
     png = {"media_type": "image/png", "uri": "data:image/png;base64,iVBORw0KGgo="}

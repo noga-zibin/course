@@ -106,7 +106,7 @@ Guided play allows three restarts per scenario. Unused restarts can carry forwar
 
 ## Reviewing changes to an existing game
 
-A player may request a beneficial presentation edit, a small server fix or a
+Without a trusted handoff a player may request a beneficial presentation edit, a small server fix or a
 minor correction to the description, rules or their translations. The host
 compares the complete original and proposed packages, preserves the existing
 tests, schemas, identity, player counts and visibility, and checks the scope
@@ -115,6 +115,12 @@ bytes between edits, can span at most 20% of original UTF-8 bytes and at most
 2,048 bytes. For each rules or description field the allowance is 25% with a
 48-byte minimum and 1,024-byte maximum. Larger changes need trusted authoring.
 A different objective or core mechanic belongs in a separate game.
+
+In a trusted manual handoff, the same isolated builder can revise the rules,
+server, tests and play settings together beyond those limits. The host checks
+the reporter's current trust and binds the change to the same game. The
+reviewer checks the requested scope, updated tests and unaffected play.
+No human approval is needed for that request or its verified platform needs.
 
 Server checks and actual UI play must pass. A fresh independent reviewer
 inspects the original, requested scope, proposed changes and results. Even

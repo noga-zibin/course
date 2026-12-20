@@ -1,6 +1,7 @@
 """Operator-only, one player request in a fresh local BuildPlay instance. See docs/build-once.md."""
 import argparse
 import datetime
+from dataclasses import replace
 import json
 import logging
 import os
@@ -128,6 +129,8 @@ print(base64.b64encode(buf.getvalue()).decode())""", {}, {})['output']
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('prompt', help="One short, synthetic player request")
+    parser.add_argument('--trusted-handoff', action='store_true',
+                        help='Simulate the worker handoff for a synthetic trusted manual request')
     parser.add_argument('--check-tools', action='store_true', help='Check sandbox and rendering before authoring')
     parser.add_argument('--store', type=Path, help='Save in a new private .sexp file outside the checkout')
     repair = parser.add_mutually_exclusive_group()
@@ -357,9 +360,9 @@ def run(work, sock, args):
     agent.game_api = game_api
     dynamic_tools = set()
     prepare_candidate = agent.prepare_candidate
-    def measured_candidate(arguments, target, platform):
+    def measured_candidate(arguments, target, platform, **options):
         try:
-            return prepare_candidate(arguments, target, platform)
+            return prepare_candidate(arguments, target, platform, **options)
         except builder.BuildError as exc:
             note('candidate_error', fields=sorted(arguments["package"]), detail=str(exc)[:600])
             raise
@@ -439,9 +442,15 @@ def run(work, sock, args):
         note('seeded_example', players=fixture.allowed_player_counts)
     jobs = ReportBuild(db)
     version = db.get_bug_report(identifier)['updated_at']
-    assert jobs.poll(identifier, version)['stage'] == 'running'
+    if args.trusted_handoff:
+        db.put_user(replace(db.get_user(user.id), trusted_reporter=True))
+    assert jobs.poll(identifier, version, delegate_game=args.trusted_handoff,
+                     settings=app.state.bug_report_config)['stage'] == 'running'
+    job = jobs.claim(identifier)
+    assert job.get('delegated_by') == (user.id if args.trusted_handoff else None)
+    note('admission', delegated=args.trusted_handoff)
     try:
-        builder.run_turn(agent, platform, jobs, jobs.claim(identifier))
+        builder.run_turn(agent, platform, jobs, job)
         result = jobs.poll(identifier, version)
         note('result', stage=result['stage'], sessions=len(units), peak_tokens=peak,
              interruptions=interruptions, tester_interruptions=tester_interruptions, corrections=corrections,

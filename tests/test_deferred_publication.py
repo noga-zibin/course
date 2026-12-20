@@ -1,6 +1,9 @@
 """The isolated Build host explicitly releases a tested package after review."""
 
 from copy import deepcopy
+from dataclasses import replace
+
+import pytest
 
 from game_platform import game_traces as traces
 from game_platform.tests.test_game_test_api import BODY, api
@@ -137,7 +140,8 @@ def test_build_release_must_own_the_live_job_and_consumes_its_authorization(api)
     assert api.ok("POST", path, json=binding) == result
 
 
-def test_isolated_small_server_edit_binds_both_versions_and_keeps_tests(api):
+@pytest.mark.parametrize("delegated", [False, True])
+def test_isolated_small_server_edit_binds_both_versions_and_keeps_tests(api, delegated):
     from game_platform.agent_import import GameUpdate, merge_update
     from game_platform.game_builder import BuildAgent
     from game_platform.game_builder_team import digest
@@ -151,16 +155,28 @@ def test_isolated_small_server_edit_binds_both_versions_and_keeps_tests(api):
     store = platform._store
     source, _ = merge_update(platform.find_game_by_id(identifier), GameUpdate())
     report_id = "e" * 32
+    user = platform.create_user(display_name="Synthetic builder")
+    settings = api.client.app.state.bug_report_config
     store.raw_put(store.ref("bug_reports", report_id),
                   {"id": report_id, "status": "open", "updated_at": "v2",
-                   "reporter_user_id": "synthetic", "game_id": identifier})
+                   "reporter_user_id": user.id, "game_id": identifier})
     jobs = ReportBuild(store)
-    jobs.poll(report_id, "v2")
+    if delegated:
+        assert jobs.poll(report_id, "v2", delegate_game=True, settings=settings)["stage"] == "failed"
+        assert jobs.claim(report_id) is None
+        store.put_user(replace(user, trusted_reporter=True))
+    jobs.poll(report_id, "v2", delegate_game=delegated, settings=settings)
     row = jobs.claim(report_id)
     revised = source.server_code + "\n// clarified"
+    if delegated:
+        revised += "a" * 2050
     agent = BuildAgent("builder", "http://127.0.0.1")
     patch = {"server_code": revised, "description": source.description + "!"}
-    body, _, changed = agent.prepare_candidate({"package": patch}, identifier, platform)
+    if delegated:
+        from game_platform.build_policy import BuildError
+        with pytest.raises(BuildError, match="local correction"):
+            agent.prepare_candidate({"package": patch}, identifier, platform)
+    body, _, changed = agent.prepare_candidate({"package": patch}, identifier, platform, delegated=delegated)
     assert changed == set(patch) and body.unit_tests == source.unit_tests
     assert body.translations == source.translations
     submission = api.ok("POST", "/game-test/submissions", json={
@@ -173,6 +189,11 @@ def test_isolated_small_server_edit_binds_both_versions_and_keeps_tests(api):
     jobs.update(row, **authorization, original_hash="wrong")
     assert api.request("POST", path, json=binding).status_code == 409
     jobs.update(row, **authorization, original_hash=digest(source.model_dump()))
+    if delegated:
+        store.put_user(replace(user, trusted_reporter=False))
+        assert api.request("POST", path, json=binding).status_code == 422
+        assert platform.find_game_by_id(identifier).server_code == source.server_code
+        store.put_user(replace(user, trusted_reporter=True))
     assert api.ok("POST", path, json=binding)["game_id"] == identifier
     after, _ = merge_update(platform.find_game_by_id(identifier), GameUpdate())
     assert after.server_code == revised and after.description == patch["description"]

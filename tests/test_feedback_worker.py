@@ -722,3 +722,90 @@ def test_approval_matching_respects_scope_decisions_and_game_continuations(worke
     assert worker.same_proposal(other, same)
     assert not worker.same_proposal(other, {**same, "platform_proposal": {**same["platform_proposal"], "kind": "feature"}})
     assert not worker.same_proposal(other, {**same, "id": "c"})
+
+
+def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worker, tmp_path, monkeypatch):
+    row = {"id": "b" * 32, "reporter_user_id": "trusted", "text": "private game request",
+           "updated_at": "v1", "status": "open", "turn_count": 0, "investigation_announced": True}
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, row["id"], "first", "arrival", {"version": "v1"})
+    def get_job():
+        with worker.queue.database(tmp_path) as db:
+            return dict(db.execute("SELECT * FROM jobs").fetchone())
+    policy = {"preauthorized": True, "explicitly_authorized": False,
+              "authorization_pending": False, "authorization_declined": False}
+    monkeypatch.setattr(worker.review, "authorizations", lambda *_: {})
+    monkeypatch.setattr(worker.review, "with_review_policy", lambda *_: {"_review_policy": policy})
+    repos = []
+    def checkout(*args):
+        repo = tmp_path / f"turn-{len(repos)}" / "course"
+        repo.mkdir(parents=True)
+        repos.append(repo)
+        return nullcontext(repo)
+    monkeypatch.setattr(worker.agent, "checkout", checkout)
+    proposal = {"kind": "feature", "major": True, "summary": "Provide a generic renderer feature."}
+    def invoke(repo, prompt, contract, **options):
+        if contract is worker.agent.TRUSTED_REPORT:
+            assert "delegate_game" in prompt and not options["security_review"]
+            assert json.loads((repo.parent / "evidence.json").read_text())["report"]["text"] == row["text"]
+            return {"state": "delegate_game", "scope": "game_change", "game_id": "", "commit": "", "changes_summary": ""}
+        assert contract is worker.agent.REPORT and options["security_review"]
+        assert "Trusted approval for this exact scope: True" in prompt
+        assert json.loads((repo.parent / "proposal.txt").read_bytes()) == proposal
+        assert not (repo.parent / "evidence.json").exists() and row["text"] not in prompt
+        return worker.disposition("Reviewing support.", state="pending", next_steps="Verify runtime.")
+    monkeypatch.setattr(worker.agent, "invoke", invoke)
+    api = Mock()
+    def endpoint(path, **kw):
+        if "/events?" in path:
+            return {"state": "investigating"}
+        assert path.endswith("/build")
+        assert kw["body"] == {"version": "v1", "approve_game": False, "delegate_game": True}
+        return {"stage": "running"} if not getattr(endpoint, "done", False) else {"stage": "proposal", "proposal": proposal}
+    api.request.side_effect = endpoint
+    def attempt():
+        job = get_job()
+        return worker.investigate(tmp_path, {}, job, row, json.loads(job["input"]), api)
+    assert attempt() is None
+    assert json.loads(get_job()["input"])["delegated_by"] == "trusted"
+    endpoint.done = True
+    saved = attempt()
+    assert saved["result"]["resume_game"] and saved["result"]["state"] == "pending"
+    assert saved["delegated_by"] == "trusted" and len(repos) == 2
+    policy["preauthorized"] = False
+    api.request.side_effect = lambda *a, **kw: {"stage": "proposal", "proposal": proposal}
+    revoked = attempt()
+    assert revoked["result"]["state"] == "pending_owner" and "delegated_by" not in revoked
+    assert "delegate_game" not in api.request.call_args.kwargs["body"] and len(repos) == 2
+
+
+def test_verified_platform_change_resumes_delegated_game_on_new_version(worker, tmp_path, monkeypatch):
+    identifier = "b" * 32
+    with worker.queue.database(tmp_path) as db:
+        worker.queue.enqueue(db, identifier, "original", "arrival", {"version": "v1"})
+        job = dict(db.execute("SELECT * FROM jobs").fetchone())
+    result = {**worker.disposition("Platform capability verified."), "state": "verified",
+              "commit": "a" * 40, "resume_game": True}
+    job["prepared"] = json.dumps({"result": result, "expected": "v1", "status": "handling",
+                                  "delegated_by": "trusted"})
+    row = {"id": identifier, "updated_at": "v2", "feedback_run": job["run"], "status": "handled",
+           "feedback_state": "verified", "reporter_user_id": "trusted", "resume_game": True,
+           "platform_proposal": {"kind": "feature", "major": True, "summary": "Support reusable views."}}
+    api = Mock()
+    api.get.return_value = row
+    monkeypatch.setattr(worker.review, "BugAPI", lambda _: api)
+    monkeypatch.setattr(worker.review, "complete_authorization", Mock())
+    monkeypatch.setattr(worker.review, "authorizations", lambda *_: {})
+    monkeypatch.setattr(worker.review, "with_review_policy", lambda *_: {"_review_policy": {
+        "preauthorized": True, "authorization_pending": False, "authorization_declined": False,
+        "explicitly_authorized": False}})
+    worker.process(tmp_path, {}, job)
+    with worker.queue.database(tmp_path) as db:
+        followup = dict(db.execute("SELECT * FROM jobs WHERE finished IS NULL").fetchone())
+    assert followup["source"] == "followup"
+    evidence = json.loads(followup["input"])
+    assert evidence == {"version": "v2", "delegated_by": "trusted"}
+    api.request.return_value = {"stage": "running"}
+    assert worker.investigate(tmp_path, {}, followup, row, evidence, api) is None
+    api.request.assert_called_once_with("/admin/bug-reports/" + identifier + "/build", method="POST",
+                                        body={"version": "v2", "approve_game": False, "delegate_game": True})
