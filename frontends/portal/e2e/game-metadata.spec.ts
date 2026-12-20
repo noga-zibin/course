@@ -44,9 +44,9 @@ test('player screens hide game revisions while saved matches retain their exact 
   for(const width of [390,1440]){
     await page.setViewportSize({width,height:900});
     const title=page.getByRole('heading',{name,exact:true}),metadata=title.locator('..');
-    await expect(title).toBeVisible();
-    await expect(metadata.getByText(game.description,{exact:true})).toBeVisible();
-    await expect(metadata.getByText('2 players',{exact:true})).toBeVisible();
+    await expect(title).toBeInViewport({ratio:1});
+    await expect(metadata.getByText(game.description,{exact:true})).toBeInViewport({ratio:1});
+    await expect(metadata.getByText('2 players',{exact:true})).toBeInViewport({ratio:1});
     expect(await page.locator('body').innerText()).not.toMatch(/\bv\s*1\b|\bversion\s*1\b/i);
     await page.screenshot({path:info.outputPath(`game-detail-metadata-${width}.png`)});
   }
@@ -54,9 +54,15 @@ test('player screens hide game revisions while saved matches retain their exact 
 
   // State visibility changes the playable package; wording alone keeps its version.
   expect((await updatePackage(request,gameId,'Updated catalog wording for a later release.',!game.all_state_public)).version).toBe(2);
-  await page.goto(`/portal#match=${match.id}`);
-  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();await ensureMatchMenuOpen(page);
-  await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+  const cell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await page.goto(`/portal#match=${match.id}`).then(()=>expect(cell).toBeInViewport({ratio:1}));
+  await ensureMatchMenuOpen(page);
+  const matchTitle=page.getByRole('heading',{name,exact:true});
+  await matchTitle.scrollIntoViewIfNeeded();
+  await expect(matchTitle).toBeInViewport({ratio:1});
+  const moves=page.getByTestId('match-details').getByText(/^0 moves · 2 players · Multiplayer/);
+  await moves.scrollIntoViewIfNeeded();
+  await expect(moves).toBeInViewport({ratio:1});
   expect(await page.locator('body').innerText()).not.toMatch(/\bv\s*[12]\b|\bversion\s*[12]\b/i);
   await expect.poll(()=>cachedPackageIdentity(page,gameId,1)).toEqual({id:gameId,version:1});
   const preserved=await request.get(`/matches/${match.id}`,{headers});expect(preserved.ok()).toBeTruthy();

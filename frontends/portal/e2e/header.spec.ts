@@ -400,6 +400,7 @@ test('game details and browsing share the left drawer without a full-screen butt
 test('server order, hidden links and English wording apply to the left menu',async({page,request})=>{
   await stubEmptyInbox(page);
   await loginAs(page,await createUser(request,uniqueName('Configured menu')));
+  await page.route('**/v2/games/carousels',route=>route.fulfill({json:[]}));
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,calls:3}}));
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{
     portal:{menu:['matches','chats','approvals'],hidden:['calls','store'],showProposal:false},
@@ -412,6 +413,8 @@ test('server order, hidden links and English wording apply to the left menu',asy
   const actions=page.getByTestId('drawer-items').getByRole('button');
   await expect(actions.nth(0)).toHaveAttribute('data-testid','header-matches');
   await expect(actions.nth(1)).toHaveAccessibleName('Messages');
+  await expect(actions.nth(0)).toBeInViewport({ratio:1});
+  await expect(actions.nth(1)).toBeInViewport({ratio:1});
   for(const hidden of ['calls','store','approvals'])await expect(page.getByTestId('header-'+hidden)).toHaveCount(0);
   await closeTopDialog(page);
   await expect(page.getByTestId('match-menu-button')).toHaveText('');

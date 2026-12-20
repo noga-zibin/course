@@ -134,6 +134,7 @@ for(const [mode,text] of Object.entries({
   'analytics-loading':'Loading…',analytics:'Peak live users',
 })){
   test('additional account and sharing states · '+mode,async({page})=>{
+    if(mode==='analytics')await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
     await page.goto('/portal?visual-case=platform-edge-'+mode);
     const message=page.getByText(text).first();
     await expect(message).toBeVisible({timeout:6000});
@@ -208,15 +209,17 @@ for(const [mode,text] of Object.entries({
       await page.getByRole('button',{name:/Break down by/}).click();
       await page.getByRole('button',{name:'Country',exact:true}).click();
       const note=page.getByText('Country uses the device region.');
-      await expect(note).toBeVisible();
       await note.scrollIntoViewIfNeeded();
+      await expect(note).toBeInViewport({ratio:1});
       await page.getByText(/Showing the top 10/).click();
-      await expect(page.getByTestId('analytics-table')).toContainText('India');
+      const india=page.getByTestId('analytics-table').getByText('India',{exact:true});
+      await india.scrollIntoViewIfNeeded();
+      await expect(india).toBeInViewport({ratio:1});
       await page.getByRole('button',{name:'Time range'}).click();
       await page.getByLabel('From',{exact:true}).fill('2000-01-01T00:00');
       await expect(page.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
       await page.getByLabel('To',{exact:true}).fill('1999-12-31T23:59');
-      await expect(page.getByText(/start at or before the end/)).toBeVisible();
+      await expect(page.getByText(/start at or before the end/)).toBeInViewport({ratio:1});
     }
   });
 }
