@@ -76,6 +76,23 @@ def screenshot(name):
         subprocess.run(['xcrun','simctl','io',device,'screenshot',str(path)],check=True)
 
 
+def wait_for_board_piece(index):
+    # Android decodes the raster piece separately from the SVG board and
+    # the translucent target. Require the opaque mint plus on the left.
+    from PIL import Image
+    for attempt in range(5):
+        if attempt:
+            time.sleep(.5)
+            screenshot(f'{index:03}')
+        with Image.open(shots/f'{index:03}.png') as frame:
+            w,h=frame.size
+            strip=frame.crop((w*8//100,h//8,w*18//100,h*4//5)).convert('RGB')
+            strip.thumbnail((100,700),Image.Resampling.BOX)
+            if sum(abs(r-121)+abs(g-234)+abs(b-194)<34 for r,g,b in strip.getdata())>=40:
+                return
+    raise RuntimeError('Missing raster piece on the shared board')
+
+
 def restart_ios():
     app = 'edu.columbia.gameportal.starter'
     subprocess.run(['xcrun','simctl','terminate',device,app],check=False)
@@ -155,6 +172,8 @@ try:
                 check_android_focus()
             screenshot(f'{index:03}')
             if android:
+                if key=='boards':
+                    wait_for_board_piece(index)
                 # A launcher dialog can arrive between focus and screencap.
                 # Keep the same checkpoint mounted until it has cleared.
                 if check_android_focus():
