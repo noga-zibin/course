@@ -113,6 +113,10 @@ def compare(before, after, platform):
     if platform == 'android' and diff.width == LAYOUTS['phone'][2]:
         # The Pixel 7 cutout pushes clock glyphs past the standard 24dp.
         ImageDraw.Draw(diff).rectangle((0, 0, diff.width-1, 33), fill='black')
+    if platform == 'ios' and diff.width != LAYOUTS['phone'][2]:
+        # The iPad prints the system date beside the overridden time.
+        # Its glyphs extend two rows below the rest of the status icons.
+        ImageDraw.Draw(diff).rectangle((72, 20, 176, 21), fill='black')
     red, green, blue = diff.split()
     mask = ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda v: 255 if v>8 else 0)
     pixels = mask.histogram()[255]

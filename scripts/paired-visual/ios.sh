@@ -9,7 +9,7 @@ esac
 runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[]|select(.isAvailable and (.identifier|contains(".iOS-")))]|sort_by(.version)|last.identifier')
 udid=$(xcrun simctl create Paired "$model" "$runtime")
 xcrun simctl bootstatus "$udid" -b
-xcrun simctl status_bar "$udid" override --time 2026-12-19T10:15:00Z --batteryLevel 100
+xcrun simctl status_bar "$udid" override --time 10:15 --batteryLevel 100
 ditto -x -k release/BuildPlay-simulator.zip "$RUNNER_TEMP/visual"
 app="$RUNNER_TEMP/visual/BuildPlay.app"
 cp bundle/ios.hbc "$app/main.jsbundle"

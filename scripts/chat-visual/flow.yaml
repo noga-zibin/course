@@ -262,14 +262,17 @@ appId: ${APP_ID}
     retryTapIfNoChange: false
 - waitForAnimationToEnd
 # A slow accessibility query for a glyph must not toggle the tray shut.
-- runFlow:
-    when:
+# The emulator can also lose input immediately after the transcript swipe.
+- repeat:
+    times: 3
+    while:
       visible:
         id: 'chat-emoji-closed'
     commands:
       - tapOn:
           id: 'chat-emoji-closed'
           retryTapIfNoChange: false
+      - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
       id: 'chat-emoji-open'

@@ -32,6 +32,17 @@ def test_reference_inventory_covers_every_target():
             assert {p.stem for p in (approved / size / platform).glob("*.webp")} == expected
 
 
+def test_ipad_date_descenders_do_not_hide_client_changes():
+    before = Image.new("RGB", (820, 1180), "navy")
+    after = before.copy()
+    after.putpixel((94, 21), (255, 255, 255))
+    assert screens.compare(before, after, "ios")[0] is None
+    assert screens.compare(before, after, "web")[0] == 1
+    after.putpixel((94, 22), (255, 255, 255))
+    after.putpixel((177, 21), (255, 255, 255))
+    assert screens.compare(before, after, "ios")[0] == 2
+
+
 def test_changes_are_blocking_and_references_are_read_only(tmp_path, monkeypatch):
     raw = tmp_path / "screen.png"
     ref = tmp_path / "expected/web/chat-02-keyboard.webp"
