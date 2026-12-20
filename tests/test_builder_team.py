@@ -384,6 +384,36 @@ def test_missing_evidence_uses_one_repair_and_a_fresh_tester_on_the_same_draft(m
     assert len(contexts) == 1 and build.count == team.MAX_SPECIALISTS - team.MAX_REVIEWS
 
 
+def test_verified_short_suite_retains_tester_questions_for_independent_review(monkeypatch):
+    seen = []
+
+    def respond(instructions, prompt, **options):
+        if options["security_review"]:
+            issues = json.loads(prompt)["prior_findings"][-1]["tester_uncertainties"]
+            assert issues == ["Check schema boundary", "Check terminal boundary"]
+            return json.dumps({"approved": False, "repair": "rules", "findings": ["unverified result"]})
+        advance = options["advance"]
+        assert advance(json.dumps({"cases": [{"script": "replay"}], "defect": "",
+                                   "missing_evidence": "Check schema boundary"}))[1] == team.SUITE
+        assert advance(json.dumps({"cases": [], "defect": "",
+                                   "missing_evidence": "Check terminal boundary"})) is None
+        return "{}"
+
+    def verify(draft, mechanics, cases, *, ui=False):
+        seen.append((ui, cases))
+        return {"ok": True}
+
+    monkeypatch.setattr(team.checks, "verify", verify)
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    draft = {"declarative_ui": {}}
+    build.validate(draft)
+    with pytest.raises(ValueError, match="unverified result"):
+        build.review(draft, {})
+    assert seen == [(False, [{"script": "replay"}]), (True, [{"script": "replay"}])]
+    assert build.authorized is None
+
+
 def test_only_host_rehearsal_can_supply_a_probe_position(monkeypatch):
     draft = {"server_code": "first"}
     turn = {"ctx": {"move_count": 1}, "before": {"state": {"value": 42}}}

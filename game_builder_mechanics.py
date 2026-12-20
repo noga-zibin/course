@@ -485,7 +485,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             failure.pop("attempted", None)
             continue
         if result["turn"] is None:
-            raise ValueError("Test requested another action after the match ended.")
+            raise ValueError("Test requested another action after the match ended. The host stops here. "
+                             "Assert turn=null and the outcome. Test rejection during active play.")
         if not isinstance(request, dict) or request.keys() not in (
                 {"move"}, {"move", "events"}, {"bot"}, {"reject"}, {"reject", "seat"}):
             raise ValueError("Yield {move:...}, {reject:...} or {bot:'randomMove'|'computerMove'}.")

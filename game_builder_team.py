@@ -137,7 +137,9 @@ synthetic delivery to the reducer emitted no move. Check the actual ID against t
 Verify intermediate choices against the reducer and this evidence. Check whether each required
 value survives in the server projection after the action, including across phase changes. If the
 UI lacks required server data, choose repair=rules. Use presentation when the data is available.
-The host checks candidate.move_schema before calling the game. Negative tests require a
+The host checks candidate.move_schema before calling the game and stops at turn=null.
+For a completed match check the terminal result and any projected choices. A post-finish
+request cannot reach the game handler. Negative tests require a
 schema-valid action that is illegal in that position. Edge cases can also verify rejection
 after a legal setup move, then must demonstrate a legal alternative. The host reports
 these actual rejected moves in rejected. Never ask for a game rejection of a
@@ -204,6 +206,10 @@ required example, leave defect empty and describe the missing evidence and paths
 missing_evidence. Do not ask the author to change correct rules to force a rare outcome.
 The host independently replays terminal cases with a positive balance and varied human seats.
 Check the actual in-game result. The host supplies settlement_checks for the reviewer.
+The host enforces the move schema and ends play at turn=null. Do not request post-finish
+actions or out-of-schema rejections. These are host boundaries, not missing evidence.
+Assert the correct terminal outcome and that no further choices are offered. Test the
+extremes allowed by the schema and a schema-valid illegal choice during active play.
 For long or unusual cases, run the intended script as a probe first. Check the actual output
 against the intended assertion. On mismatch throw Error(JSON.stringify({expected,actual}))
 with small values for diagnosis. A false result alone won't explain the mismatch.
@@ -556,7 +562,7 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
             if result["defect"].strip():
                 raise SuiteFailure("Mechanics specialist found a rules defect: " + result["defect"][:1400])
             if gap := result.get("missing_evidence", "").strip():
-                if not (presentation or section) or not (result.get("cases") or (failed and result.get("replacement"))):
+                if not (result.get("cases") or (failed and result.get("replacement")) or (audited and previous)):
                     raise EvidenceGap("Missing acceptance evidence: " + gap[:1400])
                 # Replay proposed evidence and keep unresolved concerns visible
                 # to the fresh reviewer. Never bypass a missing checklist item.
