@@ -1335,7 +1335,12 @@ export class PortalStore {
       if (token === this.selection) this.patch({ selectedGameLoading: false });
     }
   }
-  private async rememberAttribution(url:string){const target=playerLink(url,this.state.baseUrl);this.requestedLink=target&&(target.kind==='match'||target.kind==='invite')?{kind:target.kind,id:target.id}:null;if(target?.kind!=='user'||!this.state.account)await rememberUrlAttribution(url,this.state.baseUrl,this.state.accounts);}
+  private async rememberAttribution(url:string){
+    const target=playerLink(url,this.state.baseUrl);
+    this.requestedLink=target&&(target.kind==='match'||target.kind==='invite'||target.kind==='game')
+      ? {kind:target.kind,id:target.id} : null;
+    if(target?.kind!=='user'||!this.state.account)await rememberUrlAttribution(url,this.state.baseUrl,this.state.accounts);
+  }
   async openInvite(token: string) {
     this.requestedLink={kind:'invite',id:token};
     const guard = this.capture(), selection = ++this.selection;
@@ -1513,14 +1518,23 @@ export class PortalStore {
     const target=loginAttribution??await newAccountAttribution(this.state.accounts);current();
     const { ready, baseUrl, accounts, authConfig, locale, storageError } = this.state;
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear();
-    this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, locale, storageError, network: !this.localOnly && isOnline() }); const guard = this.capture(); await this.reloadData(); guard();
-    this.patch({ games: savedList(this.data.responses['/games']), myMatches: savedList(this.data.responses['/matches']), ...cachedCarousels(this.data.responses, true) }); await this.refresh(); guard();
-    const linkCompleted = await this.completeLinkLogin(target);guard();
-    // Signing in from a game resets account-scoped data. Load the public game
-    // again for this account if the player is still on that detail screen.
-    if(gameLink&&this.requestedLink===gameLink){await this.selectGame(gameLink.id);guard();}
-    const latest=await newAccountAttribution(this.state.accounts);guard();
-    if(linkCompleted&&equal(latest,target))await forgetMatchAttribution();
+    // Keep the requested destination visible while the new account loads its
+    // own data. The account reset still clears the previous game's package.
+    const pendingGame = this.requestedLink === gameLink ? gameLink : null;
+    this.data = emptyAccountData();
+    this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, locale, storageError,
+      network: !this.localOnly && isOnline(), selectedGameId: pendingGame?.id ?? null, selectedGameLoading: !!pendingGame });
+    const guard = this.capture();
+    try {
+      await this.reloadData(); guard();
+      this.patch({ games: savedList(this.data.responses['/games']), myMatches: savedList(this.data.responses['/matches']), ...cachedCarousels(this.data.responses, true) }); await this.refresh(); guard();
+      const linkCompleted = await this.completeLinkLogin(target);guard();
+      if(pendingGame&&this.requestedLink===pendingGame){await this.selectGame(pendingGame.id);guard();}
+      const latest=await newAccountAttribution(this.state.accounts);guard();
+      if(linkCompleted&&equal(latest,target))await forgetMatchAttribution();
+    } finally {
+      if(pendingGame&&transition===this.generation&&this.requestedLink===pendingGame)this.patch({selectedGameLoading:false});
+    }
   }
   private async acceptChatInvite(code: string): Promise<string | null> {
     const ownInvite = () => {
