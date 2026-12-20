@@ -146,6 +146,21 @@ export default function Paired(){
         for(const command of commands){
           await activate(command);
           await delay(220);
+          if(state==='shop'&&command==='Preview: Ant'){
+            // Wide web previews inline. Other layouts open the review
+            // automatically. Close it before checking the selected outfit,
+            // then explicitly open it at the next checkpoint on every device.
+            if(Platform.OS!=='web'||Dimensions.get('window').width<1000){
+              await waitForLayout(()=>registered('store-apply-look')&&registered('Close dialog'),'automatic look review');
+              await waitForDialogs();
+              await activate('Close dialog');
+              if(Platform.OS==='ios')await delay(380);
+            }
+            await waitForLayout(()=>registered('Review look')&&!registered('store-apply-look'),'inline outfit preview');
+          }
+          if(command==='Review look'){
+            await waitForLayout(()=>registered('store-apply-look')&&registered('Close dialog'),'outfit review controls');
+          }
           if(state==='today-ranked'&&['Leaderboard','Yesterday'].includes(command)){
             const date=command==='Yesterday'?'2026-12-18':'2026-12-19';
             await waitForLayout(()=>standings===date,'daily standings for '+date);

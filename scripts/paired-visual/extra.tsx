@@ -144,13 +144,13 @@ export function Extra({state}){
        <PortalDrawerItems account={account} selected="games" baseUrl={p.baseUrl} ready unread={3}
          attention={{matches:1,feedback:2,chats:1,calls:2,streak:1}}/>
      </Dialog>:
-     state.startsWith('today-')?<ScrollView><PageContent page="daily-seed"><DailySeedPage/></PageContent></ScrollView>:
+     state.startsWith('today-')?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="daily-seed"><DailySeedPage/></PageContent></ScrollView>:
      state.startsWith('record')?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="record"><PlayerRecord/></PageContent></ScrollView>:
-     state.startsWith('approvals')?<ScrollView><PageContent page="approvals"><Approvals selected="" onSelect={noop}/></PageContent></ScrollView>:
-     state.startsWith('build')?<ScrollView><PageContent page="build"><Build selected="" onSelect={noop} readable={false} onGame={noop}/></PageContent></ScrollView>:
-     state==='catalog'?<ScrollView><PageContent page="games"><Catalog viewport={viewport}/></PageContent></ScrollView>:
-     state.startsWith('leaders')?<ScrollView><PageContent page="leaderboard"><Leaderboard/></PageContent></ScrollView>:
-     state.startsWith('shop')?<ScrollView><PageContent page="store"><Store/></PageContent></ScrollView>:
+     state.startsWith('approvals')?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="approvals"><Approvals selected="" onSelect={noop}/></PageContent></ScrollView>:
+     state.startsWith('build')?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="build"><Build selected="" onSelect={noop} readable={false} onGame={noop}/></PageContent></ScrollView>:
+     state==='catalog'?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="games"><Catalog viewport={viewport}/></PageContent></ScrollView>:
+     state.startsWith('leaders')?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="leaderboard"><Leaderboard/></PageContent></ScrollView>:
+     state.startsWith('shop')?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="store"><Store/></PageContent></ScrollView>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
        {['start','storage','invitation'].includes(state)?<EntryState state={state}/>:
         state==='automatic'?<AutomaticSettings base={p.baseUrl} id={state}/>:
