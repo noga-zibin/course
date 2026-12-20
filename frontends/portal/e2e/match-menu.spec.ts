@@ -153,8 +153,12 @@ test('a focused portrait match keeps opted-in zoom controls within reach',async(
   await expect(zoom).toBeInViewport({ratio:1});
   await zoom.click();
   await expect(canvas).not.toHaveAttribute('viewBox',fitted!);
-  await stage.getByRole('button',{name:'Reset board view',exact:true}).click();
+  const reset=stage.getByRole('button',{name:'Reset board view',exact:true});
+  await expect(reset).toBeInViewport({ratio:1});
+  await expect(stage.getByRole('button',{name:'Zoom out',exact:true})).toBeInViewport({ratio:1});
+  await reset.click();
   await expect(canvas).toHaveAttribute('viewBox',fitted!);
+  await expect(cell).toBeInViewport({ratio:1});
   await cell.click();
   await expect(cell).toHaveCount(0);
 });
@@ -449,6 +453,8 @@ test('a private match can be deleted from its menu while the match is ongoing',a
     await expect(page.getByTestId('game-stage')).toHaveCount(0);
     await expect(confirm).toHaveCount(0);
     const card=page.getByTestId(`match-card-${matchId}`);
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toBeInViewport({ratio:1});
     await expect(card.getByRole('link')).toBeDisabled();
     await expect(card.getByRole('button',{name:'Open match',exact:true})).toBeDisabled();
     await expect(card.getByRole('button',{name:'Delete',exact:true})).toHaveAttribute('aria-busy','true');
