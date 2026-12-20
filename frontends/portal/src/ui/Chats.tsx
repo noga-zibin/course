@@ -930,12 +930,12 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
       {!!shared?.length&&<Row><Copy>{copyText('Choose a conversation for your shared items.')}</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>{copyText('Discard share')}</Button></Row>}
       <Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>
       {!compose && <Copy small muted>{copyText('Open New chat to find your saved contacts.')}</Copy>}
-      <Row><Button compact onPress={()=>{setCompose(!compose);setRoom(null);if(room)onRoomChange?.('');}}>{compose?'Inbox':'New chat'}</Button>
+      <Row><Button compact onPress={()=>{setCompose(!compose);setRoom(null);if(room)onRoomChange?.('');}}>{compose?copyText('Inbox'):copyText('New chat')}</Button>
         {Platform.OS==='web'
           ? <GoogleContactsButton googleId={p.authConfig?.google_client_id} onImport={importContacts} busy={importing}/>
           : <Button compact secondary disabled={importing} onPress={()=>importContacts(readContacts)}>{copyText('Import contacts')}</Button>}
         <Button compact secondary disabled={!inviteUrl} onPress={()=>inviteUrl ? run(()=>shareInvite(inviteUrl)) : undefined}>{copyText('Invite friends')}</Button>
-        {!!ownCode&&<Copy small muted>Your user code · {ownCode}</Copy>}</Row>
+        {!!ownCode&&<Copy small muted>{copyText('Your user code · {code}',{code:ownCode})}</Copy>}</Row>
       {compose&&<Button compact secondary disabled={importing} onPress={()=>setConfirmDelete(true)}>{copyText('Delete imported contacts')}</Button>}
       {contactsDeleted&&<Notice role="status">{copyText('Imported contacts deleted.')}</Notice>}
       {compose&&<FriendCode open={open}/>}

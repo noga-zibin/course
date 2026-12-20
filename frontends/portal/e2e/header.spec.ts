@@ -2,7 +2,7 @@ import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {stubDailyChallenge} from './daily-challenge';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
-import {createGame,createUser,loginAs,showFully,stubEmptyInbox,uniqueName} from './helpers';
+import {createGame,createUser,loginAs,selectDrawerItem,showFully,stubEmptyInbox,uniqueName} from './helpers';
 
 const hugeBalance=9_876_543_210_123;
 function notificationPage(count:number){
@@ -469,7 +469,9 @@ test('game details and browsing share the left drawer without a full-screen butt
 
 test('server order, hidden links and English wording apply to the left menu',async({page,request})=>{
   await stubEmptyInbox(page);
-  await loginAs(page,await createUser(request,uniqueName('Configured menu')));
+  const account=await createUser(request,uniqueName('Configured menu'));
+  await loginAs(page,account);
+  await page.route('**/messenger/people',route=>route.fulfill({json:[]}));
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,calls:3}}));
   // This fixture enables pagination on the disposable non-query backend.
   await page.route('**/v2/matches?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
@@ -478,7 +480,10 @@ test('server order, hidden links and English wording apply to the left menu',asy
     portal:{menu:['matches','chats','approvals'],hidden:['calls','store'],showProposal:false},
   }}));
   await page.route('**/i18n/bundle/en',route=>route.fulfill({json:{
-    catalog:{messages:{},interface_copy:{Chats:'Messages'}},games:{},
+    catalog:{messages:{},interface_copy:{
+      Chats:'Messages','New chat':'Write a message',Inbox:'Back to messages',
+      'Your user code · {code}':'{code} · Your contact code',
+    }},games:{},
   }}));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
@@ -491,4 +496,13 @@ test('server order, hidden links and English wording apply to the left menu',asy
   for(const hidden of ['calls','store','approvals'])await expect(page.getByTestId('header-'+hidden)).toHaveCount(0);
   await closeTopDialog(page);
   await expect(page.getByTestId('match-menu-button')).toHaveText('');
+  await selectDrawerItem(page,'chats');
+  const compose=page.getByRole('button',{name:'Write a message',exact:true});
+  await expect(compose).toBeInViewport({ratio:1});
+  await expect(page.getByText(account.user_code+' · Your contact code',{exact:true})).toBeInViewport({ratio:1});
+  await compose.click();
+  const inbox=page.getByRole('button',{name:'Back to messages',exact:true});
+  await expect(inbox).toBeInViewport({ratio:1});
+  await inbox.click();
+  await expect(compose).toBeInViewport({ratio:1});
 });
