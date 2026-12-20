@@ -85,7 +85,12 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await page.route('**/me/feedback',route=>route.fulfill({json:{trusted:false,owner:false,items:rows}}));
   await page.route('**'+path,route=>route.fulfill({json:{...selected,text:selected.title,milestones:[],screenshot:null}}));
   await page.route('**'+path+'/events?*',route=>route.fulfill({json:{items:events.slice(Number(new URL(route.request().url()).searchParams.get('after'))),total:events.length,state:selected.state}}));
-  await page.route('**'+path+'/messages',route=>route.fulfill({json:{status:'accepted'}}));
+  await page.route('**'+path+'/messages',route=>{
+    const {id,text}=route.request().postDataJSON();
+    events.push({id,text,role:'reporter',state:'pending',at:new Date(today).toISOString()});
+    selected.state='pending';
+    return route.fulfill({json:{status:'accepted'}});
+  });
   await loginAs(page,user);
   await page.setViewportSize({width:390,height:844});
   await page.goto('/portal#feedback');
@@ -140,9 +145,15 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   }));
   const allow=page.getByRole('button',{name:'Allow and send',exact:true});
   await expect(allow).toBeInViewport({ratio:1});
-  await allow.click();
-  await expect(input).toHaveValue('');
+  const posted=history.getByText('It worked.',{exact:true});
+  await allow.click().then(async()=>{
+    await expect(input).toHaveValue('');
+    await posted.scrollIntoViewIfNeeded();
+  });
   expect((await saved).postDataJSON().text).toBe('It worked.');
+  await expect(posted).toBeInViewport({ratio:1});
+  await expect(send).toBeDisabled();
+  await expect(page.getByTestId('build-stage')).toHaveText('In progress');
 });
 
 test('trusted reviewers can decide from the approvals list or a report',async({page,request})=>{

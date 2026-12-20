@@ -1,6 +1,7 @@
 // Game votes: finish a match against the computer, rate it 👍 on the end-of-match card,
 // change to 👎 with a comment on the game's details page, and verify the public rating.
 import fs from 'node:fs';
+import {stubDailyChallenge} from './daily-challenge';
 import path from 'node:path';
 import {test, expect, type APIRequestContext, type Page} from '@playwright/test';
 import {createGame, createUser, loginAs} from './helpers';
@@ -176,16 +177,20 @@ test('game cards show the rating once a game has 5 votes, asking for all cards a
   const cover = (index: number) => page.getByRole('img', {name: items[index].name, exact: true});
   const decode = (index: number) => cover(index).locator('xpath=self::img | .//img').first()
     .evaluate((image: HTMLImageElement) => image.decode());
-  await page.goto('/portal');
-
-  // Carousels load their cards once they are near the screen: scroll to it, as a player would.
-  await page.getByRole('heading', {name: 'Miscellaneous', exact: true}).scrollIntoViewIfNeeded({timeout: 30000});
+  await stubDailyChallenge(page,'not_played');
   const ratedCard = page.getByRole('link', {name: `Play ${items[0].name}`, exact: true});
-  await expect(ratedCard).toBeVisible({timeout: 30000});
-  await ratedCard.scrollIntoViewIfNeeded().then(() => decode(0));
+  const rating = ratedCard.getByTestId('game-card-rating');
+  // A decoded cover can appear before its independent ratings request finishes.
+  await page.goto('/portal').then(async () => {
+    await page.getByRole('heading', {name: 'Miscellaneous', exact: true}).scrollIntoViewIfNeeded({timeout: 30000});
+    await expect(ratedCard).toBeVisible({timeout: 30000});
+    await ratedCard.scrollIntoViewIfNeeded();
+    await decode(0);
+    await expect(rating).toHaveText('80% 👍 · 5 ratings');
+  });
   await cover(0).scrollIntoViewIfNeeded();
   await expect(cover(0)).toBeInViewport({ratio: 1});
-  await expect(ratedCard.getByTestId('game-card-rating')).toHaveText('80% 👍 · 5 ratings');
+  await expect(rating).toBeInViewport({ratio: 1});
   // A game with fewer than 5 votes shows no rating.
   await expect(page.getByRole('link', {name: `Play ${items[1].name}`, exact: true}).getByTestId('game-card-rating')).toHaveCount(0);
   // The unrated card keeps the line empty, so the Play buttons of the row line up.
