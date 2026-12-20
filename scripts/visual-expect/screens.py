@@ -82,12 +82,12 @@ def normalize(path, platform, size, name):
 
 # The simulator offers different QuickType completions for the same text.
 # iPhone and landscape iPad can quote "reply" instead of "T" in the
-# suggestion strip. Include those exact suggestions. The actual draft,
+# suggestion strip. In landscape, Undo also dims in this state. The draft,
 # composer, keyboard boundary and all other controls remain in the full diff.
 PREDICTIONS = {
     "phone": (24, 529, 377, 555),
     "tablet": (378, 861, 618, 889),
-    "laptop": (420, 549, 942, 580),
+    "laptop": (24, 549, 968, 580),
 }
 
 

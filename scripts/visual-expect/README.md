@@ -75,7 +75,11 @@ empty for the same typed draft. Only exact, visually reviewed crops of these
 OS suggestions in `ios-predictions/SIZE` are interchangeable. The iPhone and
 landscape iPad quote either “T” or “reply” inside those crops. Runs
 50574537675 and 50572237709 showed “reply”, “really” and “remember” for the same complete
-draft. The draft, composer, Send button, keyboard edges and keys are compared
+draft. The landscape crop includes the complete word “remember” and the
+system Undo icon, which dimmed together with the change of suggestions in
+50572237709. Run 50577524078 returned to the lit icon with “To”. Only
+the exact reviewed combinations match. The draft, composer, Send button,
+keyboard edges and keys are compared
 normally. A new suggestion image fails the check and needs inspection.
 Keep the unmodified full screenshot in the report. Never add alternative
 expectations for application content.
