@@ -89,11 +89,27 @@ function parallelRotation(samples:Frame[],labels:string[],from:number,to:number)
   }
 }
 
+// Capture the same early and mid-rotation frames regardless of screenshot cost.
+// Resume normal time for the remainder, including the renderer's unlock timer.
+async function startRotation(page:Page){
+  await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+  const rotate=page.getByRole('button',{name:'Rotate plate',exact:true});
+  await rotate.click();
+  await page.clock.runFor(64);
+  await expect(rotate).toBeDisabled();
+  await page.clock.runFor(144);
+  await expect.poll(()=>angle(page,'Rotating plate')).toBeGreaterThan(8);
+  expect(await angle(page,'Rotating plate')).toBeLessThan(82);
+  await expect(rotate).toBeDisabled();
+  await page.clock.resume();
+}
+
 test('a local UI interaction animates a plate and marble together while the move count stays unchanged',async({page,request},info)=>{
+  await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
   await mount(page,request,specification(),state({move_count:4}));
   const labels=['Rotating plate','Riding marble'];await watch(page,labels);
   const rotate=page.getByRole('button',{name:'Rotate plate',exact:true});
-  await rotate.click();await expect(rotate).toBeDisabled();
+  await startRotation(page);
   await settled(page,labels[0],90);await expect(rotate).toBeEnabled();
   parallelRotation(await frames(page),labels,0,90);
   expect(await page.evaluate(()=>(window as any).__lastSceneMessage.move_count)).toBe(4);
@@ -123,9 +139,11 @@ test('rapid local inputs cannot replace an animation before its controls lock',a
 });
 
 test('repeated snapshots and local responses with the same animation key never replay it',async({page,request})=>{
+  await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
   await mount(page,request,specification());
   const rotate=page.getByRole('button',{name:'Rotate plate',exact:true});
-  await rotate.click();await settled(page,'Rotating plate',90);await expect(rotate).toBeEnabled();
+  await startRotation(page);
+  await settled(page,'Rotating plate',90);await expect(rotate).toBeEnabled();
   await watch(page,['Rotating plate']);const prior=await sceneCount(page);
   await page.getByRole('button',{name:'Repeat animation key',exact:true}).click();
   await page.waitForFunction(count=>(window as any).__sceneCount>count,prior);
