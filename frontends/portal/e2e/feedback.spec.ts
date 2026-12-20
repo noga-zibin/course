@@ -1,11 +1,13 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {expect,test} from '@playwright/test';
 import {checkDrawer,createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
 test('feedback conversation can be reopened from its notification',async({baseURL,page,request})=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
   const user=await createUser(request,uniqueName('Feedback'));
+  await stubAccountCatalog(page.context());
   await loginAs(page,user);
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'build');
   await page.getByRole('textbox',{name:'What would you like to do?'}).fill('Please make the status easier to read.');
   const sent=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/bug-reports');
@@ -25,7 +27,19 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   expect((await saved).ok()).toBeTruthy();
   await expect(page.getByRole('textbox',{name:'Reply',exact:true})).toHaveValue('');
   await expect(page.getByText('This happens on the small screen.',{exact:true})).toBeVisible();
-  await expect(page.getByRole('img',{name:'status-screenshot.png'})).toBeVisible();
+  const photo=page.getByRole('img',{name:'status-screenshot.png',exact:true});
+  await expect(photo).toBeVisible();
+  await photo.evaluate((image:HTMLImageElement)=>image.decode());
+  await photo.scrollIntoViewIfNeeded();
+  await expect(photo).toBeInViewport({ratio:1});
+  const viewer=page.getByRole('dialog',{name:'Photo',exact:true});
+  const full=viewer.getByRole('img',{name:'status-screenshot.png',exact:true});
+  await page.getByRole('button',{name:'Open photo',exact:true}).click().then(()=>
+    full.evaluate((image:HTMLImageElement)=>image.decode()));
+  await expect(full).toBeVisible();
+  await expect(viewer.getByRole('button',{name:'Zoom in',exact:true})).toBeInViewport({ratio:1});
+  await viewer.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(viewer).toHaveCount(0);
   const path='/admin/bug-reports/'+id;
   const report=await (await request.get(path,{headers:E2E_ADMIN_HEADERS})).json();
   const update=await request.post(path+'/status',{headers:E2E_ADMIN_HEADERS,data:{
@@ -33,7 +47,7 @@ test('feedback conversation can be reopened from its notification',async({baseUR
     feedback:{run:crypto.randomUUID(),state:'pending',score:2,rationale:'Readability',message:'We reproduced the small-screen issue.'}
   }});
   expect(update.ok(),await update.text()).toBeTruthy();
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await page.getByTestId('toolbar-notifications').click();
   await page.getByRole('dialog').getByRole('button',{name:/Investigation update.*We reproduced the small-screen issue/}).click();
   await expect(page).toHaveURL(new RegExp('feedback='+id+'$'));
@@ -83,6 +97,11 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
     /BuildPlay is checking the fix.*Awaiting live verification/,
   ]);
   await expect(section('Resolved').getByRole('button').filter({hasNotText:'Delete conversation'})).toHaveText([/Closed without a fix/,/Verified report/]);
+  for(const name of ['Fixed, awaiting verification','Resolved']){
+    const group=section(name);
+    await group.scrollIntoViewIfNeeded();
+    await expect(group).toBeInViewport({ratio:1});
+  }
   await page.getByRole('button',{name:/^Waiting on my answer/}).click();
   const bug=page.getByTestId('bug-report-button'),bell=page.getByTestId('toolbar-notifications');
   await expect(bug).toBeVisible();
@@ -112,8 +131,17 @@ test('feedback groups actionable conversations and keeps a long thread reply abo
   await expect(history.getByRole('button',{name:'Delete conversation'})).toHaveCount(0);
   await expect(page.getByTestId('build-stage')).toBeInViewport();
   const saved=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path+'/messages');
-  await send.click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  // The keyboard closes when the composer gives focus to the consent dialog.
+  await send.click().then(()=>page.evaluate(()=>{
+    const viewport=window.visualViewport!;
+    Reflect.deleteProperty(viewport,'height');
+    Reflect.deleteProperty(viewport,'offsetTop');
+    viewport.dispatchEvent(new Event('resize'));
+  }));
+  const allow=page.getByRole('button',{name:'Allow and send',exact:true});
+  await expect(allow).toBeInViewport({ratio:1});
+  await allow.click();
+  await expect(input).toHaveValue('');
   expect((await saved).postDataJSON().text).toBe('It worked.');
 });
 
