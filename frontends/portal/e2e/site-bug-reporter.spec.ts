@@ -84,6 +84,9 @@ for(const scenario of ['standalone tab','Portal tab','permission denied','differ
     if(portal)await expect(page.locator('#site-bug-button')).toHaveCount(0);
     if(!portal&&scenario!=='private content')await page.locator('input[type=password]').evaluate(node=>node.remove());
     const bug=page.getByRole('button',{name:label,exact:true});
+    // Conditional navigation is outside the visual instrumenter's block
+    // checkpoints. Record the actual source page before opening the report.
+    await expect(bug).toBeInViewport({ratio:1});
     if(isMobile)await bug.tap();else await bug.click();
     const image=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
     await expect(image).toBeVisible();
