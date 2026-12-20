@@ -358,12 +358,16 @@ function EdgeState({mode,p,match}){
     linked:mode==='switch'?[]:[{kind:'email',identifier:'sam@example.test'}]};
   const account=mode==='visitor'||mode==='region'?null:scheduled?{...p.account,
     deletion_scheduled_at:new Date(Date.now()+(mode==='undo-expired'?-1:1)*3600000).toISOString()}:identity;
-  const waiting={...match,invite_code:mode==='invites'?'abcd':null,move_count:0,status:'waiting_for_players',target_player_count:2,turn_seconds:60,
+  const stake=mode==='rematch'?5:0;
+  const waiting={...match,invite_code:'abcd',move_count:0,status:'waiting_for_players',
+    target_player_count:mode==='roster'?3:2,turn_seconds:60,turn_of_player_indices:null,
     random_opponent:mode==='random',awaiting_rematch_confirmation:mode==='rematch',
-    bet_per_player:mode==='rematch'?5:0,pending:mode==='pending'?1:0,
-    players:mode==='pending'?[match.players[0],{...match.players[1],active:false}]:match.players.slice(0,1)};
+    bet_per_player:stake,token_pot:stake,pending:mode==='pending'?1:0,
+    players:mode==='roster'?match.players:mode==='pending'?[match.players[0],{...match.players[1],active:false}]:match.players.slice(0,1)};
   const value={...context,openMatch:async()=>{},notificationDelivery:{busy:true,status:{permission:'denied'}},
-    p:{...p,actions,account,accounts:[],authConfig:{phone_login_enabled:true,phone_call_enabled:mode==='region'},game:{...require('./src/core/bundled-tictactoe.json'),
+    p:{...p,actions,account,accounts:[],authConfig:{phone_login_enabled:true,phone_call_enabled:mode==='region'},game:mode==='roster'?
+        {name:'Sample multiplayer game',allowed_player_counts:[2,3]}:
+        {...require('./src/core/bundled-tictactoe.json'),
         tutorial_text:'Place three marks in a row.'},
       pendingLink:mode==='switch'?{display_name:'Morgan',token_balance:25}:null,
       selectedGame:{...require('./src/core/bundled-tictactoe.json'),server_code:undefined},

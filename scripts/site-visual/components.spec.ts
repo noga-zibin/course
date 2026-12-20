@@ -140,7 +140,7 @@ for(const [mode,text] of Object.entries({
   unavailable:'Shop temporarily unavailable.',
   visitor:'Log in to see your record.',records:'Loading…',seed:'Loading today’s challenge…',
   counted:'Today counts toward your streak',streak:'Finish one mission today',
-  invites:'Invited',entry:'Match code or link',rating:'Did you enjoy Tic-tac-toe?',permissions:'Notifications are blocked',
+  roster:'Remove',invites:'Invited',entry:'Match code or link',rating:'Did you enjoy Tic-tac-toe?',permissions:'Notifications are blocked',
   inbox:'Load more notifications',sharing:'You allowed BuildPlay','sharing-error':'Could not access AI preferences',
   'undo-offline':'Connect to the internet to update account deletion.',
   'undo-expired':'The undo deadline has passed.',undo:'Undo account deletion',
@@ -164,10 +164,12 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByTestId('match-details')).toContainText('0 moves');
       if(mode==='pending'){
         await expect(page.getByRole('button',{name:'Leave match',exact:true})).toBeDisabled();
-        const needed=page.getByText('This game needs 2 players.');
-        await needed.scrollIntoViewIfNeeded();
-        await expect(needed).toBeInViewport();
+        await expect(page.getByText('Left',{exact:true})).toBeInViewport({ratio:1});
+        await expect(page.getByRole('button',{name:'Remove',exact:true})).toHaveCount(0);
+      }else{
+        await expect(page.getByTestId('match-code')).toHaveCount(0);
       }
+      if(mode==='rematch')await expect(page.getByText('5 tokens in the pot')).toBeInViewport({ratio:1});
     }
     if(mode==='switch'){
       await page.getByText('Sign out and switch accounts').click();
@@ -205,9 +207,30 @@ for(const [mode,text] of Object.entries({
       await message.click();
       await expect(page.getByText('Could not cancel account deletion.')).toBeVisible();
     }
-    if(mode==='invites'){
+    if(mode==='roster'){
+      const remove=page.getByRole('button',{name:'Remove',exact:true});
+      await expect(remove).toBeEnabled();
+      await expect(remove).toBeInViewport({ratio:1});
+      await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeEnabled();
+      const seats=page.getByText('You can start early when enough players have joined.');
+      await seats.scrollIntoViewIfNeeded();
+      await expect(seats).toBeInViewport({ratio:1});
+      await expect(page.getByText(/2 of 3 seats filled/)).toBeInViewport({ratio:1});
+    }
+    if(mode==='invites'||mode==='pending'){
       await expect(page.getByTestId('match-code')).toHaveText('abcd');
       await expect(page.getByText(/\/match\/abcd$/)).toBeVisible();
+      const copy=page.getByRole('button',{name:'Copy code',exact:true});
+      await copy.scrollIntoViewIfNeeded();
+      await expect(copy).toBeInViewport({ratio:1});
+      const invited=page.getByText('Invited',{exact:true});
+      await invited.scrollIntoViewIfNeeded();
+      await expect(invited).toBeInViewport({ratio:1});
+      await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
+      const needed=page.getByText('This game needs 2 players.');
+      await needed.scrollIntoViewIfNeeded();
+      await expect(needed).toBeInViewport({ratio:1});
+      await expect(page.getByText('Your lobby is ready')).toBeInViewport({ratio:1});
     }
     if(mode==='entry'){
       await page.getByLabel('Match code or link').fill('1234');
