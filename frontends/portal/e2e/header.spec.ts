@@ -374,7 +374,10 @@ test('match menu opens inbox and account while the bug form opens from the heade
   user.picture_url=avatar;
   await page.setViewportSize({width:390,height:844});
   await page.addInitScript(account=>{if(window!==window.top)return;localStorage.setItem('game-platform.accounts.v1',JSON.stringify([account]));localStorage.setItem('game-platform.current-account.v1',account.id);},user);
-  await page.route(`**/users/${user.id}`,async route=>{const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),token_balance:hugeBalance,picture_url:avatar}});});
+  const response=await request.get(`/users/${user.id}`,{headers:{'X-User-Id':user.id,'X-User-Password':user.password}});
+  expect(response.ok()).toBeTruthy();
+  const profile=await response.json();
+  await page.route(`**/users/${user.id}`,route=>route.fulfill({json:{...profile,token_balance:hugeBalance,picture_url:avatar}}));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(1)}));
   await page.route('**/me/avatar',route=>route.request().method()==='POST'
     ? route.fulfill({json:{...user,picture_url:route.request().postDataJSON().picture_url}})
@@ -388,7 +391,15 @@ test('match menu opens inbox and account while the bug form opens from the heade
   }}));
   await stubAccountCatalog(page.context());
   await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
-  await page.getByRole('button',{name:'Cell 1',exact:true}).click();await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
+  const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
+  const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
+  // The cell disappears before the replacement mark finishes scaling in.
+  await firstCell.click().then(async()=>{
+    await expect(firstCell).toHaveCount(0);
+    await expect(mark).toHaveCSS('opacity','1');
+    await mark.scrollIntoViewIfNeeded();
+  });
+  await expect(mark).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-play')).toBeEnabled();
   await page.getByTestId('match-menu-button').click();
   await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toBeVisible();
