@@ -226,6 +226,7 @@ test('spectators can watch existing matches after the game leaves the catalog',a
     await status.scrollIntoViewIfNeeded();
     await expect(title).toBeInViewport({ratio:1});
     await expect(status).toBeInViewport({ratio:1});
+    await showFully(details.getByText('Current turn',{exact:true}));
     await expect(page.getByText(/^(?:Public match|Invite only)$/)).toHaveCount(0);
   }
 });
@@ -810,7 +811,8 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
   await restore(page,a);await page.goto('/portal#matches');
   const partner=await browser.newContext({baseURL,viewport:page.viewportSize(),isMobile,hasTouch:isMobile});
-  const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`);
+  const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`)
+    .then(()=>expect(bob.getByTestId('match-code')).toHaveText(match.invite_code));
   await expect(bob.getByTestId('match-code')).toHaveText(match.invite_code);
   await showFully(bob.getByRole('button',{name:'Copy code',exact:true}));
   const input=page.getByLabel('Match code or link',{exact:true});
@@ -824,15 +826,38 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   });
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
-  let lost=false;
-  await page.context().route(`**/matches/${match.id}/moves`,async route=>{if(route.request().method()==='POST'&&!lost){lost=true;await route.fetch();await route.abort('failed');}else await route.continue();});
-  await page.getByRole('button',{name:'Cell 1',exact:true}).click();
-  await expect(bob.getByRole('button',{name:'Cell 4',exact:true})).toBeVisible();await bob.getByRole('button',{name:'Cell 4',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible({timeout:20000});
+  // Hold Alice's reconciliation only until the lost-reply notice and
+  // Bob's next playable turn have both been observed.
+  let lost=false,release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const warning=page.getByText('Action saved on this device. It will sync after reconnecting.',{exact:true});
+  const reply=bob.getByRole('button',{name:'Cell 4',exact:true});
+  await page.context().route(`**/matches/${match.id}`,async route=>{
+    if(lost&&route.request().method()==='GET')await held;
+    await route.continue();
+  });
+  await page.context().route(`**/matches/${match.id}/moves`,async route=>{
+    if(route.request().method()==='POST'&&!lost){
+      lost=true;
+      const posted=await route.fetch();
+      await route.abort('failed');
+      expect(posted.ok()).toBeTruthy();
+    }else await route.continue();
+  });
+  try{
+    await page.getByRole('button',{name:'Cell 1',exact:true}).click().then(()=>Promise.all([
+      expect(warning).toBeInViewport({ratio:1}),expect(reply).toBeEnabled({timeout:20000}),expectPaintedMarks(bob,1),
+    ]));
+    await expect(reply).toBeVisible();
+  }finally{release();}
+  const second=page.getByRole('button',{name:'Cell 2',exact:true});
+  await reply.click().then(()=>expect(second).toBeEnabled({timeout:20000}));
+  await expect(second).toBeVisible({timeout:20000});
   expect(lost).toBe(true);
-  await expect(page.getByText('Action saved on this device. It will sync after reconnecting.',{exact:true})).toHaveCount(0);
+  await expect(warning).toHaveCount(0);
   const state=await request.get(`/matches/${match.id}`,{headers});expect((await state.json()).move_count).toBe(2);
-  await page.context().setOffline(true);await page.getByRole('button',{name:'Cell 2',exact:true}).click();
+  await page.context().setOffline(true);
+  await second.click().then(()=>expect(page.getByTestId('history-status')).toHaveText('Saved locally · waiting to sync'));
   await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('match-code')).toHaveText(match.invite_code);
   await showFully(page.getByRole('button',{name:'Copy code',exact:true}));
@@ -840,8 +865,17 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   await queuedMove.scrollIntoViewIfNeeded();
   await expect(queuedMove).toBeInViewport({ratio:1});
   await ensureMatchMenuClosed(page);
-  await page.context().setOffline(false);await expect(bob.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible({timeout:20000});
-  await bob.getByRole('button',{name:'Cell 5',exact:true}).click();await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeVisible();await page.getByRole('button',{name:'Cell 3',exact:true}).click();
+  await page.context().setOffline(false);
+  const fourth=bob.getByRole('button',{name:'Cell 5',exact:true});
+  const winning=page.getByRole('button',{name:'Cell 3',exact:true});
+  await expect(fourth).toBeEnabled({timeout:20000});
+  await expect(fourth).toBeVisible();
+  await fourth.click().then(()=>expect(winning).toBeEnabled({timeout:20000}));
+  await expect(winning).toBeVisible();
+  await winning.click().then(()=>Promise.all([page,bob].map(player=>
+    expect(player.getByTestId('game-vote-card')).toBeInViewport({ratio:1,timeout:20000})
+      .then(()=>expectPaintedMarks(player,5))
+  )));
   await expect(page.getByTestId('finished-board-outcome')).toHaveText('You won');
   await expect(bob.getByTestId('finished-board-outcome')).toHaveText('You lost · Shared Alice won');
   await ensureMatchMenuOpen(page);await ensureMatchMenuOpen(bob);
