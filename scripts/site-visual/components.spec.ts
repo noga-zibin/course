@@ -60,6 +60,15 @@ for(const [variant,message] of Object.entries({
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
     await page.goto('/portal?visual-case=seed-'+variant);
     await expect(page.getByText(message).first()).toBeVisible();
+    if(['loading','failed'].includes(variant)){
+      const title=page.getByRole('heading',{name:'Daily Challenge leaderboard'});
+      const close=page.getByRole('button',{name:'Close dialog',exact:true});
+      await expect(title).toBeInViewport({ratio:1});
+      await expect(close).toBeInViewport({ratio:1});
+      const [heading,button]=await Promise.all([title.boundingBox(),close.boundingBox()]);
+      expect(button!.x).toBeGreaterThanOrEqual(heading!.x+heading!.width);
+      expect(Math.abs(button!.y+button!.height/2-heading!.y-heading!.height/2)).toBeLessThan(2);
+    }
     if(['ranked','rejected'].includes(variant)){
       await expect(page.getByText('This Daily Challenge has ended.')).toBeVisible();
       await expect(page.getByTestId('daily-seed-banner')).toHaveCount(4);

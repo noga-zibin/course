@@ -169,7 +169,7 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
     <View testID={web&&drawer?"portal-drawer":undefined} style={[styles.modal,wide&&{maxWidth:760},fullScreenStyle,
       fullScreen&&hideHeader&&{direction:getDirection(),paddingTop:insets.top,paddingBottom:insets.bottom,paddingLeft:insets.left,paddingRight:insets.right},
       drawer&&{direction:getDirection(),gap:12,width:'90%',maxWidth:360,maxHeight:'100%',height:'100%',borderRadius:0,paddingTop:Math.max(insets.top+6,16),paddingBottom:insets.bottom+12}]}>
-      {!hideHeader&&<Row style={{justifyContent:'space-between'}}><Title small initialFocus={!!headerAction}>{title}</Title>{headerAction}{onClose&&<Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button>}</Row>}
+      {!hideHeader&&<Row style={{justifyContent:'space-between',flexWrap:'nowrap'}}><Title small initialFocus={!!headerAction}>{title}</Title>{headerAction}{onClose&&<Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button>}</Row>}
       {scrollBody&&drawer?<DrawerBody footer={drawerFooter}>{children}</DrawerBody>:scrollBody
         ? <ScrollView testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10,paddingEnd:web?8:undefined}}>{children}</ScrollView>
         : <View style={fullScreen?{flex:1,minHeight:0}:{flexShrink:1}}>{children}</View>}

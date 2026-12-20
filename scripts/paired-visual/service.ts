@@ -20,14 +20,23 @@ const daily={day:at.slice(0,10),streak:0,best_streak:11,counted_today:false,free
   freeze_price:5,lost_streak:8,revive_until:at.slice(0,10),revive_price:10,missions:['moves','games','computer_win','people_finish','people_win'].map((id,i)=>({
     id,target:[5,2,1,1,1][i],reward:i>=3?1:0,done:i<2,progress:i===0?5:i===1?2:0,
   })),weekly_social:{target:3,progress:2,reward:5,paid:false},token_balance:50,rewards_eligible:true,bonus:{reward:2,done:false,paid:false}};
-const played={game_id:'tictactoe',game_name:starter.name,wins:2,losses:1,draws:1,matches:4};
+const played={game_id:'bundled-tictactoe',game_name:starter.name,wins:2,losses:1,draws:1,matches:4};
 export function services(state){
   const active=state==='group'?group:room;
   const calls=[activity(group,50,'','sample','audio'),activity(room,21,'','peer','video')];
   const messages=[activity(active,1500,'How about a game?'),activity(active,60,'Yes, I can play today.','sample'),
     activity(active,10,'Great!')];
   const feed=[activity(room,7,'Good morning'),activity(group,4,'Who wants to play?','bea')];
-  const result={kind:'win',rank:2,margin:1,moves:5,prize_tokens:20};
+  const result={kind:'win',rank:2,margin:1,moves:7,prize_tokens:0};
+  // A ranked result must have a corresponding row. Only a finalized
+  // board has paid prizes, and the previous day has its own date.
+  const standings=[
+    {...result,user_id:'peer',display_name:'Ada',rank:1,moves:5,is_caller:false,is_friend:true},
+    {...result,user_id:'sample',display_name:'Sam',is_caller:true},
+    {...result,user_id:'bea',display_name:'Bea',rank:3,moves:9,is_caller:false},
+    ...Array.from({length:22},(_,i)=>({kind:'draw',margin:0,moves:9,rank:4,
+      user_id:'player-'+i,display_name:'Player '+(i+4),is_caller:false,prize_tokens:0})),
+  ];
   const date=at.slice(0,10);
   const status=state.startsWith('today-')?state.slice(6):'not_played';
   return {
@@ -36,11 +45,15 @@ export function services(state){
       return state.endsWith('-queued')?null:{id:'sample-123'};
     },
     dailySeedToday:async()=>({date,game_id:'bundled-tictactoe',game_version:1,game_name:starter.name,
-      seed:123,prize_pool_tokens:60,prizes:[30,20,10],status,participants:25,reset_at:'2026-12-20T05:00:00Z',
+      seed:123,prize_pool_tokens:60,prizes:[30,20,10],status,participants:standings.length,reset_at:'2026-12-20T05:00:00Z',
       attempt_match_id:status==='not_played'?null:'sample-attempt',
       result:status==='ranked'?result:null,streak:{current:3,best:6}}),
-    dailySeedLeaderboard:async day=>({date,game_id:'bundled-tictactoe',game_name:starter.name,
-      finalized:day==='yesterday',entries:day==='yesterday'?[{...result,user_id:'sample',display_name:'Sam',is_caller:true}]:[]}),
+    dailySeedLeaderboard:async day=>{
+      const finalized=day==='yesterday';
+      return {date:finalized?new Date(now.getTime()-86400000).toISOString().slice(0,10):date,
+        game_id:'bundled-tictactoe',game_name:starter.name,finalized,
+        entries:finalized?standings.slice(0,3).map((row,i)=>({...row,prize_tokens:[30,20,10][i]})):standings};
+    },
     loadSavedContacts:async()=>{if(state==='people-failed')throw Error('Unavailable');},
     async messengerRequest(method,path,body){
       if(path==='/messenger/people')return users;
