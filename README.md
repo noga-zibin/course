@@ -1007,6 +1007,37 @@ of UTF-8 input. JavaScript scratch checks allow one second and 64 MiB of heap.
 The server and UI profiles use the regular game runtime limits. Neither tool
 exposes a shell, a filesystem path argument or a network client.
 
+During authoring, the lead can inspect JSON, preview and undo an exact
+draft edit, and simulate one or more synthetic matches. A single-seed probe
+can request a screenshot at the final position of its script. Only a
+precomputed scene and renderer metadata reach the isolated preview browser.
+The lead and its specialists can find literal text or filenames with
+`search_core` in the pinned Git tree. Diagnostic calls never confer approval
+or produce the required publication evidence.
+
+On the Ubuntu 24.04 amd64 host with Node 22 installed at `/usr/bin/node`,
+provision draft computation once with `sudo deploy/install-build-sandbox.sh`.
+This installs Bubblewrap, libseccomp, Pillow, SVG and PDF tools and a named
+AppArmor profile used by the transient unit. Keep the default system-wide
+user namespace restrictions. The existing `buildplay-audits.slice` must
+already be installed. Use the [operator readiness check](docs/build-once.md)
+after provisioning. There is no unsandboxed fallback.
+
+Only the lead can run Python or Node on a serialized copy of its own draft
+with selected scratch files. SVG and image conversion and PDF text extraction
+use the same isolation. Each call receives a new dynamic identity, private
+namespaces, a fresh 32 MiB tmpfs with 512 inodes and a read-only runtime.
+The sandbox has no host checkout, home, credentials, process filesystem
+or network connectivity. Its syscall allowlist permits threads and blocks
+new processes and sockets. Each service has half a CPU, a five-second
+CPU limit, a 12-second service deadline, 256 MiB of memory without swap,
+16 tasks, and an 8 MiB file limit. The host bounds pipe output to 64 KiB
+of text or 1 MiB for images. Only explicitly saved text returns to private
+scratch. Limits per authoring request are 40 code runs, 12 conversions,
+32 simulations including up to six screenshots, 40 shared searches,
+100 inspections and 60 patch operations. Agent session recovery retains
+these counters.
+
 The host handles the Codex login and
 mediates a fixed set of game API calls. The runner cannot access the login
 owner's home, the VM config or the review credentials. The builder reads the

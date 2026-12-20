@@ -21,6 +21,18 @@ browser depot and the public web bundle. Use `--app PATH` to select another buil
 bundle. Run from a committed checkout so the read-only Git tools see the same
 source as the Python worker.
 
+### Operator readiness check
+
+Add `--check-tools` to the command above on a newly provisioned VM or
+after sandbox changes. It first checks pinned source search, a synthetic
+draft and scratch input, blocked sockets, filesystem isolation, an empty
+workspace on the next invocation, Python, Node, SVG, image resizing, PDF
+extraction and one synthetic position screenshot. Require `tools_ready`
+before the normal local request. This preflight consumes no model calls.
+The actual author decides which diagnostics to use. A `diagnostic` event
+records an attempt and a `tool` event records the first success per tool.
+Neither establishes that the game passed. Keep the checks serial and local.
+
 ## What runs
 
 The script starts a Python server on a random loopback port with an empty catalog,

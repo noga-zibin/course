@@ -945,6 +945,9 @@ def test_builder_passes_scene_events_to_the_tested_submission(monkeypatch):
             "list_core_directory", "read_core_file", "search_core", "search_catalog",
         }
         assert not any("playwright" in name for name in names)
+        assert {"run_draft_code", "simulate_draft", "inspect_asset", "patch_draft", "inspect_draft"} <= names
+        assert "error" in call_tool("run_draft_code", {"runtime": "python", "source": "pass",
+                                                       "files": ["../outside"]})
         action = {"revision": 0, "events": [{"type": "tap", "id": "start"}], "restart": False}
         assert "error" in call_tool("play_game", action)
         report = call_tool("test_game", {"package": package})

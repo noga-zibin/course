@@ -34,6 +34,13 @@ def test_core_repository_refresh_pins_each_author_to_tracked_source(tmp_path, mo
     assert original.read_file("core/rules.js", 1, 1)["text"] == "original"
     assert updated.read_file("core/rules.js", 1, 1)["text"] == "updated"
     assert {entry["name"] for entry in updated.list_directory("core", 0)["entries"]} == {"alias", "rules.js"}
+    assert original.search("ORIGINAL")["matches"] == [
+        {"path": "core/rules.js", "line": 1, "snippet": "original"}]
+    assert not original.search("updated")["matches"]
+    assert not original.search("secret")["matches"]
+    assert not original.search("alias", filenames=True)["matches"]
+    assert original.search("rules", filenames=True)["matches"] == [{"path": "core/rules.js"}]
+    assert not original.search("--help")["matches"]
     for path in ("core/alias", "core/secret.txt", "core/../secret.txt", "core/.git/config"):
         with pytest.raises(core.CoreSourceError):
             updated.read_file(path, 1, 1)
