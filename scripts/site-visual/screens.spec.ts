@@ -1,6 +1,6 @@
 import {challengeGame,stubDailyChallenge} from './daily-challenge';
 import {test,expect,type Page} from '@playwright/test';
-import {createUser,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem} from './helpers';
+import {createUser,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem,showFully} from './helpers';
 
 // Other shards create and withdraw games while this journey scrolls. Use
 // fixed rows with enough cards to keep horizontal paging on large screens.
@@ -22,7 +22,12 @@ async function waitForMemberCatalog(page:Page){
   const row=page.getByTestId('category-new');
   const first=row.getByRole('img',{name:'Tic-tac-toe practice board 1',exact:true});
   await first.locator('xpath=self::img | .//img').first().evaluate((node:HTMLImageElement)=>node.decode());
+  // The challenge above New Games can move the first cover below the fold.
+  // Keep the overview as well as a complete first catalog action.
+  await first.scrollIntoViewIfNeeded();
   await expect(first).toBeInViewport();
+  await showFully(row.getByRole('button',{name:'Play',exact:true}).first());
+  await page.getByTestId('page-title').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('catalog-next-category-new')).toBeEnabled();
 }
 
@@ -65,9 +70,16 @@ for(const member of [false,true]){
     }
     for(const screen of ['games','matches','local','chats','calls','store','daily-seed','streak','leaderboard','record','build','feedback','approvals']){
       await page.goto('/portal#'+screen).then(async()=>{
-        if(member&&screen==='games')await waitForMemberCatalog(page);
+        if(member&&(screen==='games'||screen==='daily-seed')){
+          await expectDailyChallengeCover(page);
+          await waitForMemberCatalog(page);
+        }
+        if(member&&screen==='record')await page.getByTestId('record-pass').waitFor();
+        if(member&&screen==='streak'){
+          await page.getByText('Streak milestones',{exact:true}).waitFor();
+          await page.getByTestId('daily-seed-play').waitFor();
+        }
         if(member&&screen==='leaderboard')await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeVisible();
-        if(member&&screen==='daily-seed')await expectDailyChallengeCover(page);
       });
       await page.waitForTimeout(750);
       await expect(page.locator('body')).toBeVisible();
@@ -97,6 +109,10 @@ for(const member of [false,true]){
         }
       }
       await panels.dispose();
+      if(member&&screen==='streak'){
+        await showFully(page.getByTestId('daily-seed-card'));
+        await expectDailyChallengeCover(page);
+      }
       if(member&&screen==='games'){
         const footer=page.getByRole('link',{name:'Privacy',exact:true});
         await footer.scrollIntoViewIfNeeded();
@@ -145,13 +161,17 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
 for(const status of ['ranked','started','not_played','rejected']){
   test('daily challenge and daily rankings, '+status,async({page,request})=>{
     await loginAs(page,await createUser(request,uniqueName('Daily visitor')));
+    // Both challenge deep links now land on Games. Keep the catalog
+    // behind the rankings independent of the other shards.
+    await stubMemberCatalog(page);
     const result=await stubDailyChallenge(page,status);
     await page.route('**/daily-seed/leaderboard?day=*',route=>{
       const yesterday=route.request().url().endsWith('yesterday');
       return route.fulfill({json:{...challengeGame,finalized:yesterday,entries:yesterday?
         [{...result,user_id:'me',display_name:'Ada',is_caller:true}]:[]}});
     });
-    await page.goto('/portal#daily-seed');
+    await page.goto('/portal#daily-seed').then(()=>expectDailyChallengeCover(page));
+    await waitForMemberCatalog(page);
     await expectDailyChallengeCover(page);
     if(status!=='ranked')return;
     await page.getByRole('button',{name:'Leaderboard',exact:true}).click();
