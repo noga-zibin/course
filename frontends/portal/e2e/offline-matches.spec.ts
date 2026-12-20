@@ -89,7 +89,14 @@ test('match names and playable packages download without catalog entries and sur
   const queued=()=>page.evaluate(({userId,matchId,gameId,version})=>{
     const key=Object.keys(localStorage).find(key=>key.startsWith('buildplay.shared.v1.')&&key.endsWith(`.${userId}`));
     const data=key?JSON.parse(localStorage.getItem(key)!):null;
-    return {moves:data?.queues?.[matchId]?.map((item:any)=>item.body),packageSaved:!!data?.responses?.[`/games/${gameId}/versions/${version}`]?.server_code};
+    if(!data?.queues)return null;
+    // Sync removes the last entry and saves the acknowledged snapshot in
+    // the same write. Distinguish that from missing storage or a conflict.
+    if(!Object.prototype.hasOwnProperty.call(data.queues,matchId)){
+      return {removed:true,count:data.responses?.[`/matches/${matchId}`]?.move_count,
+        conflict:!!data.conflicts?.[matchId],packageSaved:!!data.responses?.[`/games/${gameId}/versions/${version}`]?.server_code};
+    }
+    return {moves:data.queues[matchId].map((item:any)=>item.body),packageSaved:!!data?.responses?.[`/games/${gameId}/versions/${version}`]?.server_code};
   },{userId:player.id,matchId:match.id,gameId,version:match.game_version});
   await expect.poll(queued).toEqual({moves:[{move:{cell:0},expected_move_count:0}],packageSaved:true});
   await page.reload().then(()=>expect(status).toHaveText(pendingStatus));
@@ -108,7 +115,7 @@ test('match names and playable packages download without catalog entries and sur
     return {count:current.move_count,turn:current.turn_of_player_indices};
   },{timeout:30000}).toEqual({count:1,turn:[1]});
   // Server acknowledgement can precede both local reconciliation and paint.
-  await expect.poll(queued,{timeout:30000}).toEqual({moves:[],packageSaved:true});
+  await expect.poll(queued,{timeout:30000}).toEqual({removed:true,count:1,conflict:false,packageSaved:true});
   await expect(pendingMove).toHaveCount(0);
   await showFully(pinnedName);
   await ensureMatchMenuClosed(page);

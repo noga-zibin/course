@@ -138,7 +138,9 @@ test('trusted drawer keeps Analytics visible when capabilities are stale and the
     }
     await checkFooter();
     await test.info().attach('Trusted menu',{body:await drawer.screenshot(),contentType:'image/png'});
-    await page.setViewportSize({width:390,height:600});
+    // The consolidated drawer has fewer rows. Keep a full swipe's worth
+    // of overflow above the fixed approvals and analytics controls.
+    await page.setViewportSize({width:390,height:540});
     await expect.poll(()=>scroll.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeGreaterThan(100);
     const thumb=page.getByTestId('drawer-scroll-position');
     if(isMobile)await expect(thumb).toBeVisible();
