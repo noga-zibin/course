@@ -9,7 +9,9 @@ test('destination navigation resets scrolling after a long saved-game list witho
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   for(let i=0;i<3;i++){
     await page.goto('/portal#local');
-    await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+    const board=page.getByTestId('game-stage').locator('svg').first();
+    await page.getByRole('button',{name:'Pass and play',exact:true}).click().then(()=>board.waitFor());
+    await expect(board).toBeInViewport({ratio:1});
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   }
   await page.goto('/portal#local');
@@ -35,10 +37,12 @@ test('destination navigation resets scrolling after a long saved-game list witho
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeInViewport({ratio:1});
   await page.goto('/portal#local');
   await expect(page.getByRole('button',{name:'Open match',exact:true})).toHaveCount(3);
-  await page.goto('/portal#settings');
+  const challenge=page.getByTestId('daily-seed-card');
+  await page.goto('/portal#settings').then(()=>challenge.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode()));
   // The retired route opens at the top of Games. On a 390px-high screen
   // the Play action is below the cover, so check the reset before scrolling.
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
+  await expect(challenge.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
   await showFully(page.getByTestId('recentGames').getByRole('button',{name:'Play',exact:true}));
   await expect(page.getByRole('heading',{name:'Preferences',exact:true})).toHaveCount(0);
 });

@@ -1,5 +1,5 @@
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
-import {ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Game metadata checks require a disposable loopback server.');
@@ -60,6 +60,7 @@ test('player screens hide game revisions while saved matches retain their exact 
   expect((await updatePackage(request,gameId,'Updated catalog wording for a later release.',!game.all_state_public)).version).toBe(2);
   const cell=page.getByRole('button',{name:'Cell 1',exact:true});
   await page.goto(`/portal#match=${match.id}`).then(()=>expect(cell).toBeInViewport({ratio:1}));
+  await expect(cell).toHaveAttribute('aria-disabled','false');
   await ensureMatchMenuOpen(page);
   const matchTitle=page.getByRole('heading',{name,exact:true});
   await matchTitle.scrollIntoViewIfNeeded();
@@ -67,6 +68,9 @@ test('player screens hide game revisions while saved matches retain their exact 
   const moves=page.getByTestId('match-details').getByText(/^0 moves · 2 players · Multiplayer/);
   await moves.scrollIntoViewIfNeeded();
   await expect(moves).toBeInViewport({ratio:1});
+  const details=page.getByTestId('match-details');
+  for(const player of [host,opponent])await showFully(details.getByText(player.display_name,{exact:true}));
+  await expect(details.getByText('Current turn',{exact:true})).toBeInViewport({ratio:1});
   expect(await page.locator('body').innerText()).not.toMatch(/\bv\s*[12]\b|\bversion\s*[12]\b/i);
   await expect.poll(()=>cachedPackageIdentity(page,gameId,1)).toEqual({id:gameId,version:1});
   const preserved=await request.get(`/matches/${match.id}`,{headers});expect(preserved.ok()).toBeTruthy();

@@ -1,4 +1,4 @@
-import {selectDrawerItem,checkDrawer,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,checkDrawer,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {expect,test,type APIRequestContext,type Locator,type Page,type Request} from '@playwright/test';
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {verifiedSignInFixtures} from './auth-fixtures';
@@ -156,9 +156,9 @@ test('retrying previous opponents keeps the button visible and prevents a second
     await route.fulfill({json:[]});
   });
   await loginAs(page,owner);
-  await page.goto(`/portal#match=${match.id}`);
   const retry=page.getByRole('button',{name:'Retry',exact:true});
   const error=page.getByText('Could not load previous opponents.',{exact:true});
+  await page.goto(`/portal#match=${match.id}`).then(()=>error.waitFor());
   await expect(retry).toBeVisible();
   await retry.scrollIntoViewIfNeeded();
   await expect(error).toBeInViewport({ratio:1});
@@ -168,6 +168,7 @@ test('retrying previous opponents keeps the button visible and prevents a second
     await retry.click();
     await expect(spinner(retry)).toBeVisible({timeout:1000});
     await expect(spinner(retry)).toBeInViewport({ratio:1});
+    await expect(retry).toBeInViewport({ratio:1});
     await expect(retry).toBeDisabled();
     await retry.dispatchEvent('click');
     await expect.poll(()=>attempts).toBe(2);
@@ -175,6 +176,8 @@ test('retrying previous opponents keeps the button visible and prevents a second
   await expect(retry).toHaveCount(0);
   await expect(error).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
+  await showFully(page.getByText('This game needs 2 players.',{exact:true}));
+  await expect(page.getByText('Your lobby is ready',{exact:true})).toBeInViewport({ratio:1});
   expect(attempts).toBe(2);
 });
 
