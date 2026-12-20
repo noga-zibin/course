@@ -586,7 +586,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
       <Row>
         {(menu||matchNavigation)&&<Button compact secondary onPress={()=>{setSettings(false);back();}}>{copyText('Chats')}</Button>}
         <Button compact secondary icon={<NavigationGlyph kind="games" size={18}/>} onPress={()=>{setSettings(false);setGames(true);}}>{copyText('Play')}</Button>
-        <Button secondary compact icon={<NavigationGlyph kind={muted?'bellOff':'notifications'} size={18}/>} disabled={muteAction.pending}
+        <Button secondary compact icon={<NavigationGlyph kind={muted?'notifications':'bellOff'} size={18}/>} disabled={muteAction.pending}
           onPress={()=>muteAction.perform(()=>run(()=>setMuted(!muted)))}>{copyText(muted?'Unmute chat':'Mute chat')}</Button>
       </Row>
       {group&&<View style={s.section}>
@@ -995,7 +995,7 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
       </Row>
     </Dialog>}
     {options&&<Dialog visible title={name(currentRoom(options),me)} onClose={()=>setOptions(null)}>
-      <Button secondary icon={<NavigationGlyph kind="bellOff"/>} disabled={muteAction.pending} onPress={()=>muteAction.perform(()=>run(async()=>{
+      <Button secondary icon={<NavigationGlyph kind={inbox.page.summaries?.[options.id]?.muted?'notifications':'bellOff'}/>} disabled={muteAction.pending} onPress={()=>muteAction.perform(()=>run(async()=>{
         await changeMute(options,!inbox.page.summaries?.[options.id]?.muted);setOptions(null);
       }))}>{copyText(inbox.page.summaries?.[options.id]?.muted?'Unmute chat':'Mute chat')}</Button>
     </Dialog>}

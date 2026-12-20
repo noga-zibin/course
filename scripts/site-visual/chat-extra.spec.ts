@@ -262,13 +262,25 @@ test('older group calls, participants and muting an unread room from the inbox',
   const group={id:'b'.repeat(64),title:'Friday club',members:{[user.id]:'Sam',peer:'Ada',second:'Leo'}};
   const older={id:'d'.repeat(64),title:'Book club',members:{...group.members,third:'Jo'}};
   const now=Date.now();
+  const muted=new Set([older.id]);
+  const summary=(room:string)=>({room,muted:muted.has(room),unread:2});
+  for(const room of [group,older]){
+    await page.route('**/messenger/rooms/'+room.id+'/mute?*',route=>{
+      expect(route.request().method()).toBe('PUT');
+      const value=new URL(route.request().url()).searchParams.get('muted');
+      expect(value).toBe(String(room===group));
+      if(value==='true')muted.add(room.id);
+      else muted.delete(room.id);
+      return route.fulfill({json:summary(room.id)});
+    });
+  }
   await page.route('**/messenger/inbox*',route=>{
     const before=route.request().url().includes('before=');
     const room=before?older:group;
     return route.fulfill({json:{
       items:[{sender:'peer',id:before?'last':'first',stamp:now-(before?86400000:300000),
         room,kind:before?'audio':'video',text:''}],
-      older:before?null:2,summaries:{cursor:1,rooms:{[room.id]:{room:room.id,muted:before,unread:2}}},
+      older:before?null:2,summaries:{cursor:1,rooms:{[room.id]:summary(room.id)}},
     }});
   });
   await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
@@ -289,6 +301,13 @@ test('older group calls, participants and muting an unread room from the inbox',
   for(const [title,action] of [['Friday club','Mute chat'],['Book club','Unmute chat']]){
     await page.getByText(title,{exact:true}).click({delay:800});
     await expect(button(action)).toBeVisible();
+    await button(action).click();
+    await expect(dialog).toHaveCount(0);
+    const row=page.getByRole('button').filter({has:page.getByText(title,{exact:true})});
+    await expect(row.getByLabel('2 unread messages',{exact:true})).toBeVisible();
+    await expect(row.getByLabel('Muted',{exact:true})).toHaveCount(action==='Mute chat'?1:0);
+    await page.getByText(title,{exact:true}).click({delay:800});
+    await expect(button(action==='Mute chat'?'Unmute chat':'Mute chat')).toBeVisible();
     await button('Close dialog').click();
   }
 });
