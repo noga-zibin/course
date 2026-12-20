@@ -41,6 +41,8 @@ export function Record() {
   const refresh = () => setVersion(count => count + 1);
   const identity = p.profile?.id || p.account?.canonical_user_id || p.account?.id || 'visitor';
   const finished = finishedRecordMatches(p.myMatches);
+  // The record totals cover all pages. The first page can contain only active matches.
+  const emptyHistory = data?.matches_played === 0 && finished.length === 0 && !p.cursors.myMatches;
   const names = recordGameNames(p);
   for (const match of finished) {
     if (names.has(match.game_id)) continue;
@@ -137,14 +139,14 @@ export function Record() {
                     </View>;
                   })}
             </Card>
-            <Card style={s.entry}>
+            {(form.length > 0 || emptyHistory) && <Card style={s.entry}>
               <Title small>{copyText('Recent form')}</Title>
               {form.length === 0
                 ? <Copy small muted>{copyText('No finished matches yet.')}</Copy>
                 : <Row>{form.map(renderFormMark)}</Row>}
-            </Card>
-            <Title small>{copyText('Finished matches')}</Title>
-            {finished.length === 0
+            </Card>}
+            {(finished.length > 0 || emptyHistory || !!p.cursors.myMatches) && <Title small>{copyText('Finished matches')}</Title>}
+            {emptyHistory
               ? <Copy muted>{copyText('No finished multiplayer matches yet. Play a match to start your record.')}</Copy>
               : finished.map(renderFinished)}
             {p.cursors.myMatches && <Button secondary onPress={() => run(() => p.actions.loadMore('myMatches'))}>{copyText('Load more matches')}</Button>}

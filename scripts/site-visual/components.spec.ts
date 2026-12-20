@@ -163,7 +163,7 @@ for(const [mode,text] of Object.entries({
 for(const [mode,text] of Object.entries({
   switch:'If you switch, you may lose access',unlink:'Linked logins',edit:'Edit profile',
   unavailable:'Shop temporarily unavailable.',
-  visitor:'Log in to see your record.',records:'Loading…',seed:'Loading today’s challenge…',
+  visitor:'Log in to see your achievements.',records:'Loading…',seed:'Loading today’s challenge…',
   counted:'Today counts toward your streak',streak:'Finish one mission today',
   roster:'Remove',invites:'Invited',entry:'Match code or link',rating:'Did you enjoy Tic-tac-toe?',permissions:'Notifications are blocked',
   inbox:'Load more notifications',sharing:'You allowed BuildPlay','sharing-error':'Could not access AI preferences',
@@ -436,12 +436,15 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       await expect(page.getByTestId('record-pass')).toHaveCount(0);
       const more=button('Load more matches');
       await more.scrollIntoViewIfNeeded();
-      await expect(more).toBeInViewport();
+      await expect(more).toBeInViewport({ratio:1});
+      await expect(page.getByText('100%',{exact:true})).toBeVisible();
+      await expect(page.getByText(/^No finished (multiplayer )?matches yet/)).toHaveCount(0);
       const match=page.getByTestId('record-match-sample');
       await more.click().then(()=>match.scrollIntoViewIfNeeded());
       await expect(match.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
       await expect(match.getByRole('button',{name:'Play again',exact:true})).toBeInViewport({ratio:1});
       await expect(match).toContainText('You won');
+      await expect(page.getByText('Recent form',{exact:true})).toBeVisible();
       await expect(more).toBeHidden();
       return;
     }
