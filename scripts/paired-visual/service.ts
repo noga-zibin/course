@@ -14,8 +14,18 @@ const person=users.map(user=>({...user,display_name:user.name}));
 const activity=(room,minutes,text,sender='peer',kind='text')=>({
   id:'message'+minutes,room,sender,text,kind,stamp:now.getTime()-minutes*60000,status:'read',
 });
-const pass={claimed:1,total:3,tiers:[1,2,5].map((n,i)=>({id:'wins-'+n,name:'Win '+n,target:n,progress:Math.min(2,n),
-  done:n<=2,claimed:n===1,reward_tokens:2,reward_item_id:['avatar-ant','frame-tide','avatar-bee'][i],reward_name:['Ant','Tide','Bee'][i]}))};
+// Keep cosmetic rewards separate from token awards. These three catalog
+// items exercise the store's claimed, ready and in-progress sections.
+const pass={claimed:1,total:3,tiers:[
+  {id:'ten-wins',name:'Win 10 games',target:10,progress:10,done:true,claimed:true,reward_tokens:0,reward_item_id:'avatar-ant',reward_name:'Ant'},
+  {id:'ten-games',name:'Play 10 different games',target:10,progress:10,done:true,claimed:false,reward_tokens:0,reward_item_id:'frame-tide',reward_name:'Tide'},
+  {id:'seven-day-streak',name:'Reach a 7-day streak',target:7,progress:6,done:false,claimed:false,reward_tokens:0,reward_item_id:'avatar-bee',reward_name:'Bee'},
+]};
+const badges=[
+  {id:'first-match',category:'matches',target:1,progress:1,done:true,claimed:true,reward_tokens:5},
+  {id:'first-win',category:'wins',target:1,progress:1,done:true,claimed:false,reward_tokens:5},
+  {id:'five-wins',category:'wins',target:5,progress:2,done:false,claimed:false,reward_tokens:15},
+].map(row=>({...row,reward_name:'+'+row.reward_tokens+' tokens',reward_item_id:''}));
 const daily={day:at.slice(0,10),streak:0,best_streak:11,counted_today:false,freezes:1,max_freezes:3,
   freeze_price:5,lost_streak:8,revive_until:at.slice(0,10),revive_price:10,missions:['moves','games','computer_win','people_finish','people_win'].map((id,i)=>({
     id,target:[5,2,1,1,1][i],reward:i>=3?1:0,done:i<2,progress:i===0?5:i===1?2:0,
@@ -37,7 +47,7 @@ export function services(state){
     ...Array.from({length:22},(_,i)=>({kind:'draw',margin:0,moves:9,rank:4,
       user_id:'player-'+i,display_name:'Player '+(i+4),is_caller:false,prize_tokens:0})),
   ];
-  const date=at.slice(0,10);
+  const date='2026-12-19';
   const status=state.startsWith('today-')?state.slice(6):'not_played';
   return {
     async reviewSubmit(){
@@ -50,7 +60,7 @@ export function services(state){
       result:status==='ranked'?result:null,streak:{current:3,best:6}}),
     dailySeedLeaderboard:async day=>{
       const finalized=day==='yesterday';
-      return {date:finalized?new Date(now.getTime()-86400000).toISOString().slice(0,10):date,
+      return {date:finalized?'2026-12-18':date,
         game_id:'bundled-tictactoe',game_name:starter.name,finalized,
         entries:finalized?standings.slice(0,3).map((row,i)=>({...row,prize_tokens:[30,20,10][i]})):standings};
     },
@@ -101,7 +111,9 @@ export function services(state){
       if(path==='/me/record'){
         if(state==='shop-pass-loading')return new Promise(()=>{});
         if(state==='shop-pass-error'||state==='record-failed')throw Error('Record unavailable');
-        return {...played,display_name:'Sam',user_id:'sample',win_rate:.5,matches_played:4,tokens_earned:18,played_games:[played],daily,pass};
+        if(state.startsWith('shop'))return {pass};
+        return {...played,display_name:'Sam',user_id:'sample',win_rate:.5,matches_played:4,tokens_earned:18,
+          played_games:[played],daily,badges,showcased_badges:['first-match'],pass:{claimed:1,total:badges.length,tiers:badges}};
       }
       if(path==='/me/pass')return pass;
       throw Error('Unmapped request '+path);

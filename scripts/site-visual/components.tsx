@@ -358,6 +358,7 @@ function EdgeState({mode,p,match}){
         }
       }
       if(path==='/users/me/daily')return {day:'2026-12-19',rewards_eligible:true,streak:6,
+        activity:Array.from({length:6},(_,i)=>'2026-12-'+(i+(mode==='counted'?14:13))),
         counted_today:mode==='counted',lost_streak:0,best_streak:8,freezes:1,max_freezes:2,
         missions:[{id:'moves',target:5,progress:mode==='counted'?5:2,done:mode==='counted',reward:3}],
         weekly_social:{target:3,progress:mode==='counted'?3:1,reward:5,paid:mode==='counted'},

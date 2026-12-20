@@ -84,6 +84,10 @@ export default function Paired(){
         globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
           stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},
         ]));
+        let standings='';
+        globalThis.reviewStandings=date=>({nativeEvent:{layout}})=>{
+          if(layout.width>0&&layout.height>0)standings=date;
+        };
         let history=null;
         globalThis.reviewRecord=node=>{history=node;};
         let roster=false, callControls=false;
@@ -99,6 +103,9 @@ export default function Paired(){
         // Let effects register controls before the first command. Keep all
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length)await delay(100);
+        if(state==='record'){
+          await waitForLayout(()=>registered('pass-tier-first-match')&&registered('pass-tier-five-wins'),'earned and locked badges');
+        }
         if(state==='platform-saved-record'){
           await waitForLayout(()=>history&&registered('Load more matches'),'record pagination');
         }
@@ -139,6 +146,10 @@ export default function Paired(){
         for(const command of commands){
           await activate(command);
           await delay(220);
+          if(state==='today-ranked'&&['Leaderboard','Yesterday'].includes(command)){
+            const date=command==='Yesterday'?'2026-12-18':'2026-12-19';
+            await waitForLayout(()=>standings===date,'daily standings for '+date);
+          }
           if(state==='platform-saved-record'&&command==='Load more matches'){
             await waitForLayout(()=>registered('Open match')&&registered('Play again')&&
               !registered('Load more matches'),'older result and match controls');

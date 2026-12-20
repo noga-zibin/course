@@ -91,7 +91,7 @@ export function createCases(state){
 """+cases+"\nreturn Cases;\n}\n")
 # Register the actual press callbacks. The visual client does not simulate
 # operating system input. The separate chat journeys exercise real keyboards.
-for name in ['components','Daily','ContactSelection','AccountDialog','Store','Chats','screens','AvatarPicker','GameSearch','MatchReactions','Analytics','GameVote']:
+for name in ['components','Daily','Badges','ContactSelection','AccountDialog','Store','Chats','screens','AvatarPicker','GameSearch','MatchReactions','Analytics','GameVote']:
     path=portal/'src/ui'/(name+'.tsx')
     data=path.read_text()
     if name=='ContactSelection':
@@ -262,6 +262,14 @@ for marker, stage in [
     data=data.replace(marker, marker+' onLayout={globalThis.reviewRating.'+stage+'}')
 path.write_text(data)
 
+# Changing the day replaces the rows without necessarily resizing the
+# dialog. Observe layout for the first player on the requested board.
+path=portal/'src/ui/DailySeed.tsx'
+data=path.read_text()
+entry='<View key={entry.user_id} style='
+assert data.count(entry)==1
+path.write_text(data.replace(entry, '''<View key={board.date+entry.user_id}
+  onLayout={entry.rank===1?globalThis.reviewStandings(board.date):undefined} style='''))
 # A chat can first render the inbox, then the room, then the search results.
 # Observe layout of the actual error notice, not completion of the mock API.
 path=portal/'src/ui/components.tsx'
