@@ -1,5 +1,4 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {stubDailyChallenge} from './daily-challenge';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 import {createGame,createUser,loginAs,selectDrawerItem,showFully,stubEmptyInbox,uniqueName} from './helpers';
@@ -24,9 +23,8 @@ async function centerStoreCheckpoint(locator:Locator){
 }
 
 async function showCatalogPlay(page:Page){
-  if(page.viewportSize()!.width>=1000){
-    await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
-  }
+  await showFully(page.getByTestId('daily-seed-play'));
+  await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
 }
 
 async function showStorePurchases(page:Page){
@@ -140,7 +138,6 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     const params=new URL(route.request().url()).searchParams;
     return route.fulfill({json:{start:Number(params.get('start')),end:Number(params.get('end')),step:60,series:[]}});
   });
-  await stubDailyChallenge(page,'not_played');
   const entries=['ant','bat','bee','butterfly','canary','narwhal'].map((animal,i)=>({
     picture_url:'/static/avatars/shop/'+animal+'.png',
     user_id:'rank-'+i,display_name:'Player '+(i+1),wins:10-i,losses:i,draws:0,tokens_earned:50-i*5,
@@ -270,6 +267,7 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(5)}));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  await showCatalogPlay(page);
   await expect(page.getByTestId('toolbar-notifications').getByText('5',{exact:true})).toBeVisible();
   const menu=page.getByTestId('match-menu-button');
   await expect(menu.getByText('17',{exact:true})).toBeVisible();
@@ -507,6 +505,8 @@ test('game details and browsing share the left drawer without a full-screen butt
     await closeTopDialog(page);
     await page.getByTestId('toolbar-brand').click().then(()=>waitForAccountCatalog(page));await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
     await expect(focus).toHaveCount(0);
+    await showCatalogPlay(page);
+    await showFully(page.getByTestId('page-title'));
   }
 });
 

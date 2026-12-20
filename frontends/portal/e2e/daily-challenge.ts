@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type {Page} from '@playwright/test';
+import type {BrowserContext,Page} from '@playwright/test';
 
 export const challengeGame={date:'2026-12-18',game_id:'tictactoe',game_name:'Tic-tac-toe',game_version:1};
 
-export async function stubDailyChallenge(page:Page,status:string){
+export async function stubDailyChallenge(page:Page|BrowserContext,status:string){
   const fixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8'));
   const result={kind:'win',margin:1,moves:5,rank:1,prize_tokens:30};
   await page.route('**/games/tictactoe/versions/1/cover',route=>route.fulfill({
