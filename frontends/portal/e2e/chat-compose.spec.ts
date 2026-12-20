@@ -273,7 +273,8 @@ test('a chat invite still connects both players after the sign-in handoff leaves
   },recipient);
   const accepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/friends/'+sender.user_code
     && response.request().method()==='POST');
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   expect((await accepted).ok()).toBeTruthy();
   const headers={'X-User-Id':sender.id,'X-User-Password':sender.password};
   const people=await request.get('/messenger/people',{headers});
@@ -420,7 +421,8 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
     title=route.request().postDataJSON().title;
     return route.fulfill({json:groupInfo()});
   });
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByRole('heading',{name:'Games',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Chats',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'New chat',exact:true})).toHaveCount(0);
