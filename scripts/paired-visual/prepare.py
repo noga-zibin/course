@@ -48,6 +48,9 @@ def png(im):
     buf = io.BytesIO()
     im.save(buf,format='PNG')
     return 'data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode()
+# The fixture's vertical wrappers aren't app controls. Android can paint
+# a fading scroll thumb here for another second after the first layout.
+cases = cases.replace('<ScrollView', "<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}")
 cases = cases.replace('const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);',
     '''const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
     React.useLayoutEffect(()=>viewport.resize(Dimensions.get('window').height),[viewport]);''')
@@ -78,7 +81,7 @@ for animal in ('ant','bat'):
 (portal/'visual-backgrounds.json').write_text(json.dumps(backgrounds))
 (portal/'animals.json').write_text(json.dumps(animals))
 (portal/'pairedCases.tsx').write_text('\n'.join(imports)+"""
-import {Dimensions} from 'react-native';
+import {Dimensions,Platform} from 'react-native';
 export function createCases(state){
 """+cases+"\nreturn Cases;\n}\n")
 # Register the actual press callbacks. The visual client does not simulate
@@ -268,6 +271,9 @@ path.write_text(data.replace(notice,'''<View onLayout={event=>{
 path=portal/'src/ui/Chats.tsx'
 data=path.read_text()
 assert data.count('testID="chat-transcript"')==1
+loading="<Copy muted>{copyText('Loading…')}</Copy>"
+assert data.count(loading)==1
+data=data.replace(loading,loading.replace('<Copy muted','<Copy muted onLayout={globalThis.reviewRoster}'))
 data=data.replace('onContentSizeChange={(_width,height)=>{',
                   'onContentSizeChange={(_width,height)=>{if(height>0)globalThis.reviewThread=true;')
 data=data.replace('<Copy muted numberOfLines={2} style={{flex:1}}>{preview}</Copy>',

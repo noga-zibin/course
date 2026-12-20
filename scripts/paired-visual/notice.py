@@ -37,6 +37,12 @@ def stale_chat_frame(key, image):
             if consecutive >= 14:
                 return False
         return True
+    if key == 'audio':
+        # A call can still show the previous recipient dialog. Require the
+        # red End call label inside the bottom control strip.
+        area=image.crop((0, image.height*3//4, image.width, image.height)).convert('RGB')
+        area.thumbnail((600,300),Image.Resampling.BOX)
+        return sum(r>150 and r-g>28 and r-b>28 for r,g,b in area.getdata()) < 8
     if key == 'platform-chat-games':
         return not picker_error(image)
     if key == 'platform-chat-calls-error':
@@ -89,6 +95,7 @@ def stale_chat_frame(key, image):
 # Compare the actual frame with its pre-action view. A completed React
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
+    'platform-chat-roster': 'platform-chat-inbox',
     'platform-edge-rating': 'platform-edge-stakes',
     'platform-edge-rating+game-vote-up': 'platform-edge-rating',
     'platform-guest-matches': 'platform-edge-rating+game-vote-up',

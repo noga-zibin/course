@@ -1,5 +1,5 @@
 import React from 'react';
-import {ScrollView,View,useWindowDimensions} from 'react-native';
+import {Platform,ScrollView,View,useWindowDimensions} from 'react-native';
 import {PageContent} from './src/ui/PageLayout';
 import {Context} from './src/ui/context';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -117,7 +117,7 @@ export function Extra({state}){
   return <Context.Provider value={value}>
     {state==='toolbar'?<GameToolbar account={account} baseUrl={p.baseUrl}/>:
      state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Ada'}}}
-       readyToPlay onParticipants={noop} hangup={noop} play={noop} onControlsHeight={noop} headerClearance={54}/>:
+       readyToPlay onParticipants={noop} hangup={noop} play={noop} onControlsHeight={globalThis.reviewCallControls} headerClearance={54}/>:
      state.startsWith('calls')?<Calls readable onCall={noop} onMessage={noop}/>:
      ['messages','thread','group','people-failed'].includes(state)?<Chats fill
        initialRoom={state==='thread'?'a'.repeat(64):state==='group'?'b'.repeat(64):''}
@@ -145,7 +145,7 @@ export function Extra({state}){
          attention={{matches:1,feedback:2,chats:1,calls:2,streak:1}}/>
      </Dialog>:
      state.startsWith('today-')?<ScrollView><PageContent page="daily-seed"><DailySeedPage/></PageContent></ScrollView>:
-     state.startsWith('record')?<ScrollView><PageContent page="record"><PlayerRecord/></PageContent></ScrollView>:
+     state.startsWith('record')?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="record"><PlayerRecord/></PageContent></ScrollView>:
      state.startsWith('approvals')?<ScrollView><PageContent page="approvals"><Approvals selected="" onSelect={noop}/></PageContent></ScrollView>:
      state.startsWith('build')?<ScrollView><PageContent page="build"><Build selected="" onSelect={noop} readable={false} onGame={noop}/></PageContent></ScrollView>:
      state==='catalog'?<ScrollView><PageContent page="games"><Catalog viewport={viewport}/></PageContent></ScrollView>:

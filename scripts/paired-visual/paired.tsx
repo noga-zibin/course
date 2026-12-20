@@ -82,6 +82,9 @@ export default function Paired(){
         globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
           stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},
         ]));
+        let roster=false, callControls=false;
+        globalThis.reviewRoster=({nativeEvent:{layout}})=>{roster=layout.height>0;};
+        globalThis.reviewCallControls=height=>{callControls=height>8;};
         globalThis.reviewThread=false;
         globalThis.reviewPreviews=new Set();
         globalThis.reviewReactions=new Set();
@@ -92,6 +95,12 @@ export default function Paired(){
         // Let effects register controls before the first command. Keep all
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length)await delay(100);
+        if(state==='platform-chat-roster'){
+          await waitForLayout(()=>roster&&!registered('New chat'),'participant loading message');
+        }
+        if(state==='audio'||state==='video'){
+          await waitForLayout(()=>callControls&&registered('End call'),'call controls');
+        }
         if(state==='platform-edge-stakes'){
           await waitForLayout(()=>rating.has('summary'),'game rating summary');
         }
@@ -196,7 +205,10 @@ export default function Paired(){
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);
         // Let native scroll indicators finish fading after programmatic edits
         // and wait for the game to fit itself to the measured stage.
-        if(Platform.OS==='android')await delay(1000);
+        // In these cases the product's horizontal match carousel flashes
+        // its own indicator after the outer ScrollView has settled.
+        if(Platform.OS==='android')await delay(
+          ['platform-deleting','platform-failed','platform-partial'].includes(state)?1800:1000);
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
         if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:

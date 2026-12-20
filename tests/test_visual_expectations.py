@@ -383,3 +383,14 @@ exit 7
                                                    GITHUB_WORKSPACE=str(tmp_path)))
     assert result.returncode == status
     assert len((tmp_path / "calls").read_text().splitlines()) == expected_calls
+
+
+def test_ios_audio_controls_replace_the_recipient_picker():
+    spec = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(spec)
+    spec.loader.exec_module(notice)
+    for size in screens.LAYOUTS:
+        folder = screens.ROOT / 'approved' / size / 'ios'
+        for key in ('audio', 'calls+New call', 'calls+New call+Select'):
+            with Image.open(folder / (screens.slug(key)+'.webp')) as frame:
+                assert notice.stale_chat_frame('audio', frame) == (key != 'audio'), (size, key)
