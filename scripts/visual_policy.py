@@ -9,9 +9,7 @@ import sys
 
 # Names are the stems used in visual-{size}/changes.json. Keep exceptions
 # as narrow as possible. A diagnostic still needs a reviewed reference.
-TARGETS = {
-    ('phone', 'ios', 'platform-chat-roster'): 'Simulator banner (50639057075)',
-}
+TARGETS: dict[tuple[str, str, str], str] = {}
 
 
 def slug(key):

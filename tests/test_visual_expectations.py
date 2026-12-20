@@ -342,7 +342,7 @@ def test_report_only_exceptions_are_known_and_narrow():
                 assert not advisory(size, platform, 'chat-'+stage)
             for name in ('platform-reactions', 'platform-edge-rating_game-vote-down',
                          'platform-saved-bulk_Select_Select_all', 'platform-chat-games_Done',
-                         'platform-chat-draft', 'platform-chat-inbox', 'boards'):
+                         'platform-chat-draft', 'platform-chat-inbox', 'platform-chat-roster', 'boards'):
                 assert not advisory(size, platform, name)
 
 
