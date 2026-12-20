@@ -96,10 +96,12 @@ def test_carousel_cache_is_shared_and_keeps_serving_during_background_refresh(ex
             assert refreshed['cover_url'] != cover_url
             assert api.client.get(refreshed['cover_url']).text == new_svg
             assert [call.args[0] for call in query.call_args_list] == ['games']
-            assert len(reads) == int(expire_weekly)
-            if expire_weekly:
-                reads.pop()()
-                assert [call.args[0] for call in query.call_args_list] == ['games', 'weekly_players']
+            # The same cache also schedules individual document reads.
+            # Execute all scheduled work and count the actual queries.
+            for refresh_read in reads:
+                refresh_read()
+            expected = ['games', 'weekly_players'] if expire_weekly else ['games']
+            assert [call.args[0] for call in query.call_args_list] == expected
     finally:
         api.client.close()
         store.close()
