@@ -172,15 +172,21 @@ function PlatformState(){
       id:String(i),emote,sender_user_id:i?'peer':'sample',sender_name:'Ada',created_at:new Date().toISOString(),
     })):[],
   };
-  const p={...context.p,notifications:[],myMatches:[],localMatches:[],profiles:{},selectedMatch:match,
+  const matchDeletion=({
+    deleting:{running:true,total:5,done:3},failed:{deleted:3,failures:2},
+    partial:{deleted:1,failures:1},'one-failure':{deleted:2,failures:1},'one-success':{deleted:1,failures:2},
+  })[mode]??null;
+  const remaining=matchDeletion?.running?matchDeletion.total-matchDeletion.done:matchDeletion?.failures??0;
+  const myMatches=Array.from({length:remaining},(_,i)=>({
+    ...match,id:'remaining-'+i,move_count:2+i*2,turn_of_player_indices:[0],
+    players:[match.players[0],{...match.players[1],name:i?'Lee':'Ada',user_id:'peer-'+i}],
+  }));
+  const p={...context.p,notifications:[],myMatches,localMatches:[],profiles:{},selectedMatch:match,
     games:[],savedGames:[],recentGames:[],popularGames:[],conflicts:{},cursors:{myMatches:mode==='more'?'cursor':null},
     matchIndexReady:true,
     blockedReactionMatchIds:[],sendingMoveIds:mode==='sending'?[match.id]:[],creatingMatchIds:[],replayIndex:null,
     account:mode.startsWith('guest')?null:context.p.account,
-    matchDeletion:({
-      deleting:{running:true,total:5,done:3},failed:{deleted:3,failures:2},
-      partial:{deleted:1,failures:1},'one-failure':{deleted:2,failures:1},'one-success':{deleted:1,failures:2},
-    })[mode]??null,
+    matchDeletion,
     actions:{...context.p.actions,presentationMessage:()=>null,localTurnFeedback:()=>handedOff?null:'Turn complete',
       dismissLocalTurnFeedback:()=>setHandedOff(true),dismissMatchDeletion:()=>{}},
   };
@@ -194,7 +200,9 @@ function PlatformState(){
     {mode==='guest-store'?<PageContent page="store"><Store/></PageContent>:mode==='guest-build'?
       <PageContent page="build"><Build selected="" onSelect={()=>{}} readable={false} onGame={()=>{}}/></PageContent>:
       mode==='guest-approvals'?<PageContent page="approvals"><Approvals selected="" onSelect={()=>{}}/></PageContent>:
-      p.matchDeletion||mode==='guest-matches'||mode==='more'?<PageContent page="matches"><Matches onOpenCode={async()=>{}}/></PageContent>:
+      p.matchDeletion||mode==='guest-matches'||mode==='more'?<ScrollView>
+        <PageContent page="matches"><Matches onOpenCode={async()=>{}}/></PageContent>
+      </ScrollView>:
       mode==='picker'||mode==='reactions'?<MatchReactions match={match}
         chat={picker?actions=><View style={{padding:14}}>{actions}</View>:undefined}
         openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}/>:

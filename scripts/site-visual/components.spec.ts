@@ -81,6 +81,20 @@ for(const [mode,text] of Object.entries({
     await page.goto('/portal?visual-case=platform-'+mode);
     const message=page.getByText(text).first();
     await expect(message).toBeVisible({timeout:5000});
+    if(['deleting','failed','partial','one-failure','one-success'].includes(mode)){
+      const cards=page.getByTestId(/^match-card-remaining-/);
+      const count=mode==='partial'||mode==='one-failure'?1:2;
+      await expect(cards).toHaveCount(count);
+      await expect(message).toBeInViewport({ratio:1});
+      const all=page.getByRole('button',{name:'Delete all',exact:true});
+      if(mode==='deleting')await expect(all).toBeDisabled();
+      else await expect(all).toBeEnabled();
+      for(let i=0;i<count;i++){
+        const card=cards.nth(i);
+        await card.scrollIntoViewIfNeeded();
+        await expect(card).toBeInViewport({ratio:1});
+      }
+    }
     if(mode==='sending'){
       const indicator=page.getByTestId('sending-move');
       await expect(indicator).toBeVisible();
