@@ -514,7 +514,8 @@ test('linking Google survives reload when translation downloads fill browser sto
     };
     (window as any).__testGoogle.token=id;
   },guest.id);
-  await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click();
+  await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click()
+    .then(()=>expect(page.getByText('Google login verified and linked.')).toBeVisible());
   await expect.poll(()=>page.evaluate(()=>{
     const accounts=JSON.parse(localStorage.getItem('game-platform.accounts.v1')!);
     return accounts.some((account:any)=>account.linked?.some((login:any)=>login.kind==='google'));
@@ -522,6 +523,7 @@ test('linking Google survives reload when translation downloads fill browser sto
   await page.reload().then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   await expect(page.getByText(/Verified account ·/)).toBeVisible();
+  await showFully(page.getByText('player@google.example',{exact:true}));
 });
 
 test('GitHub linking completes in a fresh tab with the original account',async({page,request,baseURL})=>{
