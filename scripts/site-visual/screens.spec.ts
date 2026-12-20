@@ -354,15 +354,23 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
   const card=page.getByTestId('store-item-'+id);
   const takeOff=card.getByRole('button',{name:'Take off',exact:true});
   await takeOff.scrollIntoViewIfNeeded();
-  await expect(takeOff).toBeInViewport();
+  await expect(takeOff).toBeInViewport({ratio:1});
   await card.getByRole('button',{name:'View details: Bat'}).click();
   const dialog=page.getByRole('dialog');
-  await dialog.getByRole('button',{name:'Save favorite',exact:true}).click();
-  await expect(dialog.getByRole('button',{name:'Remove favorite',exact:true})).toBeInViewport();
-  await dialog.getByRole('button',{name:'Earn with the pass',exact:true}).click();
+  const save=dialog.getByRole('button',{name:'Save favorite',exact:true});
+  const earn=dialog.getByRole('button',{name:'Earn with the pass',exact:true});
+  await earn.scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport({ratio:1});
+  await save.click();
+  await expect(dialog.getByRole('button',{name:'Remove favorite',exact:true})).toBeInViewport({ratio:1});
+  await expect(earn).toBeInViewport({ratio:1});
+  await earn.click();
   const pass=page.getByTestId('store-pass-three-wins');
   await pass.scrollIntoViewIfNeeded();
-  await expect(pass.getByText(/Already owned: the pass awards/)).toBeInViewport();
+  const reward=pass.getByRole('button',{name:'Claim reward',exact:true});
+  await expect(reward).toBeEnabled();
+  await expect(reward).toBeInViewport({ratio:1});
+  await expect(pass.getByText(/Already owned: the pass awards/)).toBeInViewport({ratio:1});
 });
 
 test('analytics recovers from service failure and shows empty and warming states',async({page,request})=>{
