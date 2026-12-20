@@ -95,6 +95,10 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveAttribute('aria-disabled','false');
   await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
+  const turn = page.getByTestId('history-status');
+  await expect(turn).toContainText(player.display_name);
+  await expect.poll(() => turn.evaluate(node =>
+    node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   const stillWaiting = await request.get(`/matches/${lobby.id}`, {
     headers: {'X-User-Id': player.id, 'X-User-Password': player.password},
   });

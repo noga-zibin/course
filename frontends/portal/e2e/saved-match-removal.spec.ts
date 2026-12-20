@@ -93,10 +93,16 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
     if(route.request().method()!=='GET')return route.fallback();
     oldLinkReads++;return route.fulfill({json:cloud});
   });
-  if(source==='board')await page.goBack();else await page.goto(`/portal#match=${target}`);
-  await expect(page).toHaveURL(new RegExp(`#match=${target}$`));
   const removedNotice=page.getByText('This saved copy was removed from this device.',{exact:true});
+  const waitForRemoval=async()=>{
+    await removedNotice.waitFor();
+    await page.getByText('No multiplayer matches yet.',{exact:true}).waitFor();
+  };
+  await (source==='board'?page.goBack():page.goto(`/portal#match=${target}`)).then(waitForRemoval);
+  await expect(page).toHaveURL(new RegExp(`#match=${target}$`));
   await expect(removedNotice).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);
-  await page.reload();await expect(removedNotice).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await showFully(retainedCard);
+  await page.reload().then(waitForRemoval);await expect(removedNotice).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await showFully(retainedCard);
   expect(oldLinkReads).toBe(0);expect((await read()).data.archives).toEqual(after.data.archives);expect(matchWrites).toEqual([]);
 });

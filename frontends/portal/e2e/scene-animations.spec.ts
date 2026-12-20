@@ -137,13 +137,25 @@ test('an accepted own move animates only the pieces explicitly named by the resp
 });
 
 test('rapid local inputs cannot replace an animation before its controls lock',async({page,request})=>{
+  await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
   await mount(page,request,specification());
   const rotate=page.getByRole('button',{name:'Rotate plate',exact:true});
   await watch(page,['Rotating plate']);
-  await rotate.evaluate(node=>{(node as HTMLButtonElement).click();(node as HTMLButtonElement).click();});
+  // Keep the double click in one browser task. Freeze each rotation at the
+  // same elapsed time for the gallery, then let the normal unlock timer run.
+  const captureRotation=async()=>{
+    await page.clock.runFor(208);
+    await expect(rotate).toBeDisabled();
+  };
+  await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+  await rotate.evaluate(node=>{(node as HTMLButtonElement).click();(node as HTMLButtonElement).click();}).then(captureRotation);
+  await page.clock.resume();
   await settled(page,'Rotating plate',90);await expect(rotate).toBeEnabled();
   expect((await frames(page)).every(frame=>frame.angles['Rotating plate']<=90)).toBe(true);
-  await rotate.click();await settled(page,'Rotating plate',180);await expect(rotate).toBeEnabled();
+  await page.clock.pauseAt(new Date('2026-01-01T00:02:00Z'));
+  await rotate.click().then(captureRotation);
+  await page.clock.resume();
+  await settled(page,'Rotating plate',180);await expect(rotate).toBeEnabled();
   await noMoves(page);
 });
 
