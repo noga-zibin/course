@@ -456,6 +456,9 @@ test('game details and browsing share the left drawer without a full-screen butt
     const menu=page.getByTestId('match-menu-button'),focus=page.getByTestId('match-focus-button');
     await expect(page.getByTestId('header-games')).toHaveCount(0);
     await expect(focus).toHaveCount(0);
+    if(width<1440){
+      await showFully(page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true}));
+    }
     await menu.click();
     const games=page.getByTestId('header-games'),matches=page.getByTestId('header-matches');
     const box=(await games.boundingBox())!;expect(box.x).toBeLessThan(60);
@@ -476,6 +479,9 @@ test('game details and browsing share the left drawer without a full-screen butt
       const headingBox=(await heading.boundingBox())!;
       expect(headingBox.width).toBeGreaterThan(profileBox.width/2);
       await expect(signOut).toBeInViewport({ratio:1});
+    }
+    if(width<1440){
+      await showFully(page.getByRole('dialog').getByRole('button',{name:'Request account deletion',exact:true}));
     }
     await closeTopDialog(page);
     await page.getByTestId('toolbar-brand').click().then(()=>waitForAccountCatalog(page));await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
