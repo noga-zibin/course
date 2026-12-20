@@ -171,7 +171,12 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
       drawer&&{direction:getDirection(),gap:12,width:'90%',maxWidth:360,maxHeight:'100%',height:'100%',borderRadius:0,paddingTop:Math.max(insets.top+6,16),paddingBottom:insets.bottom+12}]}>
       {!hideHeader&&<Row style={{justifyContent:'space-between',flexWrap:'nowrap'}}><Title small initialFocus={!!headerAction}>{title}</Title>{headerAction}{onClose&&<Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button>}</Row>}
       {scrollBody&&drawer?<DrawerBody footer={drawerFooter}>{children}</DrawerBody>:scrollBody
-        ? <ScrollView testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10,paddingEnd:web?8:undefined}}>{children}</ScrollView>
+        // Extend the web scroll viewport around focus outlines without moving the controls.
+        ? <ScrollView testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled"
+            style={web?{marginStart:-4}:undefined}
+            contentContainerStyle={{gap:18,paddingBottom:10,paddingStart:web?4:undefined,paddingEnd:web?8:undefined}}>
+            {children}
+          </ScrollView>
         : <View style={fullScreen?{flex:1,minHeight:0}:{flexShrink:1}}>{children}</View>}
     </View>
   </>;

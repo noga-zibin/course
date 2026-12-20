@@ -51,6 +51,15 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await search.fill('user26@');
   await expect(page.getByRole('checkbox')).toBeChecked();
   await search.fill('nobody');
+  // The scrollport must include the entire focus ring, even with no results.
+  await expect(search).toBeFocused();
+  await expect.poll(()=>search.evaluate(input=>{
+    const bounds=input.getBoundingClientRect();
+    const viewport=input.closest('[data-testid="portal-dialog-scroll"]')!.getBoundingClientRect();
+    const style=getComputedStyle(input);
+    const ring=Math.max(2,parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset));
+    return bounds.left-ring>=viewport.left && bounds.right+ring<=viewport.right;
+  })).toBe(true);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   const noResults=page.getByText('No items found.',{exact:true});
   await expect(noResults).toBeInViewport({ratio:1});
