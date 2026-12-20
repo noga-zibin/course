@@ -987,6 +987,10 @@ def diagnostic_fields(error):
         fields.update(reason="missing_state_or_turn", callback=callback[1])
     elif "no offered UI action emits" in error:
         fields["reason"] = "unreachable_move"
+    elif "lost its Codex session" in error:
+        fields["reason"] = "session_lost"
+    elif "reached its rehearsal limit" in error:
+        fields["reason"] = "rehearsal_limit"
     elif "timed out" in error or "exceeded its time limit" in error:
         fields["reason"] = "timeout"
     elif status := re.search(r"HTTP ([0-9]{3})", error):
