@@ -35,6 +35,8 @@ Immediately before pushing a report fix, after integrating upstream, check the l
 
 Review units have a ten-minute runtime limit. Once a fix is on main and the next useful check depends on CI or deployment, return the pending_verification result while the worker can still save it. Record the latest observed CI or deployment state and the first check for the follow-up. On retry, use the current revision and existing portal turns to resume at that check and avoid repeating an initial assessment.
 
+The review checkout is a fresh clone and the default Python may lack Pillow or Playwright. For a trusted investigation that needs a local evidence helper, check `/home/yoav_zibin/dev/venv/bin/python` for the required import first, and run package imports from the checkout's parent when needed. If the dependency is unavailable, prefer existing captures or GitHub artifacts and record which observation is missing. Leave dependency installation and routine tests to CI.
+
 On a scheduled follow-up, check the saved prerequisite early. If it is still blocked and no independent check can advance the review, record the observed state and return the appropriate pending result so the worker can schedule the next check. Before starting a long replay, allow time to save the observations and remaining steps within the review limit.
 
 When revising a handoff, start with the last complete next_steps and change the observations that new evidence resolved or the prerequisites that changed. For a gateway timeout, build a short private checklist from the original capture and the last complete handoff before applying a correction. Include the following:

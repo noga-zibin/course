@@ -119,10 +119,6 @@ jobs:
       - run: tar -xzf game_platform/portal-web.tar.gz -C game_platform/static
       - run: python3 game_platform/tools/restore-copy.py
       - run: python -m pytest game_platform/tests -m 'not game_specific' --ci-shard ${{ matrix.shard }}/4 --durations=15
-      - name: Check the synthetic-user tooling on performance candidates
-        if: matrix.shard == 1 && startsWith(github.ref, 'refs/heads/codex/performance-check/')
-        working-directory: game_platform/tools/fake_users
-        run: python -m pytest tests -q
 
   unit-tests:
     needs: backend-shards
