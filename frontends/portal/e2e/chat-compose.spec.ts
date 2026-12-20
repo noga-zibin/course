@@ -588,6 +588,9 @@ test('the attachment button opens the browser picker and sends selected photos, 
   await expect(picker).toBeEnabled();
   await expect(page.getByText('This file is empty or could not be read. Attach it again.',{exact:true})).toBeVisible();
   await expect(page.getByText('empty.png',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('Photo attachment preview',{exact:true})).toHaveCount(0);
+  await expect(page.getByTestId('chat-send-attachment')).toBeDisabled();
+  await expect(page.getByRole('button',{name:'Remove',exact:true})).toBeEnabled();
   await expect(page.getByText('photo.png',{exact:true})).toHaveCount(0);
   await expect(page.getByText('clip.mp4',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Send to Ada',exact:true})).toHaveCount(1);
@@ -791,6 +794,12 @@ test('pasting a photo sends it immediately and keeps the message text',async({pa
   });
   await expect(page.getByText('This file is empty or could not be read. Attach it again.',{exact:true})).toBeVisible();
   await expect(page.getByText('empty.png',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('Photo attachment preview',{exact:true})).toHaveCount(0);
+  await expect(page.getByTestId('chat-send-attachment')).toBeDisabled();
+  await expect(page.getByRole('button',{name:'Remove',exact:true})).toBeEnabled();
+  await expect(message).toHaveValue('My caption');
+  await page.getByRole('button',{name:'Remove',exact:true}).click();
+  await expect(page.getByText('empty.png',{exact:true})).toHaveCount(0);
   await expect(message).toHaveValue('My caption');
   expect(uploads).toBe(1);
 });

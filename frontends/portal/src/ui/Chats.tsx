@@ -561,9 +561,19 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
         await send('match',match.id);await openMatch(match.id,match);
       }))}>{game.name}</Button>)}
       {p.myMatches.filter(m=>m.match_kind==='multiplayer'&&!m.cloud_pending&&m.status!=='over').map(m=><Button key={m.id} secondary compact onPress={()=>run(()=>send('match',m.id))}>Share {matchGameName(m,p)||m.game_id} match</Button>)}</View>;
-  const attachmentDrafts=queued.map(item=><View key={item.id} style={s.section}>{item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}<Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
-    <Button compact testID="chat-send-attachment" disabled={mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
-    <Button compact secondary disabled={mediaAction.pending} onPress={()=>run(()=>removeItem(item))}>{copyText('Remove')}</Button></Row></View>);
+  const attachmentDrafts=queued.map(item=>{
+    // A failed browser pick with immutable invalid bytes needs replacing.
+    // Keep network failures retryable and let incoming shares explain errors on send.
+    const replace=!!item.file&&!item.uri&&picked.includes(item)&&
+      (item.file.size===0||item.file.size>MAX_CHAT_ATTACHMENT_BYTES);
+    return <View key={item.id} style={s.section}>
+      {!replace&&item.mime?.startsWith('image/')&&<DraftPhoto item={item}/>}
+      <Copy numberOfLines={3}>{item.text||item.name}</Copy><Row>
+        <Button compact testID="chat-send-attachment" disabled={replace||mediaAction.pending} onPress={()=>mediaAction.perform(()=>run(()=>sendItem(item)))}>Send to {heading}</Button>
+        <Button compact secondary disabled={mediaAction.pending} onPress={()=>run(()=>removeItem(item))}>{copyText('Remove')}</Button>
+      </Row>
+    </View>;
+  });
 
   return <View style={[s.threadFrame,fill&&s.fill,{backgroundColor:colors.background}]}>
     <View style={[s.chatBar,{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
