@@ -226,7 +226,7 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   let wallet={token_balance:500,owned_cosmetic_ids:[] as string[],equipped_cosmetic_ids:[] as string[]};
   let applied=0;
   const profile=(await (await request.get(`/users/${user.id}`)).json());
-  await page.route(`**/users/${user.id}`,route=>route.fulfill({json:{...profile,background:applied?'/static/backgrounds/woodland.png':''}}));
+  await page.route(`**/users/${user.id}`,route=>route.fulfill({json:{...profile,token_balance:wallet.token_balance,background:applied?'/static/backgrounds/woodland.png':''}}));
   await page.route('**/users/me/store',route=>route.fulfill({json:wallet}));
   await page.route('**/users/me/store/look',route=>{
     expect(route.request().postDataJSON()).toEqual({cosmetic_ids:['background-woodland'],buy_missing:true,replace_equipped:true});
@@ -256,8 +256,11 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   await page.reload();await openMore(page,'Saved looks');
   await showFully(loadLook);
   await expect(savedLook).toBeInViewport({ratio:1});
-  await loadLook.click();
-  await expect(page.getByTestId('store-look-review')).toContainText('75 tokens');
+  const review=page.getByTestId('store-look-review');
+  const background=review.getByTestId('profile-backdrop-image').locator('img');
+  await loadLook.click().then(()=>background.evaluate((image:HTMLImageElement)=>image.decode()));
+  await expect(review).toContainText('75 tokens');
+  await expect(background).toHaveAttribute('src',/woodland\.png/);
   const applyLook=page.getByTestId('store-apply-look');
   await showFully(applyLook);
   expect(applied).toBe(0);
@@ -268,8 +271,10 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
   await expect(balance).toBeInViewport({ratio:1});
   await expect(page.getByTestId('store-preview').getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
   expect(applied).toBe(1);
-  await page.getByRole('button',{name:'Account menu',exact:true}).click();
   const accountDialog=page.getByRole('dialog',{name:'Account menu',exact:true});
+  const accountBalance=accountDialog.getByText('Guest account · 425 tokens',{exact:true});
+  await page.getByRole('button',{name:'Account menu',exact:true}).click().then(()=>expect(accountBalance).toBeVisible());
+  await expect(accountBalance).toBeInViewport({ratio:1});
   await expect(accountDialog.getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
   await accountDialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Delete saved look',exact:true}).click();
