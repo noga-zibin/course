@@ -1514,6 +1514,11 @@ def test_interrupted_private_review_keeps_locked_plan_and_unrehearsed_rules(monk
         assert schema is game_builder.PRIVATE_RULES_REVIEW
         context = json.loads(prompt)
         assert context["pending_private_rules"] == rules and context["locked_plan"] == plan
+        call = options["call_tool"]
+        result = call("inspect_draft", {"path": "/helpers", "stage_fields": True})
+        assert result["read_only_stage"] and "revision" not in result and result["text"] == rules["helpers"]
+        assert json.loads(call("inspect_draft", {})["text"]) == rules
+        assert call("read_game_draft", {"fields": ["helpers"]}) == {}
         resumed.append(True)
         raise game_builder.Published()
 

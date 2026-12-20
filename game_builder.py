@@ -425,6 +425,7 @@ PRESENTATION_STAGE = output_object({
     "match_display_json": {**TEXT_FIELD, "description": DISPLAY_GUIDANCE}, "action_paths_json": TEXT_FIELD,
 })
 PATCH_GUIDANCE = (
+    "Inspect the exact original field with inspect_draft using stage_fields=true. "
     "Use small edits. For each change, put a unique exact substring of the original field in find "
     "and its replacement in source. Edits apply in order. Preserve working interactions. Use an empty "
     "find only to replace an entire short field or for a necessary rewrite. "
@@ -1496,6 +1497,14 @@ changes call request_game_approval unless the host supplied approval for that ex
                     lab.charge(name)
                     trace_build(row, "diagnostic", tool=name)
                     package = {**current_package(), **draft} if game_id else draft
+                    if name in {"inspect_draft", "run_draft_code"} and (
+                            args.get("stage_fields") or (not package and current_stage_fields() is not None)):
+                        fields = current_stage_fields()
+                        if fields is None:
+                            raise BuildError("No structured review or repair in progress.")
+                        result = lab.execute(name, args, fields, scratch_text)
+                        result.pop("revision", None)
+                        return {**result, "read_only_stage": True}
                     if name == "patch_draft":
                         allowed = REVISION_FIELDS if game_id else GameSubmission.model_fields.keys()
                         result, update = lab.patch(package, draft, args, allowed, self.check_candidate_fields)
@@ -1735,6 +1744,15 @@ changes call request_game_approval unless the host supplied approval for that ex
             reviewing = None
             revisions = 0
             original_rules = presentation_fields = repair_reason = None
+
+            def current_stage_fields():
+                # These are the author's own artifacts, never the review conversation,
+                # acceptance tests, approval records, or underlying player report.
+                if phase == -2:
+                    return private_rules
+                if phase in (0, 1):
+                    return repairing if repairing is not None else reviewing
+                return None
 
             def review_repair():
                 nonlocal phase, repairing, corrections, revisions, repair_reason
@@ -2050,7 +2068,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                         phase = -2
                         return (
                             "Review the private-state rules you just wrote against the researched rules before "
-                            "the worker rehearses them. " + RULE_BODY_BINDINGS +
+                            "the worker rehearses them. Use inspect_draft or run_draft_code with stage_fields=true "
+                            "to examine your original fields before assembly. In Node, draft.helpers, draft.new_match "
+                            "and draft.apply_move are strings. Exercise critical branches with a synthetic roster. "
+                            + RULE_BODY_BINDINGS +
                             "For every hidden-to-public reveal, name the accepted action that authorizes it. "
                             "Check the full viewFor result for every seat and a null spectator immediately before "
                             "and after that action. A phase change or a known role alone may precede the reveal. "
@@ -2535,7 +2556,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                 corrections = 0
                 return following
 
-            return advance, review_repair
+            return advance, review_repair, current_stage_fields
 
         def resume_guided_play(report=None, *, collecting=False):
             # Skip sending intermediate scenes back into the context while the
@@ -2591,7 +2612,7 @@ changes call request_game_approval unless the host supplied approval for that ex
 
         try:
             session_start_events = 0
-            advance_stage, review_repair = build_stages()
+            advance_stage, review_repair, current_stage_fields = build_stages()
             pending_stage = None
 
             def remember_stage(raw):

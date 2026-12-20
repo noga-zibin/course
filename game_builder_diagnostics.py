@@ -20,18 +20,21 @@ def tools(tool):
              optional=("filenames", "offset")),
         tool("run_draft_code", "Run Python 3 (Pillow) or Node.js CommonJS with variable draft, also draft.json. "
              "List private text filenames to copy into scratch/. Print up to 64 KiB. Optional save_as writes "
-             "stdout to private scratch. Changes to the disposable filesystem vanish. No network or host access.",
+             "stdout to private scratch. Use stage_fields=true to inspect the current structured repair or "
+             "review inputs as draft. No network or host access. Filesystem changes vanish.",
              {"runtime": {"type": "string", "enum": ["python", "node"]}, "source": string,
-              "files": {"type": "array", "items": string, "maxItems": 16}, "save_as": string},
-             optional=("files", "save_as")),
+              "files": {"type": "array", "items": string, "maxItems": 16}, "save_as": string,
+              "stage_fields": {"type": "boolean"}}, optional=("files", "save_as", "stage_fields")),
         tool("inspect_asset", "Preview original SVG text, resize a base64 PNG/JPEG/WebP or extract up to 12 "
              "pages of base64 PDF text. Supply source or one private scratch filename.",
              {"format": {"type": "string", "enum": ["svg", "image", "pdf"]},
               "source": string, "filename": string}, optional=("source", "filename")),
         tool("inspect_draft", "Read JSON Pointer path (empty=root), optional literal search or keys/count. "
-             "Returns draft revision. Use run_draft_code for JSON projections, grouping, filtering and sorting.",
+             "Returns draft revision. Set stage_fields=true for read-only structured repair or review inputs. "
+             "Use run_draft_code for JSON projections, grouping, filtering and sorting.",
              {"path": string, "operation": {"type": "string", "enum": ["read", "keys", "count"]},
-              "find": string, "offset": integer}, optional=("path", "operation", "find", "offset")),
+              "find": string, "offset": integer, "stage_fields": {"type": "boolean"}},
+             optional=("path", "operation", "find", "offset", "stage_fields")),
         tool("patch_draft", "Preview or apply one exact unique text substitution at a JSON Pointer, or undo "
              "the last applied change. Use revision from inspect_draft. Changes affect the private draft only. "
              "In structured stages return corresponding edits in the required response as well.",
