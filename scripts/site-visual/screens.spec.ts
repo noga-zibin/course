@@ -165,9 +165,9 @@ for(const status of ['ranked','started','not_played','rejected']){
 const daily={
   day:'2026-12-18',streak:0,best_streak:11,counted_today:false,freezes:1,max_freezes:3,
   freeze_price:5,lost_streak:8,revive_until:'2026-12-19',revive_price:10,
-  missions:['moves','computer_win','friend_move','people_moves','people_win'].map((id,i)=>({
-    id,target:1,reward:i+1,done:i<2,progress:i<2?1:0,
-  })),token_balance:50,rewards_eligible:true,bonus:{reward:10,done:false,paid:false},
+  missions:['moves','games','computer_win','people_finish','people_win'].map((id,i)=>({
+    id,target:[5,2,1,1,1][i],reward:i>=3?1:0,done:i<2,progress:i===0?5:i===1?2:0,
+  })),weekly_social:{target:3,progress:2,reward:5,paid:false},token_balance:50,rewards_eligible:true,bonus:{reward:2,done:false,paid:false},
 };
 
 test('returning player checks progress, revives a streak, buys a freeze and checks weekly standings',async({page,request})=>{
@@ -189,6 +189,9 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   await page.getByTestId('welcome-back-dismiss').click();
   await page.getByTestId('daily-badge').click();
   await expect(page.getByTestId('mission-moves')).toBeInViewport();
+  await expect(page.getByTestId('mission-games')).toContainText('Play 2 different games');
+  await expect(page.getByTestId('mission-people_finish')).toContainText('Finish a multiplayer match');
+  await expect(page.getByTestId('weekly-social')).toContainText('2/3');
   await page.getByTestId('daily-revive').getByRole('button').click();
   await expect(page.getByTestId('daily-streak')).toContainText('8-day streak');
   await page.getByTestId('daily-buy-freeze').click();

@@ -195,6 +195,7 @@ for(const [mode,text] of Object.entries({
       await page.getByTestId('welcome-back-dismiss').click();
       await page.getByTestId('daily-badge').click();
       await expect(page.getByTestId('mission-moves')).toContainText(mode==='counted'?'5/5':'2/5');
+      await expect(page.getByTestId('weekly-social')).toContainText(mode==='counted'?'You earned 5 tokens':'1/3');
       await expect(page.getByTestId('daily-bonus')).toContainText(mode==='counted'?'Bonus +4':'Finish every mission');
     }
     if(['random','pending','rematch'].includes(mode)){

@@ -67,6 +67,7 @@ test('record data carries totals, streak and the per-game breakdown', () => {
       lost_streak: 0, revive_until: null, revive_price: 30,
       missions: [{id: 'moves', target: 5, reward: 0, progress: 5, done: true}],
       token_balance: 10, rewards_eligible: true,
+      weekly_social: {progress: 1, target: 3, reward: 5, paid: false},
       bonus: {reward: 2, done: false, paid: false},
     },
     pass: {

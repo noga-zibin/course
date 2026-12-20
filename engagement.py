@@ -13,22 +13,25 @@ import datetime as dt
 # Mission id, target and token reward. Only games against other people pay, and
 # only to verified accounts: single-player matches run on the player's device and
 # have no token authority (docs/match-kinds.md).
+DAILY_GAME_TARGET = 2
 MISSIONS = (
     ("moves", 5, 0),
+    ("games", DAILY_GAME_TARGET, 0),
     ("computer_win", 1, 0),
-    ("people_moves", 3, 1),
-    ("friend_move", 1, 0),
+    ("people_finish", 1, 1),
     ("people_win", 1, 1),
 )
 # Extra for finishing every mission in a day, to accounts whose games against
 # people were paid.
 ALL_MISSIONS_BONUS = 2
+WEEKLY_FRIEND_TARGET = 3
+WEEKLY_FRIEND_REWARD = 5
 FREEZE_PRICE = 10          # one day's login reward
 REVIVE_PRICE = 30          # three days' worth
 MAX_FREEZES = 2
 FREEZE_EVERY_DAYS = 7      # a free freeze for each week of streak
 REVIVE_WINDOW_DAYS = 3     # after the first missed day
-# A won match shorter than this counts for nothing, so an instant resignation
+# A finished match shorter than this counts for nothing, so an instant resignation
 # cannot be traded between accounts.
 MIN_MOVES_FOR_WIN = 4
 
@@ -64,7 +67,7 @@ def roll(state: dict | None, today: dt.date) -> dict:
         state.setdefault(key, default)
     monday = week_of(today)
     if state.get("week") != monday:
-        state.update(week=monday, points=0, seconds=0)
+        state.update(week=monday, points=0, seconds=0, weekly_friends=[], social_paid=False)
     if state.get("day") != today.isoformat():
         state.update(day=today.isoformat(), progress={}, eligible_progress={}, done=[], paid=[], bonus=False, played=[])
     # A second lapse can occur while the first one is still revivable.
@@ -90,7 +93,7 @@ def roll(state: dict | None, today: dt.date) -> dict:
 
 
 def record(state: dict | None, today: dt.date, events: dict[str, int],
-           pays: bool = True, seconds: int = 0) -> tuple[dict, int]:
+           pays: bool = True, seconds: int = 0, *, friend_ids: frozenset[str] = frozenset()) -> tuple[dict, int]:
     """Add mission progress. Returns the new state and the tokens newly earned.
     [pays] says whether this activity may earn tokens. Each mission finished is one
     weekly point, remembered with [seconds], the time since midnight, so that
@@ -104,6 +107,13 @@ def record(state: dict | None, today: dt.date, events: dict[str, int],
     paid = list(state.get("paid", []))
     eligible = dict(state.get("eligible_progress", {}))
     earned = 0
+    # Only verified multiplayer moves can advance the separate weekly challenge.
+    if pays and events.get("moves") and friend_ids and not state.get("social_paid"):
+        friends = sorted(friend_ids.union(state.get("weekly_friends", [])))[:WEEKLY_FRIEND_TARGET]
+        state["weekly_friends"] = friends
+        if len(friends) == WEEKLY_FRIEND_TARGET:
+            state["social_paid"] = True
+            earned += WEEKLY_FRIEND_REWARD
     for mission, target, reward in MISSIONS:
         amount = events.get(mission, 0)
         if amount <= 0:
@@ -179,6 +189,10 @@ def view(state: dict | None, today: dt.date) -> dict:
         "lost_streak": state["lost"],
         "revive_until": until,
         "revive_price": REVIVE_PRICE,
+        "weekly_social": {
+            "target": WEEKLY_FRIEND_TARGET, "reward": WEEKLY_FRIEND_REWARD,
+            "progress": len(state.get("weekly_friends", [])), "paid": bool(state.get("social_paid")),
+        },
         "bonus": {"reward": ALL_MISSIONS_BONUS, "done": len(state["done"]) == len(MISSIONS),
                   "paid": bool(state.get("bonus"))},
         "missions": [{
@@ -200,9 +214,14 @@ def merge(first: dict | None, second: dict | None, today: dt.date) -> dict:
     merged["paid"] = sorted(set(a.get("paid", ())) | set(b.get("paid", ())))
     merged["bonus"] = bool(a.get("bonus") or b.get("bonus"))
     merged["played"] = sorted(set(a.get("played", ())) | set(b.get("played", ())))
+    merged["social_paid"] = bool(a.get("social_paid") or b.get("social_paid"))
+    merged["weekly_friends"] = sorted(set(a.get("weekly_friends", ())) |
+                                      set(b.get("weekly_friends", ())))[:WEEKLY_FRIEND_TARGET]
     for key in ("progress", "eligible_progress"):
         merged[key] = {name: min(target, a.get(key, {}).get(name, 0) + b.get(key, {}).get(name, 0))
                        for name, target, _ in MISSIONS}
+    # The same game played on both accounts counts once.
+    merged["progress"]["games"] = min(DAILY_GAME_TARGET, len(merged["played"]))
     merged["done"] = [name for name, target, _ in MISSIONS if merged["progress"][name] >= target]
     merged["points"] = a["points"] + b["points"] - len(a["done"]) - len(b["done"]) + len(merged["done"])
     merged["seconds"] = a["seconds"] + b["seconds"]

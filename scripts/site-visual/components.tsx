@@ -360,6 +360,7 @@ function EdgeState({mode,p,match}){
       if(path==='/users/me/daily')return {day:'2026-12-19',rewards_eligible:true,streak:6,
         counted_today:mode==='counted',lost_streak:0,best_streak:8,freezes:1,max_freezes:2,
         missions:[{id:'moves',target:5,progress:mode==='counted'?5:2,done:mode==='counted',reward:3}],
+        weekly_social:{target:3,progress:mode==='counted'?3:1,reward:5,paid:mode==='counted'},
         bonus:{done:mode==='counted',paid:mode==='counted',reward:4},
         token_balance:42,freeze_price:10};
       if(path.endsWith('/vote'))return {game_id:match.game_id,my_vote:body?.vote??null,ratings:10,percent_up:90};

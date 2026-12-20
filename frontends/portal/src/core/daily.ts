@@ -10,6 +10,7 @@ export interface DailyStatus {
   freezes: number; max_freezes: number; freeze_price: number;
   lost_streak: number; revive_until: string | null; revive_price: number;
   missions: Mission[]; token_balance: number; rewards_eligible: boolean;
+  weekly_social: { progress: number; target: number; reward: number; paid: boolean };
   bonus: { reward: number; done: boolean; paid: boolean };
 }
 
@@ -31,10 +32,10 @@ type Format = (source: string, params?: Record<string, any>) => string;
 
 export function missionLabel(mission: Pick<Mission, 'id' | 'target'>, format: Format): string {
   if (mission.id === 'moves') return format('Make {count} moves', {count: mission.target});
-  if (mission.id === 'computer_win') return format('Win a game against the computer');
-  if (mission.id === 'people_moves') return format('Make {count} moves against people', {count: mission.target});
-  if (mission.id === 'friend_move') return format('Make a move in a game with a friend');
-  if (mission.id === 'people_win') return format('Win a game against people');
+  if (mission.id === 'games') return format('Play {count} different games', {count: mission.target});
+  if (mission.id === 'computer_win') return format('Beat the computer');
+  if (mission.id === 'people_finish') return format('Finish a multiplayer match');
+  if (mission.id === 'people_win') return format('Win a multiplayer match');
   return mission.id;
 }
 

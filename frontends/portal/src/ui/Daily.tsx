@@ -58,6 +58,7 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
     });
   }, [daily]);
   if (!daily) return null;
+  const social = daily.weekly_social;
   const finished = daily.missions.filter(mission => mission.done).length;
   const buy = (what: 'freeze' | 'revive') => perform(() => run(async () => {
     const updated: DailyStatus = await p.actions.request('POST', `/users/me/daily/${what}`, {});
@@ -90,8 +91,21 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
       <View testID="daily-bonus" style={[styles.bonus, daily.bonus.done && styles.bonusDone]}>
         <Copy style={{fontWeight: '700'}}>{`🎁 ${bonusLabel(daily, copyText)}`}</Copy>
       </View>
-      <Copy small muted>{daily.rewards_eligible ? copyText('Tokens are paid when your opponents are also signed in with Google, email or phone.')
-        : copyText('Log in with Google, email or phone to earn mission tokens.')}</Copy>
+      <Copy small muted>{copyText('Wins and finishes count after 4 total moves. Stay until the end to earn credit.')}</Copy>
+      {social && <View testID="weekly-social" style={[styles.bonus, {gap: 6}, social.paid && styles.bonusDone]}>
+        <Copy style={{fontWeight: '700'}}>{`🤝 ${copyText('Weekly social challenge')}`}</Copy>
+        <Row style={{justifyContent: 'space-between', flexWrap: 'nowrap'}}>
+          <Copy style={{flexShrink: 1}}>{copyText('Play with {count} different friends', {count: social.target})}</Copy>
+          <Copy small muted>{`${social.progress}/${social.target}`}</Copy>
+        </Row>
+        <View style={styles.track}><View style={[styles.fill, {width: `${100 * social.progress / social.target}%`}]}/></View>
+        <Copy small>{social.paid
+          ? copyText('✅ You earned {count} tokens this week.', {count: social.reward})
+          : copyText('Make a move with each friend to earn {count} tokens.', {count: social.reward})}</Copy>
+        <Copy small muted>{copyText('Resets Mondays at midnight UTC.')}</Copy>
+      </View>}
+      <Copy small muted>{daily.rewards_eligible ? copyText('For tokens and weekly progress, everyone in the match must be signed in with Google, email or phone.')
+        : copyText('Log in with Google, email or phone to earn tokens and weekly progress.')}</Copy>
       {daily.lost_streak > 0 && <View testID="daily-revive" style={styles.lost}>
         <Copy style={{fontWeight: '700'}}>{reviveLabel(daily, copyText)}</Copy>
         <Row><Button compact disabled={!canRevive(daily) || pending || !p.network} onPress={() => buy('revive')}>

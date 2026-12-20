@@ -7446,7 +7446,7 @@ class GamePlatform:
         return self._clock().astimezone(dt.timezone.utc).date()
 
     def _record_daily(self, user_id: str, events: dict[str, int], *, match_id: str,
-                      pays: bool, game_id: str) -> None:
+                      pays: bool, game_id: str, opponents: tuple[str, ...] = ()) -> None:
         """Add mission progress, paying a verified account for newly finished
         paying missions. Saves only when something changed."""
         user = self._store.get_user(user_id)
@@ -7454,17 +7454,21 @@ class GamePlatform:
             return
         now = self._clock().astimezone(dt.timezone.utc)
         today = now.date()
-        before = engagement.roll(user.daily, today)["points"]
+        before = engagement.roll(user.daily, today)
+        new_game = events.get("moves") and game_id not in before.get("played", [])
+        if new_game:
+            events = {**events, "games": 1}
         state, earned = engagement.record(
             user.daily, today, events, pays=pays and bool(user.linked_accounts),
-            seconds=now.hour * 3600 + now.minute * 60 + now.second)
-        if state["points"] != before:
+            seconds=now.hour * 3600 + now.minute * 60 + now.second,
+            friend_ids=user.friend_ids.intersection(opponents) - {user_id})
+        if state["points"] != before["points"]:
             board = self._week_board(state["week"])
             self._store.put_leaderboard(board, engagement.ranked_week(
                 self._store.get_leaderboard(board), user.id, state["points"], state["seconds"]))
         # The account remembers today's games, so each counts the player once a
         # day without reading the game's document on every move.
-        if events.get("moves") and game_id not in state.get("played", []):
+        if new_game:
             self._record_weekly_player(game_id, user.id, today)
             state["played"] = [*state.get("played", []), game_id][-200:]
         if state == user.daily and not earned:
@@ -7475,7 +7479,7 @@ class GamePlatform:
     def _record_match_missions(
         self, previous: Match, match: Match, payout_order: dict[int, int | Fraction] | None,
     ) -> None:
-        """Credit the moves just made and, when the match just ended, its winner."""
+        """Credit moves and, on completion, the remaining players and winners."""
         people = match.effective_match_kind == "multiplayer"
         humans = [s.user_id for s in match.seats if s.kind == "human" and s.user_id]
         made: dict[str, int] = {}
@@ -7485,25 +7489,25 @@ class GamePlatform:
             if move.made_by_user_id is not None and move.made_by_user_id in humans:
                 made[move.made_by_user_id] = made.get(move.made_by_user_id, 0) + 1
         winners: set[str] = set()
+        finishers = ()
         if previous.status != "over" and match.status == "over" and self._enough_mission_moves(match):
+            if people:
+                finishers = match.active_human_user_ids
             order = ratings.result_order(match, payout_order) or {}
             best = max(order.values(), default=0)
             places = {index for index, place in order.items() if best and place == best}
             # Everyone sharing first place in a match nobody else is in is not a win.
             if len(places) < len(match.seats):
                 winners = {s.user_id for s in match.seats if s.player_index in places and s.user_id}
-        for user_id in dict.fromkeys([*made, *winners]):
+        for user_id in dict.fromkeys([*made, *finishers, *winners]):
             events: dict[str, int] = {}
             count = made.get(user_id, 0)
             others = [other for other in humans if other != user_id]
             if count:
                 events["moves"] = count
             if people and others:
-                if count:
-                    events["people_moves"] = count
-                    user = self._store.get_user(user_id)
-                    if user is not None and user.friend_ids.intersection(others):
-                        events["friend_move"] = 1
+                if user_id in finishers:
+                    events["people_finish"] = 1
                 if user_id in winners:
                     events["people_win"] = 1
             elif user_id in winners and any(s.kind == "computer" for s in match.seats):
@@ -7514,7 +7518,7 @@ class GamePlatform:
                 for other in others
             )
             self._record_daily(user_id, events, match_id=match.id, pays=people and verified,
-                               game_id=match.game_id)
+                               game_id=match.game_id, opponents=match.active_human_user_ids if people else ())
 
     @staticmethod
     def _enough_mission_moves(match: Match) -> bool:
