@@ -36,8 +36,25 @@ def stale_chat_frame(key, image):
         # blue diamond in the first game cover. The Play button can be
         # below the fold on a guest phone.
         scale = 3 if image.width==1179 else 2 if image.width in (1640,2752) else 1
-        area=image.crop((104*scale, 210*scale, 198*scale, 600*scale)).convert('RGB')
-        return sum(b>125 and b-r>42 and g-r>26 for r,g,b in area.getdata())<15*scale**2
+        # PageContent centers the column in landscape. On phones the
+        # guest sign-in panel pushes the cover below the old 600dp limit.
+        phone = image.width // scale == 393
+        if key == 'platform-saved-welcome':
+            top, bottom = (510, 675) if phone else (410, 565)
+        else:
+            top, bottom = (360, 490) if phone else (310, 455)
+        area = image.crop((120*scale, top*scale, 260*scale, bottom*scale))
+        area = area.convert('RGB').resize((140, bottom-top), Image.Resampling.BOX)
+        # Require the four tips of the 40dp outline. A blue link or a
+        # player count alone must never stand in for the cover.
+        blue = {(i % area.width, i // area.width) for i, (r, g, b) in enumerate(area.getdata())
+                if b > 125 and b-r > 42 and g-r > 26}
+        if len(blue) < 15:
+            return True
+        xs, ys = zip(*blue)
+        cx, cy = (min(xs)+max(xs))/2, (min(ys)+max(ys))/2
+        return not all(any(abs(x-cx-dx) <= 3 and abs(y-cy-dy) <= 3 for x, y in blue)
+                       for dx, dy in ((-19, 0), (19, 0), (0, -19), (0, 19)))
     if key == 'messages':
         # Each populated inbox row has a light avatar on the left.
         scale = 3 if image.width == 1179 else 2

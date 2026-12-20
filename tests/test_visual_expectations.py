@@ -196,3 +196,22 @@ def test_ios_catalog_requires_the_first_game_card():
             with Image.open(path) as image:
                 assert not notice.stale_chat_frame(key, image), path
                 assert notice.stale_chat_frame(key, Image.new("RGB", image.size, '#111827'))
+
+    # Exercise the real simulator resolutions and the shifted PageContent
+    # origins. A same-color underline or an incomplete cover must fail.
+    from PIL import ImageDraw
+    for width, height, scale, key, x, y in [
+        (393, 852, 3, 'platform-saved-welcome', 160, 634),
+        (1376, 1032, 2, 'platform-saved-welcome', 228, 525),
+        (1376, 1032, 2, 'catalog', 228, 414),
+    ]:
+        frame = Image.new('RGB', (width*scale, height*scale), '#111827')
+        draw = ImageDraw.Draw(frame)
+        points = [((x+dx)*scale, (y+dy)*scale) for dx, dy in
+                  [(-19, 0), (0, -19), (19, 0), (0, 19), (-19, 0)]]
+        draw.line([points[0], points[2]], fill='#55ccff', width=scale)
+        assert notice.stale_chat_frame(key, frame)
+        draw.line(points[:3], fill='#55ccff', width=scale)
+        assert notice.stale_chat_frame(key, frame)
+        draw.line(points[2:], fill='#55ccff', width=scale)
+        assert not notice.stale_chat_frame(key, frame)
