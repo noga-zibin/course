@@ -36,6 +36,7 @@ test('canonical owner explicitly starts a preserved private computer draft and c
   await expect(page.getByText('Ready to start with 2 players.',{exact:true})).toBeVisible();
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
   for(const name of ['Join match','Share link','Copy code'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
+  await expect(page.getByTestId('private-start-card')).toBeInViewport({ratio:1});
   expect(starts).toEqual([]);
   if(isMobile)await start.tap();else await start.click();
   await expect(page.getByRole('button',{name:'Advance',exact:true})).toBeVisible();
@@ -44,12 +45,16 @@ test('canonical owner explicitly starts a preserved private computer draft and c
   await page.getByRole('button',{name:'Advance',exact:true}).click();
   await expect(page.getByText('Accepted moves 2',{exact:true})).toBeVisible();
   await ensureMatchMenuOpen(page);
-  await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
+  const pending=page.getByText('Saved locally · waiting to sync',{exact:true});
+  await expect(pending).toBeVisible();
+  await pending.scrollIntoViewIfNeeded();
+  await expect(pending).toBeInViewport({ratio:1});
 });
 
 test('another account cannot start a cached private draft',async({page,request})=>{
   const {starts}=await fixture(page,request,false);await page.goto(`/portal#match=${id}`);
   await expect(page.getByText('Ready to start with 2 players.',{exact:true})).toBeVisible();
+  await expect(page.getByTestId('private-start-card')).toHaveCount(0);
   for(const name of ['Start match','Join match','Share link'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
   await expect(page.getByTestId('game-stage')).toHaveCount(0);expect(starts).toEqual([]);
 });
