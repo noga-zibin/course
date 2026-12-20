@@ -6,6 +6,7 @@ async function openMore(page:Page,name:string){await page.getByRole('button',{na
 
 async function showStoreControl(control: Locator) {
   await control.evaluate(node => node.scrollIntoView({block: 'center', inline: 'nearest'}));
+  await expect(control).toBeVisible();
   await expect(control).toBeInViewport({ratio: 1});
 }
 

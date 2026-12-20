@@ -1,11 +1,32 @@
 import {selectDrawerItem,checkDrawer,createUser} from './helpers';
+import fs from 'node:fs';
+import path from 'node:path';
 import {createHash, randomBytes} from 'node:crypto';
 import {test,expect,type Page} from '@playwright/test';
 import {seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 
 test.use({locale:'en-US'});
 
-test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Authentication acceptance uses only a disposable loopback server.');});
+// Keep the account backdrop independent of games created by other test files.
+const starter=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bundled-tictactoe.json'),'utf8'));
+const cover=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8')).images[0].svg;
+test.beforeEach(async({baseURL,context})=>{
+  if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Authentication acceptance uses only a disposable loopback server.');
+  const {id,name,version,description,allowed_player_counts,renderer_type}=starter;
+  const cover_url=`/games/${id}/versions/${version}/cover`;
+  const card={id,name,version,description,allowed_player_counts,renderer_type,cover_url};
+  await context.route('**/v2/games/carousels',route=>route.fulfill({json:[
+    {id:'new',title:'New Games',has_games:true},{id:'popular',title:'Popular Games',has_games:true},
+  ]}));
+  await context.route('**/v2/games/carousels/{new,popular}?*',route=>route.fulfill({json:{items:[card],next_cursor:null}}));
+  await context.route('**'+cover_url,route=>route.fulfill({contentType:'image/svg+xml',body:cover}));
+});
+
+async function waitForAccountCatalog(page:Page){
+  const art=page.getByTestId('category-new').getByRole('img',{name:starter.name,exact:true});
+  await art.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  await expect(art).toBeInViewport();
+}
 
 test('login initially focuses the heading and leaves the bug icon unhighlighted', async ({page, browserName}, info) => {
   await verifiedSignInFixtures(page, []);
@@ -167,7 +188,7 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await continueGuest.scrollIntoViewIfNeeded();
   await expect(continueGuest).toBeEnabled();
   await expect(continueGuest).toBeInViewport({ratio:1});
-  await continueGuest.click();
+  await continueGuest.click().then(()=>waitForAccountCatalog(page));
   const user=await(await created).json();
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('Loading games…',{exact:true})).toHaveCount(0);
@@ -195,7 +216,7 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
   await page.route(`**/users/${user.id}`,async route=>{const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),token_balance:balance,is_verified:balance>0,free_tokens_granted:balance>0?10:0,last_token_grant_day:balance>0?new Date().toISOString().slice(0,10):null}});});
   await page.route(`**/auth/${method}/start`,route=>route.fulfill({json:{verification_id:'fixture-verification'}}));
   await page.route(`**/auth/${method}/verify`,route=>{balance=10;user.linked=[{kind:method,identifier}];return route.fulfill({json:{...user,user_id:user.id,token_balance:balance,is_verified:true,free_tokens_granted:10,last_token_grant_day:new Date().toISOString().slice(0,10),linked_accounts:user.linked}});});
-  await page.goto('/portal');await selectDrawerItem(page,'account');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));await selectDrawerItem(page,'account');
   await expect(page.getByRole('button',{name:'Continue with: Guest',exact:true})).toHaveCount(0);
   const confirmation=await openLinkConfirmation(page);
   await expect(confirmation).toContainText('same BuildPlay account');
@@ -217,6 +238,10 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
       await number.fill('123');
       await page.getByRole('button',{name:'Send code',exact:true}).click();
       const error=page.getByTestId('verification-request-error');
+      const retry=page.getByRole('button',{name:'Send code',exact:true});
+      await retry.scrollIntoViewIfNeeded();
+      await expect(retry).toBeInViewport({ratio:1});
+      await expect(error).toBeInViewport({ratio:1});
       await expect(error).toHaveText('Enter a valid phone number. For another country, include + and the country code.');
       expect(await error.evaluate(node=>node.previousElementSibling?.querySelector('input')?.getAttribute('aria-label'))).toBe(label);
       expect(authCalls).toEqual([]);
@@ -244,8 +269,12 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(user.display_name));
     expect(authCalls.filter(call=>call.path.endsWith('/verify')).at(-1)?.caller).toBe(user.id);
     await selectDrawerItem(page,'account');
-    await expect(page.getByText(identifier,{exact:true})).toBeVisible();
     await expect(page.getByRole('dialog').getByText(/ · 10 tokens$/)).toBeVisible();
+    await expect(page.getByRole('dialog').getByText(/ · 10 tokens$/)).toBeInViewport({ratio:1});
+    const linkedIdentity=page.getByText(identifier,{exact:true});
+    await linkedIdentity.scrollIntoViewIfNeeded();
+    await expect(linkedIdentity).toBeVisible();
+    await expect(linkedIdentity).toBeInViewport({ratio:1});
     await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
   }
   await page.screenshot({path:info.outputPath(`linked-${method}-same-account.png`)});
@@ -276,7 +305,7 @@ test('phone login uses the selected country without looking up the network count
 test('verified-account Google linking requires confirmation, ignores closed callbacks, and links the current account',async({page,request})=>{
   const user=await createUser(request,'Verified auth fixture');user.linked=[{kind:'email'}];await seedAccounts(page,[user]);await verifiedSignInFixtures(page,[user]);
   const requests:{caller:string|undefined;body:any}[]=[];page.on('request',request=>{if(new URL(request.url()).pathname==='/auth/google')requests.push({caller:request.headers()['x-user-id'],body:request.postDataJSON()});});
-  await page.goto('/portal');await selectDrawerItem(page,'account');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));await selectDrawerItem(page,'account');
   const confirmation=await openLinkConfirmation(page);
   await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();expect(requests).toHaveLength(0);
   expect(await page.evaluate(()=>(window as any).__testGoogle.callbacks.length)).toBe(0);
@@ -324,7 +353,7 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await seedAccounts(page,[user]);
   await verifiedSignInFixtures(page,[user]);
   await page.route('**/auth/config',route=>route.fulfill({json:{oauth_providers:['github','discord']}}));
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   await expect(page.getByText(/^(Email|Phone number|Discord) \(0\)$/)).toHaveCount(0);
   for(const label of ['Google (2)','GitHub (1)','Microsoft (1)']){
@@ -333,6 +362,8 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await expect(page.getByText('github-fixture',{exact:true})).toBeVisible();
   await expect(page.getByText('microsoft-fixture',{exact:true})).toBeVisible();
   const remove=page.getByRole('button',{name:'Unlink Google · two@example.test'});
+  await remove.evaluate(node=>node.scrollIntoView({block:'center'}));
+  await expect(remove).toBeInViewport({ratio:1});
   await remove.click();
   await expect(page.getByRole('dialog')).toContainText('create a new account');
   await expect(page.getByRole('dialog')).toContainText('Link a verified login');
@@ -342,7 +373,10 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await page.getByRole('button',{name:'Unlink login',exact:true}).click();
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
   expect(removed).toEqual([{kind:'google',identifier:'two'}]);
-  await expect(page.getByText('one@example.test',{exact:true})).toBeVisible();
+  const remaining=page.getByText('one@example.test',{exact:true});
+  await remaining.scrollIntoViewIfNeeded();
+  await expect(remaining).toBeVisible();
+  await expect(remaining).toBeInViewport({ratio:1});
   await expect(remove).toHaveCount(0);
 });
 
@@ -358,7 +392,7 @@ test('verified link asks before merging and lets the player stay or switch witho
     actions.push(action);
     return route.fulfill({contentType:'application/json',body:JSON.stringify(action==='keep'?null:{...bob,user_id:bob.id,linked_accounts:bob.linked})});
   });
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await page.evaluate(()=>(window as any).__testGoogle.token='other');
   for(const [index,label] of ['Stay on current account','Sign out and switch accounts'].entries()){
     await selectDrawerItem(page,'account');
@@ -383,7 +417,7 @@ test('verified link asks before merging and lets the player stay or switch witho
 
 test('switching saved accounts requires logout and explicit signed-out state survives reload',async({page,request})=>{
   const alice=await createUser(request,'Logout Alice fixture'),bob=await createUser(request,'Saved Bob fixture');
-  await seedAccounts(page,[alice,bob]);await verifiedSignInFixtures(page,[alice,bob]);await page.goto('/portal');
+  await seedAccounts(page,[alice,bob]);await verifiedSignInFixtures(page,[alice,bob]);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   await expect(page.getByRole('button',{name:`Sign in as ${bob.display_name}`,exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Log out',exact:true}).click();
@@ -392,7 +426,7 @@ test('switching saved accounts requires logout and explicit signed-out state sur
   await expect(page.getByRole('button',{name:`Sign in as ${bob.display_name}`,exact:true})).toBeVisible();
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((item:any)=>item.id))).toEqual([bob.id]);
   expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe('visitor');
-  await page.getByRole('button',{name:`Sign in as ${bob.display_name}`,exact:true}).click();
+  await page.getByRole('button',{name:`Sign in as ${bob.display_name}`,exact:true}).click().then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name));
   await selectDrawerItem(page,'account');await expect(page.getByRole('heading',{name:bob.display_name,exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:`Sign in as ${alice.display_name}`,exact:true})).toHaveCount(0);
@@ -417,7 +451,7 @@ test('app login confirms the selected account and leaves a direct return link', 
   await page.goto(login.pathname + login.hash);
   await page.evaluate(id => { (window as any).__testGoogle.token = id; }, user.id);
   const signup = page.waitForRequest(req => req.method()==='POST' && new URL(req.url()).pathname==='/auth/google');
-  await page.getByRole('button', {name: 'Test Google sign-in', exact: true}).click();
+  await page.getByRole('button', {name: 'Test Google sign-in', exact: true}).click().then(()=>waitForAccountCatalog(page));
   expect((await signup).postDataJSON().invite_token).toBe('app-login-match-invite');
   const confirm = page.getByRole('button', {name: `Continue as ${user.display_name}`, exact: true});
   await expect(confirm).toBeVisible();
@@ -446,10 +480,10 @@ test('linking Google survives reload when translation downloads fill browser sto
   const guest=await createUser(request,'Browser quota guest');
   await seedAccounts(page,[guest]);
   await verifiedSignInFixtures(page,[guest]);
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
-  await page.getByRole('button',{name:'Link a verified login',exact:true}).click();
-  await page.getByRole('button',{name:'Confirm link',exact:true}).click();
+  const confirmation=await openLinkConfirmation(page);
+  await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await page.evaluate(id=>{
     const cache='game-platform.i18n-bundle.v1:de';
     localStorage.setItem(cache,JSON.stringify({download:'x'.repeat(4096)}));
@@ -467,7 +501,7 @@ test('linking Google survives reload when translation downloads fill browser sto
     const accounts=JSON.parse(localStorage.getItem('game-platform.accounts.v1')!);
     return accounts.some((account:any)=>account.linked?.some((login:any)=>login.kind==='google'));
   })).toBe(true);
-  await page.reload();
+  await page.reload().then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   await expect(page.getByText(/Verified account ·/)).toBeVisible();
 });
@@ -491,7 +525,7 @@ test('GitHub linking completes in a fresh tab with the original account',async({
     user.linked.push({kind:'github',identifier:'fixture-github'});
     await route.fulfill({json:{...user,user_id:user.id,linked_accounts:user.linked}});
   });
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   const confirmation=await openLinkConfirmation(page);
   await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
@@ -522,18 +556,23 @@ test('an emailed account link returns to the requesting player',async({page,requ
     user.linked.push({kind:'email',identifier:'linked@example.test'});
     await route.fulfill({json:{...user,user_id:user.id,linked_accounts:user.linked}});
   });
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
-  await page.getByRole('button',{name:'Link a verified login',exact:true}).click();
-  await page.getByRole('button',{name:'Confirm link',exact:true}).click();
+  const confirmation=await openLinkConfirmation(page);
+  await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   await page.getByRole('textbox',{name:'Email',exact:true}).fill('linked@example.test');
   await page.getByRole('button',{name:'Email me a sign-in link',exact:true}).click();
   await expect(page.getByText(/Check your email for your sign-in link/)).toBeVisible();
   await page.goto('about:blank');
   await page.goto('/portal#link-email=email-proof');
+  const email=page.getByText('linked@example.test',{exact:true});
+  await email.evaluate(node=>node.scrollIntoView({block:'center'}));
+  await expect(email).toBeInViewport({ratio:1});
   await expect(page.getByText('Email (1)',{exact:true})).toBeVisible();
+  await expect(page.getByText('Email (1)',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByText('Discord (1)',{exact:true})).toBeVisible();
+  await expect(page.getByText('Discord (1)',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
 });
 
@@ -598,7 +637,7 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
   await button.click();
   await expect(page.getByText('Google sign-in could not be completed. Try again.')).toBeVisible();
   await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
-  await button.click();
+  await button.click().then(()=>waitForAccountCatalog(page));
   await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
   await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true}))
     .toHaveAccessibleDescription(user.display_name));
@@ -639,7 +678,7 @@ test('a dedicated review address signs in directly without a code or personal li
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
   await login.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   await login.getByRole('textbox',{name:'Email',exact:true}).fill('fixture@review.buildplay.fun');
-  await login.getByRole('button',{name:'Log in',exact:true}).click();
+  await login.getByRole('button',{name:'Log in',exact:true}).click().then(()=>waitForAccountCatalog(page));
   await expect(login).toHaveCount(0);
   await selectDrawerItem(page,'account');
   await expect(page.getByText('Shared review account. Use test data only.')).toBeVisible();
