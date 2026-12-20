@@ -6,7 +6,8 @@ export * from '@playwright/test';
 const directory=path.resolve(__dirname,'../../../evidence');
 const totals:any={};
 const linked=new Map<string,Set<string>>();
-const seen=new Set<string>();
+// Two accounts can show the same modal over different drafts. Keep each tab’s evidence.
+let captured=new WeakMap<Page,Set<string>>();
 let current:{browser:Browser; primary:BrowserContext; existing:Set<BrowserContext>}|undefined;
 let number=0;
 
@@ -26,7 +27,7 @@ export const test=base.extend<{evidence:void}>({
   evidence:[async({page,browser},use,info)=>{
     const primary=page.context();
     current={browser,primary,existing:new Set(browser.contexts())};
-    seen.clear();number=0;
+    captured=new WeakMap();number=0;
     fs.mkdirSync(directory,{recursive:true});
     await page.context().exposeFunction('__bpCoverage',accumulate);
     await page.context().addInitScript(()=>{
@@ -207,6 +208,7 @@ async function capture(page:Page,line:number){
     }
   }
   const signature=signatureHash.digest('hex');
+  const seen=captured.get(page)??new Set<string>();
   if(seen.has(signature))return;
 
   const spec=path.basename(info.file,'.spec.ts');
@@ -256,6 +258,7 @@ async function capture(page:Page,line:number){
     }
   }
   seen.add(signature);
+  captured.set(page,seen);
   fs.writeFileSync(path.join(out,stem+'.jpg'),image);
   fs.writeFileSync(path.join(out,stem+'.json'),JSON.stringify({title:info.title,project:info.project.name,line,
     firstHits,sites:shot.sites,width:shot.width,height:shot.height,controls:shot.elements.length,labels:shot.labels,overflow:shot.overflow}));

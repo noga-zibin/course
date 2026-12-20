@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test';
-import {createGame, createUser, loginAs, selectDrawerItem, uniqueName} from './helpers';
+import {showFully, createGame, createUser, loginAs, selectDrawerItem, uniqueName} from './helpers';
 
 test('Build clears its history error after a successful retry',async({page,request})=>{
   const user=await createUser(request,uniqueName('Build history'));
@@ -99,7 +99,8 @@ test('Build remembers approval across conversations on this device until withdra
   await other.goto('/portal#build');
   await other.getByRole('textbox',{name:'What would you like to do?'}).fill('Please improve the contrast.');
   await other.getByRole('button',{name:'Start conversation',exact:true}).click();
-  await expect(other.getByRole('button',{name:'Allow and send',exact:true})).toBeVisible();
+  await showFully(other.getByRole('button',{name:'Allow and send',exact:true}));
+  await expect(other.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
   await other.close();
 
   await page.reload();
@@ -120,7 +121,7 @@ test('Build remembers approval across conversations on this device until withdra
   await expect(draft).toBeInViewport({ratio:1});
   for(const text of ['Use larger text on the board.','Show shorter move descriptions.']){
     const previous=page.getByText(text,{exact:true});
-    await previous.scrollIntoViewIfNeeded();
+    await showFully(page.getByRole('button',{name:'Delete conversation: '+text,exact:true}));
     await expect(previous).toBeInViewport({ratio:1});
   }
   await page.getByRole('button',{name:'Start conversation',exact:true}).click();
