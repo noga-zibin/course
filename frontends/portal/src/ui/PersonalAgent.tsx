@@ -20,6 +20,7 @@ function context(p:Portal,screen:string,room:string){
     turn:m.turn_of_player_indices,players:m.players.map(({user_id,player_index})=>({user_id,player_index})),
     state:m.state,move_schema:g?.game_schemas?.move}:undefined;
   const data={screen,room:room||undefined,locale:p.locale,game:p.selectedGameId,
+    favorites:p.savedGames.slice(0,20).map(game=>game.id),
     title:g?.name,description:g?.description?.slice(0,2000),board};
   if(JSON.stringify(data).length>32000&&board)board.move_schema=undefined;
   if(JSON.stringify(data).length>32000&&board)board.state=undefined;
@@ -110,7 +111,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
       try{
         const result:Conversation=await request('GET','/personal-agent');
         if(done||!current())return;
-        if(state&&result.version!==state.version&&!result.version){update({...state});return;}
+        if(state&&result.version!==state.version&&submitted.current===state.version){update({...state});return;}
         update(result);
         if(result.action&&submitted.current===result.version&&navigation.includes(result.action.kind)){
           submitted.current=null;

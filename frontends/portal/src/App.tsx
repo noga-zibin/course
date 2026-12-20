@@ -780,7 +780,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
           onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
             ? {...current,participants:count}:current)}
           play={()=>{setPickGame(v=>v+1);openConversation(call.room);}}/>}
-        {agent?.scope===chatScope&&p.personalAgent&&p.account&&<PersonalAgent key={chatScope} screen={screen} room={agent.room||(screen==='chats'?activeRoom||chat:'')}
+        {agent?.scope===chatScope&&p.personalAgent&&p.account&&<PersonalAgent key={chatScope} screen={gameVisible?'match':screen} room={agent.room||(screen==='chats'?activeRoom||chat:'')}
           discovery={agent.discovery} close={()=>setAgent(null)} openChat={openConversation}/>}
         {!agent&&!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
         {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}

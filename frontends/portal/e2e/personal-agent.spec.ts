@@ -7,10 +7,11 @@ test('personal agent asks first, opens from Games and closes over the same board
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),personal_agent:true}});
   });
-  let sends=0;
+  let sends=0,board:any;
   await page.route('**/personal-agent',async route=>{
     if(route.request().method()==='POST'){
       expect(route.request().postDataJSON().consent).toBe(true);
+      board=JSON.parse(route.request().postDataJSON().context).board;
       sends++;
     }
     await route.fulfill({json:{history:sends?[{role:'assistant',text:'Try a short game.'}]:[],busy:false,action:null}});
@@ -32,8 +33,13 @@ test('personal agent asks first, opens from Games and closes over the same board
   const url=page.url();
   await page.getByTestId('toolbar-agent').click();
   await expect(page.getByText('Try a short game.')).toBeVisible();
+  await page.getByPlaceholder('Ask me anything…').fill('Which move should I make?');
+  await page.getByRole('button',{name:'Send',exact:true}).click();
+  await expect.poll(()=>board?.move_count).toBe(0);
+  expect(board).not.toHaveProperty('logicState');
+  expect(board).not.toHaveProperty('single_player_state');
   await page.getByRole('button',{name:'Close dialog'}).click();
   await expect(cell).toBeVisible();
   expect(page.url()).toBe(url);
-  expect(sends).toBe(1);
+  expect(sends).toBe(2);
 });
