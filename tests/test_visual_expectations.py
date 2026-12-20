@@ -246,6 +246,8 @@ def test_ios_catalog_requires_the_first_game_card():
         (393, 852, 3, 'platform-saved-welcome', 160, 634),
         (1376, 1032, 2, 'platform-saved-welcome', 228, 525),
         (1376, 1032, 2, 'catalog', 228, 414),
+        (393, 852, 3, 'catalog', 160, 718),
+        (820, 1180, 2, 'catalog', 173, 635),
     ]:
         frame = Image.new('RGB', (width*scale, height*scale), '#111827')
         draw = ImageDraw.Draw(frame)

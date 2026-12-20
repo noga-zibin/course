@@ -110,6 +110,10 @@ export default function Paired(){
         if(state==='platform-saved-welcome'||state==='catalog'){
           await waitForLayout(()=>registered('Play Tic-tac-toe'),'visible catalog card');
         }
+        if(state==='catalog'||state.startsWith('today-')){
+          await waitForLayout(()=>registered('daily-seed-play')&&
+            registered('Share result')===(state==='today-ranked'),'daily challenge and result');
+        }
         if(state==='messages')await waitForLayout(
           ()=>globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews');
         if(state==='platform-reactions')await waitForLayout(

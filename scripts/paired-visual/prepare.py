@@ -179,6 +179,14 @@ for relative in ('service.ts','extra.tsx','pairedCases.tsx','src/ui/Chats.tsx',
     data=data.replace('const session='+fixed+'.getTime();','const session=Date.now();')
     path.write_text(data)
 
+# Challenge and streak countdowns use UTC deadlines. Pin the clock read on
+# mount as well as the interval tick, without changing the system timers.
+path=portal/'src/ui/Countdown.tsx'
+data=path.read_text()
+assert 'useState(Date.now)' in data and 'setNow(Date.now())' in data
+path.write_text(data.replace('useState(Date.now)', 'useState(Date.UTC(2026,11,19,10,15))')
+                    .replace('setNow(Date.now())', 'setNow(Date.UTC(2026,11,19,10,15))'))
+
 # Build and approvals use the shared formatter's default day. Without
 # this the same fixture switches to "Yesterday" partway through a run.
 path=Path('static/shared/activity-timestamp.js')

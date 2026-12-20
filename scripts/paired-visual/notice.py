@@ -59,7 +59,9 @@ def stale_chat_frame(key, image):
         if key == 'platform-saved-welcome':
             top, bottom = (510, 675) if phone else (410, 565)
         else:
-            top, bottom = (360, 490) if phone else (310, 455)
+            # Daily Challenge above Favorites can wrap the action row.
+            # Search for the full-size outline, excluding the smaller cover.
+            top, bottom = (360, 830) if phone else (310, 745)
         area = image.crop((120*scale, top*scale, 260*scale, bottom*scale))
         area = area.convert('RGB').resize((140, bottom-top), Image.Resampling.BOX)
         # Require the four tips of the 40dp outline. A blue link or a
@@ -68,10 +70,12 @@ def stale_chat_frame(key, image):
                 if b > 125 and b-r > 42 and g-r > 26}
         if len(blue) < 15:
             return True
-        xs, ys = zip(*blue)
-        cx, cy = (min(xs)+max(xs))/2, (min(ys)+max(ys))/2
-        return not all(any(abs(x-cx-dx) <= 3 and abs(y-cy-dy) <= 3 for x, y in blue)
-                       for dx, dy in ((-19, 0), (19, 0), (0, -19), (0, 19)))
+        # Start at a possible left tip and require the remaining three.
+        # Nearby text and multiple cards must not move the outline's center.
+        def near(x, y):
+            return any((x+dx,y+dy) in blue for dx in range(-3,4) for dy in range(-3,4))
+        return not any(near(x+38,y) and near(x+19,y-19) and near(x+19,y+19)
+                       for x,y in blue)
     if key == 'messages':
         # Each populated inbox row has a light avatar on the left.
         scale = 3 if image.width == 1179 else 2

@@ -29,13 +29,16 @@ export function services(state){
   const feed=[activity(room,7,'Good morning'),activity(group,4,'Who wants to play?','bea')];
   const result={kind:'win',rank:2,margin:1,moves:5,prize_tokens:20};
   const date=at.slice(0,10);
+  const status=state.startsWith('today-')?state.slice(6):'not_played';
   return {
     async reviewSubmit(){
       if(state.endsWith('-failed'))throw Error('Unable to send. Please try again.');
       return state.endsWith('-queued')?null:{id:'sample-123'};
     },
     dailySeedToday:async()=>({date,game_id:'bundled-tictactoe',game_version:1,game_name:starter.name,
-      seed:123,prize_pool_tokens:60,prizes:[30,20,10],status:state.slice(6),result,streak:{current:3,best:6}}),
+      seed:123,prize_pool_tokens:60,prizes:[30,20,10],status,participants:25,reset_at:'2026-12-20T05:00:00Z',
+      attempt_match_id:status==='not_played'?null:'sample-attempt',
+      result:status==='ranked'?result:null,streak:{current:3,best:6}}),
     dailySeedLeaderboard:async day=>({date,game_id:'bundled-tictactoe',game_name:starter.name,
       finalized:day==='yesterday',entries:day==='yesterday'?[{...result,user_id:'sample',display_name:'Sam',is_caller:true}]:[]}),
     loadSavedContacts:async()=>{if(state==='people-failed')throw Error('Unavailable');},
