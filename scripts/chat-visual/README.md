@@ -23,6 +23,8 @@ Run `gh workflow run site-visual.yml --ref main -f focus=all` for the browser su
 
 The visual workflow restores only public avatar PNGs from a pinned pre-migration revision into the disposable checkout. The loopback server normally substitutes one icon for every avatar. The fixture keeps production services and contact data out of CI. Current catalog membership and asset delivery from production storage need separate verification.
 
+The public directory journey visits the real `/game-index` handler on two isolated loopback servers. Each size captures the empty directory on port 8129, then scrolls all 72 synthetic listings on port 8130 to the footer. This keeps other tests’ game creation and deletion from changing the directory mid-run. Check title wrapping, article links, descriptions and footer navigation.
+
 Extract **website-gallery** and open `index.html`. Filter the gallery by test name, viewport, image path, component source line or control. Use the source picker to find possible overflow or nearly blank frames. Inspect these files alongside the full-size JPEGs.
 
 * `frames.json` maps every sheet and cell to the original image, test line, actual viewport, and possible blank or horizontally clipped content. Check flagged frames in context. Scrolling carousels and transient startup screens can trigger these indicators.

@@ -60,6 +60,24 @@ with tempfile.TemporaryDirectory() as tmp:
                         password="paid-match-test-wallet", token_balance=10,
                         created_at=now, updated_at=now,
                     ))
+    if os.environ.get("E2E_DIRECTORY_FIXTURES") == "1":
+        # Only the isolated website directory server gets these read-only
+        # listings. Vary wrapping and include long unbroken words.
+        from game_platform.models import Game, GameRules
+
+        for index in reversed(range(72)):
+            label = f"Directory example {index:02}"
+            if index % 3:
+                label += " · " + str(index).zfill(32)
+            store.add_game_version(Game(
+                id=f"directory-{index:02}", version=1, name=label,
+                description="Take turns placing a piece on an empty square. "
+                            "Complete a line before the other player to win.",
+                code="", import_package={"declarative_ui": {}},
+                rules=GameRules(allowed_player_counts=(2,), allows_leave_mid_match=False,
+                                allows_join_mid_match=False),
+                created_at=now, updated_at=now,
+            ))
     store.close()
     if catalog_path := os.environ.get("E2E_GAME_CATALOG"):
         import json

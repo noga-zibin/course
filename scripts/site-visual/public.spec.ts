@@ -1,12 +1,29 @@
 import {test,expect} from '@playwright/test';
 for(const route of ['/','/support','/terms','/child-safety','/game-index','/privacy','/delete-account','/missing-page-for-audit']){
   test('public page '+route,async({page})=>{
-    await page.goto(route);
+    if(route==='/game-index'){
+      await page.goto('http://127.0.0.1:8129/game-index');
+      await expect(page.getByRole('heading',{name:'Game directory',exact:true})).toBeVisible();
+      await expect(page.locator('article')).toHaveCount(0);
+      await expect(page.locator('nav')).toBeInViewport({ratio:1});
+      await page.goto('http://127.0.0.1:8130/game-index');
+      const links=page.locator('article h2 a');
+      await expect(links).toHaveCount(72);
+      expect(await links.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')))).toEqual(
+        Array.from({length:72},(_,i)=>'https://buildplay.fun/game/directory-'+String(i).padStart(2,'0')));
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    }else{
+      await page.goto(route);
+    }
     await expect(page.locator('body')).toBeVisible();
     await page.waitForLoadState('load');
     for(let y=0;y<await page.evaluate(()=>document.documentElement.scrollHeight);y+=page.viewportSize()!.height-80){
       await page.evaluate(offset=>window.scrollTo(0,offset),y);
       await expect(page.locator('body')).toBeVisible();
+    }
+    if(route==='/game-index'){
+      await expect(page.locator('article').last()).toBeInViewport();
+      await expect(page.locator('nav')).toBeInViewport({ratio:1});
     }
   });
 }
