@@ -138,7 +138,7 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
     const friends=route.request().url().endsWith('friends');
     return route.fulfill({json:{entries:friends?[]:[
       {user_id:'ada',display_name:'Ada',wins:4,losses:1,draws:1,tokens_earned:20},
-      {user_id:'leo',display_name:'Leo',wins:3,losses:2,draws:0,tokens_earned:15},
+      {user_id:'leo',display_name:'Leo',wins:1,losses:2,draws:0,tokens_earned:15},
     ]}});
   });
   await page.goto('/portal#leaderboard');
@@ -149,7 +149,9 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
   await retry.click();
   const firstRow=page.getByTestId('leaderboard-entry-ada');
   await expect(firstRow).toBeInViewport({ratio:1});
+  await expect(firstRow).toContainText('4 wins · 1 loss · 1 draw');
   const last=page.getByTestId('leaderboard-entry-leo');
+  await expect(last).toContainText('1 win · 2 losses · 0 draws');
   await expect(last).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'How the leaderboard works'}).click();
   await expect(page.getByText(/Wins, losses and draws count/)).toBeVisible();

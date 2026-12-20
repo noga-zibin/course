@@ -169,6 +169,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         await expect.poll(()=>portraits.count()).toBe(entries.length);
         await portraits.evaluateAll(nodes=>Promise.all(nodes.map(node=>(node as HTMLImageElement).decode())));
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toBeInViewport({ratio:1});
+        await expect(page.getByTestId('leaderboard-entry-rank-1')).toContainText('9 wins · 1 loss · 0 draws');
         await expect(page.getByTestId('page-title')).toHaveText('Leaderboard');
         await page.getByRole('button',{name:'Challenges & Rankings',exact:true}).click();
         await page.getByText('Streak milestones',{exact:true}).waitFor();
