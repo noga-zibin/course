@@ -12,12 +12,13 @@ import {colors} from './components';
 
 import {AgentMark} from './AgentMark';
 import {NavigationGlyph} from './NavigationGlyph';
-import {DOCKED_REPORT_BUTTON_WIDTH} from './bugPosition';
+import {DOCKED_REPORT_BUTTON_WIDTH,splitMatchRemote} from './bugPosition';
+import type {PageNavigation} from './pageHistory';
 
 const drawerRowGap=5;
 
 type Actions={account:Account|null;baseUrl:string;unread:number;ready:boolean;onAccount:()=>void;onNotifications:()=>void;onStore:()=>void};
-function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false,tight=false,only}:{compact?:boolean;tight?:boolean;only?:'notifications'|'account'|'store'}&Actions){
+function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false,tight=false,buttonWidth,only}:{compact?:boolean;tight?:boolean;buttonWidth?:number;only?:'notifications'|'account'|'store'}&Actions){
   const description=useId();
   const [failed,setFailed]=useState('');
   let picture='';
@@ -28,7 +29,7 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     const hint=bell?(unread?copyText('Unread notifications: {v0}',{v0:unread}):undefined):store?undefined:account?.display_name;
     return <Pressable key={kind} testID={`${compact?'toolbar':'header'}-${kind}`} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
       {...(Platform.OS==='web'&&hint?{'aria-describedby':description+kind}:{})} disabled={!ready} onPress={bell&&account?onNotifications:store?onStore:onAccount}
-      style={({pressed})=>[compact?s.iconButton:s.row,tight&&s.tightButton,pressed&&s.pressed]}>
+      style={({pressed})=>[compact?s.iconButton:s.row,tight&&s.tightButton,buttonWidth&&{width:buttonWidth},pressed&&s.pressed]}>
       <View style={s.icon}>{!bell&&!store&&picture&&failed!==picture?<Image source={{uri:picture}} onError={()=>setFailed(picture)} accessible={false} style={s.avatar}/>:<NavigationGlyph kind={kind} color={bell && unread > 0 ? badgeColor : undefined}/>}
         {kind==='account'&&<PresenceDot id={account?.canonical_user_id||account?.id} overlay/>}{bell&&<CountBadge count={unread}/>}</View>
       {!compact&&<Text style={s.text}>{label}</Text>}
@@ -36,45 +37,59 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     </Pressable>;
   })}</>;
 }
-export function ToolbarLinks({onAgent,onMatchChat,onGames,onBack,canGoBack,centered,turnStatus,clock,reportControls,...actions}:Actions&{
-  onAgent?:()=>void;onMatchChat?:()=>void;onGames:()=>void;onBack:()=>void;canGoBack:boolean;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
+export function ToolbarLinks({onAgent,onMatchChat,onGames,navigation,centered,turnStatus,clock,reportControls,...actions}:Actions&{
+  onAgent?:()=>void;onMatchChat?:()=>void;onGames:()=>void;navigation:PageNavigation;centered:boolean;turnStatus?:string;clock?:React.ReactNode;reportControls:React.ReactNode;
 }){
   const {width}=useWindowDimensions(),insets=useSafeAreaInsets();
+  const {onBack,canGoBack,onForward}=navigation;
   const safeWidth=width-insets.left-insets.right;
-  const short=safeWidth<(onMatchChat?480:390)||Boolean(onMatchChat&&safeWidth>=640&&safeWidth<760);
   const tight=safeWidth<(onAgent?380:336);
   const tiny=!!onAgent&&!!onMatchChat&&safeWidth<360;
-  const buttonWidth=tiny?28:tight?s.tightButton.width:s.iconButton.width;
-  const markSize=centered?18:tiny?18:28;
-  const backLabel=pageLabels.back();
-  const backDisabled=!actions.ready||!canGoBack;
-  const back=<Pressable testID="toolbar-back" accessibilityRole="button" accessibilityLabel={backLabel} disabled={backDisabled}
-    onPress={onBack} style={({pressed})=>[s.iconButton,tight&&s.tightButton,tiny&&{width:28},centered&&s.centerBack,pressed&&s.pressed,backDisabled&&s.disabled]}>
-    <NavigationGlyph kind="back"/>
+  const markSize=centered||tiny?18:28;
+  const defaultButtonWidth=tiny?28:tight?s.tightButton.width:s.iconButton.width;
+  const buttonCount=3+Number(!!onAgent)+Number(!!onMatchChat)+Number(!!onForward);
+  const reportWidth=(onMatchChat?2:1)*DOCKED_REPORT_BUTTON_WIDTH;
+  const brandWidth=markSize+2*s.brand.paddingHorizontal;
+  // The dock uses 10px of side margins, a 2px border, and a 44px menu
+  // slot. The five game replay buttons share the row in wide layouts.
+  const dockWidth=12+44*(onMatchChat&&!splitMatchRemote(safeWidth)?6:1);
+  const buttonWidth=onForward&&!centered
+    ? Math.max(24,Math.min(defaultButtonWidth,Math.floor((safeWidth-dockWidth-reportWidth-brandWidth)/buttonCount)))
+    : defaultButtonWidth;
+  const actionWidth=buttonCount*buttonWidth+reportWidth+(tiny&&!onForward?16:0);
+  const short=safeWidth<(onMatchChat?480:390)||Boolean(onMatchChat&&safeWidth>=640&&safeWidth<760)||
+    Boolean(onForward&&!centered&&safeWidth-dockWidth-actionWidth-brandWidth<88);
+  const historyButton=(kind:'back'|'forward',onPress:()=>void,disabled:boolean)=><Pressable
+    testID={`toolbar-${kind}`} accessibilityRole="button" accessibilityLabel={pageLabels[kind]()} disabled={disabled}
+    onPress={onPress} style={({pressed})=>[s.iconButton,{width:buttonWidth},pressed&&s.pressed,disabled&&s.disabled]}>
+    <NavigationGlyph kind={kind}/>
   </Pressable>;
+  const historyButtons=<>
+    {historyButton('back',onBack,!actions.ready||!canGoBack)}
+    {onForward&&historyButton('forward',onForward,!actions.ready)}
+  </>;
   const brand=<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
     testID="toolbar-brand" onPress={onGames} style={({pressed})=>[s.brand,centered&&s.centerBrand,pressed&&s.pressed]}>
     <Image accessible={false} source={require('../../assets/home-mark.png')} style={{width:markSize,height:markSize}}/>{!short&&<Text numberOfLines={1} style={s.wordmark}>BuildPlay</Text>}
     {centered&&<Text numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
   </Pressable>;
   const agent=onAgent&&<Pressable testID="toolbar-agent" accessibilityRole="button" accessibilityLabel={copyText('Personal agent')}
-    style={({pressed})=>[s.iconButton,tight&&s.tightButton,tiny&&{width:28},pressed&&s.pressed]} onPress={onAgent}><AgentMark/></Pressable>;
-  const actionWidth=(onAgent?buttonWidth:0)+(tiny?16:0)+(onMatchChat?4*buttonWidth+2*DOCKED_REPORT_BUTTON_WIDTH:3*buttonWidth+DOCKED_REPORT_BUTTON_WIDTH);
-  return <View pointerEvents="box-none" style={[s.toolbar,centered?s.wideToolbar:{minWidth:actionWidth+markSize+2*s.brand.paddingHorizontal}]}>
+    style={({pressed})=>[s.iconButton,{width:buttonWidth},pressed&&s.pressed]} onPress={onAgent}><AgentMark/></Pressable>;
+  return <View pointerEvents="box-none" style={[s.toolbar,centered?s.wideToolbar:{minWidth:actionWidth+brandWidth}]}>
     {centered?<View pointerEvents="box-none" style={s.toolbarCenter}>
       {brand}
-      {back}
+      <View pointerEvents="box-none" style={[s.centerNavigation,onForward&&{left:s.centerNavigation.left-buttonWidth}]}>{historyButtons}</View>
       {turnStatus&&(Platform.OS==='web'
         ? <span data-testid="history-status" aria-live="polite" title={turnStatus} dir="auto"
             style={{...s.turnStatus,lineHeight:'13px',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden',overflowWrap:'anywhere'}}>{turnStatus}</span>
         : <Text testID="history-status" accessibilityLiveRegion="polite" numberOfLines={2} style={s.turnStatus}>{turnStatus}</Text>)}
-    </View>:<>{back}{brand}{agent}</>}
+    </View>:<>{historyButtons}{brand}{agent}</>}
     {centered?clock:<View style={{flex:1}}/>}
     {centered&&agent}
     {onMatchChat&&<Pressable testID="toolbar-match-chat" accessibilityRole="button" accessibilityLabel={copyText('Chats')}
-      style={[s.iconButton,tight&&s.tightButton,tiny&&{width:28}]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
+      style={[s.iconButton,{width:buttonWidth}]} onPress={onMatchChat}><NavigationGlyph kind="chats"/></Pressable>}
     {reportControls}
-    <AccountActions {...actions} compact tight={tight}/>
+    <AccountActions {...actions} compact tight={tight} buttonWidth={onForward?buttonWidth:undefined}/>
   </View>;
 }
 type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals'|'analytics';
@@ -137,7 +152,7 @@ const s=StyleSheet.create({
   toolbar:{flex:1,minWidth:0,height:44,alignSelf:'flex-start',flexDirection:'row',alignItems:'center'},
   wideToolbar:{position:'absolute',left:0,right:0,top:0,justifyContent:'flex-end'},
   toolbarCenter:{position:'absolute',left:'50%',marginLeft:-170,width:340,height:44,alignItems:'center',justifyContent:'center'},
-  centerBack:{position:'absolute',left:112,top:0},
+  centerNavigation:{position:'absolute',left:112,top:0,flexDirection:'row'},
   centerBrand:{height:18,width:'100%',justifyContent:'center'},
   turnStatus:{fontSize:13,lineHeight:13,fontWeight:'600',color:colors.text,maxWidth:'100%',textAlign:'center'},
   brandReturn:{position:'absolute',right:0,maxWidth:102,fontSize:12,color:colors.text,textDecorationLine:'underline'},

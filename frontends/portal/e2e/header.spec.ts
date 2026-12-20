@@ -145,7 +145,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   }
 });
 
-test('header Back follows browser page history and skips dialogs',async({page,request})=>{
+test('header Back and Forward follow browser page history and skip dialogs',async({page,request})=>{
   await loginAs(page,await createUser(request,'Header history'));
   await stubEmptyInbox(page);
   await page.setViewportSize({width:320,height:720});
@@ -153,8 +153,10 @@ test('header Back follows browser page history and skips dialogs',async({page,re
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
 
   const back=page.getByTestId('toolbar-back');
+  const forward=page.getByTestId('toolbar-forward');
   await expect(page.getByRole('heading',{name:'Games',exact:true})).toBeVisible();
   await expect(back).toBeDisabled();
+  await expect(forward).toHaveCount(0);
   await expect(back).toHaveAccessibleName('Back');
   await expect(page.getByTestId('toolbar-brand')).toBeInViewport({ratio:1});
   await expect(page.getByTestId('toolbar-brand').getByText('BuildPlay',{exact:true})).toHaveCount(0);
@@ -166,21 +168,50 @@ test('header Back follows browser page history and skips dialogs',async({page,re
   await page.getByTestId('toolbar-account').click();
   await closeTopDialog(page);
   await expect(page).toHaveURL(/#matches$/);
+  await expect(forward).toHaveCount(0);
 
   await openMatchMenu(page);
   await page.getByTestId('header-store').click().then(()=>expect(page.getByTestId('store-token-balance')).toBeVisible());
   await expect(page).toHaveURL(/#store$/);
   await expect(page.getByTestId('toolbar-account')).toBeInViewport({ratio:1});
+  await expect(forward).toHaveCount(0);
   await back.click();
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  await expect(forward).toHaveAccessibleName('Next page');
+  await expect(forward).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('toolbar-brand')).toBeInViewport({ratio:1});
+  const backBox=await back.boundingBox(),forwardBox=await forward.boundingBox();
+  expect(forwardBox!.x).toBeCloseTo(backBox!.x+backBox!.width,0);
 
-  await page.goForward();
-  await expect(page.getByRole('heading',{name:'Store',exact:true})).toBeVisible();
-  await page.goBack();
-  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await back.click();
   await expect(page.getByRole('heading',{name:'Games',exact:true})).toBeVisible();
   await expect(back).toBeDisabled();
+  await expect(forward).toBeVisible();
+  await page.reload().then(()=>waitForAccountCatalog(page));
+  await forward.click();
+  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  await expect(forward).toBeVisible();
+  await forward.click();
+  await expect(page.getByRole('heading',{name:'Store',exact:true})).toBeVisible();
+  await expect(forward).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading',{name:'Games',exact:true})).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  await expect(forward).toBeVisible();
+
+  await openMatchMenu(page);
+  await page.getByTestId('header-calls').click();
+  await expect(page.getByRole('heading',{name:'Calls',exact:true})).toBeVisible();
+  await expect(forward).toHaveCount(0);
+  await back.click();
+  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  await forward.click();
+  await expect(page.getByRole('heading',{name:'Calls',exact:true})).toBeVisible();
+  await expect(forward).toHaveCount(0);
 });
 
 test('the drawer shows account attention counts and hides cleared badges',async({page,request})=>{

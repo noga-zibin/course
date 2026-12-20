@@ -7,6 +7,7 @@ const paths={
   build:'M3 16h18v4H3Zm2 0 4 4m2-4 4 4m2-4 4 4M5 20v2m14-2v2M4 13v-2a8 8 0 0 1 5-7m6 0a8 8 0 0 1 5 7v2M9 7V3h6v4M2 13h20',
   share:'M12 15V3m-5 5 5-5 5 5M5 13v7h14v-7',
   back:'m10 5-7 7 7 7M4 12h17',
+  forward:'m14 5 7 7-7 7M20 12H3',
   trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
   leave:'M11 4H4v16h7m3-12 5 4-5 4m-6-4h11',
   flag:'M5 21V3c5-4 9 4 14 0v10c-5 4-9-4-14 0',

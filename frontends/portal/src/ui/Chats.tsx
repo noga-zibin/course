@@ -218,7 +218,7 @@ const chatGameLimit=12;
 const canPlayInChat=(game:ChatGame)=>(game.supported_match_kinds?.includes('multiplayer')??true)
   && (game.allowed_player_counts?.some(count=>count>=2)??true);
 
-type ChatMenu = {open:()=>void;expanded:boolean;count?:number;onVisibilityChange?:(visible:boolean)=>void};
+type ChatMenu = {open:()=>void;onForward?:()=>boolean;expanded:boolean;count?:number;onVisibilityChange?:(visible:boolean)=>void};
 type MatchChatNavigation = {close:()=>void;actions:React.ReactNode};
 
 function ChatIcon({label,children,onPress,expanded,hint}: {label:string;hint?:string;children:React.ReactNode;onPress:()=>void|Promise<unknown>;expanded?:boolean}){
@@ -568,7 +568,8 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
   return <View style={[s.threadFrame,fill&&s.fill,{backgroundColor:colors.background}]}>
     <View style={[s.chatBar,{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
       {matchNavigation?<MatchChatClose close={matchNavigation.close}/>
-        :menu?<><ChatMenuButton menu={menu}/><ChatIcon label={pageLabels.back()} onPress={()=>{if(!onPageBack?.())back();}}><NavigationGlyph kind="back"/></ChatIcon></>
+        :menu?<><ChatMenuButton menu={menu}/><ChatIcon label={pageLabels.back()} onPress={()=>{if(!onPageBack?.())back();}}><NavigationGlyph kind="back"/></ChatIcon>
+          {menu.onForward&&<ChatIcon label={pageLabels.forward()} onPress={()=>{menu.onForward?.();}}><NavigationGlyph kind="forward"/></ChatIcon>}</>
         :<ChatIcon label={copyText('Chats')} onPress={back}><NavigationGlyph kind="back"/></ChatIcon>}
       <Pressable accessibilityRole="button" accessibilityLabel={heading} accessibilityHint={copyText('Conversation options')}
         accessibilityState={{expanded:settings}} style={s.chatIdentity}
