@@ -569,6 +569,13 @@ test('direct chat and call profiles show the same public badges, outfit and curr
   const user=await createUser(request,uniqueName('Profile viewer'));
   await page.setViewportSize({width:393,height:852});
   const room={id:'a'.repeat(64),title:'',members:{[user.id]:'Me',peer:'Ada'}};
+  // The in-memory server has no live presence service. Enable the same
+  // capability as the hosted client and supply the two players locally.
+  await page.route('**/storage/capabilities',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),messenger_delta:true}});
+  });
+  await page.route('**/messenger/presence',route=>route.fulfill({json:{online:[user.id,'peer']}}));
   await page.route('**/users?ids=peer',route=>route.fulfill({json:[{id:'peer',display_name:'Ada',
     picture_url:'/static/avatars/shop/ant.png',frame:'frame-tide',
     background:'/static/backgrounds/woodland.png',name_effect:'effect-sunset'}]}));
