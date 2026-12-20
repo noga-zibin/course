@@ -896,7 +896,10 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
     await expect(reply).toBeVisible();
   }finally{release();}
   const second=page.getByRole('button',{name:'Cell 2',exact:true});
-  await reply.click().then(()=>expect(second).toBeEnabled({timeout:20000}));
+  await reply.click().then(async()=>{
+    await expect(second).toBeEnabled({timeout:20000});
+    await Promise.all([page,bob].map(player=>expectPaintedMarks(player,2)));
+  });
   await expect(second).toBeVisible({timeout:20000});
   expect(lost).toBe(true);
   await expect(warning).toHaveCount(0);
@@ -913,9 +916,13 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   await page.context().setOffline(false);
   const fourth=bob.getByRole('button',{name:'Cell 5',exact:true});
   const winning=page.getByRole('button',{name:'Cell 3',exact:true});
-  await expect(fourth).toBeEnabled({timeout:20000});
+  await expect(fourth).toBeEnabled({timeout:20000}).then(()=>
+    Promise.all([page,bob].map(player=>expectPaintedMarks(player,3))));
   await expect(fourth).toBeVisible();
-  await fourth.click().then(()=>expect(winning).toBeEnabled({timeout:20000}));
+  await fourth.click().then(async()=>{
+    await expect(winning).toBeEnabled({timeout:20000});
+    await Promise.all([page,bob].map(player=>expectPaintedMarks(player,4)));
+  });
   await expect(winning).toBeVisible();
   await winning.click().then(()=>Promise.all([page,bob].map(player=>
     expect(player.getByTestId('game-vote-card')).toBeInViewport({ratio:1,timeout:20000})
@@ -927,8 +934,8 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   const won=page.getByTestId('match-outcome'),lostOutcome=bob.getByTestId('match-outcome');
   await expect(won).toHaveText('You won');
   await expect(lostOutcome).toHaveText('You lost · Shared Alice won');
-  await won.scrollIntoViewIfNeeded();
-  await lostOutcome.scrollIntoViewIfNeeded();
+  await showFully(won);
+  await showFully(lostOutcome);
   await expect(won).toBeInViewport({ratio:1});
   await expect(lostOutcome).toBeInViewport({ratio:1});
   const final=await(await request.get(`/matches/${match.id}`,{headers})).json();
