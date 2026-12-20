@@ -37,7 +37,10 @@ export function Badges({data, update}:{data:RecordData; update:(data:RecordData)
   const {p,run} = useApp();
   const [selected,select] = useState('');
   const [group,filter] = useState('');
-  const badges = data.badges ?? data.pass.tiers.filter(b=>!b.id.includes('streak'));
+  // Older record responses can lack both rewards formats. The player's
+  // statistics and match history are still usable without a badge panel.
+  const badges = data.badges ?? data.pass?.tiers?.filter(b=>!b.id.includes('streak'));
+  if (!badges?.length) return null;
   const visible = badges.filter(b=>!group||b.category===group);
   const earned = badges.filter(b=>b.done).length;
   const active = badges.find(b=>b.id===selected);

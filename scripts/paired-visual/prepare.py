@@ -48,6 +48,11 @@ def png(im):
     buf = io.BytesIO()
     im.save(buf,format='PNG')
     return 'data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode()
+# Show the actual older result and its actions even on a short phone.
+record_scroll='<ScrollView><PageContent page={guest?'
+assert cases.count(record_scroll)==1
+cases=cases.replace(record_scroll, """<ScrollView ref={record?globalThis.reviewRecord:undefined}>
+        <PageContent page={guest?""")
 # The fixture's vertical wrappers aren't app controls. Android can paint
 # a fading scroll thumb here for another second after the first layout.
 cases = cases.replace('<ScrollView', "<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}")

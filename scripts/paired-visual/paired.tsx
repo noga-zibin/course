@@ -84,6 +84,8 @@ export default function Paired(){
         globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
           stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},
         ]));
+        let history=null;
+        globalThis.reviewRecord=node=>{history=node;};
         let roster=false, callControls=false;
         globalThis.reviewRoster=({nativeEvent:{layout}})=>{roster=layout.height>0;};
         globalThis.reviewCallControls=height=>{callControls=height>8;};
@@ -97,6 +99,9 @@ export default function Paired(){
         // Let effects register controls before the first command. Keep all
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length)await delay(100);
+        if(state==='platform-saved-record'){
+          await waitForLayout(()=>history&&registered('Load more matches'),'record pagination');
+        }
         if(state==='platform-chat-roster'){
           await waitForLayout(()=>roster&&!registered('New chat'),'participant loading message');
         }
@@ -134,6 +139,11 @@ export default function Paired(){
         for(const command of commands){
           await activate(command);
           await delay(220);
+          if(state==='platform-saved-record'&&command==='Load more matches'){
+            await waitForLayout(()=>registered('Open match')&&registered('Play again')&&
+              !registered('Load more matches'),'older result and match controls');
+            history.scrollToEnd({animated:false});
+          }
           if(command==='Call info for Ada'){
             await waitForLayout(()=>registered('Profile')&&registered('Message')&&
               registered('Audio')&&registered('Video'),'call details');

@@ -422,6 +422,9 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
     await page.goto('/portal?visual-case=platform-saved-'+mode);
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
     if(mode==='record'){
+      // This legacy record deliberately omits both badges and pass.
+      await expect(page.getByText('Win rate',{exact:true})).toBeVisible();
+      await expect(page.getByTestId('record-pass')).toHaveCount(0);
       const more=button('Load more matches');
       await more.scrollIntoViewIfNeeded();
       await expect(more).toBeInViewport();
