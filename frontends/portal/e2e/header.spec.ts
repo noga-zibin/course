@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {stubEmptyInbox} from './helpers';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
@@ -145,7 +146,8 @@ test('header Back follows browser page history and skips dialogs',async({page,re
   await loginAs(page,await createUser(request,'Header history'));
   await stubEmptyInbox(page);
   await page.setViewportSize({width:320,height:720});
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
 
   const back=page.getByTestId('toolbar-back');
   await expect(page.getByRole('heading',{name:'Games',exact:true})).toBeVisible();
@@ -163,7 +165,7 @@ test('header Back follows browser page history and skips dialogs',async({page,re
   await expect(page).toHaveURL(/#matches$/);
 
   await openMatchMenu(page);
-  await page.getByTestId('header-store').click();
+  await page.getByTestId('header-store').click().then(()=>expect(page.getByTestId('store-token-balance')).toBeVisible());
   await expect(page).toHaveURL(/#store$/);
   await expect(page.getByTestId('toolbar-account')).toBeInViewport({ratio:1});
   await back.click();
