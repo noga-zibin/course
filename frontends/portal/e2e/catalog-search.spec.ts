@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {createUser,loginAs,uniqueName} from './helpers';
+import {createUser,loginAs,showFully,uniqueName} from './helpers';
 import {stubDailyChallenge} from './daily-challenge';
 
 const packageFixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bundled-tictactoe.json'),'utf8'));
@@ -322,6 +322,13 @@ test('narrow catalog requests its two visible covers before offscreen covers',as
   expect(new Set(started).size).toBe(cards.length);
   await expectDecodedCover(page,'recentGames',cards[0].name);
   await expectDecodedCover(page,'recentGames',cards[1].name);
+  // Keep the priority measurement above at the original scroll position.
+  // The second requested cover is only a sliver until its card is centered.
+  for(const card of cards.slice(0,2)){
+    const row=page.getByTestId('recentGames');
+    await showFully(row.getByRole('link',{name:'Play '+card.name,exact:true}));
+    await expect(row.getByRole('img',{name:card.name,exact:true})).toBeInViewport({ratio:1});
+  }
 });
 
 test('Favorites covers render while startup reads recover from a transport failure',async({page,request})=>{
@@ -376,6 +383,10 @@ test('Favorites covers render while startup reads recover from a transport failu
     await page.goto('/portal#games');
     await expect(page.getByTestId('savedGames').getByRole('img',{name:'Cobalt Hotel'})).toBeVisible();
     await expectDecodedCover(page,'savedGames',games[7].name);
+    const saved=page.getByTestId('savedGames');
+    await showFully(saved.getByRole('link',{name:'Play Cobalt Hotel',exact:true}));
+    await expect(saved.getByRole('img',{name:'Cobalt Hotel',exact:true})).toBeInViewport({ratio:1});
+    await expect(saved.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
     expect(coverReads).toBe(2);
     await expect.poll(()=>manifestReads).toBe(2);
     expect(favoritesReads).toBe(2);
