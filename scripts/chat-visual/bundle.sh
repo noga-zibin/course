@@ -31,6 +31,14 @@ cd frontends/portal
 npm ci
 printf "%s\n" "import {registerRootComponent} from 'expo'; import Fixture from './fixture'; registerRootComponent(Fixture);" > index.ts
 echo "export {uploadFile} from '../../fixture';" > src/platform/chat-share.native.ts
+# Keep the transcript and its calendar on the same day across midnight.
+sed -i 's/new Date()/new Date(2026,11,19,10,15,0)/g' fixture.tsx src/ui/Chats.tsx
+# Expose real component state to Maestro in the disposable bundle. The
+# viewer can mount before the photo decoder supplies its dimensions.
+sed -i 's/<Image source={source} accessibilityLabel={name}/<Image testID={fit>0?"chat-photo-ready":undefined} source={source} accessibilityLabel={name}/' src/ui/ChatPhotoViewer.tsx
+grep -q chat-photo-ready src/ui/ChatPhotoViewer.tsx
+sed -i 's/expanded={animalsOpen}/testID={animalsOpen?"chat-emoji-open":"chat-emoji-closed"} expanded={animalsOpen}/' src/ui/Chats.tsx
+grep -q chat-emoji-closed src/ui/Chats.tsx
 # The external audio viewer displays the cache filename. Keep its random
 # prefix fixed in the matched export only. The standard smoke test still
 # exercises production unique filenames.

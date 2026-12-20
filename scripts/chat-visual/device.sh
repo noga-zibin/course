@@ -13,7 +13,7 @@ case "$DEVICE" in
     defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
     device=$(xcrun simctl create Visual "$model" "$runtime")
     xcrun simctl bootstatus "$device" -b
-    xcrun simctl status_bar "$device" override --time 10:15 --batteryLevel 100
+    xcrun simctl status_bar "$device" override --time 2026-12-19T10:15:00Z --batteryLevel 100
     ditto -x -k release/BuildPlay-simulator.zip "$tmp/visual"
     app="$tmp/visual/BuildPlay.app"
     cp bundle/ios.hbc "$app/main.jsbundle"

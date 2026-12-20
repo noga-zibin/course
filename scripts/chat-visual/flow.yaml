@@ -129,6 +129,10 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'Close dialog'
     timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: 'chat-photo-ready'
+    timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: 05-photo-viewer
 - tapOn: 'Close dialog'
@@ -254,15 +258,25 @@ appId: ${APP_ID}
     above: '.*Good morning.*'
 - takeScreenshot: 09-scroll
 - tapOn:
-    text: 'Emoji'
+    id: 'chat-emoji-closed'
     retryTapIfNoChange: false
 - waitForAnimationToEnd
+# A slow accessibility query for a glyph must not toggle the tray shut.
 - runFlow:
     when:
-      notVisible: '🐶'
+      visible:
+        id: 'chat-emoji-closed'
     commands:
-      - tapOn: 'Emoji'
-- assertVisible: '🐶'
+      - tapOn:
+          id: 'chat-emoji-closed'
+          retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: 'chat-emoji-open'
+    timeout: 20000
+- extendedWaitUntil:
+    visible: '🐶'
+    timeout: 20000
 - takeScreenshot: 10-emoji
 
 # Audio uses the OS viewer or chooser. Exercise it after all in-app checks.

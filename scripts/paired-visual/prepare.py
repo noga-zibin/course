@@ -185,6 +185,13 @@ for relative in ('service.ts','extra.tsx','pairedCases.tsx','src/ui/Chats.tsx',
     data=data.replace('const session='+fixed+'.getTime();','const session=Date.now();')
     path.write_text(data)
 
+# Build and approvals use the shared formatter's default day. Without
+# this the same fixture switches to "Yesterday" partway through a run.
+path=Path('static/shared/activity-timestamp.js')
+data=path.read_text()
+assert 'today = calendarDay(new Date())' in data
+path.write_text(data.replace('today = calendarDay(new Date())', 'today = calendarDay('+fixed+')'))
+
 # Freeze only the visible countdown and its corresponding control. The
 # renderer also uses real elapsed time for board motion and input locks.
 path=portal/'src/game/GameRenderer.tsx'
