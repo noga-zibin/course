@@ -311,6 +311,18 @@ appId: ${APP_ID}
     timeout: 15000
 # On the tablet the inbox also displays the filename. Open the attachment
 # button in the thread, not the inbox row which navigates back to the top.
+- repeat:
+    times: 5
+    while:
+      notVisible:
+        id: 'chat-open-file'
+        above: 'Message.*'
+    commands:
+      - swipe:
+          start: 70%,76%
+          end: 70%,20%
+          duration: 320
+      - waitForAnimationToEnd
 - assertVisible:
     id: 'chat-open-file'
     above: 'Message.*'

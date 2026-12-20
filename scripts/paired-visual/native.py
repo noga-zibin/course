@@ -35,7 +35,7 @@ def wait_for(field, value, seconds):
     raise RuntimeError(f'No device response for {field} {value}. Last result {read_result()}')
 
 
-def wait_for_launcher():
+def dismiss_launcher_error():
     # A cold emulator can show this over an otherwise ready first frame.
     # Verify both the package and the button before touching anything.
     subprocess.run(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/launcher.xml'], check=True, timeout=15)
@@ -44,21 +44,25 @@ def wait_for_launcher():
     labels = {n.get('text'): n.get('bounds', '') for n in nodes if n.get('package') == 'android'}
     if "Quickstep isn't responding" not in labels:
         raise RuntimeError('Unexpected launcher dialog')
-    x, y, right, bottom = map(int, re.findall(r'\d+', labels['Wait']))
+    # Wait reschedules the same ANR every few seconds on a stuck launcher.
+    # Let Android restart its launcher as in the Maestro walkthrough.
+    x, y, right, bottom = map(int, re.findall(r'\d+', labels['Close app']))
     subprocess.run(['adb', 'shell', 'input', 'tap', str((x+right)//2), str((y+bottom)//2)], check=True)
-    time.sleep(1)
+    time.sleep(4)
 
 
 def check_android_focus():
     # Quickstep owns the tablet taskbar. Stopping it moves Android's nav
     # buttons into the app, even if the activity still has focus.
+    interrupted = False
     for attempt in range(4):
         focus = subprocess.check_output(
             ['adb','shell','dumpsys window | grep mCurrentFocus= || true'],text=True).strip()
         if 'fun.buildplay.debug' in focus and 'Not Responding' not in focus and 'Application Error' not in focus:
-            return
+            return interrupted
         if attempt == 0 and 'Application Not Responding: com.android.launcher3}' in focus:
-            wait_for_launcher()
+            dismiss_launcher_error()
+            interrupted = True
         time.sleep(.6)
     raise RuntimeError('Unexpected foreground window: '+focus)
 
@@ -130,6 +134,12 @@ try:
                 check_android_focus()
             screenshot(f'{index:03}')
             if android:
+                # A launcher dialog can arrive between focus and screencap.
+                # Keep the same checkpoint mounted until it has cleared.
+                if check_android_focus():
+                    screenshot(f'{index:03}')
+                    if check_android_focus():
+                        raise RuntimeError('Launcher repeatedly interrupted the same capture')
                 break
             if incomplete_ios(index,result):
                 result['failure']=result.get('failure') or 'Empty or stale client area'

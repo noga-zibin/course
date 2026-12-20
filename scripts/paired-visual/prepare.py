@@ -94,7 +94,11 @@ for name in ['components','Daily','ContactSelection','AccountDialog','Store','Ch
     if name=='Store':
         data=data.replace('<TextInput accessibilityLabel=', '<ReviewInput accessibilityLabel=')
     if name=='components':
-        data=data.replace('<ScrollView testID={web?', '<ScrollView ref={node=>{if(node)globalThis.reviewDialog=node;}} testID={web?')
+        # Capture the resting dialog without Android's fading scroll indicator.
+        assert data.count('<ScrollView testID={web?')==1
+        data=data.replace('<ScrollView testID={web?', """<ScrollView
+          showsVerticalScrollIndicator={Platform.OS!=='android'}
+          ref={node=>{if(node)globalThis.reviewDialog=node;}} testID={web?""")
         data=data.replace('<Modal visible=', '<ReviewModal visible=').replace('</Modal>', '</ReviewModal>')
         data=data.replace('<TextInput {...props}', '<ReviewInput {...props}')
     path.write_text("import {ReviewPressable,ReviewInput,ReviewModal} from '../../controls';\n"+data)
@@ -191,6 +195,13 @@ path=Path('static/shared/activity-timestamp.js')
 data=path.read_text()
 assert 'today = calendarDay(new Date())' in data
 path.write_text(data.replace('today = calendarDay(new Date())', 'today = calendarDay('+fixed+')'))
+
+# Keep the three reactions visible while the OS is busy. Do not change
+# the animation or the production lifetime of reaction chips.
+path=portal/'src/core/reactions.ts'
+data=path.read_text()
+assert 'REACTION_DISPLAY_MS = 4000;' in data
+path.write_text(data.replace('REACTION_DISPLAY_MS = 4000;', 'REACTION_DISPLAY_MS = 60000;'))
 
 # Freeze only the visible countdown and its corresponding control. The
 # renderer also uses real elapsed time for board motion and input locks.

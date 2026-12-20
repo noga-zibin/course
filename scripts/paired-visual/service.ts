@@ -69,7 +69,8 @@ export function services(state){
         return {items:state==='approvals-empty'?[]:[{...summary,proposal:'Highlight the last move on the board.',requested_at:at}]};
       }
       if(path==='/me/feedback/'+id)return {...summary,text:'Show the last move',attachments:[{name:'notes.txt',mime:'text/plain'}]};
-      if(path.includes('/events?'))return {total:1,state:'closed',items:[{id:'turn1',at,state:'closed',role:'agent',
+      // Later polls must not append the same turn while CI waits for the OS.
+      if(path.includes('/events?'))return {total:1,state:'closed',items:!path.endsWith('?after=0')?[]:[{id:'turn1',at,state:'closed',role:'agent',
         text:'Updated the board.',reproduced:true,analysis:'The last move now has a highlight.',links:[{id:'tictactoe',name:starter.name}]}]};
       if(path==='/me/avatar'){
         if(state==='avatars-error')throw Error('Could not load profile pictures.');
