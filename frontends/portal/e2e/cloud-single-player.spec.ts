@@ -1,4 +1,4 @@
-import {showFully,currentMatchId,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,currentMatchId,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test.use({serviceWorkers:'allow'});
@@ -33,7 +33,10 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
 
   await context.setOffline(true);await ensureMatchMenuClosed(page);
-  for(const cell of [1,4,2])await page.getByRole('button',{name:`Cell ${cell}`,exact:true}).click();
+  for(const [index,cell] of [1,4,2].entries()){
+    await page.getByRole('button',{name:`Cell ${cell}`,exact:true}).click()
+      .then(()=>expectPaintedMarks(page,index+1));
+  }
   const board=page.getByTestId('game-stage');
   const crosses=board.getByRole('img',{name:'X',exact:true});
   const circle=board.getByRole('img',{name:'O',exact:true});
@@ -45,7 +48,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await showFully(pending);
   await expect(pending).toBeInViewport({ratio:1});
   await expect(page.getByText(/3 moves/)).toBeVisible();
-  await page.reload().then(()=>expect(crosses).toHaveCount(2));
+  await page.reload().then(()=>expect(crosses).toHaveCount(2)).then(()=>expectPaintedMarks(page,3));
   await expect(circle).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
   await ensureMatchMenuOpen(page);
@@ -68,14 +71,20 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   expect((await request.post(`/matches/${id}/join`,{headers:headers(stranger)})).ok()).toBeFalsy();
   const other=await browser.newContext({baseURL,viewport:page.viewportSize()!,isMobile,hasTouch});
   try{
-    const second=await other.newPage();await loginAs(second,owner);await second.goto(`/portal#match=${id}`);await ensureMatchMenuOpen(second);
+    const second=await other.newPage();
+    await loginAs(second,owner);
+    await second.goto(`/portal#match=${id}`)
+      .then(()=>expect(second.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(2,{timeout:30000}))
+      .then(()=>expectPaintedMarks(second,3));
+    await ensureMatchMenuOpen(second);
     const resumed=second.getByText(/3 moves/);
     await resumed.scrollIntoViewIfNeeded();
     await expect(resumed).toBeInViewport({ratio:1});
     await ensureMatchMenuClosed(second);
-    for(const cell of [5,3]){
+    for(const [index,cell] of [5,3].entries()){
       const target=second.getByRole('button',{name:`Cell ${cell}`,exact:true});
-      await target.click();await expect(target).toHaveCount(0);
+      await target.click().then(()=>expectPaintedMarks(second,index+4));
+      await expect(target).toHaveCount(0);
     }
     await ensureMatchMenuOpen(second);
     const outcome=second.getByTestId('match-outcome');
@@ -100,7 +109,7 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
   await page.evaluate(()=>{Math.random=()=>0.75;});
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
   await page.getByRole('button',{name:'Practice with a computer',exact:true}).click()
-    .then(()=>expect(mark).toBeVisible({timeout:30000}));
+    .then(()=>expect(mark).toBeVisible({timeout:30000})).then(()=>expectPaintedMarks(page,1));
   await random.evaluate(original=>{Math.random=original;});
   await random.dispose();
   await ensureMatchMenuOpen(page);
@@ -133,7 +142,8 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
   try{
     await loginAs(spectator,await createUser(request,uniqueName('Cloud computer spectator')));
     const sharedMark=spectator.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
-    await spectator.goto(page.url()).then(()=>expect(sharedMark).toBeVisible({timeout:30000}));
+    await spectator.goto(page.url()).then(()=>expect(sharedMark).toBeVisible({timeout:30000}))
+      .then(()=>expectPaintedMarks(spectator,1));
     await expect(sharedMark).toBeInViewport({ratio:1});
     await expect(spectator.getByTestId('game-stage')).toBeVisible();
     await expect(spectator.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
