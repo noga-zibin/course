@@ -420,3 +420,6 @@ def test_ios_audio_controls_replace_the_recipient_picker():
         for key in ('audio', 'calls+New call', 'calls+New call+Select'):
             with Image.open(folder / (screens.slug(key)+'.webp')) as frame:
                 assert notice.stale_chat_frame('audio', frame) == (key != 'audio'), (size, key)
+                scale = 3 if size == 'phone' else 2
+                with frame.resize((frame.width*scale, frame.height*scale), Image.Resampling.NEAREST) as device:
+                    assert notice.stale_chat_frame('audio', device) == (key != 'audio'), (size, key)

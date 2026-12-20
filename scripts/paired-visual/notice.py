@@ -38,11 +38,25 @@ def stale_chat_frame(key, image):
                 return False
         return True
     if key == 'audio':
-        # A call can still show the previous recipient dialog. Require the
-        # red End call label inside the bottom control strip.
-        area=image.crop((0, image.height*3//4, image.width, image.height)).convert('RGB')
-        area.thumbnail((600,300),Image.Resampling.BOX)
-        return sum(r>150 and r-g>28 and r-b>28 for r,g,b in area.getdata()) < 8
+        # Ada's gradient and avatar contain as much red as the End call
+        # text. Require both long edges of its 40dp danger button and the
+        # brighter lettering between them in the centered control strip.
+        scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
+        center = image.width // 2
+        area = image.crop((center-190*scale, image.height-150*scale,
+                           center-80*scale, image.height-30*scale)).convert('RGB')
+        area = area.resize((110, 120), Image.Resampling.BOX)
+        edges = []
+        for y in range(area.height):
+            row = area.crop((0, y, area.width, y+1))
+            if sum(r>60 and r-g>20 and r-b>12 for r,g,b in row.getdata()) > 55:
+                edges.append(y)
+        for top in edges:
+            if any(37 <= bottom-top <= 41 for bottom in edges):
+                text = area.crop((0, top+8, area.width, top+32))
+                if sum(r>150 and r-g>28 and r-b>28 for r,g,b in text.getdata()) >= 40:
+                    return False
+        return True
     if key == 'platform-chat-games':
         return not picker_error(image)
     if key == 'platform-chat-calls-error':
