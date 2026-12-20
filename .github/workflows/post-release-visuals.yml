@@ -1,10 +1,14 @@
 name: Post-release visual checks
-run-name: VM screenshots ${{ inputs.revision }}
+run-name: ${{ inputs.benchmark && 'Screenshot benchmark' || 'VM screenshots' }} ${{ inputs.revision }}
 on:
   workflow_dispatch:
     inputs:
+      benchmark:
+        description: Diagnostic timing run only, independent of deployment reviews
+        type: boolean
+        default: false
       revision:
-        description: Full commit deployed on the VM
+        description: Full commit deployed on the VM or selected for benchmarking
         required: true
         type: string
 
@@ -25,6 +29,13 @@ jobs:
       revision: ${{ inputs.revision }}
       matched_sizes: true
 
+  sheets:
+    if: always()
+    needs: paired
+    uses: ./.github/workflows/paired-sheets.yml
+    with:
+      revision: ${{ inputs.revision }}
+
   compare:
     if: always()
     needs: [paired, chat]
@@ -35,7 +46,7 @@ jobs:
   visual-expectations:
     name: Visual expectations
     if: always()
-    needs: [paired, chat, compare]
+    needs: [paired, chat, sheets, compare]
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:

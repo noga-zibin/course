@@ -1,5 +1,6 @@
 """Check one image per scenario and platform, including the actual image bounds."""
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 import json
 import sys
 from PIL import Image, ImageDraw, ImageFont
@@ -18,53 +19,68 @@ out.mkdir(exist_ok=True)
 titles = [title for group in cases.values() for title in group.values()]
 font = ImageFont.load_default(size=17)
 images = {}
-for size in sizes:
-    for platform in ['web','ios','android']:
-        folder = Path('evidence')/f'paired-{platform}-{size}'
-        actual = set(folder.glob('*.png'))
-        expected = {folder/f'{i:03}.png' for i in range(len(keys))}
-        if actual != expected:
-            failures.append(f'{folder.name}: missing or unexpected screenshots {sorted(p.name for p in actual ^ expected)}')
-        records = folder/'errors.json'
-        errors = json.loads(records.read_text()) if records.exists() else None
-        if not isinstance(errors, list) or any(not action_advisory(size, platform, e, keys) for e in errors):
-            failures.append(f'{folder.name}: missing or failed UI actions')
-        resolutions=set()
-        for path in sorted(expected & actual):
-            with Image.open(path) as image:
-                image.load()
-                resolutions.add(image.size)
-                if not any(high-low>32 for low,high in image.getextrema()[:3]):
-                    failures.append(f'{folder.name}/{path.name}: empty screen')
-                key = keys[int(path.stem)]
-                if key in PRE_ACTION:
-                    previous = folder/f"{keys.index(PRE_ACTION[key]):03}.png"
-                    if previous.exists():
-                        with Image.open(previous) as before:
-                            if not action_visible(key, before, image):
-                                message = f'{folder.name}/{path.name}: stale frame after {key}'
-                                if advisory(size,platform,slug(key)):
-                                    print('::warning::Report only · '+message)
-                                else:
-                                    failures.append(message)
-                if (platform=='android' and size!='phone' and
-                        key in ('platform-chat-games','platform-chat-games+Done','thread','group','thread+Emoji') and
-                        not tablet_navigation_visible(image)):
-                    failures.append(f'{folder.name}/{path.name}: missing Android taskbar below composer')
-                if key=='platform-chat-games' and not picker_error(image):
-                    failures.append(f'{folder.name}/{path.name}: game picker error is not visible')
-                if keys[int(path.stem)].startswith('reader-'):
-                    body=image.crop((0,round(image.height*.16),image.width,round(image.height*.85)))
-                    if not any(high-low>32 for low,high in body.getextrema()[:3]):
-                        failures.append(f'{folder.name}/{path.name}: empty reader document')
-                image.thumbnail((224,284),Image.Resampling.BILINEAR)
-                images[size,platform,int(path.stem)] = image.convert('RGB')
-        print(f'{folder.name} · {len(actual)} of {len(keys)} · {sorted(resolutions)}')
-        if len(resolutions)!=1:
-            failures.append(f'{folder.name}: unstable resolution')
-        target={'phone':(1179,2556),'tablet':(1640,2360),'laptop':(2752,2064)}[size]
-        if resolutions!={target}:
-            failures.append(f'{folder.name}: expected {target}')
+
+
+def check_target(device):
+    size, platform = device
+    images = {}
+    failures = []
+    folder = Path('evidence')/f'paired-{platform}-{size}'
+    actual = set(folder.glob('*.png'))
+    expected = {folder/f'{i:03}.png' for i in range(len(keys))}
+    if actual != expected:
+        failures.append(f'{folder.name}: missing or unexpected screenshots {sorted(p.name for p in actual ^ expected)}')
+    records = folder/'errors.json'
+    errors = json.loads(records.read_text()) if records.exists() else None
+    if not isinstance(errors, list) or any(not action_advisory(size, platform, e, keys) for e in errors):
+        failures.append(f'{folder.name}: missing or failed UI actions')
+    resolutions=set()
+    for path in sorted(expected & actual):
+        with Image.open(path) as image:
+            image.load()
+            resolutions.add(image.size)
+            if not any(high-low>32 for low,high in image.getextrema()[:3]):
+                failures.append(f'{folder.name}/{path.name}: empty screen')
+            key = keys[int(path.stem)]
+            if key in PRE_ACTION:
+                previous = folder/f"{keys.index(PRE_ACTION[key]):03}.png"
+                if previous.exists():
+                    with Image.open(previous) as before:
+                        if not action_visible(key, before, image):
+                            message = f'{folder.name}/{path.name}: stale frame after {key}'
+                            if advisory(size,platform,slug(key)):
+                                print('::warning::Report only · '+message)
+                            else:
+                                failures.append(message)
+            if (platform=='android' and size!='phone' and
+                    key in ('platform-chat-games','platform-chat-games+Done','thread','group','thread+Emoji') and
+                    not tablet_navigation_visible(image)):
+                failures.append(f'{folder.name}/{path.name}: missing Android taskbar below composer')
+            if key=='platform-chat-games' and not picker_error(image):
+                failures.append(f'{folder.name}/{path.name}: game picker error is not visible')
+            if keys[int(path.stem)].startswith('reader-'):
+                body=image.crop((0,round(image.height*.16),image.width,round(image.height*.85)))
+                if not any(high-low>32 for low,high in body.getextrema()[:3]):
+                    failures.append(f'{folder.name}/{path.name}: empty reader document')
+            image.thumbnail((224,284),Image.Resampling.BILINEAR)
+            images[size,platform,int(path.stem)] = image.convert('RGB')
+    print(f'{folder.name} · {len(actual)} of {len(keys)} · {sorted(resolutions)}')
+    if len(resolutions)!=1:
+        failures.append(f'{folder.name}: unstable resolution')
+    target={'phone':(1179,2556),'tablet':(1640,2360),'laptop':(2752,2064)}[size]
+    if resolutions!={target}:
+        failures.append(f'{folder.name}: expected {target}')
+    return failures, images
+
+
+# Decode independent devices concurrently. Merge in matrix order so the
+# report stays reproducible and only the main thread draws on shared sheets.
+targets = [(size, platform) for size in sizes for platform in ('web', 'ios', 'android')]
+with ThreadPoolExecutor(max_workers=3) as pool:
+    for issues, thumbnails in pool.map(check_target, targets):
+        failures.extend(issues)
+        images.update(thumbnails)
+
 # Same state across every target. Leave a visible red error if a device
 # failed, even when other captures exist. Never substitute another runtime.
 for start in range(0,len(keys),5):

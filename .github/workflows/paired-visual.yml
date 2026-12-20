@@ -79,6 +79,15 @@ jobs:
           name: paired-export
           path: ${{ runner.temp }}/review
           retention-days: 2
+      # The numbered captures belong to this bundle's inventory. Publish it
+      # before the sheet generator starts so comparisons can run alongside it.
+      - uses: actions/upload-artifact@v4
+        if: inputs.revision != ''
+        with:
+          name: paired-inventory
+          path: scripts/paired-visual/cases.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Post-release visual warning
         if: failure() && inputs.revision != ''
         run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
@@ -154,29 +163,8 @@ jobs:
 
   verify:
     needs: capture
-    if: always()
-    continue-on-error: ${{ inputs.revision != '' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.revision || github.sha }}
-      - if: inputs.recovery_only
-        run: bash scripts/paired-visual/recovery.sh
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: 'paired-{web,ios,android}-*'
-          path: evidence
-      - run: |
-          pip install 'Pillow>=12,<13'
-          python3 scripts/paired-visual/check.py "${{ inputs.sizes }}" | tee -a "$GITHUB_STEP_SUMMARY"
-        shell: bash
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: comparison-sheets
-          path: review/
-          retention-days: 14
-      - name: Post-release visual warning
-        if: failure() && inputs.revision != ''
-        run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
+    if: always() && inputs.revision == ''
+    uses: ./.github/workflows/paired-sheets.yml
+    with:
+      sizes: ${{ inputs.sizes }}
+      recovery_only: ${{ inputs.recovery_only }}

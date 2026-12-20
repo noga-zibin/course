@@ -28,9 +28,11 @@ def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
         assert "continue-on-error: true" in dispatch
         assert "gh workflow run post-release-visuals.yml" in dispatch
     review = (workflows / "post-release-visuals.yml").read_text()
-    assert "needs: [paired, chat, compare]" in review
+    assert "needs: [paired, chat, sheets, compare]" in review
     assert "matched_sizes: true" in review and "sizes: all" in review
-    for name in ("paired-visual", "chat-visual", "visual-expect"):
+    assert "needs: paired" in review.split("\n  sheets:\n")[1].split("\n  compare:\n")[0]
+    assert "needs: [paired, chat]" in review.split("\n  compare:\n")[1]
+    for name in ("paired-visual", "chat-visual", "paired-sheets", "visual-expect"):
         assert f"uses: ./.github/workflows/{name}.yml" in review
         child = (workflows / f"{name}.yml").read_text()
         assert "continue-on-error: ${{ inputs.revision != '' }}" in child

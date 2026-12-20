@@ -1,5 +1,6 @@
 """Compare a whole layout with the reviewed web, iOS and Android frames."""
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import sys
@@ -126,7 +127,7 @@ def compare(before, after, platform):
 def action_failures(size, folder, warnings):
     keys, _ = inventory()
     # An interrupted runner can leave usable PNGs but no completion record.
-    # Block release while still comparing that device and all its siblings.
+    # Report the failure while still comparing that device and all its siblings.
     failures = []
     for platform in PLATFORMS:
         base = folder / f'paired-{platform}-{size}'
@@ -183,35 +184,41 @@ def run(size, folder, expected, output):
     current = output / 'current'
     changes = {}
     seen = set()
-    for platform, name, path in captures(size, folder):
+
+    def check_frame(capture):
+        platform, name, path = capture
         item = f'{platform}/{name}.webp'
         if path is None:
             # Keep all available siblings for diagnosis. A missing stage is
             # a capture failure even if its reference is missing too.
-            changes[item] = 'missing capture'
-            continue
-        seen.add(item)
+            return item, 'missing capture'
         image = normalize(path, platform, size, name)
         target = current/item
         target.parent.mkdir(parents=True, exist_ok=True)
         image.save(target, lossless=True, method=1)
         reference = expected/item
         if not reference.exists():
-            changes[item] = 'added'
-            continue
+            return item, 'added'
         with Image.open(reference) as raw:
             before = raw.convert('RGB')
         if item == 'ios/chat-02-keyboard.webp' and before.size == image.size:
             before = reviewed_predictions(before, image, size)
         reason, mask = compare(before, image, platform)
-        if reason is None:
-            continue
-        changes[item] = reason
         if mask is not None:
             delta = output / 'diff' / item
             delta.parent.mkdir(parents=True, exist_ok=True)
             Image.composite(Image.new('RGB', image.size, '#ff1463'),
                             image.point(lambda x: x//3), mask).save(delta, lossless=True, method=1)
+        return item, reason
+
+    # Each worker owns one unique output path. Only the collector updates
+    # report state, in inventory order, and propagates any worker error.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for item, reason in pool.map(check_frame, captures(size, folder)):
+            if reason != 'missing capture':
+                seen.add(item)
+            if reason is not None:
+                changes[item] = reason
     for reference in expected.rglob('*.webp'):
         item = reference.relative_to(expected).as_posix()
         if item not in seen and item not in changes:

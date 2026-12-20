@@ -33,11 +33,17 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
       - run: pip install 'Pillow>=12,<13'
+      - name: Download the scenario order from the paired bundle
+        if: inputs.revision != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: paired-inventory
+          path: evidence/comparison-sheets
       - name: Download the captures from this CI run
         if: inputs.revision != '' || github.event_name != 'workflow_dispatch'
         uses: actions/download-artifact@v4
         with:
-          pattern: '{comparison-sheets,paired-*-${{ matrix.size }},chat-iphone,chat-ipad,chat-wide,chat-landscape-ios,chat-pixel-*,chat-web}'
+          pattern: '{paired-*-${{ matrix.size }},chat-iphone,chat-ipad,chat-wide,chat-landscape-ios,chat-pixel-*,chat-web}'
           path: evidence
       - name: Retrieve archived captures for a diagnostic comparison
         if: inputs.revision == '' && github.event_name == 'workflow_dispatch'

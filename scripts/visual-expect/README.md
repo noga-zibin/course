@@ -7,6 +7,20 @@ Each image must match **its own** accepted image. Review for equivalent user
 experience across platforms. Fonts, hardware insets, keyboard chrome and native
 media players can legitimately differ.
 
+## Measure a complete run
+
+Use the deployed run when available. For a timing experiment on a pushed main
+commit, use `gh workflow run post-release-visuals.yml -r main -f benchmark=true -f revision=$(git rev-parse HEAD)`.
+A benchmark uses the same jobs and artifacts but never serves as a deployment
+receipt. The comparison jobs use the scenario order published by the bundle
+so they can run alongside the sheet generator. Both must finish.
+
+Measure from workflow creation through the final summary, including runner queues.
+Check every device job, report-only warning and comparison artifact. Workflow
+success alone does not establish a clean run. Leave checks post-release until
+repeated complete runs have no failures or unexplained differences and take
+less than 30 minutes each.
+
 ## Post-release warnings
 
 Run the full matrix for the deployed revision. Failures produce warnings for review.
