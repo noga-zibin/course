@@ -48,7 +48,7 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
   // The top drawer and the Leave action can both cut off the match
   // title. Capture the full title and roster between those two views.
   await showFully(page.getByRole('heading',{name,exact:true}));
-  const drawer=page.getByTestId('portal-drawer');
+  const drawer=page.getByTestId('portal-drawer').getByTestId('match-details');
   await showFully(drawer.getByText(guest.display_name,{exact:true}));
   await expect(drawer.getByText(host.display_name,{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Delete match',exact:true})).toHaveCount(0);
