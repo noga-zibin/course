@@ -18,7 +18,7 @@ type Props = {
   children: ReactNode;
   overlays: ReactNode;
   callHeight: number;
-  scrollRef: React.RefObject<ScrollView | null>;
+  scrollRef: React.RefObject<React.ComponentRef<typeof ScrollView> | null>;
   catalog: CatalogViewport;
 };
 
