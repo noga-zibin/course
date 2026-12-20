@@ -4,6 +4,13 @@ import path from 'node:path';
 import {createUser,loginAs,uniqueName} from './helpers';
 
 const packageFixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../src/core/bundled-tictactoe.json'),'utf8'));
+const coverArt=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8')).images[0].svg;
+async function expectDecodedCover(page:Page,row:string,name:string){
+  const cover=page.getByTestId(row).getByRole('img',{name,exact:true});
+  await cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  await expect(cover).toBeInViewport();
+}
+
 const names=['Cobalt Alpha','Cobalt Bravo','Cobalt Charlie','Cobalt Delta','Cobalt Echo','Cobalt Foxtrot','Cobalt Golf','Cobalt Hotel','Quartz'];
 const games=names.map((name,index)=>({...packageFixture,id:`search-fixture-${index}`,name,description:'A disposable search fixture.',cover_url:null,
   alternative_names:name==='Cobalt Foxtrot'?['Arctic Fox']:[],
@@ -240,7 +247,7 @@ test('narrow catalog requests its two visible covers before offscreen covers',as
     const index=Number(new URL(route.request().url()).pathname.split('/').pop()!.split('.')[0]);
     started.push(index);
     if(index<2) await gate;
-    await route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'});
+    await route.fulfill({contentType:'image/svg+xml',body:coverArt});
   });
   try {
     await page.goto('/portal#games');
@@ -250,6 +257,8 @@ test('narrow catalog requests its two visible covers before offscreen covers',as
   } finally { release(); }
   await expect.poll(()=>started.length).toBe(cards.length);
   expect(new Set(started).size).toBe(cards.length);
+  await expectDecodedCover(page,'recentGames',cards[0].name);
+  await expectDecodedCover(page,'recentGames',cards[1].name);
 });
 
 test('Favorites covers render while startup reads recover from a transport failure',async({page,request})=>{
@@ -289,7 +298,7 @@ test('Favorites covers render while startup reads recover from a transport failu
   let coverReads=0;
   await page.route('**/catalog-startup-cover.svg',route=>{
     if(++coverReads===1)return route.abort('failed');
-    return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'});
+    return route.fulfill({contentType:'image/svg+xml',body:coverArt});
   });
   let release!:()=>void;
   const gate=new Promise<void>(resolve=>{release=resolve;});
@@ -303,6 +312,7 @@ test('Favorites covers render while startup reads recover from a transport failu
   try{
     await page.goto('/portal#games');
     await expect(page.getByTestId('savedGames').getByRole('img',{name:'Cobalt Hotel'})).toBeVisible();
+    await expectDecodedCover(page,'savedGames',games[7].name);
     expect(coverReads).toBe(2);
     await expect.poll(()=>manifestReads).toBe(2);
     expect(favoritesReads).toBe(2);
@@ -310,6 +320,9 @@ test('Favorites covers render while startup reads recover from a transport failu
   }finally{release();}
   await expect(page.getByRole('heading',{name:'Classical Board Games'})).toBeVisible();
   await expect.poll(()=>matchReads).toBeGreaterThan(0);
+  const recovered=page.getByTestId('category-board').getByRole('link',{name:'Play Cobalt Alpha',exact:true});
+  await recovered.scrollIntoViewIfNeeded();
+  await expect(recovered).toBeInViewport({ratio:1});
   // Include the first catalog poll after bootstrap, with profile reads still failing.
   await expect.poll(()=>favoritesReads,{timeout:10000}).toBeGreaterThan(2);
   await expect.poll(()=>page.evaluate(()=>Object.values(Reflect.get(window,'catalogDeniedWrites') as Record<string,number>)
