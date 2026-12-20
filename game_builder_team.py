@@ -129,6 +129,8 @@ put specific requests to the tester in additional_tests. Otherwise leave additio
 The tester asserts rules and views. A supplemental test can also replay explicit UI events
 up to a real move. A successful path emits exactly that move, only at the last event.
 explicit_paths also proves intermediate submissions through their own UI events.
+continued_from_ply on a path or view means the host fed the same seat's local state
+from that submitted UI action through the next state change. Other paths start fresh.
 enabled_before_each_event records control IDs and availability before each event in order.
 For local actions, views_checked records the scene after replaying the offered local_path
 for that seat, without submitting a move. visible_checked proves the listed pieces were
@@ -658,7 +660,7 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                     "\nFor UI evidence such as toggling or undoing tentative choices, inspect the untrusted "
                     "presentation reducer. End the script with a real server move using yield {move:m, "
                     "events:[{type:'tap',id:'...'}, ...]} then assert its specific effects. The host replays "
-                    "each event from a fresh scene, rejects unavailable events, premature or mismatched moves, "
+                    "each path from a fresh scene by default, rejects unavailable events, premature or mismatched moves, "
                     "and reports button availability before each explicit event to the reviewer. For a drop "
                     "or a manual choice outside listed suggestions, supply events on that specific move, "
                     "even during setup. All explicit paths must reach exactly the corresponding server move. For a drop "
@@ -670,7 +672,12 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                     "in the generator. Do not invent server actions for intermediate selections. "
                     "For local-only navigation or an invalid selection use a separate view query, e.g. "
                     "yield {view_for:null,events:[{type:'tap',id:'next'}],visible:['row_2'],"
-                    "unavailable_tap:'confirm'}. Use any seat index or null. Every query starts fresh. "
+                    "unavailable_tap:'confirm'}. Use any seat index or null. Queries start fresh by default. "
+                    "To prove local state persists across a server move, supply explicit events on the "
+                    "first move. Immediately afterward use yield {view_for:seat,continue_ui:true} or "
+                    "yield {move:m,events:path,continue_ui:true} for the same seat. This feeds the "
+                    "submitted reducer's local state through the next state_changed. View queries "
+                    "never modify the saved local state. Repeat local selections on the move path. "
                     "Optional events (1–32) must be offered, change only local UI and emit no move. "
                     "Optional visible lists 1–16 piece IDs that must be visible after these events. "
                     "For scene.labels, use labels:{id:'expected text'} with 1–16 label IDs and exact "

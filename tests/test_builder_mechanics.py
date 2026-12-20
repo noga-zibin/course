@@ -434,6 +434,47 @@ def test_local_navigation_and_unavailable_tap_never_replace_a_real_move(draft, c
     assert "explicit" in verify(draft, CHECKLIST, cases, ui=True)["error"]
 
 
+def test_explicit_path_can_continue_only_its_own_seats_previous_submission(draft):
+    from game_platform.game_builder_mechanics import explore_position
+
+    draft["server_code"] = draft["server_code"].replace("s.turn=1-seat;", "s.turn=seat;")
+    draft["declarative_ui"]["ui_code"] += """
+    {
+      const original=gameUI.reduce;
+      gameUI.reduce=function(input,local){
+        const result=original.call(this,input,local);
+        if(input.type==='state_changed'){
+          result.scene.labels=[{id:'previous',text:local?.tap??'New',x:5,y:10}];
+          result.local_state=local;
+        }else if(result.make_move){
+          if(input.event.id==='cell_3' && local?.tap!=='cell_4') delete result.make_move;
+          result.local_state={tap:input.event.id};
+        }
+        return result;
+      }
+    }
+    """
+    def probe(script):
+        return explore_position(draft, players=2, seed=66, ui=True, script=script)
+
+    first = "yield {move:{cell:4},events:[{type:'tap',id:'cell_4'}]};"
+    second = "yield {move:{cell:3},events:[{type:'tap',id:'cell_3'}],continue_ui:true};"
+    result = probe(first + """
+        yield {view_for:0,labels:{previous:'New'}};
+        yield {view_for:0,continue_ui:true,labels:{previous:'cell_4'}};
+    """ + second + "return true;")
+    assert result["sample"] == "true", result
+    assert result["views_checked"][1]["continued_from_ply"] == 0
+    assert result["explicit_paths"][1]["continued_from_ply"] == 0
+    assert "must end by emitting" in probe(first + second.replace(",continue_ui:true", ""))["error"]
+    for script in ["yield {view_for:0,continue_ui:true};",
+                   first + "yield {view_for:1,continue_ui:true};",
+                   first + "yield {view_for:null,continue_ui:true};",
+                   first + "yield {rewind:1};" + second,
+                   "yield {move:{cell:4}};" + second]:
+        assert "same seat" in probe(script)["error"]
+
+
 def test_view_can_assert_scene_text_before_and_after_a_real_move(draft, cases):
     draft["declarative_ui"]["ui_code"] += """
     {

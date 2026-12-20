@@ -226,13 +226,13 @@ def _excerpt(value, size):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))[:size]
 
 
-def _ui_path(ui, logic, public, case, target, failure):
+def _ui_path(ui, logic, public, case, target, failure, local=None):
     from game_platform.game_ui_actions import offered_events, replay_actions, scene_event, ui_message
 
     before, ctx, seat, action = target
     message = ui_message(logic, before, ctx, seat, case["seed"], ui.spec.get("strings"),
                          public_rules_state=public)
-    frame = ui.reduce(message)
+    frame = ui.reduce(message, local)
     move = action["move"]
     controls = []
 
@@ -244,16 +244,16 @@ def _ui_path(ui, logic, public, case, target, failure):
         if path is None:
             path = scene_event(ui, message, frame, move, budget=800, depth=16, return_path=True,
                                diagnose=True, distinct_targets=True)
-        replay_actions(ui, message, frame, move, path, distinct_targets=True,
-                       observe=observe)
+        submitted = replay_actions(ui, message, frame, move, path, distinct_targets=True,
+                                   observe=observe)
     except Exception:
         failure["offered_events"] = _excerpt(offered_events(frame["scene"], move)[:32], 1600)
         failure["target_move"] = _excerpt(move, 600)
         raise
-    return path, controls
+    return path, controls, submitted.get("local_state")
 
 
-def _inspect_view(logic, public, ui, result, ctx, seat, seed, request):
+def _inspect_view(logic, public, ui, result, ctx, seat, seed, request, local=None):
     from game_platform.declarative_ui import visible_pieces
     from game_platform.game_ui_actions import (
         Action, ambiguous_destinations, ambiguous_event, check_event, offered_events, ui_message,
@@ -263,7 +263,9 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request):
                          public_rules_state=public)
     record = {"ply": ctx["move_count"], "seat": seat}
     if ui is not None:
-        frame = ui.reduce(message)
+        frame = ui.reduce(message, local)
+        if request.get("continue_ui"):
+            record["continued_from_ply"] = ctx["move_count"] - 1
         # Capture the actual state-change instructions before any local events.
         # A reconnect or reduced-motion render can go straight to the final scene.
         for field in ("timeline", "animations", "last_move_animations"):
@@ -408,6 +410,15 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
     inspected = []
     explicit_paths = []
     fixture = None
+    previous_ui = target_local = None
+
+    def continued_local(query, seat):
+        if "continue_ui" not in query:
+            return None
+        if query["continue_ui"] is not True or previous_ui is None or previous_ui[0] != seat:
+            raise ValueError("continue_ui:true requires the same seat's immediately preceding explicit UI move.")
+        return previous_ui[1]
+
     while True:
         ply = ctx["move_count"]
         failure["ply"] = ply
@@ -422,7 +433,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             failure["before"] = _excerpt(target[0]["state"], 1000)
         done, request = step(observation)
         while not done and isinstance(request, dict) and "view_for" in request:
-            if request.keys() - {"view_for", "events", "unavailable_tap", "visible", "labels"}:
+            if request.keys() - {"view_for", "events", "unavailable_tap", "visible", "labels", "continue_ui"}:
                 raise ValueError("Unsupported view query field.")
             viewer = request["view_for"]
             if viewer is not None and (type(viewer) is not int or not 0 <= viewer < len(ctx["players"])):
@@ -445,7 +456,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             if len(inspected) >= 32 or budget < cost:
                 raise ValueError("Too many view queries. Check only relevant seats and positions.")
             budget -= cost
-            view, record = _inspect_view(logic, public, ui, result, ctx, viewer, seed, request)
+            view, record = _inspect_view(logic, public, ui, result, ctx, viewer, seed, request,
+                                         continued_local(request, viewer))
             inspected.append(record)
             done, request = step(view)
         if done:
@@ -456,7 +468,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                 if explicit_paths:
                     sample["explicit_paths"] = explicit_paths
                 if ui is not None and target and "move" in target[3]:
-                    path, controls = _ui_path(ui, logic, public, case, target, failure)
+                    path, controls, _ = _ui_path(ui, logic, public, case, target, failure, target_local)
                     sample.update(ui_path=_excerpt(path, 2000), enabled_before_each_event=_excerpt(controls, 2000))
                 return sample, budget
             if request is not True:
@@ -482,13 +494,15 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             for _ in range(distance):
                 result, ctx, recent = history.pop()
             target = None
+            previous_ui = None
             failure.pop("attempted", None)
             continue
         if result["turn"] is None:
             raise ValueError("Test requested another action after the match ended. The host stops here. "
                              "Assert turn=null and the outcome. Test rejection during active play.")
         if not isinstance(request, dict) or request.keys() not in (
-                {"move"}, {"move", "events"}, {"bot"}, {"reject"}, {"reject", "seat"}):
+                {"move"}, {"move", "events"}, {"move", "events", "continue_ui"},
+                {"bot"}, {"reject"}, {"reject", "seat"}):
             raise ValueError("Yield {move:...}, {reject:...} or {bot:'randomMove'|'computerMove'}.")
         if "events" in request:
             _check_path(request["events"])
@@ -535,12 +549,17 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             break
         if "reject" in request:
             raise ValueError("Expected rejection but game accepted the illegal move.")
+        target_local = continued_local(request, seat)
+        previous_ui = (seat, None) if "events" in request else None
         if ui is not None and "events" in request:
             # Validate even intermediate gestures against their own pre-move
             # position. A final case-level path cannot override this proof.
-            path, _ = _ui_path(ui, logic, public, {"seed": seed}, target, failure)
+            path, _, local = _ui_path(ui, logic, public, {"seed": seed}, target, failure, target_local)
+            previous_ui = (seat, local)
             explicit_paths.append({"ply": ply, "seat": seat, "move": _excerpt(move, 320),
                                    "events": _excerpt(path, 600)})
+            if request.get("continue_ui"):
+                explicit_paths[-1]["continued_from_ply"] = ply - 1
         if explore:
             history.append((result, ctx, recent.copy()))
         recent.append(_excerpt(move, 180))
@@ -568,7 +587,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         if evidence["terminal"]:
             evidence["settlement_checks"] = _settlement_checks(logic, target, result, seed)
     if ui is not None and not negative:
-        actions, controls = _ui_path(ui, logic, public, case, target, failure)
+        actions, controls, _ = _ui_path(ui, logic, public, case, target, failure, target_local)
         evidence.update(ui_events=len(actions), path=_excerpt(actions, 300))
         if len(actions) > 1 or "events" in target[3] or "events" in case:
             evidence["enabled_before_each_event"] = _excerpt(controls, 1600)
