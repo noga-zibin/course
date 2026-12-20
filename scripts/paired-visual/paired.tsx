@@ -84,6 +84,10 @@ export default function Paired(){
         globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
           stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},
         ]));
+        const ranks={global:[],friends:[]};
+        globalThis.reviewRank=(scope,index,id)=>({nativeEvent:{layout}})=>{
+          if(ranks[scope]&&layout.height>0)ranks[scope][index]=id;
+        };
         let claimed=false;
         globalThis.reviewClaimed=({nativeEvent:{layout}})=>{claimed=layout.height>0;};
         let standings='';
@@ -150,9 +154,13 @@ export default function Paired(){
           ()=>globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews');
         if(state==='platform-reactions')await waitForLayout(
           ()=>globalThis.reviewReactions.size===3,'all three reaction chips');
+        if(state==='leaders')await waitForLayout(
+          ()=>ranks.global.join(',')==='0,sample,2,3,4','global leaderboard rows');
         for(const command of commands){
           await activate(command);
           await delay(220);
+          if(state==='leaders'&&command==='Friends')await waitForLayout(
+            ()=>ranks.friends.join(',')==='0,sample,3','filtered friends in ranking order');
           if(state==='shop'&&command==='Preview: Ant'){
             // Wide web previews inline. Other layouts open the review
             // automatically. Close it before checking the selected outfit,

@@ -262,6 +262,14 @@ for marker, stage in [
     data=data.replace(marker, marker+' onLayout={globalThis.reviewRating.'+stage+'}')
 path.write_text(data)
 
+# Require the filtered rows themselves, not just the selected Friends tab.
+path=portal/'src/ui/Leaderboard.tsx'
+data=path.read_text()
+rank='<Copy style={s.rank}>'
+assert data.count(rank)==1
+path.write_text(data.replace(rank, '''<Copy style={s.rank} key={data.scope}
+  onLayout={globalThis.reviewRank(data.scope,index,entry.user_id)}>'''))
+
 # A disabled or absent Claim action alone does not prove that the claimed
 # milestone has appeared. Require its actual label to lay out.
 path=portal/'src/ui/Streak.tsx'

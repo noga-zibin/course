@@ -97,7 +97,10 @@ export function Extra({state}){
     async request(method,path){
       if(path.startsWith('/leaderboard')){
         if(state==='leaders-error')throw Error('Rankings unavailable');
-        return {entries:state==='leaders-empty'?[]:entries};
+        // Sam's past opponent Ada and friend Bea remain in the filtered list.
+        const scope=path==='/leaderboard?scope=friends'?'friends':'global';
+        const rows=scope==='friends'?entries.filter(row=>['Ada','Sam','Bea'].includes(row.display_name)):entries;
+        return {scope,entries:state==='leaders-empty'?[]:rows};
       }
       if(path==='/store/cosmetics')return state==='shop-seasonal'?[...shop,...seasonal]:shop;
       if(path==='/users/me/store')return {token_balance:state==='shop-empty'?0:19,owned_cosmetic_ids:['avatar-bat'],equipped_cosmetic_ids:['avatar-bat']};
