@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {selectDrawerItem,checkDrawer,createUser,E2E_ADMIN_HEADERS,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
@@ -8,7 +9,8 @@ const label='Report a bug or request a feature';
 test('the report composer and send button stay visible below the preview on a short screen',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   await page.setViewportSize({width:390,height:420});
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await page.getByRole('button',{name:label,exact:true}).first().click();
   const dialog=page.getByRole('dialog',{name:'Report a bug or feature request',exact:true});
   await expect(dialog.getByRole('img',{name:'Screenshot captured before opening this report'})).toBeVisible();
@@ -83,7 +85,8 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
     sent.push({body:route.request().postDataJSON(),headers:route.request().headers()});
     return route.fulfill({status:503,json:{detail:'Intentional unavailable-report fixture'}});
   });
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(user.display_name));
   await expect(page.getByTestId('bug-report-button')).toHaveCount(1);
   await expect(page.locator('#site-bug-button')).toHaveCount(0);
@@ -132,16 +135,25 @@ test('switching accounts keeps an earlier private report and diagnostics out of 
     localStorage.setItem('game-platform.accounts.v1',JSON.stringify(accounts));
     localStorage.setItem('game-platform.current-account.v1',accounts[0].id);
   },[alice,bob]);
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(alice.display_name));
   await page.evaluate(()=>console.error('private-account-alice-diagnostic-marker'));
   const bug=page.getByRole('button',{name:label,exact:true});
   const input=page.getByRole('textbox',{name:'Bug or feature request'});
+  // Distinct scroll positions make stale screenshots observable even with identical avatars.
+  const popular=page.getByTestId('category-popular').getByRole('img');
+  await page.getByRole('heading',{name:/^Popular Games$/i}).evaluate(node=>node.scrollIntoView({block:'center'}));
+  await popular.evaluate(node=>node.scrollIntoView({block:'center'}));
+  await expect(popular).toBeInViewport({ratio:1});
   await bug.click();await input.fill('Alice private match report must stay with Alice.');
   const earlierScreenshot=await page.getByRole('img',{name:'Screenshot captured before opening this report'}).getAttribute('src');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await logoutAndSignIn(page,bob);
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name));
+  await page.getByRole('combobox',{name:'Search games'}).evaluate(node=>node.scrollIntoView({block:'center'}));
+  await waitForAccountCatalog(page);
+  await expect(bug).toBeInViewport({ratio:1});
   await bug.click();await expect(input).toHaveValue('');
   expect(await page.getByRole('img',{name:'Screenshot captured before opening this report'}).getAttribute('src')).not.toBe(earlierScreenshot);
   await input.fill('Bob has a different report for his own session.');
@@ -156,6 +168,7 @@ test('switching accounts keeps an earlier private report and diagnostics out of 
   await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await logoutAndSignIn(page,alice);
+  await waitForAccountCatalog(page);
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(alice.display_name));
   await bug.click();await expect(input).toHaveValue('Alice private match report must stay with Alice.');
 });
@@ -168,7 +181,8 @@ test('an account change cancels a screenshot captured for the previous account',
     localStorage.setItem('game-platform.accounts.v1',JSON.stringify(accounts));
     localStorage.setItem('game-platform.current-account.v1',accounts[0].id);
   },[alice,bob]);
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(alice.display_name));
   await page.evaluate(()=>{
     const decode=HTMLImageElement.prototype.decode;
@@ -184,6 +198,7 @@ test('an account change cancels a screenshot captured for the previous account',
   await logoutAndSignIn(page,bob);
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name));
   await page.evaluate(()=>(window as any).__releasePrivateCapture());
+  await waitForAccountCatalog(page);
   await expect(page.getByRole('textbox',{name:'Bug or feature request'})).toHaveCount(0);
 });
 
@@ -195,7 +210,8 @@ test('a rejected capture from a previous account cannot enter the next report di
     localStorage.setItem('game-platform.accounts.v1',JSON.stringify(accounts));
     localStorage.setItem('game-platform.current-account.v1',accounts[0].id);
   },[alice,bob]);
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(alice.display_name));
   await page.evaluate(()=>{
     const decode=HTMLImageElement.prototype.decode;let hold=true;
@@ -215,6 +231,8 @@ test('a rejected capture from a previous account cannot enter the next report di
   await logoutAndSignIn(page,bob);
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name));
   await page.evaluate(()=>(window as any).__rejectPrivateCapture());
+  await waitForAccountCatalog(page);
+  await expect(bug).toBeInViewport({ratio:1});
   await bug.click();
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('Bob report must exclude the old capture failure.');
   const sent=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
@@ -244,7 +262,8 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   let respond:(()=>Promise<void>)|undefined;
   await page.route('**/bug-reports',route=>{respond=()=>route.fulfill({status:201,json:{id:'delayed-report',status:'open'}});});
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const bug=page.getByRole('button',{name:label,exact:true});
   const input=page.getByRole('textbox',{name:'Bug or feature request'});
   await bug.click();await input.fill('The first report is still being sent.');
@@ -270,7 +289,8 @@ test('a late report success preserves a newer reopened draft',async({page,reques
 test('fast draft edits survive an account visit and reopening from the header without sending',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   let sent=0;page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports')sent++;});
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await page.getByRole('button',{name:label,exact:true}).click();
   const input=page.getByRole('textbox',{name:'Bug or feature request'}),draft='Local smoke draft with quick edits and no lost characters.';
   await expect(input).toBeVisible();await input.click();
@@ -290,7 +310,8 @@ test('fast draft edits survive an account visit and reopening from the header wi
 
 test('captures the match and header before opening and sends real screenshot with recent diagnostics',async({page,request})=>{
   const account=await createUser(request,'Report owner');await loginAs(page,account);
-  await page.goto('/portal');await selectDrawerItem(page,'account');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));await selectDrawerItem(page,'account');
   const bug=page.getByRole('button',{name:label,exact:true});
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -341,7 +362,8 @@ test('captures the match and header before opening and sends real screenshot wit
 test('header stays behind browser dialogs and unrelated fullscreen content without Array.at',async({page,request,isMobile})=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   await page.addInitScript(()=>{Reflect.deleteProperty(Array.prototype,'at');});
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByTestId('match-menu-button')).toBeVisible();
   const bug=page.getByRole('button',{name:label,exact:true});await expect(bug).toBeVisible();
   await page.evaluate(()=>{const dialog=document.createElement('dialog');dialog.id='blocking-dialog';dialog.style.cssText='position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;background:black;';dialog.textContent='Blocking native browser dialog';document.body.appendChild(dialog);dialog.showModal();});
@@ -350,11 +372,13 @@ test('header stays behind browser dialogs and unrelated fullscreen content witho
     return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
   });
   await expect.poll(hitTest).toBe(false);
+  await expect(page.locator('#blocking-dialog')).toBeInViewport({ratio:1});
   await page.evaluate(()=>{(document.getElementById('blocking-dialog') as HTMLDialogElement).close();});
   await expect.poll(hitTest).toBe(true);
   if(!isMobile){
     await page.evaluate(async()=>{const full=document.createElement('div');full.id='fullscreen-cover';full.style.cssText='position:fixed;inset:0;background:black';document.body.appendChild(full);await full.requestFullscreen();});
     await expect.poll(hitTest).toBe(false);
+    await expect(page.locator('#fullscreen-cover')).toBeInViewport({ratio:1});
     await page.evaluate(()=>document.exitFullscreen());
     await page.evaluate(()=>document.getElementById('fullscreen-cover')?.remove());
   }
@@ -364,7 +388,8 @@ test('header stays behind browser dialogs and unrelated fullscreen content witho
 
 test('capture failure still allows a report, and reconnect retries a lost upload with the same evidence',async({page,request,context})=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));
-  await page.goto('/portal');await page.evaluate(()=>{HTMLCanvasElement.prototype.toDataURL=()=>{throw new Error('Screenshot test failure');};});
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));await page.evaluate(()=>{HTMLCanvasElement.prototype.toDataURL=()=>{throw new Error('Screenshot test failure');};});
   await page.getByRole('button',{name:label,exact:true}).click();await expect(page.getByText(/Screenshot unavailable:/)).toBeVisible();
   const text='Keep this report when the connection fails.';
   const attempts:{id:string;body:any}[]=[];

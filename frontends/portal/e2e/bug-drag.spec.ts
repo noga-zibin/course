@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page,type Locator} from '@playwright/test';
 
@@ -22,7 +23,8 @@ async function drag(page:Page,control:Locator,x:number,y:number,touch:boolean) {
 
 test('the bug control stays beside the bell and never appears in the menu or account dialog',async({page,request,isMobile})=>{
   await loginAs(page,await createUser(request,uniqueName('Bug drag player')));
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const control=page.getByRole('button',{name:label,exact:true});await expect(control).toBeVisible();
   const initial=(await control.boundingBox())!,bell=(await page.getByTestId('toolbar-notifications').boundingBox())!;
   expect(Math.abs(initial.y-bell.y)).toBeLessThan(1);
@@ -48,17 +50,20 @@ test('the bug control stays beside the bell and never appears in the menu or acc
 test('the header bug control retains keyboard activation on a small screen',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Bug keyboard player')));
   await page.setViewportSize({width:320,height:480});
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const control=page.getByRole('button',{name:label,exact:true});
   await control.focus();
   await expect(control).toBeFocused();
   await control.press('Enter');
+  await expect(page.getByRole('img',{name:'Screenshot captured before opening this report'})).toBeInViewport({ratio:1});
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeVisible();
 });
 
 test('the web preview uses the page offset at the time capture begins',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Bug drag player')));
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const control=page.getByRole('button',{name:label,exact:true});
   await expect(control).toBeVisible();
   const {height,snapOffset}=await page.evaluate(()=>{
