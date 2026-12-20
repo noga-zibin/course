@@ -37,6 +37,18 @@ sed -i 's/new Date()/new Date(2026,11,19,10,15,0)/g' fixture.tsx src/ui/Chats.ts
 # viewer can mount before the photo decoder supplies its dimensions.
 sed -i 's/<Image source={source} accessibilityLabel={name}/<Image testID={fit>0?"chat-photo-ready":undefined} source={source} accessibilityLabel={name}/' src/ui/ChatPhotoViewer.tsx
 grep -q chat-photo-ready src/ui/ChatPhotoViewer.tsx
+# Every frame in the iOS clip is identical. Expose the native end event
+# before autoplay starts so visual stability cannot stand in for completion.
+sed -i '/^  const player=useVideoPlayer/a\
+  const [ended,setEnded]=useState(false);\
+  useEffect(()=>{\
+    if(Platform.OS!=="ios")return;\
+    const listener=player.addListener("playToEnd",()=>setEnded(true));\
+    return ()=>listener.remove();\
+  },[player]);
+s/<VideoView player={player}/<VideoView testID={ended?"chat-video-ended":undefined} player={player}/' src/ui/ChatAttachment.native.tsx
+grep -q 'player.addListener("playToEnd"' src/ui/ChatAttachment.native.tsx
+grep -q chat-video-ended src/ui/ChatAttachment.native.tsx
 sed -i 's/expanded={animalsOpen}/testID={animalsOpen?"chat-emoji-open":"chat-emoji-closed"} expanded={animalsOpen}/' src/ui/Chats.tsx
 grep -q chat-emoji-closed src/ui/Chats.tsx
 # The external audio viewer displays the cache filename. Keep its random

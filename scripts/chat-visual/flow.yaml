@@ -208,6 +208,14 @@ appId: ${APP_ID}
             id: '.*exo_play_pause'
             text: 'Play'
           timeout: 15000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: 'chat-video-ended'
+          timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 06-video-viewer
 # Tap above the transport buttons once, after the decoded-frame checkpoint.
