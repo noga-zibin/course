@@ -150,7 +150,10 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   await invite.scrollIntoViewIfNeeded();
   await expect(invite).toBeInViewport({ratio:1});
   await invite.click();
-  await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Invite your friends to play',exact:true}).click();
+  const share=page.getByRole('button',{name:'Share link',exact:true});
+  // The pending save has its own held-request journey in network-feedback.
+  await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Invite your friends to play',exact:true})
+    .click().then(()=>showFully(share));
   const submitted=await creation,body=submitted.postDataJSON();
   expect(body).toEqual({game_id:created.id,bet_per_player:0,turn_seconds:null,match_kind:'multiplayer',target_player_count:2,num_computer_opponents:0,client_match_id:expect.any(String)});
   expect(body.client_match_id).toBeTruthy();expect(submitted.headers()['idempotency-key']).toBe(body.client_match_id);
@@ -166,7 +169,7 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   expect(state.invite_code).toMatch(/^[a-z]{4}$/);
   await expect(page).toHaveURL(new RegExp(`/match/${state.invite_code}$`));
   const resumed=page.waitForResponse(response=>new URL(response.url()).pathname===`/invites/${state.invite_code}`);
-  await page.reload();
+  await page.reload().then(()=>showFully(share));
   await resumed;
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeVisible();
   await page.getByTestId('match-code').scrollIntoViewIfNeeded();
@@ -176,8 +179,8 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   await expect(page).toHaveURL(new RegExp(`/match/${state.invite_code}$`));
   expect(await page.evaluate(id=>Object.keys(localStorage).filter(key=>key.startsWith('buildplay.shared.v1.')).some(key=>{const data=JSON.parse(localStorage.getItem(key)!);return data.selectedId===id&&data.responses?.[`/matches/${id}`]?.id===id;}),body.client_match_id)).toBe(true);
   const opened:string[]=[];page.on('request',request=>opened.push(new URL(request.url()).pathname));
-  await page.goto('/portal#matches');
   const waiting=page.getByTestId(`match-card-${selected}`);
+  await page.goto('/portal#matches').then(()=>waiting.waitFor());
   await waiting.scrollIntoViewIfNeeded();
   await expect(waiting.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
   await expect(waiting.getByRole('button',{name:'Leave',exact:true})).toBeInViewport({ratio:1});
@@ -188,11 +191,12 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   try {
     const joined=await guestContext.newPage();
     await restore(joined,guest);
-    await joined.goto(inviteUrl);
+    const playable=()=>expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
+    await joined.goto(inviteUrl).then(playable);
     await expect(joined.getByTestId('game-stage')).toBeVisible();
     await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
     await expect(joined).toHaveURL(inviteUrl);
-    await joined.reload();
+    await joined.reload().then(playable);
     await expect(joined.getByTestId('game-stage')).toBeVisible();
     await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
     await expect(joined).toHaveURL(inviteUrl);

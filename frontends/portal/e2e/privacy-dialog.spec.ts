@@ -20,8 +20,8 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Edit profile',exact:true}).click();
   const draft=page.getByRole('textbox',{name:'Display name',exact:true});
-  await draft.fill('Unsubmitted privacy profile draft');
-  await showFully(draft);
+  await draft.fill('Unsubmitted privacy profile draft').then(()=>showFully(draft));
+  await expect(draft).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Privacy',exact:true}).click();
   const content=page.getByTestId('privacy-policy-content');
   await expect(content).toBeVisible();
@@ -41,6 +41,9 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   await page.screenshot({path:info.outputPath('privacy-modal.png')});
   await content.getByRole('link',{name:'admin@buildplay.fun'}).scrollIntoViewIfNeeded();
   await expect(content.getByRole('link',{name:'admin@buildplay.fun'})).toBeVisible();
+  const footer=policy.blocks.find(block=>block.kind==='footer')!.text;
+  await showFully(content.getByText(footer,{exact:true}));
+  await expect(content.getByRole('link',{name:'admin@buildplay.fun'})).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).last().click();
   await expect(content).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toBeVisible();
