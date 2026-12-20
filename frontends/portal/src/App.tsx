@@ -439,9 +439,11 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     const update=fresh.find(item=>!isCall(item) && item.event !== 'feedback' && !visitedMatchNotification(item));
     if (observed.initialized && update) setNotificationBanner(update);
     else setNotificationBanner(current=>current&&!visitedMatchNotification(current)&&p.notifications.some(item=>item.id===current.id)?current:null);
-    if (p.notifications.length || p.ready) observed.initialized = true;
+    // A deep link can load the match before the first inbox response.
+    // Only later arrivals should alert, even when the first inbox is empty.
+    if (p.notificationsReady) observed.initialized = true;
     for (const item of p.notifications) observed.ids.add(item.id);
-  }, [p.notifications,visitedMatchNotification]);
+  }, [p.notifications,p.notificationsReady,visitedMatchNotification]);
   useEffect(() => {
     if (publicPage || matchMenuOpen || account || inbox || !p.notificationPrompt || p.notificationPromptReady || !notificationDelivery.status) return;
     let active = true;

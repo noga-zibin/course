@@ -288,7 +288,11 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   await selectDrawerItem(page,'notifications');
   await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
-  await page.reload();
+  await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
+  await page.reload().then(()=>expect(page.getByRole('button',{name:'Accept rematch',exact:true})).toBeEnabled());
+  // The previous game's unread result belongs in the inbox, not over the new game.
+  await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
+  await expect(page.getByTestId('foreground-notification')).toHaveCount(0);
   const decline=page.getByRole('button',{name:'Decline rematch',exact:true});
   const accept=page.getByRole('button',{name:'Accept rematch',exact:true});
   await decline.scrollIntoViewIfNeeded();
@@ -297,7 +301,7 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   await expect(decline).toBeInViewport({ratio:1});
   await expect(accept).toBeInViewport({ratio:1});
   expect((await profile()).token_balance).toBe(before.token_balance);
-  await accept.click();
+  await accept.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   await expect(page.getByTestId('game-stage')).toBeVisible();
   expect((await profile()).token_balance).toBe(before.token_balance-1);
 });
