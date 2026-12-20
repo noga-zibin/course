@@ -33,9 +33,12 @@ def restore():
     snapshot = json.loads(gzip.decompress(fetch()))
     def write(path, obj):
         path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    bundled_messages = {}
     for code in ("es", "fr", "de", "pt", "ar", "zh", "hi"):
-        write(ROOT / "locales" / (code + ".json"), snapshot["catalogs"][code])
+        bundled_messages[code] = snapshot["catalogs"][code]
+        write(ROOT / "locales" / (code + ".json"), bundled_messages[code])
     write(ROOT / "frontends/portal/src/platform/ui-copy.json", snapshot["copy"])
+    write(ROOT / "frontends/portal/src/platform/ui-messages.json", bundled_messages)
 
 
 if __name__ == "__main__":

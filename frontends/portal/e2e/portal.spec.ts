@@ -587,8 +587,16 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   await expect(page.locator('html')).toHaveAttribute('lang','es');
   await page.getByRole('button',{name:'Cerrar diálogo',exact:true}).click();
   await ensureMatchMenuOpen(page);
-  await expect(page.getByTestId('match-outcome')).toHaveText('Empate');
-  await page.goto('/portal#local');await expect(page.getByTestId('match-outcome')).toHaveText('Empate');
+  const outcome=page.getByTestId('match-outcome');
+  await expect(outcome).toHaveText('Empate');
+  await outcome.scrollIntoViewIfNeeded();
+  await expect(outcome).toBeInViewport({ratio:1});
+  await page.goto('/portal#local');
+  await expect(outcome).toHaveText('Empate');
+  const remove=page.getByTestId('pass-local-matches').getByRole('button',{name:'Eliminar',exact:true});
+  await remove.scrollIntoViewIfNeeded();
+  await expect(remove).toBeInViewport({ratio:1});
+  await expect(remove).toBeDisabled();
 });
 
 test('short invitation starts the match after guest sign-in and lets the guest move first',async({page,request})=>{

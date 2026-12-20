@@ -56,7 +56,12 @@ export function rematchCostLabel(tokens: number): string {
 }
 
 export function t(key: string, params: Record<string, any> = {}, fallback = key): string {
-  return playerText((messages[key] ?? copyText(fallback)).replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match));
+  let value: string | undefined = messages[key];
+  if (value === undefined && locale !== 'en' && !Object.hasOwn(interfaceCopy, fallback)) {
+    const bundled = require('./ui-messages.json') as Record<string,Record<string,string>>;
+    value = bundled[locale]?.[key];
+  }
+  return playerText((value ?? copyText(fallback)).replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match));
 }
 export function plural(key: string, count: number, params: Record<string, any> = {}, fallbacks: Record<string, string> = {}): string {
   const form = new Intl.PluralRules(locale).select(count); return t(`${key}_${form}`, { count, ...params }, fallbacks[form] ?? fallbacks.many ?? key);
