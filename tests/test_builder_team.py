@@ -35,6 +35,17 @@ def test_long_translation_splits_exact_locales_without_exposing_tools_or_spendin
     assert build.count == 2 and not build.authorized
     build.count = team.MAX_SPECIALISTS - team.MAX_REVIEWS - 2
     assert build.translate(source, "en", "Title", schema) is None
+    build.reviews = 2
+    remaining = team.MAX_REVIEWS - build.reviews
+    build.count = team.MAX_SPECIALISTS - remaining - 3
+    assert build.translate(source, "en", "Title", schema) is None
+    build.results[True] = ("current", {"ok": True})
+    build.pending_tests = "more evidence"
+    assert build.translate(source, "en", "Title", schema) is None
+    build.pending_tests = ""
+    assert build.translate(source, "en", "Title", schema) == translated
+    assert build.count == team.MAX_SPECIALISTS - remaining - 1
+    assert build.translate(source, "en", "Title", schema) is None
 
 
 def test_specialists_cannot_delegate_or_consume_the_review_reserve():

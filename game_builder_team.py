@@ -462,8 +462,11 @@ class BuildTeam:
 
     def translate(self, source, language, title, schema):
         """Split long output across two disjoint locale sets, retaining the review reserve."""
+        # A reviewed revision with a complete UI suite has already paid for
+        # supplemental evidence. Keep one more tester and every remaining review.
+        testers = 1 if self.reviews and True in self.results and not self.pending_tests else 2
         if (len(encode(source).encode()) < 3000
-                or self.count + 2 > MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews) - 2):
+                or self.count + 2 > MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews) - testers):
             return None
         fields = schema["properties"]
         locales = list(fields)
