@@ -593,7 +593,8 @@ test('an emailed account link returns to the requesting player',async({page,requ
   await page.goto('about:blank');
   await page.goto('/portal#link-email=email-proof');
   const email=page.getByText('linked@example.test',{exact:true});
-  await email.evaluate(node=>node.scrollIntoView({block:'center'}));
+  await expect(page.getByTestId('avatar-picker').getByRole('button').first()).toBeVisible();
+  await showFully(email);
   await expect(email).toBeInViewport({ratio:1});
   await expect(page.getByText('Email (1)',{exact:true})).toBeVisible();
   await expect(page.getByText('Email (1)',{exact:true})).toBeInViewport({ratio:1});

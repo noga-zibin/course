@@ -93,7 +93,7 @@ export function CallOverlay({call,splitChat=false,headerClearance,readyToPlay,on
 
   return <View pointerEvents={compact?'box-none':'auto'} style={{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:5,
     ...(compact?{}:{backgroundColor:colors.background,padding:18,paddingTop:64})}}>
-    {!compact&&<><Title>{title}</Title><Copy muted={status!=='stalled'}>{label}</Copy>
+    {!compact&&<><Title>{title}</Title><Copy testID="expanded-call-status" muted={status!=='stalled'}>{label}</Copy>
       <View style={{flex:1,flexDirection:'row',flexWrap:'wrap',alignContent:'center',justifyContent:'center',gap:10,paddingBottom:64}}>
       {entries.map(([id,stream])=><View key={id} style={{width:entries.length===1?'94%':'46%',height:entries.length>4?'25%':'40%',
         minHeight:84,backgroundColor:colors.raised,borderRadius:18,overflow:'hidden'}}>

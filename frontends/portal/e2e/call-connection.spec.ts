@@ -64,7 +64,9 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
   await page.evaluate(()=>{(window as any).peer.iceConnectionState='completed';});
   await expect(warning).toHaveCount(0);
   await page.getByRole('button',{name:'Expand',exact:true}).click();
-  await expect(page.getByText('Video call',{exact:true})).toBeVisible();
+  const connected=page.getByTestId('expanded-call-status');
+  await expect(connected).toHaveText('Video call');
+  await expect(connected).toBeVisible();
   await page.evaluate(()=>{(window as any).peer.iceConnectionState='disconnected';});
   await expect(connecting).toBeVisible();
   await end.click().then(()=>expect(join).toBeInViewport({ratio:1}));
