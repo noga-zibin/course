@@ -39,7 +39,7 @@ async function finishOnline(request: APIRequestContext, gameId: string, first: a
   return match;
 }
 
-test('rate a game after a match, change the vote on its details page, and see it in admin Ratings', async ({page, request}, info) => {
+test('rate a game after a match, edit the vote and see the public rating on its details page', async ({page, request}, info) => {
   test.setTimeout(240000);
   if (VIEWPORT) await page.setViewportSize({width: VIEWPORT[0], height: VIEWPORT[1]});
   // Readable names, as players would see them (the rows are found by id, so they
@@ -63,7 +63,7 @@ test('rate a game after a match, change the vote on its details page, and see it
     await expect.poll(async () => (await card.isVisible()) || (await cells.count()) < before, {timeout: 30000}).toBe(true);
   }
   // The card asks once the finished match is saved; it leaves the result and Play again in view.
-  await expect(card).toBeVisible({timeout: 30000});
+  await expect(card).toBeInViewport({ratio: 1, timeout: 30000});
   await expect(card).toContainText(`Did you enjoy ${name}?`);
   const playAgain = page.getByRole('button', {name: 'Play again', exact: true}).first();
   await expect(playAgain).toBeInViewport();
@@ -84,7 +84,8 @@ test('rate a game after a match, change the vote on its details page, and see it
   await rating.getByTestId('game-vote-change').click();
   await rating.getByTestId('game-vote-down').click();
   const comment = rating.getByTestId('game-vote-comment');
-  await expect(comment).toBeVisible();
+  await comment.scrollIntoViewIfNeeded();
+  await expect(comment).toBeInViewport({ratio: 1});
   await comment.fill('The computer is too easy to beat.');
   await shot(page, 'comment-box', info.project.name);
   await rating.getByRole('button', {name: 'Send', exact: true}).click();
@@ -122,7 +123,9 @@ test('rate a game after a match, change the vote on its details page, and see it
   }
   // Players now see the rating on the details page.
   await page.reload();
-  await expect(page.getByTestId('game-rating-label')).toHaveText('40% 👍 · 5 ratings');
+  const summary = page.getByTestId('game-rating-label');
+  await expect(summary).toHaveText('40% 👍 · 5 ratings');
+  await expect(summary).toBeInViewport({ratio: 1});
   await shot(page, 'details-rating', info.project.name);
 
 });

@@ -638,12 +638,19 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
   await expect(page.getByLabel('Match invite QR code')).toHaveCount(0);
-  await page.getByRole('button',{name:'Cell 1',exact:true}).click();
+  const openingCell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await expect(openingCell).toBeEnabled();
+  await expect(openingCell).toBeInViewport({ratio:1});
+  await openingCell.click();
   await expect.poll(async()=>(await(await request.get(`/matches/${match.id}`,{headers})).json()).move_count).toBe(1);
   const detail=await(await request.get(`/matches/${match.id}`,{headers})).json();
   expect(detail.players.map((player:any)=>player.user_id)).toEqual([expect.any(String),owner.id]);
   expect(detail.last_move_player_index).toBe(0);
-  await page.reload();await expect(page.getByTestId('game-stage')).toBeVisible();
+  const hostTurn=page.getByText('Waiting for Invite host',{exact:true});
+  await expect(hostTurn).toBeInViewport({ratio:1});
+  await page.reload();
+  await expect(page.getByTestId('game-stage')).toBeVisible();
+  await expect(hostTurn).toBeInViewport({ratio:1});
 });
 
 test('a signed-in player opening a started match watches without taking a seat',async({page,request})=>{
