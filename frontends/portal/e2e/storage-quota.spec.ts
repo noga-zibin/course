@@ -158,5 +158,6 @@ for(const fault of ['quota','cleanup-denied'] as const)test(`${fault}: cache fai
     expect(await page.evaluate(()=>localStorage.getItem('game-platform.i18n-bundle.v1:quota-cleanup'))).toBe(JSON.stringify({recoverable:'old translation download'}));
   }
   expect(await sharedSaves(page)).toEqual(original.shared);expect(await credentialSaves(page)).toEqual(original.credentials);
+  await expect(page.getByText('Online · pending saves: 1. Saved locally · waiting to sync',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath(`${fault}-game-detail-with-full-storage.png`),fullPage:true});
 });
