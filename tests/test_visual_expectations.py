@@ -259,7 +259,8 @@ def test_ios_catalog_requires_the_first_game_card():
 
 def test_diagnostic_changes_keep_evidence_but_only_stable_diffs_fail(tmp_path, monkeypatch):
     from visual_policy import TARGETS
-    diagnostic = 'platform-reactions'
+    diagnostic = 'sample-action'
+    monkeypatch.setitem(TARGETS, ('laptop', 'android', diagnostic), 'test only')
     source = tmp_path / 'changed.png'
     expected = tmp_path / 'expected'
     (expected/'android').mkdir(parents=True)
@@ -286,11 +287,15 @@ def test_diagnostic_changes_keep_evidence_but_only_stable_diffs_fail(tmp_path, m
     assert screens.run('laptop', tmp_path, expected, tmp_path/'promoted') == 1
 
 
-def test_interrupted_maestro_requires_every_blocking_frame(tmp_path):
-    from visual_policy import interrupted_chat
+def test_interrupted_maestro_requires_every_blocking_frame(tmp_path, monkeypatch):
+    from visual_policy import TARGETS, interrupted_chat
     assert not interrupted_chat('iphone', tmp_path)
-    for stage in ('01-history','02-keyboard','03-sent'):
+    _, stages = screens.inventory()
+    for stage in stages:
         (tmp_path/(stage+'.png')).touch()
+    # Even a complete gallery cannot replace the separate AVKit timeline check.
+    assert not interrupted_chat('iphone', tmp_path)
+    monkeypatch.setitem(TARGETS, ('phone', 'ios', 'chat-06-video-controls'), 'test only')
     assert interrupted_chat('iphone', tmp_path)
     assert not interrupted_chat('ipad', tmp_path)
     (tmp_path/'03-sent.png').unlink()
@@ -298,18 +303,21 @@ def test_interrupted_maestro_requires_every_blocking_frame(tmp_path):
 
 
 def test_report_only_exceptions_are_known_and_narrow():
-    from visual_policy import TARGETS, REPORT_ONLY, advisory
+    from visual_policy import TARGETS, advisory
     keys, stages = screens.inventory()
     names = {screens.slug(key) for key in keys} | {'chat-'+stage for stage in stages}
     for size, platform, name in TARGETS:
         assert size in screens.LAYOUTS and platform in screens.PLATFORMS and name in names
-    for platform, name in REPORT_ONLY:
-        assert platform in screens.PLATFORMS and name in names | {'chat-06-video-controls'}
     for size in screens.LAYOUTS:
         for platform in screens.PLATFORMS:
             assert not advisory(size, platform, 'messages_New_chat')
             assert not advisory(size, platform, 'platform-chat-games')
-            assert not advisory(size, platform, 'chat-01-history')
+            for stage in [*stages, '06-video-controls']:
+                assert not advisory(size, platform, 'chat-'+stage)
+            for name in ('platform-reactions', 'platform-edge-rating_game-vote-down',
+                         'platform-saved-bulk_Select_Select_all', 'platform-chat-games_Done',
+                         'platform-chat-draft'):
+                assert not advisory(size, platform, name)
 
 
 def test_known_action_exception_cannot_hide_unexpected_failure():
@@ -319,3 +327,5 @@ def test_known_action_exception_cannot_hide_unexpected_failure():
     assert not action_advisory('laptop','android',error,['other'])
     assert not action_advisory('laptop','ios',error,['boards'])
     assert not action_advisory('laptop','android',{},['boards'])
+    assert not action_advisory('laptop','android',{'key':'platform-reactions','failure':'stale'},
+                               ['boards','platform-reactions'])
