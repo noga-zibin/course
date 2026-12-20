@@ -73,6 +73,15 @@ Ordinary opening and rejection tests cannot be removed. The combined suite must 
 
 The host starts at most twenty specialists per authoring request. It reserves room for tests, additional evidence and up to six independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no publishing tools or delegation rights and get at most five minutes each within the overall request deadline.
 Each acceptance tester has up to seven minutes for its suite and audit.
+During review of pending private rules, a consulted mechanics specialist
+can examine the structured rule fields before the host assembles the game.
+It can check visibility and forced transitions on a disposable copy. It has
+no publication authority. The independent review still runs on the completed candidate.
+Testers can apply a common literal correction to multiple setups flagged by the
+reviewer. The reviewer receives the originals. For a disputed expectation the
+host accepts only exact edits with the same recorded requests. A late test repair
+can be checked from the failing case onward to diagnose the next error.
+Only a successful complete replay supplies acceptance evidence.
 For 12 or more mechanics, up to two isolated testers can draft separate sections
 concurrently within one specialist resource allowance. The host serializes rule
 execution and then runs the combined suite. Before its first successful combined

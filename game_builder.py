@@ -1325,6 +1325,7 @@ class BuildAgent:
                                       "events": {"type": "array", "minItems": 1, "maxItems": 32,
                                                  "items": {"type": "object", "additionalProperties": True}}}))
         author_tools.append(tool("consult_specialist", "Delegate a task to a fresh isolated specialist. "
+                                 "During private rules review, mechanics receives the pending rule fields. "
                                  f"Original code or advice only. Up to {MAX_SPECIALISTS} including tests and review.",
                                  {"role": {"type": "string", "enum": ["research", "mechanics", "server", "client",
                                                                      "testing", "localization"]},
@@ -1468,6 +1469,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                 stage("refining" if attempts else "designing")
             try:
                 if name == "consult_specialist":
+                    if (args["role"] == "mechanics" and not game_id and private_rules is not None
+                            and current_stage_fields() is private_rules):
+                        fields = {k: private_rules[k] for k in RULE_STAGE["properties"] if k in private_rules}
+                        return team.consult("mechanics", args["task"], draft, pending_rules=fields)
                     return team.consult(args["role"], args["task"], draft)
                 if name == "read_mechanic_case" and not game_id:
                     index = args["case"]
@@ -2084,11 +2089,17 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "to examine your original fields before assembly. In Node, draft.helpers, draft.new_match "
                             "and draft.apply_move are strings. Exercise critical branches with a synthetic roster. "
                             + RULE_BODY_BINDINGS +
-                            "For every hidden-to-public reveal, name the accepted action that authorizes it. "
+                            "For complex rules consult a mechanics specialist now. It sees these pending fields. "
+                            "Ask for counterexamples involving information, forced continuations or settlement. "
+                            "Verify findings independently before revising. "
+                            "For every hidden-to-public reveal, identify the rule or accepted action authorizing it. "
                             "Check the full viewFor result for every seat and a null spectator immediately before "
                             "and after that action. A phase change or a known role alone may precede the reveal. "
-                            "When an opening play reveals a hand, keep it hidden until that play is accepted "
-                            "and preserve its visibility on later turns as the rules require. "
+                            "Check the reverse too. Every fact a player should learn must be observable. "
+                            "When setup or automatic steps combine multiple public events in one transition, "
+                            "trace zero, one and repeated occurrences. Preserve every required value in order "
+                            "until viewers have had a chance to inspect it. A final value or count can lose "
+                            "information. Use only facts known to the deciding player for conditional choices. "
                             "Keep hidden identities out of all projected fields, including legal moves, history, "
                             "and nested objects. A piece hidden by the renderer can still leak through the view. "
                             "When an action also starts the next round, retain public evidence of the "
@@ -2105,20 +2116,13 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "Trace the smallest roster and, if supported, the largest. Trace "
                             "normal round completion, the last phase, every type of forced transition, ties, "
                             "partial or unequal contributions, and opportunities to act again after resources "
-                            "change. In a betting game check full raises reopen action, short increases only reopen "
-                            "when the rules allow it, and a lone seat still owed a response has a call or fold. "
-                            "For example, if heads-up stacks begin equal and the first player shoves, the other "
-                            "player has a chance to call or fold. Trace the call all the way through a complete "
-                            "showdown in that same transition, with no further player input. "
-                            "For variable bet or raise amounts, trace a legal interior amount absent from "
-                            "legal_moves and ensure apply_move accepts it. "
-                            "For round-completion code, do not treat "
-                            "only one actionable seat as sufficient while that seat's contribution is below "
-                            "the current bet. "
-                            "When no opponent can respond to a new raise, offer only the legal response to the "
-                            "outstanding wager. Check that tied winners split correctly without a first-seat "
-                            "tiebreak. Review the private and spectator projections, especially the difference "
-                            "between a contested showdown and a hand ending when everyone else folds. "
+                            "change. Check when a full, partial or cumulative increase reopens a decision. "
+                            "A last eligible actor may still owe a response. Allow it, prevent new commitments "
+                            "that nobody can answer and complete forced steps once all choices are exhausted. "
+                            "For variable amounts trace a legal interior amount absent from legal_moves. "
+                            "Reconcile each contribution, return and award. Distinguish contributing from "
+                            "being eligible to receive. Verify which amounts must be combined before rounding "
+                            "and test ties with remainders. Compare disclosures on early and normal finishes. "
                             "Omit unchanged sections from changes. When updating the rules text, use an empty "
                             "find to replace that short field in full. " + PATCH_GUIDANCE +
                             "Return the complete view_for function body with its complete "

@@ -1562,10 +1562,18 @@ def test_author_fills_missing_server_messages_before_translation():
 def test_interrupted_private_review_keeps_locked_plan_and_unrehearsed_rules(monkeypatch):
     agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
     plan = {"mechanics": ["Play a move"]}
-    rules = {"all_state_public": False, "helpers": "function choice() {}"}
+    rules = {"all_state_public": False, "helpers": "function choice() {}", "unknown": "excluded"}
     resumed = []
 
     def respond(instructions, prompt, *, advance, schema, **options):
+        if schema.get("required") == ["answer"]:
+            data = json.loads(prompt)
+            assert data["plan"] == plan
+            assert data["draft"] == {"all_state_public": False, "helpers": rules["helpers"]}
+            assert not options["web_search"] and not options["security_review"]
+            assert {tool["name"] for tool in options["tools"]}.isdisjoint(
+                {"patch_draft", "consult_specialist", "publish_game", "read_scratch_file"})
+            return '{"answer":"checked"}'
         if schema is game_builder.PLAN_STAGE:
             assert advance(json.dumps(plan))[1] is game_builder.RULE_STAGE
             assert advance(json.dumps(rules))[1] is game_builder.PRIVATE_RULES_REVIEW
@@ -1578,6 +1586,7 @@ def test_interrupted_private_review_keeps_locked_plan_and_unrehearsed_rules(monk
         assert result["read_only_stage"] and "revision" not in result and result["text"] == rules["helpers"]
         assert json.loads(call("inspect_draft", {})["text"]) == rules
         assert call("read_game_draft", {"fields": ["helpers"]}) == {}
+        assert call("consult_specialist", {"role": "mechanics", "task": "Check views"}) == {"answer": "checked"}
         resumed.append(True)
         raise game_builder.Published()
 
