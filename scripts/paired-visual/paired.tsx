@@ -36,7 +36,8 @@ async function connect(show){
   const input=new File(Paths.document,'request.txt');
   const output=new File(Paths.document,'result.json');
   let last='';
-  output.write('{"ready":true}');
+  const {width,height}=Dimensions.get('window');
+  output.write(JSON.stringify({ready:true,width,height}));
   while(true){
     await delay(90);
     const ticket=input.exists?input.textSync():'';
