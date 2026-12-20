@@ -2,7 +2,7 @@ import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect} from '@playwright/test';
 import {expectTurnName,createUser,loginAs,uniqueName} from './helpers';
 
-test('personal agent asks first, opens from Games and closes over the same board',async({page,request})=>{
+test('personal agent asks first, opens from Games and closes over the same board',async({page,request},info)=>{
   const player=await createUser(request,uniqueName('Agent player'));
   await loginAs(page,player);
   await page.route('**/storage/capabilities*',async route=>{
@@ -68,4 +68,5 @@ test('personal agent asks first, opens from Games and closes over the same board
   await expect(cell).toBeInViewport({ratio:1});
   expect(page.url()).toBe(url);
   expect(sends).toBe(2);
+  await page.screenshot({path:info.outputPath('agent-closed-board.png')});
 });

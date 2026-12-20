@@ -203,7 +203,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   }
 });
 
-test('header Back and Forward follow browser page history and skip dialogs',async({page,request})=>{
+test('header Back and Forward follow browser page history and skip dialogs',async({page,request},info)=>{
   await loginAs(page,await createUser(request,'Header history'));
   await stubEmptyInbox(page);
   await page.setViewportSize({width:320,height:720});
@@ -247,6 +247,8 @@ test('header Back and Forward follow browser page history and skip dialogs',asyn
   await expect(back).toBeDisabled();
   await expect(forward).toBeVisible();
   await page.reload().then(()=>waitForAccountCatalog(page));
+  await expect(forward).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('games-history-reloaded.png')});
   await forward.click();
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(forward).toBeVisible();
