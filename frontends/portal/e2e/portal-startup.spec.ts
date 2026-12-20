@@ -16,6 +16,7 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
     let documents = 0;
     let checks = 0;
     let failures = 0;
+    let serveUpdatedDocument = false;
     if (scenario !== 'current bundle failed') {
       // Authorize delivery so the stale cases prove there is no report to send.
       await page.addInitScript(() => {
@@ -31,7 +32,7 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
       documents++;
       return route.fulfill({
         contentType: 'text/html',
-        body: scenario === 'updated' && documents > 1 ? shell : staleShell,
+        body: serveUpdatedDocument || (scenario === 'updated' && documents > 1) ? shell : staleShell,
       });
     });
     await page.route(url => url.pathname === '/portal-entry.json', route => {
@@ -75,6 +76,21 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
     }
     expect(checks).toBe(scenario === 'still stale' ? 2 : 1);
     await expect(page).toHaveURL(/\/portal\?source=startup-test#browse$/);
+    if (scenario === 'still stale') {
+      const recovery = page.locator('#portal-startup-recovery');
+      await expect(recovery.getByRole('heading', {name: 'BuildPlay could not load'})).toBeInViewport({ratio: 1});
+      const reload = recovery.getByRole('button', {name: 'Reload page'});
+      await expect(reload).toBeInViewport({ratio: 1});
+      serveUpdatedDocument = true;
+      await reload.click();
+      await expect(page.locator('#root > *').first()).toBeVisible();
+      await expect(recovery).toHaveCount(0);
+      await expect(page).toHaveURL(/\/portal\?source=startup-test#browse$/);
+      expect(documents).toBe(3);
+      expect(failures).toBe(2);
+      expect(checks).toBe(2);
+      expect(sent).toEqual([]);
+    }
   });
 }
 
