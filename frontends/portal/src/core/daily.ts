@@ -55,6 +55,15 @@ export function canRevive(daily: DailyStatus): boolean {
   return daily.lost_streak > 0 && daily.token_balance >= daily.revive_price;
 }
 
+export function reviveLabel(daily: Pick<DailyStatus, 'streak' | 'lost_streak'>, format: Format): string {
+  if (daily.streak > 0) {
+    return format('Add your previous {count}-day streak to reach {total} days.', {
+      count: daily.lost_streak, total: daily.streak + daily.lost_streak,
+    });
+  }
+  return format('You lost your {count}-day streak.', {count: daily.lost_streak});
+}
+
 /** Local-storage key holding the server day the welcome-back popup last showed. */
 export const WELCOME_BACK_SHOWN_KEY = 'welcome-back-shown-day';
 

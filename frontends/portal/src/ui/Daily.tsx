@@ -4,7 +4,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {AppState, Pressable, StyleSheet, View} from 'react-native';
 import {copyText, playerText} from '../platform/i18n';
 import {getItem, setItem} from '../platform/storage';
-import {type DailyStatus, type Leaderboard, type WeeklyBoard, WELCOME_BACK_SHOWN_KEY, bonusLabel, canBuyFreeze, canRevive, missionLabel, shouldShowWelcomeBack, standing} from '../core/daily';
+import {type DailyStatus, type Leaderboard, type WeeklyBoard, WELCOME_BACK_SHOWN_KEY, bonusLabel, canBuyFreeze, canRevive, missionLabel, reviveLabel, shouldShowWelcomeBack, standing} from '../core/daily';
 import {Button, Card, Choices, Copy, Dialog, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
 
@@ -72,7 +72,7 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
       onPress={() => { reload(); setOpen(true); }}
       style={({pressed}) => [styles.flame, daily.counted_today && styles.flameLit, pressed && {opacity: 0.7}]}>
       <Copy style={{fontWeight: '800', color: daily.counted_today ? colors.ink : colors.text}}>
-        {copyText('Daily missions')} · {`${daily.lost_streak > 0 ? '💔' : '🔥'} ${daily.streak}  ·  ${finished}/${daily.missions.length}`}
+        {copyText('Daily missions')} · {`${daily.streak === 0 && daily.lost_streak > 0 ? '💔' : '🔥'} ${daily.streak}  ·  ${finished}/${daily.missions.length}`}
       </Copy>
     </Pressable>
     <Dialog visible={open} title={copyText('Daily missions')} onClose={() => setOpen(false)}>
@@ -93,7 +93,7 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
       <Copy small muted>{daily.rewards_eligible ? copyText('Tokens are paid when your opponents are also signed in with Google, email or phone.')
         : copyText('Log in with Google, email or phone to earn mission tokens.')}</Copy>
       {daily.lost_streak > 0 && <View testID="daily-revive" style={styles.lost}>
-        <Copy style={{fontWeight: '700'}}>{copyText('You lost your {count}-day streak.', {count: daily.lost_streak})}</Copy>
+        <Copy style={{fontWeight: '700'}}>{reviveLabel(daily, copyText)}</Copy>
         <Row><Button compact disabled={!canRevive(daily) || pending || !p.network} onPress={() => buy('revive')}>
           {copyText('Revive it · {price} tokens', {price: daily.revive_price})}</Button></Row>
       </View>}
@@ -112,7 +112,7 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
           : copyText('Finish one mission today to keep your streak.')}</Copy>
       </>}
       {daily.lost_streak > 0 && <Copy testID="welcome-back-revive" style={{fontWeight: '700'}}>
-        {`${copyText('You lost your {count}-day streak.', {count: daily.lost_streak})} ${copyText('Buy it back for {price} tokens from My record.', {price: daily.revive_price})}`}</Copy>}
+        {`${reviveLabel(daily, copyText)} ${copyText('Revive it for {price} tokens in My record.', {price: daily.revive_price})}`}</Copy>}
       {daily.freezes > 0 && <Copy small>{`🧊 ${copyText('Streak freezes: {count} of {max}', {count: daily.freezes, max: daily.max_freezes})}`}</Copy>}
       <Row>
         <Button testID="welcome-back-record" onPress={viewRecord}>{copyText('View My record')}</Button>

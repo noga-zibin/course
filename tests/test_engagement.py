@@ -30,6 +30,15 @@ def streak_of(days: int) -> dict:
     return state
 
 
+def test_revive_adds_previous_streak_to_current_streak():
+    state, _ = engagement.record(streak_of(2), later(3), {"moves": 5})
+    state, _ = engagement.record(state, later(4), {"moves": 5})
+    daily = engagement.view(state, later(4))
+    assert daily["streak"] == daily["lost_streak"] == 2
+    restored = engagement.view(engagement.revive(state, later(4)), later(4))
+    assert restored["streak"] == 4 and restored["lost_streak"] == 0
+
+
 def test_streaks_freezes_and_revival():
     state, _ = engagement.record(None, DAY, {"people_win": 1})
     assert state["streak"] == 0  # a win that lands while away is not a visit

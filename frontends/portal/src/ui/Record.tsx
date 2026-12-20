@@ -5,7 +5,7 @@ import {Button, Card, colors, Copy, Notice, Row, Title} from './components';
 import {useApp, text} from './context';
 import {copyText, tokensEarnedLabel, rematchCostLabel} from '../platform/i18n';
 import type {RecordData} from '../core/feature-bundle';
-import {canBuyFreeze, canRevive} from '../core/daily';
+import {canBuyFreeze, canRevive, reviveLabel} from '../core/daily';
 import {claimableTiers, nextGoal, tierProgressPercent} from '../core/pass';
 import {finishedRecordMatches, recentForm, type FormResult} from '../core/record';
 import {matchGameName, recordGameNames} from './match-game';
@@ -163,7 +163,7 @@ export function Record() {
                 ? copyText('Today counts toward your streak. Nice — you showed up.')
                 : copyText('Finish one mission today to keep your streak.')}</Copy>
               {daily.lost_streak > 0 && <View testID="record-revive" style={s.lost}>
-                <Copy style={{fontWeight: '700'}}>{copyText('You lost your {count}-day streak.', {count: daily.lost_streak})}</Copy>
+                <Copy style={{fontWeight: '700'}}>{reviveLabel(daily, copyText)}</Copy>
                 <Row><Button compact disabled={!canRevive(daily) || !p.network} onPress={() => buyStreak('revive')}>
                   {copyText('Revive it · {price} tokens', {price: daily.revive_price})}</Button></Row>
                 {daily.revive_until && <Copy small muted>{copyText('You have until {date} to bring it back.', {date: daily.revive_until})}</Copy>}
