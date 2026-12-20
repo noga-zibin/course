@@ -151,7 +151,9 @@ Follow the requested style. Give original games a distinct visual identity too. 
 coherent palette, depth, spacing, clear silhouettes and a strong focal point. Keep the
 play area dominant. Make the goal, current player, stakes, score and last change clear
 without a wall of instructions. Show legal choices on selection, let the player undo
-an unfinished selection, and show why play ended. Use localized, human terms in labels,
+an unfinished selection, and show why play ended. Explain role and team assignment in
+the rules. Show public assignments during play, keep secret roles private until the rules
+reveal them, and identify the actual winners at the finish. Use localized, human terms in labels,
 accessibility names and captions. Keep IDs, indices, and implementation details internal.
 Check the most crowded turn, an alternate legal choice and the final result. Preserve all
 decisions and hidden information through fixes. A successful move alone cannot establish

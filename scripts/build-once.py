@@ -126,6 +126,23 @@ print(base64.b64encode(buf.getvalue()).decode())""", {}, {})['output']
     note('tools_ready', timeout_seconds=round(elapsed, 1))
 
 
+def check_seed(game, seed):
+    """Extra offline validation of the exact game reopened from the synthetic store."""
+    from game_platform.game_checks import FIRST_WALK_BUDGET_SECONDS
+    from game_platform.game_testing import test_server_code
+
+    contract = game.import_package["unit_tests"]
+    report = test_server_code(
+        game.server_code, rules=game.rules, contract=contract, public_rules_state=game.all_state_public,
+        game_schemas={key: contract[key + "_schema"] for key in ("state", "view", "move")},
+        regression_seeds=(seed,), build_regressions=[], budget_seconds=24,
+        first_walk_budget_seconds=FIRST_WALK_BUDGET_SECONDS, max_walks=1)
+    note("seed_check", seed=seed, passed=report.passed, walks=report.walks_completed,
+         moves=report.moves_made, states=report.states_visited)
+    if not report.passed or report.walks_completed != 1:
+        raise AssertionError(f"Seed {seed} did not finish cleanly: {str(report.failures)[:400]}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('prompt', help="One short, synthetic player request")
@@ -140,9 +157,12 @@ def main():
                         help='Check a description typo fix on the bundled generic example')
     repair.add_argument('--repair-server-fixture', nargs=2, metavar=('CORRECT', 'BROKEN'),
                         help='Seed one server typo in the synthetic example and require exact restoration')
+    parser.add_argument('--verify-seed', type=int, help='Replay a specific random walk after local publication')
     parser.add_argument('--players', type=int, help='Require this supported seat count')
     parser.add_argument('--app', type=Path, default=Path('/opt/game-platform/game_platform/static/app'))
     args = parser.parse_args()
+    if args.verify_seed is not None and not 0 <= args.verify_seed < 2**32:
+        parser.error("--verify-seed requires an unsigned 32-bit integer")
     if args.revise_rules and not args.trusted_handoff:
         parser.error("--revise-rules needs --trusted-handoff")
     args.revision = args.revise_rules or args.repair_fixture or bool(args.repair_server_fixture)
@@ -498,6 +518,8 @@ def run(work, sock, args):
         assert decisions and decisions[-1] and len(decisions) <= builder.MAX_REVIEWS
         assert "/game-test/publish" in operations
         assert args.players is None or args.players in seats
+        if args.verify_seed is not None:
+            check_seed(game, args.verify_seed)
         note('passed')
     finally:
         server.should_exit = True

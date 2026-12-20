@@ -21,6 +21,11 @@ browser depot and the public web bundle. Use `--app PATH` to select another buil
 bundle. Run from a committed checkout so the read-only Git tools see the same
 source as the Python worker.
 
+Use `--verify-seed N` to run an additional random walk with a reported seed on
+the saved local game. Require one completed walk in `seed_check`. A seed can
+exercise a different sequence after changes to code or setup. For a failed
+mechanics fixture, replay the exact position and action as well when available.
+
 ### Trusted game handoff
 
 Add `--trusted-handoff` to exercise the isolated pipeline after a trusted agent
