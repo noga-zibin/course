@@ -32,7 +32,7 @@ import {GameVoteCard} from './GameVote';
 import {MatchCode} from './MatchCode';
 
 export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=false,menuOpen=false,onCloseMenu,menuHeader,menuExtras,menuFooter,history,onMenuDismissed}:{focused?:boolean;openChat:()=>void;chat?:(actions:ReactNode)=>ReactNode;closeChat:()=>void;invitePrompt?:boolean;menuOpen?:boolean;onCloseMenu:()=>void;menuHeader?:ReactNode;menuExtras?:ReactNode;menuFooter?:ReactNode;history:MatchHistoryController;onMenuDismissed?:()=>void}) {
-  const {p,run,navigate,notify,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
+  const {p,run,navigate,notifyStatus,openAccount,openMatch,showSelectedMatch}=useApp(),t=(key:string,fallback:string)=>text(p,key,fallback);
   const match=p.selectedMatch!, game=p.game;
   const gameTitle=game?.name||matchGameName(match,p,copyText('Tic-tac-toe'))||copyText('Match');
   const display=game?.match_display;
@@ -143,7 +143,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       showSelectedMatch(next.id,next.invite_code);
       const opener=next.players.find(player=>player.player_index===next.initialTurn?.[0]);
       if(computers&&previousHuman?.player_index!==humanSeat&&opener?.name)
-        notify(copyText('{name} opens the rematch.',{name:opener.name}));
+        notifyStatus(copyText('{name} opens the rematch.',{name:opener.name}));
     } finally {
       rematchInFlight.current=false;
       setRematching(false);
