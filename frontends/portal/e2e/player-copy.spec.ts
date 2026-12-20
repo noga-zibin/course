@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 
@@ -20,7 +21,9 @@ test('account settings omit the player code while profile editing and notificati
   const headers={'X-User-Id':user.id,'X-User-Password':user.password};
   const response=await request.get(`/users/${user.id}`,{headers});expect(response.ok()).toBeTruthy();
   const profile=await response.json();expect(profile).not.toHaveProperty('referral_code');
+  await stubAccountCatalog(page.context());
   await loginAs(page,user);await page.goto('/portal');
+  await waitForAccountCatalog(page);
   await selectDrawerItem(page,'account');
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByRole('heading',{name:'Account menu',exact:true})).toBeVisible();
@@ -32,9 +35,19 @@ test('account settings omit the player code while profile editing and notificati
   await dialog.getByRole('button',{name:'Edit profile',exact:true}).click();
   const nextName='Updated account copy player';
   await dialog.getByRole('textbox',{name:'Display name',exact:true}).fill(nextName);
-  await dialog.getByRole('button',{name:'Save',exact:true}).click();
+  const save=dialog.getByRole('button',{name:'Save',exact:true});
+  await save.scrollIntoViewIfNeeded();
+  await expect(dialog.getByRole('textbox',{name:'Display name',exact:true})).toBeInViewport({ratio:1});
+  await expect(save).toBeInViewport({ratio:1});
+  await save.click();
   await expect(dialog.getByRole('heading',{name:nextName,exact:true})).toBeVisible();
   await expect(dialog).not.toContainText('Your player code');
+  const identity=dialog.getByRole('heading',{name:nextName,exact:true});
+  await identity.scrollIntoViewIfNeeded();
+  await expect(identity).toBeInViewport({ratio:1});
+  const push=dialog.getByRole('switch',{name:'Push notifications',exact:true});
+  await push.scrollIntoViewIfNeeded();
+  await expect(push).toBeInViewport({ratio:1});
   const saved=await request.get(`/users/${user.id}`,{headers});expect(saved.ok()).toBeTruthy();
   expect(await saved.json()).toMatchObject({id:user.id,display_name:nextName});
   await page.screenshot({path:info.outputPath('account-without-player-code.png')});

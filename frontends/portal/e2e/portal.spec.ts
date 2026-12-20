@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
 import {test,expect,Page,APIRequestContext} from '@playwright/test';
 import {readFileSync} from 'node:fs';
@@ -85,10 +86,12 @@ test('short screens refit the complete board after rotation and resizing without
   // Force the modal to overflow independently of the fitted board.
   await page.setViewportSize({width:390,height:480});
   await ensureMatchMenuOpen(page);
+  await expect(page.getByTestId('portal-drawer')).toBeVisible();
   const port=await page.getByTestId('match-details').evaluateHandle(node=>{for(let p=node.parentElement;p;p=p.parentElement)if(/auto|scroll/.test(getComputedStyle(p).overflowY))return p;throw new Error('Missing details scroll view');});
   const modalCenter=await port.evaluate(node=>{const box=node.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};});
   await page.mouse.move(modalCenter.x,modalCenter.y);await page.mouse.wheel(0,1800);
   await expect.poll(()=>port.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
+  await page.screenshot({path:info.outputPath('scrolled-match-details.png')});
   await ensureMatchMenuClosed(page);
   await expect(page.getByTestId('match-details')).toHaveCount(0);
   await expect(canvas).toHaveAttribute('viewBox','0 0 600 560');
@@ -99,7 +102,11 @@ test('short screens refit the complete board after rotation and resizing without
 
 test('empty fitted board space does not scroll or pan and retains real piece taps',async({page,isMobile})=>{
   test.skip(!isMobile,'Uses the mobile project’s native touch input');
-  await page.setViewportSize({width:480,height:180});await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  await page.setViewportSize({width:480,height:180});await page.goto('/portal#local');
+  const start=page.getByRole('button',{name:'Pass and play',exact:true});
+  await start.scrollIntoViewIfNeeded();
+  await expect(start).toBeInViewport({ratio:1});
+  await start.click();
   const board=page.getByLabel('Game board. Use pieces and highlighted destinations.');
   const cell=page.getByRole('button',{name:'Cell 9',exact:true});await expect(cell).toBeInViewport();
   const before=await board.evaluate(node=>{const values=[];for(let p:HTMLElement|null=node as HTMLElement;p;p=p.parentElement)values.push(p.scrollTop);return values;});
@@ -211,6 +218,7 @@ test('spectators can watch existing matches after the game leaves the catalog',a
 });
 
 test('a failed direct game load offers a return to the catalog',async({page,request})=>{
+  await stubAccountCatalog(page.context());
   await restore(page,await account(request,'Direct game visitor'));
   const id='00000000-0000-4000-8000-00000000b710';
   await page.context().route('**/games/'+id,route=>route.fulfill({status:503,json:{detail:'Fixture temporarily unavailable'}}));
@@ -220,6 +228,7 @@ test('a failed direct game load offers a return to the catalog',async({page,requ
   await expect(page.getByText('Loading game…',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
   await back.click();
+  await waitForAccountCatalog(page);
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
 });
 
@@ -311,6 +320,10 @@ test('browser Back from a local match restores its game detail screen and play c
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);const matchUrl=page.url();await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/game/${created.id}$`));await expect(page.getByRole('heading',{name:created.name,exact:true})).toBeVisible();
   await expect(page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true})).toBeVisible();
+  const pass=page.getByTestId('play-pass').getByRole('button');
+  await pass.scrollIntoViewIfNeeded();
+  await expect(pass).toBeInViewport({ratio:1});
+  await expect(pass).toBeEnabled();
   await page.goto('/portal');
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
   await page.goto(matchUrl);
@@ -430,6 +443,7 @@ test('full localized instructions remain available between public turns, at game
 test('a delayed browser Back response cannot replace newer Matches navigation',async({page,request})=>{
   const created=await game(request,uniqueName('Delayed history game'));await page.goto(`/portal#game=${created.id}`);
   await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();await expect(page).toHaveURL(/\/match\/[a-z]+$/);
+  const savedId=await currentMatchId(page);
   let release!:()=>void,started!:()=>void;
   const held=new Promise<void>(resolve=>{release=resolve;}),requested=new Promise<void>(resolve=>{started=resolve;});
   await page.context().route(`**/games/${created.id}`,async route=>{started();await held;await route.continue();});
@@ -439,6 +453,10 @@ test('a delayed browser Back response cannot replace newer Matches navigation',a
   release();await (await response).finished();
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   await expect(page).toHaveURL(/#matches$/);await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  const saved=page.getByTestId(`match-card-${savedId}`);
+  await saved.scrollIntoViewIfNeeded();
+  await expect(saved).toBeInViewport({ratio:1});
+  await expect(saved.getByRole('button',{name:'Open match',exact:true})).toBeEnabled();
 });
 
 test('campaign arrival persists before login and attributes the guest signup',async({page,request})=>{
@@ -479,12 +497,20 @@ test('campaign arrival persists before login and attributes the guest signup',as
 });
 
 for(const savedLayout of ['hamburger','left'])test(`navigation stays directly accessible with the saved ${savedLayout} layout`,async({page,request})=>{
+  await stubAccountCatalog(page.context());
   await restore(page,await account(request,'Navigation layout viewer'));
   await page.addInitScript(layout=>localStorage.setItem('buildplay.navigation.v2',layout),savedLayout);
   await page.goto('/portal');
+  await waitForAccountCatalog(page);
   await expect(page.getByRole('button',{name:'Navigation menu',exact:true})).toHaveCount(0);
   await expect(page.getByText('☰',{exact:true})).toHaveCount(0);
-  await checkDrawer(page,async()=>{for(const name of ['Games','Matches'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(1);});
+  await checkDrawer(page,async()=>{
+    for(const name of ['Games','Matches']){
+      const destination=page.getByRole('button',{name,exact:true});
+      await expect(destination).toHaveCount(1);
+      await expect(destination).toBeInViewport({ratio:1});
+    }
+  });
   await expect(page.getByRole('button',{name:'On this device',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Invites',exact:true})).toHaveCount(0);
   await selectDrawerItem(page,'matches');
@@ -498,6 +524,8 @@ for(const savedLayout of ['hamburger','left'])test(`navigation stays directly ac
   await expect(page.getByRole('button',{name:'Navigation layout: Top navigation',exact:true})).toHaveCount(0);
   for(const width of [1200,900,390]){
     await page.setViewportSize({width,height:850});
+    await ensureMatchMenuOpen(page);
+    await expect(page.getByTestId('header-matches')).toBeInViewport({ratio:1});
     await selectDrawerItem(page,'matches');
     await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
     await selectDrawerItem(page,'matches');
@@ -575,12 +603,14 @@ test('a full legacy browser cache is evicted automatically while durable saves a
 
 test('guest identity survives reload, shared navigation stays responsive, and bug reporting works',async({page})=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+  await stubAccountCatalog(page.context());
   await page.goto('/portal');
   await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Shared guest');
   await page.getByRole('button',{name:/Continue as guest/}).click();
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
-  await page.reload();await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
+  await waitForAccountCatalog(page);
+  await page.reload();await waitForAccountCatalog(page);await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
   await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('The shared portal feedback acceptance check.');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
@@ -590,7 +620,10 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport({ratio:1});
   await selectDrawerItem(page,'account');
-  await expect(page.getByRole('button',{name:'Privacy',exact:true})).toBeVisible();
+  const privacy=page.getByRole('button',{name:'Privacy',exact:true});
+  await expect(privacy).toBeVisible();
+  await privacy.scrollIntoViewIfNeeded();
+  await expect(privacy).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
   expect(errors).toEqual([]);
