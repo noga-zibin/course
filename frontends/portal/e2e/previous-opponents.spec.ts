@@ -19,7 +19,13 @@ test('the host can add a previous opponent and immediately play the first move',
   await expect(page.getByText('Friends', {exact: true})).toBeVisible();
   await expect(page.getByText(opponent.display_name, {exact: true})).toBeVisible();
   await expect(page.getByText('1500 Elo', {exact: true})).toHaveCount(2);
-  await page.getByRole('button', {name: 'Add to match', exact: true}).click();
+  const add=page.getByRole('button', {name: 'Add to match', exact: true});
+  await add.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+  await expect(page.getByText('Friends', {exact: true})).toBeInViewport({ratio:1});
+  await expect(page.getByText(opponent.display_name, {exact: true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('1500 Elo', {exact: true}).last()).toBeInViewport({ratio:1});
+  await expect(add).toBeInViewport({ratio:1});
+  await add.click();
   const cell = page.getByRole('button', {name: 'Cell 1', exact: true});
   await expect(cell).toBeVisible();
   const moved = page.waitForResponse(response =>
@@ -28,4 +34,6 @@ test('the host can add a previous opponent and immediately play the first move',
   const move = await moved;
   expect(move.ok(), await move.text()).toBeTruthy();
   await expect(cell).toHaveCount(0);
+  await expect(page.getByTestId('sending-move')).toHaveCount(0);
+  await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toBeInViewport({ratio:1});
 });

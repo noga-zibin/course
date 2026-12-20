@@ -47,7 +47,7 @@ const fixture={id:'practice-seat-fixture',version:1,name:'Practice seat fixture'
     viewFor(s,id,ctx){return {...s,private_for:id,handoff_notice:s.turn?{key:'handoff_move',values:{turn:s.turn}}:null};},computerMove(){return {go:true};}
   };`,
   declarative_ui:{format:'buildplay-ui',version:1,viewport:{width:400,height:300},boards:[{id:'board',kind:'zone',x:0,y:0,width:400,height:300}],piece_types:{token:{shape:'circle',width:64,height:64}},strings:{handoff_move:'Finished turn {turn}.'},
-    ui_code:`const gameUI={reduce(message){const m=message.type==='ui_event'?message.state_changed:message;const active=m.status==='ongoing'&&!m.replay&&m.acting_for_player_index!==null;return {scene:{labels:[{id:'viewer',x:20,y:30,text:'Your seat '+(m.my_player_index+1),font_size:20},{id:'step',x:20,y:98,text:'Painted move '+m.state.turn,font_size:16},{id:'private',x:20,y:65,text:'Hand belongs to '+m.state.private_for,font_size:16}],controls:active?[{id:'advance',kind:'button',label:'Advance'}]:[]},...(message.type==='ui_event'&&active?{make_move:{go:true}}:{})};}};`}};
+    ui_code:`const gameUI={reduce(message){const m=message.type==='ui_event'?message.state_changed:message;const active=m.status==='ongoing'&&!m.replay&&m.acting_for_player_index!==null;return {scene:{labels:[{id:'viewer',x:20,y:30,text:'Your seat '+(m.my_player_index+1),font_size:20},{id:'step',x:20,y:98,text:'Painted move '+m.state.turn,font_size:16},{id:'private',x:20,y:65,text:'Hand belongs to '+m.state.private_for,font_size:m.state.private_for?.length>20?12:16}],controls:active?[{id:'advance',kind:'button',label:'Advance'}]:[]},...(message.type==='ui_event'&&active?{make_move:{go:true}}:{})};}};`}};
 
 async function savedMatch(page:Page,id:string){
   return page.evaluate(matchId=>{
@@ -392,6 +392,15 @@ for(const portable of [false,true])test(`Play again from a finished cloud comput
   page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname.endsWith('/rematch'))rematchRequests.push(request.url());});
   await page.goto(`/portal#match=${originalId}`);
   await expect(page.getByTestId('game-stage')).toBeVisible();
+  // Cloud owner IDs are wider than the local seat markers. Keep the full
+  // private marker inside the board on both portable and legacy restores.
+  await expect.poll(()=>original?.owner_user_id).toBeTruthy();
+  const ownerLabel=page.getByText(`Hand belongs to ${original.owner_user_id}`,{exact:true});
+  await expect(ownerLabel).toBeInViewport({ratio:1});
+  expect(await ownerLabel.evaluate(node=>{
+    const text=node.getBoundingClientRect(),board=node.closest('svg')!.getBoundingClientRect();
+    return text.left>=board.left && text.right<=board.right;
+  })).toBe(true);
   await expect(page.getByRole('button',{name:'Play again',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Play again',exact:true}).click();
   const opener=page.getByRole('status').filter({hasText:'Computer 1 opens the rematch.'});
