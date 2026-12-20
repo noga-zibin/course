@@ -607,9 +607,11 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     return ()=>clearTimeout(timer);
   },[p.ready,p.analyticsAvailable,chatScope,localOnly,loginRequired,pageName,pageId]);
   const contentKey = gameVisible ? `match:${p.selectedMatch!.id}` : screen === 'games' && p.selectedGameId ? `game:${p.selectedGameId}` : screen;
+  // Signing out replaces the scroll surface even if both accounts land
+  // on Games. An observer rooted in the old surface never reveals new rows.
   const catalogViewport = useMemo(() => new CatalogViewport(
     () => (content.current?.getScrollableNode() ?? null) as unknown as Element | null,
-  ), [contentKey]);
+  ), [contentKey,loginRequired,p.account?.id]);
   const showHeaderDialog=(destination:typeof menuDestination)=>{
     if(destination==='account')setAccount(true);
     else if(destination==='inbox')setInbox(true);

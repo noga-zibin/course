@@ -366,7 +366,7 @@ test('header stays behind browser dialogs and unrelated fullscreen content witho
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByTestId('match-menu-button')).toBeVisible();
   const bug=page.getByRole('button',{name:label,exact:true});await expect(bug).toBeVisible();
-  await page.evaluate(()=>{const dialog=document.createElement('dialog');dialog.id='blocking-dialog';dialog.style.cssText='position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;background:black;';dialog.textContent='Blocking native browser dialog';document.body.appendChild(dialog);dialog.showModal();});
+  await page.evaluate(()=>{const dialog=document.createElement('dialog');dialog.id='blocking-dialog';dialog.style.cssText='position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;background:black;';dialog.textContent='Blocking native browser dialog';document.body.appendChild(dialog);dialog.showModal();});
   const hitTest=()=>page.getByTestId('bug-report-button').evaluate(node=>{
     const r=node.getBoundingClientRect();
     return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));

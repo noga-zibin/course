@@ -1,4 +1,4 @@
-import {selectDrawerItem,checkDrawer,createUser} from './helpers';
+import {showFully,selectDrawerItem,checkDrawer,createUser} from './helpers';
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {createHash, randomBytes} from 'node:crypto';
 import {test,expect,type Page} from '@playwright/test';
@@ -222,8 +222,7 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
       await page.getByRole('button',{name:'Send code',exact:true}).click();
       const error=page.getByTestId('verification-request-error');
       const retry=page.getByRole('button',{name:'Send code',exact:true});
-      await retry.scrollIntoViewIfNeeded();
-      await expect(retry).toBeInViewport({ratio:1});
+      await showFully(retry);
       await expect(error).toBeInViewport({ratio:1});
       await expect(error).toHaveText('Enter a valid phone number. For another country, include + and the country code.');
       expect(await error.evaluate(node=>node.previousElementSibling?.querySelector('input')?.getAttribute('aria-label'))).toBe(label);
