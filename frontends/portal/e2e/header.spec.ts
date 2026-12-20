@@ -23,6 +23,21 @@ async function centerStoreCheckpoint(locator:Locator){
   await expect(locator).toBeInViewport({ratio:1});
 }
 
+async function showCatalogPlay(page:Page){
+  if(page.viewportSize()!.width>=1000){
+    await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
+  }
+}
+
+async function showStorePurchases(page:Page){
+  // Keep the tab overview and also capture each enabled purchase before
+  // a successful response or conflict changes its label or availability.
+  await showFully(page.locator('[data-testid^="store-item-avatar-"]').first());
+  await showFully(page.getByRole('button',{name:'Frames',exact:true}));
+  await page.getByRole('button',{name:'Frames',exact:true}).click();
+  await showFully(page.getByTestId('store-item-frame-bronze'));
+}
+
 test('the Store shows the exact wallet balance and updates it when a purchase succeeds', async ({page,request})=>{
   const user=await createUser(request,'Store wallet fixture');
   await loginAs(page,user);
@@ -43,6 +58,7 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
   });
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  await showCatalogPlay(page);
   await openMatchMenu(page);
   await page.getByTestId('header-store').click();
   const balance=page.getByTestId('store-token-balance');
@@ -55,12 +71,13 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
   }
   await expect(balance.getByText('1,245',{exact:true})).toBeVisible();
   await expect(equipped.getByText('1/5',{exact:true})).toBeInViewport({ratio:1});
-  await page.getByRole('button',{name:'Frames',exact:true}).click();
+  await showStorePurchases(page);
   await page.getByTestId('store-item-frame-bronze').getByRole('button',{name:/Buy/}).click();
   const purchasedBalance=balance.getByText('1,225',{exact:true});
   await expect(purchasedBalance).toBeVisible();
   await centerStoreCheckpoint(balance);
   const silver=page.getByTestId('store-item-frame-silver');
+  await showFully(silver);
   await silver.getByRole('button',{name:/Buy/}).click();
   const reconciledBalance=balance.getByText('15',{exact:true});
   await expect(reconciledBalance).toBeVisible();
@@ -90,16 +107,18 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
   });
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  await showCatalogPlay(page);
   await openMatchMenu(page);
   await page.getByTestId('header-store').click();
   const balance=page.getByTestId('store-token-balance');
   const bronze=page.getByTestId('store-item-frame-bronze');
   const silver=page.getByTestId('store-item-frame-silver');
   await expect(balance.getByText('100',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Frames',exact:true}).click();
+  await showStorePurchases(page);
   await bronze.getByRole('button',{name:/Buy/}).click();
   await expect(bronze.getByText('Owned',{exact:true})).toBeVisible();
   await centerStoreCheckpoint(bronze);
+  await showFully(silver);
   await silver.getByRole('button',{name:/Buy/}).click();
   await expect(balance.getByText('25',{exact:true})).toBeVisible();
   await expect(silver.getByRole('button',{name:/Buy/})).toBeDisabled();
@@ -506,11 +525,13 @@ test('server order, hidden links and English wording apply to the left menu',asy
   await page.route('**/i18n/bundle/en',route=>route.fulfill({json:{
     catalog:{messages:{},interface_copy:{
       Chats:'Messages','New chat':'Write a message',Inbox:'Back to messages',
+      'Open New chat to find your saved contacts.':'Select Write a message to find your saved contacts.',
       'Your user code · {code}':'{code} · Your contact code',
     }},games:{},
   }}));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
+  await showCatalogPlay(page);
   await openMatchMenu(page);
   const actions=page.getByTestId('drawer-items').getByRole('button');
   await expect(actions.nth(0)).toHaveAttribute('data-testid','header-matches');
@@ -522,6 +543,7 @@ test('server order, hidden links and English wording apply to the left menu',asy
   await expect(page.getByTestId('match-menu-button')).toHaveText('');
   await selectDrawerItem(page,'chats');
   const compose=page.getByRole('button',{name:'Write a message',exact:true});
+  await expect(page.getByText('Select Write a message to find your saved contacts.',{exact:true})).toBeInViewport({ratio:1});
   await expect(compose).toBeInViewport({ratio:1});
   await expect(page.getByText(account.user_code+' · Your contact code',{exact:true})).toBeInViewport({ratio:1});
   await compose.click();
