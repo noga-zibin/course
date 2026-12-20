@@ -789,7 +789,19 @@ def session_payload(store, row):
 # ---------------------------------------------------------------------------
 
 
-def counts_missing(rows, body):
+def mode_player_counts(body, mode):
+    """Playable counts for one authoring mode, with legacy evidence plans intact."""
+    kinds = getattr(body, "supported_match_kinds", None)
+    if kinds is None:
+        return sorted(body.allowed_player_counts)
+    kind = "computer" if mode == MODE_AGAINST_COMPUTERS else mode
+    if kind not in kinds:
+        return []
+    return sorted(count for count in body.allowed_player_counts
+                  if mode == MODE_PASS_AND_PLAY or count >= 2)
+
+
+def counts_missing(rows, body, mode):
     """Allowed player counts no verified match in [rows] has covered yet.
     Steps 3 and 5 each owe one full match per allowed player count —
     counts are not cosmetic (hands, turn rotation and per-player state
@@ -797,7 +809,7 @@ def counts_missing(rows, body):
     counts = {row["num_players"] for row in rows}
     return [
         f"a match with {count} players"
-        for count in body.allowed_player_counts
+        for count in mode_player_counts(body, mode)
         if count not in counts
     ]
 
@@ -834,7 +846,9 @@ def step4_required_pairs(body):
     the human stalls the match); computer moves are computed on the
     server, so screen size and orientation add nothing here — they
     still count toward the flow's shared screen coverage."""
-    counts = sorted(body.allowed_player_counts)
+    counts = mode_player_counts(body, MODE_AGAINST_COMPUTERS)
+    if not counts:
+        return []
     pairs = {(counts[0], 0), (counts[0], counts[0] - 1)}
     if len(counts) > 1:
         pairs.add((counts[-1], counts[-1] - 1))
@@ -890,11 +904,11 @@ def evaluate(store, body, *, submission_id=None):
         ("step5", "step 5", MODE_MULTIPLAYER),
     ):
         rows = [row for row in verified if row["mode"] == mode]
-        missing = counts_missing(rows, body)
+        missing = counts_missing(rows, body, mode)
         entry = {
             "done": not missing,
             "verified": len(rows),
-            "required": len(body.allowed_player_counts),
+            "required": len(mode_player_counts(body, mode)),
             "missing": missing,
         }
         if step == "step5":
@@ -1082,7 +1096,7 @@ def make_router(platform_dependency, require_local):
             )
         return store
 
-    def check_config(config, body):
+    def check_config(config, body, mode):
         if config.resolution not in RESOLUTION_LABELS:
             raise HTTPException(422, f"unknown resolution {config.resolution!r}")
         if config.orientation not in ORIENTATIONS:
@@ -1092,6 +1106,8 @@ def make_router(platform_dependency, require_local):
                 422,
                 f"the game does not allow {config.num_players} players",
             )
+        if config.num_players not in mode_player_counts(body, mode):
+            raise HTTPException(422, "the player count is not supported in this play mode")
 
     def evaluate_javascript(request, payload):
         with acquire_validation_slot(request):
@@ -1322,7 +1338,7 @@ def make_router(platform_dependency, require_local):
         if payload.mode not in MODES:
             raise HTTPException(422, f"unknown play mode {payload.mode!r}")
         row = require_submission(store, payload.submission_id)
-        check_config(payload.config, stored_body(store, row))
+        check_config(payload.config, stored_body(store, row), payload.mode)
         digest = move_md5(payload.state, payload.view, payload.move)
         record_row(
             store,
@@ -1359,7 +1375,7 @@ def make_router(platform_dependency, require_local):
             raise HTTPException(422, "too many moves in one match")
         row = require_submission(store, payload.submission_id)
         body = stored_body(store, row)
-        check_config(payload.config, body)
+        check_config(payload.config, body, payload.mode)
         if payload.config.num_players != len(payload.players):
             raise HTTPException(
                 422, "the player roster does not match the configuration"
@@ -1439,7 +1455,7 @@ def make_router(platform_dependency, require_local):
             raise HTTPException(422, f"unknown play mode {payload.mode!r}")
         row = require_submission(store, payload.submission_id)
         body = stored_body(store, row)
-        check_config(payload.config, body)
+        check_config(payload.config, body, payload.mode)
         if payload.config.num_players != len(payload.players):
             raise HTTPException(
                 422, "the player roster does not match the configuration"

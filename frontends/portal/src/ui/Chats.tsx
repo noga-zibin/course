@@ -213,9 +213,10 @@ function DraftPhoto({item}:{item:DraftItem}){
   const size={width:160,height:120};
   return uri?<Image source={{uri}} accessibilityLabel={copyText('Photo attachment preview')} resizeMode="contain" style={size}/>:<View style={size}/>;
 }
-type ChatGame = {id:string;name:string;allowed_player_counts?:number[]};
+type ChatGame = {id:string;name:string;allowed_player_counts?:number[];supported_match_kinds?:string[]};
 const chatGameLimit=12;
-const canPlayInChat=(game:ChatGame)=>game.allowed_player_counts?.some(count=>count>=2)??true;
+const canPlayInChat=(game:ChatGame)=>(game.supported_match_kinds?.includes('multiplayer')??true)
+  && (game.allowed_player_counts?.some(count=>count>=2)??true);
 
 type ChatMenu = {open:()=>void;expanded:boolean;count?:number;onVisibilityChange?:(visible:boolean)=>void};
 type MatchChatNavigation = {close:()=>void;actions:React.ReactNode};

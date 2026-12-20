@@ -50,6 +50,7 @@ from game_platform.models import (
     LinkedAccount,
     LinkedAccountKind,
     Match,
+    MatchKind,
     MatchReaction,
     Feedback,
     MatchStatus,
@@ -2348,6 +2349,7 @@ class GamePlatform:
                     popularity_score=popularity_score,
                     match_display=match_display,
                     allowed_player_counts=rules.allowed_player_counts,
+                    supported_match_kinds=rules.supported_match_kinds,
                     allows_leave_mid_match=rules.allows_leave_mid_match,
                     allows_join_mid_match=rules.allows_join_mid_match,
                     all_state_public=all_state_public,
@@ -2946,6 +2948,7 @@ class GamePlatform:
         popularity_score: float | None = None,
         match_display: dict[str, JsonValue] | None | object = UNSET,
         allowed_player_counts: tuple[int, ...] | None = None,
+        supported_match_kinds: tuple[MatchKind, ...] | None | object = UNSET,
         allows_leave_mid_match: bool | None = None,
         allows_join_mid_match: bool | None = None,
         all_state_public: bool | None = None,
@@ -3001,6 +3004,8 @@ class GamePlatform:
                     allowed_player_counts=allowed_player_counts
                     if allowed_player_counts is not None
                     else rules.allowed_player_counts,
+                    supported_match_kinds=(rules.supported_match_kinds
+                                           if supported_match_kinds is UNSET else supported_match_kinds),
                     allows_leave_mid_match=allows_leave_mid_match
                     if allows_leave_mid_match is not None
                     else rules.allows_leave_mid_match,
@@ -3147,6 +3152,8 @@ class GamePlatform:
             game = self._get_live_game(game_id)
             if not game.published:
                 raise NotFoundError("game not found")
+            if not game.rules.supports_match_kind("multiplayer"):
+                raise InvalidRequestError("this game version does not support multiplayer")
             if not game.server_code or target_player_count < 2 or (
                 target_player_count not in game.rules.allowed_player_counts
             ):
@@ -3209,6 +3216,9 @@ class GamePlatform:
         The caller holds the lock and has checked the game."""
         if not game.is_declarative:
             raise InvalidRequestError("HTML games no longer support matches")
+        kind = "pass_and_play" if game.rules.max_players == 1 else "multiplayer"
+        if not game.rules.supports_match_kind(kind):
+            raise InvalidRequestError("this game version does not support multiplayer")
         now = self._clock()
         match_id = client_match_id or self._new_id()
         # The seed is a per-match server secret and never sent to clients.
@@ -3218,7 +3228,7 @@ class GamePlatform:
             id=match_id,
             game_id=game.id,
             owner_user_id=caller_id,
-            match_kind="pass_and_play" if game.rules.max_players == 1 else "multiplayer",
+            match_kind=kind,
             target_player_count=target_player_count,
             matchmaking_elo_floor=matchmaking_elo_floor,
             game_version=game.version,
@@ -3373,6 +3383,7 @@ class GamePlatform:
                 and not game.deleted
                 and game.is_declarative
                 and game.server_code
+                and game.rules.supports_match_kind("computer")
                 and any(count >= 2 for count in game.rules.allowed_player_counts)
             ),
             key=lambda game: game.id,

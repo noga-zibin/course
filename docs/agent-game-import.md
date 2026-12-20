@@ -118,6 +118,16 @@ and `game_artifacts.validate_artifact` for the authoritative detailed contracts.
 `examples/agent-game.json` is a runnable counter-game request example.
 Its test images are schematic illustrations, not captured gameplay screenshots.
 
+## Supported match kinds
+
+Set `supported_match_kinds` to declare the modes a version can launch. For
+a game with simultaneous eligibility, use `["multiplayer"]` and a supported
+roster of at least two seats. The authoring flow chooses scenarios for the
+declared modes and still covers each required device size and orientation.
+Random walks use compatible seat kinds even when an automated move selector
+drives a human seat. See [match kinds](match-kinds.md#match-kinds-supported-by-a-game-version)
+for package and runtime behavior.
+
 ## Updating a game
 
 `PATCH /games/{game_id}` is the single API for changing game content. The URL
@@ -126,7 +136,7 @@ the URL. Omit unchanged fields.
 
 Every content field accepted by the complete import is optional in PATCH:
 `name`, `description`, `alternative_names`, `hidden_alternative_names`, `category`,
-`allowed_player_counts`, `allows_leave_mid_match`,
+`allowed_player_counts`, `supported_match_kinds`, `allows_leave_mid_match`,
 `allows_join_mid_match`, `all_state_public`, `pass_and_play_handoff`, `match_display`,
 `declarative_ui`, `client_code`, `server_code`,
 `language`, `rules`, `ui_instructions`, `tutorial`, `walkthrough`, `images`, `unit_tests`,
@@ -145,7 +155,7 @@ actual values, and validates the fields and dependencies that changed:
 
 | Actual change | Validation |
 |---|---|
-| `server_code`, `unit_tests`, allowed player counts or join/leave behavior | Validate test artifacts, schemas and rosters; run approved examples, settlement and move checks, and random walks against the resulting server logic. A fresh recorded presentation test flow is not required when the presentation is unchanged. |
+| `server_code`, `unit_tests`, allowed player counts, supported match kinds or join/leave behavior | Validate test artifacts, schemas and rosters; run approved examples, settlement and move checks, and random walks against the resulting server logic. A fresh recorded presentation test flow is not required when the presentation is unchanged. |
 | `declarative_ui` or its generated `client_code` | Validate the resulting presentation and localization, including its examples, and require the complete recorded `/game-test/*` flow for the resulting full payload. |
 | Walkthrough | Validate translated captions and replay at least one legal move against the resulting rules. |
 | Name, description, textual `rules`, `ui_instructions`, tutorial, images, language or translations | Validate the relevant text, translation, tutorial or image contracts and size limits. Do not run random walks or require a recorded presentation test flow for these edits alone. |

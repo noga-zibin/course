@@ -294,7 +294,7 @@ def diagnostic(report):
 
 def logic_fields(draft):
     return {k: v for k, v in draft.items() if k in
-            ("name", "rules", "allowed_player_counts", "all_state_public", "server_code", "unit_tests")}
+            ("name", "rules", "allowed_player_counts", "all_state_public", "server_code", "unit_tests", "supported_match_kinds")}
 
 
 def patch_setups(flagged, patches):
@@ -1017,7 +1017,7 @@ Never discard an assertion to accept a regression. The final reviewer compares b
 
     @staticmethod
     def rules_key(fields):
-        return digest([fields.get(k) for k in ("server_code", "allowed_player_counts", "all_state_public")])
+        return digest([fields.get(k) for k in ("server_code", "allowed_player_counts", "all_state_public", "supported_match_kinds")])
 
     def check_candidate(self, candidate, draft, call_tool, rehearsed_key, visual_key, preview):
         if rehearsed_key != self.rules_key(candidate):
@@ -1070,7 +1070,7 @@ Never discard an assertion to accept a regression. The final reviewer compares b
             raise ValueError("Independent review limit reached. No game was published.")
         report = {} if revision else self.validate(draft, ui=True)
         package = {k: draft[k] for k in ("name", "rules", "description", "server_code", "allowed_player_counts",
-                                         "all_state_public", "ui_instructions", "declarative_ui", "walkthrough")
+                                         "all_state_public", "supported_match_kinds", "ui_instructions", "declarative_ui", "walkthrough")
                    if k in draft}
         if isinstance(draft.get("unit_tests"), dict):
             package["move_schema"] = draft["unit_tests"].get("move_schema")

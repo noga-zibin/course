@@ -99,3 +99,17 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   expect(stillWaiting.ok()).toBeTruthy();
   expect(await stillWaiting.json()).toMatchObject({status: 'waiting_for_players', random_opponent: true});
 });
+
+test('multiplayer-only games omit private starts on the game page and in the waiting lobby', async ({page, request}) => {
+  const player = await createUser(request, uniqueName('Multiplayer player'));
+  const gameId = await createGame(request, uniqueName('Online Tic-tac-toe'), false, ['multiplayer']);
+  await loginAs(page, player);
+  await page.goto(`/portal#game=${gameId}`);
+  await expect(page.getByTestId('play-online')).toBeVisible();
+  await expect(page.getByTestId('play-computer')).toHaveCount(0);
+  await expect(page.getByTestId('play-pass')).toHaveCount(0);
+  await page.getByTestId('play-random').getByRole('button', {name: 'Random opponent', exact: true}).click();
+  await expect(page.getByText('Waiting for opponents', {exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Play against the computer', exact: true})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Play another game', exact: true})).toBeVisible();
+});

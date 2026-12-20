@@ -385,6 +385,8 @@ RULE_STAGE = output_object({
     "new_match": TEXT_FIELD, "apply_move": TEXT_FIELD, "computer_move": TEXT_FIELD,
     "random_move": TEXT_FIELD, "view_for": TEXT_FIELD,
     "allowed_player_counts": {"type": "array", "items": {"type": "integer"}},
+    "supported_match_kinds": {"type": ["array", "null"], "minItems": 1, "maxItems": 3,
+                              "items": {"enum": ["computer", "pass_and_play", "multiplayer"]}},
     "all_state_public": {"type": "boolean"},
     "state_fields": RULE_FIELDS, "view_fields": RULE_FIELDS,
     "move_variants": {"type": "array", "items": output_object({"fields": RULE_FIELDS})},
@@ -1444,7 +1446,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                 return
             tested = candidate = None
             rules_changed = any(draft.get(key) != updated.get(key) for key in
-                                ("server_code", "allowed_player_counts", "unit_tests", "all_state_public"))
+                                ("server_code", "allowed_player_counts", "unit_tests", "all_state_public", "supported_match_kinds"))
             if rules_changed:
                 rehearsal = rehearsed_key = None
             if rules_changed or draft.get("declarative_ui") != updated.get("declarative_ui"):
@@ -1546,6 +1548,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                     rehearsals += 1
                     input_draft = {key: draft[key] for key in ("server_code", "allowed_player_counts", "unit_tests")}
                     input_draft["all_state_public"] = draft.get("all_state_public", False)
+                    input_draft["supported_match_kinds"] = draft.get("supported_match_kinds")
                     rehearsal = self.draft_materials("rehearse", input_draft, regressions=rehearsal_regressions)
                     turns = rehearsal["turns"]
                     caption_moves = rehearsal["caption_move_numbers"]
@@ -2034,7 +2037,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                         "For a range, check the submitted value against its legal bounds even when it is not "
                         "one of the examples. The renderer does not run the rules. "
                         "ctx.players is an array of objects. In the structured callbacks return turn:[seatIndex] "
-                        "for an ongoing turn. The adapter converts indices to stable roster IDs. "
+                        "for an ongoing turn in computer or pass-and-play. For rules that require multiple eligible "
+                        "seats, return their indices in turn and declare supported_match_kinds as [\"multiplayer\"]. "
+                        "Use null for supported_match_kinds to keep the default modes. "
+                        "The adapter converts indices to stable roster IDs. "
                         "An ended game returns turn:null and "
                         "outcome:{kind:'win',winner_ids:[ctx.players[winner].id]} or {kind:'draw'}. "
                         "For joint winners, even when all seats share victory under the stated rules, use "
@@ -2143,6 +2149,8 @@ changes call request_game_approval unless the host supplied approval for that ex
                         if any(not payload[field].strip() for field in ("name", "description", "rules")):
                             raise BuildError("Supply a name, a short description, and the complete rules text.")
                         original_rules = payload.copy()
+                        if payload.get("supported_match_kinds") is None:
+                            payload.pop("supported_match_kinds", None)
                         if any(malformed_definitions(payload)):
                             repairing = payload
                             raise BuildError("Malformed field definitions.")

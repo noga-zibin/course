@@ -1692,6 +1692,9 @@ export class PortalStore {
   async createMatch(options: any) {
     const account=this.state.account;if(!account)throw new Error(copyText('Log in to save your matches in the cloud.'));
     const guard=this.capture(),game=await this.pinnedGame(options.game_id);guard();
+    if(game.supported_match_kinds&&!game.supported_match_kinds.includes('multiplayer')){
+      throw new Error('This game version does not support multiplayer.');
+    }
     if(!game.allowed_player_counts.some(count=>count>=2))throw new Error(copyText('Single-player games use pass and play.'));
     const id=requestId(),owner=this.turnIdentity();
     const match:Match={id,game_id:game.id,game_version:game.version,owner_user_id:owner,match_kind:'multiplayer',
@@ -2125,11 +2128,15 @@ export class PortalStore {
     if (!Number.isInteger(humans) || humans < 1 || !Number.isInteger(computers) || computers < 0 || !Number.isInteger(humanSeat) || humanSeat < 0 || humanSeat + humans > total) throw new Error(copyText('Choose valid local player counts and a human seat.'));
     if (computers > 0 && humans !== 1) throw new Error(copyText('Computer matches have one human player. Use pass and play for several people on one device.'));
     if (!game.allowed_player_counts.includes(total)) throw new Error(`This game supports ${game.allowed_player_counts.join(', ')} players`);
+    const kind = computers ? 'computer' : 'pass_and_play';
+    if (game.supported_match_kinds && !game.supported_match_kinds.includes(kind)) {
+      throw new Error('This game version does not support this single-player match kind.');
+    }
     const id = options.matchId ?? `local-${requestId()}`; const owner = this.identity();
     const match = { id, game_id: game.id, game_version: game.version, owner_user_id: owner, players: Array.from({ length: total }, (_, i) => {
       const human = i >= humanSeat && i < humanSeat + humans;
       return { player_index: i, id: `local-player-${i}`, kind: human ? 'human' : 'computer', user_id: i === humanSeat ? owner : null, active: true, name: options.names?.[i] || (i === humanSeat ? this.state.account?.display_name || `Player ${i + 1}` : human ? `Player ${i + 1}` : `Computer ${i + 1}`) };
-    }), status: 'ongoing', state: null, logicState: null, turn_of_player_indices: [0], move_count: 0, created_at: new Date().toISOString(), match_kind: computers ? 'computer' : 'pass_and_play', localMode: computers ? 'computer' : 'pass', practiceSeed: options.practiceSeed ?? Math.floor(Math.random() * 4294967296), moves: [], initialState: null, initialTurn: [0], token_pot: 0, bet_per_player: 0, local_revision:1, synced_local_revision:0, cloud_revision:0, cloud_pending:true, ...(options.dailySeed ? {dailySeed: options.dailySeed} : {}) } as LocalMatch;
+    }), status: 'ongoing', state: null, logicState: null, turn_of_player_indices: [0], move_count: 0, created_at: new Date().toISOString(), match_kind: kind, localMode: computers ? 'computer' : 'pass', practiceSeed: options.practiceSeed ?? Math.floor(Math.random() * 4294967296), moves: [], initialState: null, initialTurn: [0], token_pot: 0, bet_per_player: 0, local_revision:1, synced_local_revision:0, cloud_revision:0, cloud_pending:true, ...(options.dailySeed ? {dailySeed: options.dailySeed} : {}) } as LocalMatch;
     await this.practiceResult(game, match, await this.callGame(game, 'newMatch', [], match), false); match.initialState = match.state; match.initialTurn = match.turn_of_player_indices; await this.practiceComputers(game, match); guard();
     // The first hand is private just like any later handoff between people.
     match.awaitingHandoff=match.localMode==='pass'&&humans>1&&requiresPassAndPlayHandoff(game)&&match.status==='ongoing';

@@ -32,16 +32,21 @@ def scenarios(body):
     competitive = "win" in outcomes or (counts[-1] > 1 and not outcomes.intersection({"loss", "finished"}))
     passes = [
         {"mode": "pass_and_play", "num_players": count, "winner": seat}
-        for count in counts for seat in (range(count) if competitive else (None,))
+        for count in traces.mode_player_counts(body, traces.MODE_PASS_AND_PLAY)
+        for seat in (range(count) if competitive else (None,))
     ]
     computers = [
         {"mode": "against_computers", "num_players": count, "human_player_index": seat}
         for count, seat in traces.step4_required_pairs(body)
     ]
-    multiplayer = [{"mode": "multiplayer", "num_players": count} for count in counts]
+    multiplayer = [
+        {"mode": "multiplayer", "num_players": count}
+        for count in traces.mode_player_counts(body, traces.MODE_MULTIPLAYER)
+    ]
     result = passes + computers + multiplayer
-    while len(result) < len(traces.RESOLUTIONS):
-        result.append(multiplayer[(len(result) - len(passes) - len(computers)) % len(multiplayer)])
+    display_samples = multiplayer or passes or computers
+    missing = max(0, len(traces.RESOLUTIONS) - len(result))
+    result.extend(display_samples[index % len(display_samples)] for index in range(missing))
     return [
         {**item, "viewport": viewport(index), "orientation": traces.ORIENTATIONS[index % 2]}
         for index, item in enumerate(result)

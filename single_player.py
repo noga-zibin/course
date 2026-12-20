@@ -57,6 +57,8 @@ def validate_save(value, owner, game):
     kind = value.get("match_kind")
     if kind not in ("computer", "pass_and_play"):
         raise ValueError("single-player match_kind must be computer or pass_and_play")
+    if not game.rules.supports_match_kind(kind):
+        raise ValueError("this game version does not support this single-player match kind")
     if value.get("owner_user_id", owner) != owner:
         raise ValueError("single-player saves belong to the authenticated owner")
     if value.get("game_id") != game.id or value.get("game_version") != game.version:

@@ -709,3 +709,26 @@ def test_creating_game_does_not_queue_or_require_browser_chaos(api):
     store = api.client.app.state.platform._store
     assert store.raw_get(browser.audit_ref(store, submission_id)) is None
     assert published['status'] == 'published'
+
+
+def test_multiplayer_only_authoring_scenarios_accept_a_shared_opening_turn():
+    from game_platform.agent_import import GameImport
+    from game_platform.ui_authoring import Play, scenarios
+
+    code = BODY["server_code"].replace(
+        "turn:[ctx.players[0].id]", "turn:ctx.players.map(player=>player.id)"
+    )
+    body = GameImport.model_validate({
+        **BODY, "allowed_player_counts": [2], "supported_match_kinds": ["multiplayer"],
+        "server_code": code,
+    })
+    plan = scenarios(body)
+    assert {item["mode"] for item in plan} == {"multiplayer"}
+    assert {item["viewport"]["label"] for item in plan} == gt.RESOLUTION_LABELS
+    runner = Play(body, {"index": 0, "attempt": 0})
+    runner.start()
+    assert runner.progress["result"]["turn"] == ["authoring-seat-0", "authoring-seat-1"]
+
+    default_modes = body.model_copy(update={"supported_match_kinds": None})
+    with pytest.raises(ValueError, match="exactly one player"):
+        Play(default_modes, {"index": 0, "attempt": 0}).start()

@@ -158,3 +158,21 @@ local player IDs. These private snapshots have no competitive or token authority
 Authoritative behavior is implemented by the match API and Portal core. Historical
 offline-practice or deployment reports describing permanent device-only matches
 refer to behavior before this contract.
+
+## Match kinds supported by a game version
+
+A declarative game package can declare `supported_match_kinds` as a
+nonempty list of distinct values from the table above. For example,
+`["multiplayer"]` enables invite and random-opponent play and excludes both
+private modes. A roster with one seat requires pass-and-play. Computer and
+multiplayer modes require a roster of at least two seats. Omission preserves
+legacy behavior. Game summaries and version details return an explicit list
+when the author declares one.
+
+Launch and save checks use the rules of the game version involved. This
+preserves existing matches and pending offline saves pinned to earlier
+versions when an author publishes a new policy. Multiplayer games can return
+several eligible players in `turn`. Each eligible account can submit its
+own move. Clients send `expected_move_count` to reject a submission from a
+board that has already advanced. Computer and pass-and-play authoring
+scenarios continue to require one eligible seat at a time.

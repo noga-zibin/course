@@ -18,7 +18,7 @@ from game_platform.i18n import LOCALE_CODES as LANGUAGES
 from game_platform.game_logic import GameLogicError
 from game_platform.public_game_state import verify_public_view
 from game_platform.match_display import MatchDisplay
-from game_platform.models import GameRules, without_game_credentials
+from game_platform.models import GameRules, MatchKind, without_game_credentials
 from game_platform.schemas import GameOut, Name, PlayerCounts
 from game_platform.service import InvalidRequestError
 
@@ -123,6 +123,9 @@ class GameImport(BaseModel):
         default=None, description="Optional platform match layout and presentation settings.")
     description: str = Field(min_length=1, max_length=2000)
     allowed_player_counts: PlayerCounts
+    supported_match_kinds: list[MatchKind] | None = Field(
+        default=None, min_length=1, max_length=3, exclude_if=lambda value: value is None,
+        description='Optional playable modes for this version. Omit to retain legacy mode selection.')
     allows_leave_mid_match: bool = False
     allows_join_mid_match: bool = False
     all_state_public: bool = Field(default=False, description=(
@@ -170,6 +173,23 @@ class GameImport(BaseModel):
             raise ValueError('translations must cover every language but the source language: ' + '; '.join(detail))
         return self
 
+    @field_validator('supported_match_kinds')
+    @classmethod
+    def _unique_match_kinds(cls, value):
+        if value is None or len(value) != len(set(value)):
+            raise ValueError('supported_match_kinds must be a nonempty list of distinct match kinds')
+        return value
+
+    @model_validator(mode='after')
+    def _check_match_kinds(self):
+        kinds = self.supported_match_kinds
+        if kinds is not None:
+            if max(self.allowed_player_counts) < 2 and set(kinds) != {'pass_and_play'}:
+                raise ValueError('computer and multiplayer require a player count of at least two')
+            if 1 in self.allowed_player_counts and 'pass_and_play' not in kinds:
+                raise ValueError('a one-seat game requires pass_and_play')
+        return self
+
     @field_validator('pass_and_play_handoff')
     @classmethod
     def _handoff_is_boolean(cls, value):
@@ -204,7 +224,9 @@ class GameImport(BaseModel):
     def game_rules(self):
         return GameRules(allowed_player_counts=tuple(self.allowed_player_counts),
                          allows_leave_mid_match=self.allows_leave_mid_match,
-                         allows_join_mid_match=self.allows_join_mid_match)
+                         allows_join_mid_match=self.allows_join_mid_match,
+                         supported_match_kinds=(tuple(self.supported_match_kinds)
+                                                if self.supported_match_kinds is not None else None))
 
 
 class GameSubmission(GameImport):
@@ -238,7 +260,7 @@ _update_fields['cover'] = (dict | None, Field(
 GameUpdate = create_model('GameUpdate', __base__=_PartialGame, **_update_fields)
 
 LOGIC_FIELDS = frozenset({'server_code', 'unit_tests', 'allowed_player_counts',
-                          'allows_leave_mid_match', 'allows_join_mid_match'})
+                          'allows_leave_mid_match', 'allows_join_mid_match', 'supported_match_kinds'})
 PRESENTATION_FIELDS = frozenset({'declarative_ui', 'client_code'})
 BROWSER_AUDIT_FIELDS = LOGIC_FIELDS | PRESENTATION_FIELDS
 METADATA_FIELDS = frozenset({'alternative_names', 'hidden_alternative_names', 'category',
@@ -267,6 +289,8 @@ def merge_update(game, patch, *, preserve_translations=False):
         popularity_score=game.popularity_score,
         match_display=game.match_display,
         allowed_player_counts=list(game.rules.allowed_player_counts),
+        supported_match_kinds=(list(game.rules.supported_match_kinds)
+                               if game.rules.supported_match_kinds is not None else None),
         allows_leave_mid_match=game.rules.allows_leave_mid_match,
         allows_join_mid_match=game.rules.allows_join_mid_match,
         all_state_public=game.all_state_public,
@@ -310,6 +334,10 @@ def merge_update(game, patch, *, preserve_translations=False):
         values["match_display"] = MatchDisplay.model_validate(values["match_display"])
     body = GameImport.model_construct(**values)
     body._check_pass_and_play_handoff()
+    if changed & {'allowed_player_counts', 'supported_match_kinds'}:
+        if body.supported_match_kinds is not None:
+            body._unique_match_kinds(body.supported_match_kinds)
+        body._check_match_kinds()
     # The isolated reviewer explicitly evaluates the retained translations
     # against the edit. An unchanged translation must survive a source typo fix.
     if 'translations' not in changed and not preserve_translations:

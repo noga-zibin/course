@@ -12,7 +12,7 @@ from pathlib import Path
 
 from game_platform.declarative_ui import DeclarativeLogic
 from game_platform.game_contract import ContractLogic
-from game_platform.game_traces import RESOLUTIONS, step4_required_pairs
+from game_platform.game_traces import RESOLUTIONS, mode_player_counts, step4_required_pairs
 from game_platform.game_ui_actions import offered_events, scene_event, ui_message
 from game_platform.public_game_state import verify_public_view
 
@@ -85,15 +85,15 @@ def play_trace(body, *, seed, mode, human_seat=None, num_players=None, find_even
 
 def publication_configurations(body):
     """Cover each declared roster and every human seat required for computer play."""
-    counts = sorted(body.allowed_player_counts)
+    multiplayer = [("multiplayer", count, None) for count in mode_player_counts(body, "multiplayer")]
     configurations = (
-        [("pass_and_play", count, None) for count in counts]
+        [("pass_and_play", count, None) for count in mode_player_counts(body, "pass_and_play")]
         + [("against_computers", count, seat)
            for count, seat in step4_required_pairs(body)]
-        + [("multiplayer", count, None) for count in counts]
+        + multiplayer
     )
-    while len(configurations) < len(RESOLUTIONS):
-        configurations.append(("multiplayer", counts[0], None))
+    sample = (multiplayer or configurations)[0]
+    configurations.extend([sample] * max(0, len(RESOLUTIONS) - len(configurations)))
     return configurations
 
 

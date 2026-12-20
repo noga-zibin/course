@@ -17,6 +17,7 @@ def catalog_game(game: dict) -> Game:
         hidden_alternative_names=tuple(game.get("hidden_alternative_names", ())),
         rules=GameRules(
             allowed_player_counts=tuple(game["allowed_player_counts"]),
+            supported_match_kinds=(tuple(game["supported_match_kinds"]) if game.get("supported_match_kinds") else None),
             allows_leave_mid_match=game["allows_leave_mid_match"],
             allows_join_mid_match=game["allows_join_mid_match"],
         ),

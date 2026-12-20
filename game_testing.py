@@ -408,6 +408,10 @@ class _Walk:
         self._next_computer = 1
         count = self._rng.choice(rules.allowed_player_counts)
         solo = self._rng.random() < 0.5
+        if rules.supported_match_kinds is not None:
+            solo = rules.supports_match_kind("computer") and (
+                solo or not any(rules.supports_match_kind(kind) for kind in ("multiplayer", "pass_and_play"))
+            )
         self._players = [self._random_player(computer=solo and i > 0) for i in range(count)]
         self._player_count = len(self._players)
         self._pot = sum(player["max_loss"] for player in self._players)

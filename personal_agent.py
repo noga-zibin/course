@@ -123,7 +123,9 @@ class Companion:
         if kind in ("computer", "pass", "multiplayer") and target in self.catalog.games:
             game = self.catalog.games[target]
             players = args["players"]
-            if type(players) is int and players in game.rules.allowed_player_counts and (kind == "pass" or players >= 2):
+            match_kind = "pass_and_play" if kind == "pass" else kind
+            if (game.rules.supports_match_kind(match_kind) and type(players) is int
+                    and players in game.rules.allowed_player_counts and (kind == "pass" or players >= 2)):
                 return dict(action, label=game.name, players=players)
         if kind == "direct" and target in self.people and 0 < len(args["text"].strip()) <= 2000:
             return dict(action, label=self.people[target], text=args["text"].strip())

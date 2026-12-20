@@ -700,6 +700,7 @@ class GameSummaryOut(BaseModel):
     category: str | None = Field(default=None, exclude_if=lambda value: value is None)
     popularity_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
     description: str
+    supported_match_kinds: list[MatchKind] | None = Field(default=None, exclude_if=lambda value: value is None)
     allowed_player_counts: list[int]
     allows_leave_mid_match: bool
     allows_join_mid_match: bool
@@ -730,6 +731,8 @@ class GameSummaryOut(BaseModel):
             popularity_score=game.popularity_score,
             description=game.description,
             allowed_player_counts=list(game.rules.allowed_player_counts),
+            supported_match_kinds=(list(game.rules.supported_match_kinds)
+                                   if game.rules.supported_match_kinds is not None else None),
             allows_leave_mid_match=game.rules.allows_leave_mid_match,
             allows_join_mid_match=game.rules.allows_join_mid_match,
             all_state_public=game.all_state_public,
@@ -739,7 +742,9 @@ class GameSummaryOut(BaseModel):
             updated_at=game.updated_at,
             deleted=game.deleted,
             published=game.published,
-            supports_local_practice=game.is_declarative,
+            supports_local_practice=(game.is_declarative
+                                     and any(game.rules.supports_match_kind(kind)
+                                             for kind in ("computer", "pass_and_play"))),
             cover_url=cover_url,
             renderer_type="declarative" if game.is_declarative else "html",
         )

@@ -83,8 +83,9 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   const privateReady=activePlayers===1?t('ui.match.ready_one','Ready to start with 1 player.'):text(p,'ui.match.ready_many','Ready to start with {count} players.',{count:activePlayers});
   const awaitingRematch=Boolean(match.awaiting_rematch_confirmation);
   const targetPlayers=match.target_player_count??(game?Math.max(...game.allowed_player_counts):null);
+  const computerPractice=game?.supported_match_kinds?.includes('computer')??true;
   const practiceWhileWaiting=()=>run(async()=>{
-    if(!targetPlayers||targetPlayers<2||!game?.server_code)return;
+    if(!computerPractice||!targetPlayers||targetPlayers<2||!game?.server_code)return;
     const practice=await p.actions.startPractice(match.game_id,{humans:1,computers:targetPlayers-1,
       gameVersion:match.game_version,sourceMatchId:match.id,humanSeat:Math.floor(Math.random()*targetPlayers)});
     showSelectedMatch(practice.id,practice.invite_code);
@@ -236,8 +237,8 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
       :!singlePlayer&&waiting?<Card style={randomOpponent?{padding:24,borderColor:colors.accent}:undefined}><Title small={!randomOpponent}>{randomOpponent?copyText("Waiting for opponents"):owner?copyText("Your lobby is ready"):copyText("Waiting for the host")}</Title>
         {targetPlayers!==null&&<Copy muted>{copyText("{joined} of {total} seats filled. The match starts automatically when all seats are filled.",{joined:activePlayers,total:targetPlayers})}</Copy>}
         {randomOpponent&&participant&&<>
-          <Copy>{copyText('You’ll get a notification when the match starts. You can practice or play another game while you wait.')}</Copy>
-          <Row><Button disabled={p.loading||!game?.server_code||!targetPlayers} onPress={practiceWhileWaiting}>{copyText('Play against the computer')}</Button>
+          {computerPractice&&<Copy>{copyText('You’ll get a notification when the match starts. You can practice or play another game while you wait.')}</Copy>}
+          <Row>{computerPractice&&<Button disabled={p.loading||!game?.server_code||!targetPlayers} onPress={practiceWhileWaiting}>{copyText('Play against the computer')}</Button>}
             <Button secondary onPress={()=>navigate('games')}>{copyText('Play another game')}</Button></Row>
         </>}
         {owner&&!randomOpponent&&game?.allowed_player_counts.some(count=>count>=2&&targetPlayers!==null&&count<targetPlayers)&&<Copy small muted>{copyText("You can start early when enough players have joined.")}</Copy>}

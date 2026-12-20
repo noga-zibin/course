@@ -287,6 +287,10 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const defaultPlayers=multiplayerCounts.length?Math.min(...multiplayerCounts):counts[0];
   const players=selectedPlayers!==null&&counts.includes(selectedPlayers)?selectedPlayers:defaultPlayers;
   const solo=players===1;
+  const computerAllowed=game.supported_match_kinds?.includes('computer')??true;
+  const passAllowed=game.supported_match_kinds?.includes('pass_and_play')??true;
+  const onlineAllowed=game.supported_match_kinds?.includes('multiplayer')??true;
+  const canChoose=(mode:PlayMode)=>mode==='pass'?passAllowed:!solo&&(mode==='computer'?computerAllowed:onlineAllowed);
   const columns=width>=1160?4:width>=600?2:1;
   const modeCard=columns>1?s.modeCard:undefined;
   const computerTitle=copyText('Play against the computer');
@@ -299,7 +303,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     : copyText('Find players with a similar rating in this game.');
   const start=async(mode:PlayMode)=>{
     if(!p.account){openAccount();return;}
-    if(creating.current||(solo&&mode!=='pass'))return;
+    if(creating.current||!canChoose(mode))return;
     const online=mode==='online',computer=mode==='computer';
     creating.current=true;
     setStarting(mode);
@@ -324,25 +328,25 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   };
   const chooseMode=(mode:PlayMode)=>{
     if(!p.account){openAccount();return;}
-    if(creating.current)return;
+    if(creating.current||!canChoose(mode))return;
     if(mode==='online'){
       setSetupError('');
       setOnlineSetup(true);
     }else return run(()=>start(mode));
   };
   const modes=[
-    !solo&&<Card key="computer" testID="play-computer" style={modeCard}><Title small>{computerTitle}</Title><Copy muted>{copyText('A match against computers, saved to your account. Your seat is chosen randomly.')}</Copy>
+    computerAllowed&&!solo&&<Card key="computer" testID="play-computer" style={modeCard}><Title small>{computerTitle}</Title><Copy muted>{copyText('A match against computers, saved to your account. Your seat is chosen randomly.')}</Copy>
         {!p.network&&!game.server_code&&<Copy small muted>{copyText('Connect once to download this game before playing offline.')}</Copy>}
         <View style={s.modeAction}><Button disabled={Boolean(starting)} onPress={()=>chooseMode('computer')}>{computerTitle}</Button></View>
     </Card>,
-    <Card key="online" testID="play-online" style={modeCard}><Title small>{multiplayerTitle}</Title><Copy muted>{copyText('Play with other people, with no computer opponents. Share the invite so friends can join. Turn notifications keep everyone up to date.')}</Copy>
+    onlineAllowed&&<Card key="online" testID="play-online" style={modeCard}><Title small>{multiplayerTitle}</Title><Copy muted>{copyText('Play with other people, with no computer opponents. Share the invite so friends can join. Turn notifications keep everyone up to date.')}</Copy>
         <View style={s.modeAction}><Button disabled={solo||Boolean(starting)} onPress={()=>chooseMode('online')}>{inviteLabel}</Button></View>
     </Card>,
-    <Card key="pass" testID="play-pass" style={modeCard}><Title small>{solo?copyText('Single player'):passTitle}</Title><Copy muted>{solo?copyText('A game saved to your account.'):copyText('Take turns with friends on one device.')}</Copy>
+    passAllowed&&<Card key="pass" testID="play-pass" style={modeCard}><Title small>{solo?copyText('Single player'):passTitle}</Title><Copy muted>{solo?copyText('A game saved to your account.'):copyText('Take turns with friends on one device.')}</Copy>
         {!p.network&&!game.server_code&&<Copy small muted>{copyText("Connect once to download this game before playing offline.")}</Copy>}
         <View style={s.modeAction}><Button disabled={Boolean(starting)} onPress={()=>chooseMode('pass')}>{solo?copyText('Start game'):passTitle}</Button></View>
     </Card>,
-    !solo&&<Card key="random" testID="play-random" style={modeCard}><Title small>{randomLabel}</Title><Copy muted>{randomHint}</Copy>
+    onlineAllowed&&!solo&&<Card key="random" testID="play-random" style={modeCard}><Title small>{randomLabel}</Title><Copy muted>{randomHint}</Copy>
         <View style={s.modeAction}><Button disabled={Boolean(starting)||!p.network} onPress={()=>chooseMode('random')}>{starting==='random'?copyText('Finding a match…'):randomLabel}</Button></View>
     </Card>,
   ].filter(Boolean);

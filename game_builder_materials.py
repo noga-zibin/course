@@ -107,6 +107,11 @@ def _rehearse(draft, regressions, current):
     schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
     logic = GameLogic(draft["server_code"], game_schemas=schemas)
     counts = sorted(draft["allowed_player_counts"])
+    kinds = draft.get("supported_match_kinds")
+    if kinds == ["multiplayer"]:
+        counts = [count for count in counts if count >= 2]
+    if not counts:
+        raise ValueError("A multiplayer rehearsal requires at least two seats.")
     for count in counts[1:]:
         ctx = {"players": _players(count), "pot": 0, "move_count": 0}
         try:
@@ -497,7 +502,8 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
 
     return {
         "tutorial": static_tutorial(captions[0]),
-        "walkthrough": {"seed": rehearsal["seed"], "vary_seed": True, "steps": walk},
+        "walkthrough": {"seed": rehearsal["seed"], "vary_seed": True, "steps": walk,
+                        "player_count": len(steps[0]["ctx"]["players"])},
         "unit_tests": {**draft["unit_tests"], "cases": cases},
         "images": [
             cover,

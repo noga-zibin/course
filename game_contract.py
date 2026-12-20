@@ -312,7 +312,8 @@ def probe_move_agreement(code, contract, *, samples=24):
     return failures
 
 
-def probe_leaving(code, contract, *, allowed_player_counts, allows_leave_mid_match):
+def probe_leaving(code, contract, *, allowed_player_counts, allows_leave_mid_match,
+                  supported_match_kinds=None):
     """Deterministic leaving/settlement scenarios for a generated server.
 
     Random walks only ever leave with an active human in an ongoing match,
@@ -383,18 +384,21 @@ def probe_leaving(code, contract, *, allowed_player_counts, allows_leave_mid_mat
         if paid(result) != 0:
             failures.append(f'{label}: the leave paid out tokens; it must pay nothing')
 
-    two_humans = [player('human-1', 'human'), player('human-2', 'human')]
+    multiplayer = supported_match_kinds is None or 'multiplayer' in supported_match_kinds
+    multiplayer_counts = [count for count in allowed_player_counts if count >= 2]
+    count = 2 if supported_match_kinds is None else min(multiplayer_counts, default=2)
+    humans = [player(f'human-{index + 1}', 'human') for index in range(count)]
 
     # The platform rejects leave requests from callers without a seat before
     # invoking game code, so these IDs are invalid playerLeft inputs.
-    state, turn = start(two_humans, 10, 'non-seat leave')
+    state, turn = start(humans, 10, 'non-seat leave') if multiplayer else (None, None)
     if state is not None:
         try:
             logic.call(
                 'playerLeft',
                 state,
                 'spectator-1',
-                ctx=make_ctx(two_humans, 10),
+                ctx=make_ctx(humans, 10),
                 seed=4243,
                 time_limit_seconds=2.0,
             )
@@ -403,14 +407,14 @@ def probe_leaving(code, contract, *, allowed_player_counts, allows_leave_mid_mat
                 failures.append(f'non-seat leave: unexpected rejection: {exc}')
         else:
             failures.append('non-seat leave: playerLeft accepted a caller without a seat')
-        mid = advance(state, turn, two_humans, 10)
+        mid = advance(state, turn, humans, 10)
         if mid is not None:
             try:
                 logic.call(
                     'playerLeft',
                     mid[0],
                     'spectator-1',
-                    ctx=make_ctx(two_humans, 10, 5),
+                    ctx=make_ctx(humans, 10, 5),
                     seed=4243,
                     time_limit_seconds=2.0,
                 )
@@ -467,13 +471,14 @@ def probe_leaving(code, contract, *, allowed_player_counts, allows_leave_mid_mat
                         failures.append(f'{label}: a leave after the match ended reduced the recorded payout of still-active {pid}; recorded amounts for still-active players never decrease')
                         break
 
-    forfeit(two_humans, 10, 'human-1', 'two-human forfeit')
+    if multiplayer and count == 2:
+        forfeit(humans, 10, 'human-1', 'two-human forfeit')
 
     # Against a computer the forfeit winner is the computer seat, which is
     # never payable: the only eligible payee is the departing human, so the
     # whole pot goes to them.
     mixed = [player('human-1', 'human'), player('computer-1', 'computer')]
-    if logic.has('computerMove') or logic.has('randomMove'):
+    if supported_match_kinds is None and (logic.has('computerMove') or logic.has('randomMove')):
         state, turn = start(mixed, 25, 'human-vs-computer forfeit')
         if state is not None:
             result = leave(state, 'human-1', mixed, 25, 'human-vs-computer forfeit')
@@ -485,14 +490,16 @@ def probe_leaving(code, contract, *, allowed_player_counts, allows_leave_mid_mat
 
     # A solo player leaving ends the match and, as the only eligible
     # payee, receives the pot.
-    if 1 in allowed_player_counts:
+    if supported_match_kinds is None and 1 in allowed_player_counts:
         forfeit([player('human-1', 'human')], 10, 'human-1', 'solo leave')
 
     # With three or more humans a leave can continue the match: the turn
     # must exclude the leaver, and a duplicate leave by the now-inactive
     # leaver is then a no-op.
-    if allows_leave_mid_match and any(count >= 3 for count in allowed_player_counts):
-        trio = [player(f'human-{n}', 'human') for n in (1, 2, 3)]
+    larger_rosters = [count for count in allowed_player_counts if count >= 3]
+    if multiplayer and allows_leave_mid_match and larger_rosters:
+        count = 3 if supported_match_kinds is None else min(larger_rosters)
+        trio = [player(f'human-{n}', 'human') for n in range(1, count + 1)]
         state, turn = start(trio, 30, 'continuing leave')
         if state is not None:
             result = leave(state, 'human-1', trio, 30, 'continuing leave')

@@ -149,7 +149,7 @@ def development_candidate(body):
         "tutorial_html": body.tutorial["html"], "tutorial_text": body.tutorial["text"],
         "walkthrough": body.walkthrough.model_dump(),
         "translations": {lang: translation.model_dump() for lang, translation in body.translations.items()},
-        **body.model_dump(include={"allowed_player_counts", "allows_leave_mid_match", "allows_join_mid_match", "all_state_public", "pass_and_play_handoff"}),
+        **body.model_dump(include={"allowed_player_counts", "allows_leave_mid_match", "allows_join_mid_match", "all_state_public", "pass_and_play_handoff", "supported_match_kinds"}),
         "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00",
     }}
 

@@ -564,3 +564,51 @@ def test_the_creator_who_left_cannot_delete_the_match(api: Api) -> None:
     assert api.ok("GET", f"/matches/{match_id}")["status"] == "ongoing"
     assert api.request("DELETE", f"/matches/{match_id}", as_user=bob).status_code == 204
     assert error(api.request("GET", f"/matches/{match_id}")) == (404, "match not found")
+
+
+def test_multiplayer_only_version_accepts_each_opening_seat_and_rejects_stale_moves(api: Api) -> None:
+    alice = api.new_user("alice")
+    bob = api.new_user("bob")
+    code = ECHO_SERVER_CODE.replace(
+        "turn: [ctx.players[0].id]", "turn: ctx.players.map(player => player.id)"
+    )
+    game = api.create_game({
+        "name": "Simultaneous eligibility fixture", "allowed_player_counts": [2],
+        "supported_match_kinds": ["multiplayer"], "code": "<div></div>", "server_code": code,
+    }, alice)
+    assert game["supported_match_kinds"] == ["multiplayer"]
+    assert not game["supports_local_practice"]
+    for first, second in ((alice, bob), (bob, alice)):
+        match = api.ok("POST", "/matches", as_user=alice, json={"game_id": game["id"]})
+        path = f"/matches/{match['id']}"
+        started = api.ok("POST", path + "/join", as_user=bob)
+        assert sorted(started["turn_of_player_indices"]) == [0, 1]
+        # Both seats remain eligible, so the stale competing move must fail
+        # independently of seat validation.
+        move = {"move": {"turn_indices": [0, 1]}, "expected_move_count": 0}
+        accepted = api.ok("POST", path + "/moves", as_user=first, json=move)
+        assert accepted["move_count"] == 1
+        assert api.request("POST", path + "/moves", as_user=second, json=move).status_code == 409
+        assert api.ok("GET", path)["move_count"] == 1
+
+    for kind in ("computer", "pass_and_play"):
+        response = api.request("POST", "/matches/single-player-sync", as_user=alice, json={
+            "match": {"id": "local-unsupported", "game_id": game["id"],
+                      "game_version": game["version"], "match_kind": kind},
+        })
+        assert response.status_code in (400, 422)
+        assert "does not support this single-player match kind" in response.text
+
+
+def test_local_only_version_rejects_both_multiplayer_launches(api: Api) -> None:
+    owner = api.new_user("owner")
+    game = api.create_game({
+        "name": "Local modes fixture", "allowed_player_counts": [2],
+        "supported_match_kinds": ["pass_and_play"], "code": "<div></div>",
+    }, owner)
+    for path in ("/matches", "/matches/random-opponent"):
+        response = api.request("POST", path, as_user=owner, json={
+            "game_id": game["id"], "target_player_count": 2,
+        })
+        assert response.status_code in (400, 422)
+        assert "does not support multiplayer" in response.text

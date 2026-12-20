@@ -262,6 +262,8 @@ class Api:
             description=body.get("description", ""),
             rules=GameRules(
                 allowed_player_counts=tuple(sorted(body["allowed_player_counts"])),
+                supported_match_kinds=(tuple(body["supported_match_kinds"])
+                                       if "supported_match_kinds" in body else None),
                 allows_leave_mid_match=body.get("allows_leave_mid_match", False),
                 allows_join_mid_match=body.get("allows_join_mid_match", False),
             ),

@@ -405,6 +405,10 @@ class GameRules:
     allowed_player_counts: tuple[int, ...]
     allows_leave_mid_match: bool
     allows_join_mid_match: bool
+    supported_match_kinds: tuple[MatchKind, ...] | None = None
+
+    def supports_match_kind(self, kind: MatchKind) -> bool:
+        return self.supported_match_kinds is None or kind in self.supported_match_kinds
 
     @property
     def max_players(self) -> int:

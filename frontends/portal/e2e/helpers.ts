@@ -36,9 +36,11 @@ export async function expectReplyAboveKeyboard(page:Page,input:Locator,send:Loca
 }
 
 export async function createUser(request:APIRequestContext,name:string){const response=await request.post('/users',{data:{display_name:name}});expect(response.ok()).toBeTruthy();return response.json();}
-export async function createGame(request:APIRequestContext,name:string,openSeat=false){
+export async function createGame(request:APIRequestContext,name:string,openSeat=false,
+                                 supportedMatchKinds?:('computer'|'pass_and_play'|'multiplayer')[]){
   const payload=JSON.parse(fs.readFileSync(path.resolve(__dirname,`../../../games/declarative/tictactoe.json`),'utf8'));
   if(openSeat)payload.allowed_player_counts=[2,3];
+  if(supportedMatchKinds)payload.supported_match_kinds=supportedMatchKinds;
   payload.name=name;
   return submitGameFixture(request,payload);
 }

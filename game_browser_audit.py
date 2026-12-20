@@ -94,6 +94,7 @@ def candidate(store, job):
             "server_code": body["server_code"], "declarative_ui": body["declarative_ui"],
             "all_state_public": body["all_state_public"], "allowed_player_counts": body["allowed_player_counts"],
             "public_rules_state": row.get("public_rules_state", False),
+            "supported_match_kinds": body.get("supported_match_kinds"),
             **({"pass_and_play_handoff": body["pass_and_play_handoff"]} if "pass_and_play_handoff" in body else {}),
             "allows_join_mid_match": body["allows_join_mid_match"],
             "allows_leave_mid_match": body["allows_leave_mid_match"],
