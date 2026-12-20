@@ -30,7 +30,10 @@ test('personal agent asks first, opens from Games and closes over the same board
   await page.getByRole('button',{name:'Pass and play',exact:true}).click();
   const cell=page.getByRole('button',{name:'Cell 1',exact:true});
   await expect(cell).toBeVisible();
+  // Saving replaces the temporary local route with the permanent cloud address.
+  await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   const url=page.url();
+  await expect(page.getByTestId('match-floating-controls').getByRole('button')).toHaveCount(14);
   await page.getByTestId('toolbar-agent').click();
   await expect(page.getByText('Try a short game.')).toBeVisible();
   await page.getByPlaceholder('Ask me anything…').fill('Which move should I make?');

@@ -15,7 +15,7 @@ from fastapi import HTTPException, Response
 from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, StrictBool
 
-from game_platform import messenger, messenger_feed
+from game_platform import game_builder_diagnostics, messenger, messenger_feed
 from game_platform.game_builder import CATALOG_TOOL, SCRATCH_FILENAME, SCRATCH_MAX_FILES, TOOLS, read_core, tool
 from game_platform.game_builder_catalog import CatalogFile, categories
 from game_platform.game_builder_codex import run_codex
@@ -31,6 +31,7 @@ ID = {"type": "string", "maxLength": 128}
 NUMBER = {"type": "integer", "minimum": 0}
 READ_TOOLS = [entry for entry in TOOLS if entry["name"] in CORE_TOOLS] + [
     CATALOG_TOOL,
+    *(entry for entry in game_builder_diagnostics.tools(tool) if entry["name"] == "search_core"),
     tool("people", "Page through friends and previous opponents.", {"offset": NUMBER}, optional=("offset",)),
     tool("activity", "Check a player's visible current match and presence.", {"id": ID}),
     tool("matches", "List my visible matches.", {"cursor": TEXT}, optional=("cursor",)),
@@ -186,9 +187,12 @@ class Companion:
                 raise ValueError
             self.action = self.propose(args)
             return {"offered": True}
-        if name in CORE_TOOLS:
+        if name in CORE_TOOLS or name == "search_core":
             if self.core is None:
                 self.core = self.repository.snapshot()
+            if name == "search_core":
+                return self.core.search(args["query"], filenames=args.get("filenames", False),
+                                        offset=args.get("offset", 0))
             return read_core(self.core, name, args)
         if name == "search_catalog":
             page = self.catalog.search(args)

@@ -37,10 +37,13 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   const title=page.getByRole('heading',{name:game.name,exact:true});
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   for(const destination of ['games','matches'])await expect(page.getByTestId('header-'+destination)).toHaveCount(0);
-  await expect(group).toHaveCount(1);await expect(group.getByRole('button')).toHaveCount(12);
+  await expect(group).toHaveCount(1);await expect(group.getByRole('button')).toHaveCount(13);
+  await expect(group.getByTestId('toolbar-back')).toHaveAccessibleName('Back');
+  await expect(group.getByTestId('toolbar-agent')).toHaveCount(0);
   await expect(group.getByTestId('toolbar-match-chat')).toHaveAccessibleName('Chats');
   await expect(group.getByTestId('toolbar-store')).toHaveCount(0);
   await rememberBoard(page);
+  await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   const chatMatchUrl=page.url();
   await group.getByTestId('toolbar-match-chat').click();
   const chat=page.getByRole('dialog',{name:'Chats',exact:true});
