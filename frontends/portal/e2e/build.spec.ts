@@ -61,8 +61,9 @@ test('Build remembers approval across conversations on this device until withdra
   const bob=await createUser(request,uniqueName('Build Bob'));
   await loginAs(page,alice);
   await page.goto('/portal#build');
+  const draft=page.getByRole('textbox',{name:'What would you like to do?'});
   const start=async(text:string)=>{
-    await page.getByRole('textbox',{name:'What would you like to do?'}).fill(text);
+    await draft.fill(text);
     await page.getByRole('button',{name:'Start conversation',exact:true}).click();
   };
   const allow=page.getByRole('button',{name:'Allow and send',exact:true});
@@ -89,12 +90,24 @@ test('Build remembers approval across conversations on this device until withdra
   await page.reload();
   await selectDrawerItem(page,'account');
   const reset=page.getByRole('button',{name:'Ask again next time',exact:true});
+  await reset.scrollIntoViewIfNeeded();
+  await expect(reset).toBeInViewport({ratio:1});
   await reset.click();
   await expect(reset).toHaveCount(0);
   await close.click();
   await start('Show the move number.');
-  await expect(allow).toBeVisible();
+  await allow.scrollIntoViewIfNeeded();
+  await expect(allow).toBeInViewport({ratio:1});
   await close.click();
+  await expect(allow).toBeHidden();
+  await draft.scrollIntoViewIfNeeded();
+  await expect(draft).toHaveValue('Show the move number.');
+  await expect(draft).toBeInViewport({ratio:1});
+  for(const text of ['Use larger text on the board.','Show shorter move descriptions.']){
+    const previous=page.getByText(text,{exact:true});
+    await previous.scrollIntoViewIfNeeded();
+    await expect(previous).toBeInViewport({ratio:1});
+  }
   await page.getByRole('button',{name:'Start conversation',exact:true}).click();
   await expect(allow).toBeVisible();
 });

@@ -195,7 +195,10 @@ test('analytics series selection isolates, combines and restores lines',async({p
   await expect.poll(()=>ranges.at(-1)).toBe(5040);
   await expect(android).toHaveAttribute('aria-pressed','true');
   await page.getByRole('button',{name:'Table',exact:true}).click();
-  await expect(page.getByTestId('analytics-table').getByText('iOS',{exact:true})).toBeVisible();
+  const table=page.getByTestId('analytics-table');
+  await table.scrollIntoViewIfNeeded();
+  await expect(table).toBeInViewport({ratio:1});
+  await expect(table.getByText('iOS',{exact:true})).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Graph',exact:true}).click();
   await expect(paths).toHaveCount(1);
   await plot.scrollIntoViewIfNeeded();
@@ -203,6 +206,7 @@ test('analytics series selection isolates, combines and restores lines',async({p
   await android.click();
   await expect(paths).toHaveCount(3);
   await expect(android).toHaveAttribute('aria-pressed','false');
+  await expect(plot).toBeInViewport({ratio:1});
 });
 
 test.describe('analytics date ranges',()=>{
@@ -235,6 +239,7 @@ test.describe('analytics date ranges',()=>{
     await range.click();
     await end.fill('2025-08-31T23:59');
     await expect(apply).toBeDisabled();
+    await expect(apply).toBeInViewport({ratio:1});
     await start.fill('2025-08-01T00:00');
     await apply.click();
     await expect.poll(()=>ranges.at(-1)).toEqual([minutes('2025-08-01T04:00Z'),minutes('2025-09-01T03:59Z')]);
@@ -247,8 +252,10 @@ test.describe('analytics date ranges',()=>{
     await expect(plot).toBeInViewport({ratio:1});
     await test.info().attach('Monthly graph',{body:await plot.screenshot(),contentType:'image/png'});
     await page.getByRole('button',{name:'Table',exact:true}).click();
-    await expect(page.getByTestId('analytics-table')).toContainText('937');
-    await expect(page.getByText('Unique user counts are estimates.')).toBeVisible();
+    const table=page.getByTestId('analytics-table');
+    await table.scrollIntoViewIfNeeded();
+    await expect(table.getByText('937',{exact:true})).toBeInViewport({ratio:1});
+    await expect(page.getByText('Unique user counts are estimates.')).toBeInViewport({ratio:1});
     const google=page.getByTestId('analytics-acquisition-google');
     await google.scrollIntoViewIfNeeded();
     await expect(google).toBeInViewport({ratio:1});
