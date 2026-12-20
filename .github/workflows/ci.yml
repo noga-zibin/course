@@ -3,7 +3,7 @@ name: CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/performance-check/**']
   pull_request:
 
 concurrency:
@@ -119,6 +119,10 @@ jobs:
       - run: tar -xzf game_platform/portal-web.tar.gz -C game_platform/static
       - run: python3 game_platform/tools/restore-copy.py
       - run: python -m pytest game_platform/tests -m 'not game_specific' --ci-shard ${{ matrix.shard }}/4 --durations=15
+      - name: Check the synthetic-user tooling on performance candidates
+        if: matrix.shard == 1 && startsWith(github.ref, 'refs/heads/codex/performance-check/')
+        working-directory: game_platform/tools/fake_users
+        run: python -m pytest tests -q
 
   unit-tests:
     needs: backend-shards
@@ -168,6 +172,9 @@ jobs:
       - name: Check the builder's isolated renderer with the web bundle
         if: matrix.shard == 1
         run: PYTHONPATH=.. python tests/web/check_builder_preview.py
+      - name: Check the submission browser audit on performance candidates
+        if: matrix.shard == 1 && startsWith(github.ref, 'refs/heads/codex/performance-check/')
+        run: PYTHONPATH=.. python audit/submission-browser.py smoke
       - name: Check web cold time to first draw
         if: matrix.shard == 1
         env:

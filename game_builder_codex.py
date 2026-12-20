@@ -42,6 +42,14 @@ class CodexInterrupted(CodexError):
     """The runner can start a fresh session for the same request."""
 
 
+class CodexTimeout(CodexInterrupted):
+    """The response deadline expired."""
+
+
+class CodexSessionLost(CodexInterrupted):
+    """The transport closed before the expected response."""
+
+
 def command(unit, *, web_search=False, creation=False, paired_specialist=False):
     # No shared home, user identity, VM configuration or automation credentials.
     # The host mediates local API calls. The CLI needs DNS and the model provider.
@@ -106,13 +114,13 @@ class Session:
             self.process.stdin.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
             self.process.stdin.flush()
         except BrokenPipeError as exc:
-            raise CodexInterrupted("The game builder lost its Codex session.") from exc
+            raise CodexSessionLost("The game builder lost its Codex session.") from exc
 
     def read(self, deadline):
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise CodexInterrupted("The game builder timed out.")
+                raise CodexTimeout("The game builder timed out.")
             end = self.buffer.find(b"\n")
             if end != -1:
                 line = self.buffer[:end]
@@ -121,10 +129,10 @@ class Session:
             if len(self.buffer) > 4_000_000:
                 raise CodexError("The game builder received an oversized response.")
             if not self.selector.select(remaining):
-                raise CodexInterrupted("The game builder timed out.")
+                raise CodexTimeout("The game builder timed out.")
             chunk = os.read(self.process.stdout.fileno(), 65536)
             if not chunk:
-                raise CodexInterrupted("The game builder lost its Codex session.")
+                raise CodexSessionLost("The game builder lost its Codex session.")
             self.buffer.extend(chunk)
 
     def request(self, id, method, params):

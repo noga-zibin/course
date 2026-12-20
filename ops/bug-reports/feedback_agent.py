@@ -37,6 +37,14 @@ DECISION = schema({"decision": {"type": "string", "enum": ["approved", "declined
                    "reason": STRING})
 
 
+class ReviewTurnRejected(RuntimeError):
+    """Codex rejected a review RPC."""
+
+
+class ReviewTurnIncomplete(RuntimeError):
+    """The review turn ended before producing a usable answer."""
+
+
 def git(directory, *args):
     return subprocess.run(["git", "-C", str(directory), *args], check=True, capture_output=True,
                           timeout=90, text=True).stdout.strip()
@@ -106,14 +114,14 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
                 if method and "id" in event:
                     session.deny(event)
                 elif event.get("error"):
-                    raise RuntimeError("Could not start review")
+                    raise ReviewTurnRejected("Could not start review")
                 elif method == "item/completed":
                     item = params["item"]
                     if item["type"] == "agentMessage" and item.get("phase") != "commentary":
                         answer = item["text"]
                 elif method == "turn/completed":
                     if params["turn"]["status"] != "completed" or len(answer.encode()) > 128_000:
-                        raise RuntimeError("Incomplete review")
+                        raise ReviewTurnIncomplete("Incomplete review")
                     result = json.loads(answer)
                     if not isinstance(result, dict) or set(result) != set(contract["required"]):
                         raise ValueError("Incomplete agent result")
