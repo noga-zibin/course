@@ -365,10 +365,13 @@ test('browser Back from a local match restores its game detail screen and play c
   await stubAccountCatalog(page.context());
   const recent=page.getByTestId('recentGames');
   const showRecent=async()=>{
-    await showFully(recent.getByRole('button',{name:'Play',exact:true}));
-    const cover=recent.getByRole('img').first();
+    // Centering the bottom Play button alone clips the cover above the toolbar.
+    const detail=recent.getByRole('link',{name:'Play '+created.name,exact:true});
+    await showFully(detail);
+    const cover=detail.getByRole('img');
     await cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
     await expect(cover).toBeInViewport({ratio:1});
+    await expect(recent.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
   };
   const created=await game(request,uniqueName('History game'));await page.goto(`/game/${created.id}`);
   await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
