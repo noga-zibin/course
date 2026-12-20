@@ -1,5 +1,5 @@
 import {test,expect,type APIRequestContext} from '@playwright/test';
-import {ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {ensureMatchMenuOpen,createGame,createUser,loginAs,showFully,uniqueName} from './helpers';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
 
@@ -45,7 +45,12 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
     : expect(page.getByTestId('finished-match')).toBeVisible());
   await ensureMatchMenuOpen(page);
   await expect(page.getByRole('button',{name:'Leave match',exact:true})).toBeVisible();
-  await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+  // The top drawer and the Leave action can both cut off the match
+  // title. Capture the full title and roster between those two views.
+  await showFully(page.getByRole('heading',{name,exact:true}));
+  const drawer=page.getByTestId('portal-drawer');
+  await showFully(drawer.getByText(guest.display_name,{exact:true}));
+  await expect(drawer.getByText(host.display_name,{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Delete match',exact:true})).toHaveCount(0);
   const leave=page.getByRole('button',{name:'Leave match',exact:true});
   await leave.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
@@ -72,9 +77,11 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
 
 test('the host uses Leave match to close a waiting lobby',async({page,request})=>{
   const {host,guest,match}=await sharedLobby(request,true);
-  await loginAs(page,host);await page.goto(`/portal#match=${match.id}`);
+  await loginAs(page,host);
+  const guestName=page.getByText(guest.display_name,{exact:true});
+  await page.goto(`/portal#match=${match.id}`).then(()=>expect(guestName).toBeInViewport({ratio:1}));
   await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeEnabled();
-  await expect(page.getByText(guest.display_name,{exact:true})).toBeInViewport();
+  await expect(guestName).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Delete match',exact:true})).toHaveCount(0);
   const inviteHelp=page.getByText('Friends who open this link join an available seat or watch the match.',{exact:true});
   await inviteHelp.scrollIntoViewIfNeeded();
