@@ -41,6 +41,15 @@ for ios,android,width,height,keyboard in [
                 if abs(w-width)>tolerance or abs(h-target)>tolerance:
                     problems.append(f'{name} {stage} · unexpected size {w} × {h}')
                     continue
+                if stage=='07-audio-viewer' and name==android:
+                    # The Android player is a dialog over the chat. Require
+                    # its green seek bar in the center of the actual frame.
+                    center=image.crop((w//3,h*2//5,2*w//3,h*3//5)).convert('RGB')
+                    center.thumbnail((320,320),Image.Resampling.BOX)
+                    green=sum(g>105 and g>r*1.15 and g>b*2 for r,g,b in center.getdata())
+                    if green<150:
+                        problems.append(f'{name} {stage} · audio playback bar missing')
+                        continue
                 if stage in ('05-photo-viewer', '06-video-viewer'):
                     # Both synthetic files have large red and blue bars. Native
                     # controls dim the frame while visible on Android.
