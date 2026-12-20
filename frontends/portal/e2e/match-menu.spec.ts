@@ -1,4 +1,4 @@
-import {expectPaintedMarks,showFully,stubEmptyInbox} from './helpers';
+import {expectTurnName,expectPaintedMarks,showFully,stubEmptyInbox} from './helpers';
 import {currentMatchId,createGame,createUser,loginAs,submitGameFixture,uniqueName} from './helpers';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -160,6 +160,7 @@ test('a focused portrait match keeps opted-in zoom controls within reach',async(
   const stage=page.getByTestId('game-stage');
   const cell=stage.getByRole('button',{name:'Cell 1',exact:true});
   await expect(cell).toBeVisible();
+  await expectTurnName(page,owner.display_name);
   const canvas=stage.locator('svg').first();
   const fitted=await canvas.getAttribute('viewBox');
   const zoom=stage.getByRole('button',{name:'Zoom in',exact:true});
@@ -172,8 +173,9 @@ test('a focused portrait match keeps opted-in zoom controls within reach',async(
   await reset.click();
   await expect(canvas).toHaveAttribute('viewBox',fitted!);
   await expect(cell).toBeInViewport({ratio:1});
-  await cell.click();
+  await cell.click().then(()=>expectPaintedMarks(page,1));
   await expect(cell).toHaveCount(0);
+  await expectTurnName(page,'Player 2');
 });
 
 test('a timed match shows its countdown in live play and explains when time expires',async({page,request})=>{
@@ -321,8 +323,8 @@ test('floating history remote disables empty history, seeks frames and returns t
   }
   await expect(page.getByTestId('history-status')).toHaveText(/^Current turn|Finished$/);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
-  for(const cell of [1,4,2]){
-    const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click();await expect(target).toHaveCount(0);
+  for(const [index,cell] of [1,4,2].entries()){
+    const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click().then(()=>expectPaintedMarks(page,index+1));await expect(target).toHaveCount(0);
     await expect(page.getByTestId('sending-move')).toHaveCount(0);
   }
   await expect(page.getByTestId('history-start')).toBeEnabled();await expect(page.getByTestId('history-previous')).toBeEnabled();
@@ -343,12 +345,13 @@ test('floating history remote disables empty history, seeks frames and returns t
   await expect(page.getByTestId('history-status')).toHaveText(/^Current turn|Finished$/);
   await expect(page.getByTestId('history-end')).toBeDisabled();await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeVisible();
   const nextMove=page.getByRole('button',{name:'Cell 3',exact:true});
-  await nextMove.click();await expect(nextMove).toHaveCount(0);
+  await nextMove.click().then(()=>expectPaintedMarks(page,4));await expect(nextMove).toHaveCount(0);
   await page.getByTestId('history-play').click();await expect(page.getByTestId('history-play')).toHaveAccessibleName('Pause history');
   await page.getByTestId('history-play').click();await expect(page.getByTestId('history-play')).toHaveAccessibleName('Play history');
   await page.getByTestId('history-play').click();
   await expect(page.getByTestId('history-play')).toHaveAccessibleName('Pause history');
   await expect(page.getByTestId('history-status')).toHaveText(/^Current turn|Finished$/,{timeout:15000});
+  await expectPaintedMarks(page,4);
   await expect(page.getByTestId('history-play')).toHaveAccessibleName('Play history');
   await expect(page.getByTestId('history-end')).toBeDisabled();await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:/^(?:← Previous|Next →|Live board)$/})).toHaveCount(0);
