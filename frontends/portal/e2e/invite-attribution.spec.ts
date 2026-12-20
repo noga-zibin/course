@@ -1,4 +1,4 @@
-import {expectTurnName,checkDrawer,createGame,createUser,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
+import {showFully,expectTurnName,checkDrawer,createGame,createUser,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext} from '@playwright/test';
 import {verifiedSignInFixtures} from './auth-fixtures';
 
@@ -18,10 +18,15 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   await verifiedSignInFixtures(page,[]);
   page.on('request',request=>{const path=new URL(request.url()).pathname;if(path===`/matches/${match.id}`||path.startsWith('/invites/')||path==='/users')calls.push({path,visitor:request.headers()['x-visitor-id']});});
   await page.goto(kind==='invite'?`/match/${match.invite_code}`:`/portal#match=${match.id}`);
-  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();await page.getByRole('textbox',{name:/Your name|Display name/}).fill(name);
-  const created=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/users');
   const submit=page.getByRole('button',{name:'Continue as guest',exact:true});
   const cancel=page.getByTestId('confirm-guest-login').getByRole('button',{name:'Cancel',exact:true});
+  const displayName=page.getByRole('textbox',{name:/Your name|Display name/});
+  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click().then(()=>showFully(cancel));
+  await expect(displayName).toBeInViewport({ratio:1});
+  await expect(submit).toBeInViewport({ratio:1});
+  await displayName.fill(name);
+  await expect(displayName).toHaveValue(name);
+  const created=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/users');
   await cancel.scrollIntoViewIfNeeded();
   await expect(cancel).toBeInViewport({ratio:1});
   await expect(submit).toBeInViewport({ratio:1});
@@ -37,6 +42,9 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   }else{
     await expect(page.getByRole('heading',{name:gameName,exact:true})).toBeInViewport();
     await expect(page.getByRole('button',{name:'Join match',exact:true})).toBeInViewport({ratio:1});
+    await showFully(page.getByRole('button',{name:'Share link',exact:true}));
+    await expect(page.getByTestId('match-code')).toHaveText(match.invite_code);
+    await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
   }
   await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleDescription(name));
   await expect.poll(()=>attribution(request,user.id)).toMatchObject({inviter_user_id:host.id,invite_source:1,via_match_id:match.id});
