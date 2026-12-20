@@ -15,6 +15,13 @@ A benchmark uses the same jobs and artifacts but never serves as a deployment
 receipt. The comparison jobs use the scenario order published by the bundle
 so they can run alongside the sheet generator. Both must finish.
 
+To benchmark three shared iOS simulators, append `-f share_simulators=true`
+to the benchmark command. Both flags are required. Each Mac runs the chat
+walkthrough, archives the evidence, uninstalls the app, and installs the
+paired inventory using the same compatible binary. The three iOS inventory
+rows show time inside each device job. A missing capture or upload still
+requires review. Deployment runs keep separate simulators.
+
 Measure from workflow creation through the final summary, including runner queues.
 The Visual expectations summary shows the elapsed time when the summary runs.
 For the final duration run `python3 scripts/visual-expect/timing.py RUN_ID`

@@ -1,7 +1,16 @@
 name: Paired screen review
 on:
   workflow_call:
+    outputs:
+      source:
+        value: ${{ jobs.bundle.outputs.source }}
     inputs:
+      bundle_only:
+        type: boolean
+        default: false
+      prepared_source:
+        type: string
+        default: ''
       revision:
         description: Deployed commit for warning-only post-release checks
         type: string
@@ -27,10 +36,11 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: paired-visual-${{ github.workflow }}-${{ github.ref }}-${{ inputs.revision && github.run_id || 'standalone' }}
+  group: paired-visual-${{ inputs.bundle_only && 'fixtures' || 'capture' }}-${{ github.workflow }}-${{ github.ref }}-${{ inputs.revision && github.run_id || 'standalone' }}
   cancel-in-progress: false
 jobs:
   bundle:
+    if: ${{ !inputs.prepared_source }}
     continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -94,10 +104,11 @@ jobs:
 
   capture:
     needs: bundle
+    if: ${{ !cancelled() && !inputs.bundle_only && (inputs.prepared_source || needs.bundle.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
-        platform: [web, ios, android]
+        platform: ${{ fromJSON(inputs.prepared_source && '["web","android"]' || '["web","ios","android"]') }}
         size: ${{ fromJSON(inputs.sizes == 'phone' && '["phone"]' || '["phone","tablet","laptop"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-latest' }}
@@ -116,7 +127,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: ${{ matrix.platform == 'ios' && 'BuildPlay-ios-simulator' || 'BuildPlay-android-apk' }}
-          run-id: ${{ needs.bundle.outputs.source }}
+          run-id: ${{ inputs.prepared_source || needs.bundle.outputs.source }}
           github-token: ${{ github.token }}
           path: release
       - if: matrix.platform == 'web'

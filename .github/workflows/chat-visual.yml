@@ -5,6 +5,9 @@ on:
     - cron: '43 11 * * *'
   workflow_call:
     inputs:
+      paired_source:
+        type: string
+        default: ''
       revision:
         description: Deployed commit for warning-only post-release checks
         type: string
@@ -51,7 +54,7 @@ jobs:
       - id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.build_run }}
+          RUN: ${{ inputs.paired_source || inputs.build_run }}
         run: |
           if [[ -z "$RUN" ]]; then
             RUN=$(gh run list -w portal-apps.yml -b main --status success -L 1 --json databaseId -q '.[0].databaseId')
@@ -113,7 +116,7 @@ jobs:
         device: ${{ fromJSON(inputs.matched_sizes && '["iphone","ipad","wide","pixel-phone","pixel-tablet","pixel-wide"]' || '["iphone","ipad","pixel"]') }}
     continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || 'macos-26' }}
-    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || 30 }}
+    timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || inputs.paired_source && 45 || 30 }}
     env:
       DEVICE: ${{ matrix.device }}
       MATCHED_SIZES: ${{ inputs.matched_sizes }}
@@ -135,6 +138,8 @@ jobs:
       - if: startsWith(matrix.device, 'pixel')
         run: bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
       - if: ${{ !startsWith(matrix.device, 'pixel') }}
+        id: walkthrough
+        timeout-minutes: 28
         run: bash scripts/chat-visual/device.sh
       - if: startsWith(matrix.device, 'pixel')
         run: bash scripts/chat-visual/android.sh
@@ -159,6 +164,30 @@ jobs:
             shots/**/device-logcat.txt
             debug/**/*.png
             debug/**/maestro.log
+          retention-days: 14
+      # Keep the two capture trees and outcomes separate, including when
+      # the walkthrough fails. Uninstall chat before loading a fresh app.
+      - if: ${{ !cancelled() && inputs.paired_source && !startsWith(matrix.device, 'pixel') }}
+        uses: actions/download-artifact@v4
+        id: inventory
+        with: {name: paired-export, path: paired-bundle}
+      - name: Capture paired iOS inventory
+        if: ${{ !cancelled() && steps.inventory.outcome == 'success' }}
+        env:
+          SIMULATOR: ${{ steps.walkthrough.outputs.simulator }}
+          SIZE: ${{ matrix.device == 'iphone' && 'phone' || matrix.device == 'ipad' && 'tablet' || 'laptop' }}
+        run: |
+          if [[ -d shots ]]; then mv shots chat-shots; fi
+          if [[ -d bundle ]]; then mv bundle chat-bundle; fi
+          mv paired-bundle bundle
+          bash scripts/paired-visual/ios.sh
+      - name: Upload paired iOS inventory
+        if: always() && steps.inventory.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: paired-ios-${{ matrix.device == 'iphone' && 'phone' || matrix.device == 'ipad' && 'tablet' || 'laptop' }}
+          path: shots/
+          if-no-files-found: error
           retention-days: 14
       - name: Post-release visual warning
         if: failure() && inputs.revision != ''

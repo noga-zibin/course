@@ -8,6 +8,7 @@ case "$DEVICE" in
     source scripts/paired-visual/simulator.sh
     defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
     prepare_simulator Visual "$DEVICE"
+    echo "simulator=$device" >> "$GITHUB_OUTPUT"
     app_id=edu.columbia.gameportal.starter
     ;;
   pixel*)

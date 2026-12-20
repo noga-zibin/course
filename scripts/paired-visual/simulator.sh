@@ -2,22 +2,27 @@
 source scripts/paired-visual/wide.sh
 
 prepare_simulator() {
-  local suite=$1 profile=$2 model runtime boot app
-  case "$profile" in
-    phone|iphone) model=com.apple.CoreSimulator.SimDeviceType.iPhone-16 ;;
-    tablet|ipad) model=com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 ;;
-    laptop|wide) model=$(wide_tablet_type) ;;
-    *) echo "Unknown simulator profile: $profile" >&2; return 1 ;;
-  esac
-  runtime=$(xcrun simctl list runtimes -j | jq -er '
-    [.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))]
-    | sort_by(.version | split(".") | map(tonumber)) | last.identifier')
-  device=$(xcrun simctl create "$suite" "$model" "$runtime")
-  # Sign the fixture and prepare host tools while iOS is booting. Wait for
-  # bootstatus explicitly so a failed boot cannot reach install or capture.
-  xcrun simctl bootstatus "$device" -b &
-  boot=$!
-  ditto -x -k release/BuildPlay-simulator.zip "$RUNNER_TEMP/visual"
+  local suite=$1 profile=$2 model runtime boot='' app
+  if [[ $suite == Paired && -n ${SIMULATOR:-} ]]; then
+    device=$SIMULATOR
+    xcrun simctl uninstall "$device" edu.columbia.gameportal.starter
+  else
+    case "$profile" in
+      phone|iphone) model=com.apple.CoreSimulator.SimDeviceType.iPhone-16 ;;
+      tablet|ipad) model=com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 ;;
+      laptop|wide) model=$(wide_tablet_type) ;;
+      *) echo "Unknown simulator profile: $profile" >&2; return 1 ;;
+    esac
+    runtime=$(xcrun simctl list runtimes -j | jq -er '
+      [.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))]
+      | sort_by(.version | split(".") | map(tonumber)) | last.identifier')
+    device=$(xcrun simctl create "$suite" "$model" "$runtime")
+    # Sign the fixture and prepare host tools while iOS is booting. Wait for
+    # bootstatus explicitly so a failed boot cannot reach install or capture.
+    xcrun simctl bootstatus "$device" -b &
+    boot=$!
+    ditto -x -k release/BuildPlay-simulator.zip "$RUNNER_TEMP/visual"
+  fi
   app="$RUNNER_TEMP/visual/BuildPlay.app"
   cp bundle/ios.hbc "$app/main.jsbundle"
   codesign --force --sign - --preserve-metadata=identifier,entitlements "$app"
@@ -26,9 +31,11 @@ prepare_simulator() {
   fi
   if [[ $suite == Visual || $profile == laptop ]]; then
     export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
-    bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
+    if [[ ! -x "$RUNNER_TEMP/driver/maestro/bin/maestro" ]]; then
+      bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
+    fi
   fi
-  wait "$boot"
+  if [[ -n $boot ]]; then wait "$boot"; fi
   xcrun simctl status_bar "$device" override --time 10:15 --batteryLevel 100
   xcrun simctl install "$device" "$app"
 }

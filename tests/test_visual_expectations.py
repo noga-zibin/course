@@ -30,7 +30,8 @@ def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
     review = (workflows / "post-release-visuals.yml").read_text()
     assert "needs: [paired, chat, sheets, compare]" in review
     assert "matched_sizes: true" in review and "sizes: all" in review
-    assert "needs: paired" in review.split("\n  sheets:\n")[1].split("\n  compare:\n")[0]
+    assert "inputs.benchmark && inputs.share_simulators" in review
+    assert "needs: [paired, chat]" in review.split("\n  sheets:\n")[1].split("\n  compare:\n")[0]
     assert "needs: [paired, chat]" in review.split("\n  compare:\n")[1]
     for name in ("paired-visual", "chat-visual", "paired-sheets", "visual-expect"):
         assert f"uses: ./.github/workflows/{name}.yml" in review
@@ -357,6 +358,31 @@ def test_post_release_timings_include_queue_and_distinguish_advisories(capsys):
     jobs[3]["conclusion"] = "failure"
     assert timing.summary(run, jobs[:-1], None) == 4
     assert "5 of 23 jobs need review" in capsys.readouterr().out
+
+
+def test_shared_simulator_benchmark_still_requires_all_23_results(capsys):
+    spec = spec_from_file_location("timing", ROOT / "scripts/visual-expect/timing.py")
+    timing = module_from_spec(spec)
+    spec.loader.exec_module(timing)
+    start = "2026-12-20T10:00:00Z"
+    end = "2026-12-20T10:24:30Z"
+    run = dict(created_at=start, updated_at=end, status="completed", run_attempt=1)
+    jobs = [dict(name=name, created_at=start, started_at=start, completed_at=end,
+                 conclusion="success", steps=[]) for name in timing.REQUIRED
+            if not name.startswith("paired / capture (ios,")]
+    jobs[0]["name"] = "fixtures / bundle"
+    devices = [job for job in jobs if job["name"].startswith("chat / device (")
+               and "pixel" not in job["name"]]
+    for device in devices:
+        device["steps"] = [dict(name=verb+" paired iOS inventory", conclusion="success",
+                                started_at="2026-12-20T10:14:00Z", completed_at=end)
+                           for verb in ("Capture", "Upload")]
+    assert timing.summary(run, jobs, None) == 0
+    assert "paired / capture (ios, laptop) | success | 0m 00s | 10m 30s" in capsys.readouterr().out
+    devices[0]["steps"].pop()
+    devices[1]["steps"][0]["conclusion"] = "skipped"
+    devices[2]["steps"][1]["conclusion"] = "failure"
+    assert timing.summary(run, jobs, None) == 3
 
 
 @pytest.mark.parametrize("case, expected_calls, status", [

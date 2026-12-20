@@ -39,8 +39,34 @@ def duration(seconds):
     return f'{minutes}m {seconds:02d}s'
 
 
-def summary(run, jobs, now):
+def capture_results(jobs):
     by_name = {job['name']: job for job in jobs}
+    fixture = by_name.get('fixtures / bundle')
+    if not fixture or fixture['conclusion'] == 'skipped':
+        return by_name
+    # The shared-simulator benchmark uses three fewer Mac jobs. Report
+    # each inventory separately and require both capture and upload. The
+    # full device row already accounts for its queue and total runtime.
+    by_name['paired / bundle'] = fixture
+    for size, device in zip(SIZES, ('iphone', 'ipad', 'wide')):
+        parent = by_name.get(f'chat / device ({device})')
+        if not parent:
+            continue
+        steps = {step['name']: step for step in parent['steps']}
+        capture = steps.get('Capture paired iOS inventory')
+        upload = steps.get('Upload paired iOS inventory')
+        if not capture or not upload:
+            continue
+        by_name[f'paired / capture (ios, {size})'] = {
+            'steps': [], 'created_at': capture['started_at'], 'started_at': capture['started_at'],
+            'completed_at': upload['completed_at'],
+            'conclusion': 'success' if capture['conclusion'] == upload['conclusion'] == 'success' else 'failure',
+        }
+    return by_name
+
+
+def summary(run, jobs, now):
+    by_name = capture_results(jobs)
     end = stamp(run['updated_at']) if run['status'] == 'completed' else now
     elapsed = (end - stamp(run['created_at'])).total_seconds()
     rows = []
@@ -62,6 +88,8 @@ def summary(run, jobs, now):
           'from dispatch including queues' + (' so far' if run['status'] != 'completed' else ''))
     if run['run_attempt'] > 1:
         print('\nRerun. Exclude this result from independent timing samples.')
+    if by_name.get('fixtures / bundle', {}).get('conclusion') == 'success':
+        print('\nShared simulators. Chat device times include the paired iOS steps shown separately.')
     print('\nReview visual-phone, visual-tablet and visual-laptop. Jobs overlap in time.')
     print('\n| Job | Result | Queue | Runtime |\n|---|---|---:|---:|')
     print('\n'.join(rows))

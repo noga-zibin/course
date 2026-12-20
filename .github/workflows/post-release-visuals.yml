@@ -7,6 +7,10 @@ on:
         description: Diagnostic timing run only, independent of deployment reviews
         type: boolean
         default: false
+      share_simulators:
+        description: Benchmark both suites on one simulator per size
+        type: boolean
+        default: false
       revision:
         description: Full commit deployed on the VM or selected for benchmarking
         required: true
@@ -17,21 +21,36 @@ permissions:
   actions: read
 
 jobs:
+  # In the experiment both capture workflows need the paired bundle. Pin
+  # chat to its same compatible simulator build, even during a new release.
+  fixtures:
+    if: inputs.benchmark && inputs.share_simulators
+    uses: ./.github/workflows/paired-visual.yml
+    with:
+      revision: ${{ inputs.revision }}
+      bundle_only: true
+
   paired:
+    needs: fixtures
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/paired-visual.yml
     with:
       revision: ${{ inputs.revision }}
       sizes: all
+      prepared_source: ${{ needs.fixtures.outputs.source }}
 
   chat:
+    needs: fixtures
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/chat-visual.yml
     with:
       revision: ${{ inputs.revision }}
       matched_sizes: true
+      paired_source: ${{ needs.fixtures.outputs.source }}
 
   sheets:
     if: always()
-    needs: paired
+    needs: [paired, chat]
     uses: ./.github/workflows/paired-sheets.yml
     with:
       revision: ${{ inputs.revision }}
