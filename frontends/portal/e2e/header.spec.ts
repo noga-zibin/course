@@ -1,7 +1,7 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
-import {createGame,createUser,loginAs,selectDrawerItem,showFully,stubEmptyInbox,uniqueName} from './helpers';
+import {expectPaintedMarks,createGame,createUser,loginAs,selectDrawerItem,showFully,stubEmptyInbox,uniqueName} from './helpers';
 
 const hugeBalance=9_876_543_210_123;
 function notificationPage(count:number){
@@ -428,6 +428,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
   // The cell disappears before the replacement mark finishes scaling in.
   await firstCell.click().then(async()=>{
+    await expectPaintedMarks(page,1);
     await expect(mark).toHaveCSS('opacity','1');
     await mark.scrollIntoViewIfNeeded();
     await expect(firstCell).toHaveCount(0);

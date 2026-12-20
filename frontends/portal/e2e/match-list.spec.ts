@@ -1,4 +1,4 @@
-import {showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -113,8 +113,7 @@ test('local carousels are newest first, show opponent labels and disappear indep
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});
     await target.click().then(async()=>{
       // Count assertions trigger gallery checkpoints, including inside this callback.
-      await expect.poll(()=>marks.evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).opacity)))
-        .toEqual(Array.from({length:index+1},()=>'1'));
+      await expectPaintedMarks(page,index+1);
       await expect(target).toHaveCount(0);
       await expect(marks).toHaveCount(index+1);
     });
@@ -122,7 +121,7 @@ test('local carousels are newest first, show opponent labels and disappear indep
   await ensureMatchMenuOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toContainText('won');
-  await outcome.scrollIntoViewIfNeeded();
+  await showFully(outcome);
   await expect(outcome).toBeInViewport({ratio:1});
   await selectDrawerItem(page,'matches');
   const computers=page.getByTestId('computer-local-matches'),passes=page.getByTestId('pass-local-matches');
