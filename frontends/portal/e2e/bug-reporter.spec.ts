@@ -11,11 +11,10 @@ test('the report composer and send button stay visible below the preview on a sh
   await page.setViewportSize({width:390,height:420});
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
-  await page.getByRole('button',{name:label,exact:true}).first().click();
   const dialog=page.getByRole('dialog',{name:'Report a bug or feature request',exact:true});
-  await expect(dialog.getByRole('img',{name:'Screenshot captured before opening this report'})).toBeVisible();
   const preview=dialog.getByTestId('bug-report-scroll');
-  await expect.poll(()=>preview.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
+  const atEnd=()=>expect.poll(()=>preview.evaluate(node=>node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
+  await page.getByRole('button',{name:label,exact:true}).first().click().then(atEnd);
   const image=dialog.getByRole('img',{name:'Screenshot captured before opening this report'});
   await expect(image).toBeInViewport({ratio:1});
   await expect(dialog.getByRole('button',{name:'Remove screenshot'})).toBeInViewport({ratio:1});
@@ -28,12 +27,21 @@ test('the report composer and send button stay visible below the preview on a sh
   await expect(dialog.getByTestId('bug-report-button')).toHaveCount(0);
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('The report controls are visible on a short screen.');
-  await dialog.getByRole('button',{name:'Remove screenshot'}).click();
+  const restore=dialog.getByRole('button',{name:'Restore screenshot'});
+  const inputBox=await input.boundingBox();
+  await dialog.getByRole('button',{name:'Remove screenshot'}).click().then(atEnd);
   await expect(image).toHaveCount(0);
-  await dialog.getByRole('button',{name:'Restore screenshot'}).click();
+  await expect(restore).toBeInViewport({ratio:1});
+  expect(await input.boundingBox()).toEqual(inputBox);
+  await restore.click().then(atEnd);
   await expect(image).toBeInViewport({ratio:1});
   await expect(send).toBeInViewport({ratio:1});
   await expect(input).toHaveValue('The report controls are visible on a short screen.');
+  const help=dialog.getByText('Describe what happened, what you expected, or the feature you would like.',{exact:true});
+  await help.scrollIntoViewIfNeeded();
+  await expect(help).toBeInViewport({ratio:1});
+  await expect(input).toBeInViewport({ratio:1});
+  await expect(send).toBeInViewport({ratio:1});
 });
 
 test.describe('HTTP error reporting with an active service worker',()=>{
