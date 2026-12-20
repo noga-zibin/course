@@ -116,26 +116,30 @@ for(const mode of ['Audio','Video']){
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
     await button(mode+' call').click();
     await expect(page.getByText('Waiting for others to join…',{exact:true})).toBeVisible();
+    const controls=page.getByTestId('call-controls');
+    const labels=['End call','Mute',...(mode==='Video'?['Camera off']:[]),'Play a game','Minimize'];
+    await expect(controls.getByRole('button')).toHaveText(labels);
+    await expect(controls).toBeInViewport({ratio:1});
+    await expect(button('Play a game')).toBeDisabled();
+    const preview=page.locator('video').first();
+    const cameraIsPainted=()=>preview.evaluate(node=>{
+      const video=node as HTMLVideoElement;
+      const track=(video.srcObject as MediaStream|null)?.getVideoTracks()[0];
+      if(!track||video.readyState<2)return null;
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=1;
+      const context=canvas.getContext('2d')!;
+      context.drawImage(video,0,0,1,1);
+      const painted=context.getImageData(0,0,1,1).data[1]>50;
+      return painted===track.enabled?painted:null;
+    });
     if(mode==='Video'){
-      const preview=page.locator('video').first();
-      await expect(preview).toHaveJSProperty('videoWidth',300);
+      await expect(preview).toHaveJSProperty('videoWidth',300).then(()=>expect.poll(cameraIsPainted).toBe(true));
       await expect(preview).toBeInViewport();
     }
     await button('Mute').click();
     await expect(button('Unmute')).toBeEnabled();
     if(mode==='Video'){
-      const preview=page.locator('video').first();
-      const cameraIsPainted=()=>preview.evaluate(node=>{
-        const video=node as HTMLVideoElement;
-        const track=(video.srcObject as MediaStream|null)?.getVideoTracks()[0];
-        if(!track||video.readyState<2)return null;
-        const canvas=document.createElement('canvas');
-        canvas.width=canvas.height=1;
-        const context=canvas.getContext('2d')!;
-        context.drawImage(video,0,0,1,1);
-        const painted=context.getImageData(0,0,1,1).data[1]>50;
-        return painted===track.enabled?painted:null;
-      });
       // The track can change before the browser paints the next frame.
       await button('Camera off').click().then(()=>expect.poll(cameraIsPainted).toBe(false));
       await expect(button('Camera on')).toBeEnabled();

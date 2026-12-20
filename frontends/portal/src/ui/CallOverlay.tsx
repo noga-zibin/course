@@ -90,13 +90,16 @@ export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,han
       </View></>}
 
     {compact&&entries.map(([id,stream],i)=><Tile key={id} stream={stream} local={id===me} label={id===me?'You':call.members[id]||'Participant'} index={i} headerClearance={headerClearance}/>)}
-    <View onLayout={({nativeEvent:{layout}})=>onControlsHeight(layout.height+8)}
+    <View testID="call-controls" onLayout={({nativeEvent:{layout}})=>onControlsHeight(layout.height+8)}
       style={{position:'absolute',bottom:8,alignSelf:'center',maxWidth:'100%',padding:6,borderRadius:14,backgroundColor:colors.surface}}>
       {compact&&status==='stalled'&&<Copy>{label}</Copy>}
-      <Row><Button compact secondary onPress={()=>{session.current?.mute(!muted);setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
-      {call.video&&<Button compact secondary onPress={()=>{session.current?.camera(!camera);setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
-      <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>
-      {!p.selectedMatch&&<Button compact secondary onPress={()=>setMinimized(!minimized)}>{compact?'Expand':'Minimize'}</Button>}<Button compact danger onPress={()=>hangup()}>{copyText('End call')}</Button></Row>
+      <Row style={{justifyContent:'center'}}>
+        <Button compact danger onPress={()=>hangup()}>{copyText('End call')}</Button>
+        <Button compact secondary onPress={()=>{session.current?.mute(!muted);setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
+        {call.video&&<Button compact secondary onPress={()=>{session.current?.camera(!camera);setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
+        <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>
+        {!p.selectedMatch&&<Button compact secondary onPress={()=>setMinimized(!minimized)}>{compact?'Expand':'Minimize'}</Button>}
+      </Row>
     </View>
   </View>;
 }
