@@ -155,7 +155,8 @@ for(const mode of ['Audio','Video']){
 
 test('call recipient limits, blocked users and retrying saved contacts',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Call organizer')));
-  let attempts=0;
+  let attempts=0,release!:()=>void;
+  const loading=new Promise<void>(resolve=>{release=resolve;});
   await page.route("**/storage/capabilities",route=>route.fulfill({json:{saved_contacts:true}}));
   await page.route('**/messenger/people',route=>route.fulfill({json:[
     ...Array.from({length:8},(_,i)=>({name:'Friend '+(i+1),is_friend:true,id:'f'+i})),
@@ -163,7 +164,7 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   ]}));
   await page.route('**/messenger/contacts/refresh',async route=>{
     if(++attempts===1){
-      await new Promise(resolve=>setTimeout(resolve,600));
+      await loading;
       return route.fulfill({status:400,json:{detail:'Contacts temporarily unavailable'}});
     }
     return route.fulfill({json:{matches:[],next:null,contacts:Array.from({length:51},(_,i)=>({
@@ -172,22 +173,34 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   });
   await page.goto('/portal#calls');
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  await button('New call').click();
-  await expect(button('Audio call')).toBeDisabled();
-  await expect(button('Video call')).toBeDisabled();
+  try{
+    await button('New call').click();
+    await expect(button('Audio call')).toBeDisabled();
+    await expect(button('Video call')).toBeDisabled();
+    await expect(page.getByText('Loading saved contacts…',{exact:true})).toBeInViewport({ratio:1});
+  }finally{release();}
   await expect(page.getByText('Could not load saved contacts.')).toBeVisible();
   await button('Retry').click();
   await expect(page.getByText('0 on BuildPlay · 51 to invite')).toBeVisible();
   for(let i=0;i<8;i++){
     await button('Select').first().click();
   }
-  await expect(page.getByText('Choose up to seven other players.')).toBeVisible();
+  const limit=page.getByText('Choose up to seven other players.');
+  await expect(limit).toBeVisible();
+  await limit.scrollIntoViewIfNeeded();
+  await expect(limit).toBeInViewport({ratio:1});
+  await expect(button('Audio call')).toBeDisabled();
+  await expect(button('Video call')).toBeDisabled();
+  await button('Remove').last().scrollIntoViewIfNeeded();
+  await expect(button('Remove').last()).toBeInViewport({ratio:1});
   await button('Remove').first().click();
   await expect(button('Audio call')).toBeEnabled();
+  await expect(button('Video call')).toBeEnabled();
+  await expect(limit).toHaveCount(0);
   await button('Unblock').scrollIntoViewIfNeeded();
-  await expect(button('Unblock')).toBeInViewport();
+  await expect(button('Unblock')).toBeInViewport({ratio:1});
   await button('More contacts').scrollIntoViewIfNeeded();
-  await expect(button('More contacts')).toBeInViewport();
+  await expect(button('More contacts')).toBeInViewport({ratio:1});
   await button('More contacts').click();
   await expect(page.getByText('Invitee 51',{exact:true})).toBeVisible();
 });
