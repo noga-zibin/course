@@ -946,7 +946,7 @@ export class PortalStore {
       const auxiliary = Promise.allSettled(auxiliaryJobs);
       const matchIndex = startup && !catalogFirst ? this.startOfflineDownloads() : undefined;
       const results = await Promise.allSettled(catalogJobs); guard();
-      const failed = results.some(result => result.status === 'rejected');
+      const failed = isOnline() && results.some(result => result.status === 'rejected');
       const hasCatalog = this.state.games.length || this.state.gameCategories.length || this.state.popularGames.length ||
         this.state.savedGames.length || this.state.recentGames.length;
       const catalogError = copyText('Could not load games. Try again.');

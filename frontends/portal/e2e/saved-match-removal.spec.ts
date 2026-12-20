@@ -56,7 +56,10 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   await remove().click();await page.getByRole('button',{name:'Remove saved copy',exact:true}).click();
   await expect(page).toHaveURL(/#matches$/);
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
-  await expect(page.getByTestId(`match-card-${target}`)).toHaveCount(0);await expect(page.getByTestId(`match-card-${keep}`)).toBeVisible();
+  const retainedCard=page.getByTestId(`match-card-${keep}`);
+  await expect(page.getByTestId(`match-card-${target}`)).toHaveCount(0);
+  await retainedCard.scrollIntoViewIfNeeded();
+  await expect(retainedCard).toBeInViewport({ratio:1});
   await expect(page.getByText(/1 pending saves/)).toBeVisible();
   await expect(page.getByRole('heading',{name:'Preserved previous app data',exact:true})).toHaveCount(0);
   const after=await read();
@@ -67,6 +70,7 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   await page.screenshot({path:info.outputPath(`removed-${source}-recovery.png`),fullPage:true});
   await page.reload();await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByTestId(`match-card-${target}`)).toHaveCount(0);await expect(page.getByTestId(`match-card-${keep}`)).toBeVisible();
+  if(source==='board')await expect(page.getByText('Could not load games. Try again.',{exact:true})).toHaveCount(0);
   expect((await read()).data.archives).toEqual(after.data.archives);
   await context.setOffline(false);
   expect(matchWrites).toEqual([]);

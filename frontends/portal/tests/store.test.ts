@@ -52,6 +52,25 @@ function testRuntime() {
   };
 }
 
+test('offline startup does not turn an uncached catalog into a service error', async () => {
+  browserStorage();
+  const restore = mockedFetch();
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {onLine: false}});
+  try {
+    const store = new PortalStore(testRuntime());
+    await store.bootstrap('https://local.test');
+    const state = store.getSnapshot();
+    assert.equal(state.network, false);
+    assert.equal(state.catalogRowsReady, true);
+    assert.equal(state.error, null);
+  } finally {
+    restore();
+    if (navigator) Object.defineProperty(globalThis, 'navigator', navigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});
+
 test('match reactions wait for the server acknowledgement and the full cooldown', async t => {
   browserStorage(true);
   const match = {
