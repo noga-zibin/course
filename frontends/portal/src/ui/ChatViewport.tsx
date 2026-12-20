@@ -5,6 +5,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 export const CHAT_SPLIT_WIDTH=820;
 export const CHAT_INBOX_WIDTH=330;
 export const CHAT_BAR_HEIGHT=62;
+export const CHAT_DAY_HEIGHT=36;
 
 export function ChatViewport({children, callHeight}: {children: ReactNode; callHeight: number}) {
   const insets = useSafeAreaInsets();

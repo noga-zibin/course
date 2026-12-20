@@ -14,7 +14,7 @@ import type {IncomingShare} from './platform/chat-share-types';
 import {nativeLaunch} from './nativeLaunch';
 import {Button, Card, Copy, Dialog, Notice, Row, Title, applyTheme, colors, pagePadding} from './ui/components';
 import {Context, Screen, text} from './ui/context';
-import {CHAT_SPLIT_WIDTH} from './ui/ChatViewport';
+import {CHAT_BAR_HEIGHT,CHAT_DAY_HEIGHT,CHAT_SPLIT_WIDTH} from './ui/ChatViewport';
 import {PresenceProvider} from './ui/Presence';
 import {PlayerInteractions} from './ui/PlayerInteractions';
 import type {Call} from './ui/CallOverlay';
@@ -590,7 +590,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
 
   const gameVisible = p.selectedMatch !== null;
   const fullChats=p.ready&&screen==='chats'&&!gameVisible;
-  const headerHeight=threadHeader?62:matchDockSize(width,insets,boardVisible).height+4;
+  const headerHeight=threadHeader?CHAT_BAR_HEIGHT:matchDockSize(width,insets,boardVisible).height+4;
   const MatchStage=gameVisible?(require('./ui/MatchStage') as typeof import('./ui/MatchStage')).MatchStage:null;
   const showDetails = !boardVisible;
   const gameDetails = !gameVisible && screen === 'games' && Boolean(p.selectedGameId);
@@ -763,6 +763,8 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       {game_id:gameId,target_player_count:target,nonce:randomUUID()});
     await openMatch(match.id,match);
   }} : undefined;
+  // Minimized web tiles float above the transcript. Keep its pinned date readable.
+  const callHeaderClearance=headerHeight+insets.top+(Platform.OS==='web'&&fullChats?CHAT_DAY_HEIGHT:0);
   const overlays=<>
       {!loginRequired&&<>
         {!boardVisible&&<Dialog drawer instant drawerFooter={trustedItems} visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>
@@ -776,7 +778,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
             <Button danger onPress={()=>respondToCall(false)}>{copyText('Decline call')}</Button></Row>
         </Dialog>}
         {CallOverlay&&call?.owner===chatScope&&<CallOverlay key={call.id} call={call} hangup={finishCall}
-          splitChat={fullChats&&width>=CHAT_SPLIT_WIDTH} readyToPlay={readyToPlay} headerClearance={headerHeight+insets.top} onControlsHeight={setCallControlsHeight}
+          splitChat={fullChats&&width>=CHAT_SPLIT_WIDTH} readyToPlay={readyToPlay} headerClearance={callHeaderClearance} onControlsHeight={setCallControlsHeight}
           onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
             ? {...current,participants:count}:current)}
           play={()=>{setPickGame(v=>v+1);openConversation(call.room);}}/>}

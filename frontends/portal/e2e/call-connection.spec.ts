@@ -40,9 +40,19 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
   const warning=page.getByText('Still trying to connect. Check your network or end the call and try again.',{exact:true});
   await expect(warning).toBeVisible();
   await page.getByRole('button',{name:'Minimize',exact:true}).click();
-  await expect(warning).toBeInViewport();
+  await expect(warning).toBeInViewport({ratio:1});
+  const day=page.getByTestId('chat-pinned-day');
+  await expect(day).toBeInViewport({ratio:1});
+  const pinned=(await day.boundingBox())!;
+  const tiles=page.getByTestId('call-tile');
+  await expect(tiles).toHaveCount(2);
+  for(const tile of await tiles.all()){
+    await expect(tile).toBeInViewport({ratio:1});
+    expect((await tile.boundingBox())!.y).toBeGreaterThanOrEqual(pinned.y+pinned.height);
+  }
   const end=page.getByRole('button',{name:'End call',exact:true});
   await expect(end).toBeEnabled();
+  await expect(end).toBeInViewport({ratio:1});
   await page.evaluate(()=>{(window as any).peer.iceConnectionState='completed';});
   await expect(warning).toHaveCount(0);
   await page.getByRole('button',{name:'Expand',exact:true}).click();

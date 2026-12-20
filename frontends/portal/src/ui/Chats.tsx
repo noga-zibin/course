@@ -1,6 +1,6 @@
 import {AgentMark} from './AgentMark';
 import {pageLabels} from './pageLabels';
-import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH,CHAT_SPLIT_WIDTH} from './ChatViewport';
+import {CHAT_BAR_HEIGHT,CHAT_DAY_HEIGHT,CHAT_INBOX_WIDTH,CHAT_SPLIT_WIDTH} from './ChatViewport';
 import {PageContent} from './PageLayout';
 import {portalDimensions} from '../core/api';
 import {SafetyReport} from './SafetyReport';
@@ -1036,7 +1036,7 @@ const s=StyleSheet.create({
   optionsContent:{padding:12},
   thread:{flexDirection:'row',alignItems:'center',padding:10,gap:12,borderRadius:12},active:{backgroundColor:colors.raised},
   empty:{alignItems:'center',justifyContent:'center',minHeight:320},
-  dateHeader:{alignItems:'center',justifyContent:'center',minHeight:36,paddingVertical:4},
+  dateHeader:{alignItems:'center',justifyContent:'center',minHeight:CHAT_DAY_HEIGHT,paddingVertical:4},
   datePill:{borderRadius:16,paddingHorizontal:12,paddingVertical:4,backgroundColor:colors.raised},
   dayRows:{gap:6,flexShrink:0},
   timeline:{direction:'ltr',minHeight:140,gap:8,paddingHorizontal:12,paddingVertical:8},
