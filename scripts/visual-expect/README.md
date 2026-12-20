@@ -54,9 +54,9 @@ Adding an exception requires evidence of instability and an explicit
 decision. New visual changes require review.
 
 The additional iOS video timeline screenshot must be present at the correct
-size. On iPhone and landscape iPad, a decoded clip with an auto-hidden AVKit
-timeline produces a warning. Inspect `06-video-controls.png` in the device
-artifact. A blank player still fails. This diagnostic is separate from the
+size and show the AVKit timeline on all three devices. Inspect
+`06-video-controls.png` in the device artifact. A decoded clip with hidden
+controls fails the check, as does a blank player. This diagnostic is separate from the
 2,511 reference comparisons.
 
 ## When a screenshot check warns

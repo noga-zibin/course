@@ -307,6 +307,27 @@ def test_interrupted_maestro_requires_every_blocking_frame(tmp_path, monkeypatch
     assert not interrupted_chat('iphone', tmp_path)
 
 
+def test_decoded_video_without_timeline_fails_on_every_ios_device(tmp_path, monkeypatch):
+    import runpy
+
+    chat = ROOT / "scripts/chat-visual"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(chat))
+    devices = {"iphone": (1179, 2556), "ipad": (1640, 2360), "wide": (2752, 2064)}
+    for device, (width, height) in devices.items():
+        folder = tmp_path / "captures" / ("chat-" + device)
+        folder.mkdir(parents=True)
+        frame = Image.new("RGB", (width, height), "red")
+        frame.paste("blue", (width // 2, 0, width, height))
+        frame.save(folder / "06-video-controls.png")
+    # Other stages are absent. Require a specific hard failure for each
+    # decoded controls frame in the checker's aggregate error.
+    with pytest.raises(SystemExit) as failure:
+        runpy.run_path(str(chat / "check-matched.py"))
+    for device in devices:
+        assert f"{device} 06-video-controls · video timeline missing" in str(failure.value).splitlines()
+
+
 def test_report_only_exceptions_are_known_and_narrow():
     from visual_policy import TARGETS, advisory
     keys, stages = screens.inventory()

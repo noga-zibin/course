@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from visual_policy import TIMELINE_WARNINGS, advisory
+from visual_policy import advisory
 from PIL import Image
 from video_controls import has_video_timeline
 
@@ -77,7 +77,6 @@ for ios,android,width,height,keyboard in [
                         problem(f'{name} {stage} · missing decoded color bars')
                         continue
                 if hidden_timeline:
-                    reason = TIMELINE_WARNINGS.get(name)
                     problem(f'{name} {stage} · video timeline missing')
                     continue
                 count += 1
