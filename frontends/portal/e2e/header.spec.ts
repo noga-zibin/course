@@ -120,8 +120,10 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   let reference:{x:number;y:number;gap:number}|undefined;
+  let current='games';
   for(const id of ['matches','chats','calls','games','store','build','daily-seed','streak','leaderboard','record','approvals','analytics']){
     await openMatchMenu(page);
+    await expect(page.getByTestId('header-'+current)).toHaveAttribute('aria-current','page');
     const item=page.getByTestId('header-'+id);
     const name=await item.getAttribute('aria-label');
     expect(name).toBeTruthy();
@@ -142,6 +144,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     expect(layout.gap).toBeGreaterThan(0);
     reference??=layout;
     expect(layout,id).toEqual(reference);
+    current=id;
   }
 });
 

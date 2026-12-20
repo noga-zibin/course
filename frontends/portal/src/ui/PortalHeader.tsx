@@ -18,19 +18,19 @@ import type {PageNavigation} from './pageHistory';
 const drawerRowGap=5;
 
 type Actions={account:Account|null;baseUrl:string;unread:number;ready:boolean;onAccount:()=>void;onNotifications:()=>void;onStore:()=>void};
-function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,onStore,compact=false,tight=false,buttonWidth,only}:{compact?:boolean;tight?:boolean;buttonWidth?:number;only?:'notifications'|'account'|'store'}&Actions){
+function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,compact=false,tight=false,buttonWidth,only}:{compact?:boolean;tight?:boolean;buttonWidth?:number;only?:'notifications'|'account'}&Actions){
   const description=useId();
   const [failed,setFailed]=useState('');
   let picture='';
   try{if(account?.picture_url)picture=new URL(account.picture_url,baseUrl).href;}catch{}
-  const kinds=only?[only]:compact?(['notifications','account'] as const):(['notifications','store','account'] as const);
+  const kinds=only?[only]:(['notifications','account'] as const);
   return <>{kinds.map(kind=>{
-    const bell=kind==='notifications',store=kind==='store',label=kind==='account'?pageLabels.account(!!account):pageLabels[kind]();
-    const hint=bell?(unread?copyText('Unread notifications: {v0}',{v0:unread}):undefined):store?undefined:account?.display_name;
+    const bell=kind==='notifications',label=kind==='account'?pageLabels.account(!!account):pageLabels[kind]();
+    const hint=bell?(unread?copyText('Unread notifications: {v0}',{v0:unread}):undefined):account?.display_name;
     return <Pressable key={kind} testID={`${compact?'toolbar':'header'}-${kind}`} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
-      {...(Platform.OS==='web'&&hint?{'aria-describedby':description+kind}:{})} disabled={!ready} onPress={bell&&account?onNotifications:store?onStore:onAccount}
+      {...(Platform.OS==='web'&&hint?{'aria-describedby':description+kind}:{})} disabled={!ready} onPress={bell&&account?onNotifications:onAccount}
       style={({pressed})=>[compact?s.iconButton:s.row,tight&&s.tightButton,buttonWidth===undefined?undefined:{width:buttonWidth},pressed&&s.pressed]}>
-      <View style={s.icon}>{!bell&&!store&&picture&&failed!==picture?<Image source={{uri:picture}} onError={()=>setFailed(picture)} accessible={false} style={s.avatar}/>:<NavigationGlyph kind={kind} color={bell && unread > 0 ? badgeColor : undefined}/>}
+      <View style={s.icon}>{!bell&&picture&&failed!==picture?<Image source={{uri:picture}} onError={()=>setFailed(picture)} accessible={false} style={s.avatar}/>:<NavigationGlyph kind={kind} color={bell && unread > 0 ? badgeColor : undefined}/>}
         {kind==='account'&&<PresenceDot id={account?.canonical_user_id||account?.id} overlay/>}{bell&&<CountBadge count={unread}/>}</View>
       {!compact&&<Text style={s.text}>{label}</Text>}
       {Platform.OS==='web'&&hint&&<Text nativeID={description+kind} style={s.description}>{hint}</Text>}
@@ -94,8 +94,8 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,navigation,centered,tu
 }
 type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals'|'analytics';
 
-function DrawerItem({kind,open,selected,count=0}:{
-  kind:Exclude<Destination,'feedback'>;open:()=>void;selected:boolean;count?:number;
+function DrawerItem({kind,open,selected,count=0,disabled=false}:{
+  kind:Exclude<Destination,'feedback'>;open:()=>void;selected:boolean;count?:number;disabled?:boolean;
 }){
   const description=useId();
   const label=pageLabels[kind]();
@@ -106,7 +106,7 @@ function DrawerItem({kind,open,selected,count=0}:{
     count+' · '+copyText(kind==='matches'?'Your turn':kind==='approvals'?'Awaiting approval':'Waiting for your reply');
   const color=selected?colors.accent:colors.text;
   return <Pressable testID={`header-${kind}`} accessibilityRole="button" accessibilityLabel={label}
-    accessibilityState={{selected}} accessibilityHint={hint}
+    disabled={disabled} accessibilityState={{selected}} accessibilityHint={hint}
     {...(Platform.OS==='web'&&selected?{'aria-current':'page' as const}:{})}
     {...(Platform.OS==='web'&&hint?{'aria-describedby':description}:{})}
     onPress={()=>{recordDiagnosticEvent('press',{label});open();}}
@@ -136,14 +136,14 @@ export function PortalDrawerItems({menu=drawerItems,onGames,onMatches,onChats,on
 }){
   const links = {
     chats:onChats, calls:onCalls, games:onGames, matches:onMatches,
-    'daily-seed':onDailySeed, streak:onStreak, leaderboard:onLeaderboard, record:onRecord, build:onBuild,
+    'daily-seed':onDailySeed, streak:onStreak, leaderboard:onLeaderboard, record:onRecord, build:onBuild, store:actions.onStore,
   } as const;
   return <View testID="drawer-items" style={{gap:drawerRowGap}}>
     {menu.map(kind=>{
       const count=drawerItemCount(kind,attention,actions.unread);
-      if(kind==='store'||kind==='account'||kind==='notifications')
+      if(kind==='account'||kind==='notifications')
         return <AccountActions key={kind} {...actions} unread={count} only={kind}/>;
-      return <DrawerItem key={kind} kind={kind} open={links[kind]}
+      return <DrawerItem key={kind} kind={kind} open={links[kind]} disabled={kind==='store'&&!actions.ready}
         selected={selected===kind||(kind==='build'&&selected==='feedback')} count={count}/>;
     })}
   </View>;
