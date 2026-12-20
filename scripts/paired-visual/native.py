@@ -85,10 +85,15 @@ def restart_ios():
     wait_for('ready',True,60)
 
 
-def incomplete_ios(index, result):
+def ios_frame(index, result):
     from PIL import Image
     path=shots/f'{index:03}.png'
-    with Image.open(path) as image:
+    for attempt in range(4):
+        if attempt:
+            print('Waiting for iPad notification to clear',index,flush=True)
+            time.sleep(3)
+            screenshot(f'{index:03}')
+        image=Image.open(path)
         if os.environ['SIZE']=='laptop':
             # simctl saves the physical framebuffer. Only reorient if the
             # running app confirms that it rendered in landscape.
@@ -97,6 +102,22 @@ def incomplete_ios(index, result):
             if image.size==(2064,2752):
                 image=image.transpose(Image.Transpose.ROTATE_90)
                 image.save(path,compress_level=1)
+        if image.width not in (1640,2752):
+            return image
+        # The center of the iPad status bar is normally empty. A system
+        # notification fills it and extends down over the app. Keep the
+        # checkpoint mounted and require a new, unobscured frame.
+        center=image.width//2
+        bar=image.crop((center-360,24,center+360,40)).convert('L')
+        if sum(bar.histogram()[120:]) < bar.width*bar.height//2:
+            return image
+        image.close()
+    raise RuntimeError(f'iPad notification still obscures {keys[index]}')
+
+
+def incomplete_ios(index, result):
+    from PIL import Image
+    with ios_frame(index, result) as image:
         from notice import PRE_ACTION, action_visible, stale_chat_frame
         key = keys[index]
         if key in PRE_ACTION:
