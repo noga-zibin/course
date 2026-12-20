@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // react-native-svg's Android mCTM order differs from the drawing Canvas for
-// nested transforms. Keep this workaround limited to accessibility rectangles.
+// nested transforms. Raster loads can also finish during the initial draw.
 import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
@@ -34,5 +34,5 @@ export function applyAccessibilityPatch(packageRoot=path.join(portal,'node_modul
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const count=applyAccessibilityPatch(process.argv[2]);
-  console.log(`react-native-svg ${patch.version}: accessibility-only Canvas bounds patch ready (${count} files updated)`);
+  console.log(`react-native-svg ${patch.version}: Android Canvas bounds and bitmap redraw patch ready (${count} files updated)`);
 }

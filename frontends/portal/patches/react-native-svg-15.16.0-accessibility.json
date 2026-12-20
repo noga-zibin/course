@@ -1,7 +1,7 @@
 {
   "package": "react-native-svg",
   "version": "15.16.0",
-  "reason": "Android accessibility bounds must use the actual Canvas transform; preserve existing render, layout and hit-test matrices.",
+  "reason": "Android accessibility bounds need the Canvas transform. Decoded raster images must invalidate the SVG after its draw pass.",
   "files": [
     {
       "path": "android/src/main/java/com/horcrux/svg/VirtualView.java",
@@ -56,11 +56,15 @@
     {
       "path": "android/src/main/java/com/horcrux/svg/ImageView.java",
       "before_sha256": "f10f0cd5898884e963620d7f8005fa48f1c2c66c626fd0207626343962eb3f20",
-      "after_sha256": "6db3b632333b2798ba86eec8efd92b1cc1f1ea0e0ca41fb0d24c38d3228774d8",
+      "after_sha256": "2834f37e0d96fdf306dd36d3c7b6b9ce09f0fde2c46cc02884560cb4965177ba",
       "replacements": [
         {
           "before": "    mCTM.mapRect(vbRect);\n    this.setClientRect(vbRect);",
           "after": "    RectF accessibilityRect = new RectF(vbRect);\n    canvas.getMatrix().mapRect(accessibilityRect);\n    mCTM.mapRect(vbRect);\n    this.setClientRect(vbRect);\n    this.setAccessibilityClientRect(accessibilityRect);"
+        },
+        {
+          "before": "              view.invalidate();",
+          "after": "              // Fresco can complete synchronously inside SvgView.drawOutput().\n              // Clear the cached layer after onDraw stores that frame.\n              view.post(view::invalidate);"
         }
       ]
     },

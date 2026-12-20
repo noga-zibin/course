@@ -6,8 +6,15 @@ at approximately `[43,735][283,975]`.
 
 The patch records separate Canvas-derived accessibility rectangles for paths
 and images, unions those rectangles for groups, and exposes them to Android
-accessibility. Rendering, layout, existing `mCTM` values and hit testing stay
-unchanged. It does not change iOS or web code.
+accessibility. Layout, existing `mCTM` values and hit testing stay unchanged.
+
+The Android image callback also posts its redraw to the UI queue. Fresco can
+finish decoding during `SvgView.drawOutput()`. Invalidating synchronously at
+that point clears an empty cache before `onDraw` stores the incomplete bitmap.
+A stationary layer can then omit the piece until another event redraws it.
+The shared-board capture in 50681163760 showed the mint plus on the target
+and an empty cell on the stationary layer. Check both after rebuilding the APK.
+Neither change affects iOS or web.
 
 `npm ci` applies the dependency-free postinstall patch. It accepts only version
 15.16.0 and the recorded source hashes, validates all files before writing,
