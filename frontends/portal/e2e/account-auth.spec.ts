@@ -184,7 +184,12 @@ test('the homepage requires login, orders providers first and confirms guest sig
 
 async function openLinkConfirmation(page:Page){
   const confirmation=page.getByTestId('confirm-login-link');
-  await page.getByRole('button',{name:'Link a verified login',exact:true}).click();
+  // The avatar grid expands above Linked logins when its request finishes.
+  // Let it take up space before scrolling to the link action.
+  await expect(page.getByTestId('avatar-picker').getByRole('button').first()).toBeVisible();
+  const link=page.getByRole('button',{name:'Link a verified login',exact:true});
+  await showFully(link);
+  await link.click();
   await showFully(confirmation.getByRole('button',{name:'Confirm link',exact:true}));
   await expect(confirmation.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
   return confirmation;
