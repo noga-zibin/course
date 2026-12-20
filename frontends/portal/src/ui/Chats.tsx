@@ -446,6 +446,8 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
   const profileFor=usePlayerProfiles(Object.keys(room.members),true);
   const direct=peer(room,me),profile=profileFor(direct);
   const heading=profile?.display_name||name(room,me);
+  // Both transcript sources use myMatches summaries. Resolve the full board
+  // by ID just as the Matches screen does, including pending local turns.
   const renderMatchEvent=(item:Item)=>{
     const match=referencedMatch(item,p.myMatches);
     const title=(match&&matchGameName(match,p))||item.game_name||copyText('Multiplayer game');
@@ -453,7 +455,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     const id=match?.id||(played?item.match_id:undefined);
     return <View style={{gap:4}}>
       <Copy small>{copyText(summary(item))}</Copy>
-      <Button compact secondary onPress={()=>run(()=>id?openMatch(id,match):openInvite(item.text))}>
+      <Button compact secondary onPress={()=>run(()=>id?openMatch(id):openInvite(item.text))}>
         {title} · {copyText(played||match?'Open match':'Open game invitation')}
       </Button>
     </View>;
@@ -462,7 +464,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     const time=showTime?formatActivityTimestamp(row.stamp,p.locale,{style:'time'}):'';
     if(row.kind==='match')return <View style={[s.bubble,s.theirs]}>
       {!!time&&<Copy small muted>{time}</Copy>}
-      <Button compact secondary onPress={()=>run(()=>openMatch(row.match.id,row.match))}>
+      <Button compact secondary onPress={()=>run(()=>openMatch(row.match.id))}>
         {matchGameName(row.match,p)||copyText('Multiplayer game')} · {copyText('Open match')}
       </Button>
     </View>;

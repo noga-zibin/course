@@ -406,8 +406,12 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   await expect(send).toBeInViewport({ratio:1});
   const card=page.getByRole('button',{name:gameName+' · Open match',exact:true});
   await expect(card).toHaveCount(1);
-  await card.click();
+  const board=page.getByTestId('game-stage');
+  await card.click().then(()=>expect(board.locator('svg').first()).toBeInViewport({ratio:1}));
   await expect(page).toHaveURL(new RegExp('/match/'+match.invite_code+'$'));
+  await expectTurnName(page,peer.display_name);
+  await expect(board.getByLabel('Loading game board')).toHaveCount(0);
+  await expect(page.getByRole('dialog',{name:'Send automatic error reports?'})).toHaveCount(0);
 });
 
 test('chat rows show last activity, own checks, unread count and mute state',async({page,request})=>{
