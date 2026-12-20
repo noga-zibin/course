@@ -20,7 +20,8 @@ for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.spec.ts'))){
       // control before the next click replaces it with its destination.
       if(assertion.test(call)||interaction.test(call)||/^await\s+showFully\(/.test(call)){
         const line=node.loc.start.line;
-        inserts.push([node.end,';await visualCheckpoint('+line+');']);
+        const explicit=/^await\s+\w+\.screenshot\(/.test(call);
+        inserts.push([node.end,';await visualCheckpoint('+line+(explicit?',true':'')+');']);
       }
     }
   }});

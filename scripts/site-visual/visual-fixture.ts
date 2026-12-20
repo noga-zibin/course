@@ -56,7 +56,7 @@ function local(tab:Page){
   return !tab.isClosed()&&/^http:\/\/(localhost|127\.0\.0\.1):/.test(tab.url());
 }
 
-export async function visualCheckpoint(line:number){
+export async function visualCheckpoint(line:number,explicit=false){
   if(!current)return;
   const {browser,primary,existing}=current;
   for(const context of browser.contexts()){
@@ -70,12 +70,12 @@ export async function visualCheckpoint(line:number){
           ([file,{s,f,b}])=>[file,{s,f,b}]))).catch(()=>null);
         if(counts)accumulate(counts);
       }
-      await capture(tab,line);
+      await capture(tab,line,explicit);
     }
   }
 }
 
-async function capture(page:Page,line:number){
+async function capture(page:Page,line:number,explicit:boolean){
   const info=test.info();
   // Interrupting atomic storage fault scenarios can itself change which
   // offline writes get acknowledged. Still collect their final frame.
@@ -207,7 +207,10 @@ async function capture(page:Page,line:number){
       signatureHash.update(JSON.stringify(state));
     }
   }
-  const signature=signatureHash.digest('hex');
+  // Separate explicit screenshots can intentionally prove that different
+  // inputs paint the same result, even across a document reload.
+  const baseSignature=signatureHash.digest('hex');
+  const signature=explicit?`${baseSignature}:screenshot:${line}`:baseSignature;
   const seen=captured.get(page)??new Set<string>();
   if(seen.has(signature))return;
 
@@ -257,6 +260,7 @@ async function capture(page:Page,line:number){
       if(!done.has(id)){done.add(id);(firstHits[file]??=[]).push(id);}
     }
   }
+  seen.add(baseSignature);
   seen.add(signature);
   captured.set(page,seen);
   fs.writeFileSync(path.join(out,stem+'.jpg'),image);
