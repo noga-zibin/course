@@ -30,6 +30,16 @@ jobs:
       revision: ${{ inputs.revision }}
       bundle_only: true
 
+  chat-fixtures:
+    # Building the chat JS and media does not need the native app. Its
+    # capture jobs use the build validated by fixtures once both finish.
+    if: inputs.benchmark && inputs.share_simulators
+    uses: ./.github/workflows/chat-visual.yml
+    with:
+      revision: ${{ inputs.revision }}
+      matched_sizes: true
+      bundle_only: true
+
   paired:
     needs: fixtures
     if: ${{ !cancelled() }}
@@ -40,12 +50,13 @@ jobs:
       prepared_source: ${{ needs.fixtures.outputs.source }}
 
   chat:
-    needs: fixtures
+    needs: [fixtures, chat-fixtures]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/chat-visual.yml
     with:
       revision: ${{ inputs.revision }}
       matched_sizes: true
+      prepared_chat: ${{ inputs.benchmark && inputs.share_simulators }}
       paired_source: ${{ needs.fixtures.outputs.source }}
 
   sheets:

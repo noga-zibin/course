@@ -66,10 +66,10 @@ jobs:
             RUN=$(gh run list -w portal-apps.yml -b main --status success -L 1 --json databaseId -q '.[0].databaseId')
           fi
           [[ "$RUN" =~ ^[0-9]+$ ]]
-          echo "run=$RUN" >> "$GITHUB_OUTPUT"
           base=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'select(.head_branch=="main" and .path==".github/workflows/portal-apps.yml")|.head_sha')
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android}
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
           pip install 'Pillow>=12,<13'
           pip install -r requirements.txt -r requirements-agent.txt
           python3 tools/restore-copy.py

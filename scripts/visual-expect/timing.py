@@ -48,6 +48,9 @@ def capture_results(jobs):
     # each inventory separately and require both capture and upload. The
     # full device row already accounts for its queue and total runtime.
     by_name['paired / bundle'] = fixture
+    chat = by_name.get('chat-fixtures / bundle')
+    if chat and chat['conclusion'] != 'skipped':
+        by_name['chat / bundle'] = chat
     for size, device in zip(SIZES, ('iphone', 'ipad', 'wide')):
         parent = by_name.get(f'chat / device ({device})')
         if not parent:

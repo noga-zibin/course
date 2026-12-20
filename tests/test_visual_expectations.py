@@ -401,6 +401,12 @@ def test_shared_simulator_benchmark_still_requires_all_23_results(capsys):
                            for verb in ("Capture", "Upload")]
     assert timing.summary(run, jobs, None) == 0
     assert "paired / capture (ios, laptop) | success | 0m 00s | 10m 30s" in capsys.readouterr().out
+    jobs[1]["name"] = "chat-fixtures / bundle"
+    jobs.append(dict(jobs[1], name="chat / bundle", conclusion="skipped"))
+    assert timing.summary(run, jobs, None) == 0
+    jobs[1]["steps"] = [dict(name="Post-release visual warning", conclusion="success")]
+    assert timing.summary(run, jobs, None) == 1
+    jobs[1]["steps"] = []
     devices[0]["steps"].pop()
     devices[1]["steps"][0]["conclusion"] = "skipped"
     devices[2]["steps"][1]["conclusion"] = "failure"
