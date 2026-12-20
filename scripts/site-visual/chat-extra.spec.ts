@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
+import copy from '../src/platform/ui-copy.json';
 import {createUser,loginAs,stubEmptyInbox,uniqueName,selectDrawerItem} from './helpers';
 
 test.beforeEach(async({page})=>{
@@ -52,7 +53,11 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await search.fill('');
   await expect(button('Import selected (2)')).toBeEnabled();
+  await button('Cancel').scrollIntoViewIfNeeded();
+  await expect(button('Cancel')).toBeInViewport({ratio:1});
   await button('Cancel').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(button('Import Google contacts')).toBeEnabled();
 });
 
 async function openRoom(page:Page,account:any,group=false){
@@ -230,6 +235,8 @@ test('earlier conversation history, emoji and attachment viewers including recov
       stamp:now-86400000,match_event:'invited'}]:items,room,older:before?null:1}});
   });
   let retry=false;
+  let releaseText!:()=>void;
+  let textReady:Promise<void>;
   await page.route('**'+thread+'/attachments/**',async route=>{
     const url=route.request().url();
     if(url.endsWith('file3')&&!retry){
@@ -238,7 +245,7 @@ test('earlier conversation history, emoji and attachment viewers including recov
     }
     if(url.endsWith('file1'))return route.fulfill({contentType:'application/octet-stream',body:'binary'});
     if(url.endsWith('file2'))return route.fulfill({contentType:'audio/wav',body:'deliberately invalid sample'});
-    await new Promise(resolve=>setTimeout(resolve,750));
+    await textReady;
     return route.fulfill({contentType:'text/plain',body:'Example attachment text'});
   });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
@@ -249,11 +256,17 @@ test('earlier conversation history, emoji and attachment viewers including recov
   await expect(button('🐶')).toBeVisible();
   await button('Emoji').click();
   for(const file of files){
-    await button(file).click();
-    if(file==='unavailable.txt'){
-      await expect(page.getByText('Attachment unavailable')).toBeVisible();
-      await button('Retry attachment').click();
-    }
+    textReady=new Promise<void>(resolve=>{releaseText=resolve;});
+    try{
+      await button(file).click();
+      if(file==='unavailable.txt'){
+        await expect(page.getByText('Attachment unavailable')).toBeVisible();
+        await button('Retry attachment').click();
+      }
+      if(file.endsWith('.txt')){
+        await expect(page.getByText('Loading attachment…',{exact:true})).toBeInViewport({ratio:1});
+      }
+    }finally{releaseText();}
     if(file.endsWith('.txt')){
       await expect(page.getByText('Example attachment text')).toBeVisible();
     }else if(file.endsWith('.bin')){
@@ -343,7 +356,15 @@ test('mixed script group, long name and typed reply in right-to-left mode',async
   await expect(page.getByTestId('chat-transcript')).toContainText('8 PM');
   const input=page.getByTestId('chat-layout').getByRole('textbox').last();
   await input.fill('نعم — 8 PM');
-  await expect(input).toBeInViewport();
+  await expect(input).toHaveValue('نعم — 8 PM');
+  await expect(input).toBeInViewport({ratio:1});
+  const send=page.getByRole('button',{name:copy.Send.ar,exact:true});
+  await expect(send).toBeEnabled();
+  await expect(send).toBeInViewport({ratio:1});
+  const bar=page.getByTestId('chat-bar');
+  for(const name of [room.title,copy['Audio call'].ar,copy['Video call'].ar]){
+    await expect(bar.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+  }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width+1);
 });
 
