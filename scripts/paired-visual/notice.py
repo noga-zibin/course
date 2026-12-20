@@ -96,6 +96,15 @@ def stale_chat_frame(key, image):
             return any((x+dx,y+dy) in blue for dx in range(-3,4) for dy in range(-3,4))
         return not any(near(x+38,y) and near(x+19,y-19) and near(x+19,y+19)
                        for x,y in blue)
+    if key == 'record':
+        # A slow iPad can still display Loading after React registers the
+        # badges. Require the long lime progress bar below the earned count.
+        scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
+        area = image.crop((0, 70*scale, image.width, 340*scale)).convert('RGB')
+        area = area.resize((image.width // scale, 270), Image.Resampling.BOX)
+        return not any(sum(g>140 and g>r and r>2*b for r,g,b in
+                           area.crop((0,y,area.width,y+1)).getdata()) >= area.width//3
+                       for y in range(area.height))
     if key == 'messages':
         # Each populated inbox row has a light avatar on the left.
         scale = 3 if image.width == 1179 else 2

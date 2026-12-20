@@ -97,6 +97,16 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','S
     if name=='ContactSelection':
         data=data.replace('<Pressable key={index}', '<Pressable testID={`contact-${index}`} key={index}')
     data=re.sub(r'<(/?)Pressable([\s>])',r'<\1ReviewPressable\2',data)
+    if name=='screens':
+        # A resting horizontal match row can still flash its Android thumb
+        # during deletion updates, independently of the outer scroll view.
+        carousel='<ScrollView testID={testID} horizontal '
+        assert data.count(carousel)==1
+        data=data.replace(carousel,carousel+"showsHorizontalScrollIndicator={Platform.OS!=='android'} ")
+    if name=='Badges':
+        tier="<Pressable key={b.id} testID={'pass-tier-'+b.id}"
+        assert data.count(tier)==1
+        data=data.replace(tier,tier+' onLayout={globalThis.reviewBadge(b.id)}')
     if name=='Store':
         data=data.replace('<TextInput accessibilityLabel=', '<ReviewInput accessibilityLabel=')
     if name=='components':

@@ -229,6 +229,16 @@ def test_rerun_selects_evidence_by_creation_time_not_id():
         archives.newest(reports, 'visual-tablet')
 
 
+def test_ios_achievements_requires_painted_progress():
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    for size in screens.LAYOUTS:
+        for key in ("record", "platform-edge-records", "record-failed"):
+            with Image.open(screens.ROOT / "approved" / size / "ios" / (key+'.webp')) as image:
+                assert notice.stale_chat_frame("record", image) == (key != "record"), (size, key)
+
+
 def test_ios_catalog_requires_the_first_game_card():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)
