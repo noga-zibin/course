@@ -666,6 +666,8 @@ test('a full legacy browser cache is evicted automatically while durable saves a
   await expect(title).toBeVisible();
   await page.evaluate(async()=>{if('serviceWorker'in navigator)await navigator.serviceWorker.ready;});await context.setOffline(true);
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
+  // Scrolling straight to Pass and play hides the offline notice on phones.
+  await showFully(page.getByText(/Offline · pending saves: 0\./));
   await pass.scrollIntoViewIfNeeded();
   await expect(pass).toBeInViewport({ratio:1});
   const first=page.getByRole('button',{name:'Cell 1',exact:true});
