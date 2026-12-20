@@ -1,4 +1,4 @@
-import {selectDrawerItem,currentMatchId,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,currentMatchId,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -18,7 +18,10 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   const host={id:`paid-${info.project.name}-${info.retry}-alice`,password:'paid-match-test-wallet'},guest={id:`paid-${info.project.name}-${info.retry}-bob`,password:'paid-match-test-wallet'};
   const beforeHost=await profile(request,host),beforeGuest=await profile(request,guest);
   expect(beforeHost.token_balance).toBeGreaterThanOrEqual(1);expect(beforeGuest.token_balance).toBeGreaterThanOrEqual(1);
-  const name=uniqueName('List settlement'),gameId=await createGame(request,name);
+  // Random hex suffixes moved the opponent to a different line between
+  // captures. Keep the game unique with a fixed-width numeric suffix.
+  const name=`List settlement ${Date.now()}-${String(info.workerIndex).padStart(3,'0')}`;
+  const gameId=await createGame(request,name);
   const created=await request.post('/matches',{headers:headers(host),data:{game_id:gameId,bet_per_player:1}});expect(created.ok(),await created.text()).toBeTruthy();const match=await created.json();
   const joined=await request.post(`/matches/${match.id}/join`,{headers:headers(guest)});expect(joined.ok(),await joined.text()).toBeTruthy();
   const stakedHost=await profile(request,host),stakedGuest=await profile(request,guest);
@@ -105,10 +108,14 @@ test('local carousels are newest first, show opponent labels and disappear indep
     return await currentMatchId(page);
   }
   const oldComputer=await start(true),newComputer=await start(true),oldPass=await start(false),newPass=await start(false);
-  for(const cell of [1,4,2,5,3]){
+  const marks=page.getByTestId('game-stage').getByRole('img',{name:/^[XO]$/});
+  for(const [index,cell] of [1,4,2,5,3].entries()){
     const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});
-    await target.click();
-    await expect(target).toHaveCount(0);
+    await target.click().then(async()=>{
+      await expect(target).toHaveCount(0);
+      await expect(marks).toHaveCount(index+1);
+      await expect.poll(()=>marks.evaluateAll(nodes=>nodes.every(node=>getComputedStyle(node).opacity==='1'))).toBe(true);
+    });
   }
   await ensureMatchMenuOpen(page);
   const outcome=page.getByTestId('match-outcome');
@@ -194,7 +201,12 @@ test('every multiplayer category scrolls horizontally and keeps its match state 
     await target.getByRole('button',{name:'Open match',exact:true}).click();
     await expect(page).toHaveURL(new RegExp(`/match/${matches.find(match=>match.id===targetId)!.invite_code}$`));
     await expect(page.getByRole('button',{name:/^←\s+Matches$/})).toHaveCount(0);
-    if(group.status!=='waiting_for_players')await ensureMatchMenuOpen(page);
+    if(group.status==='waiting_for_players'){
+      await showFully(page.getByRole('button',{name:'Add to match',exact:true}));
+      await expect(page.getByText(opponent.display_name,{exact:true})).toBeInViewport({ratio:1});
+    }
+    await ensureMatchMenuOpen(page);
+    await expect(page.getByTestId('header-matches')).toBeInViewport({ratio:1});
     await selectDrawerItem(page,'matches');await expect(carousel).toBeVisible();
     for(const before of matches){
       const after=await matchDetail(request,before.id,owner);
