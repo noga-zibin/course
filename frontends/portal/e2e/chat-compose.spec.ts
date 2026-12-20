@@ -245,7 +245,10 @@ test('signing in as the sender explains the invite even after leaving the link U
   },sender);
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
-  await expect(page.getByRole('status').filter({hasText:'You can’t invite yourself.'})).toBeVisible();
+  const warning=page.getByRole('status').filter({hasText:'You can’t invite yourself.'});
+  await expect(warning).toBeVisible();
+  await expect(warning).toBeInViewport({ratio:1});
+  await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
   await expect.poll(()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem('game-platform.chat-invite.v1'))).toBeNull();
 });
 
@@ -603,6 +606,10 @@ test('the attachment button opens the browser picker and sends selected photos, 
 });
 
 test('chat media opens full screen and a report screenshot retains a photo',async({page,request})=>{
+  // A PDF signature alone opens an empty viewer. Print a complete one-page
+  // document before navigating the same Chromium tab to the app.
+  await page.setContent('<h1>Match notes</h1><p>Next practice on Friday.</p>');
+  const notes=await page.pdf({format:'A5'});
   const me=await createUser(request,uniqueName('Media viewer'));
   await loginAs(page,me);
   const room={id:'e'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
@@ -640,7 +647,7 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   await page.route('**'+thread+'/attachments/**',route=>{
     expect(route.request().headers()['x-user-id']).toBe(me.id);
     const id=route.request().url().split('/').at(-1);
-    if(id==='document')return route.fulfill({contentType:'application/pdf',body:'%PDF-1.7'});
+    if(id==='document')return route.fulfill({contentType:'application/pdf',body:notes});
     return id==='photo'?route.fulfill({contentType:'image/png',body:Buffer.from(media.photo,'base64')}):
       route.fulfill({contentType:'video/webm',body:Buffer.from(media.video)});
   });
@@ -701,10 +708,17 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   await expect.poll(()=>player.evaluate(video=>(video as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(player).toHaveCount(0);
-  await page.getByRole('button',{name:'notes.pdf',exact:true}).click();
+  const download=page.getByRole('link',{name:'Download notes.pdf',exact:true});
+  await page.getByRole('button',{name:'notes.pdf',exact:true}).click().then(()=>download.waitFor({state:'visible'}));
   await expect(page.getByRole('heading',{name:'notes.pdf',exact:true})).toBeVisible();
   await expect(page.locator('iframe[title="notes.pdf"]')).toHaveAttribute('src',/^blob:/);
-  await expect(page.getByRole('link',{name:'Download notes.pdf'})).toHaveAttribute('download','notes.pdf');
+  await expect(download).toHaveAttribute('download','notes.pdf');
+  await expect(download).toBeInViewport({ratio:1});
+  const bytes=await download.evaluate(async link=>{
+    const response=await fetch((link as HTMLAnchorElement).href);
+    return Array.from(new Uint8Array(await response.arrayBuffer()));
+  });
+  expect(Buffer.from(bytes).equals(notes)).toBe(true);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
 });
