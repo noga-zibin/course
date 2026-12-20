@@ -421,7 +421,7 @@ function MatchCard({match,local=false,carousel=false,turnLabels}: {match: Match;
   const {pending:opening,perform:performOpen}=usePendingAction();
   const deleting=Boolean(p.deletingMatchIds?.includes(match.id));
   const open=()=>performOpen(()=>run(()=>openMatch(match.id)));
-  const name=matchGameName(match,p,copyText('Tic-tac-toe'))||t('ui.game.name_unavailable','Game name unavailable');
+  const name=matchGameName(match,p,copyText('Tic-tac-toe'))||copyText('Match');
   const identity=bulkIdentity(local,{accountId:p.account?.id,profileId:p.profile?.id,canonicalUserId:p.account?.canonical_user_id});
   const seat=match.players.find(player=>player.user_id===identity);
   const section=matchSection(match,identity),turn=section==='your-turn';

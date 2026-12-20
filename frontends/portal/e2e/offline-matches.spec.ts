@@ -29,10 +29,25 @@ test('match names and playable packages download without catalog entries and sur
     const paged=url.pathname.startsWith('/v2/')&&url.pathname!=='/v2/games/carousels';
     return route.fulfill({json:paged?{items:[],next_cursor:null}:[]});
   });
-  await loginAs(page,player);await page.goto('/portal#matches');
+  let releasePackage!:()=>void;
+  const packageGate=new Promise<void>(resolve=>{releasePackage=resolve;});
+  const packagePaths=new Set([`/games/${gameId}/versions/${match.game_version}`,`/matches/${match.id}/game`]);
+  await context.route(url=>packagePaths.has(url.pathname),async route=>{
+    await packageGate;
+    await route.continue();
+  });
+  const card=page.getByTestId(`match-card-${match.id}`);
+  try{
+    await loginAs(page,player);await page.goto('/portal#matches');
+    const fallback=card.getByRole('heading',{name:/^Match against /});
+    await expect(fallback).toBeInViewport({ratio:1,timeout:30000});
+    await expect(card.getByRole('button',{name:'Open match',exact:true})).toBeEnabled();
+  }finally{
+    releasePackage();
+  }
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
-  const cardTitle=page.getByTestId(`match-card-${match.id}`).getByRole('heading',{name:`${name} against ${opponent.display_name}`,exact:true});
-  await expect(cardTitle).toBeVisible({timeout:30000});
+  const cardTitle=card.getByRole('heading',{name:`${name} against ${opponent.display_name}`,exact:true});
+  await expect(cardTitle).toBeInViewport({ratio:1,timeout:30000});
 
   const downloaded=()=>page.evaluate(({userId,matchId,gameId,version})=>{
     const key=Object.keys(localStorage).find(key=>key.startsWith('buildplay.shared.v1.')&&key.endsWith(`.${userId}`));
