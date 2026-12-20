@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {test} = require('node:test');
 const vm = require('node:vm');
+const callEngineSource = readFileSync(require.resolve('../../static/shared/call-engine.js'), 'utf8');
 
 test('mic and camera choices made before capture apply before a call publishes its stream', async () => {
   let grantMedia;
@@ -10,7 +11,7 @@ test('mic and camera choices made before capture apply before a call publishes i
     navigator: {mediaDevices: {getUserMedia: () => media}},
     setTimeout, clearTimeout,
   };
-  vm.runInNewContext(readFileSync(require.resolve('../../static/shared/call-engine.js'), 'utf8'), sandbox);
+  vm.runInNewContext(callEngineSource, sandbox);
   const audio = {enabled: true, stop() {}};
   const video = {enabled: true, stop() {}};
   const stream = {
@@ -39,4 +40,27 @@ test('mic and camera choices made before capture apply before a call publishes i
   } finally {
     session.close();
   }
+});
+
+test('unsupported video capture ends before joining and provides a recovery action', async () => {
+  const requests = [];
+  const sandbox = {
+    navigator: {mediaDevices: {getUserMedia: async () => {
+      throw new DOMException('Not supported', 'NotSupportedError');
+    }}},
+    setTimeout, clearTimeout,
+  };
+  vm.runInNewContext(callEngineSource, sandbox);
+  const result = await new Promise((resolve, reject) => {
+    sandbox.BuildPlayCall.start({
+      me: 'local',
+      video: true,
+      changed: () => reject(new Error('Published media after capture failed')),
+      ended: (message, reason) => resolve({message, reason}),
+      request: async (method, path) => { requests.push([method, path]); },
+    });
+  });
+  assert.equal(result.reason, 'media_unsupported');
+  assert.match(result.message, /camera and microphone.*another browser or on another device/);
+  assert.deepEqual(requests, [['DELETE', '']]);
 });

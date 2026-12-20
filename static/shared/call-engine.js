@@ -4,6 +4,25 @@
   else root.BuildPlayCall = factory();
 })(globalThis, function () {
   const connected = pc => ['connected','completed'].includes(pc.iceConnectionState);
+  function mediaFailure(name, video) {
+    const devices = video ? 'camera and microphone' : 'microphone';
+    switch (name) {
+      case 'NotAllowedError':
+      case 'SecurityError':
+        return ['media_permission', `Allow ${devices} access in your browser or device settings, then try the call again.`];
+      case 'NotFoundError':
+      case 'OverconstrainedError':
+        return ['media_device_missing', `Connect or enable your ${devices}, then try the call again.`];
+      case 'NotReadableError':
+      case 'AbortError':
+        return ['media_device_unavailable', `Could not start your ${devices}. Close other apps that might be using your media devices, then try the call again.`];
+      case 'NotSupportedError':
+        return ['media_unsupported', `This browser could not use your ${devices}. Try the call in another browser or on another device.`];
+      default:
+        return ['media_capture_failed', `Could not start your ${devices}. Check your devices and permissions, then try the call again.`];
+    }
+  }
+
   function start({me, video, request, changed, ended, onConnectionStatus, muted=false, cameraEnabled=video}) {
     const peers = new Map(), streams = new Map(), waiting = new Map();
     let local, stopped = false, timer, sequence = 0, hadPeer = false;
@@ -36,8 +55,14 @@
       void request('DELETE', '').catch(() => {});
     }
     async function run() {
-      if (!navigator.mediaDevices?.getUserMedia) throw Error('Microphone access is unavailable on this device.');
-      local = await navigator.mediaDevices.getUserMedia({audio:true, video});
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', 'NotSupportedError');
+        local = await navigator.mediaDevices.getUserMedia({audio:true, video});
+      } catch (error) {
+        const [reason, message] = mediaFailure(error?.name, video);
+        fail({message}, reason);
+        return;
+      }
       if (stopped) { local.getTracks().forEach(t => t.stop()); return; }
       local.getAudioTracks().forEach(track => track.enabled = !muted);
       local.getVideoTracks().forEach(track => track.enabled = cameraEnabled);
@@ -104,8 +129,8 @@
       }
       await poll();
     }
-    function fail(error) {
-      if (!stopped) { close(); ended(error.message || 'Call disconnected'); }
+    function fail(error, reason) {
+      if (!stopped) { close(); ended(error?.message || 'Call disconnected', reason); }
     }
     void run().catch(fail);
     return {close,

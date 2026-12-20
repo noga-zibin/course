@@ -4,6 +4,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Animated,PanResponder,View,useWindowDimensions} from 'react-native';
 import {Video} from '../platform/call-media';
 import {ApiError,PortalApi} from '../core/api';
+import {recordDiagnosticEvent} from '../core/diagnostics';
 import {useApp} from './context';
 import {Button,Copy,Title,Row,colors} from './components';
 import {copyText} from '../platform/i18n';
@@ -49,8 +50,9 @@ export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,han
     const engine=require('../../../../static/shared/call-engine.js');
     let invitationEnded=false;
     let active=true;
-    const live=engine.start({me,video:call.video,changed:setStreams,onConnectionStatus:setStatus,ended:(message:string)=>{
-      alert.current(message);
+    const live=engine.start({me,video:call.video,changed:setStreams,onConnectionStatus:setStatus,ended:(message:string,reason?:string)=>{
+      if(reason)recordDiagnosticEvent('call_media_failed',{reason,video:call.video});
+      alert.current(reason?copyText(message):message);
       finish.current(invitationEnded);
     },request:async(method:string,suffix:string,body?:unknown)=>{
       try{
