@@ -18,7 +18,7 @@ def settlement_probes(code, server, spec, rules):
         failures = probe_leaving(server, spec['tests'],
                                  allowed_player_counts=rules.allowed_player_counts,
                                  allows_leave_mid_match=rules.allows_leave_mid_match,
-                                 supported_match_kinds=rules.supported_match_kinds)
+                                 supported_match_kinds=getattr(rules, 'supported_match_kinds', None))
     except Exception as exc:  # a probe crash is a failed check, never a crashed build
         failures = [f'settlement probes could not run: {exc}']
     return {'passed': not failures, 'details': failures}

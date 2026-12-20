@@ -98,54 +98,54 @@ for(const {game,players} of cases)test(`${game.name} [${game.id}@${game.version}
     }
   }
   const observe=(page:Page)=>{
-  page.on('pageerror',error=>{
-    // Chromium can emit this sandbox warning during normal board startup.
-    if(!/^Failed to read the '[^']+' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag\.$/.test(error.message)){
-      issue('pageerror',error.stack||error.message);
-    }
-  });
-  page.on('crash',()=>issue('crash','Chromium page crashed'));
-  page.on('request',req=>{
-    const path=new URL(req.url()).pathname;
-    if(req.method()!=='POST')return;
-    if(path==='/client-errors'){
-      const {kind,message}=req.postDataJSON();
-      if(['game_error','render_error','script_error','unhandled_rejection','unexpected_error'].includes(kind))issue(kind,message);
-    }
-    if(path==='/matches/single-player-sync'){
-      const {match}=req.postDataJSON();
-      offeredMoveCount=Math.max(offeredMoveCount,match.move_count);
-      practiceSeed=match.practiceSeed;
-    }
-  });
-  page.on('response',response=>{
-    const url=new URL(response.url());
-    const path=url.pathname;
-    if(!initialBoard&&url.origin===origin&&response.status()>=500){
-      startupFailures.add(response.request().method()+' /'+path.split('/')[1]+' returned HTTP '+response.status());
-    }
-    if(onlineMatch&&path===`/matches/${onlineMatch.id}/moves`&&response.request().method()==='POST'){
-      if(response.ok()){
-        pending.push(response.json().then((match:OnlineMatch)=>{
-          if(match.move_count>=(onlineMatch?.move_count??0))onlineMatch=match;
-          savedMoveCount=Math.max(savedMoveCount,match.move_count);
-          matchStatus=onlineMatch?.status;
-        }));
-      }else{
-        pending.push(response.text().then(body=>issue('online-move',`HTTP ${response.status()} ${body.slice(0,600)}`)));
+    page.on('pageerror',error=>{
+      // Chromium can emit this sandbox warning during normal board startup.
+      if(!/^Failed to read the '[^']+' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag\.$/.test(error.message)){
+        issue('pageerror',error.stack||error.message);
       }
-      return;
-    }
-    if(response.request().method()!=='POST'||path!=='/matches/single-player-sync')return;
-    if(response.ok()){
-      const {match}=response.request().postDataJSON();
-      savedMoveCount=Math.max(savedMoveCount,match.move_count);
-      matchStatus=match.status;
-    }else{
-      pending.push(response.text().then(body=>issue('cloud-save',`HTTP ${response.status()} ${body.slice(0,600)}`),
-        ()=>issue('cloud-save',`HTTP ${response.status()}`)));
-    }
-  });
+    });
+    page.on('crash',()=>issue('crash','Chromium page crashed'));
+    page.on('request',req=>{
+      const path=new URL(req.url()).pathname;
+      if(req.method()!=='POST')return;
+      if(path==='/client-errors'){
+        const {kind,message}=req.postDataJSON();
+        if(['game_error','render_error','script_error','unhandled_rejection','unexpected_error'].includes(kind))issue(kind,message);
+      }
+      if(path==='/matches/single-player-sync'){
+        const {match}=req.postDataJSON();
+        offeredMoveCount=Math.max(offeredMoveCount,match.move_count);
+        practiceSeed=match.practiceSeed;
+      }
+    });
+    page.on('response',response=>{
+      const url=new URL(response.url());
+      const path=url.pathname;
+      if(!initialBoard&&url.origin===origin&&response.status()>=500){
+        startupFailures.add(response.request().method()+' /'+path.split('/')[1]+' returned HTTP '+response.status());
+      }
+      if(onlineMatch&&path===`/matches/${onlineMatch.id}/moves`&&response.request().method()==='POST'){
+        if(response.ok()){
+          pending.push(response.json().then((match:OnlineMatch)=>{
+            if(match.move_count>=(onlineMatch?.move_count??0))onlineMatch=match;
+            savedMoveCount=Math.max(savedMoveCount,match.move_count);
+            matchStatus=onlineMatch?.status;
+          }));
+        }else{
+          pending.push(response.text().then(body=>issue('online-move',`HTTP ${response.status()} ${body.slice(0,600)}`)));
+        }
+        return;
+      }
+      if(response.request().method()!=='POST'||path!=='/matches/single-player-sync')return;
+      if(response.ok()){
+        const {match}=response.request().postDataJSON();
+        savedMoveCount=Math.max(savedMoveCount,match.move_count);
+        matchStatus=match.status;
+      }else{
+        pending.push(response.text().then(body=>issue('cloud-save',`HTTP ${response.status()} ${body.slice(0,600)}`),
+          ()=>issue('cloud-save',`HTTP ${response.status()}`)));
+      }
+    });
   };
   observe(hostPage);
   try{

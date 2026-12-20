@@ -596,7 +596,7 @@ def test_multiplayer_only_version_accepts_each_opening_seat_and_rejects_stale_mo
             "match": {"id": "local-unsupported", "game_id": game["id"],
                       "game_version": game["version"], "match_kind": kind},
         })
-        assert response.status_code in (400, 422)
+        assert response.status_code == 400
         assert "does not support this single-player match kind" in response.text
 
 
@@ -610,5 +610,5 @@ def test_local_only_version_rejects_both_multiplayer_launches(api: Api) -> None:
         response = api.request("POST", path, as_user=owner, json={
             "game_id": game["id"], "target_player_count": 2,
         })
-        assert response.status_code in (400, 422)
+        assert response.status_code == 400
         assert "does not support multiplayer" in response.text

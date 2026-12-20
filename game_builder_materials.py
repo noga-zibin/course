@@ -502,8 +502,7 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
 
     return {
         "tutorial": static_tutorial(captions[0]),
-        "walkthrough": {"seed": rehearsal["seed"], "vary_seed": True, "steps": walk,
-                        "player_count": len(steps[0]["ctx"]["players"])},
+        "walkthrough": {"seed": rehearsal["seed"], "vary_seed": True, "steps": walk},
         "unit_tests": {**draft["unit_tests"], "cases": cases},
         "images": [
             cover,
