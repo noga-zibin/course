@@ -53,7 +53,9 @@ export default function Paired(){
     // Never accept a late callback for a previous case as readiness for this one.
     function present(key,children){
       return new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>reject(Error('No layout for '+key)),8000);
+        // Only the first mount competes with cold-start iPad rotation.
+        const timeout=key==='reset-0'&&Platform.OS==='ios'?20000:8000;
+        const timer=setTimeout(()=>reject(Error('No layout for '+key)),timeout);
         setScreen(<View key={key} style={{flex:1}} onLayout={({nativeEvent:{layout}})=>{
           if(layout.width>0&&layout.height>0){
             clearTimeout(timer);

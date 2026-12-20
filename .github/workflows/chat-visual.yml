@@ -131,9 +131,9 @@ jobs:
           path: release
       - uses: actions/download-artifact@v4
         with: {name: chat-fixture, path: fixture}
-      - run: |
-          mv fixture/native bundle
-          bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
+      - run: mv fixture/native bundle
+      - if: startsWith(matrix.device, 'pixel')
+        run: bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
       - if: ${{ !startsWith(matrix.device, 'pixel') }}
         run: bash scripts/chat-visual/device.sh
       - if: startsWith(matrix.device, 'pixel')
