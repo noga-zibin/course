@@ -110,7 +110,7 @@ def ios_frame(index, result):
     path=shots/f'{index:03}.png'
     for attempt in range(4):
         if attempt:
-            print('Waiting for iPad notification to clear',index,flush=True)
+            print('Waiting for iOS notification to clear',index,flush=True)
             time.sleep(3)
             screenshot(f'{index:03}')
         image=Image.open(path)
@@ -122,17 +122,23 @@ def ios_frame(index, result):
             if image.size==(2064,2752):
                 image=image.transpose(Image.Transpose.ROTATE_90)
                 image.save(path,compress_level=1)
-        if image.width not in (1640,2752):
-            return image
-        # The center of the iPad status bar is normally empty. A system
-        # notification fills it and extends down over the app. Keep the
-        # checkpoint mounted and require a new, unobscured frame.
+        # A simulator notification covers both the otherwise dark safe
+        # area and the app. On iPhone it appears below the Dynamic Island.
         center=image.width//2
-        bar=image.crop((center-360,24,center+360,40)).convert('L')
+        if image.width == 1179:
+            top,bottom=165,186
+        elif image.width in (1640,2752):
+            top,bottom=24,40
+        else:
+            return image
+        bar=image.crop((center-360,top,center+360,bottom)).convert('L')
         if sum(bar.histogram()[120:]) < bar.width*bar.height//2:
             return image
         image.close()
-    raise RuntimeError(f'iPad notification still obscures {keys[index]}')
+    # Keep the obstructed frame as evidence and let the normal checkpoint
+    # retry and failure policy run, without abandoning the rest of the device.
+    result['failure']=result.get('failure') or 'iOS notification still visible'
+    return Image.open(path)
 
 
 def incomplete_ios(index, result):

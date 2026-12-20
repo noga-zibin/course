@@ -19,6 +19,8 @@ REPORT_ONLY = {
     ('android', 'chat-06-video-viewer'): 'Player transport timing',
 }
 TARGETS = {
+    ('phone', 'ios', 'platform-chat-inbox'): 'Simulator banner (50639057075)',
+    ('phone', 'ios', 'platform-chat-roster'): 'Simulator banner (50639057075)',
     ('laptop', 'android', 'boards'): 'Asynchronous PNG decoding (50625528356)',
     ('laptop', 'android', 'platform-reactions'): 'Chip animation (50592462309)',
     ('phone', 'ios', 'platform-edge-rating_game-vote-down'): 'Form presentation (50600184199)',
