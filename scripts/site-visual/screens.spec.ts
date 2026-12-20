@@ -1,5 +1,32 @@
-import {test,expect} from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import {test,expect,type Page} from '@playwright/test';
 import {createUser,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem} from './helpers';
+
+const challengeGame={date:'2026-12-18',game_id:'tictactoe',game_name:'Tic-tac-toe',game_version:1};
+
+async function stubDailyChallenge(page:Page,status:string){
+  const fixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8'));
+  const result={kind:'win',margin:1,moves:5,rank:1,prize_tokens:30};
+  await page.route('**/games/tictactoe/versions/1/cover',route=>route.fulfill({
+    contentType:'image/svg+xml',body:fixture.images[0].svg,
+  }));
+  await page.route('**/daily-seed/today',route=>route.fulfill({json:{
+    ...challengeGame,seed:42,prize_pool_tokens:60,prizes:[30,20,10],status,attempt_match_id:null,
+    streak:{current:3,best:5},result:status==='ranked'?result:null,
+  }}));
+  return result;
+}
+
+async function expectDailyChallengeCover(page:Page){
+  const cover=page.getByTestId('daily-seed-card').getByRole('img',{name:challengeGame.game_name,exact:true});
+  // React Native Web may render the accessible role on a wrapper.
+  const image=cover.locator('xpath=self::img | .//img').first();
+  await expect(image).toBeAttached();
+  await image.evaluate((node:HTMLImageElement)=>node.decode());
+  await expect(cover).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
+}
 
 test.beforeEach(async({page})=>{
   // Intentional server errors may open the real diagnostic consent dialog.
@@ -14,10 +41,20 @@ for(const member of [false,true]){
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
     if(member)await loginAs(page,await createUser(request,uniqueName('Visual visitor')));
     await stubEmptyInbox(page);
+    const rankings=Array.from({length:20},(_,index)=>({
+      user_id:'rank-'+(index+1),display_name:'Player '+(index+1),wins:20-index,
+      losses:index,draws:1,tokens_earned:(20-index)*4,
+    }));
+    await page.route('**/leaderboard?scope=global',route=>route.fulfill({json:{entries:rankings}}));
+    if(member)await stubDailyChallenge(page,'not_played');
     for(const screen of ['games','matches','local','chats','calls','store','daily-seed','streak','leaderboard','record','build','feedback','approvals']){
       await page.goto('/portal#'+screen);
       await page.waitForTimeout(750);
       await expect(page.locator('body')).toBeVisible();
+      if(member&&screen==='daily-seed')await expectDailyChallengeCover(page);
+      if(screen==='leaderboard'){
+        await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeInViewport({ratio:1});
+      }
       if(member&&screen==='approvals'){
         await expect(page.getByText('Trusted reporter access required',{exact:true})).toBeInViewport({ratio:1});
       }
@@ -34,6 +71,11 @@ for(const member of [false,true]){
         }
       }
       await panels.dispose();
+      if(screen==='leaderboard'){
+        const last=page.getByTestId('leaderboard-entry-rank-20');
+        await last.scrollIntoViewIfNeeded();
+        await expect(last).toBeInViewport({ratio:1});
+      }
     }
   });
 }
@@ -61,19 +103,14 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
 for(const status of ['ranked','started','not_played','rejected']){
   test('daily challenge and daily rankings, '+status,async({page,request})=>{
     await loginAs(page,await createUser(request,uniqueName('Daily visitor')));
-    const day={date:'2026-12-18',game_id:'tictactoe',game_name:'Tic-tac-toe',game_version:1};
-    const result={kind:'win',margin:1,moves:5,rank:1,prize_tokens:30};
-    await page.route('**/daily-seed/today',route=>route.fulfill({json:{
-      ...day,seed:42,prize_pool_tokens:60,prizes:[30,20,10],status,attempt_match_id:null,
-      streak:{current:3,best:5},result:status==='ranked'?result:null,
-    }}));
+    const result=await stubDailyChallenge(page,status);
     await page.route('**/daily-seed/leaderboard?day=*',route=>{
       const yesterday=route.request().url().endsWith('yesterday');
-      return route.fulfill({json:{...day,finalized:yesterday,entries:yesterday?
+      return route.fulfill({json:{...challengeGame,finalized:yesterday,entries:yesterday?
         [{...result,user_id:'me',display_name:'Ada',is_caller:true}]:[]}});
     });
     await page.goto('/portal#daily-seed');
-    await expect(page.getByTestId('daily-seed-play')).toBeVisible();
+    await expectDailyChallengeCover(page);
     if(status!=='ranked')return;
     await page.getByRole('button',{name:'Leaderboard',exact:true}).click();
     await expect(page.getByText('No ranked players yet.')).toBeVisible();
@@ -215,36 +252,52 @@ test('Build history, game link, delete confirmation, detailed response and attac
 
 test('avatar picker loads distinct artwork, saves a choice and shows it after reload',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Avatar owner')));
+  await page.route('**/v2/games/carousels',route=>route.fulfill({json:[]}));
   const images=['ant','bat','bee','butterfly','canary'].map(name=>'/static/avatars/shop/'+name+'.png');
   let chosen=images[0],attempt=0;
+  let avatarLoad=Promise.resolve();
   await page.route('**/me/avatar',async route=>{
     if(route.request().method()==='POST'){
       chosen=route.request().postDataJSON().picture_url;
       return route.fulfill({json:{picture_url:chosen}});
     }
-    await new Promise(resolve=>setTimeout(resolve,1150));
+    await avatarLoad;
     if(!attempt++)return route.fulfill({status:400,json:{detail:'Cannot load pictures'}});
     return route.fulfill({json:{catalog:images.map(picture_url=>({picture_url,owned:true,selected:picture_url===chosen}))}});
   });
   const picker=page.getByTestId('avatar-picker');
   const choice=(i:number)=>picker.getByTestId('avatar-choice-'+images[i]);
+  await page.goto('/portal');
   for(let i=0;i<3;i++){
-    await page.goto('/portal');
-    await selectDrawerItem(page,'account');
-    await picker.scrollIntoViewIfNeeded();
-    await expect(picker.getByText('Loading…')).toBeVisible();
+    let releaseLoad=()=>{};
+    avatarLoad=new Promise<void>(resolve=>{releaseLoad=resolve;});
+    try{
+      if(i>0)await page.reload();
+      await selectDrawerItem(page,'account');
+      await picker.scrollIntoViewIfNeeded();
+      await expect(picker.getByText('Loading…')).toBeInViewport({ratio:1});
+    }finally{
+      releaseLoad();
+    }
     if(i===0){
-      await expect(picker.getByText('Cannot load pictures')).toBeVisible();
+      await picker.scrollIntoViewIfNeeded();
+      await expect(picker.getByText('Cannot load pictures')).toBeInViewport({ratio:1});
     }else{
       await expect(picker.locator('img')).toHaveCount(images.length);
-      await picker.locator('img').evaluateAll(images=>Promise.all(images.map(img=>(img as HTMLImageElement).decode())));
+      const decoded=await picker.locator('img').evaluateAll(async nodes=>{
+        const images=nodes as HTMLImageElement[];
+        await Promise.all(images.map(image=>image.decode()));
+        return images.map(image=>image.currentSrc);
+      });
+      expect(new Set(decoded).size).toBe(images.length);
       await expect(choice(i===1?0:1)).toHaveAccessibleName('Current picture');
+      await picker.scrollIntoViewIfNeeded();
+      await expect(picker).toBeInViewport({ratio:1});
       if(i===1)await choice(1).click();
       await expect(choice(1)).toHaveAccessibleName('Current picture');
       await choice(1).scrollIntoViewIfNeeded();
       await expect(choice(1)).toBeInViewport();
     }
-    if(i<2)await page.reload();
   }
 });
 
@@ -274,6 +327,7 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
 
 test('analytics recovers from service failure and shows empty and warming states',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Analytics recovery')));
+  await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
   let retry=false,warming=true;
   await page.route('**/users/me/analytics?*',route=>{
@@ -282,13 +336,15 @@ test('analytics recovers from service failure and shows empty and warming states
     const start=Number(params.get('start')),end=Number(params.get('end'));
     return route.fulfill({json:{start,end,step:60,samples:0,series:[],warming}});
   });
-  await page.goto('/portal');
-  await selectDrawerItem(page,'analytics');
-  await expect(page.getByText('Could not load analytics.')).toBeVisible();
+  await page.goto('/portal#analytics');
+  await expect(page.getByText('Could not load analytics.')).toBeInViewport({ratio:1});
+  const retryButton=page.getByRole('button',{name:'Try again',exact:true});
+  await expect(retryButton).toBeInViewport({ratio:1});
   retry=true;
-  await page.getByRole('button',{name:'Try again',exact:true}).click();
-  await expect(page.getByText('Loading earlier samples…')).toBeVisible();
+  await retryButton.click();
+  const plot=page.getByTestId('analytics-plot');
+  await expect(plot.getByText('Loading earlier samples…')).toBeInViewport({ratio:1});
   warming=false;
   await page.getByRole('button',{name:'6 hours',exact:true}).click();
-  await expect(page.getByText('No data in this time range.')).toBeVisible({timeout:8000});
+  await expect(plot.getByText('No data in this time range.')).toBeInViewport({ratio:1,timeout:8000});
 });
