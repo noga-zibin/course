@@ -153,6 +153,7 @@ test('game cards show the rating once a game has 5 votes, asking for all cards a
   const summary = async (id: string) => {
     const game = await (await request.get(`/games/${id}`)).json();
     return {id: game.id, version: game.version, name: game.name, description: game.description,
+      cover_url: `/games/${game.id}/versions/${game.version}/cover`,
       allowed_player_counts: game.allowed_player_counts, renderer_type: game.renderer_type};
   };
   const items = [await summary(rated), await summary(unrated)];
@@ -161,13 +162,18 @@ test('game cards show the rating once a game has 5 votes, asking for all cards a
   const ratingRequests: string[] = [];
   page.on('request', r => { if (new URL(r.url()).pathname === '/games/ratings') ratingRequests.push(r.url()); });
   await loginAs(page, await createUser(request, phone ? 'Leo' : 'Maya'));
+  const cover = (index: number) => page.getByRole('img', {name: items[index].name, exact: true});
+  const decode = (index: number) => cover(index).locator('xpath=self::img | .//img').first()
+    .evaluate((image: HTMLImageElement) => image.decode());
   await page.goto('/portal');
 
   // Carousels load their cards once they are near the screen: scroll to it, as a player would.
   await page.getByRole('heading', {name: 'Miscellaneous', exact: true}).scrollIntoViewIfNeeded({timeout: 30000});
   const ratedCard = page.getByRole('link', {name: `Play ${items[0].name}`, exact: true});
   await expect(ratedCard).toBeVisible({timeout: 30000});
-  await ratedCard.scrollIntoViewIfNeeded();
+  await ratedCard.scrollIntoViewIfNeeded().then(() => decode(0));
+  await cover(0).scrollIntoViewIfNeeded();
+  await expect(cover(0)).toBeInViewport({ratio: 1});
   await expect(ratedCard.getByTestId('game-card-rating')).toHaveText('80% 👍 · 5 ratings');
   // A game with fewer than 5 votes shows no rating.
   await expect(page.getByRole('link', {name: `Play ${items[1].name}`, exact: true}).getByTestId('game-card-rating')).toHaveCount(0);
@@ -179,6 +185,13 @@ test('game cards show the rating once a game has 5 votes, asking for all cards a
   expect(first && second && Math.abs(first.y - second.y) < 1).toBeTruthy();
   // Both cards were asked for in one request.
   expect(ratingRequests.filter(url => url.includes(rated) && url.includes(unrated))).toHaveLength(1);
-  await plays.nth(1).scrollIntoViewIfNeeded();  // show the whole cards, Play buttons included
+  await plays.first().scrollIntoViewIfNeeded();
+  await expect(plays.first()).toBeInViewport({ratio: 1});
+  const unratedCard = page.getByRole('link', {name: `Play ${items[1].name}`, exact: true});
+  await unratedCard.scrollIntoViewIfNeeded().then(() => decode(1));
+  await cover(1).scrollIntoViewIfNeeded();
+  await expect(cover(1)).toBeInViewport({ratio: 1});
+  await plays.nth(1).scrollIntoViewIfNeeded();
+  await expect(plays.nth(1)).toBeInViewport({ratio: 1});
   await shot(page, 'game-card', info.project.name);
 });

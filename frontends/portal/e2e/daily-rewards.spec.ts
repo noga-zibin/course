@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {createUser,loginAs,selectDrawerItem,uniqueName} from './helpers';
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
 
@@ -9,12 +10,16 @@ async function profile(request:APIRequestContext,user:any){
 
 async function expectBalance(page:Page,amount:number){
   await page.getByTestId('toolbar-account').click();
-  await expect(page.getByRole('dialog').getByText(new RegExp(' · '+amount+' tokens$'))).toBeVisible();
+  const balance=page.getByRole('dialog').getByText(new RegExp(' · '+amount+' tokens$'));
+  await expect(balance).toBeVisible();
+  await balance.scrollIntoViewIfNeeded();
+  await expect(balance).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
 }
 
-test.beforeEach(async({baseURL})=>{
+test.beforeEach(async({baseURL,context})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Daily reward acceptance requires a disposable loopback server.');
+  await stubAccountCatalog(context);
 });
 
 test('a retained verified session claims a real daily reward once and retains it across reloads',async({page,request},info)=>{
@@ -24,12 +29,12 @@ test('a retained verified session claims a real daily reward once and retains it
   const claims:string[]=[];page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/auth/daily-login')claims.push(request.url());});
   await loginAs(page,{...before,...user});
   const granted=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/daily-login');
-  await page.goto('/portal');const response=await granted;expect(response.ok()).toBeTruthy();
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));const response=await granted;expect(response.ok()).toBeTruthy();
   expect(await response.json()).toMatchObject({token_balance:20,free_tokens_granted:20,is_verified:true});
   await expectBalance(page,20);
-  await page.reload();await expectBalance(page,20);
+  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,20);
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  await page.reload();await expectBalance(page,20);
+  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,20);
   expect(claims).toHaveLength(1);
   expect(await profile(request,user)).toMatchObject({token_balance:20,free_tokens_granted:20,last_token_grant_day:new Date().toISOString().slice(0,10)});
 });
@@ -37,9 +42,9 @@ test('a retained verified session claims a real daily reward once and retains it
 test('a retained guest session receives no daily reward or daily claim requests',async({page,request})=>{
   const user=await createUser(request,uniqueName('Daily reward guest'));
   const claims:string[]=[];page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/auth/daily-login')claims.push(request.url());});
-  await loginAs(page,user);await page.goto('/portal');await expectBalance(page,0);
-  await page.reload();await expectBalance(page,0);
-  await page.reload();await expectBalance(page,0);expect(claims).toHaveLength(0);
+  await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));await expectBalance(page,0);
+  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0);
+  await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0);expect(claims).toHaveLength(0);
   expect(await profile(request,user)).toMatchObject({token_balance:0,free_tokens_granted:0,is_verified:false});
 });
 
@@ -57,7 +62,7 @@ test('My record only fetches account data when signed in', async ({page, request
 
   const user = await createUser(request, uniqueName('My record guest'));
   await loginAs(page, user);
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const loaded = page.waitForResponse(response => new URL(response.url()).pathname === '/me/record');
   await selectDrawerItem(page, 'record');
   const response = await loaded;
