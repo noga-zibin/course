@@ -1,9 +1,12 @@
 import {expect,test} from '@playwright/test';
-import {checkDrawer,createUser,loginAs,selectDrawerItem,uniqueName} from './helpers';
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
+import {showFully,checkDrawer,createUser,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
 test('trusted analytics starts with live users and expands all series in the table',async({page,request})=>{
   const user=await createUser(request,uniqueName('Analytics'));
   await loginAs(page,user);
+  await stubAccountCatalog(page.context());
+  await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
   let trusted=false;
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,...(trusted?{approvals:0}:{})}}));
   const queries:URLSearchParams[]=[];
@@ -11,14 +14,15 @@ test('trusted analytics starts with live users and expands all series in the tab
     const params=new URL(route.request().url()).searchParams;
     queries.push(params);
     const start=Number(params.get('start')),end=Number(params.get('end'));
-    const names=params.get('dimension')==='country'?['US','CA','FR','ES','IT','GB','DE','AU','NZ','CN','JP']:['all'];
+    const names=params.get('dimension')==='country'?['US','CA','FR','ES','IT','GB','DE','AU','NZ','CN','JP']:
+      params.get('dimension')==='page'?['games','matches']:['all'];
     const series=names.map((label,index)=>({label,total:111-index,unique:25-index,...(index<10?{points:[1,4,2]}:{})}));
     const acquisition=end-start===59?
       {total:0,sources:{direct:0,chat:0,match:0},logins:{none:0}}:
       {total:8,sources:{direct:4,chat:3,match:1},logins:{google:5,apple:2,email:1,none:2}};
     return route.fulfill({json:{start,end,step:Math.floor((end-start+1)/3),samples:3,series,acquisition}});
   });
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const attention=page.waitForResponse('**/users/me/attention');
   await checkDrawer(page,async()=>{
     await attention;
@@ -41,8 +45,12 @@ test('trusted analytics starts with live users and expands all series in the tab
   const chart=page.getByTestId('analytics-chart');
   await expect(chart.locator('svg path')).toHaveCount(1);
   const total=page.getByTestId('analytics-new-users');
+  const acquisition=page.getByTestId('analytics-acquisition');
+  const logins=page.getByTestId('analytics-logins');
+  await showFully(acquisition);
   await expect(total).toHaveText('8');
   await expect(page.getByTestId('analytics-acquisition-chat')).toContainText('37.5%');
+  await showFully(logins);
   await expect(page.getByTestId('analytics-acquisition-google')).toContainText('62.5%');
   await expect(page.getByTestId('analytics-acquisition-apple')).toContainText('Apple');
   await expect(page.getByTestId('analytics-acquisition-none')).toContainText('No verified login');
@@ -54,14 +62,19 @@ test('trusted analytics starts with live users and expands all series in the tab
   const canada=page.getByTestId('analytics-series-CA');
   await canada.click();
   await expect(chart.locator('svg path')).toHaveCount(1);
-  await expect(page.getByTestId('analytics-series-CN')).toBeVisible();
+  const china=page.getByTestId('analytics-series-CN');
+  await showFully(china);
+  await expect(china).toBeInViewport({ratio:1});
   await canada.click();
   await expect(chart.locator('svg path')).toHaveCount(10);
   await page.getByRole('button',{name:'1 hour',exact:true}).click();
   await expect.poll(()=>Number(queries.at(-1)?.get('end'))-Number(queries.at(-1)?.get('start'))).toBe(59);
   const table=page.getByTestId('analytics-table');
   const firstCountry=table.getByText('United States',{exact:true});
-  await page.getByRole('button',{name:/View all 11/}).click()
+  const viewAll=page.getByRole('button',{name:/View all 11/});
+  await showFully(viewAll);
+  await expect(viewAll).toBeInViewport({ratio:1});
+  await viewAll.click()
     .then(()=>firstCountry.scrollIntoViewIfNeeded());
   await expect(firstCountry).toBeInViewport({ratio:1});
   const lastCountry=table.getByText('Japan',{exact:true});
@@ -69,13 +82,18 @@ test('trusted analytics starts with live users and expands all series in the tab
   await expect(lastCountry).toBeInViewport({ratio:1});
   await expect(table.getByText('101',{exact:true})).toBeVisible();
   await expect(table.getByText('15',{exact:true})).toBeVisible();
+  await showFully(acquisition);
   await expect(total).toHaveText('0');
+  await showFully(logins);
   await expect(page.getByTestId('analytics-acquisition-none')).toContainText('—');
   await page.getByRole('button',{name:'Time range'}).click();
   await page.getByRole('button',{name:'Apply',exact:true}).click();
   await page.getByRole('button',{name:/Metric ·/}).click();
   await page.getByRole('button',{name:'Page views',exact:true}).click();
   await expect.poll(()=>queries.at(-1)?.get('dimension')).toBe('page');
+  await showFully(table);
+  await expect(table.getByText('Games',{exact:true})).toBeInViewport({ratio:1});
+  await expect(table.getByText('Matches',{exact:true})).toBeInViewport({ratio:1});
 });
 
 test('trusted drawer keeps Analytics visible when capabilities are stale and the menu scrolls',async({page,request,isMobile,browserName})=>{
@@ -262,5 +280,7 @@ test.describe('analytics date ranges',()=>{
     await page.getByRole('button',{name:'Graph',exact:true}).click();
     await page.getByRole('button',{name:'Zoom out',exact:true}).click();
     await expect.poll(()=>ranges.at(-1)![1]-ranges.at(-1)![0]+1).toBe(62*1440);
+    await showFully(plot);
+    await expect(page.getByTestId('analytics-chart')).toBeInViewport({ratio:1});
   });
 });
