@@ -348,8 +348,9 @@ for(const event of ['audio','video']){
     const path='/messenger/rooms/'+room+'/calls/'+message;
     await page.route('**'+path+'/invitation',route=>route.fulfill({json:{ringing:true,members:{[user.id]:'Sam',peer:'Ada'}}}));
     await page.route('**'+path+'/decline',route=>route.fulfill({json:{ok:true}}));
-    await page.goto('/portal#chats');
     const dialog=page.getByRole('dialog').filter({hasText:'Incoming '+event+' call'});
+    // An early inbox capture can deduplicate the identical post-decline view.
+    await page.goto('/portal#chats').then(()=>expect(dialog).toBeVisible());
     await expect(dialog.getByText('Ada',{exact:true})).toBeVisible();
     await expect(dialog.getByRole('button',{name:'Accept call'})).toBeEnabled();
     const declined=page.waitForRequest(req=>req.method()==='POST'&&req.url().endsWith(path+'/decline'));
