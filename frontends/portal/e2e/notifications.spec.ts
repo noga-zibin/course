@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import {logoutAndSignIn,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
@@ -22,6 +23,13 @@ async function unreadTurns(request:APIRequestContext,user:any) {
 async function move(request:APIRequestContext,user:any,matchId:string,cell:number,expectedMoveCount:number) {
   const response=await request.post(`/matches/${matchId}/moves`,{headers:headers(user),data:{move:{cell},expected_move_count:expectedMoveCount}});
   expect(response.ok(),await response.text()).toBeTruthy();return response.json();
+}
+async function openInboxEntry(page:Page,id:string){
+  const entry=page.getByTestId('notification-'+id);
+  await entry.scrollIntoViewIfNeeded();
+  await expect(entry).toBeVisible();
+  await expect(entry).toBeInViewport({ratio:1});
+  await entry.click();
 }
 async function fakeWebPush(page:Page) {
   const vapid=Buffer.alloc(65).toString('base64url');
@@ -49,6 +57,7 @@ async function fakeWebPush(page:Page) {
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Notification acceptance uses only a disposable loopback server.');});
 
 test('notification cards use the chat activity timestamp format',async({page,request})=>{
+  await stubAccountCatalog(page.context());
   const user=await createUser(request,uniqueName('Notification dates'));
   await loginAs(page,user);
   const now=await page.evaluate(()=>new Date(2026,11,15,16,0).getTime());
@@ -64,26 +73,35 @@ test('notification cards use the chat activity timestamp format',async({page,req
   }));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
   await page.goto('/portal');
+  await waitForAccountCatalog(page);
   await selectDrawerItem(page,'notifications');
   const labels=['12:34 PM','Yesterday','Friday','Dec 1','Dec 31, 2025'];
   for(const [index,label] of labels.entries()){
-    await expect(page.getByTestId('notification-date-'+index).getByText(label,{exact:true})).toBeVisible();
+    const card=page.getByTestId('notification-date-'+index);
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toBeInViewport({ratio:1});
+    await expect(card.getByText(label,{exact:true})).toBeVisible();
+    await expect(card.getByText(label,{exact:true})).toBeInViewport({ratio:1});
   }
 });
 
 test('a current account still sees a failed notification enrollment',async({page,request})=>{
+  await stubAccountCatalog(page.context());
   const alice=await createUser(request,uniqueName('Current enrollment'));
   await fakeWebPush(page);await loginAs(page,alice);
   await page.route('**/push/subscriptions',route=>route.fulfill(route.request().method()==='POST'?{status:503,json:{detail:'Current device enrollment failed.'}}:{json:[]}));
-  await page.goto('/portal');await selectDrawerItem(page,'account');
+  await page.goto('/portal');
+  await waitForAccountCatalog(page);await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Enable on this device',exact:true}).click();
   await expect(page.getByText('Not enabled on this device',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByText('Current device enrollment failed.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Current device enrollment failed.',{exact:true})).toBeInViewport({ratio:1});
 });
 
 test('a rejected enrollment from the previous account stays out of the next account and report',async({page,request})=>{
+  await stubAccountCatalog(page.context());
   const alice=await createUser(request,uniqueName('Enrollment Alice')),bob=await createUser(request,uniqueName('Enrollment Bob'));
   const marker='private-alice-enrollment-failure';
   await fakeWebPush(page);await verifiedSignInFixtures(page,[alice,bob]);await seedAccounts(page,[alice,bob]);
@@ -98,16 +116,23 @@ test('a rejected enrollment from the previous account stays out of the next acco
     }
     return route.fulfill({json:subscriptions.has(id)?[subscriptions.get(id)]:[]});
   });
-  await page.goto('/portal');await selectDrawerItem(page,'account');
+  await page.goto('/portal');
+  await waitForAccountCatalog(page);await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:'Enable on this device',exact:true}).click();await requested;
   await logoutAndSignIn(page,bob);
   const failed=page.waitForResponse(response=>response.url().endsWith('/push/subscriptions')&&response.request().method()==='POST'&&response.status()===403);
   release();await failed;
-  await page.getByRole('button',{name:'Don’t send',exact:true}).click();
+  const declineReport=page.getByRole('button',{name:'Don’t send',exact:true});
+  await expect(declineReport).toBeInViewport({ratio:1});
+  await declineReport.click();
+  await waitForAccountCatalog(page);
   // A completed current-account enrollment proves that the old operation has
   // finished and the controller queue advanced, without a timing-only wait.
   await selectDrawerItem(page,'account');
-  await expect(page.getByText('Enabled on this device',{exact:true})).toBeVisible();
+  const enabled=page.getByText('Enabled on this device',{exact:true});
+  await expect(enabled).toBeVisible();
+  await enabled.scrollIntoViewIfNeeded();
+  await expect(enabled).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByText(marker,{exact:false})).toHaveCount(0);
   let report:any;
@@ -129,7 +154,7 @@ test('a turn update appears in-app with push disabled and opens its match',async
   await move(request,alice,match.id,0,0);
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='turn');expect(entry).toBeTruthy();
   await selectDrawerItem(page,'notifications');
-  const notification=page.getByTestId(`notification-${entry.id}`);await expect(notification).toBeVisible();await notification.click();
+  await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
@@ -223,7 +248,7 @@ test('a free rematch starts with both players and the opponent can open it from 
   await requester.close();
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='rematch_started');expect(entry).toBeTruthy();
   await loginAs(page,bob);await page.goto('/portal');await selectDrawerItem(page,'notifications');
-  await page.getByTestId(`notification-${entry.id}`).click();
+  await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
@@ -252,7 +277,7 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   await originalCard.scrollIntoViewIfNeeded();
   await expect(originalCard.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
   await selectDrawerItem(page,'notifications');
-  await page.getByTestId(`notification-${entry.id}`).click();
+  await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await page.reload();
   const decline=page.getByRole('button',{name:'Decline rematch',exact:true});
@@ -424,7 +449,7 @@ test('a late refresh of the previous match cannot undo opening a turn notificati
   const previewPath='/invites/'+ongoing.invite_code;
   await page.route('**'+previewPath,async route=>{await opening;await route.continue();});
   const requested=page.waitForRequest(request=>new URL(request.url()).pathname===previewPath);
-  await page.getByTestId('notification-'+item.id).click();
+  await openInboxEntry(page,item.id);
   await requested;
   const oldPoll=page.waitForRequest(request=>new URL(request.url()).pathname==='/matches/'+waiting.id);
   await page.route('**/matches/'+waiting.id,async route=>{await polling;await route.continue();});
@@ -518,6 +543,7 @@ test('a foreground turn banner leaves the portrait board touch targets clear',as
 });
 
 test('feedback updates light the bell quietly and can be cleared together',async({page,request})=>{
+  await stubAccountCatalog(page.context());
   const user=await createUser(request,uniqueName('Feedback inbox'));
   await loginAs(page,user);
   await page.setViewportSize({width:390,height:667});
@@ -535,6 +561,7 @@ test('feedback updates light the bell quietly and can be cleared together',async
   });
   const initial=page.waitForResponse(response=>response.url().includes('/users/me/notifications?'));
   await page.goto('/portal');
+  await waitForAccountCatalog(page);
   await initial;
   items=[item('latest','a'),item('other','b'),item('older','a')];
   const bell=page.getByTestId('toolbar-notifications');
@@ -545,6 +572,8 @@ test('feedback updates light the bell quietly and can be cleared together',async
   await expect(menu.getByText('4',{exact:true})).toBeVisible({timeout:20000});
   await bell.click();
   await expect(page.getByTestId('notification-latest')).toBeVisible();
+  await expect(page.getByTestId('notification-latest')).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('notification-other')).toBeInViewport({ratio:1});
   await expect(page.getByTestId('notification-older')).toHaveCount(0);
   await page.getByRole('button',{name:'Clear all',exact:true}).click();
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();
