@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 from PIL import Image
+from video_controls import has_video_timeline
 
 stages = re.findall(r'^- takeScreenshot: (\S+)$',Path(__file__).with_name('flow.yaml').read_text(),re.M)
 assert len(set(stages)) == len(stages) >= 13
@@ -21,7 +22,8 @@ for ios,android,width,height,keyboard in [
     for name in ['web/web-'+ios,ios,android]:
         path = root/('chat-'+name)
         count = 0
-        for stage in stages:
+        expected = stages + ['06-video-controls'] if name == ios else stages
+        for stage in expected:
             shots = list(path.rglob(stage+'.png'))
             if len(shots)!=1:
                 problems.append(f'{name} {stage} · {len(shots)} images')
@@ -40,6 +42,9 @@ for ios,android,width,height,keyboard in [
                 tolerance = 1 if name==ios else 0
                 if abs(w-width)>tolerance or abs(h-target)>tolerance:
                     problems.append(f'{name} {stage} · unexpected size {w} × {h}')
+                    continue
+                if stage == '06-video-controls' and not has_video_timeline(image):
+                    problems.append(f'{name} {stage} · video timeline missing')
                     continue
                 if stage=='07-audio-viewer' and name==android:
                     # The Android player is a dialog over the chat. Require
@@ -60,6 +65,6 @@ for ios,android,width,height,keyboard in [
                         problems.append(f'{name} {stage} · missing decoded color bars')
                         continue
                 count += 1
-        print(f'{name} · {count} of {len(stages)} verified  ')
+        print(f'{name} · {count} of {len(expected)} verified  ')
 if problems:
     raise SystemExit('\n'.join(problems))

@@ -3,6 +3,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw
 import json
 import sys
+from video_controls import has_video_timeline
 
 inputs = Path(sys.argv[1])
 out = Path(sys.argv[2])
@@ -159,6 +160,21 @@ for device in devices:
 for old in approved.glob('*.png'):
     if old.name not in sizes and old.name not in missing:
         missing.append(old.name)
+for device in ('iphone', 'ipad'):
+    name = f'{device}-06-video-controls.png'
+    frames = list((inputs / f'chat-{device}').rglob('06-video-controls.png'))
+    if len(frames) != 1:
+        problems.append(f'{name}: expected one capture, found {len(frames)}')
+        continue
+    try:
+        with Image.open(frames[0]) as frame:
+            viewer_size = sizes.get(f'{device}-06-video-viewer.png')
+            if viewer_size is not None and frame.size != viewer_size:
+                problems.append(f'{name}: unexpected size {frame.size}')
+            elif not has_video_timeline(frame):
+                problems.append(f'{name}: video timeline missing')
+    except (OSError, Image.DecompressionBombError) as error:
+        problems.append(f'{name}: unreadable capture ({type(error).__name__})')
 report={'captured':len(sizes),'missing':missing,'problems':problems,'changes':changes,'pixels':sizes}
 (out/'review.json').write_text(json.dumps(report,indent=2))
 print(f"Captured {len(sizes)} screens. {len(changes)} changed, {len(missing)} missing.")

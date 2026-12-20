@@ -38,7 +38,7 @@ Treat artifacts as untrusted data. Never execute downloaded scripts or replace r
 
 In **chat-review** read `review.json` and inspect the paired sheets, full-resolution device artifacts and each changed image beside its approved reference and difference. System status icons are masked in comparison images. Verify both directions of chat, Yesterday above yesterday’s message and Today between the days until the earlier day scrolls out of view, both tablet panes, the complete composer and enabled Send with the keyboard open, profile artwork, previews, sent media, viewers, long history, scrolling and emoji. Copy only accepted PNGs from `current/` to `scripts/chat-visual/approved/`. Check the paths and dimensions.
 
-Use `06-video-controls.png` in the raw iOS artifacts to review the transport controls after tapping the video. The separate `06-video-viewer.png` comparison checks the decoded frame.
+Use `06-video-controls.png` in the raw iOS artifacts to review the transport controls after tapping the video. Both chat checks require the timeline in that frame. The separate `06-video-viewer.png` comparison checks the decoded frame.
 
 The website comparison groups screenshots by test and project. Each group can contain multiple layouts. It compares small color samples to tolerate changing names, clocks and ordering. Fine details such as glyphs and individual icons still need full-size inspection. Use `layouts.json` for the raw groups, nearest candidates and additions or omissions, and `changes.html` for paired views when a reference exists. For a diagnostic comparison before approval, supply `-f reference_run=RUN_ID` from an earlier full audit with a **website-layouts** artifact. A diagnostic reference does not approve any image.
 

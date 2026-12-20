@@ -180,15 +180,15 @@ appId: ${APP_ID}
           timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: 06-video-viewer
-# AVKit hides its controls during playback. Tap away from the transport
-# buttons and retain a separate frame for reviewing the revealed controls.
+# Tap above the transport buttons and capture before AVKit hides them.
 - runFlow:
     when:
       platform: iOS
     commands:
       - tapOn:
-          point: '30%,50%'
+          point: '50%,41%'
           retryTapIfNoChange: false
+          waitToSettleTimeoutMs: 500
       - takeScreenshot: 06-video-controls
 # Exercise the standalone player's control after saving the end frame.
 - runFlow:
