@@ -980,6 +980,7 @@ test('the chat game picker fills with favorites first and paginates past duplica
   await done.click();
   await expect(suggestions).toHaveCount(0);
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath('game-picker-closed.png')});
   expect(requested).toEqual([
     'favorites:limit=12','favorites:limit=11&cursor=favorite-tail',
     'popular:limit=10','popular:limit=1&cursor=popular-tail',
