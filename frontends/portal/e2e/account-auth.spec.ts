@@ -184,9 +184,8 @@ test('the homepage requires login, orders providers first and confirms guest sig
 
 async function openLinkConfirmation(page:Page){
   const confirmation=page.getByTestId('confirm-login-link');
-  await page.getByRole('button',{name:'Link a verified login',exact:true}).click()
-    .then(()=>confirmation.scrollIntoViewIfNeeded());
-  await expect(confirmation.getByRole('button',{name:'Confirm link',exact:true})).toBeInViewport({ratio:1});
+  await page.getByRole('button',{name:'Link a verified login',exact:true}).click();
+  await showFully(confirmation.getByRole('button',{name:'Confirm link',exact:true}));
   await expect(confirmation.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
   return confirmation;
 }

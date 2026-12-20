@@ -8,9 +8,13 @@ export const uniqueName=(prefix:string)=>`${prefix} ${Date.now()}-${Math.random(
 // Scrolling to the nearest edge can leave a fractional row clipped at
 // mobile device scales. Center the control and still require every pixel.
 export async function showFully(control: Locator) {
-  await control.evaluate(node => node.scrollIntoView({block: 'center', inline: 'nearest'}));
   await expect(control).toBeVisible();
-  await expect(control).toBeInViewport({ratio: 1});
+  // Restored rows and status notices can change the scroll extent on mount.
+  // Keep the full-visibility requirement even if the viewport shifts.
+  await expect(async () => {
+    await control.evaluate(node => node.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'}));
+    await expect(control).toBeInViewport({ratio: 1, timeout: 500});
+  }).toPass({timeout: 5000});
 }
 
 export async function expectReplyAboveKeyboard(page:Page,input:Locator,send:Locator) {
