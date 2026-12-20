@@ -282,6 +282,8 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByText(/2 of 3 seats filled/)).toBeInViewport({ratio:1});
     }
     if(mode==='invites'||mode==='pending'){
+      await expect(page.getByTestId('match-details')).toContainText('0 moves · 1 player · Multiplayer');
+      await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeDisabled();
       await expect(page.getByTestId('match-code')).toHaveText('abcd');
       await expect(page.getByText(/\/match\/abcd$/)).toBeVisible();
       const copy=page.getByRole('button',{name:'Copy code',exact:true});
@@ -295,8 +297,10 @@ for(const [mode,text] of Object.entries({
       await needed.scrollIntoViewIfNeeded();
       await expect(needed).toBeInViewport({ratio:1});
       await expect(page.getByText('Your lobby is ready')).toBeInViewport({ratio:1});
+      await expect(page.getByText(/1 of 2 seats filled/)).toBeInViewport({ratio:1});
     }
     if(mode==='entry'){
+      await expect(page.getByRole('button',{name:/^(Select|Delete all)$/})).toHaveCount(0);
       await page.getByLabel('Match code or link').fill('1234');
       await page.getByRole('button',{name:'Join match'}).click();
       await expect(page.getByText('Enter a valid match code or link.')).toBeVisible();
@@ -508,6 +512,8 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       await expect(page.getByText('This cannot be undone.',{exact:true})).toBeInViewport();
       await button('Delete 1 match').click();
       await expect(page.getByText('Deleted 1 match.',{exact:true})).toBeInViewport();
+      await expect(button('Select')).toHaveCount(0);
+      await expect(button('Delete all')).toHaveCount(0);
     }
   });
 }
