@@ -218,7 +218,8 @@ function SavedCases({mode,p,match}){
   const local={...match,id:'local',match_kind:'computer',localMode:'computer',move_count:5,
     players:[match.players[0],{player_index:1,name:'Computer',kind:'computer'}],
     status:'over',end_reason:'finished',outcome:{kind:'win',winner_indices:[0]},
-    dailySeed:{ranked:false,date:'2026-12-18'},cloud_pending:mode==='remove'};
+    dailySeed:{ranked:false,date:'2026-12-18'},cloud_pending:mode==='remove'||mode==='result-pending',
+    invite_code:mode==='result'?'abcd':null};
   const cloud={...match,move_count:3,bet_per_player:5,token_pot:10};
   const actions={...p.actions,
     presentationHistory:()=>[],
@@ -261,7 +262,7 @@ function SavedCases({mode,p,match}){
     }
   };
   return <Context.Provider value={{...context,p:store,run}}>
-    {mode==='result'?
+    {mode==='result'||mode==='result-pending'?
       <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>:
       <ScrollView><PageContent page={guest?'games':record?'record':'matches'}>
         {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches onOpenCode={async()=>{}}/>}

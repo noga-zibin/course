@@ -371,7 +371,7 @@ for(const [tab,problem] of [
   });
 }
 
-for(const mode of ['welcome','result','bulk','remove','leave','record','local-loading']){
+for(const mode of ['welcome','result','result-pending','bulk','remove','leave','record','local-loading']){
   test('guest catalog and saved matches · '+mode,async({page})=>{
     await page.goto('/portal?visual-case=platform-saved-'+mode);
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
@@ -415,9 +415,15 @@ for(const mode of ['welcome','result','bulk','remove','leave','record','local-lo
       await open.scrollIntoViewIfNeeded();
       await expect(open).toBeInViewport({ratio:1});
       await expect(open).toBeEnabled();
-    }else if(mode==='result'){
+    }else if(mode==='result'||mode==='result-pending'){
       await expect(page.getByTestId('game-stage').locator('svg').first()).toBeVisible();
       await expect(page.getByText('Finished',{exact:true}).first()).toBeVisible();
+      await expect(page.getByText('Finished',{exact:true}).first()).toBeInViewport({ratio:1});
+      await expect(button('Play again (practice)')).toBeInViewport({ratio:1});
+      const share=button('Share match');
+      await expect(share).toBeInViewport({ratio:1});
+      if(mode==='result')await expect(share).toBeEnabled();
+      else await expect(share).toBeDisabled();
     }else if(mode==='remove'){
       await button('Remove saved copy…').click();
       await button('Remove saved copy').click();
