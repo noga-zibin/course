@@ -124,8 +124,22 @@ for(const mode of ['Audio','Video']){
     await button('Mute').click();
     await expect(button('Unmute')).toBeEnabled();
     if(mode==='Video'){
-      await button('Camera off').click();
-      await button('Camera on').click();
+      const preview=page.locator('video').first();
+      const cameraIsPainted=()=>preview.evaluate(node=>{
+        const video=node as HTMLVideoElement;
+        const track=(video.srcObject as MediaStream|null)?.getVideoTracks()[0];
+        if(!track||video.readyState<2)return null;
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=1;
+        const context=canvas.getContext('2d')!;
+        context.drawImage(video,0,0,1,1);
+        const painted=context.getImageData(0,0,1,1).data[1]>50;
+        return painted===track.enabled?painted:null;
+      });
+      // The track can change before the browser paints the next frame.
+      await button('Camera off').click().then(()=>expect.poll(cameraIsPainted).toBe(false));
+      await expect(button('Camera on')).toBeEnabled();
+      await button('Camera on').click().then(()=>expect.poll(cameraIsPainted).toBe(true));
     }
     await button('Minimize').click();
     await button('Expand').click();

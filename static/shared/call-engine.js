@@ -4,7 +4,7 @@
   else root.BuildPlayCall = factory();
 })(globalThis, function () {
   const connected = pc => ['connected','completed'].includes(pc.iceConnectionState);
-  function start({me, video, request, changed, ended, onConnectionStatus}) {
+  function start({me, video, request, changed, ended, onConnectionStatus, muted=false, cameraEnabled=video}) {
     const peers = new Map(), streams = new Map(), waiting = new Map();
     let local, stopped = false, timer, sequence = 0, hadPeer = false;
     let connectingSince = null, lastStatus;
@@ -39,6 +39,8 @@
       if (!navigator.mediaDevices?.getUserMedia) throw Error('Microphone access is unavailable on this device.');
       local = await navigator.mediaDevices.getUserMedia({audio:true, video});
       if (stopped) { local.getTracks().forEach(t => t.stop()); return; }
+      local.getAudioTracks().forEach(track => track.enabled = !muted);
+      local.getVideoTracks().forEach(track => track.enabled = cameraEnabled);
       streams.set(me, local); publish();
       const {iceServers} = await request('POST', '/join');
       if (stopped) { await request('DELETE',''); return; }
@@ -106,8 +108,16 @@
       if (!stopped) { close(); ended(error.message || 'Call disconnected'); }
     }
     void run().catch(fail);
-    return {close, mute(value){local?.getAudioTracks().forEach(t => t.enabled=!value);},
-      camera(value){local?.getVideoTracks().forEach(t => t.enabled=value);}};
+    return {close,
+      mute(value) {
+        muted = value;
+        local?.getAudioTracks().forEach(track => track.enabled = !muted);
+      },
+      camera(value) {
+        cameraEnabled = value;
+        local?.getVideoTracks().forEach(track => track.enabled = cameraEnabled);
+      },
+    };
   }
   return {start};
 });

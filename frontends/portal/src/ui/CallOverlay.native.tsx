@@ -32,6 +32,7 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
   const url=p.baseUrl+'/static/call-media.html';
   const [ids,setIds]=useState<string[]>([]),[minimized,setMinimized]=useState(false);
   const [muted,setMuted]=useState(false),[camera,setCamera]=useState(call.video);
+  const mediaChoices=useRef({muted:false,cameraEnabled:call.video});
   const [area,setArea]=useState({width:1,height:1}),[offsets,setOffsets]=useState<Record<string,Point>>({});
   const insets=useSafeAreaInsets(),{width}=useWindowDimensions();
   const top=insets.top+matchDockSize(width,insets,!!p.selectedMatch).height+8;
@@ -63,7 +64,7 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
         const grants=await PermissionsAndroid.requestMultiple(list);
         if(list.some(key=>grants[key]!=='granted'))throw Error('Allow microphone and camera access in Settings to join this call.');
       }
-      if(!disposed.current)dispatch({type:'start',me,video:call.video,members:call.members});
+      if(!disposed.current)dispatch({type:'start',me,video:call.video,members:call.members,...mediaChoices.current});
     }else if(msg.type==='request'){
       // The media document can reach only this active call. Account credentials stay in native storage.
       const valid=msg.method==='GET'&&/^\?after=\d+$/.test(msg.suffix)
@@ -109,8 +110,18 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
       style={{position:'absolute',bottom:8,left:4,right:4,borderRadius:14,padding:5,backgroundColor:colors.surface}}>
       <Row style={{justifyContent:'center',gap:4}}>
         <Button compact danger onPress={leave}>{copyText('End call')}</Button>
-        <Button compact secondary onPress={()=>{dispatch({type:'mute',value:!muted});setMuted(!muted);}}>{muted?'Unmute':'Mute'}</Button>
-        {call.video&&<Button compact secondary onPress={()=>{dispatch({type:'camera',value:!camera});setCamera(!camera);}}>{camera?'Camera off':'Camera on'}</Button>}
+        <Button compact secondary onPress={()=>{
+          const value=!mediaChoices.current.muted;
+          mediaChoices.current.muted=value;
+          dispatch({type:'mute',value});
+          setMuted(value);
+        }}>{muted?'Unmute':'Mute'}</Button>
+        {call.video&&<Button compact secondary onPress={()=>{
+          const value=!mediaChoices.current.cameraEnabled;
+          mediaChoices.current.cameraEnabled=value;
+          dispatch({type:'camera',value});
+          setCamera(value);
+        }}>{camera?'Camera off':'Camera on'}</Button>}
         <Button compact secondary disabled={!readyToPlay} onPress={()=>{setMinimized(true);play();}}>{copyText('Play a game')}</Button>
         {!p.selectedMatch&&<Button compact secondary onPress={()=>setMinimized(!minimized)}>{compact?'Expand':'Minimize'}</Button>}
       </Row></View>
