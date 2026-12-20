@@ -49,7 +49,7 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   }
   const before=await read();
   const remove=()=>source==='list'?page.getByTestId(`match-card-${target}`).getByRole('button',{name:'Remove saved copy…',exact:true}):page.getByRole('button',{name:'Remove saved copy…',exact:true});
-  await remove().scrollIntoViewIfNeeded();
+  await showFully(remove());
   await expect(remove()).toBeInViewport({ratio:1});
   await remove().click();await expect(page.getByRole('heading',{name:'Remove this saved copy?',exact:true})).toBeVisible();
   await expect(page.getByText(/Any cloud match stays unchanged\./)).toBeVisible();
@@ -81,6 +81,7 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   await showFully(retainedCard);
   if(source==='board')await expect(page.getByText('Could not load games. Try again.',{exact:true})).toHaveCount(0);
   expect((await read()).data.archives).toEqual(after.data.archives);
+  await page.screenshot({path:info.outputPath(`retained-${source}-after-reload.png`)});
   await context.setOffline(false);
   expect(matchWrites).toEqual([]);
 

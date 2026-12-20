@@ -144,8 +144,9 @@ test('rapid local inputs cannot replace an animation before its controls lock',a
   // The control can lock before the first animation frame. Advance by
   // individual frames to capture the same visible tilt on both turns.
   const captureRotation=async(from:number)=>{
-    await page.clock.runFor(208);
-    expect(await rotate.isDisabled()).toBe(true);
+    // React can commit the disabled button after runFor returns. Keep the
+    // clock frozen at 208 ms until the lock is reflected in the DOM.
+    await page.clock.runFor(208).then(()=>expect(rotate).toBeDisabled());
     await expect.poll(async()=>{
       await page.clock.runFor(16);
       return angle(page,'Rotating plate');
