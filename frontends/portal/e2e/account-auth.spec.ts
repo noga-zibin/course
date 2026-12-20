@@ -351,10 +351,11 @@ test('verified link asks before merging and lets the player stay or switch witho
   await page.evaluate(()=>(window as any).__testGoogle.token='other');
   for(const [index,label] of ['Stay on current account','Sign out and switch accounts'].entries()){
     await selectDrawerItem(page,'account');
-    await page.getByRole('button',{name:'Link a verified login',exact:true}).click();
-    await page.getByRole('button',{name:'Confirm link',exact:true}).click();
-    await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click();
+    const confirmation=await openLinkConfirmation(page);
+    await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'Merge these accounts?'});
+    await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click()
+      .then(()=>expect(dialog.getByRole('button',{name:label})).toBeInViewport({ratio:1}));
     await expect(dialog).toContainText('cannot be undone');
     await expect(dialog).toContainText(bob.display_name);
     await expect(dialog.getByRole('button',{name:'Merge accounts permanently'})).toBeVisible();
@@ -478,14 +479,16 @@ test('GitHub linking completes in a fresh tab with the original account',async({
   });
   await page.goto('/portal');
   await selectDrawerItem(page,'account');
-  await page.getByRole('button',{name:'Link a verified login',exact:true}).click();
-  await page.getByRole('button',{name:'Confirm link',exact:true}).click();
+  const confirmation=await openLinkConfirmation(page);
+  await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await expect(page.getByText('Or continue with',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Continue with GitHub',exact:true}).click();
   await expect(page).toHaveURL(/fixture-provider/);
   await callbackTab.goto('/portal#link-oauth=github&ticket=verified-proof');
-  await expect(callbackTab.getByText('GitHub (1)',{exact:true})).toBeVisible();
-  await expect(callbackTab.getByText('Google (1)',{exact:true})).toBeVisible();
+  const github=callbackTab.getByText('GitHub (1)',{exact:true});
+  await github.scrollIntoViewIfNeeded();
+  await expect(github).toBeInViewport({ratio:1});
+  await expect(callbackTab.getByText('Google (1)',{exact:true})).toBeInViewport({ratio:1});
   await expect(callbackTab.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
   await expect(callbackTab).toHaveURL(/\/portal$/);
 });

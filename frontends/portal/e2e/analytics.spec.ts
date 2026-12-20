@@ -59,9 +59,14 @@ test('trusted analytics starts with live users and expands all series in the tab
   await expect(chart.locator('svg path')).toHaveCount(10);
   await page.getByRole('button',{name:'1 hour',exact:true}).click();
   await expect.poll(()=>Number(queries.at(-1)?.get('end'))-Number(queries.at(-1)?.get('start'))).toBe(59);
-  await page.getByRole('button',{name:/View all 11/}).click();
   const table=page.getByTestId('analytics-table');
-  await expect(table.getByText('Japan',{exact:true})).toBeVisible();
+  const firstCountry=table.getByText('United States',{exact:true});
+  await page.getByRole('button',{name:/View all 11/}).click()
+    .then(()=>firstCountry.scrollIntoViewIfNeeded());
+  await expect(firstCountry).toBeInViewport({ratio:1});
+  const lastCountry=table.getByText('Japan',{exact:true});
+  await lastCountry.scrollIntoViewIfNeeded();
+  await expect(lastCountry).toBeInViewport({ratio:1});
   await expect(table.getByText('101',{exact:true})).toBeVisible();
   await expect(table.getByText('15',{exact:true})).toBeVisible();
   await expect(total).toHaveText('0');
