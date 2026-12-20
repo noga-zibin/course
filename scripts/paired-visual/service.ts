@@ -50,9 +50,11 @@ export function services(state){
       })};
       if(path.startsWith('/v2/'))return {items:[{...starter,id:'bundled-tictactoe',version:1}],next_cursor:null};
       if(path.startsWith('/messenger/inbox'))return {items:state==='calls-empty'?[]:state.startsWith('calls')?calls:feed,older:null,
-        summaries:{rooms:state==='messages'?{
-          [room.id]:{room:room.id,muted:false,unread:1,latest:feed[0].id,sender:'peer'},
-        }:{}}};
+        // Inbox updates merge into the cached summaries. Explicitly clear
+        // Ada's unread badge when leaving the unread inbox scenario.
+        summaries:{rooms:{
+          [room.id]:{room:room.id,muted:false,unread:state==='messages'?1:0,latest:feed[0].id,sender:'peer'},
+        }}};
       return {items:messages,older:null,room:active};
     },
     async request(method,path){
