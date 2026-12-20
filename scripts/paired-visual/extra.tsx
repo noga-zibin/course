@@ -106,7 +106,7 @@ export function Extra({state}){
     },
     suggestGames:async()=>[],refresh:noop,
   };
-  const p={account,categoryGames:{},accounts:[],authConfig:state==='signin'?{phone_login_enabled:true,email_login_enabled:true}:{},network:true,actions,baseUrl:'http://127.0.0.1:8734',
+  const p={account,categoryGames:{},accounts:[],authConfig:state==='signin'?{phone_login_enabled:true,email_login_enabled:true}:['messages','people-failed','thread','group'].includes(state)?{google_client_id:'visual-fixture'}:{},network:true,actions,baseUrl:'http://127.0.0.1:8734',
     notifications:items,locale:'en-US',chatDrafts:[],ready:true,
     notificationPrompt:true,notificationPromptReady:true,creationReminder:state==='prompt-match',
     profile:{id:'sample',notifications_enabled:state!=='preferences-off'},
@@ -123,7 +123,7 @@ export function Extra({state}){
        friend="" friendCode="" openInvite={noop} onCall={noop}/>:
      state.startsWith('prompt')?<NotificationPrompt/>:
      state.startsWith('report')?<Dialog visible title="Report a bug" onClose={noop}>
-       <BugReportForm p={p} screenshot={null} captureError={state==='report-screen'?'Screenshot unavailable':''}
+       <BugReportForm p={p} screenshot={null} captureError={state==='report-screen'?'Capture timed out. You can still send the report.':''}
          captured={{context:{},capturedAt:new Date().toISOString(),started:0,captureMs:0}}
          draft={{current:'The last move is hard to see.'}} inputRef={{current:null}} onClose={noop} onSent={noop} onFeedback={noop}/>
      </Dialog>:

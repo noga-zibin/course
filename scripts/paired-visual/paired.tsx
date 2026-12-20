@@ -85,6 +85,13 @@ export default function Paired(){
             await waitForLayout(()=>registered('Profile')&&registered('Message')&&
               registered('Audio')&&registered('Video'),'call details');
           }
+          if(command==='New chat'){
+            await waitForLayout(()=>registered('Inbox')&&registered('Delete imported contacts')&&
+              !registered('New chat')&&!registered('Open conversation'),'unselected recipient picker');
+          }
+          if(command==='Select'&&state==='messages'){
+            await waitForLayout(()=>registered('Open conversation'),'open conversation button');
+          }
           if(command==='New chat'||command==='New call'){
             await waitForLayout(()=>registered('Select')&&registered('Unblock'),'recipient list');
           }

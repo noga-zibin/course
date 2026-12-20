@@ -428,7 +428,7 @@ export function Store() {
           <TextInput accessibilityLabel={copyText('Search the shop')} placeholder={copyText('Search the shop')} value={query} onChangeText={setQuery} placeholderTextColor={colors.muted} style={[s.search,{flex:1,minWidth:0}]} autoCorrect={false}/>
           <Button compact secondary label={copyText('Filters')} expanded={filtersOpen} selected={activeFilters>0} onPress={()=>setFiltersOpen(true)}>{copyText('Filters')}{activeFilters?` · ${activeFilters}`:''}</Button>
         </View>
-        <Copy small muted>{copyText('{count} items',{count:visible.length})}{rarity!=='All'?` · ${copyText(rarity)}`:''}</Copy>
+        <Copy small muted>{visible.length===1?`${copyText('Total')} · 1`:copyText('{count} items',{count:visible.length})}{rarity!=='All'?` · ${copyText(rarity)}`:''}</Copy>
         <View style={[s.grid,{gap}]} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>{visible.map(renderItem)}</View>
         {wallet && !visible.length && <Copy muted>{copyText('No items found.')}</Copy>}
         </>}
@@ -447,7 +447,7 @@ export function Store() {
         </View>
         <View style={{gap:9}}><Copy style={{fontWeight:'700'}}>{copyText('Sort')}</Copy><Row>{([['rarity','Rarity'],['price-low','Price ↑'],['price-high','Price ↓'],['name','Name']] as const).map(([value,label])=><Button compact secondary key={value} selected={sort===value} onPress={()=>setSort(value)}>{copyText(label)}</Button>)}</Row></View>
         <Button secondary compact onPress={resetFilters}>{copyText('Reset filters')}</Button>
-        <Button label={copyText('Show items')} onPress={()=>setFiltersOpen(false)}>{copyText('Show {count} items',{count:visible.length})}</Button>
+        <Button label={copyText('Show items')} onPress={()=>setFiltersOpen(false)}>{visible.length===1?`${copyText('Show items')} (1)`:copyText('Show {count} items',{count:visible.length})}</Button>
       </View>
     </Dialog>
     <Dialog visible={Boolean(detail)} title={detail?.name||copyText('Item details')} onClose={()=>setDetail(null)} wide>

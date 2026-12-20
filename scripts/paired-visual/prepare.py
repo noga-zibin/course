@@ -29,6 +29,11 @@ cases = cases[:start]+cases[end:]
 icon = Image.new('RGBA',(32,32))
 for rect in [(2,13,29,18),(13,2,18,29)]:
     ImageDraw.Draw(icon).rectangle(rect,fill='#79eac2')
+# A configured web client offers Google import beside the native address book
+# equivalent. web.cjs supplies the offline identity SDK readiness marker.
+chat_context='account:guest?null:p.account,actions,myMatches:[match],'
+assert cases.count(chat_context)==1
+cases=cases.replace(chat_context,chat_context+"authConfig:{google_client_id:'visual-fixture'},")
 # Simulate a connection loss after the user has opened the confirmation.
 cases = cases.replace('function EdgeState({mode,p,match}){', '''function EdgeState({mode,p,match}){
   const [online,setOnline]=React.useState(true);

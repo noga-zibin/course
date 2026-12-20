@@ -8,6 +8,9 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
       if(process.env.SIZE!==size)continue;
       const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:size==='phone'?3:2,
         isMobile:size!=='laptop',reducedMotion:'reduce',hasTouch:size!=='laptop'});
+      // Show the real web contact import control without loading a remote SDK.
+      // The contact chooser scenarios supply in-memory names directly.
+      await context.addInitScript(()=>{window.google={accounts:{oauth2:{}}};});
       const page=await context.newPage();
       page.on('pageerror',error=>console.warn(error.message));
       await page.goto('http://127.0.0.1:8734/static/app/');

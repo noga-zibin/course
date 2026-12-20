@@ -13,6 +13,7 @@ for(const [state,text] of Object.entries({
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
     await page.goto('/portal?visual-case='+state);
     await expect(page.getByTestId('visual-case')).toContainText(text);
+    if(state==='ready')await expect(page.getByText('Allow and send',{exact:true})).toHaveCount(0);
     if(state==='graphics')await expect(page.locator('svg').first()).toBeVisible();
   });
 }

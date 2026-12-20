@@ -15,7 +15,6 @@ import {ReactionEmote} from './src/ui/ReactionEmote';
 import {REACTION_EMOTES} from './src/core/reactions';
 import {TurnClock} from './src/ui/TurnClock';
 import {Copy,Row,colors} from './src/ui/components';
-import {AIConfirmation} from './src/ui/AIConsent';
 
 const state=new URLSearchParams(location.search).get('visual-case');
 const context={
@@ -64,10 +63,7 @@ export default function Cases(){
     <View testID="visual-case" style={{flex:1,gap:12,padding:14,backgroundColor:colors.background}}>
       {state.startsWith('platform-')?<PlatformState/>:state.startsWith('seed-')?<SeedState/>:state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
         state==='ranked'||state==='unranked'?<GameLeaderboard gameId="tictactoe"/>:
-        state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:<>
-        <DailyPanel/>
-        {state==='ready'&&<AIConfirmation inline cancel={()=>{}} confirm={async()=>{}} busy={false}/>}
-      </>}
+        state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:<DailyPanel/>}
     </View>
   </Context.Provider></SafeAreaProvider>;
 }

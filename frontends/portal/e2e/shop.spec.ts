@@ -51,6 +51,10 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   await page.getByRole('textbox',{name:'Search the shop'}).fill('narwhal');
   const narwhal = page.getByTestId('store-item-avatar-animal-narwhal');
   await expect(page.locator('[data-testid^="store-item-avatar-"]')).toHaveCount(1);
+  await expect(page.getByText(/^Total · 1(?: · Rare)?$/)).toBeVisible();
+  await openFilters(page);
+  await expect(page.getByRole('button',{name:'Show items',exact:true})).toHaveText('Show items (1)');
+  await showItems(page);
   await narwhal.getByRole('button',{name:'Preview: Narwhal',exact:true}).click();
   await closeCompactPreview(page);
   await expect(page.getByTestId('store-preview').getByRole('img')).toHaveAttribute('src', /shop\/narwhal\.png/);
