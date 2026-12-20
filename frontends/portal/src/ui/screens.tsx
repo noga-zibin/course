@@ -520,6 +520,7 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
   };
   const cloudIdentity=bulkIdentity(false,identities);
   const multiplayer=multiplayerMatches(p.myMatches);
+  const loadingMatches=!!p.account&&p.network&&!p.matchIndexReady;
   const groups:Record<MatchSection,Match[]>={'your-turn':[],'opponent-turn':[],finished:[],waiting:[]};
   for(const match of multiplayer)groups[matchSection(match,cloudIdentity)].push(match);
   const turnLabels=useReadVisibleTurns(p,readable&&groups['your-turn'].length>0);
@@ -535,7 +536,7 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
     {!p.account&&<Button onPress={openAccount}>{t('ui.auth.log_in','Log in to see your matches')}</Button>}
 
     {p.account&&<Title small>{copyText('Multiplayer')}</Title>}
-    {p.account&&p.network&&!p.matchIndexReady ? (
+    {loadingMatches ? (
       <Copy muted accessibilityLiveRegion="polite">{t('ui.state.loading','Loading…')}</Copy>
     ) : <>
       {multiplayer.length>0?sections.map(section=>{
@@ -547,9 +548,9 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
           {matches.length?<MatchCarousel matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>:<Empty>{copyText("No matches here yet.")}</Empty>}
         </View>;
       }):p.account?<Empty>{copyText("No multiplayer matches yet.")}</Empty>:null}
-      <LocalMatchCarousels/>
-      {p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}
     </>}
+    <LocalMatchCarousels/>
+    {!loadingMatches&&p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}
     <Dialog visible={!!bulkConfirm} onClose={()=>setBulkConfirm(null)}
       title={leaving?copyText('Leave this match?'):single?copyText('Delete this match?'):copyText('Delete matches?')}>
       {single?<>

@@ -324,7 +324,7 @@ test('Store reward failures appear in their tabs after the wallet loads',async({
   }
 });
 
-for(const mode of ['welcome','result','bulk','remove','leave','record']){
+for(const mode of ['welcome','result','bulk','remove','leave','record','local-loading']){
   test('guest catalog and saved matches · '+mode,async({page})=>{
     await page.goto('/portal?visual-case=platform-saved-'+mode);
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
@@ -360,7 +360,14 @@ for(const mode of ['welcome','result','bulk','remove','leave','record']){
     const banner=page.getByTestId('daily-seed-banner');
     await banner.scrollIntoViewIfNeeded();
     await expect(banner).toContainText('practice attempt');
-    if(mode==='result'){
+    if(mode==='local-loading'){
+      const saved=page.getByTestId('match-card-local');
+      const open=saved.getByRole('button',{name:'Open match',exact:true});
+      await expect(page.getByText('Loading…',{exact:true})).toBeVisible();
+      await open.scrollIntoViewIfNeeded();
+      await expect(open).toBeInViewport({ratio:1});
+      await expect(open).toBeEnabled();
+    }else if(mode==='result'){
       await expect(page.getByTestId('game-stage').locator('svg').first()).toBeVisible();
       await expect(page.getByText('Finished',{exact:true}).first()).toBeVisible();
     }else if(mode==='remove'){

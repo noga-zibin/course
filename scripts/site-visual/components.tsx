@@ -236,6 +236,7 @@ function SavedCases({mode,p,match}){
   const game={...require('./src/core/bundled-tictactoe.json'),id:match.game_id,version:1};
   const record=mode==='record';
   const store={...p,game,games:[game],actions,network:!guest,account:guest?null:p.account,
+    matchIndexReady:mode!=='local-loading',
     cursors:{myMatches:record&&more?'older':null},
     presentation:{showSearch:false},gameCategories:[],popularGames:[game],catalogRowsReady:true,
     myMatches:mode==='leave'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
