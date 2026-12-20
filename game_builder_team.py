@@ -26,6 +26,10 @@ CASE = record(mechanic={"type": "integer", "minimum": 1, "maximum": checks.MAX_M
               seed={"type": "integer", "minimum": 0, "maximum": 4294967295},
               players={"type": "integer", "minimum": 1, "maximum": 10}, script=TEXT)
 SUITE = record(cases={"type": "array", "items": CASE}, defect=TEXT, missing_evidence=TEXT)
+SETUP_PATCH = record(setups={"type": "array", "items": {"type": "integer", "minimum": 1},
+                              "minItems": 1, "maxItems": checks.MAX_CASES}, find=TEXT, replace=TEXT)
+REPAIR_SETUPS = record(**SUITE["properties"],
+                       patches={"type": "array", "items": SETUP_PATCH, "maxItems": checks.MAX_CASES})
 FIX_CASE = record(replacement=CASE, defect=TEXT, missing_evidence=TEXT)
 AUDIT_CASE = record(
     decision={"type": "string", "enum": ["current_game_defect", "stale_test", "uncertain"]},
@@ -286,6 +290,29 @@ def diagnostic(report):
 def logic_fields(draft):
     return {k: v for k, v in draft.items() if k in
             ("name", "rules", "allowed_player_counts", "all_state_public", "server_code", "unit_tests")}
+
+
+def patch_setups(flagged, patches):
+    """Expand exact edits only against the reviewer's disqualified fixtures."""
+    if not isinstance(patches, list) or len(patches) > checks.MAX_CASES:
+        raise ValueError("Supply a list of at most 60 setup patches.")
+    edited = {}
+    for patch in patches:
+        targets, find, replacement = patch["setups"], patch["find"], patch["replace"]
+        if (not isinstance(targets, list) or not 1 <= len(targets) <= len(flagged)
+                or not isinstance(find, str) or not find or not isinstance(replacement, str)
+                or len(replacement.encode()) > 8192):
+            raise ValueError("Supply setup indices, exact nonempty find and a bounded replacement.")
+        for index in targets:
+            if type(index) is not int or not 1 <= index <= len(flagged) or index in edited:
+                raise ValueError("Use each 1-based invalid_setups index once at most.")
+            case = flagged[index - 1]
+            text = case["script"]
+            at = text.find(find)
+            if at < 0 or text.find(find, at + 1) >= 0:
+                raise ValueError(f"Select one unique match in invalid_setups item {index}.")
+            edited[index] = {**case, "script": text.replace(find, replacement, 1)}
+    return [edited[i] for i in sorted(edited)]
 
 
 def bind_replay(case, example):
@@ -582,6 +609,7 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
         elif additions and self.invalid_fixtures:
             replacing = [case for i, case in enumerate(original, 1) if i in self.invalid_fixtures]
             previous = [case for i, case in enumerate(original, 1) if i not in self.invalid_fixtures]
+        suite_schema = REPAIR_SETUPS if not rebuild and len(replacing) > 1 else SUITE
         cases, failed, audited = [], None, False
         if resume:
             # This is work in progress, never evidence. A fresh tester can fix
@@ -624,7 +652,8 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
             if result["defect"].strip():
                 raise SuiteFailure("Mechanics specialist found a rules defect: " + result["defect"][:1400])
             if gap := result.get("missing_evidence", "").strip():
-                if not (result.get("cases") or (failed and result.get("replacement")) or (audited and previous)):
+                if not (result.get("cases") or result.get("patches") or (failed and result.get("replacement"))
+                        or (audited and previous)):
                     raise EvidenceGap("Missing acceptance evidence: " + gap[:1400])
                 # Replay proposed evidence and keep unresolved concerns visible
                 # to the fresh reviewer. Never bypass a missing checklist item.
@@ -638,7 +667,8 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                     if audited and attempts == 1 and not result["cases"]:
                         completed = previous
                         return None
-                    cases = previous + [bind_replay(case, self.example) for case in result["cases"]]
+                    patched = patch_setups(replacing, result.get("patches", [])) if suite_schema is REPAIR_SETUPS else []
+                    cases = previous + [bind_replay(case, self.example) for case in patched + result["cases"]]
                 if len(cases) > max_cases:
                     raise ValueError(f"Use at most {max_cases} cases including retained cases.")
                 if len(cases) == len(previous) or any(case in previous for case in cases[len(previous):]):
@@ -704,7 +734,7 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
             if failed:
                 return ("Correct only this failing case or explain a real rules defect. Preserve its intent. "
                         + detail + "\nCase: " + encode(cases[failed - 1]), FIX_CASE)
-            return ("Test failure. Correct test mistakes or explain a real rules defect. " + detail, SUITE)
+            return ("Test failure. Correct test mistakes or explain a real rules defect. " + detail, suite_schema)
 
         instructions = TESTS + "\n" + checks.CASE_INSTRUCTIONS
         context = {"plan": plan, "rules": logic_fields(draft), "sample_play": self.example}
@@ -778,6 +808,13 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                                  "intent. Check conservation from the actual initial state and compute the "
                                  "expected effects independently. All other cases are retained.")
                 context["invalid_setups"] = replacing
+                if suite_schema is REPAIR_SETUPS:
+                    instructions += (
+                        "\nFor repeated setup corrections prefer patches. Each specifies setups (1-based "
+                        "indices WITHIN invalid_setups, not the full suite), find (unique literal script "
+                        "substring) and replace. Use each index at most once. Preserve triggers and assertions. "
+                        "The host copies the rest of each patched case. In cases supply full replacements "
+                        "only for unpatched setups plus any new evidence. Use [] for unused lists.")
         if audited and not failed:
             instructions += ("\nThe host completed the initial suite. Audit existing_cases against the "
                              "rules and supply only additional cases for missing essential evidence. "
@@ -789,7 +826,7 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                              "The host retains and reruns all other cases. Report a concrete defect if present.")
             context.update(failing_case=cases[failed - 1], case_number=failed)
         try:
-            self.specialist("tests", instructions, context, FIX_CASE if failed else SUITE,
+            self.specialist("tests", instructions, context, FIX_CASE if failed else suite_schema,
                             advance=run, probe=probe, paired_specialist=bool(section))
         except (EvidenceGap, TransientBuildError) as exc:
             if isinstance(exc, TransientBuildError):
@@ -821,6 +858,9 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
             retained = [i for i in range(1, len(original) + 1) if i not in rebuild]
             self.invalid_fixtures = {i for i, old in enumerate(retained, 1) if old in self.invalid_fixtures}
         else:
+            if replacing:
+                self.prior_findings.append({"area": "tests", "invalid_setups": replacing,
+                                            "replacement_cases_start": len(previous) + 1})
             self.invalid_fixtures.clear()
         self.cases = completed
 

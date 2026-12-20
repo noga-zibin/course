@@ -680,6 +680,49 @@ def test_only_actual_reviewed_fixtures_can_be_replaced(monkeypatch, flag):
     assert build.cases == expected and build.authorized == team.digest(draft)
 
 
+def test_shared_fixture_correction_is_scoped_replayed_and_reviewed(monkeypatch):
+    cases = [{"script": f"setup {i}; check {i}", "kind": "edge", "mechanic": 1, "seed": i}
+             for i in range(4)]
+    expected = [cases[0], cases[2], *[{**cases[i], "script": f"fixed {i}; check {i}"} for i in (1, 3)]]
+    runs = []
+
+    def respond(instructions, prompt, **options):
+        data = json.loads(prompt)
+        if options["schema"] is team.REPAIR_SETUPS:
+            assert data["invalid_setups"] == cases[1::2]
+            with pytest.raises(ValueError, match="unique"):
+                team.patch_setups(data["invalid_setups"], [{"setups": [1], "find": "1", "replace": "0"}])
+            for targets, find, error in [([1, 1], "setup", "once"), ([3], "setup", "index"),
+                                         ([2, 1], "setup", None)]:
+                response = options["advance"](json.dumps({
+                    "patches": [{"setups": targets, "find": find, "replace": "fixed"}],
+                    "cases": [], "defect": ""}))
+                if error:
+                    assert error in response[0] and response[1] is team.REPAIR_SETUPS
+                else:
+                    assert response is None
+            return "{}"
+        approved = data["cases"] == expected
+        if approved:
+            assert data["prior_findings"][-1]["invalid_setups"] == cases[1::2]
+        return json.dumps({"approved": approved, "repair": "none" if approved else "tests",
+                           "findings": [] if approved else ["Fix stale setup"], "evidence": ["checked"],
+                           "invalid_fixtures": [] if approved else [2, 4]})
+
+    def verify(draft, mechanics, suite, *, ui=False):
+        runs.append((ui, suite))
+        return {"ok": True, "evidence": [{"case": i, "fixture": {}} for i in (2, 4)]}
+
+    monkeypatch.setattr(team.checks, "verify", verify)
+    build = host(respond)
+    build.lock({"mechanics": ["Required choice"]})
+    build.cases = cases
+    draft = {"declarative_ui": {"strings": {}}}
+    build.review(draft, {})
+    assert runs == [(True, cases), (False, expected), (True, expected)]
+    assert build.authorized == team.digest(draft)
+
+
 @pytest.mark.parametrize("after_suite", [False, True])
 def test_interrupted_tester_resumes_the_same_rules_and_preserves_an_audit(monkeypatch, after_suite):
     calls = []

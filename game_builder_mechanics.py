@@ -62,7 +62,11 @@ Keep all invariants including counts, ownership, resources and prior scores. Bef
 submitting, cross-check the complete legal choices and all recorded history against
 this position. Trace each transfer, removal and score to its recorded owner and check
 that any preceding action was legal given mandatory alternatives. Derive related
-fields together. Prefer replaying a real preceding move over inventing history.
+fields together. Audit every field inherited from start.state. When moving or
+reassigning objects, rebuild or clear dependent setup records, remembered facts,
+cached summaries and visibility for all seats and spectators. Repeat this audit
+when a rules change starts reading a previously unused field. Prefer replaying
+a real preceding move over inventing history.
 The host will label this synthetic. Do not set the result, winner or consequence you are testing.
 Explicitly play the triggering move from before, then assert the actual result.
 Edge cases and probes can additionally yield up to four {reject:...} checks of
