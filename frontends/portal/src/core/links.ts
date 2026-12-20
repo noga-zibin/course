@@ -54,6 +54,8 @@ export function playerLink(raw: string, baseUrl: string): PlayerLink | null {
     if (id && /^[A-Za-z0-9_-]{1,128}$/.test(id)) return {kind, id};
   }
   const screen = url.hash.slice(1);
+  if (screen === 'daily-seed' || screen === 'daily-challenge') return {kind:'screen',id:'games'};
+  if (screen === 'achievements') return {kind:'screen',id:'record'};
   if (['games', 'matches', 'local', 'chats', 'calls', 'store', 'daily-seed', 'streak', 'leaderboard', 'record', 'build', 'feedback', 'approvals', 'analytics'].includes(screen)) return {kind: 'screen', id: screen as 'games' | 'matches' | 'local' | 'chats' | 'calls' | 'store' | 'daily-seed' | 'streak' | 'leaderboard' | 'record' | 'build' | 'feedback' | 'approvals' | 'analytics'};
   // A bare web Portal address and retired destinations open the catalog.
   return screen || url.protocol !== 'buildplay:' ? {kind: 'screen', id: 'games'} : null;

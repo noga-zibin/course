@@ -131,7 +131,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   let reference:{x:number;y:number;gap:number}|undefined;
   let current='games';
-  for(const id of ['matches','chats','calls','games','store','build','daily-seed','streak','leaderboard','record','approvals','analytics']){
+  for(const id of ['matches','chats','calls','games','store','build','streak','record','approvals','analytics']){
     await openMatchMenu(page);
     await expect(page.getByTestId('header-'+current)).toHaveAttribute('aria-current','page');
     const item=page.getByTestId('header-'+id);
@@ -140,19 +140,21 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     await showFully(item);
     await item.click().then(async()=>{
       if(id==='games')await waitForAccountCatalog(page);
-      if(id==='daily-seed'){
+      if(id==='games'){
         await page.getByTestId('daily-seed-card').locator('img').first().evaluate((img:HTMLImageElement)=>img.decode());
         await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
       }
-      if(id==='leaderboard'){
+      if(id==='streak'){
+        await page.getByRole('button',{name:'Global · Leaderboard',exact:true}).click();
         const portraits=page.locator('[data-testid^="leaderboard-entry-rank-"]').getByTestId('player-picture').locator('img');
         await expect.poll(()=>portraits.count()).toBe(entries.length);
         await portraits.evaluateAll(nodes=>Promise.all(nodes.map(node=>(node as HTMLImageElement).decode())));
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toBeInViewport({ratio:1});
+        await page.getByRole('button',{name:'Challenges & Rankings',exact:true}).click();
       }
       if(id==='analytics')await expect(page.getByText('No data in this time range.',{exact:true})).toBeVisible();
     });
-    const heading=page.getByRole('heading',{name:name!,exact:true});
+    const heading=page.getByRole('heading',{name:id==='record'?'My Achievements':name!,exact:true});
     await expect(heading).toBeInViewport();
     await expect(page.getByRole('button',{name:'Menu',exact:true})).toHaveCount(1);
     for(const control of ['toolbar-brand','bug-report-button','toolbar-notifications','toolbar-account']){

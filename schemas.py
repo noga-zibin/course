@@ -247,6 +247,7 @@ class UserOut(PublicAppearance):
 
 
 class UserActivityOut(UserOut):
+    showcased_badges: list[str] = []
     online: bool | None
     blocked_by_you: bool | None
     current_match: CurrentMatchOut | None
@@ -278,6 +279,8 @@ class DailySeedTodayOut(BaseModel):
     game_version: int
     game_name: str
     seed: int
+    participants: int
+    reset_at: str
     prize_pool_tokens: int
     prizes: list[int]
     status: str
@@ -298,6 +301,7 @@ class DailySeedStartOut(DailySeedTodayOut):
 
 
 class DailySeedEntryOut(PublicAppearance):
+    is_friend: bool = False
     rank: int
     user_id: str
     display_name: str
@@ -379,6 +383,10 @@ class StoreLookRequest(_Request):
 class StorePurchaseRequest(_Request):
     item_id: str
     idempotency_key: str = ""
+
+
+class ShowcaseRequest(_Request):
+    badges: list[str]
 
 
 class PassClaimRequest(_Request):

@@ -36,6 +36,13 @@ def day_of(moment: dt.datetime) -> dt.date:
     return moment.astimezone(ZoneInfo(TIMEZONE)).date()
 
 
+def reset_at(day: str) -> str:
+    from zoneinfo import ZoneInfo
+
+    tomorrow = dt.date.fromisoformat(day) + dt.timedelta(days=1)
+    return dt.datetime.combine(tomorrow, dt.time(), ZoneInfo(TIMEZONE)).isoformat()
+
+
 def day_string(day: dt.date) -> str:
     return day.isoformat()
 

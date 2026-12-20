@@ -21,6 +21,7 @@ export type GameCarousel = 'recentGames' | 'popularGames' | CategoryCarousel;
 export type GameCategory = {id: string; title: string; titles?: Record<string,string>; custom?: boolean; has_games?: boolean};
 export type MatchDeletion = {done: number; total: number; deleted: number; failures: number; running: boolean};
 export interface PublicAppearance {
+  showcased_badges?: string[];
   picture_url?: string;
   frame?: string;
   name_color?: string;

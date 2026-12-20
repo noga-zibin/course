@@ -578,3 +578,26 @@ def test_rankings_use_the_visible_avatar_and_do_not_expose_the_original_picture(
         assert entry["picture_url"] == "/static/avatars/shop/capybara.png"
         assert "original_picture_url" not in entry
     assert api.ok("GET", f"/users/{player}", as_user=player)["original_picture_url"] == user.picture_url
+
+
+def test_badges_are_earned_before_claim_and_only_earned_badges_can_be_featured():
+    api = Api()
+    alice, bob = api.new_user("alice"), api.new_user("bob")
+    platform = api.platform
+    player = replace(platform._store.get_user(alice), friend_ids=frozenset({bob}))
+    platform._store.put_user(player)
+    _finish(platform, match_id="badge", game_id="tic-tac-toe", winner=player,
+            loser=platform._store.get_user(bob))
+    record = api.ok("GET", "/me/record", as_user=alice)
+    badges = {b["id"]: b for b in record["badges"]}
+    assert not any("streak" in key for key in badges)
+    assert badges["first-match"]["done"] and not badges["first-match"]["claimed"]
+    assert badges["play-friend"]["earned_on"]
+    assert badges["ten-matches"]["progress"] == 1
+    path = "/me/achievements/showcase"
+    selected = ["first-win", "first-match", "play-friend"]
+    assert api.ok("POST", path, as_user=alice, json={"badges": selected})["showcased_badges"] == selected
+    for invalid in [["ten-matches"], selected + ["first-win"], ["first-match"] * 2]:
+        assert api.request("POST", path, as_user=alice, json={"badges": invalid}).status_code == 400
+    assert api.ok("GET", f"/users/{alice}?activity=true", as_user=bob)["showcased_badges"] == selected
+    assert api.ok("POST", path, as_user=alice, json={"badges": []})["showcased_badges"] == []

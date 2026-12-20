@@ -9,7 +9,7 @@ import type {LeaderboardData, LeaderboardEntry} from '../core/feature-bundle';
 // The leaderboard screen: global rankings, or the friends board (players the
 // caller has played with or invited). Data comes from GET /leaderboard only.
 export function Leaderboard() {
-  const {p, openAccount} = useApp();
+  const {p, openAccount,navigate} = useApp();
   const [scope, setScope] = useState<'global' | 'friends'>('global');
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [showDetails, setShowDetails] = useState(false);
@@ -49,6 +49,7 @@ export function Leaderboard() {
   };
 
   return <View style={s.page}>
+    <Row><Button secondary compact onPress={()=>navigate('streak')}>{copyText('Challenges & Rankings')}</Button></Row>
     <Choices
       label={copyText('Leaderboard')}
       value={scope}

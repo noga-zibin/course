@@ -1,3 +1,4 @@
+import {requirement, reward} from './achievementLabels';
 import React, {useEffect, useRef, useState} from 'react';
 import {Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions} from 'react-native';
 import {Button, Card, Copy, Dialog, Notice, Row, Title, colors, usePendingAction} from './components';
@@ -118,7 +119,7 @@ export function Store() {
   },[scope,looksKey]);
   useEffect(()=>{
     let active=true;setPass(null);setPassError('');
-    if(me)p.actions.request('GET','/me/record').then(record=>{if(active)setPass(record.pass);}).catch(()=>{if(active)setPassError(copyText('Could not load pass rewards.'));});
+    if(me)p.actions.request('GET','/me/record').then(record=>{if(active)setPass(record.pass);}).catch(()=>{if(active)setPassError(copyText('Could not load rewards.'));});
     return()=>{active=false;};
   },[scope,passVersion]);
   useEffect(()=>{
@@ -265,7 +266,7 @@ export function Store() {
       <Text style={[s.itemName,small&&{fontSize:14,minHeight:34}]} numberOfLines={2}>{item.name}</Text>
       <View style={s.itemFoot}>
         <Copy small muted style={{textAlign:'center'}}>{isWorn?copyText('Wearing'):isOwned ? copyText('Owned') : priceLabel(item.price)}</Copy>
-        {passTier(item)&&<Pressable accessibilityRole="button" onPress={()=>setCategory('rewards')}><Copy small style={{fontSize:10,textAlign:'center',color:colors.blue}}>{copyText('Also earn with the pass')}</Copy></Pressable>}
+        {passTier(item)&&<Pressable accessibilityRole="button" onPress={()=>setCategory('rewards')}><Copy small style={{fontSize:10,textAlign:'center',color:colors.blue}}>{copyText('Also available as a reward')}</Copy></Pressable>}
         <Button compact secondary disabled={pending} selected={isPreview} label={`${copyText('Preview')}: ${item.name}`} onPress={() => previewItem(item)}>{copyText('Preview')}</Button>
         {!isOwned ? <Button compact disabled={!canAfford || pending} onPress={() => change('POST', item)}>{copyText('Buy')}</Button>
           : isWorn ? <Button compact secondary disabled={pending} onPress={() => change('DELETE', item)}>{t('ui.store.take_off', {}, 'Take off')}</Button>
@@ -308,16 +309,16 @@ export function Store() {
     </View>
   </View>;
   const renderRewards=()=> <View testID="store-rewards" style={{gap:12}}>
-    <Row><View style={{flex:1,gap:5}}><Title small>{copyText('Earn with your pass')}</Title><Copy small muted>{copyText('Earn cosmetics through your lifetime goals. View all milestones and token rewards in My record.')}</Copy></View><Button secondary compact onPress={()=>navigate('record')}>{copyText('View full pass')}</Button></Row>
+    <Row><View style={{flex:1,gap:5}}><Title small>{copyText('Milestone rewards')}</Title><Copy small muted>{copyText('Earn cosmetics through achievements and streak milestones.')}</Copy></View><Button secondary compact onPress={()=>navigate('record')}>{copyText('Achievements')}</Button></Row>
     {passError?<View style={{gap:8}}><Notice error>{passError}</Notice><Button secondary compact onPress={()=>setPassVersion(value=>value+1)}>{copyText('Try again')}</Button></View>:!pass?<Copy muted>{copyText('Loading…')}</Copy>:(['wins','games','streaks'] as const).map(group=>{
       const tiers=pass.tiers.filter(tier=>Boolean(tier.reward_item_id)).filter(tier=>(tier.id.includes('win')?'wins':tier.id.includes('streak')?'streaks':'games')===group).sort((a,b)=>a.target-b.target);
       return tiers.length?<View key={group} testID={`store-pass-group-${group}`} style={{gap:10}}><Title small>{copyText(group==='wins'?'Wins':group==='games'?'Game variety':'Streaks')}</Title>{tiers.map(tier=>{
       const item=catalog.find(item=>item.id===tier.reward_item_id);
       return <Card key={tier.id} testID={`store-pass-${tier.id}`} style={{gap:10,padding:16}}>
-        <Row>{item?.kind==='avatar'&&<Image source={{uri:absolute(item.picture,p.baseUrl)}} accessibilityLabel={item.name} style={{width:64,height:64,borderRadius:32}}/>}{item?.kind==='frame'&&<CosmeticFrame id={item.id} size={64}><PreviewAvatar uri={picture} label={name} size={64}/></CosmeticFrame>}<View style={{flex:1,gap:5}}><Copy style={{fontWeight:'700'}}>{copyText(tier.name)}</Copy><Copy small muted>{copyText(tier.reward_name)} · {tier.progress}/{tier.target}</Copy></View></Row>
+        <Row>{item?.kind==='avatar'&&<Image source={{uri:absolute(item.picture,p.baseUrl)}} accessibilityLabel={item.name} style={{width:64,height:64,borderRadius:32}}/>}{item?.kind==='frame'&&<CosmeticFrame id={item.id} size={64}><PreviewAvatar uri={picture} label={name} size={64}/></CosmeticFrame>}<View style={{flex:1,gap:5}}><Copy style={{fontWeight:'700'}}>{requirement(tier)}</Copy><Copy small muted>{reward(tier)} · {tier.progress}/{tier.target}</Copy></View></Row>
         <View style={{height:5,backgroundColor:colors.border,borderRadius:4}}><View style={{width:`${Math.min(100,100*tier.progress/Math.max(1,tier.target))}%`,height:5,backgroundColor:colors.accent,borderRadius:4}}/></View>
         {tier.claimed?<Copy small style={{color:colors.accent}}>{copyText('Claimed')}</Copy>:<Button compact disabled={!tier.done||pending||!p.network} onPress={()=>claim(tier.id)}>{copyText(tier.done?'Claim reward':'Keep playing')}</Button>}
-        {!tier.claimed&&item&&owned.has(item.id)&&<Copy small muted>{copyText('Already owned: the pass awards its token value instead.')}</Copy>}
+        {!tier.claimed&&item&&owned.has(item.id)&&<Copy small muted>{copyText('Already owned. Collect its token value instead.')}</Copy>}
       </Card>;
     })}</View>:null;})}
   </View>;
@@ -435,7 +436,7 @@ export function Store() {
     </View>}
     <Dialog visible={moreOpen} title={copyText('More from the shop')} onClose={()=>setMoreOpen(false)}>
       <View testID="store-more-menu" style={{gap:10}}>
-        {([['looks','Saved looks'],['owned','Owned'],['collections','Collections'],['rewards','Pass rewards']] as const).map(([value,label])=><Button key={value} secondary onPress={()=>{setCategory(value);setQuery('');setRarity('All');setMoreOpen(false);}}>{copyText(label)}</Button>)}
+        {([['looks','Saved looks'],['owned','Owned'],['collections','Collections'],['rewards','Milestone rewards']] as const).map(([value,label])=><Button key={value} secondary onPress={()=>{setCategory(value);setQuery('');setRarity('All');setMoreOpen(false);}}>{copyText(label)}</Button>)}
       </View>
     </Dialog>
     <Dialog visible={filtersOpen} title={copyText('Filters & sort')} onClose={()=>setFiltersOpen(false)}>
@@ -457,7 +458,7 @@ export function Store() {
         <View style={{alignItems:'center'}}>{renderLook(52,detail)}<Copy small muted>{copyText('Profile size')}</Copy></View>
         <Button disabled={pending} onPress={()=>{setDetail(null);previewItem(detail);}}>{copyText('Try in my look')}</Button>
         <Button secondary onPress={()=>favorite(detail)}>{copyText(favoriteSet.has(detail.id)?'Remove favorite':'Save favorite')}</Button>
-        {passTier(detail)&&<Button secondary onPress={()=>{setCategory('rewards');setDetail(null);}}>{copyText('Earn with the pass')}</Button>}
+        {passTier(detail)&&<Button secondary onPress={()=>{setCategory('rewards');setDetail(null);}}>{copyText('Milestone rewards')}</Button>}
       </View>}
     </Dialog>
     <Dialog visible={reviewOpen} title={copyText('Review your look')} onClose={()=>setReviewOpen(false)} wide>

@@ -1,3 +1,4 @@
+import {Showcase} from './Badges';
 import React, {createContext, useContext, useEffect, useState} from 'react';
 import {AppState, Platform} from 'react-native';
 import {visibleErrorMessage} from '../core/account-scope';
@@ -7,6 +8,7 @@ import {useApp} from './context';
 import {usePresenceRefresh} from './Presence';
 
 type Activity = {
+  showcased_badges?: string[];
   online?: boolean | null;
   blocked_by_you?: boolean | null;
   current_match?: {id: string; game_name: string} | null;
@@ -84,6 +86,7 @@ export function PlayerMatchActivity({id, onOpen, showOnline = false, onBlock}: {
   }, [api, id, p.network, p.messengerAvailable]);
   const match = activity?.current_match;
   return <>
+    <Showcase ids={activity?.showcased_badges}/>
     {error && showOnline && <Notice error>{error}</Notice>}
     {showOnline && activity?.online != null && <Copy muted>{copyText(activity.online ? 'Online' : 'Offline')}</Copy>}
     {match && <Button compact secondary disabled={!p.network} onPress={() => run(async () => {

@@ -141,6 +141,7 @@ def record(state: dict | None, today: dt.date, events: dict[str, int],
     if done and moved and state["last_day"] != today.isoformat():
         state["streak"] += 1
         state["last_day"] = today.isoformat()
+        state["activity"] = sorted(set(state.get("activity", [])) | {today.isoformat()})[-7:]
         state["best"] = max(state["best"], state["streak"])
         if state["streak"] % FREEZE_EVERY_DAYS == 0:
             state["freezes"] = min(MAX_FREEZES, state["freezes"] + 1)
@@ -180,6 +181,7 @@ def view(state: dict | None, today: dt.date) -> dict:
         until = (_day(state["lost_day"]) + dt.timedelta(days=REVIVE_WINDOW_DAYS)).isoformat()
     return {
         "day": today.isoformat(),
+        "activity": state.get("activity", []),
         "streak": state["streak"],
         "best_streak": state["best"],
         "counted_today": state["last_day"] == today.isoformat(),
@@ -209,6 +211,7 @@ def merge(first: dict | None, second: dict | None, today: dt.date) -> dict:
     a, b = roll(first, today), roll(second, today)
     keep, other = sorted((a, b), key=lambda state: (state["streak"], state["last_day"] or ""), reverse=True)
     merged = dict(keep)
+    merged["activity"] = sorted(set(a.get("activity", [])) | set(b.get("activity", [])))[-7:]
     merged["best"] = max(a["best"], b["best"])
     merged["freezes"] = max(a["freezes"], b["freezes"])
     merged["paid"] = sorted(set(a.get("paid", ())) | set(b.get("paid", ())))
@@ -234,6 +237,7 @@ def merge(first: dict | None, second: dict | None, today: dt.date) -> dict:
     if merged["done"] and merged["progress"]["moves"] and merged["last_day"] != today.isoformat():
         merged["streak"] += 1
         merged["last_day"] = today.isoformat()
+        merged["activity"] = sorted(set(merged["activity"]) | {today.isoformat()})[-7:]
         merged["best"] = max(merged["best"], merged["streak"])
         if merged["streak"] % FREEZE_EVERY_DAYS == 0 and other["last_day"] != today.isoformat():
             merged["freezes"] = min(MAX_FREEZES, merged["freezes"] + 1)

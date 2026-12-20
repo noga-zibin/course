@@ -116,6 +116,7 @@ from game_platform.schemas import (
     StoreLookRequest,
     AvatarChoiceRequest,
     PassClaimRequest,
+    ShowcaseRequest,
     GameRatingsOut,
 )
 from game_platform.service import (
@@ -779,6 +780,11 @@ def my_record(platform: Platform, caller_id: CallerId) -> dict:
     return platform.my_record(caller_id=caller_id)
 
 
+@router.post("/me/achievements/showcase")
+def showcase(platform: Platform, caller_id: CallerId, body: ShowcaseRequest) -> dict:
+    return platform.showcase(caller_id=caller_id, badges=body.badges)
+
+
 @router.post("/me/pass/claim")
 def claim_pass_tier(platform: Platform, caller_id: CallerId, body: PassClaimRequest) -> dict:
     """Claims one finished pass tier; returns the updated record."""
@@ -946,7 +952,7 @@ def get_user(platform: Platform, user_id: str, caller_id: OptionalCallerId, resp
         from game_platform.messenger import player_activity
 
         online, current_match, blocked_by_you = player_activity(platform, caller_id, user.id)
-    return UserActivityOut(**result.model_dump(), online=online, current_match=current_match,
+    return UserActivityOut(**result.model_dump(), showcased_badges=list(user.showcased_badges), online=online, current_match=current_match,
                            blocked_by_you=blocked_by_you)
 
 

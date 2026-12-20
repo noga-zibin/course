@@ -43,6 +43,7 @@ def test_streaks_freezes_and_revival():
     state, _ = engagement.record(None, DAY, {"people_win": 1})
     assert state["streak"] == 0  # a win that lands while away is not a visit
     week = streak_of(7)
+    assert engagement.view(week, later(8))["activity"] == [later(i).isoformat() for i in range(7)]
     assert week["streak"] == 7 and week["freezes"] == 1
     assert engagement.view(week, later(8))["streak"] == 7  # the freeze covers a day
     lost = engagement.view(streak_of(3), later(4))

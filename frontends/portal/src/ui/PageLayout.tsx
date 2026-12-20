@@ -1,7 +1,7 @@
 import React, {type ReactNode} from 'react';
 import {Platform, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {getDirection} from '../platform/i18n';
+import {copyText, getDirection} from '../platform/i18n';
 import {colors, pagePadding, Title} from './components';
 import {ChatViewport} from './ChatViewport';
 import {pageLabels} from './pageLabels';
@@ -56,7 +56,7 @@ export function PageLayout({toolbar,headerHeight,page,children,overlays,callHeig
 export function PageContent({page,children}: {page: Page; children: ReactNode}) {
   const padding = pagePadding(useWindowDimensions().width);
   return <View testID="page-content" style={[styles.column,{padding,paddingTop:padding+pageGap,gap:pageGap}]}>
-    <View testID="page-title"><Title>{pageLabels[page]()}</Title></View>
+    <View testID="page-title"><Title>{page==='record'?copyText('My Achievements'):pageLabels[page]()}</Title></View>
     {children}
   </View>;
 }

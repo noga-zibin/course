@@ -321,6 +321,8 @@ def test_day_is_created_once_with_pinned_game_and_seed():
     assert first["status"] == "not_played"
     assert first["prize_pool_tokens"] == 60
     assert first["prizes"] == [30, 20, 10]
+    assert first["participants"] == 0
+    assert first["reset_at"] == "2026-06-16T00:00:00-04:00"
 
 
 def test_no_eligible_game_raises():
@@ -386,6 +388,7 @@ def test_verified_results_rank_streak_and_board():
     view = platform.daily_seed_today(caller_id=strong.id)
     assert view["status"] == "ranked"
     assert view["result"]["kind"] == "win"
+    assert view["participants"] == 3
     assert view["result"]["rank"] == 1
     assert view["streak"] == {"current": 1, "best": 1}
     # A used-up attempt no longer counts as ranked when started again.

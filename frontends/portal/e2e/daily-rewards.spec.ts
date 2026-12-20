@@ -78,11 +78,14 @@ test('My record only fetches account data when signed in', async ({page, request
   const firstTier=page.getByTestId('pass-tier-first-match');
   await showFully(firstTier);
   await expect(firstTier).toBeInViewport({ratio:1});
-  await expect(firstTier.getByText('Locked',{exact:true})).toBeInViewport({ratio:1});
-  // Jumping straight to By game leaves the middle of the Pass uncaptured.
+  await expect(firstTier.getByText('0/1',{exact:true})).toBeInViewport({ratio:1});
+  await firstTier.click();
+  await expect(page.getByRole('dialog').getByText('Locked',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(page.getByTestId('pass-tier-three-day-streak')).toHaveCount(0);
   const tiers=page.getByTestId(/^pass-tier-/);
-  await expect(tiers).toHaveCount(record.pass.tiers.length);
-  for(const tier of record.pass.tiers){
+  await expect(tiers).toHaveCount(record.badges.length);
+  for(const tier of record.badges){
     const row=page.getByTestId('pass-tier-'+tier.id);
     await row.scrollIntoViewIfNeeded();
     await expect(row).toBeInViewport({ratio:1});

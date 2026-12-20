@@ -1,5 +1,9 @@
 """Run a single report version through the existing leased, isolated Build queue."""
+import datetime as dt
+from dataclasses import replace
 import json
+
+from game_platform import achievements, core_rewards
 import secrets
 import time
 
@@ -209,6 +213,19 @@ class ReportBuild:
                 previous = active["stage"]
                 if "reviewed_hash" in changes:
                     changes["reviewed_lease"] = active["lease"]
+                # A new design has a draft name and no existing game. Editing
+                # a catalog game never grants authorship to the requester.
+                designing = stage == "designing" and changes.get("draft_name")
+                publishing = stage == "ready" and changes.get("game_id") and report.get("draft_name")
+                if (designing or publishing) and report.get("reporter_user_id") and not report.get("automatic"):
+                    user = self.store.get_user(report["reporter_user_id"])
+                    if user and not user.replaced_by_user_id and not user.deletion_started_at:
+                        day = core_rewards.day_ny(dt.datetime.now(dt.timezone.utc))
+                        user = achievements.award(user, day, "design")
+                        if publishing:
+                            ids = tuple(dict.fromkeys((*user.created_game_ids, changes["game_id"])))
+                            user = achievements.award(replace(user, created_game_ids=ids), day, "publish")
+                        self.store.put_user(user)
                 if changes.get("game_id"):
                     if report.get("game_id") and report["game_id"] != changes["game_id"]:
                         raise BuildDeleted()

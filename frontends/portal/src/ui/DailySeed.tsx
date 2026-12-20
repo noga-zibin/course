@@ -1,3 +1,6 @@
+import {shareInvite} from '../platform/share';
+import {AppState} from 'react-native';
+import {Countdown} from './Countdown';
 import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useMemo, useState} from 'react';
 import {View} from 'react-native';
@@ -7,7 +10,7 @@ import {useApp} from './context';
 import {copyText} from '../platform/i18n';
 import type {LocalMatch, Match, PublicAppearance} from '../core/types';
 
-// Daily Seed: one game and one seed for everyone each day (midnight ET).
+// Daily Challenge: one game and one seed for everyone each day (midnight ET).
 // The card reads GET /daily-seed/today; Play goes through
 // actions.startDailySeedChallenge, which reserves the ranked attempt on
 // the server and starts the local computer match under the reserved id
@@ -21,7 +24,7 @@ export interface DailySeedResult {
 
 export interface DailySeedToday {
   date: string; game_id: string; game_version: number; game_name: string;
-  seed: number; prize_pool_tokens: number; prizes: number[];
+  participants?: number; reset_at?: string; seed: number; prize_pool_tokens: number; prizes: number[];
   status: 'not_played' | 'started' | 'ranked' | 'rejected';
   attempt_match_id: string | null;
   result: DailySeedResult | null;
@@ -34,7 +37,7 @@ export interface DailySeedBoard {
   entries: (PublicAppearance & {
     rank: number; user_id: string; display_name: string; kind: string;
     margin: number | null; moves: number; prize_tokens: number;
-    is_caller: boolean;
+    is_friend?: boolean; is_caller: boolean;
   })[];
 }
 
@@ -53,16 +56,29 @@ export function DailySeedPage() {
   </CoversContext.Provider>;
 }
 
-function DailySeedCard({covers}: {covers: CatalogCovers}) {
+export function DailySeedCard({covers}: {covers: CatalogCovers}) {
   const {p, run, openAccount, showSelectedMatch} = useApp();
   const [today, setToday] = useState<DailySeedToday | null>(null);
   const [error, setError] = useState('');
   const [boardOpen, setBoardOpen] = useState(false);
   const accountId = p.account?.id;
+  const [copied, setCopied] = useState(false);
+  const [revision, refresh] = React.useReducer(n => n+1, 0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => { if (state==='active') refresh(); });
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    if (!today?.reset_at) return;
+    const delay = Date.parse(today.reset_at) - Date.now();
+    if (delay < 0 || !Number.isFinite(delay)) return;
+    const timer = setTimeout(refresh, delay + 1000);
+    return () => clearTimeout(timer);
+  }, [today?.reset_at]);
 
   useEffect(() => {
     let current = true;
-    setToday(null);
+    setCopied(false);
     setError('');
     if (!accountId) return () => { current = false; };
     (async () => {
@@ -74,7 +90,7 @@ function DailySeedCard({covers}: {covers: CatalogCovers}) {
       }
     })();
     return () => { current = false; };
-  }, [accountId, p.baseUrl, p.network]);
+  }, [accountId, p.baseUrl, p.network, revision]);
 
   const coverPath = today && `/games/${encodeURIComponent(today.game_id)}/versions/${today.game_version}/cover`;
   const coverUri = coverPath ? new URL(coverPath, p.baseUrl).href : undefined;
@@ -89,49 +105,59 @@ function DailySeedCard({covers}: {covers: CatalogCovers}) {
     return <Card testID="daily-seed-card" style={{padding: 14, gap: 8}}>
       <Row style={{justifyContent: 'space-between', flexWrap: 'nowrap'}}>
         <View style={{flex: 1, gap: 2}}>
-          <Copy small style={{fontWeight: '800', color: colors.accent}}>{copyText('DAILY SEED')}</Copy>
-          <Title small>{copyText("Today's seeded challenge")}</Title>
+          <Copy small style={{fontWeight: '800', color: colors.accent}}>{copyText('Daily Challenge')}</Copy>
+          <Title small>{copyText("Everyone plays the same game")}</Title>
         </View>
         <Button compact secondary onPress={openAccount}>{copyText('Log in to play')}</Button>
       </Row>
     </Card>;
   }
   if (error && !today) {
-    return <Card testID="daily-seed-card">
-      <Copy small style={{fontWeight: '800', color: colors.accent}}>{copyText('DAILY SEED')}</Copy>
-      <Copy style={{color: colors.error}}>{error}</Copy>
-    </Card>;
+    return <Card testID="daily-seed-card"><Copy muted>{error}</Copy>
+      <Button compact secondary onPress={()=>refresh()}>{copyText('Try again')}</Button></Card>;
   }
   if (!today) {
     return <Card testID="daily-seed-card">
-      <Copy small style={{fontWeight: '800', color: colors.accent}}>{copyText('DAILY SEED')}</Copy>
+      <Copy small style={{fontWeight: '800', color: colors.accent}}>{copyText('Daily Challenge')}</Copy>
       <Copy muted>{copyText('Loading today’s challenge…')}</Copy>
     </Card>;
   }
   const practiceOnly = today.status === 'ranked' || today.status === 'rejected';
-  const statusLine = today.status === 'ranked' && today.result
-    ? copyText('You finished: {v0} · Rank #{v1} · Streak {v2}', {v0: resultLabel(today.result.kind), v1: today.result.rank ?? '—', v2: today.streak.current})
-    : today.status === 'rejected' ? copyText('Your ranked result could not be verified.')
-    : today.status === 'started'
-      ? copyText('Ranked attempt in progress · Streak {v0} · Best {v1}', {v0: today.streak.current, v1: today.streak.best})
-      : copyText('First play today is ranked · Streak {v0} · Best {v1}', {v0: today.streak.current, v1: today.streak.best});
-  return <Card testID="daily-seed-card">
-    <Row style={{justifyContent: 'space-between'}}>
-      <Copy small style={{fontWeight: '800', color: colors.accent}}>{copyText('DAILY SEED')}</Copy>
-      <Copy small muted>{today.date} · {copyText('Seed {v0}', {v0: today.seed})}</Copy>
+  const count = today.participants;
+  const rank = today.result?.rank;
+  const standing = rank && count ? copyText('#{rank} of {count}', {rank,count})
+    : rank ? '#'+rank : copyText('{count} ranked today',{count:count ?? 0});
+  const share = () => run(async () => {
+    const message = [copyText('🏆 BuildPlay Daily Challenge'), today.game_name+' · '+today.date,
+      standing, copyText('🔥 {count}-day challenge streak',{count:today.streak.current}),
+      copyText('Can you beat me?')].join('\n');
+    const result = await shareInvite(new URL('/portal#daily-challenge',p.baseUrl).href, message);
+    setCopied(result==='copied');
+  });
+  return <Card testID="daily-seed-card" style={{padding:14,gap:10}}>
+    <Row style={{justifyContent:'space-between'}}>
+      <Copy style={{fontWeight:'800', color:colors.accent}}>🏆 {copyText('Daily Challenge')}</Copy>
+      <Countdown reset={today.reset_at} fallback={copyText('Resets at midnight ET')}/>
     </Row>
-    <Row style={{flexWrap: 'nowrap', gap: 12}}>
-      <View style={{width: 104}}>
-        <GameCover uri={coverUri} label={today.game_name} height={59}/>
+    <Row style={{flexWrap:'nowrap',gap:12}}>
+      <View style={{width:88}}>
+        <GameCover uri={coverUri} label={today.game_name} height={52}/>
       </View>
-      <View style={{flex: 1, gap: 2}}>
+      <View style={{flex:1,gap:3}}>
         <Title small>{today.game_name}</Title>
-        <Copy small>{statusLine}</Copy>
-        <Copy small muted>{copyText('{v0} tokens · 30/20/10', {v0: today.prize_pool_tokens})}</Copy>
+        <Copy small>{today.result ? '✓ '+resultLabel(today.result.kind)+' · '+standing+
+          (rank && count && count>=10 ? ' · '+copyText('Top {percent}%',{percent:Math.ceil(rank*100/count)}) : '')
+          : today.status==='rejected' ? copyText('Your ranked result could not be verified.')
+          : today.status==='started' ? copyText('Ranked attempt in progress')
+          : copyText('Same start for everyone. One ranked try against the computer.')}</Copy>
+        <Copy small muted>{!today.result && count != null ? standing+' · ' : ''}
+          {copyText('🔥 {count}-day challenge streak',{count:today.streak.current})}</Copy>
       </View>
     </Row>
+    <Copy small muted>{copyText('Prizes in tokens')}  🥇 {today.prizes?.[0] ?? 30}   🥈 {today.prizes?.[1] ?? 20}   🥉 {today.prizes?.[2] ?? 10}</Copy>
     <Row>
-      <Button compact testID="daily-seed-play" onPress={() => run(async () => {
+      {rank != null && <Button compact onPress={share}>{copied ? copyText('Copied') : copyText('Share result')}</Button>}
+      <Button compact secondary={practiceOnly} testID="daily-seed-play" onPress={() => run(async () => {
         const match = await p.actions.startDailySeedChallenge();
         if (match) showSelectedMatch(match.id);
       })}>
@@ -140,12 +166,13 @@ function DailySeedCard({covers}: {covers: CatalogCovers}) {
       </Button>
       <Button compact secondary onPress={() => setBoardOpen(true)}>{copyText('Leaderboard')}</Button>
     </Row>
-    <DailySeedLeaderboardDialog visible={boardOpen} onClose={() => setBoardOpen(false)}/>
+    <DailySeedLeaderboardDialog visible={boardOpen} onClose={() => {setBoardOpen(false); refresh();}}/>
   </Card>;
 }
 
 export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean; onClose: () => void}) {
   const {p} = useApp();
+  const [friends, setFriends] = useState(false);
   const [day, setDay] = useState<'today' | 'yesterday'>('today');
   const [board, setBoard] = useState<DailySeedBoard | null>(null);
   const [error, setError] = useState('');
@@ -166,7 +193,12 @@ export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean
     return () => { current = false; };
   }, [visible, day, p.account?.id]);
 
-  return <Dialog visible={visible} title={copyText('Daily Seed leaderboard')} onClose={onClose}>
+  const entries = board?.entries.filter(row => !friends || row.is_friend || row.is_caller) ?? [];
+  return <Dialog visible={visible} title={copyText('Daily Challenge leaderboard')} onClose={onClose}>
+    <Choices label={copyText('Players')} value={friends?'friends':'all'} options={[
+      {value:'all', label:copyText('Everyone')}, {value:'friends', label:copyText('Friends')},
+    ]} onChange={value=>setFriends(value==='friends')}/>
+    {friends && <Copy small muted>{copyText('You and your friends, with global ranks.')}</Copy>}
     <Choices label={copyText('Day')} value={day} options={[
       {value: 'today' as const, label: copyText('Today')},
       {value: 'yesterday' as const, label: copyText('Yesterday')},
@@ -178,9 +210,9 @@ export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean
         ? copyText('{v0} · {v1}', {v0: board.game_name, v1: board.date})
         : board.date}
         {board.finalized ? copyText(' · Final — prizes paid') : ''}</Copy>
-      <Copy small muted>{copyText('Ranked by result, then the game’s score, then fewest moves. The 60-token pool pays 30/20/10 to the top 3 at midnight ET; ties split.')}</Copy>
-      {board.entries.length === 0 && <Copy muted>{copyText('No ranked players yet.')}</Copy>}
-      {board.entries.map(entry => (
+      <Copy small muted>{copyText('Wins rank above draws and losses. Higher scores, then fewer moves, break ties. The top three split 60 tokens (30, 20, 10). Tied players share the prizes.')}</Copy>
+      {entries.length === 0 && <Copy muted>{copyText('No ranked players yet.')}</Copy>}
+      {entries.map(entry => (
         <View key={entry.user_id} style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
           <Copy style={{fontWeight: '800', minWidth: 34}}>#{entry.rank}</Copy>
           <PlayerIdentity profile={entry} label={entry.display_name+(entry.is_caller?copyText(' (you)'):'')}
@@ -195,7 +227,7 @@ export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean
   </Dialog>;
 }
 
-// The end-of-match line for a Daily Seed match: shown under the usual
+// The end-of-match line for a Daily Challenge match: shown under the usual
 // outcome on the match screen. A ranked result appears here once the
 // finished match has synced and the server has verified the play.
 export function DailySeedBanner({match}: {match: Match}) {
@@ -214,10 +246,10 @@ export function DailySeedBanner({match}: {match: Match}) {
 
   if (!marker || match.status !== 'over') return null;
   if (!marker.ranked) {
-    return <Copy testID="daily-seed-banner" small muted>{copyText('Daily Seed · practice attempt')}</Copy>;
+    return <Copy testID="daily-seed-banner" small muted>{copyText('Daily Challenge · practice attempt')}</Copy>;
   }
   if (today && today.date !== marker.date) {
-    return <Copy testID="daily-seed-banner" small muted>{copyText('This Daily Seed has ended.')}</Copy>;
+    return <Copy testID="daily-seed-banner" small muted>{copyText('This Daily Challenge has ended.')}</Copy>;
   }
   const result = today?.result;
   if (today?.status === 'rejected') {
@@ -225,9 +257,9 @@ export function DailySeedBanner({match}: {match: Match}) {
   }
   if (result) {
     return <Copy testID="daily-seed-banner" accessibilityLiveRegion="polite" small style={{fontWeight: '700', color: colors.accent}}>
-      {copyText('Daily Seed · {v0} · Rank #{v1}', {v0: resultLabel(result.kind), v1: result.rank ?? '—'})}
+      {copyText('Daily Challenge · {v0} · Rank #{v1}', {v0: resultLabel(result.kind), v1: result.rank ?? '—'})}
       {result.prize_tokens > 0 ? copyText(' · +{v0} tokens', {v0: result.prize_tokens}) : ''}
     </Copy>;
   }
-  return <Copy testID="daily-seed-banner" small muted>{copyText('Daily Seed · your result counts once this match syncs and is verified.')}</Copy>;
+  return <Copy testID="daily-seed-banner" small muted>{copyText('Daily Challenge · your result counts once this match syncs and is verified.')}</Copy>;
 }

@@ -238,7 +238,7 @@ test('shop claims existing pass goals and refreshes ownership',async({page,reque
   await page.route('**/me/record',route=>route.fulfill({json:{pass:{tiers:[coinTier,tier()],claimed:claimed?1:0,total:2}}}));
   await page.route('**/me/pass/claim',route=>{expect(route.request().postDataJSON()).toEqual({tier_id:'ten-wins'});claimed=true;return route.fulfill({json:{pass:{tiers:[tier()],claimed:1,total:1}}});});
   await page.route('**/users/me/store',route=>route.fulfill({json:{token_balance:0,owned_cosmetic_ids:claimed?['frame-bronze']:[],equipped_cosmetic_ids:[]}}));
-  await page.goto('/portal#store');await openMore(page,'Pass rewards');
+  await page.goto('/portal#store');await openMore(page,'Milestone rewards');
   await expect(page.getByTestId('store-pass-first-match')).toHaveCount(0);
   await expect(page.getByTestId('store-pass-ten-wins')).toContainText('Bronze frame');
   await page.getByTestId('store-pass-ten-wins').getByRole('button',{name:'Claim reward',exact:true}).click();
@@ -322,7 +322,7 @@ test('shop cosmetic pass groups wins first and orders targets within each group'
   const make=(id:string,name:string,target:number,reward_item_id:string,reward_name:string)=>({id,name,target,progress:0,done:false,claimed:false,reward_tokens:0,reward_item_id,reward_name});
   const tiers=[make('fifty-wins','Win 50 games',50,'frame-platinum','Platinum frame'),make('seven-day-streak','Reach a 7-day streak',7,'frame-silver','Silver frame'),make('ten-games','Play 10 different games',10,'avatar-animal-capybara','Capybara'),make('twenty-five-wins','Win 25 games',25,'frame-gold','Gold frame'),make('ten-wins','Win 10 games',10,'frame-bronze','Bronze frame')];
   await page.route('**/me/record',route=>route.fulfill({json:{pass:{tiers,claimed:0,total:5}}}));
-  await page.goto('/portal#store');await openMore(page,'Pass rewards');
+  await page.goto('/portal#store');await openMore(page,'Milestone rewards');
   await expect(page.getByTestId('store-pass-group-streaks')).toBeVisible();
   const groupIds=await page.locator('[data-testid^="store-pass-group-"]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-testid')));
   expect(groupIds).toEqual(['store-pass-group-wins','store-pass-group-games','store-pass-group-streaks']);

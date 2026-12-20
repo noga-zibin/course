@@ -139,12 +139,12 @@ export function PortalDrawerItems({menu=drawerItems,onGames,onMatches,onChats,on
     'daily-seed':onDailySeed, streak:onStreak, leaderboard:onLeaderboard, record:onRecord, build:onBuild, store:actions.onStore,
   } as const;
   return <View testID="drawer-items" style={{gap:drawerRowGap}}>
-    {menu.map(kind=>{
+    {menu.filter(kind=>kind!=='daily-seed' && (kind!=='leaderboard'||!menu.includes('streak'))).map(kind=>{
       const count=drawerItemCount(kind,attention,actions.unread);
       if(kind==='account'||kind==='notifications')
         return <AccountActions key={kind} {...actions} unread={count} only={kind}/>;
       return <DrawerItem key={kind} kind={kind} open={links[kind]} disabled={kind==='store'&&!actions.ready}
-        selected={selected===kind||(kind==='build'&&selected==='feedback')} count={count}/>;
+        selected={selected===kind||(kind==='streak'&&selected==='leaderboard')||(kind==='build'&&selected==='feedback')} count={count}/>;
     })}
   </View>;
 }

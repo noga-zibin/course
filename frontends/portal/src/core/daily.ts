@@ -6,7 +6,7 @@ export interface Mission { id: string; target: number; reward: number; progress:
 
 /** GET /users/me/daily */
 export interface DailyStatus {
-  day: string; streak: number; best_streak: number; counted_today: boolean;
+  activity?: string[]; day: string; streak: number; best_streak: number; counted_today: boolean;
   freezes: number; max_freezes: number; freeze_price: number;
   lost_streak: number; revive_until: string | null; revive_price: number;
   missions: Mission[]; token_balance: number; rewards_eligible: boolean;

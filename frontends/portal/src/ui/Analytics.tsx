@@ -323,8 +323,8 @@ export function Analytics(){
   const pages:Labels={games:copyText('Games'),game:copyText('Game details'),match:copyText('Match'),
     matches:copyText('Matches'),calls:copyText('Calls'),chats:copyText('Chats'),account:copyText('Account menu'),
     notifications:copyText('Notifications'),store:copyText('Store'),local:copyText('Single-player matches'),
-    'daily-seed':copyText('Daily Seed'),streak:copyText('Streak'),leaderboard:copyText('Leaderboard'),
-    record:copyText('My record'),build:copyText('Build'),feedback:copyText('Feedback'),approvals:copyText('Approvals'),
+    'daily-seed':copyText('Daily Challenge'),streak:copyText('Streak'),leaderboard:copyText('Leaderboard'),
+    record:copyText('Achievements'),build:copyText('Build'),feedback:copyText('Feedback'),approvals:copyText('Approvals'),
     analytics:copyText('Analytics')};
   const actions={chat:copyText('Messages sent'),multiplayer:copyText('Multiplayer starts'),
     pass_and_play:copyText('Pass and play starts'),computer:copyText('Computer match starts'),

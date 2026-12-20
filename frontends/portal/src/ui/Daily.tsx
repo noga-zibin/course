@@ -1,3 +1,4 @@
+import {ActivityWeek} from './Streak';
 import {PlayerIdentity} from './PlayerIdentity';
 // The home page's streak badge and daily missions, and a game page's leaderboard.
 import React, {useEffect, useRef, useState} from 'react';
@@ -37,7 +38,7 @@ function useAnswer<T>(path: string | null, refreshInForeground = false) {
 
 /** Shows mission progress and opens the daily streak controls. */
 export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: number) => void}) {
-  const {p, run, navigate} = useApp();
+  const {p, run} = useApp();
   const {value: daily, set, reload} = useAnswer<DailyStatus>(p.account ? '/users/me/daily' : null, true);
   const [open, setOpen] = useState(false);
   const {pending, perform} = usePendingAction();
@@ -66,8 +67,9 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
     onBalanceChanged(updated.token_balance);
   }));
   const dismissWelcome = () => setWelcomeOpen(false);
-  const viewRecord = () => { setWelcomeOpen(false); navigate('record'); };
+  const viewRecord = () => { setWelcomeOpen(false); setOpen(true); };
   return <>
+    <ActivityWeek daily={daily}/>
     <Pressable testID="daily-badge" accessibilityRole="button" hitSlop={8}
       accessibilityLabel={`${copyText('Daily missions')}, ${copyText('{count}-day streak', {count: daily.streak})}`}
       onPress={() => { reload(); setOpen(true); }}
@@ -126,10 +128,10 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
           : copyText('Finish one mission today to keep your streak.')}</Copy>
       </>}
       {daily.lost_streak > 0 && <Copy testID="welcome-back-revive" style={{fontWeight: '700'}}>
-        {`${reviveLabel(daily, copyText)} ${copyText('Revive it for {price} tokens in My record.', {price: daily.revive_price})}`}</Copy>}
+        {`${reviveLabel(daily, copyText)} ${copyText('Revive it for {price} tokens in My Streak.', {price: daily.revive_price})}`}</Copy>}
       {daily.freezes > 0 && <Copy small>{`🧊 ${copyText('Streak freezes: {count} of {max}', {count: daily.freezes, max: daily.max_freezes})}`}</Copy>}
       <Row>
-        <Button testID="welcome-back-record" onPress={viewRecord}>{copyText('View My record')}</Button>
+        <Button testID="welcome-back-record" onPress={viewRecord}>{copyText('My Streak')}</Button>
         <Button secondary testID="welcome-back-dismiss" onPress={dismissWelcome}>{copyText('Not now')}</Button>
       </Row>
     </Dialog>

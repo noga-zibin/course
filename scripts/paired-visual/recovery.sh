@@ -3,5 +3,5 @@
 # and verifier in a focused run. The default inventory is always complete.
 set -euo pipefail
 inventory=scripts/paired-visual/cases.json
-jq -e '{Store:(.Store|with_entries(select(.key=="platform-edge-unavailable" or .key=="shop-seasonal+More+Collections" or .key=="shop+More+Pass rewards"))), "Settings and recovery":."Settings and recovery"} | select((.Store|length)==3 and (."Settings and recovery"|length)>0)' "$inventory" > "$inventory.tmp"
+jq -e '{Store:(.Store|with_entries(select(.key=="platform-edge-unavailable" or .key=="shop-seasonal+More+Collections" or .key=="shop+More+Milestone rewards"))), "Settings and recovery":."Settings and recovery"} | select((.Store|length)==3 and (."Settings and recovery"|length)>0)' "$inventory" > "$inventory.tmp"
 mv "$inventory.tmp" "$inventory"

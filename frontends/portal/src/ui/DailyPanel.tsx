@@ -1,3 +1,5 @@
+import {Milestones} from './Streak';
+import {DailySeedPage} from './DailySeed';
 import React, {useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
 import {Button, Copy, Row, colors} from './components';
@@ -7,7 +9,7 @@ import {copyText} from '../platform/i18n';
 import type {DailyPanelData} from '../core/feature-bundle';
 
 export function DailyPanel() {
-  const {p, openAccount} = useApp();
+  const {p, openAccount, navigate} = useApp();
   const [panel, setPanel] = useState<DailyPanelData | null>(null);
   const [error, setError] = useState('');
   const accountId = p.account?.id;
@@ -62,13 +64,19 @@ export function DailyPanel() {
     </>;
   }
 
-  return <View testID="daily-panel" style={s.panel}>
+  return <View testID="daily-panel" style={{gap:12}}>
     <Row>
+      <Button secondary compact onPress={()=>navigate('leaderboard')}>{copyText('Global')} · {copyText('Leaderboard')}</Button>
       <WeeklyBadge/>
+      <Button secondary compact onPress={()=>navigate('record')}>{copyText('Achievements')}</Button>
+    </Row>
+    <View style={s.panel}>
       {p.account && <DailyBadge onBalanceChanged={balance =>
         setPanel(current => current && {...current, token_balance: balance})}/>}
-    </Row>
-    {content}
+      {content}
+    </View>
+    {p.account && <Milestones key={p.account.id}/>}
+    {p.account && p.network && <DailySeedPage/>}
   </View>;
 }
 

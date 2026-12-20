@@ -80,11 +80,13 @@ export interface RecordData extends PublicAppearance {
   daily: DailyStatus;
   // The pass track: lifetime goals with progress and claimable rewards.
   pass: PassData;
+  badges?: PassTierState[];
 }
 
 /** One pass rung, with the caller's progress. [reward_name] is "+5 tokens" or
  * the cosmetic's name, e.g. "Bronze frame". */
 export interface PassTierState {
+  category?: string; earned_on?: string | null;
   id: string;
   name: string;
   target: number;

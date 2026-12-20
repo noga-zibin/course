@@ -6,7 +6,7 @@ matters, and raises a subclass of [PlatformError] when a request can't be honore
 
 import collections
 from game_platform.move_history import append_move, history_prefix
-from game_platform import conversion_funnel, engagement, ratings, recruitment_history
+from game_platform import achievements, conversion_funnel, engagement, ratings, recruitment_history
 import datetime as dt
 import hashlib
 import hmac
@@ -1470,6 +1470,9 @@ class GamePlatform:
                        invited_via_invite_token=(invite_token or match.invite_code) if signup and match else None,
                        updated_at=self._clock())
         self._store.put_user(user)
+        owner = self._store.get_user(owner_id)
+        if owner and "invite" not in owner.badge_dates:
+            self._store.put_user(achievements.award(owner, core_rewards.day_ny(user.updated_at), "invite"))
         recruitment_history.record_attribution(self._store, user.id, owner_id,
             via_match_id=match_id, invite_source=source, at=user.updated_at, created_at=user.created_at)
         conversion_funnel.record_event(self._store, "recruited", at=user.updated_at,
@@ -2150,6 +2153,9 @@ class GamePlatform:
             linked_accounts=(*into.linked_accounts, *moved),
             token_balance=into.token_balance + source.token_balance + refund,
             unminted_reward_tokens=into.unminted_reward_tokens + source.unminted_reward_tokens,
+            badge_dates={**source.badge_dates, **into.badge_dates},
+            created_game_ids=_dedupe((*into.created_game_ids, *source.created_game_ids)),
+            showcased_badges=_dedupe((*into.showcased_badges, *source.showcased_badges))[:3],
             game_ratings=ratings.merge_ratings(into.game_ratings, source.game_ratings),
             game_rated_counts={
                 game: into.game_rated_counts.get(game, 0) + source.game_rated_counts.get(game, 0)
@@ -3413,12 +3419,14 @@ class GamePlatform:
     def _ensure_daily_seed_day(
         self, day: str, day_date: dt.date
     ) -> DailySeedDay:
-        for record in self._store.list_daily_seed_days():
-            if record.date < day and not record.finalized:
-                self._finalize_daily_seed_day(record)
+        # Games opens this on every visit. Only roll the history once per day.
         existing = self._store.get_daily_seed_day(day)
         if existing is not None:
             return existing
+        history = self._store.list_daily_seed_days()
+        for record in history:
+            if record.date < day and not record.finalized:
+                self._finalize_daily_seed_day(record)
         eligible = self._daily_seed_eligible_games()
         if not eligible:
             raise InvalidRequestError(
@@ -3429,17 +3437,30 @@ class GamePlatform:
         )
         recent = {
             record.game_id
-            for record in self._store.list_daily_seed_days()
+            for record in history
             if record.date >= window_start
         }
         pool = [game for game in eligible if game.id not in recent] or eligible
         seed = self._new_seed() & 0xFFFFFFFF
-        game = pool[seed % len(pool)]
+        # Bound cold-start reads. Prefer a guided, two-seat game with good
+        # player feedback and no recorded errors on this version.
+        sample = [pool[(seed + i) % len(pool)] for i in range(min(len(pool), 6))]
+        votes = self._store.game_vote_totals([g.id for g in sample])
+
+        def quality(candidate):
+            counts = votes.get(candidate.id)
+            approval = (counts.up + 2) / (counts.up + counts.down + 4) if counts else .5
+            package = candidate.import_package or {}
+            return (not self._store.list_game_version_errors(game_id=candidate.id, version=candidate.version),
+                    approval + .2 * (2 in candidate.rules.allowed_player_counts)
+                    + .2 * bool(package.get("tutorial")))
+
+        game = max(sample, key=quality)
         record = DailySeedDay(
             date=day,
             game_id=game.id,
             game_version=game.version,
-            seed=seed,
+            seed=seed, participants=0,
             created_at=self._clock(),
         )
         self._store.put_daily_seed_day(record)
@@ -3455,15 +3476,18 @@ class GamePlatform:
         result = self._store.get_daily_seed_result(record.date, user_id)
         streak = self._store.get_daily_seed_streak(user_id)
         rank = None
-        if result is not None:
-            for entry in daily_seed.rank_results(
-                self._store.list_daily_seed_results(record.date), prizes=False
-            ):
+        participants = record.participants
+        if result is not None or participants is None:
+            results = self._store.list_daily_seed_results(record.date)
+            participants = len(results)
+            for entry in daily_seed.rank_results(results, prizes=False):
                 if entry.result.user_id == user_id:
                     rank = entry.rank
                     break
         return {
             "date": record.date,
+            "participants": participants,
+            "reset_at": daily_seed.reset_at(record.date),
             "game_id": record.game_id,
             "game_version": record.game_version,
             "game_name": game.name if game is not None else record.game_id,
@@ -3492,7 +3516,9 @@ class GamePlatform:
                 }
             ),
             "streak": {
-                "current": streak.current if streak else 0,
+                "current": streak.current if streak and streak.last_day and (
+                    dt.date.fromisoformat(record.date) - dt.date.fromisoformat(streak.last_day)
+                ).days <= 1 else 0,
                 "best": streak.best if streak else 0,
             },
         }
@@ -3544,7 +3570,7 @@ class GamePlatform:
     ) -> dict[str, Any]:
         """The ranked board for "today" or "yesterday"."""
         with self._lock:
-            self._require_user(caller_id)
+            caller = self._require_user(caller_id)
             today, today_date = self._daily_seed_today()
             if day == "today":
                 target = today
@@ -3578,6 +3604,7 @@ class GamePlatform:
                         "moves": entry.result.moves,
                         "prize_tokens": entry.result.prize_tokens,
                         "is_caller": entry.result.user_id == caller_id,
+                        "is_friend": entry.result.user_id in caller.friend_ids,
                     }
                 )
             return {
@@ -3655,6 +3682,8 @@ class GamePlatform:
             recorded_at=self._clock(),
         )
         self._store.put_daily_seed_result(result)
+        if day.participants is not None:
+            self._store.put_daily_seed_day(replace(day, participants=day.participants + 1))
         self._store.put_daily_seed_attempt(replace(attempt, status="verified"))
         streak = self._store.get_daily_seed_streak(attempt.user_id) or (
             DailySeedStreak(user_id=attempt.user_id)
@@ -7770,6 +7799,7 @@ class GamePlatform:
                 ),
                 key=lambda row: row.game_id,
             ))
+            previous_stats = stats
             stats = replace(
                 stats,
                 wins=stats.wins + (1 if won else 0),
@@ -7780,6 +7810,10 @@ class GamePlatform:
                 per_game=per_game,
                 last_played_at=now,
             )
+            awarded = achievements.match_awards(user, previous_stats, stats, today, match.human_user_ids)
+            if awarded is not user:
+                user = awarded
+                self._store.put_user(user)
             count, last_day, best = core_rewards.updated_streak(user, today=today)
             if (count, last_day, best) != (user.streak_count, user.streak_last_play_day, user.streak_best):
                 user = replace(user, streak_count=count, streak_last_play_day=last_day,
@@ -7904,7 +7938,26 @@ class GamePlatform:
             ]
             played.sort(key=lambda row: (-row["matches"], row["game_id"]))
             daily = self.daily_status(caller_id=caller_id)
+            rewards = self._pass_view(user, stats, streak_best=daily["best_streak"])
+            # Only builders have community activity to reconcile. Once earned,
+            # these badges never require another lookup.
+            if user.created_game_ids:
+                found = []
+                if "audience" not in user.badge_dates and any(
+                    row["user_id"] != user.id for game_id in user.created_game_ids
+                    for row in self._store.get_leaderboard(game_id)
+                ):
+                    found.append("audience")
+                if "applause" not in user.badge_dates and any(
+                    counts.up >= 2 for counts in self._store.game_vote_totals(list(user.created_game_ids)).values()
+                ):
+                    found.append("applause")
+                if found:
+                    user = achievements.award(user, core_rewards.day_ny(self._clock()), *found)
+                    self._store.put_user(user)
             return {
+                "showcased_badges": list(user.showcased_badges),
+                "badges": achievements.collection(user, stats, rewards["tiers"]),
                 "user_id": user.id,
                 "display_name": user.display_name,
                 **public_appearance(user),
@@ -7928,8 +7981,18 @@ class GamePlatform:
                 # number: the competitive streak above stays for history,
                 # the daily streak below is the one the player keeps alive.
                 "daily": daily,
-                "pass": self._pass_view(user, stats, streak_best=daily["best_streak"]),
+                "pass": rewards,
             }
+
+    def showcase(self, *, caller_id: str, badges: list[str]) -> dict:
+        with self._lock:
+            record = self.my_record(caller_id=caller_id)
+            earned = {b["id"] for b in record["badges"] if b["done"]}
+            if len(badges) > 3 or len(set(badges)) != len(badges) or not earned.issuperset(badges):
+                raise InvalidRequestError("Choose up to three different earned badges.")
+            user = self._resolve_replaced(self._require_user(caller_id))
+            self._store.put_user(replace(user, showcased_badges=tuple(badges), updated_at=self._clock()))
+            return {**record, "showcased_badges": badges}
 
     def _pass_view(self, user: User, stats: PlayerStats, *, streak_best: int) -> dict[str, Any]:
         """The pass track: every tier with progress, and how many are claimed."""

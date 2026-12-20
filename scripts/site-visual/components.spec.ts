@@ -61,7 +61,7 @@ for(const [variant,message] of Object.entries({
     await page.goto('/portal?visual-case=seed-'+variant);
     await expect(page.getByText(message).first()).toBeVisible();
     if(['ranked','rejected'].includes(variant)){
-      await expect(page.getByText('This Daily Seed has ended.')).toBeVisible();
+      await expect(page.getByText('This Daily Challenge has ended.')).toBeVisible();
       await expect(page.getByTestId('daily-seed-banner')).toHaveCount(4);
     }
   });
@@ -400,7 +400,7 @@ for(const state of ['list','request']){
 
 for(const [tab,problem] of [
   ['Collections','Could not load collection rewards.'],
-  ['Pass rewards','Could not load pass rewards.'],
+  ['Milestone rewards','Could not load rewards.'],
 ]){
   test(`Store ${tab} shows a retry after the wallet loads`,async({page})=>{
     await page.goto('/portal?visual-case=platform-edge-store-rewards-unavailable');
