@@ -444,6 +444,8 @@ test('server order, hidden links and English wording apply to the left menu',asy
   await stubEmptyInbox(page);
   await loginAs(page,await createUser(request,uniqueName('Configured menu')));
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,calls:3}}));
+  // This fixture enables pagination on the disposable non-query backend.
+  await page.route('**/v2/matches?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{
     pagination:true,game_carousels:true,catalog_carousels:true,
     portal:{menu:['matches','chats','approvals'],hidden:['calls','store'],showProposal:false},

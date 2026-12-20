@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import bundled from '../src/core/bundled-tictactoe.json';
-import {ensureMatchMenuClosed,ensureMatchMenuOpen,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,ensureMatchMenuClosed,ensureMatchMenuOpen,createUser,loginAs,uniqueName} from './helpers';
 
 test.use({serviceWorkers:'allow'});
 
@@ -65,8 +65,7 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   const retainedCard=page.getByTestId(`match-card-${keep}`);
   await expect(page.getByTestId(`match-card-${target}`)).toHaveCount(0);
-  await retainedCard.scrollIntoViewIfNeeded();
-  await expect(retainedCard).toBeInViewport({ratio:1});
+  await showFully(retainedCard);
   const pending=page.getByText(/pending saves: 1\./);
   await pending.scrollIntoViewIfNeeded();
   await expect(pending).toBeInViewport({ratio:1});
@@ -79,8 +78,7 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   await page.screenshot({path:info.outputPath(`removed-${source}-recovery.png`),fullPage:true});
   await page.reload();await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByTestId(`match-card-${target}`)).toHaveCount(0);await expect(page.getByTestId(`match-card-${keep}`)).toBeVisible();
-  await retainedCard.scrollIntoViewIfNeeded();
-  await expect(retainedCard).toBeInViewport({ratio:1});
+  await showFully(retainedCard);
   if(source==='board')await expect(page.getByText('Could not load games. Try again.',{exact:true})).toHaveCount(0);
   expect((await read()).data.archives).toEqual(after.data.archives);
   await context.setOffline(false);

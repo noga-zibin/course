@@ -409,7 +409,7 @@ test('verified link asks before merging and lets the player stay or switch witho
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(bob.id);
   const accountDialog=page.getByRole('dialog',{name:'Account menu',exact:true});
   if(!await accountDialog.isVisible()){
-    await expect(page.getByTestId('header-account')).toHaveAccessibleDescription(bob.display_name);
+    await expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name);
     await selectDrawerItem(page,'account');
   }
   const switched=accountDialog.getByRole('heading',{name:bob.display_name,exact:true});

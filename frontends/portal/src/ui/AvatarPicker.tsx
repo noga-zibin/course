@@ -33,7 +33,7 @@ export function AvatarPicker() {
     let current = true;
     setChoices(null);
     setError('');
-    if (!accountId) return () => {
+    if (!accountId || !p.network) return () => {
       current = false;
     };
     (async () => {
@@ -50,7 +50,7 @@ export function AvatarPicker() {
     return () => {
       current = false;
     };
-  }, [accountId, p.baseUrl, p.accountGeneration]);
+  }, [accountId, p.baseUrl, p.accountGeneration, p.network]);
 
   if (!p.account) return null;
 
@@ -74,9 +74,9 @@ export function AvatarPicker() {
 
   return <Card testID="avatar-picker" style={s.card}>
     <Title small>{copyText('Profile picture')}</Title>
-    {error ? <Notice error>{error}</Notice> : null}
-    {!choices && !error ? <Copy muted>{copyText('Loading…')}</Copy> : null}
-    {choices ? <View style={s.grid}>
+    {!p.network ? <Copy muted>{copyText('Offline')}</Copy> : error ? <Notice error>{error}</Notice> : null}
+    {p.network && !choices && !error ? <Copy muted>{copyText('Loading…')}</Copy> : null}
+    {p.network && choices ? <View style={s.grid}>
       {choices.map(entry => <Pressable
         key={entry.picture_url}
         testID={`avatar-choice-${entry.picture_url}`}
