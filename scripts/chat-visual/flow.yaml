@@ -339,7 +339,11 @@ appId: ${APP_ID}
       - extendedWaitUntil:
           notVisible: 'Send'
           timeout: 30000
-      - assertVisible: '.*[Tt]one.*'
+      # The Quick Look shell can hide Send well before the simulator
+      # loads the file. Require its title before timing the overlay.
+      - extendedWaitUntil:
+          visible: '.*[Tt]one.*'
+          timeout: 90000
       # Quick Look can pause with a temporary 00:00 label above the
       # scrubber. A single animation check can finish before it fades.
       - evalScript: ${output.audioReadyAt = Date.now() + 4000}
