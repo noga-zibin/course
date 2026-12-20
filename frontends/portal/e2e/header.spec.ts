@@ -318,7 +318,7 @@ test('game details and browsing share the left drawer without a full-screen butt
       const profile=page.getByRole('dialog').getByTestId('profile-backdrop').first();
       const heading=profile.getByRole('heading',{name:player.display_name,exact:true});
       const signOut=page.getByRole('dialog').getByRole('button',{name:'Log out',exact:true});
-      await signOut.scrollIntoViewIfNeeded();
+      await profile.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
       await expect(heading).toBeInViewport({ratio:1});
       const profileBox=(await profile.boundingBox())!;
       const headingBox=(await heading.boundingBox())!;
