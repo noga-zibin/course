@@ -350,6 +350,7 @@ test('Build history, game link, delete confirmation, detailed response and attac
 
 test('avatar picker loads distinct artwork, saves a choice and shows it after reload',async({page,request})=>{
   await loginAs(page,await createUser(request,uniqueName('Avatar owner')));
+  await stubDailyChallenge(page,'not_played');
   await page.route('**/v2/games/carousels',route=>route.fulfill({json:[]}));
   const images=['ant','bat','bee','butterfly','canary'].map(name=>'/static/avatars/shop/'+name+'.png');
   let chosen=images[0],attempt=0;
@@ -365,12 +366,12 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
   });
   const picker=page.getByTestId('avatar-picker');
   const choice=(i:number)=>picker.getByTestId('avatar-choice-'+images[i]);
-  await page.goto('/portal');
+  await page.goto('/portal').then(()=>expectDailyChallengeCover(page));
   for(let i=0;i<3;i++){
     let releaseLoad=()=>{};
     avatarLoad=new Promise<void>(resolve=>{releaseLoad=resolve;});
     try{
-      if(i>0)await page.reload();
+      if(i>0)await page.reload().then(()=>expectDailyChallengeCover(page));
       await selectDrawerItem(page,'account');
       await picker.scrollIntoViewIfNeeded();
       await expect(picker.getByText('Loading…')).toBeInViewport({ratio:1});
@@ -394,7 +395,12 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       if(i===1)await choice(1).click();
       await expect(choice(1)).toHaveAccessibleName('Current picture');
       await choice(1).scrollIntoViewIfNeeded();
-      await expect(choice(1)).toBeInViewport();
+      await expect(choice(1)).toBeInViewport({ratio:1});
+      if(i===2){
+        const rules=page.getByRole('button',{name:'Community rules',exact:true});
+        await showFully(rules);
+        await expect(picker).toBeInViewport({ratio:1});
+      }
     }
   }
 });
