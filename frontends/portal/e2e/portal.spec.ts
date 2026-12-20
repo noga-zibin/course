@@ -198,14 +198,16 @@ test('spectators can watch existing matches after the game leaves the catalog',a
   const withdrawal=await request.post(`/games/${created.id}/unpublish`,{headers:E2E_ADMIN_HEADERS});expect(withdrawal.ok(),await withdrawal.text()).toBeTruthy();
   expect((await request.get(`/games/${created.id}/versions/${created.version}`)).status()).toBe(404);
   const packageResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/matches/${match.id}/game`);
-  await page.goto(`/portal#match=${match.id}`);
-  expect((await packageResponse).ok()).toBeTruthy();
   const board=page.getByTestId('game-stage');
+  // The spectator SVG mounts before the archived package paints its move.
+  const painted=()=>expect(board.getByRole('img',{name:'X',exact:true})).toBeInViewport({ratio:1});
+  await page.goto(`/portal#match=${match.id}`).then(painted);
+  expect((await packageResponse).ok()).toBeTruthy();
   const details=page.getByTestId('match-details');
   const title=details.getByRole('heading',{name:created.name,exact:true});
   const status=details.getByText('Game in progress',{exact:true});
   for(const reload of [false,true]){
-    if(reload){await page.reload();}
+    if(reload){await page.reload().then(painted);}
     await expect(board.locator('svg').first()).toBeInViewport({ratio:1});
     await expect(board.locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
     await ensureMatchMenuOpen(page);
@@ -426,9 +428,11 @@ test('full localized instructions remain available between public turns, at game
   await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();
   await expect(page.getByTestId('game-stage')).toBeVisible();
   const boardBounds=await page.getByTestId('game-stage').boundingBox();await ensureMatchMenuOpen(page);
-  await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();
+  const savedStatus=page.getByText('Saved in the cloud',{exact:true});
+  await showFully(savedStatus);
   const helpButton=page.getByRole('button',{name:'How to play',exact:true});
-  await expect(helpButton).toBeVisible();await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toBeVisible();
+  await showFully(helpButton);
+  await expect(page.getByRole('dialog',{name:'Match menu',exact:true})).toBeVisible();
   expect(await page.getByTestId('game-stage').boundingBox()).toEqual(boardBounds);
   for(const [index,cell] of [1,4,2,5,3].entries()){
     if(index){
@@ -635,10 +639,9 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await page.goto('/portal');
   await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Shared guest');
-  await page.getByRole('button',{name:/Continue as guest/}).click();
+  await page.getByRole('button',{name:/Continue as guest/}).click().then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
-  await waitForAccountCatalog(page);
-  await page.reload();await waitForAccountCatalog(page);await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
+  await page.reload().then(()=>waitForAccountCatalog(page));await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
   await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('The shared portal feedback acceptance check.');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
@@ -673,9 +676,19 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Play history',exact:true})).toBeEnabled();
   await expect(page.getByRole('button',{name:'Previous move',exact:true})).toBeEnabled();
-  await page.reload();await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
+  await page.reload().then(()=>expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled());
+  await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
-  for(const cell of [4,2,5,3]){await page.getByRole('button',{name:`Cell ${cell}`,exact:true}).click();await expect(page.getByRole('button',{name:'Cell '+cell,exact:true})).toHaveCount(0);}
+  const remaining=[4,2,5,3];
+  for(const [index,cell] of remaining.entries()){
+    const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});
+    await target.click().then(async()=>{
+      const next=remaining[index+1];
+      if(next)await expect(page.getByRole('button',{name:`Cell ${next}`,exact:true})).toBeEnabled();
+      else await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(3);
+    });
+    await expect(target).toHaveCount(0);
+  }
   await ensureMatchMenuOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText('Player 1 won');
@@ -777,13 +790,16 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   const partner=await browser.newContext({baseURL,viewport:page.viewportSize(),isMobile,hasTouch:isMobile});
   const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`);
   await expect(bob.getByTestId('match-code')).toHaveText(match.invite_code);
-  await expect(bob.getByRole('button',{name:'Copy code',exact:true})).toBeVisible();
+  await showFully(bob.getByRole('button',{name:'Copy code',exact:true}));
   const input=page.getByLabel('Match code or link',{exact:true});
   await input.fill('1234');
   await page.getByRole('button',{name:'Join match',exact:true}).click();
   await expect(page.getByText('Enter a valid match code or link.')).toBeVisible();
   await input.fill(match.invite_code.toUpperCase());
-  await page.getByRole('button',{name:'Join match',exact:true}).click();
+  await page.getByRole('button',{name:'Join match',exact:true}).click().then(async()=>{
+    await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
+    await expect(bob.getByTestId('history-status')).toContainText('Shared Alice');
+  });
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   let lost=false;
@@ -797,6 +813,7 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   await page.context().setOffline(true);await page.getByRole('button',{name:'Cell 2',exact:true}).click();
   await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('match-code')).toHaveText(match.invite_code);
+  await showFully(page.getByRole('button',{name:'Copy code',exact:true}));
   const queuedMove=page.getByText(/Your move is saved and waiting/);
   await queuedMove.scrollIntoViewIfNeeded();
   await expect(queuedMove).toBeInViewport({ratio:1});
