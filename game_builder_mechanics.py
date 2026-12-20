@@ -55,9 +55,13 @@ or {bot:'computerMove'} or explicit moves. No more than 1000 requests per case,
 2000 total. Prefer short paths. Each action uses (seed + ply + 1) modulo 2^32.
 For rare branches use kind=edge. ONLY as the first yield, including in a probe, you may
 install one test fixture: const s=JSON.parse(JSON.stringify(start.state)); /* arrange s */
-const before=yield {fixture:{state:s,seat:0,ply:12,reason:'why this position is plausible'}};
-Use the actual seat and move count. Keep reason within 350 characters. Supply the entire schema-valid nonterminal state,
-including its valid legal_moves when public. The host supplies roster, turn and view.
+const before=yield {fixture:{state:s,seat:actingSeat,ply:moveCount,reason:'why this position is plausible'}};
+Derive actingSeat and moveCount for the position. Set every corresponding turn, phase
+and actor field in s as well. The host sets the external turn and calls the game's view
+for that seat. It never rewrites state or refreshes cached choices. A copied opening can
+still point at a different actor. Probe one instance of a shared setup before reusing it.
+Keep reason within 350 characters. Supply the entire schema-valid nonterminal state,
+including its valid legal_moves when public. The host supplies the roster.
 Keep all invariants including counts, ownership, resources and prior scores. Before
 submitting, cross-check the complete legal choices and all recorded history against
 this position. Trace each transfer, removal and score to its recorded owner and check
@@ -480,6 +484,10 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                                        "recent": list(recent), "moves": _excerpt(observation["moves"], 700),
                                        "view": _excerpt(observation["view"], 850), "state": result["state"]}, 3000)
         if result["turn"] is not None and (not result["turn"] or observation["moves"] == []):
+            if fixture is not None and target is None and observation["moves"] == []:
+                raise ValueError(f"Fixture seat {fixture['seat']} has an empty legal move list before any play. "
+                                 "Check that the state actor, phase, resources and cached choices agree "
+                                 "with that seat. The host sets the external turn only.")
             raise ValueError("Ongoing position has no active player or an empty legal move list.")
         if target:
             failure["before"] = _excerpt(target[0]["state"], 1000)

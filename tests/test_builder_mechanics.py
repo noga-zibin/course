@@ -577,3 +577,16 @@ def test_late_repair_probe_never_substitutes_for_full_replay(draft, cases):
     assert diagnose_repair(draft, CHECKLIST, cases, 2, ui=True) is None
     full = verify(draft, CHECKLIST, cases, ui=True)
     assert not full["ok"] and full["case"] == 1 and "earlier failure" in full["error"]
+
+
+def test_empty_fixture_diagnostic_identifies_the_selected_seat(draft, cases):
+    for field in ("state_schema", "view_schema"):
+        draft["unit_tests"][field]["properties"]["legal_moves"] = {"type": "array", "items": {"type": "integer"}}
+    cases[2]["script"] = """
+        const state={...start.state,legal_moves:[]};
+        yield {fixture:{state,seat:1,ply:1,reason:'No projected choices'}};
+        yield {move:{cell:1}};
+        return true;
+    """
+    report = verify(draft, CHECKLIST, cases)
+    assert not report["ok"] and "Fixture seat 1 has an empty legal move list" in report["error"]
