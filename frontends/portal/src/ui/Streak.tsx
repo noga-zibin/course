@@ -36,7 +36,7 @@ export function ActivityWeek({daily}:{daily:DailyStatus}) {
   </View>;
 }
 
-export function Milestones() {
+export function Milestones({revision,refresh}:{revision:number;refresh:()=>void}) {
   const {p,run} = useApp();
   const [data,setData] = useState<RecordData>();
   const [error,setError] = useState('');
@@ -46,7 +46,7 @@ export function Milestones() {
       .then(value=>{if(live){setData(value);setError('');}})
       .catch(reason=>{if(live)setError(String(reason));});
     return ()=>{live=false;};
-  },[p.account?.id,p.baseUrl,p.network]);
+  },[p.account?.id,p.baseUrl,p.network,revision]);
   if (error) return <Copy muted>{error}</Copy>;
   if (!data?.pass || !data.daily) return null;
   return <Card style={{gap:12}}>
@@ -62,6 +62,7 @@ export function Milestones() {
         {tier?.claimed ? <Copy small muted>{copyText('Claimed')}</Copy> :
           tier?.done && <Button compact disabled={!p.network} onPress={()=>run(async()=>{
             setData(await p.actions.request('POST','/me/pass/claim',{tier_id:tier.id}));
+            refresh();
           })}>{copyText('Claim')}</Button>}
       </Row>;
     })}

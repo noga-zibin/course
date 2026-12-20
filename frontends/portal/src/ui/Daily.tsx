@@ -67,7 +67,7 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
     onBalanceChanged(updated.token_balance);
   }));
   const dismissWelcome = () => setWelcomeOpen(false);
-  const viewRecord = () => { setWelcomeOpen(false); setOpen(true); };
+  const viewStreak = () => { setWelcomeOpen(false); setOpen(true); };
   return <>
     <ActivityWeek daily={daily}/>
     <Pressable testID="daily-badge" accessibilityRole="button" hitSlop={8}
@@ -131,7 +131,7 @@ export function DailyBadge({onBalanceChanged}: {onBalanceChanged: (balance: numb
         {`${reviveLabel(daily, copyText)} ${copyText('Revive it for {price} tokens in My Streak.', {price: daily.revive_price})}`}</Copy>}
       {daily.freezes > 0 && <Copy small>{`🧊 ${copyText('Streak freezes: {count} of {max}', {count: daily.freezes, max: daily.max_freezes})}`}</Copy>}
       <Row>
-        <Button testID="welcome-back-record" onPress={viewRecord}>{copyText('My Streak')}</Button>
+        <Button testID="welcome-back-record" onPress={viewStreak}>{copyText('My Streak')}</Button>
         <Button secondary testID="welcome-back-dismiss" onPress={dismissWelcome}>{copyText('Not now')}</Button>
       </Row>
     </Dialog>
@@ -149,7 +149,7 @@ export function WeeklyBadge() {
     <Pressable testID="weekly-badge" accessibilityRole="button" hitSlop={8}
       accessibilityLabel={copyText('Weekly leaderboard')} onPress={() => setOpen(true)}
       style={({pressed}) => [styles.flame, pressed && {opacity: 0.7}]}>
-      <Copy style={{fontWeight: '800'}}>🏆 {copyText('Leaderboard')}</Copy>
+      <Copy style={{fontWeight: '800'}}>🏆 {copyText('Weekly leaderboard')}</Copy>
     </Pressable>
     <Dialog visible={open} title={copyText('Weekly leaderboard')} onClose={() => setOpen(false)}>
       {board?.friends && <Choices label={copyText('Show')} value={displayedScope} onChange={setScope}

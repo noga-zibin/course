@@ -29,7 +29,7 @@ export function Showcase({ids}: {ids?:string[]}) {
 
 function Meter({percent}: {percent:number}) {
   return <View style={{width:'100%',height:6,borderRadius:3,backgroundColor:colors.border,overflow:'hidden'}}>
-    <View style={{height:6,width:percent+'%' as `${number}%`,backgroundColor:colors.accent}}/>
+    <View style={{height:6,width:`${percent}%`,backgroundColor:colors.accent}}/>
   </View>;
 }
 
@@ -38,6 +38,7 @@ export function Badges({data, update}:{data:RecordData; update:(data:RecordData)
   const [selected,select] = useState('');
   const [group,filter] = useState('');
   const badges = data.badges ?? data.pass.tiers.filter(b=>!b.id.includes('streak'));
+  const visible = badges.filter(b=>!group||b.category===group);
   const earned = badges.filter(b=>b.done).length;
   const active = badges.find(b=>b.id===selected);
   const closest = badges.filter(b=>!b.done).sort((a,b)=>tierProgressPercent(b)-tierProgressPercent(a))[0];
@@ -63,7 +64,7 @@ export function Badges({data, update}:{data:RecordData; update:(data:RecordData)
     {categories.length>0 && <Row>{['',...categories].map(key=>
       <Button key={key} compact secondary selected={group===key} onPress={()=>filter(key)}>{copyText(groups[key] || 'All')}</Button>)}</Row>}
     <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:10}}>
-      {badges.filter(b=>!group||b.category===group).map(b=>
+      {visible.map(b=>
         <Pressable key={b.id} testID={'pass-tier-'+b.id} accessibilityRole="button" onPress={()=>select(b.id)}
           style={({pressed})=>({width:'31.8%',borderRadius:14,paddingVertical:12,paddingHorizontal:5,gap:6,
             alignItems:'center',backgroundColor:colors.raised,borderWidth:1,borderColor:b.done?'#d8ae4c':colors.border,opacity:pressed ? .7 : 1})}>
@@ -72,7 +73,7 @@ export function Badges({data, update}:{data:RecordData; update:(data:RecordData)
           <Copy small muted={!b.done} style={{textAlign:'center'}}>{b.done ? b.reward_name && !b.claimed ? '🎁 '+copyText('Claim') : '✓ '+copyText('Earned') : b.progress+'/'+b.target}</Copy>
           <Meter percent={tierProgressPercent(b)}/>
         </Pressable>)}
-      {badges.filter(b=>!group||b.category===group).length%3===2 && <View style={{width:'31.8%'}}/>}
+      {visible.length%3===2 && <View style={{width:'31.8%'}}/>}
     </View>
     {active && <Dialog visible title={icon(active.id)+' '+name(active)} onClose={()=>select('')}>
       <Copy>{requirement(active)}</Copy>

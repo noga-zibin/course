@@ -330,7 +330,9 @@ export function Analytics(){
     pass_and_play:copyText('Pass and play starts'),computer:copyText('Computer match starts'),
     video:copyText('Video calls started'),audio:copyText('Audio calls started')};
   const metrics:Labels={live:copyText('Live users'),unique:copyText('Unique users'),actions:copyText('Actions'),
-    pages:copyText('Page views'),...actions};
+    pages:copyText('Page views'),...actions,
+    challenge_start:copyText('Ranked challenge starts'),challenge_finish:copyText('Verified challenge finishes'),
+    challenge_return:copyText('Consecutive daily finishes'),challenge_replay:copyText('Featured games played again')};
   for(const [id,name] of Object.entries(pages))metrics['page/'+id]=metrics.pages+' · '+name;
   const dimensions:Labels={all:copyText('No breakdown'),platform:copyText('Platform'),country:copyText('Country'),
     trust:copyText('Trust status')};

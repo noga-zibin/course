@@ -1,9 +1,8 @@
 import {shareInvite} from '../platform/share';
-import {AppState} from 'react-native';
 import {Countdown} from './Countdown';
 import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useMemo, useState} from 'react';
-import {View} from 'react-native';
+import {AppState, View} from 'react-native';
 import {Button, Card, Choices, Copy, Dialog, Row, Title, colors} from './components';
 import {CatalogCovers, CoversContext, GameCover} from './GameCover';
 import {useApp} from './context';
@@ -52,7 +51,7 @@ export function DailySeedPage() {
   const covers = useMemo(() => new CatalogCovers(), [p.baseUrl, p.account?.id, p.network, p.locale]);
   useEffect(() => () => covers.close(), [covers]);
   return <CoversContext.Provider value={covers}>
-    <DailySeedCard covers={covers}/>
+    <DailySeedCard key={p.account?.id} covers={covers}/>
   </CoversContext.Provider>;
 }
 
@@ -63,7 +62,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
   const [boardOpen, setBoardOpen] = useState(false);
   const accountId = p.account?.id;
   const [copied, setCopied] = useState(false);
-  const [revision, refresh] = React.useReducer(n => n+1, 0);
+  const [revision, refresh] = React.useReducer((n:number) => n+1, 0);
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => { if (state==='active') refresh(); });
     return () => sub.remove();
@@ -72,7 +71,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     if (!today?.reset_at) return;
     const delay = Date.parse(today.reset_at) - Date.now();
     if (delay < 0 || !Number.isFinite(delay)) return;
-    const timer = setTimeout(refresh, delay + 1000);
+    const timer = setTimeout(() => {setToday(null); refresh();}, delay + 1000);
     return () => clearTimeout(timer);
   }, [today?.reset_at]);
 
@@ -98,7 +97,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     if (!coverUri) return undefined;
     const uri = coverUri;
     return covers.row('daily-seed', () => [{key: uri, visible: true,
-      load: (signal: AbortSignal) => covers.load(uri, signal)}]);
+      load: (signal: AbortSignal) => covers.load(uri, signal, true)}]);
   }, [covers, coverUri]);
 
   if (!p.account) {

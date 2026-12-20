@@ -105,6 +105,7 @@ class DailySeedDay:
     seed: int
     created_at: dt.datetime
     participants: int | None = None
+    quick_finishes: int = 0
     finalized: bool = False
     finalized_at: dt.datetime | None = None
 
@@ -305,6 +306,7 @@ class User:
     user_code: str = ""
     friend_ids: frozenset[str] = frozenset()
     badge_dates: dict[str, str] = field(default_factory=dict)
+    last_challenge: tuple[str, int, dt.datetime] | None = None
     created_game_ids: tuple[str, ...] = ()
     showcased_badges: tuple[str, ...] = ()
     # Existing field stores opponents without a known friend relationship.

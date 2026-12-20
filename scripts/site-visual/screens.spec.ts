@@ -408,7 +408,7 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
   const reward=pass.getByRole('button',{name:'Claim reward',exact:true});
   await expect(reward).toBeEnabled();
   await expect(reward).toBeInViewport({ratio:1});
-  await expect(pass.getByText(/Already owned: the pass awards/)).toBeInViewport({ratio:1});
+  await expect(pass.getByText(/Already owned. Collect its token value/)).toBeInViewport({ratio:1});
 });
 
 test('analytics recovers from service failure and shows empty and warming states',async({page,request})=>{

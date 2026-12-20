@@ -2901,7 +2901,7 @@ class GamePlatform:
 
     def _record_started_match_activity(self, match: Match) -> None:
         for user_id in match.human_user_ids:
-            self._record_recent_game_for_user(user_id, match.game_id, occurred_at=match.updated_at)
+            self._record_recent_game_for_user(user_id, match.game_id, occurred_at=match.updated_at, start=match)
         if match.effective_match_kind == "multiplayer":
             self._record_previous_opponents(match.active_human_user_ids, friends=match.matchmaking_elo_floor is None)
 
@@ -2929,7 +2929,7 @@ class GamePlatform:
                 self._store.put_user(replace(user, friend_ids=friend_ids, previous_opponent_ids=random_ids))
 
     def _record_recent_game_for_user(
-        self, user_id: str, game_id: str, *, occurred_at: dt.datetime | None = None
+        self, user_id: str, game_id: str, *, occurred_at: dt.datetime | None = None, start: Match | None = None
     ) -> None:
         """Moves [game_id] to the front of a user's played-game history."""
         user = self._store.get_user(user_id)
@@ -2937,7 +2937,17 @@ class GamePlatform:
             return
         user = self._resolve_replaced(user)
         recent = _dedupe((game_id, *user.recent_game_ids))
-        if recent != user.recent_game_ids:
+        # Count one independent start after a verified challenge. A replay
+        # of the same seed or a delayed upload of an older match is excluded.
+        replay = False
+        if start and user.last_challenge:
+            featured, seed, completed = user.last_challenge
+            if (featured == game_id and completed < start.created_at <= completed + dt.timedelta(days=7)
+                    and (start.single_player_state or {}).get("practiceSeed") != seed):
+                user = replace(user, last_challenge=None)
+                replay = True
+                portal_analytics.after_commit(self._store, "challenge_replay")
+        if replay or recent != user.recent_game_ids:
             self._store.put_user(
                 replace(user, recent_game_ids=recent, updated_at=occurred_at or self._clock())
             )
@@ -3381,14 +3391,16 @@ class GamePlatform:
         every declarative game has a computer move (the runtime falls back
         to randomMove), so eligibility is a published game with server
         code and a player count of at least two."""
+        # The query store keeps code in separate chunks. Load it only
+        # for shortlisted candidates, never the entire catalog.
+        read = getattr(self._store, "list_games_without_code", self._store.list_games)
         return sorted(
             (
                 game
-                for game in self._store.list_games()
+                for game in read()
                 if game.published
                 and not game.deleted
                 and game.is_declarative
-                and game.server_code
                 and game.rules.supports_match_kind("computer")
                 and any(count >= 2 for count in game.rules.allowed_player_counts)
             ),
@@ -3444,15 +3456,33 @@ class GamePlatform:
         seed = self._new_seed() & 0xFFFFFFFF
         # Bound cold-start reads. Prefer a guided, two-seat game with good
         # player feedback and no recorded errors on this version.
-        sample = [pool[(seed + i) % len(pool)] for i in range(min(len(pool), 6))]
+        sample = []
+        for candidates in (pool, [g for g in eligible if g.id in recent] if pool is not eligible else []):
+            for index in range(len(candidates)):
+                candidate = candidates[(seed + index) % len(candidates)]
+                full = self._store.get_game(candidate.id)
+                if full and full.server_code:
+                    sample.append(full)
+                    if len(sample) == 6:
+                        break
+            if sample:
+                break
+        if not sample:
+            raise InvalidRequestError("no game is eligible for today's Daily Seed")
         votes = self._store.game_vote_totals([g.id for g in sample])
+
+        # Prior play is a better signal than the number of turns. Include
+        # sync time, so this is a soft preference, never a cutoff.
+        previous = {(r.game_id, r.game_version): r for r in sorted(history, key=lambda r: r.date)}
 
         def quality(candidate):
             counts = votes.get(candidate.id)
             approval = (counts.up + 2) / (counts.up + counts.down + 4) if counts else .5
             package = candidate.import_package or {}
+            prior = previous.get((candidate.id, candidate.version))
+            quick = (prior.quick_finishes + 2) / (prior.participants + 4) if prior and prior.participants else .5
             return (not self._store.list_game_version_errors(game_id=candidate.id, version=candidate.version),
-                    approval + .2 * (2 in candidate.rules.allowed_player_counts)
+                    approval + .5 * quick + .2 * (2 in candidate.rules.allowed_player_counts)
                     + .2 * bool(package.get("tutorial")))
 
         game = max(sample, key=quality)
@@ -3469,7 +3499,8 @@ class GamePlatform:
     def _daily_seed_view(
         self, record: DailySeedDay, user_id: str
     ) -> dict[str, Any]:
-        game = self._store.get_game_version(record.game_id, record.game_version)
+        reader = getattr(self._store, "get_game_version_without_code", self._store.get_game_version)
+        game = reader(record.game_id, record.game_version)
         attempt = self._store.get_daily_seed_attempt_by_user_day(
             user_id, record.date
         )
@@ -3559,6 +3590,7 @@ class GamePlatform:
                     created_at=self._clock(),
                 )
                 self._store.put_daily_seed_attempt(attempt)
+                portal_analytics.after_commit(self._store, "challenge_start")
             view = self._daily_seed_view(record, caller_id)
             view["match_id"] = attempt.match_id
             view["ranked"] = attempt.status == "reserved"
@@ -3683,7 +3715,11 @@ class GamePlatform:
         )
         self._store.put_daily_seed_result(result)
         if day.participants is not None:
-            self._store.put_daily_seed_day(replace(day, participants=day.participants + 1))
+            quick = result.recorded_at - attempt.created_at <= dt.timedelta(minutes=5)
+            self._store.put_daily_seed_day(replace(
+                day, participants=day.participants + 1,
+                quick_finishes=day.quick_finishes + int(quick),
+            ))
         self._store.put_daily_seed_attempt(replace(attempt, status="verified"))
         streak = self._store.get_daily_seed_streak(attempt.user_id) or (
             DailySeedStreak(user_id=attempt.user_id)
@@ -3701,6 +3737,12 @@ class GamePlatform:
         self._store.put_daily_seed_streak(
             replace(streak, current=current, best=best, last_day=attempt.date)
         )
+        player = self._store.get_user(attempt.user_id)
+        if player:
+            self._store.put_user(replace(player, last_challenge=(day.game_id, day.seed, result.recorded_at)))
+        portal_analytics.after_commit(self._store, "challenge_finish")
+        if streak.last_day == yesterday:
+            portal_analytics.after_commit(self._store, "challenge_return")
 
     @staticmethod
     def _daily_seed_resolved_outcome(
@@ -3937,8 +3979,10 @@ class GamePlatform:
             )
             match = self._assign_match_invite(match)
             self._store.put_match(match)
-            self._record_recent_game_for_user(caller_id, game.id, occurred_at=match.updated_at)
-            if previous is None or previous.status == "waiting_for_players":
+            first_save = previous is None or previous.status == "waiting_for_players"
+            self._record_recent_game_for_user(caller_id, game.id, occurred_at=match.updated_at,
+                                              start=match if first_save else None)
+            if first_save:
                 portal_analytics.after_commit(self._store, match.effective_match_kind)
             self._record_single_player_missions(previous, snapshot, caller_id)
             self._record_daily_seed_result(match)
@@ -6373,6 +6417,8 @@ class GamePlatform:
                 raise ConflictError("you don't have enough tokens for this look")
             if cost:
                 self._record_token_movement(user, -cost, reason="cosmetic_purchase")
+            if missing:
+                user = achievements.award(user, core_rewards.day_ny(self._clock()), "wardrobe")
             user = replace(
                 user,
                 token_balance=user.token_balance - cost,
@@ -6398,6 +6444,7 @@ class GamePlatform:
             if user.token_balance < cosmetic.price:
                 raise ConflictError("you don't have enough tokens")
             self._record_token_movement(user, -cosmetic.price, reason="cosmetic_purchase")
+            user = achievements.award(user, core_rewards.day_ny(self._clock()), "wardrobe")
             user = replace(
                 user,
                 token_balance=user.token_balance - cosmetic.price,
@@ -8037,6 +8084,7 @@ class GamePlatform:
                         owned_cosmetics = user.owned_cosmetic_ids
                         if find_cosmetic(item.id) is not None and item.id not in owned_cosmetics:
                             owned_cosmetics = (*owned_cosmetics, item.id)
+                        user = achievements.award(user, core_rewards.day_ny(self._clock()), "wardrobe")
                         user = replace(
                             user,
                             owned_store_item_ids=(*user.owned_store_item_ids, item.id),
@@ -8147,6 +8195,7 @@ class GamePlatform:
             owned_cosmetics = user.owned_cosmetic_ids
             if find_cosmetic(item.id) is not None and item.id not in owned_cosmetics:
                 owned_cosmetics = (*owned_cosmetics, item.id)
+            user = achievements.award(user, core_rewards.day_ny(self._clock()), "wardrobe")
             user = replace(
                 user,
                 token_balance=user.token_balance - item.price,

@@ -13,6 +13,7 @@ export function DailyPanel() {
   const [panel, setPanel] = useState<DailyPanelData | null>(null);
   const [error, setError] = useState('');
   const accountId = p.account?.id;
+  const [revision, refresh] = React.useReducer((n:number)=>n+1,0);
 
   useEffect(() => {
     let current = true;
@@ -32,7 +33,7 @@ export function DailyPanel() {
     return () => {
       current = false;
     };
-  }, [accountId, p.baseUrl, p.network]);
+  }, [accountId, p.baseUrl, p.network, revision]);
 
   let content: React.ReactNode;
   if (!p.account) {
@@ -71,11 +72,10 @@ export function DailyPanel() {
       <Button secondary compact onPress={()=>navigate('record')}>{copyText('Achievements')}</Button>
     </Row>
     <View style={s.panel}>
-      {p.account && <DailyBadge onBalanceChanged={balance =>
-        setPanel(current => current && {...current, token_balance: balance})}/>}
+      {p.account && <DailyBadge key={accountId} onBalanceChanged={()=>refresh()}/>}
       {content}
     </View>
-    {p.account && <Milestones key={p.account.id}/>}
+    {p.account && <Milestones key={p.account.id} revision={revision} refresh={refresh}/>}
     {p.account && p.network && <DailySeedPage/>}
   </View>;
 }

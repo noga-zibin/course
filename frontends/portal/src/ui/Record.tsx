@@ -162,9 +162,6 @@ const s = StyleSheet.create({
   formMark: {width: 28, height: 28, borderRadius: 14, borderWidth: 2, alignItems: 'center', justifyContent: 'center'},
   tiles: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   tile: {flexGrow: 1, minWidth: 64, alignItems: 'center', paddingVertical: 8, paddingHorizontal: 4, backgroundColor: colors.raised, borderRadius: 10},
-  lost: {gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.pink},
   track: {height: 8, borderRadius: 4, backgroundColor: colors.raised, overflow: 'hidden'},
   fill: {height: 8, backgroundColor: colors.accent},
-  tier: {gap: 6, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border},
-  tierClaimed: {opacity: 0.65},
 });
