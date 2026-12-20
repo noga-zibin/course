@@ -467,3 +467,57 @@ def test_ios_audio_controls_replace_the_recipient_picker():
                 scale = 3 if size == 'phone' else 2
                 with frame.resize((frame.width*scale, frame.height*scale), Image.Resampling.NEAREST) as device:
                     assert notice.stale_chat_frame('audio', device) == (key != 'audio'), (size, key)
+
+
+def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch):
+    import runpy
+    import subprocess
+    import sys
+    import time
+
+    source = ROOT / "scripts/paired-visual"
+    script = tmp_path / "native.py"
+    script.write_text((source / "native.py").read_text())
+    keys = ["alpha", "beta"]
+    (tmp_path / "cases.json").write_text(json.dumps({"sample": keys}))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(source))
+    monkeypatch.setattr(sys, "argv", [str(script), "device", str(tmp_path)])
+    monkeypatch.setenv("SIMULATOR", "device")
+    monkeypatch.setenv("SIZE", "phone")
+    request = tmp_path / "request.txt"
+    reply = tmp_path / "result.json"
+    reply.write_text('{"ready":true}')
+    replace = Path.replace
+    tickets, shots = [], []
+
+    def respond(path, target):
+        replaced = replace(path, target)
+        if target == request:
+            ticket = request.read_text()
+            tickets.append(ticket)
+            reply.write_text(json.dumps(dict(ticket=ticket, key=keys[int(ticket)])))
+        return replaced
+
+    def simulator(command, **kwargs):
+        if command[2] == "launch":
+            assert not request.exists() and not reply.exists()
+            reply.write_text('{"ready":true}')
+        elif command[2] == "io":
+            shots.append(request.read_text())
+            # The first frame is obstructed. Its replacement is stale and
+            # causes a restart after the next ticket has already been issued.
+            image = Image.new("RGB", (1179, 420), "white" if len(shots) == 1 else "black")
+            if len(shots) > 2:
+                image.putpixel((200, 220), (255, 255, 255))
+            image.save(command[-1])
+        else:
+            assert command[2] == "terminate"
+
+    monkeypatch.setattr(Path, "replace", respond)
+    monkeypatch.setattr(subprocess, "run", simulator)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    runpy.run_path(str(script), run_name="__main__")
+    assert shots == ["0", "0", "0", "1"]
+    assert tickets == ["0", "1", "0", "1"]
+    assert json.loads((tmp_path / "shots/errors.json").read_text()) == []

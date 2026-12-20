@@ -34,7 +34,7 @@ def wait_for(field, value, seconds):
         result = read_result()
         if result.get(field)==value:
             return result
-        time.sleep(.15)
+        time.sleep(.15 if android else .05)
     raise RuntimeError(f'No device response for {field} {value}. Last result {read_result()}')
 
 
@@ -96,6 +96,17 @@ def wait_for_board_piece(index):
     return 'Missing raster piece on the shared board'
 
 
+def request_ios(index):
+    # The app polls this file. A partial multi-digit number would select
+    # another screen. A prefetched ticket stays in place until consumed.
+    request = Path(folder, 'request.txt')
+    if request.exists() and request.read_text() == str(index):
+        return
+    temp = request.with_suffix('.tmp')
+    temp.write_text(str(index))
+    temp.replace(request)
+
+
 def restart_ios():
     app = 'edu.columbia.gameportal.starter'
     subprocess.run(['xcrun','simctl','terminate',device,app],check=False)
@@ -114,6 +125,7 @@ def ios_frame(index, result):
             time.sleep(3)
             screenshot(f'{index:03}')
         image=Image.open(path)
+        rotated=False
         if os.environ['SIZE']=='laptop':
             # simctl saves the physical framebuffer. Only reorient if the
             # running app confirms that it rendered in landscape.
@@ -121,7 +133,7 @@ def ios_frame(index, result):
                 raise RuntimeError('iPad did not enter landscape')
             if image.size==(2064,2752):
                 image=image.transpose(Image.Transpose.ROTATE_90)
-                image.save(path,compress_level=1)
+                rotated=True
         # A simulator notification covers both the otherwise dark safe
         # area and the app. On iPhone it appears below the Dynamic Island.
         center=image.width//2
@@ -132,13 +144,20 @@ def ios_frame(index, result):
         else:
             return image
         bar=image.crop((center-360,top,center+360,bottom)).convert('L')
-        if sum(bar.histogram()[120:]) < bar.width*bar.height//2:
-            return image
-        image.close()
-    # Keep the obstructed frame as evidence and let the normal checkpoint
-    # retry and failure policy run, without abandoning the rest of the device.
-    result['failure']=result.get('failure') or 'iOS notification still visible'
-    return Image.open(path)
+        if sum(bar.histogram()[120:]) >= bar.width*bar.height//2:
+            if attempt < 3:
+                image.close()
+                continue
+            result['failure']=result.get('failure') or 'iOS notification still visible'
+        # Shared simulator experiment. Once the frame is frozen and any
+        # banner has cleared, overlap ONLY the next render with PNG encoding
+        # and checks on this in-memory image. A restart clears both tickets.
+        if (os.getenv('SIMULATOR') and index+1 < len(keys) and
+                not result.get('failure') and result['key'] == keys[index]):
+            request_ios(index+1)
+        if rotated:
+            image.save(path,compress_level=1)
+        return image
 
 
 def incomplete_ios(index, result):
@@ -175,7 +194,7 @@ try:
             if android:
                 subprocess.run(['adb','shell',f'echo -n {index} > {folder}/request.txt; chmod 644 {folder}/request.txt'],check=True)
             else:
-                Path(folder,'request.txt').write_text(str(index))
+                request_ios(index)
             result = wait_for('ticket',str(index),45)
             if android:
                 check_android_focus()
