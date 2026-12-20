@@ -256,7 +256,7 @@ test('a free rematch starts with both players and the opponent can open it from 
   await expect(requester).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await requester.close();
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='rematch_started');expect(entry).toBeTruthy();
-  await loginAs(page,bob);await openWithRecentGame(page);await selectDrawerItem(page,'notifications');
+  await loginAs(page,bob);await page.goto('/portal');await selectDrawerItem(page,'notifications');
   await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await expect(page.getByTestId('game-stage')).toBeVisible();
@@ -310,7 +310,7 @@ test('the inbox updates automatically, keeps one named opponent update per match
   const joined=(await inbox(request,bob)).items.find((item:any)=>item.event==='player_joined');
   const read=await request.post(`/users/me/notifications/${joined.id}/read`,{headers:headers(bob)});
   expect(read.ok()).toBeTruthy();
-  await loginAs(page,bob);await page.goto('/portal');await selectDrawerItem(page,'notifications');
+  await loginAs(page,bob);await openWithRecentGame(page);await selectDrawerItem(page,'notifications');
   const dialog=page.getByRole('dialog'),rows=dialog.locator('[data-testid^="notification-"]');
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();
   for(const name of ['Refresh','Open','Mark read'])await expect(dialog.getByRole('button',{name,exact:true})).toHaveCount(0);
