@@ -206,6 +206,9 @@ test('shop claims existing pass goals and refreshes ownership',async({page,reque
   await expect(page.getByTestId('store-pass-ten-wins').getByText('Claimed',{exact:true})).toBeVisible();
   await openMore(page,'Owned');
   await expect(page.getByTestId('store-item-frame-bronze')).toBeVisible();
+  const ownedFrame=page.getByTestId('store-item-frame-bronze');
+  await ownedFrame.scrollIntoViewIfNeeded();
+  await expect(ownedFrame).toBeInViewport({ratio:1});
 });
 
 test('shop backgrounds preview safely and saved looks survive reload before explicit application',async({page,request,baseURL})=>{
@@ -280,11 +283,18 @@ test('shop cosmetic pass groups wins first and orders targets within each group'
   const tiers=[make('fifty-wins','Win 50 games',50,'frame-platinum','Platinum frame'),make('seven-day-streak','Reach a 7-day streak',7,'frame-silver','Silver frame'),make('ten-games','Play 10 different games',10,'avatar-animal-capybara','Capybara'),make('twenty-five-wins','Win 25 games',25,'frame-gold','Gold frame'),make('ten-wins','Win 10 games',10,'frame-bronze','Bronze frame')];
   await page.route('**/me/record',route=>route.fulfill({json:{pass:{tiers,claimed:0,total:5}}}));
   await page.goto('/portal#store');await openMore(page,'Pass rewards');
+  await expect(page.getByTestId('store-pass-group-streaks')).toBeVisible();
   const groupIds=await page.locator('[data-testid^="store-pass-group-"]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-testid')));
   expect(groupIds).toEqual(['store-pass-group-wins','store-pass-group-games','store-pass-group-streaks']);
   const winIds=await page.getByTestId('store-pass-group-wins').locator('[data-testid^="store-pass-"]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-testid')));
   expect(winIds).toEqual(['store-pass-ten-wins','store-pass-twenty-five-wins','store-pass-fifty-wins']);
   await expect(page.getByTestId('store-pass-ten-games').getByRole('img',{name:'Capybara',exact:true})).toBeVisible();
+  for(const id of [...winIds,'store-pass-ten-games','store-pass-seven-day-streak']){
+    const card=page.getByTestId(id!);
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toBeInViewport({ratio:1});
+    await expect(card.getByRole('button',{name:'Keep playing',exact:true})).toBeDisabled();
+  }
 });
 
 test('shop collection reward is explicit, refreshes the wallet and remains claimed after reload',async({page,request})=>{
