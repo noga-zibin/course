@@ -122,13 +122,15 @@ test('chat creation requires another player and sends each recipient once',async
   const open=page.getByRole('button',{name:'Open conversation',exact:true});
   await expect(open).toHaveCount(0);
   const search=page.getByLabel('Search people',{exact:true});
+  const remove=page.getByRole('button',{name:'Remove',exact:true});
   await search.fill('My friend');
   await page.getByRole('button',{name:'Select',exact:true}).click();
   await expect(open).toBeVisible();
+  await remove.scrollIntoViewIfNeeded();
+  await expect(remove).toBeInViewport({ratio:1});
   await search.fill('Previous player');
   await page.getByRole('button',{name:'Select',exact:true}).click();
   await expect(open).toBeEnabled();
-  const remove=page.getByRole('button',{name:'Remove',exact:true});
   await remove.scrollIntoViewIfNeeded();
   await expect(remove).toBeInViewport({ratio:1});
   await expect(open).toBeInViewport({ratio:1});
@@ -811,14 +813,19 @@ test('a chat message sent offline survives navigation and is delivered once on r
   const room={id:'e'.repeat(64),members:{[account.id]:account.display_name,peer:'Ada'},title:''};
   const path='/messenger/rooms/'+room.id;
   const nonces:string[]=[];
+  const delivered:{id:string;sender:string;kind:string;text:string;stamp:number;room:typeof room}[]=[];
   await page.route('**'+path+'/info',route=>route.fulfill({json:room}));
   await page.route(new RegExp(path+'(?:[?].*)?$'),async route=>{
     if(route.request().method()==='POST'){
       const {nonce,text}=route.request().postDataJSON();
       expect(text).toBe('Saved for Ada');
       nonces.push(nonce);
+      delivered.push({id:nonce,sender:account.id,room,kind:'text',text,stamp:Date.now()});
       await route.fulfill({json:{sent:true}});
-    }else await route.fulfill({json:{room,items:[],older:null}});
+    }else{
+      const after=Number(new URL(route.request().url()).searchParams.get('after'));
+      await route.fulfill({json:{room,items:delivered.filter(item=>item.stamp>after),older:null}});
+    }
   });
   await page.goto('/portal#chat='+room.id);
   const input=page.getByLabel('Message',{exact:true});
@@ -846,9 +853,11 @@ test('a chat message sent offline survives navigation and is delivered once on r
   await expect(page).toHaveURL(/#chats$/);
   await page.reload();
   await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeVisible();
-  await page.goBack();
+  await page.goBack().then(()=>expect(page.getByText('Saved for Ada',{exact:true})).toBeInViewport({ratio:1}));
   await expect(page).toHaveURL('/portal#chat='+room.id);
   await expect(input).toBeVisible();
+  await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Next page',exact:true})).toBeInViewport({ratio:1});
   expect(nonces).toHaveLength(1);
 });
 
