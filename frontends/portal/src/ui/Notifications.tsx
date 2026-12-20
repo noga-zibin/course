@@ -3,8 +3,8 @@ import {visibleErrorMessage} from '../core/account-scope';
 import {chatReceipt} from '../core/notifications';
 import {PresenceDot} from './Presence';
 import React, {useState} from 'react';
-import {Pressable, Switch, View} from 'react-native';
-import {copyText,playerText} from '../platform/i18n';
+import {Platform, Pressable, Switch, View} from 'react-native';
+import {copyText,getDirection,playerText} from '../platform/i18n';
 import type {InAppNotification} from '../core/types';
 import {Button, Card, Copy, Dialog, Empty, LoadingSpinner, Notice, Row, Title, colors, usePendingAction} from './components';
 import {useApp} from './context';
@@ -14,15 +14,19 @@ export function NotificationPreferences() {
   const {p, run, notificationDelivery} = useApp();
   const {status, busy, setEnabled, enableDevice} = notificationDelivery;
   const toggle = usePendingAction();
+  // React Native Web offsets a checked thumb with both marginStart and
+  // insetInlineStart. Give them the same origin and mirror the whole control.
+  const switchLayout = Platform.OS==='web' && getDirection()==='rtl'
+    ? {dir:'ltr' as const,style:{transform:[{scaleX:-1}]}} : {};
   const updating = busy || toggle.pending;
   const previews = (p.profile?.message_previews_enabled ?? p.account?.message_previews_enabled) !== false;
   const enabled = (p.profile?.notifications_enabled ?? p.account?.notifications_enabled) !== false;
   return <Card style={{padding:16}}>
-    <Row><Title small>{copyText('Push notifications')}</Title><View style={{flex:1}}/>{updating&&<LoadingSpinner color={colors.accent}/>}<Switch accessibilityLabel={copyText('Push notifications')} accessibilityState={{busy:updating}} value={enabled} disabled={updating || !p.network} trackColor={{true:colors.accent,false:colors.border}} onValueChange={value => {if (!updating) void toggle.perform(() => run(() => setEnabled(value)));}}/></Row>
+    <Row><Title small>{copyText('Push notifications')}</Title><View style={{flex:1}}/>{updating&&<LoadingSpinner color={colors.accent}/>}<Switch {...switchLayout} accessibilityLabel={copyText('Push notifications')} accessibilityState={{busy:updating}} value={enabled} disabled={updating || !p.network} trackColor={{true:colors.accent,false:colors.border}} onValueChange={value => {if (!updating) void toggle.perform(() => run(() => setEnabled(value)));}}/></Row>
     <Copy small muted>{copyText('Get chat messages, incoming calls, invitations, and match updates.')}</Copy>
     <Row>
       <Copy style={{flex:1}}>{copyText('Show message previews')}</Copy>
-      <Switch accessibilityLabel={copyText('Show message previews')} value={previews}
+      <Switch {...switchLayout} accessibilityLabel={copyText('Show message previews')} value={previews}
         disabled={updating || !p.network} trackColor={{true:colors.accent,false:colors.border}}
         onValueChange={value => {if (!updating) void toggle.perform(() => run(() => p.actions.updateProfile({message_previews_enabled:value})));}}/>
     </Row>

@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {selectDrawerItem,createUser,loginAs,uniqueName} from './helpers';
 import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
@@ -5,8 +6,9 @@ import copy from '../src/platform/ui-copy.json';
 
 test.use({timezoneId:'UTC'});
 
-test.beforeEach(async({baseURL})=>{
+test.beforeEach(async({baseURL,context})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Deletion checks require a disposable loopback server.');
+  await stubAccountCatalog(context);
 });
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
 async function profile(request:APIRequestContext,user:any){const response=await request.get(`/users/${user.id}`,{headers:headers(user)});expect(response.ok()).toBeTruthy();return response.json();}
@@ -38,7 +40,7 @@ test('public deletion instructions explain login, profile, confirmation and the 
 
 test('confirmation dismissals do not mutate and a confirmed request survives reload until undo',async({page,request,context})=>{
   const user=await createUser(request,uniqueName('Deletion undo'));
-  await loginAs(page,user);await page.goto('/portal');
+  await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const mutations:string[]=[];page.on('request',r=>{if(new URL(r.url()).pathname==='/users/me/deletion-request')mutations.push(r.method());});
   let dialog=await openAccount(page);
   await showConfirmation(dialog);
@@ -51,6 +53,7 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   expect(mutations).toEqual([]);
   dialog=await openAccount(page);
   await expect(dialog.getByTestId('account-deletion-confirmation')).toHaveCount(0);
+  await centerPanel(dialog.getByRole('button',{name:'Request account deletion',exact:true}));
   await context.setOffline(true);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeDisabled();
   await context.setOffline(false);
@@ -70,7 +73,7 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByTestId('account-deletion-warning')).toBeVisible();
   await page.screenshot({path:test.info().outputPath('deletion-scheduled.png')});
-  await page.reload();
+  await page.reload().then(()=>waitForAccountCatalog(page));
   await expect(page.getByTestId('account-deletion-warning').getByText(deadlineLabel,{exact:true})).toBeVisible({timeout:15000});
   expect((await profile(request,user)).deletion_scheduled_at).toBe(accepted.deletion_scheduled_at);
   const undone=deletionResponse(page,'DELETE');
@@ -86,29 +89,31 @@ test('a saved request and its confirmation remain isolated to the selected accou
   const alice=await createUser(request,uniqueName('Deletion Alice')),bob=await createUser(request,uniqueName('Deletion Bob'));
   await verifiedSignInFixtures(page,[alice,bob]);
   await page.addInitScript(({alice,bob})=>{localStorage.setItem('game-platform.accounts.v1',JSON.stringify([alice,bob]));localStorage.setItem('game-platform.current-account.v1',alice.id);},{alice,bob});
-  await page.goto('/portal');let dialog=await openAccount(page);
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));let dialog=await openAccount(page);
   await showConfirmation(dialog);
   const accepted=deletionResponse(page,'POST');await dialog.getByRole('button',{name:'Confirm account deletion',exact:true}).click()
     .then(()=>centerPanel(dialog.getByTestId('account-deletion-status')));expect((await accepted).status()).toBe(200);
   await logoutAndSignIn(page,bob);
-  await expect(dialog).toHaveCount(0);dialog=await openAccount(page);
+  await expect(dialog).toHaveCount(0).then(()=>waitForAccountCatalog(page));dialog=await openAccount(page);
   await expect(dialog.getByRole('heading',{name:bob.display_name,exact:true})).toBeVisible();
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
   await showConfirmation(dialog);
   await expect(dialog.getByTestId('account-deletion-confirmation')).toBeVisible();
   await logoutAndSignIn(page,alice);
-  await expect(dialog).toHaveCount(0);dialog=await openAccount(page);
+  await expect(dialog).toHaveCount(0).then(()=>waitForAccountCatalog(page));dialog=await openAccount(page);
   await centerPanel(dialog.getByTestId('account-deletion-status'));
   await expect(dialog.getByTestId('account-deletion-status')).toBeVisible();
   await expect(dialog.getByTestId('account-deletion-confirmation')).toHaveCount(0);
   await expect(dialog.getByRole('button',{name:'Undo account deletion',exact:true})).toBeInViewport({ratio:1});
   expect((await profile(request,bob)).deletion_scheduled_at).toBeNull();
   const undone=deletionResponse(page,'DELETE');await dialog.getByRole('button',{name:'Undo account deletion',exact:true}).click();expect((await undone).status()).toBe(200);
+  await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled();
   expect((await profile(request,alice)).deletion_scheduled_at).toBeNull();
 });
 
 test('the translated profile confirmation can be dismissed without a deletion request',async({page,request})=>{
-  const user=await createUser(request,uniqueName('Deletion Arabic'));await loginAs(page,user);await page.goto('/portal');
+  const user=await createUser(request,uniqueName('Deletion Arabic'));await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const dialog=await openAccount(page);await dialog.getByRole('button').filter({hasText:'العربية'}).last().click();
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
   const confirmation=dialog.getByTestId('account-deletion-confirmation');
@@ -120,5 +125,21 @@ test('the translated profile confirmation can be dismissed without a deletion re
   await expect(keepAccount).toBeInViewport({ratio:1});
   await keepAccount.click();
   await expect(confirmation).toHaveCount(0);
+  const switches=dialog.getByRole('switch');
+  await expect(switches).toHaveCount(2);
+  for(const control of await switches.all()){
+    await centerPanel(control);
+    await expect(control).toBeInViewport({ratio:1});
+    // The native checkbox covers the complete switch. Its painted track
+    // and thumb must stay inside that horizontal hit area in RTL as well.
+    await expect.poll(()=>control.evaluate(input=>{
+      const bounds=input.getBoundingClientRect();
+      const parts=Array.from(input.parentElement!.children).filter(child=>child!==input);
+      return parts.length>=2&&parts.every(part=>{
+        const rect=part.getBoundingClientRect();
+        return rect.width>0&&rect.left>=bounds.left-1&&rect.right<=bounds.right+1;
+      });
+    })).toBe(true);
+  }
   expect((await profile(request,user)).deletion_scheduled_at).toBeNull();
 });
