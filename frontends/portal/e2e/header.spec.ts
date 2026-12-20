@@ -22,13 +22,13 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
   await loginAs(page,user);
   let ready!:()=>void;
   const loading=new Promise<void>(resolve=>{ready=resolve;});
-  let wallet={token_balance:1245,owned_cosmetic_ids:[] as string[],equipped_cosmetic_ids:[] as string[]};
+  let wallet={token_balance:1245,owned_cosmetic_ids:['frame-gold'],equipped_cosmetic_ids:['frame-gold']};
   await page.route('**/users/me/store',async route=>{
     await loading;
     await route.fulfill({json:wallet});
   });
   await page.route('**/users/me/cosmetics/frame-bronze',route=>{
-    wallet={...wallet,token_balance:1225,owned_cosmetic_ids:['frame-bronze']};
+    wallet={...wallet,token_balance:1225,owned_cosmetic_ids:['frame-gold','frame-bronze']};
     return route.fulfill({json:wallet});
   });
   await page.route('**/users/me/cosmetics/frame-silver',route=>{
@@ -39,13 +39,15 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
   await openMatchMenu(page);
   await page.getByTestId('header-store').click();
   const balance=page.getByTestId('store-token-balance');
+  const equipped=page.getByTestId('store-equipped');
   try {
-    await expect(balance.getByText('Your tokens',{exact:true})).toBeVisible();
-    await expect(balance.getByText('—',{exact:true})).toBeVisible();
+    await expect(page.getByText('Loading…',{exact:true})).toBeVisible();
+    await expect(equipped).toHaveCount(0);
   } finally {
     ready();
   }
   await expect(balance.getByText('1,245',{exact:true})).toBeVisible();
+  await expect(equipped.getByText('1/5',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Frames',exact:true}).click();
   await page.getByTestId('store-item-frame-bronze').getByRole('button',{name:/Buy/}).click();
   await expect(balance.getByText('1,225',{exact:true})).toBeVisible();
