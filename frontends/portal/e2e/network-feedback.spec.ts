@@ -22,12 +22,12 @@ const path=(request:Request)=>new URL(request.url()).pathname;
 const spinner=(control:Locator)=>control.getByTestId('loading-spinner');
 
 async function createLobby(request:APIRequestContext) {
-  const gameId=await createGame(request,uniqueName('Slow network game'));
+  const name=uniqueName('Slow network game'),gameId=await createGame(request,name);
   const owner=await createUser(request,uniqueName('Slow network owner'));
   const headers={'X-User-Id':owner.id,'X-User-Password':owner.password};
   const response=await request.post('/matches',{headers,data:{game_id:gameId,target_player_count:2}});
   expect(response.ok(),await response.text()).toBeTruthy();
-  return {gameId,owner,match:await response.json()};
+  return {name,gameId,owner,match:await response.json()};
 }
 
 test('creating an invite shows immediate feedback and accepts one press',async({page,request})=>{
@@ -60,9 +60,9 @@ test('creating an invite shows immediate feedback and accepts one press',async({
 });
 
 test('opening a match from its card shows immediate feedback on both open controls',async({page,request})=>{
-  const {owner,match}=await createLobby(request);
+  const {owner,match,name}=await createLobby(request);
   await loginAs(page,owner);
-  await page.goto('/portal#matches');
+  await page.goto('/portal#matches').then(()=>expect(page.getByTestId(`match-card-${match.id}`).getByRole('heading')).toContainText(name));
   const card=page.getByTestId(`match-card-${match.id}`);
   const link=card.getByRole('link'),button=card.getByRole('button',{name:'Open match',exact:true});
   await card.scrollIntoViewIfNeeded();
@@ -87,6 +87,7 @@ test('opening a match from its card shows immediate feedback on both open contro
     await expect(button).toBeDisabled();
     await button.dispatchEvent('click');
     release();
+    await expect(page.getByRole('heading',{name,exact:true})).toBeInViewport({ratio:1});
     const lobby=page.getByText('Your lobby is ready',{exact:true});
     await lobby.scrollIntoViewIfNeeded();
     await expect(lobby).toBeInViewport({ratio:1});

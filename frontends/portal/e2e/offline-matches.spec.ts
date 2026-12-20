@@ -38,8 +38,9 @@ test('match names and playable packages download without catalog entries and sur
   });
   const card=page.getByTestId(`match-card-${match.id}`);
   try{
-    await loginAs(page,player);await page.goto('/portal#matches');
-    const fallback=card.getByRole('heading',{name:/^Match against /});
+    await loginAs(page,player);
+    const fallback=card.getByRole('heading',{name:`Match against ${opponent.display_name}`,exact:true});
+    await page.goto('/portal#matches').then(()=>expect(fallback).toBeVisible({timeout:30000}));
     await expect(fallback).toBeInViewport({ratio:1,timeout:30000});
     await expect(card.getByRole('button',{name:'Open match',exact:true})).toBeEnabled();
   }finally{

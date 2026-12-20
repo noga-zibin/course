@@ -28,8 +28,8 @@ test('fullscreen fits the board in both orientations and enables pinch zoom for 
   });
   await loginAs(page,opponent);
   await page.setViewportSize({width:390,height:667});
-  await page.goto(`/portal#match=${match.id}`);
-  await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
+  await page.goto(`/portal#match=${match.id}`).then(()=>
+    expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible());
   const focus=page.getByTestId('match-focus-button');
   const svg=page.getByLabel('Game board. Use pieces and highlighted destinations.').locator('svg').first();
   const board=svg.locator('rect').first();
@@ -87,7 +87,12 @@ test('match display fits a fixed board and shows only the held piece’s destina
     const response=await route.fetch();
     const game=await response.json();
     game.declarative_ui.viewport.camera_enabled=false;
-    // Give two draggable tokens distinct Tic-tac-toe placements.
+    // The starter pieces are text-only. Give the draggable fixtures visible
+    // faces even when their action outlines disappear during a drag.
+    Object.assign(game.declarative_ui.piece_types,{
+      sourceDisc:{shape:'circle',width:84,height:84,color:'#70d5ff'},
+      otherDisc:{shape:'circle',width:84,height:84,color:'#ff9dca'},
+    });
     game.declarative_ui.ui_code+=`
       {
         const reduce=gameUI.reduce;
@@ -95,8 +100,8 @@ test('match display fits a fixed board and shows only the held piece’s destina
           const result=reduce.call(this,input,local);
           const targets=result.scene.targets;
           if(targets.length===9)result.scene.pieces.push(
-            {id:'source',type:'p0',board:'main',position:{cell:'0'},actions:['move'],move_targets:[targets[4].id],aria_label:'Source token'},
-            {id:'other',type:'p1',board:'main',position:{cell:'8'},actions:['move'],move_targets:[targets[6].id],aria_label:'Other token'},
+            {id:'source',type:'sourceDisc',board:'main',position:{cell:'0'},actions:['move'],move_targets:[targets[4].id],aria_label:'Source token'},
+            {id:'other',type:'otherDisc',board:'main',position:{cell:'8'},actions:['move'],move_targets:[targets[6].id],aria_label:'Other token'},
           );
           return result;
         };
@@ -105,7 +110,8 @@ test('match display fits a fixed board and shows only the held piece’s destina
   });
   await loginAs(page,activePlayer.user_id===host.id?host:opponent);
   await page.setViewportSize({width:390,height:667});
-  await page.goto(`/portal#match=${match.id}`);
+  await page.goto(`/portal#match=${match.id}`).then(()=>
+    expect(page.getByRole('button',{name:/Source token/})).toBeEnabled());
   await expect(page.getByTestId('match-focus-button')).toHaveAccessibleName('Full screen');
   const canvas=page.getByLabel('Game board. Use pieces and highlighted destinations.');
   const svg=canvas.locator('svg').first();
@@ -113,6 +119,8 @@ test('match display fits a fixed board and shows only the held piece’s destina
   const source=page.getByRole('button',{name:/Source token/});
   const other=page.getByRole('button',{name:/Other token/});
   await expect(source).toBeEnabled();
+  await expect(source.locator('ellipse')).toBeVisible();
+  await expect(other.locator('ellipse')).toBeVisible();
   await expect(svg).toHaveAttribute('viewBox','24 100 400 400');
   await expect.poll(async()=>Math.round((await svg.boundingBox())?.width??0)).toBe(390);
   await expect.poll(async()=>Math.abs(((await board.boundingBox())?.width??0)-390)).toBeLessThan(2);
@@ -159,9 +167,15 @@ test('match display fits a fixed board and shows only the held piece’s destina
   await expect(other.locator('[stroke="#39ef58"]')).toHaveCount(1);
   await page.mouse.move(cell!.x+cell!.width/2,cell!.y+cell!.height/2);
   await page.mouse.down();
-  await page.mouse.move(x,y,{steps:8});
+  // Show the destination before covering its label with the moving piece.
+  await page.mouse.move(x-art.width/4,y-art.height/4,{steps:3});
   await expect(page.getByTestId('dragged-piece')).toBeVisible();
+  await expect(page.getByTestId('dragged-piece').locator('ellipse')).toBeVisible();
   await expect(other.locator('[stroke="#39ef58"]')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cell 7',exact:true})).toHaveCount(0);
+  await page.mouse.move(x,y,{steps:5});
+  await expect(page.getByTestId('dragged-piece')).toBeVisible();
   await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Cell 7',exact:true})).toHaveCount(0);
   await page.mouse.up();
