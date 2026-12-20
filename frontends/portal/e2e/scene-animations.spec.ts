@@ -185,14 +185,18 @@ for(const mode of ['initial','reduced','history jump'] as const)test(`explicit $
   await noMoves(page);
 });
 
-test('own moves remain immediate without an explicit request and an empty list suppresses opponent inference',async({page,request})=>{
+test('own moves remain immediate without an explicit request and an empty list suppresses opponent inference',async({page,request},info)=>{
   await mount(page,request,specification(false));
+  await expect(page.getByLabel('Rotating plate',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('initial-plate.png')});
   await send(page,state({move_count:1,last_move_player_index:0,view:{step:1}}));
   await painted(page,1);expect(await angle(page,'Rotating plate')).toBe(90);
+  await page.screenshot({path:info.outputPath('immediate-own-move.png')});
   await mount(page,request,specification());
   await send(page,state({move_count:1,last_move_player_index:1,view:{step:1,suppress:true}}));
   await painted(page,1);expect(await angle(page,'Rotating plate')).toBe(90);
   await noMoves(page);
+  await page.screenshot({path:info.outputPath('suppressed-opponent-animation.png')});
 });
 
 test('an animated interaction submits one move and waits for its accepted snapshot without replaying',async({page,request})=>{
