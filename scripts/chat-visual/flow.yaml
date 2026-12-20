@@ -129,9 +129,11 @@ appId: ${APP_ID}
 - waitForAnimationToEnd
 - takeScreenshot: 05-photo
 - tapOn: 'Open photo'
+# On a busy iPad simulator the tap can complete while the transcript is
+# still visible. Wait for the modal, then independently require the image.
 - extendedWaitUntil:
     visible: 'Close dialog'
-    timeout: 15000
+    timeout: 60000
 - extendedWaitUntil:
     visible:
       id: 'chat-photo-ready'
