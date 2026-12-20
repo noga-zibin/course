@@ -383,9 +383,17 @@ test('verified link asks before merging and lets the player stay or switch witho
   const alice=await createUser(request,'Current account fixture'),bob=await createUser(request,'Second account fixture');
   alice.linked=[{kind:'email',identifier:'current@example.test'}];
   bob.linked=[{kind:'google',identifier:'other'}];
+  // The switch should show the balance offered in the merge dialog.
+  // This fixture already collected all daily login grants.
+  bob.token_balance=17;
+  bob.free_tokens_granted=100;
+  const profile=await (await request.get(`/users/${bob.id}`)).json();
+  await page.route(`**/users/${bob.id}`,route=>route.fulfill({json:{
+    ...profile,token_balance:bob.token_balance,free_tokens_granted:bob.free_tokens_granted,is_verified:true,
+  }}));
   await seedAccounts(page,[alice]);await verifiedSignInFixtures(page,[alice,bob]);
   const actions:string[]=[];
-  await page.route('**/auth/google',route=>route.fulfill({json:{merge_ticket:'decision',display_name:bob.display_name,token_balance:17}}));
+  await page.route('**/auth/google',route=>route.fulfill({json:{merge_ticket:'decision',display_name:bob.display_name,token_balance:bob.token_balance}}));
   await page.route('**/auth/link/resolve',route=>{
     const {action}=route.request().postDataJSON();
     actions.push(action);
@@ -402,6 +410,7 @@ test('verified link asks before merging and lets the player stay or switch witho
       .then(()=>expect(dialog.getByRole('button',{name:label})).toBeInViewport({ratio:1}));
     await expect(dialog).toContainText('cannot be undone');
     await expect(dialog).toContainText(bob.display_name);
+    await expect(dialog.getByText('17 tokens',{exact:true})).toBeInViewport({ratio:1});
     await expect(dialog.getByRole('button',{name:'Merge accounts permanently'})).toBeVisible();
     expect(actions).toHaveLength(index);
     expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(alice.id);
@@ -418,6 +427,7 @@ test('verified link asks before merging and lets the player stay or switch witho
   }
   const switched=accountDialog.getByRole('heading',{name:bob.display_name,exact:true});
   await showFully(switched);
+  await expect(accountDialog.getByText('Verified account · 17 tokens',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:alice.display_name,exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((user:any)=>user.id))).toEqual([bob.id]);
 });
