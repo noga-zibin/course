@@ -121,18 +121,39 @@ test('a malformed catalog search keeps local suggestions available and can be re
   await loginAs(page,await createUser(request,uniqueName('Search retry player')));
   await catalog(page);
   let attempts=0;
-  await page.route(url=>url.pathname==='/v2/games'&&url.searchParams.get('q')==='cobalt',route=>
-    route.fulfill({json:++attempts===1?{items:null}:{items:[games[5]],next_cursor:null}}));
-  await page.goto('/portal#games');
-  await expect(page.getByRole('link',{name:'Play Cobalt Alpha',exact:true}).first()).toBeVisible();
-  await page.getByRole('combobox',{name:'Search games',exact:true}).fill('cobalt');
-  await expect(page.getByText('Search is unavailable. Try again.',{exact:true})).toBeVisible();
-  await expect(page.getByText('Invalid list response',{exact:true})).toHaveCount(0);
-  await expect(page.getByRole('option',{name:'Cobalt Alpha',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Try again',exact:true}).click();
-  await expect(page.getByRole('option',{name:'Cobalt Foxtrot',exact:true})).toBeVisible();
-  await expect(page.getByText('Search is unavailable. Try again.',{exact:true})).toHaveCount(0);
-  expect(attempts).toBe(2);
+  const release:Array<()=>void>=[];
+  const gates=[0,1].map(()=>new Promise<void>(resolve=>release.push(resolve)));
+  await page.route(url=>url.pathname==='/v2/games'&&url.searchParams.get('q')==='cobalt',async route=>{
+    const index=attempts++;
+    await gates[index];
+    await route.fulfill({json:index===0?{items:null}:{items:[games[5]],next_cursor:null}});
+  });
+  const checkLocalMatches=async()=>{
+    for(const name of ['Cobalt Alpha','Cobalt Hotel']){
+      await expect(page.getByRole('option',{name,exact:true})).toBeVisible();
+    }
+  };
+  const loading=page.getByTestId('game-search').getByText(/^Loading games/);
+  try{
+    await page.goto('/portal#games');
+    for(const name of ['Cobalt Alpha','Cobalt Hotel']){
+      await expect(page.getByRole('link',{name:'Play '+name,exact:true}).first()).toBeVisible();
+    }
+    await page.getByRole('combobox',{name:'Search games',exact:true}).fill('cobalt');
+    await expect(loading).toBeVisible();
+    await checkLocalMatches();
+    release[0]();
+    await expect(page.getByText('Search is unavailable. Try again.',{exact:true})).toBeVisible();
+    await expect(page.getByText('Invalid list response',{exact:true})).toHaveCount(0);
+    await checkLocalMatches();
+    await page.getByRole('button',{name:'Try again',exact:true}).click();
+    await expect(loading).toBeVisible();
+    await checkLocalMatches();
+    release[1]();
+    await expect(page.getByRole('option',{name:'Cobalt Foxtrot',exact:true})).toBeVisible();
+    await expect(page.getByText('Search is unavailable. Try again.',{exact:true})).toHaveCount(0);
+    expect(attempts).toBe(2);
+  }finally{for(const done of release)done();}
 });
 
 test('both game carousels load additional pages at the horizontal edge',async({page,request})=>{
@@ -150,6 +171,7 @@ test('both game carousels load additional pages at the horizontal edge',async({p
     });
   }
   await page.goto('/portal#games');
+  await expect(page.getByRole('link',{name:'Play Cobalt Hotel',exact:true}).first()).toBeVisible();
   for(const kind of ['recentGames','popularGames'] as const){
     const row=page.getByTestId(kind);
     await expect(row.getByRole('link',{name:`Play ${kind} Cobalt Alpha`,exact:true})).toBeVisible();
@@ -164,8 +186,10 @@ test('both game carousels load additional pages at the horizontal edge',async({p
       });
       await expect.poll(requestedPages,{timeout:1000}).toEqual(['empty','last']);
     }).toPass({timeout:10000});
+    const last=row.getByRole('link',{name:`Play ${kind} Quartz`,exact:true});
+    await expect(last).toBeVisible();
     await row.evaluate(element=>{element.scrollLeft=element.scrollWidth;});
-    await expect(row.getByRole('link',{name:`Play ${kind} Quartz`,exact:true})).toBeVisible();
+    await expect(last).toBeInViewport({ratio:1});
   }
 });
 
