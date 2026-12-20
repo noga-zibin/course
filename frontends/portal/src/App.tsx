@@ -333,6 +333,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       :kind==='screen'?portalPath(id)
       :kind==='rematch'?matchPath(id):portalPath(kind+'='+encoded);
     if(mode==='push'||mode==='initial'&&Platform.OS!=='web')pageHistory.write(path,mode==='initial');
+    else if(Platform.OS==='web'&&kind==='game')pageHistory.write(path,true);
 
     if(kind==='invite')await openInvite(id,false,false);
     else if(kind==='match'||kind==='rematch')await openMatch(id,undefined,false);
@@ -490,8 +491,8 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       if(state==='background')void p.actions.flushDeviceTurns().catch(()=>{});
     });
     const pop = () => {
-      const href=pageHistory.readBrowserLocation();
-      if(href)void run(()=>receiveLatestLink.current(href,false,'restore'));
+      const location=pageHistory.readBrowserLocation();
+      if(location)void run(()=>receiveLatestLink.current(location.url,false,location.managed?'restore':'initial'));
     };
     const savedInAnotherTab=(event:StorageEvent)=>{void p.actions.refreshLocalMatchFromStorage(event.key).catch(()=>{});};
     if (Platform.OS === 'web') {

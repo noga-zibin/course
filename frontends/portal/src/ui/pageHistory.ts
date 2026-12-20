@@ -27,11 +27,14 @@ export function usePageHistory(){
     const next=new URL(path,current);
     if(next.href===current.href&&(!replace||window.history.state?.buildPlayMatchId===matchId))return;
     if(!replace&&path===gamesPath&&!current.hash&&!current.search&&
-      ['/','/portal','/portal/','/static/portal.html'].includes(current.pathname))return;
+      ['/','/portal','/portal/','/static/portal.html','/static/app/','/static/app/index.html'].includes(current.pathname))return;
     const matchState={buildPlayMatchId:matchId};
     if(replace) window.history.replaceState({...window.history.state,...matchState},'',next);
     else {
       const depth=browserDepth()+1;
+      if(window.history.state?.buildPlayPageDepth===undefined){
+        window.history.replaceState({...window.history.state,buildPlayPageDepth:0},'');
+      }
       window.history.pushState({buildPlayPageDepth:depth,...matchState},'',next);
       setDepth(depth);
     }
@@ -44,7 +47,11 @@ export function usePageHistory(){
     const href=window.location.href;
     if(browserUrl.current===href)return;
     browserUrl.current=href;
-    return window.history.state?.buildPlayMatchId?matchPath(window.history.state.buildPlayMatchId):href;
+    const state=window.history.state;
+    return {
+      url:state?.buildPlayMatchId?matchPath(state.buildPlayMatchId):href,
+      managed:state?.buildPlayPageDepth!==undefined,
+    };
   };
 
   const back=(restore:(path:string)=>void)=>{
