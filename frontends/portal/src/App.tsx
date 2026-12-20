@@ -709,7 +709,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
       : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <Catalog viewport={catalogViewport} />
       : Calls ? <Calls key={chatScope} readable={destinationVisible} onCall={enterCall} onMessage={openConversation}/>
-      : Store ? <Store/>
+      : Store ? <Store key={chatScope}/>
       : screen==='daily-seed' ? <DailySeedPage/>
       : screen==='streak' ? <DailyPanel/>
       : Build ? <Build onGame={id=>void openGame(id)} selected={screen==='feedback'?feedbackId:''} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>

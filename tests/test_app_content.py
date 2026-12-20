@@ -26,7 +26,7 @@ def test_settings_change_without_rebuilding_app_or_exposing_other_documents(monk
     assert settings["menu"] == ["matches", "games"] and settings["hidden"] == ["calls"]
     assert not settings["showProposal"]
     assert api.ok("GET", "/v2/games/carousels") == [
-        {"id": "together", "title": "Together", "titles": {"es": "Juntos"}, "custom": True}]
+        {"id": "together", "title": "Together", "titles": {"es": "Juntos"}, "custom": True, "has_games": False}]
     assert api.ok("GET", "/v2/games/carousels/together")["items"] == []
     assert api.client.get("/me/feedback-approvals").status_code == 401
     for bad in [{"menu": ["https://outside.invalid"]}, {"hidden": ["store", "store"]},

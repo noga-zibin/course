@@ -176,7 +176,7 @@ export function GameCardRating({gameId, ratable = true}: {gameId: string; ratabl
     return unsubscribe;
   }, [batcher, gameId, ratable, p.network]);
   const label = ratable ? ratingLabel(rating ?? null, copyText) : null;
-  if (label) return <Copy small testID="game-card-rating" style={{color: colors.blue}}>{label}</Copy>;
+  if (label) return <Copy small numberOfLines={1} testID="game-card-rating" style={{color: colors.blue}}>{label}</Copy>;
   return <View testID="game-card-rating-empty" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
     <Copy small>{'\u00a0'}</Copy>
   </View>;

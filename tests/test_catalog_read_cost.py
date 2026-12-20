@@ -404,12 +404,12 @@ def test_carousel_pages_share_catalog_reads_and_patch_visibility_changes():
         ))
         store.clear_cache()
         root = '/v2/games/carousels'
-        sections = api.ok('GET', root)
-        assert sections[0] == {'id': 'new', 'title': 'New Games'}
-        assert sections[1] == {'id': 'popular', 'title': 'Popular Games'}
-        assert sections[2] == {'id': 'board', 'title': 'Classical Board Games'}
-        assert sections[-1]['title'] == 'Miscellaneous'
         with patch.object(store, '_run_query', wraps=store._run_query) as query:
+            sections = api.ok('GET', root)
+            assert sections[0] == {'id': 'new', 'title': 'New Games', 'has_games': False}
+            assert sections[1] == {'id': 'popular', 'title': 'Popular Games', 'has_games': False}
+            assert sections[2] == {'id': 'board', 'title': 'Classical Board Games', 'has_games': True}
+            assert sections[-1]['title'] == 'Miscellaneous'
             board = api.ok('GET', f'{root}/board')
             assert [game['id'] for game in board['items']] == list(featured)
             first = api.ok('GET', f'{root}/miscellaneous')

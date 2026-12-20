@@ -318,3 +318,53 @@ test('Favorites covers render while startup reads recover from a transport failu
   const notices=await page.evaluate(()=>Reflect.get(window,'catalogStartupNotices') as string[]);
   expect(notices.filter(text=>/failed to fetch|load failed|could not load games|quota|pending saves/i.test(text))).toEqual([]);
 });
+
+test('catalog waits for Favorites and reserves carousel height before cards arrive',async({page,request})=>{
+  await page.setViewportSize({width:390,height:844});
+  await loginAs(page,await createUser(request,uniqueName('Stable catalog')));
+  await catalog(page);
+  await page.route('**/storage/capabilities',route=>route.fulfill({
+    json:{pagination:true,game_carousels:true,catalog_carousels:true},
+  }));
+  await page.route('**/v2/games/carousels',route=>route.fulfill({json:[
+    {id:'new',title:'New Games',has_games:false},
+    {id:'board',title:'Classical Board Games',has_games:true},
+    {id:'cards',title:'Card Games',has_games:true},
+  ]}));
+  await page.route('**/v2/users/me/recent-games?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
+  let showFavorites!:()=>void,showCards!:()=>void;
+  const favoritesGate=new Promise<void>(resolve=>{showFavorites=resolve;});
+  const cardsGate=new Promise<void>(resolve=>{showCards=resolve;});
+  await page.route('**/v2/users/me/saved-games?*',async route=>{
+    await favoritesGate;
+    await route.fulfill({json:{items:[games[7]],next_cursor:null}});
+  });
+  await page.route('**/v2/games/carousels/board?*',async route=>{
+    await cardsGate;
+    await route.fulfill({json:{items:games.slice(0,4),next_cursor:null}});
+  });
+  await page.route('**/v2/games/carousels/cards?*',route=>route.fulfill({json:{items:[games[0]],next_cursor:null}}));
+  try {
+    const manifest=page.waitForResponse(response=>new URL(response.url()).pathname==='/v2/games/carousels');
+    await page.goto('/portal#games');
+    await (await manifest).finished();
+    await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
+    const lowerHeading=page.getByRole('heading',{name:'Card Games',exact:true});
+    await expect(lowerHeading).toHaveCount(0);
+    showFavorites();
+    await expect(page.getByTestId('savedGames')).toBeVisible();
+    await expect(lowerHeading).toBeVisible();
+    await expect(page.getByRole('heading',{name:/^(New Games|Recently played)$/i})).toHaveCount(0);
+    const offset=(element:Element)=>element.getBoundingClientRect().top-
+      document.querySelector('[data-testid="page-content"]')!.getBoundingClientRect().top;
+    const top=await lowerHeading.evaluate(offset);
+    showCards();
+    await page.getByRole('heading',{name:'Classical Board Games',exact:true}).scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('catalog-next-category-board')).toBeVisible();
+    const finalTop=await lowerHeading.evaluate(offset);
+    expect(finalTop).toBeCloseTo(top,0);
+  } finally {
+    showFavorites();
+    showCards();
+  }
+});

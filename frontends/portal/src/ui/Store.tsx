@@ -89,31 +89,28 @@ export function Store() {
 
   useEffect(() => {
     let current = true;
-    setProfile(null); setTryOn({});setReplaceLook(false); setCatalog([]); setError('');
+    setTryOn({});setReplaceLook(false);
+    setDetail(null);setReviewOpen(false);setError('');
     (async () => {
       try {
-        const [items, owned, record] = await Promise.all([
+        const [items, owned, record, savedFavorites] = await Promise.all([
           p.actions.request('GET', '/store/cosmetics'),
           me ? p.actions.request('GET', '/users/me/store') : null,
           me ? p.actions.request('GET', `/users/${encodeURIComponent(me)}`) : null,
+          me ? readShopFavorites(favoriteKey).catch(() => null) : [],
         ]);
         if (!current) return;
         setCatalog(items.map((item:Cosmetic)=>({...item,name:copyText(item.name)})));
-        setWallet({scope, value: owned});
         setProfile(record);
-        setError('');
+        setFavorites(savedFavorites ?? []);
+        setWallet({scope, value: owned});
+        setError(savedFavorites ? '' : copyText('Could not load your favorites.'));
       } catch (failure) {
         if (current) setError(failure instanceof Error ? failure.message : String(failure));
       }
     })();
     return () => {current = false;};
-  }, [me, p.baseUrl, scope, p.locale]);
-
-  useEffect(()=>{
-    let active=true;setFavorites([]);setDetail(null);setReviewOpen(false);
-    if(me)readShopFavorites(favoriteKey).then(value=>{if(active)setFavorites(value);}).catch(()=>{if(active)setError(copyText('Could not load your favorites.'));});
-    return()=>{active=false;};
-  },[scope,favoriteKey]);
+  }, [me, p.baseUrl, scope, p.locale, favoriteKey]);
   useEffect(()=>{
     let active=true;setSavedLooks([]);setLookName('');
     if(me)readShopLooks(looksKey).then(value=>{if(active)setSavedLooks(value);}).catch(()=>{if(active)setError(copyText('Could not load saved looks.'));});
@@ -365,9 +362,11 @@ export function Store() {
     })}</View>:<View style={s.equippedEmpty}><Copy small muted style={{fontSize:12,lineHeight:18}}>{copyText('Your default look is active. Wear an item from the shop to add it here.')}</Copy></View>)}
   </Card>;
 
+  const shopReady=loadedWallet?.scope===scope;
   return <View style={[s.page,{gap:small?16:24}]}>
     <Copy muted>{copyText('Find your animal. Add your finishing touch.')}</Copy>
     {error ? <Notice error>{error}</Notice> : null}
+    {!shopReady ? !error&&<Copy muted accessibilityLiveRegion="polite">{copyText('Loading…')}</Copy> :
     <View testID="store-layout" onLayout={event=>setLayoutWidth(event.nativeEvent.layout.width)} style={[s.layout, {gap,flexDirection: wide ? 'row' : 'column'}]}>
       <View style={[s.sidebar, wide ? {width: sidebarWidth, ...(Platform.OS==='web'?{position:'sticky' as any,top:16}:{})} : {width: '100%'}]}>
         {wide ? <>
@@ -429,11 +428,11 @@ export function Store() {
           <Button compact secondary label={copyText('Filters')} expanded={filtersOpen} selected={activeFilters>0} onPress={()=>setFiltersOpen(true)}>{copyText('Filters')}{activeFilters?` · ${activeFilters}`:''}</Button>
         </View>
         <Copy small muted>{visible.length===1?`${copyText('Total')} · 1`:copyText('{count} items',{count:visible.length})}{rarity!=='All'?` · ${copyText(rarity)}`:''}</Copy>
-        <View style={[s.grid,{gap}]} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>{visible.map(renderItem)}</View>
+        <View style={[s.grid,{gap}]} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>{gridWidth>0&&visible.map(renderItem)}</View>
         {wallet && !visible.length && <Copy muted>{copyText('No items found.')}</Copy>}
         </>}
       </View>
-    </View>
+    </View>}
     <Dialog visible={moreOpen} title={copyText('More from the shop')} onClose={()=>setMoreOpen(false)}>
       <View testID="store-more-menu" style={{gap:10}}>
         {([['looks','Saved looks'],['owned','Owned'],['collections','Collections'],['rewards','Pass rewards']] as const).map(([value,label])=><Button key={value} secondary onPress={()=>{setCategory(value);setQuery('');setRarity('All');setMoreOpen(false);}}>{copyText(label)}</Button>)}

@@ -41,7 +41,7 @@ import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCa
 export * from './types';
 export { t } from '../platform/i18n';
 
-const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 function sameTurn(previous: Match | null, current: Match | null | undefined) {
@@ -419,7 +419,7 @@ export class PortalStore {
     if (kind === 'myMatches') items = items.map((m: Match) => this.decorate(m));
     if (kind === 'games' || kind === 'savedGames') items = items.map(localizeGame);
     if (kind === 'myMatches') { const archived = hiddenMatchIds(this.data); items = items.filter((m: Match) => !archived.has(m.id)); }
-    this.patch({ [kind]: items, cursors: { ...this.state.cursors, [kind]: preserveTail ? this.state.cursors[kind] : result.next_cursor || null } });
+    this.patch({ [kind]: items, ...(kind === 'savedGames' && {savedGamesReady: true}), cursors: { ...this.state.cursors, [kind]: preserveTail ? this.state.cursors[kind] : result.next_cursor || null } });
     // Each cache write serializes the full account and may trigger quota
     // recovery. Avoid rewriting unchanged Favorites on every refresh.
     if (deferPageCache && !equal(this.data.responses[path], result)) {
@@ -473,7 +473,7 @@ export class PortalStore {
     const activeRows = new Set(rows.map(row => categoryKey(row.id)));
     const categoryGames = Object.fromEntries(Object.entries(this.state.categoryGames)
       .filter(([key]) => activeRows.has(key as CategoryCarousel)));
-    this.patch({gameCategories: rows, categoryGames});
+    this.patch({gameCategories: rows, categoryGames, catalogRowsReady: true});
     this.categoryRefresh = {generation, after: Date.now() + 60_000};
     if (!equal(rows, this.data.responses[categoryManifestPath])) await this.cache(categoryManifestPath, rows);
   }
@@ -613,13 +613,15 @@ export class PortalStore {
     if (scope === this.offlineDownloadScope && (this.offlineDownloadPromise || Date.now() < this.offlineDownloadAfter)) return this.matchIndexSync;
     this.offlineDownloadScope = scope;
     this.offlineDownloadAfter = Date.now()+60000;
-    const guardAccount = this.capture(), matchIndexRevision = this.matchIndexRevision;
+    const guardAccount = this.capture(), generation = this.generation, matchIndexRevision = this.matchIndexRevision;
     const guard = () => {
       guardAccount();
       if (matchIndexRevision !== this.matchIndexRevision) throw new Error('Match membership changed during download');
     };
     const membership = this.syncMatchIndex(guard);
-    this.matchIndexSync = membership.then(() => {}, () => {});
+    this.matchIndexSync = membership.catch(() => []).then(() => {
+      if (generation === this.generation) this.patch({matchIndexReady:true});
+    });
     const pending = membership.then(matches => this.downloadOwnMatches(matches,guard)).catch(() => {
       // Optional downloads never turn a working online view into an error.
       if (scope === this.offlineDownloadScope) this.offlineDownloadAfter = Date.now()+15000;
@@ -799,7 +801,7 @@ export class PortalStore {
       const snapshot = this.data, hidden = hiddenMatchIds(snapshot);
       const carousels = cachedCarousels(snapshot.responses, !!account);
       this.categoryCarousels = carousels.gameCategories.length > 0;
-      this.patch({ games: savedList(snapshot.responses['/games']), myMatches: savedList<Match>(snapshot.responses['/matches']).filter(match=>!hidden.has(match.id)), savedGames: savedList(snapshot.responses['/users/me/saved-games']), authConfig:snapshot.responses['/auth/config']||{}, ...carousels });
+      this.patch({ games: savedList(snapshot.responses['/games']), myMatches: savedList<Match>(snapshot.responses['/matches']).filter(match=>!hidden.has(match.id)), savedGames: savedList(snapshot.responses[listPaths.savedGames]), authConfig:snapshot.responses['/auth/config']||{}, ...carousels });
       if (!initialMatchId && (openMatchLink || !initialUrl) && snapshot.selectedId && !removedSavedMatch(snapshot,snapshot.selectedId)) {
         const match = snapshot.local[snapshot.selectedId] || snapshot.responses[`/matches/${snapshot.selectedId}`];
         if (match) {
@@ -830,10 +832,13 @@ export class PortalStore {
       const applyCapabilities=(result:Record<string,unknown>)=>{
         this.paginated=result.pagination===true;
         this.messengerDelta=result.messenger_delta===true;
-        this.patch({presentation:presentation(result.portal), analyticsAvailable:result.portal_analytics===true, messengerAvailable:this.messengerDelta, supportsSavedContacts:result.saved_contacts===true});
         this.paginatedCarousels=result.game_carousels===true;
         this.categoryCarousels=result.catalog_carousels===true;
-        if (!this.categoryCarousels) this.patch({gameCategories: [], categoryGames: {}});
+        this.patch({
+          presentation:presentation(result.portal), analyticsAvailable:result.portal_analytics===true,
+          messengerAvailable:this.messengerDelta, supportsSavedContacts:result.saved_contacts===true,
+          ...(!this.categoryCarousels && {gameCategories: [], categoryGames: {}}),
+        });
       };
       let receivedCapabilities=false;
       const refreshCapabilities=async(request=fetchCapabilities())=>{
@@ -849,11 +854,13 @@ export class PortalStore {
         await Promise.all([refreshCapabilities().catch(()=>{}),refreshInterface()]);
       };
       this.presentationAfter=Date.now()+60_000;
-      const capabilities=localOnly?Promise.resolve():(async()=>{
+      if(!localOnly){
         try {
           const saved=await storage.getItem(capabilityKey);
           if(saved)applyCapabilities(JSON.parse(saved));
         }catch{/* An unavailable cache still permits a fresh capability request. */}
+      }
+      const capabilities=localOnly?Promise.resolve():(async()=>{
         if(initialCapabilities) await refreshCapabilities(initialCapabilities);
         else if(isOnline()) await refreshCapabilities();
       })().catch(()=>{}).finally(()=>{this.carouselCapabilitiesKnown=true;});
@@ -882,7 +889,7 @@ export class PortalStore {
     if(!this.state.ready)return;
     await this.flushDeviceTurns();
     if (this.refreshPromise) return this.refreshPromise;
-    const guard = this.capture();
+    const guard = this.capture(), generation = this.generation;
     const pending = (async () => {
       if(capabilities)await capabilities;
       if(!startup) {
@@ -890,7 +897,10 @@ export class PortalStore {
         void this.refreshPresentation?.().catch(()=>{});
       }
       guard();
-      if (this.localOnly) { this.patch({ network: false }); return; }
+      if (this.localOnly) {
+        this.patch({network:false, savedGamesReady:true, recentGamesReady:true, catalogRowsReady:true, matchIndexReady:true});
+        return;
+      }
       const syncAccountWork = () => this.state.account && isOnline()
         ? Promise.all([this.sync(), this.flushChat()].map(job => job.catch(() => {})))
         : undefined;
@@ -907,18 +917,28 @@ export class PortalStore {
         await Promise.all([this.state.selectedMatch?.id === freshlyOpenedId ? undefined : this.refreshMatch(), startup ? updateAuth().catch(() => {}) : undefined]);
         return;
       }
-      const catalogJobs: Promise<unknown>[] = [this.loadCatalogCarousels(),
-        ...Array.from(this.visibleCarousels, kind => this.refreshCarousel(kind))];
+      const finishDiscovery = (key: 'catalogRowsReady' | 'savedGamesReady' | 'recentGamesReady') => {
+        if (generation === this.generation && !this.state[key]) this.patch({[key]:true});
+      };
+      const publicRows = async () => {
+        if (this.categoryCarousels) await this.loadCatalogCarousels();
+        else await this.retryDiscovery(() => this.refreshCarousel('popularGames'));
+      };
+      // Resolve which sections are present in parallel. None of these reads
+      // needs profile, notification or match history data.
+      const catalogJobs: Promise<unknown>[] = [
+        publicRows().finally(() => finishDiscovery('catalogRowsReady')),
+        ...Array.from(this.visibleCarousels).filter(kind => kind !== 'recentGames' && kind !== 'popularGames')
+          .map(kind => this.refreshCarousel(kind)),
+      ];
       if (!this.categoryCarousels || this.state.query) catalogJobs.push(this.list('games'));
-      // Older servers provide small, unpaged discovery lists that also seed
-      // offline suggestions before a catalog screen has mounted.
-      if (!this.categoryCarousels && !this.paginatedCarousels) {
-        catalogJobs.push(this.refreshCarousel('popularGames'));
-        if (this.state.account) catalogJobs.push(this.refreshCarousel('recentGames'));
-      }
       const auxiliaryJobs: Promise<unknown>[] = [updateAuth()];
       if (this.state.account) {
-        catalogJobs.push(this.list('savedGames'));
+        catalogJobs.push(this.list('savedGames').finally(() => finishDiscovery('savedGamesReady')));
+        if (this.state.presentation?.showRecent !== false) {
+          catalogJobs.push(this.retryDiscovery(() => this.refreshCarousel('recentGames'))
+            .finally(() => finishDiscovery('recentGamesReady')));
+        } else finishDiscovery('recentGamesReady');
         auxiliaryJobs.push(this.refreshNotifications());
         if (!startup && !this.messengerDelta) auxiliaryJobs.push(this.list('myMatches'));
       }
@@ -1516,18 +1536,18 @@ export class PortalStore {
     const current=()=>{if(transition!==this.generation)throw new AccountScopeChangedError();intentGuard?.();};
     await this.writeSelection(id,current).catch(()=>{});current();
     const target=loginAttribution??await newAccountAttribution(this.state.accounts);current();
-    const { ready, baseUrl, accounts, authConfig, locale, storageError } = this.state;
+    const { ready, baseUrl, accounts, authConfig, locale, storageError, presentation } = this.state;
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear();
     // Keep the requested destination visible while the new account loads its
     // own data. The account reset still clears the previous game's package.
     const pendingGame = this.requestedLink === gameLink ? gameLink : null;
     this.data = emptyAccountData();
-    this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, locale, storageError,
+    this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, locale, storageError, presentation,
       network: !this.localOnly && isOnline(), selectedGameId: pendingGame?.id ?? null, selectedGameLoading: !!pendingGame });
     const guard = this.capture();
     try {
       await this.reloadData(); guard();
-      this.patch({ games: savedList(this.data.responses['/games']), myMatches: savedList(this.data.responses['/matches']), ...cachedCarousels(this.data.responses, true) }); await this.refresh(); guard();
+      this.patch({ games: savedList(this.data.responses['/games']), myMatches: savedList(this.data.responses['/matches']), savedGames: savedList(this.data.responses[listPaths.savedGames]).map(localizeGame), ...cachedCarousels(this.data.responses, true) }); await this.refresh(); guard();
       const linkCompleted = await this.completeLinkLogin(target);guard();
       if(pendingGame&&this.requestedLink===pendingGame){await this.selectGame(pendingGame.id);guard();}
       const latest=await newAccountAttribution(this.state.accounts);guard();
@@ -1595,9 +1615,9 @@ export class PortalStore {
     const warning=()=>{guard();this.patch({storageError:'Device storage could not be updated. This session was logged out; saved credentials may remain on this device.'});};
     await saveAccounts(accounts,this.state.baseUrl).catch(warning);guard();
     // Follow any older selection write; it must not resurrect another login.
-    await this.writeSelection('visitor',guard).catch(warning);guard();const { ready, baseUrl, authConfig, locale,storageError } = this.state;
+    await this.writeSelection('visitor',guard).catch(warning);guard();const { ready, baseUrl, authConfig, locale,storageError,presentation } = this.state;
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear();
-    this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, locale,storageError, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
+    this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, locale,storageError, presentation, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
   }
   private async attribution(): Promise<MatchAttribution> {if(this.bootstrapPromise&&!this.state.ready)await this.bootstrapPromise;return newAccountAttribution(this.state.accounts);}
   private async signupAttribution():Promise<MatchAttribution> {

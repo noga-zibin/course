@@ -26,18 +26,21 @@ import type {CatalogViewport} from './catalog-viewport';
 import type {CoverTask} from './cover-queue';
 
 function useText() {const {p} = useApp(); return (key: string, fallback: string) => text(p,key,fallback);}
-function GameCard({game}: {game: Game}) {
+function GameCard({game, height}: {game: Game; height: number}) {
   const {p,openGame,run} = useApp();
-  return <Card style={s.gameCard}><Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={copyText("Play {v0}",{v0:game.name})} onPress={()=>run(()=>openGame(game.id))} style={({pressed})=>({gap:12,opacity:pressed?.75:1})}>
+  return <Card style={[s.gameCard,{height}]}><Pressable android_ripple={{color:'#465572'}} accessibilityRole="link" accessibilityLabel={copyText("Play {v0}",{v0:game.name})} onPress={()=>run(()=>openGame(game.id))} style={({pressed})=>({flex:1,gap:12,opacity:pressed?.75:1})}>
     <GameCover uri={game.cover_url?new URL(game.cover_url,p.baseUrl).href:undefined} label={playerText(game.name)}/>
-    <Title small>{game.name}</Title><Copy small muted numberOfLines={3}>{game.description}</Copy>
-    {Boolean(game.allowed_player_counts?.length)&&<Copy small style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:game.allowed_player_counts.join(', '))}</Copy>}
+    <Copy accessibilityRole="header" numberOfLines={2} style={s.gameCardTitle}>{game.name}</Copy><Copy small muted numberOfLines={3}>{game.description}</Copy>
+    {Boolean(game.allowed_player_counts?.length)&&<Copy small numberOfLines={1} style={{color:colors.blue}}>{playerCountLabel(game.allowed_player_counts.length===1?game.allowed_player_counts[0]:game.allowed_player_counts.join(', '))}</Copy>}
     <GameCardRating gameId={game.id} ratable={game.renderer_type!=='html'}/>
   </Pressable><Row><Button compact onPress={()=>run(()=>openGame(game.id))}>{copyText("Play")}</Button></Row></Card>;
 }
 
 const GAME_CARD_WIDTH = 265;
 const GAME_CARD_GAP = 14;
+// Cover, padding, gaps and compact button, plus two title lines and five
+// metadata lines. Use the same height before and after the list mounts.
+const gameCardHeight = (fontScale: number) => 254 + Math.ceil(172 * Math.max(1,fontScale));
 const CATALOG_COVER_RETRY_DELAYS = [2500, 5000, 10000];
 const gameCardLayout = (_: ArrayLike<Game> | null | undefined, index: number) =>
   ({length: GAME_CARD_WIDTH, offset: index * (GAME_CARD_WIDTH + GAME_CARD_GAP), index});
@@ -51,6 +54,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
   const list = useRef<FlatList<Game>>(null);
   const covers = useContext(CoversContext)!;
   const screen = useWindowDimensions();
+  const cardHeight = gameCardHeight(screen.fontScale);
   const horizontalOffset = useRef(0);
   const layout = useRef<{y:number; height:number; width:number} | null>(null);
   const visible = useRef(false);
@@ -88,7 +92,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
     [games,p.baseUrl]);
   useEffect(() => covers.row(kind, () => {
     const measured = layout.current;
-    const top = measured?.y ?? (p.account ? 210 : 390) + rowIndex * 340;
+    const top = measured?.y ?? (p.account ? 210 : 390) + rowIndex * (cardHeight + 84);
     const width = measured?.width || Math.min(screen.width,1240) - (screen.width < 600 ? 28 : 56);
     // Each row starts with a heading. The cover is the first 132 points of its card.
     const visible = viewport.intersectsCover(top + 56, screen.height);
@@ -115,7 +119,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
       load:() => p.actions.loadMoreGames(kind as GameCarousel)});
     return tasks;
   }), [covers,kind,savedGamesRow,p.actions,p.network,p.cursors,p.loading,p.account,rowIndex,screen.width,screen.height,
-    games.length,uris,viewport]);
+    games.length,uris,viewport,cardHeight]);
   const loadMore = () => {if (near && p.cursors[kind]) void (savedGamesRow ? p.actions.loadMore('savedGames') : p.actions.loadMoreGames(kind as GameCarousel)).catch(()=>{});};
   const prefetch = useRef({loadMore, index: 0});
   const pageSize = p.presentation?.carouselPageSize ?? CAROUSEL_PAGE_SIZE;
@@ -141,9 +145,10 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
     covers.schedule();
     if (!observesElement) updateVisibility();
   }}>
-    {!hidden && <><Row style={{justifyContent:'space-between'}}>
+    {!hidden && <><Row style={{justifyContent:'space-between',flexWrap:'nowrap',minHeight:Platform.OS==='web'?40:undefined}}>
       <Title small>{title}</Title>
-      {showNavigation&&<Row>
+      {Platform.OS==='web'&&<View style={{width:84,flexShrink:0,alignItems:'flex-end'}}>
+      {showNavigation&&<Row style={{flexWrap:'nowrap'}}>
         <Button compact secondary label={copyText('Previous page')} testID={`catalog-previous-${kind}`} disabled={scrollOffset<=2} onPress={()=>stepPage(-1)}>
           {rtl?'›':'‹'}
         </Button>
@@ -151,6 +156,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
           {rtl?'‹':'›'}
         </Button>
       </Row>}
+      </View>}
     </Row>
     {revealed && games.length ? <FlatList ref={list} testID={kind} horizontal keyboardShouldPersistTaps="handled"
       scrollEventThrottle={32} onScroll={event=>{
@@ -159,11 +165,11 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
         covers.schedule();
       }}
       data={games} keyExtractor={game=>game.id}
-      renderItem={({item})=><GameCard game={item}/>}
+      renderItem={({item})=><GameCard game={item} height={cardHeight}/>}
       ItemSeparatorComponent={GameCardSeparator} getItemLayout={gameCardLayout}
       viewabilityConfig={viewabilityConfig} onViewableItemsChanged={onViewableItemsChanged}
       onEndReachedThreshold={0.35} onEndReached={loadMore}/>
-      : <View style={{height:260}} accessibilityState={{busy:near}} />}</>}
+      : <View style={{height:cardHeight}} accessibilityState={{busy:near}} />}</>}
   </View>;
 }
 
@@ -172,8 +178,12 @@ function GameCardSeparator() {return <View style={{width:GAME_CARD_GAP}}/>;}
 export function Catalog({viewport}: {viewport: CatalogViewport}) {
   const {p,navigate,openAccount} = useApp(), t=useText();
   const settings=p.presentation;
-  const favorites=!!p.account&&p.savedGames.length>0&&settings?.showFavorites!==false;
-  const recent=!!p.account&&settings?.showRecent!==false;
+  const favoritesReady=!p.account||settings?.showFavorites===false||p.savedGamesReady;
+  const favorites=favoritesReady&&!!p.account&&p.savedGames.length>0&&settings?.showFavorites!==false;
+  const recentEnabled=!!p.account&&settings?.showRecent!==false;
+  const recent=favoritesReady&&recentEnabled&&p.recentGamesReady&&p.recentGames.length>0;
+  const rowsReady=favoritesReady&&(!recentEnabled||p.recentGamesReady)&&p.catalogRowsReady;
+  const categories=p.gameCategories.filter(row=>row.has_games!==false && (p.network||p.categoryGames[categoryKey(row.id)]?.length));
   const personalRowCount=Number(favorites)+Number(recent);
   const covers=useMemo(()=>new CatalogCovers(),[p.baseUrl,p.account?.id,p.network]);
   useEffect(()=>()=>covers.close(),[covers]);
@@ -184,14 +194,17 @@ export function Catalog({viewport}: {viewport: CatalogViewport}) {
     {!p.account && settings?.showWelcome!==false && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}
     {favorites&&<GameCarouselRow viewport={viewport} rowIndex={0} kind="savedGames" title={t('ui.games.favorites','Favorites')}/>}
     {recent&&<GameCarouselRow viewport={viewport} rowIndex={favorites?1:0} kind="recentGames" title={t('ui.games.recent','Recently played')}/>}
-    {p.gameCategories.length ? p.gameCategories.map((row,index) =>
-      <GameCarouselRow viewport={viewport} key={row.id} rowIndex={index+personalRowCount} kind={categoryKey(row.id)} title={row.titles?.[p.locale]??(row.custom?copyText(row.title):t(`ui.games.category.${row.id}`,row.title))}/>)
-      : <GameCarouselRow viewport={viewport} rowIndex={personalRowCount} kind="popularGames" title={t('ui.games.popular','Popular games')}/>}
-    {settings?.showProposal!==false&&<Card>
-      <Title small>{t('ui.proposal.title','Missing a game? Propose it')}</Title>
-      <Row><Button secondary onPress={()=>navigate('build')}>{t('ui.proposal.submit','Propose a game')}</Button></Row>
-    </Card>}
-    {Platform.OS === 'web' && <a href="/privacy" style={{color:colors.blue,alignSelf:'flex-start'}}>{copyText('Privacy')}</a>}
+    {rowsReady ? <>
+      {categories.map((row,index) =>
+        <GameCarouselRow viewport={viewport} key={row.id} rowIndex={index+personalRowCount} kind={categoryKey(row.id)} title={row.titles?.[p.locale]??(row.custom?copyText(row.title):t(`ui.games.category.${row.id}`,row.title))}/>)}
+      {!p.gameCategories.length && p.popularGames.length>0 &&
+        <GameCarouselRow viewport={viewport} rowIndex={personalRowCount} kind="popularGames" title={t('ui.games.popular','Popular games')}/>}
+      {settings?.showProposal!==false&&<Card>
+        <Title small>{t('ui.proposal.title','Missing a game? Propose it')}</Title>
+        <Row><Button secondary onPress={()=>navigate('build')}>{t('ui.proposal.submit','Propose a game')}</Button></Row>
+      </Card>}
+      {Platform.OS === 'web' && <a href="/privacy" style={{color:colors.blue,alignSelf:'flex-start'}}>{copyText('Privacy')}</a>}
+    </> : <Copy muted accessibilityLiveRegion="polite">{t('ui.action.loading','Loading games…')}</Copy>}
   </CoversContext.Provider>;
 }
 
@@ -522,17 +535,21 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
     {!p.account&&<Button onPress={openAccount}>{t('ui.auth.log_in','Log in to see your matches')}</Button>}
 
     {p.account&&<Title small>{copyText('Multiplayer')}</Title>}
-    {multiplayer.length>0?sections.map(section=>{
-      const matches=groups[section];
-      return <View key={section} style={{gap:12}}>
-        <Row><Title small>{sectionTitle(section)} · {matches.length}</Title>
-          {selecting&&<Button secondary compact onPress={()=>selectMany(matches.filter(match=>matchBulkEligible(match,false,cloudIdentity)).map(match=>match.id))}>{copyText('Select all')}</Button>}
-        </Row>
-        {matches.length?<MatchCarousel matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>:<Empty>{copyText("No matches here yet.")}</Empty>}
-      </View>;
-    }):p.account?<Empty>{copyText("No multiplayer matches yet.")}</Empty>:null}
-    <LocalMatchCarousels/>
-    {p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}
+    {p.account&&p.network&&!p.matchIndexReady ? (
+      <Copy muted accessibilityLiveRegion="polite">{t('ui.state.loading','Loading…')}</Copy>
+    ) : <>
+      {multiplayer.length>0?sections.map(section=>{
+        const matches=groups[section];
+        return <View key={section} style={{gap:12}}>
+          <Row><Title small>{sectionTitle(section)} · {matches.length}</Title>
+            {selecting&&<Button secondary compact onPress={()=>selectMany(matches.filter(match=>matchBulkEligible(match,false,cloudIdentity)).map(match=>match.id))}>{copyText('Select all')}</Button>}
+          </Row>
+          {matches.length?<MatchCarousel matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>:<Empty>{copyText("No matches here yet.")}</Empty>}
+        </View>;
+      }):p.account?<Empty>{copyText("No multiplayer matches yet.")}</Empty>:null}
+      <LocalMatchCarousels/>
+      {p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}
+    </>}
     <Dialog visible={!!bulkConfirm} onClose={()=>setBulkConfirm(null)}
       title={leaving?copyText('Leave this match?'):single?copyText('Delete this match?'):copyText('Delete matches?')}>
       {single?<>
@@ -561,4 +578,4 @@ export function LocalMatches() {
   </>;
 }
 
-const s=StyleSheet.create({eyebrow:{fontSize:12,letterSpacing:2,fontWeight:'700',color:colors.accent},grid:{flexDirection:'row',flexWrap:'wrap',gap:16},gameCard:{width:GAME_CARD_WIDTH,flexGrow:1,maxWidth:380,padding:18},favoriteButton:{width:48,height:48,flexShrink:0,borderRadius:24,alignItems:'center',justifyContent:'center'},modeStack:{gap:18},modeRow:{flexDirection:'row',gap:18},modeCard:{flexGrow:1,flexBasis:0,minWidth:0,padding:16,gap:10},modeAction:{marginTop:'auto'}});
+const s=StyleSheet.create({eyebrow:{fontSize:12,letterSpacing:2,fontWeight:'700',color:colors.accent},grid:{flexDirection:'row',flexWrap:'wrap',gap:16},gameCard:{width:GAME_CARD_WIDTH,flexGrow:1,maxWidth:380,padding:18},gameCardTitle:{fontSize:21,lineHeight:26,fontWeight:'800',letterSpacing:-0.5},favoriteButton:{width:48,height:48,flexShrink:0,borderRadius:24,alignItems:'center',justifyContent:'center'},modeStack:{gap:18},modeRow:{flexDirection:'row',gap:18},modeCard:{flexGrow:1,flexBasis:0,minWidth:0,padding:16,gap:10},modeAction:{marginTop:'auto'}});

@@ -74,8 +74,16 @@ def install(app):
         return cached_public_payload(platform, key, render).response(request)
 
     @app.get("/v2/games/carousels")
-    def catalog_carousels(request: Request):
-        rows = [row.public() for row in app_content.portal.categories if row.visible]
+    def catalog_carousels(request: Request, platform: Platform):
+        visible = [row for row in app_content.portal.categories if row.visible]
+        catalog = platform.game_catalog()
+        now = platform.now()
+        sources = {source for row in visible for source in (row.sources or [row.id])}
+        nonempty = {source for source in sources if catalog.category_ids(source, now=now)}
+        rows = [
+            {**row.public(), "has_games": any(source in nonempty for source in (row.sources or [row.id]))}
+            for row in visible
+        ]
         return PublicPayload.build(JSONResponse(rows).body).response(request, headers={"Cache-Control": "no-cache"})
 
     @app.get("/v2/games/carousels/{category}", response_model=game_page_out)
