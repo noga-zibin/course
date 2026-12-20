@@ -322,26 +322,6 @@ def test_replay_requires_an_explained_opening_and_terminal_move(steps, error):
     assert error in replay_walkthrough(code, schemas, {'steps': steps}, [1])[0]
 
 
-def test_existing_two_move_game_requires_exhausting_every_longer_alternative():
-    from game_platform.game_walkthrough import _exhausts_short_game
-
-    class BettingGame:
-        def __init__(self, extra_turn=False):
-            self.extra_turn = extra_turn
-
-        def call(self, name, state, actor, move, *, ctx, seed):
-            turn = ['second'] if not state else None
-            if state and self.extra_turn and move == {'bet': 'tie'}:
-                turn = ['first']
-            return {'state': 1, 'turn': turn}
-
-    schema = {'type': 'object', 'additionalProperties': False, 'required': ['bet'],
-              'properties': {'bet': {'enum': ['player', 'banker', 'tie']}}}
-    initial = {'state': 0, 'turn': ['first']}
-    assert _exhausts_short_game(BettingGame(), schema, [], initial, 2, 0, False)
-    assert not _exhausts_short_game(BettingGame(True), schema, [], initial, 2, 0, False)
-
-
 def test_walkthrough_must_choose_a_supported_player_count():
     code, schemas = counter()
     assert 'seat counts' in replay_walkthrough(code, schemas, {**WALKTHROUGH, 'player_count': 2}, [1])[0]

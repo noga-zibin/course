@@ -164,7 +164,7 @@ normal submission, server checks, and scene play tests afterward.
    and verifies that the final event plays the rehearsed move.
 5. Write a [guided walkthrough](docs/declarative-games.md#guided-walkthroughs) that
    teaches someone who has never read the rules. Introduce the goal, play a
-   complete match, and explain the decisions behind the first three moves.
+   complete match, and explain the decisions behind up to the first three moves.
    Omit text on routine middle moves. Explain why the final move will end
    this match and let the reader play it with Next.
    Include rules, UI instructions, tutorial, a catalog cover, supporting SVG

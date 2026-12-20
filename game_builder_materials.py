@@ -40,6 +40,11 @@ def check_card_choices(scene, choices):
 REHEARSAL_SEEDS = {21: "computerMove", 66: "randomMove", 117: "computerMove"}
 
 
+def caption_move_indices(move_count):
+    """Return the opening and finishing move indices, each exactly once."""
+    return [*range(min(3, move_count - 1)), move_count - 1]
+
+
 def visible_changes(before, after):
     """Sample literal before/after values for captions. Ignore changing choice lists."""
     changes = []
@@ -117,6 +122,8 @@ def _rehearse(draft, regressions, current):
     # any failing prefixes the new selectors stopped choosing.
     fresh = {}
     hints = []
+    failures = []
+    last_unfinished = None
     for seed, saved in [*((seed, []) for seed in REHEARSAL_SEEDS),
                         *((row["seed"], row["moves"]) for row in regressions)]:
         if seed in fresh and fresh[seed][:len(saved)] == saved:
@@ -210,27 +217,40 @@ def _rehearse(draft, regressions, current):
             continue
         current.pop("position", None)
         fresh[seed] = current["moves"]
-        if len(turns) >= 4 and result["turn"] is None:
+        if result["turn"] is None and turns:
             hints.append(replay_hints(seed, selector, turns, indices))
             if not best or len(turns) < len(best["turns"]):
                 best = {"seed": seed, "turns": turns}
+        elif result["turn"] is None:
+            failures.append(f"Seed {seed}: the match ended at setup without a move.")
+        else:
+            repeated = max(visits.values(), default=0)
+            progress = (
+                f"The match was still ongoing after {len(turns)} moves, {len(visits)} distinct states "
+                f"including the actor. "
+            )
+            if repeated > 1:
+                progress += (f"The same state and actor recurred {repeated} times. Check the bot's "
+                             "progress score, blocked goal slots and reversible move tie-breaks. ")
+            failures.append(f"Seed {seed}: {progress}")
+            last_unfinished = (initial, turns, result)
     if best is None:
-        repeated = max(visits.values(), default=0)
-        progress = (
-            f"Seed {seed}: {len(turns)} moves, {len(visits)} distinct states including the actor. "
-            + (f"The same state and actor recurred {repeated} times. Check the bot's progress score, "
-               "blocked goal slots, and reversible move tie-breaks. " if repeated > 1 else "")
-        )
-        raise ValueError("No complete walkthrough was found in three bounded self-play games. "
-                         + progress +
-                         "Check for phases or move restrictions that prevent progress. "
-                         f"Initial state: {json.dumps(initial['state'])[:700]}. "
-                         f"Last six moves: {json.dumps([entry['move'] for entry in turns[-6:]])[:500]}. "
-                         f"Last state: {json.dumps(result['state'])[:900]}.")
+        detail = ""
+        if last_unfinished is not None:
+            initial, turns, result = last_unfinished
+            detail = (
+                f" Initial state: {json.dumps(initial['state'])[:700]}. "
+                f"Last six moves: {json.dumps([entry['move'] for entry in turns[-6:]])[:500]}. "
+                f"Last state: {json.dumps(result['state'])[:900]}."
+            )
+        raise ValueError("No completed rehearsal with a playable move was found. " + " ".join(failures) + detail)
     current.update(seed=best["seed"], moves=fresh[best["seed"]])
     best["replays"] = hints
+    caption_indices = caption_move_indices(len(best["turns"]))
+    best["caption_move_numbers"] = [index + 1 for index in caption_indices]
     best["caption_evidence"] = []
-    for entry in [*best["turns"][:3], best["turns"][-1]]:
+    for index in caption_indices:
+        entry = best["turns"][index]
         def visible(result, offset):
             if draft.get("all_state_public"):
                 return result["state"]
@@ -335,10 +355,12 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
     public = draft["all_state_public"]
     schemas = {key: draft["unit_tests"][key + "_schema"] for key in ("state", "move", "view")}
     logic = GameLogic(draft["server_code"], game_schemas=schemas)
-    if len(captions) != 5 or any(not isinstance(c, str) or not c.strip() for c in captions):
-        raise ValueError("Supply five distinct captions: goal, first three moves, and finish.")
-    if len(set(captions)) != 5:
-        raise ValueError("The five captions must be distinct.")
+    caption_indices = caption_move_indices(len(steps))
+    caption_count = len(caption_indices) + 1
+    if (len(captions) != caption_count or any(not isinstance(c, str) or not c.strip() for c in captions)
+            or len(set(captions)) != caption_count):
+        move_numbers = ", ".join(str(index + 1) for index in caption_indices)
+        raise ValueError(f"Supply {caption_count} distinct captions: the goal, then moves {move_numbers} in order.")
 
     paths = {} if action_paths is None else action_paths
     move_numbers = {str(index) for index in range(1, len(steps) + 1)}
@@ -461,15 +483,16 @@ def complete(draft, rehearsal, captions, *, cover_svg, action_paths=None):
             "expected_view_of_other": after_views[1], "expected_turn": after["turn"],
             "images": [picture(before, ctx, i, "Before the move") for i in (seat, other)] +
                       [picture(after, after_ctx, i, "After the move") for i in (seat, other)],
-            **({"expected_outcome": after["outcome"], "expected_payouts": after["payouts"]}
-               if kind == "terminal" else {}),
+            **({"expected_outcome": after.get("outcome"), "expected_payouts": after["payouts"]}
+               if after["turn"] is None else {}),
         })
     sample = steps[indexes[1]]
     last = steps[-1]
     picture(last["before"], last["ctx"], 0, "Final choice", sample="before final move")
     walk = [{"text": captions[0]}]
+    move_captions = dict(zip(caption_indices, captions[1:], strict=True))
     for index, entry in enumerate(steps):
-        caption = captions[index + 1] if index < 3 else captions[4] if index == len(steps) - 1 else None
+        caption = move_captions.get(index)
         walk.append({**({"text": caption} if caption else {}), "move": entry["move"]})
 
     return {

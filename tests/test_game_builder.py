@@ -14,6 +14,7 @@ from PIL import Image
 from fastapi.testclient import TestClient
 
 from game_platform.api import create_app
+from game_platform.game_artifacts import validate_artifact
 from game_platform import game_builder, game_builder_materials
 from game_platform.game_builder import BuildAgent, run_turn
 from game_platform import report_build
@@ -21,7 +22,7 @@ from game_platform.report_build import BuildDeleted, ReportBuild
 from game_platform.game_builder_codex import MODEL, CodexError, ReviewTurn, Session, builder_login, command
 from game_platform.game_catalog import GameCatalog
 from game_platform.game_contract import verify_examples
-from game_platform.game_logic import InvalidMoveError
+from game_platform.game_logic import GameLogic, InvalidMoveError
 from game_platform.game_ui_actions import exercise_opening_bid, scene_event
 from game_platform.game_walkthrough import replay_walkthrough
 from game_platform.scaling_service import ScalablePlatform
@@ -648,6 +649,62 @@ def test_card_choice_check_catches_button_only_move_lists():
     with pytest.raises(ValueError, match="Select cards directly"):
         game_builder_materials.check_card_choices(scene, 16)
     game_builder_materials.check_card_choices({"controls": [{"kind": "button"}]}, 16)
+
+
+@pytest.mark.parametrize("length", [1, 2, 3, 4])
+def test_short_rehearsal_builds_and_replays_every_move_once(length):
+    draft = json.loads((game_builder.DOC_ROOT / "examples" / "agent-game.json").read_text())
+    draft["all_state_public"] = False
+    draft["server_code"] = draft["server_code"].replace("n>=3", f"n>={length}")
+    for field in ("state_schema", "view_schema"):
+        draft["unit_tests"][field]["properties"]["n"]["maximum"] = length
+
+    rehearsal = game_builder_materials.rehearse(draft)
+    assert len(rehearsal["turns"]) == length
+    assert rehearsal["caption_move_numbers"] == list(range(1, length + 1))
+    assert len(rehearsal["caption_evidence"]) == length
+    captions = ["Reach the target.", *[f"Advance to {n}." for n in range(1, length)],
+                f"Reach {length} and win."]
+    with pytest.raises(ValueError, match=f"Supply {length + 1} distinct captions"):
+        game_builder_materials.complete(draft, rehearsal, captions[:-1], cover_svg=COVER_SVG)
+    materials = game_builder_materials.complete(draft, rehearsal, captions, cover_svg=COVER_SVG)
+    script = materials["walkthrough"]
+    assert script["steps"] == [
+        {"text": captions[0]},
+        *[{"text": caption, "move": {"add": 1}} for caption in captions[1:]],
+    ]
+    assert game_builder.translation_captions(materials) == captions
+    assert materials["_review_scenes"]["finish"]["replay"] == {"index": length, "total": length}
+
+    tests = materials["unit_tests"]
+    validate_artifact("tests", tests)
+    results = verify_examples(draft["server_code"], tests)
+    assert all(result["passed"] for result in results), results
+    schemas = {key: tests[key + "_schema"] for key in ("state", "move", "view")}
+    assert replay_walkthrough(draft["server_code"], schemas, script, [1]) == []
+
+    logic = GameLogic(draft["server_code"], game_schemas=schemas)
+    initial_ctx = rehearsal["turns"][0]["ctx"]
+    result = logic.call("newMatch", ctx=initial_ctx, seed=script["seed"])
+    for index, step in enumerate(script["steps"][1:]):
+        result = logic.call("applyMove", result["state"], result["turn"][0], step["move"],
+                            ctx={**initial_ctx, "move_count": index}, seed=script["seed"] + index + 1)
+    assert result["turn"] is None
+    assert result == rehearsal["turns"][-1]["after"]
+
+
+@pytest.mark.parametrize(("at_setup", "diagnostic"), [
+    (False, "still ongoing after 2 moves"),
+    (True, "ended at setup without a move"),
+])
+def test_rehearsal_requires_a_nonempty_finish(monkeypatch, at_setup, diagnostic):
+    draft = json.loads((game_builder.DOC_ROOT / "examples" / "agent-game.json").read_text())
+    monkeypatch.setattr(game_builder_materials, "MAX_MOVES_PER_MATCH", 2)
+    if at_setup:
+        draft["server_code"] = draft["server_code"].replace(
+            "state:{n:0},turn:[ctx.players[0].id]", "state:{n:0},turn:null")
+    with pytest.raises(ValueError, match=diagnostic):
+        game_builder_materials.rehearse(draft)
 
 
 def test_generated_card_game_materials_reject_an_opening_without_cards():

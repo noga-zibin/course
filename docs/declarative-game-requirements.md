@@ -22,7 +22,7 @@ compliance with the requirements below.
   directly. Instructions and tutorials must also be available as text or
   declarative content that a native host can display.
 - Every game must include a [guided walkthrough](declarative-games.md#guided-walkthroughs)
-  that introduces the objective, explains the first three moves and reaches a real
+  that introduces the objective, explains up to the first three moves and reaches a real
   terminal result. Silent middle moves autoplay. The final caption explains why
   the next move ends the match.
 - Boards, pieces, positions, permitted interactions and references to assets

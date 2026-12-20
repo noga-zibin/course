@@ -81,7 +81,7 @@ Runtime `game_schemas` are derived from the three unit-test schemas and persiste
 with the game; agents do not submit a second potentially inconsistent copy.
 
 Every new game requires a `walkthrough` that demonstrates a complete match.
-Explain the objective and the first three moves. Omit `text` on routine middle
+Explain the objective and up to the first three moves. Omit `text` on routine middle
 moves for autoplay. Give the last move a caption explaining the impending
 result. Next plays that move and must end the match. Translate each supplied
 caption. See the [walkthrough contract](declarative-games.md#guided-walkthroughs).

@@ -959,11 +959,10 @@ carry moves, which are rules-domain data:
 
 - Start with the game's real initial state and smallest legal player count, or select another
   supported seat count with `walkthrough.player_count`. Introduce
-  the goal and explain the decisions behind the first three actual moves. A narration-only
-  step has text and no move. It does not count toward the three.
-  An existing fixed-roster game whose rules have fewer than three possible turns
-  can update its lesson with every turn explained. For retained rules with a small
-  enumerated move set, the server replays all alternatives to verify that limit.
+  the goal and explain the decisions behind the first three actual moves, or every
+  move if the match ends sooner. A narration-only step has text and leaves the board
+  in place. A match that ends on its first, second or third move uses one caption
+  for that move, explaining both the decision and why it finishes the match.
 - Choose a short legal route to game over. For routine middle moves, supply just
   `{"move": ...}`. Consecutive moves without text autoplay with match-history
   animations. The remote can pause, resume, step one move or jump to either

@@ -530,8 +530,7 @@ def prepare(body, *, changed_fields=None, build_regressions=None):
         from game_platform.game_walkthrough import replay_walkthrough
         problems = replay_walkthrough(body.server_code, body.game_schemas(),
                                       body.walkthrough.model_dump(),
-                                      body.allowed_player_counts, all_state_public=body.all_state_public,
-                                      retained_rules=not creating and not changed.intersection(LOGIC_FIELDS))
+                                      body.allowed_player_counts, all_state_public=body.all_state_public)
         if problems:
             raise InvalidRequestError(
                 'Walkthrough validation failed:\n' + '\n'.join(problems))

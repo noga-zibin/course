@@ -229,11 +229,11 @@ unstructured authoring turn or when the worker requests them.
    actions and move_targets are arrays of strings.
    Include string keys for all labels. English server_ strings must match the exact
    error or status text in the rules source, with placeholders for variable parts.
-3. Create distinct catalog cover artwork and write five original captions explaining the goal, first three moves, and why
-   the last move ends the game, based on the rehearsal. The materials tool derives
+3. Create distinct catalog cover artwork. Caption the goal and each move listed in caption_moves
+   from the rehearsal. Explain why the last listed move ends the game. The materials tool derives
    the walkthrough, tutorial, illustrations and replay examples from those moves.
 4. Supply actual translations for es, fr, de, pt, zh, hi and ar. Translate the
-   four metadata texts, five captions and all UI labels in the requested order.
+   four metadata texts, every supplied caption and all UI labels in the requested order.
    Keep rules and captions concise to leave room for complete translations.
 5. After structured translation the worker automatically calls test_game_draft
    and plays checked suggestions. For manual repairs, call test_game_draft to post
@@ -420,7 +420,7 @@ PRESENTATION_STAGE = output_object({
     "viewport_json": TEXT_FIELD, "boards_json": TEXT_FIELD, "piece_types_json": TEXT_FIELD,
     "svg_assets_json": TEXT_FIELD, "motion_json": TEXT_FIELD,
     "strings_json": TEXT_FIELD, "helpers": TEXT_FIELD, "reduce": TEXT_FIELD,
-    "ui_instructions": TEXT_FIELD, "captions": {**TEXT_LIST, "minItems": 5, "maxItems": 5},
+    "ui_instructions": TEXT_FIELD, "captions": {**TEXT_LIST, "minItems": 2, "maxItems": 5},
     "cover_svg": TEXT_FIELD,
     "match_display_json": {**TEXT_FIELD, "description": DISPLAY_GUIDANCE}, "action_paths_json": TEXT_FIELD,
 })
@@ -451,7 +451,7 @@ REPAIR_GUIDANCE = (
     "When a finding concerns missing evidence, ensure the actual UI path works. The host "
     "commissions supplemental tests when requested by the reviewer. "
 )
-PRESENTATION_EDITS = PATCH_GUIDANCE + "Use captions: [] unless replacing all five. "
+PRESENTATION_EDITS = PATCH_GUIDANCE + "Use captions: [] unless replacing the full caption list. "
 PRESENTATION_REPAIR = output_object({
     "changes": {"type": "array", "items": output_object({
         "field": {"type": "string", "enum": [field for field in PRESENTATION_STAGE["properties"]
@@ -808,13 +808,13 @@ TOOLS = [
     tool("read_game_draft", "Read selected top-level fields saved for this request.",
          {"fields": {"type": "array", "items": {"type": "string"}, "maxItems": 16}}),
     tool("rehearse_game_draft", "Run the saved original rules in QuickJS to find a complete match. "
-         "Returns the first three moves, final move and outcome for walkthrough writing."),
+         "Returns caption_moves in order, with the finishing move last, and the outcome."),
     tool("make_game_materials", "Save an original 16:9 text-free SVG cover and derive supporting illustrations, "
-         "examples and a legal walkthrough from the saved draft and its completed rehearsal. Supply five "
-         "captions: goal, first three moves, final move. "
+         "examples and a legal walkthrough from the saved draft and its completed rehearsal. Supply "
+         "one goal caption followed by one caption per entry in caption_moves. "
          "For complex moves, supply action_paths mapping the 1-based rehearsal move number "
          "to the exact sequence of offered UI events that plays it.",
-         {"captions": {"type": "array", "items": {"type": "string"}, "minItems": 5, "maxItems": 5},
+         {"captions": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 5},
           "cover_svg": {"type": "string", "maxLength": 120000},
           "action_paths": {"type": "object", "additionalProperties": True}}, optional=("action_paths",)),
     tool("save_game_localizations", "Save translations by locale with three arrays: metadata (name, "
@@ -1003,6 +1003,8 @@ def diagnostic_fields(error):
         fields["reason"] = "session_lost"
     elif "reached its rehearsal limit" in error:
         fields["reason"] = "rehearsal_limit"
+    elif "No completed rehearsal with a playable move" in error:
+        fields["reason"] = "no_playable_rehearsal"
     elif "timed out" in error or "exceeded its time limit" in error:
         fields["reason"] = "timeout"
     elif status := re.search(r"HTTP ([0-9]{3})", error):
@@ -1546,21 +1548,25 @@ changes call request_game_approval unless the host supplied approval for that ex
                     input_draft["all_state_public"] = draft.get("all_state_public", False)
                     rehearsal = self.draft_materials("rehearse", input_draft, regressions=rehearsal_regressions)
                     turns = rehearsal["turns"]
+                    caption_moves = rehearsal["caption_move_numbers"]
                     team.caption_evidence = rehearsal.get("caption_evidence", [])
                     team.rehearsal = (team.rules_key(draft), turns)
                     team.example = {"seed": rehearsal.get("seed"), "moves": len(turns),
                                     "players": len(turns[0].get("ctx", {}).get("players", [])),
                                     "replays": rehearsal.get("replays", []),
-                                    "opening": [turn["move"] for turn in turns[:3]],
+                                    "opening": [turns[number - 1]["move"] for number in caption_moves[:-1]],
                                     "finish": turns[-1]["move"],
                                     "initial_view_excerpt": json.dumps(rehearsal["initial_view"])[:5000]}
                     team.validate(draft)
                     rehearsed_key = team.rules_key(draft)
                     return {
-                        "move_count": len(turns), "first_three": [turn["move"] for turn in turns[:3]],
-                        "last_move": turns[-1]["move"], "outcome": turns[-1]["after"]["outcome"],
-                        "first_players": [turn["player"] for turn in turns[:3]],
-                        "visible_changes": rehearsal.get("caption_evidence", []),
+                        "move_count": len(turns),
+                        "caption_moves": [
+                            {"number": number, "move": turns[number - 1]["move"],
+                             "player": turns[number - 1]["player"], "visible_changes": changes}
+                            for number, changes in zip(caption_moves, team.caption_evidence, strict=True)
+                        ],
+                        "outcome": turns[-1]["after"].get("outcome"),
                         "initial_state": rehearsal["initial_view"],
                     }
                 if name == "make_game_materials":
@@ -2222,7 +2228,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "Return viewport_json, boards_json, piece_types_json and strings_json as individually "
                             "encoded JSON, JavaScript helper declarations, the JavaScript body of "
                             "reduce(input, localState), nonempty ui_instructions describing the actual player "
-                            "controls, five genuine captions, and original cover_svg artwork using the "
+                            "controls, the goal and move captions, and original cover_svg artwork using the "
                             "cover direction from research. Return the reducer body "
                             "without surrounding braces or a function declaration. The worker supplies the "
                             "gameUI wrapper, format and version. The exact presentation shape is strict. "
@@ -2336,11 +2342,11 @@ changes call request_game_approval unless the host supplied approval for that ex
                             + DISPLAY_GUIDANCE +
                             "For moves with long action paths or free-form input, action_paths_json may map "
                             "the 1-based rehearsal move number to its array of offered UI events. Otherwise supply '{}'. "
-                            "Check each caption against visible_changes for moves 1, 2, 3 and the final move. "
+                            "Check each move caption against visible_changes in its caption_moves entry. "
                             "Each sample gives [zero-based field path, before, after] from the actor's view. "
                             "Verify coordinates, ownership and scores. Omit any unverified detail. "
-                            "The following rehearsal is the real opening and finish for the five captions "
-                            "(goal, three opening moves, final move). " + json.dumps(review),
+                            "Put the goal caption first, then caption each entry in caption_moves in order. "
+                            "The final caption explains why that move ends the match. " + json.dumps(review),
                             PRESENTATION_STAGE,
                         )
                     elif phase == 1:
@@ -2420,7 +2426,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "turns for button lists, clipped or tiny pieces, low contrast, unused space and "
                             "overlap. Check the smallest SVG button bounds when available. Check waiting, replay "
                             "and end views against the captions and privacy rules. Verify caption claims "
-                            "against the rehearsal changes. Return all five corrected captions if needed. "
+                            "against the rehearsal changes. Return the full corrected caption list if needed. "
                             "Can someone recognize this "
                             "specific game at thumbnail size? Fix problems now. Return both arrays empty if ready. "
                             + PRESENTATION_EDITS + f"Remaining revision rounds: {VISUAL_REVISIONS - revisions}. Samples: " + json.dumps(report),

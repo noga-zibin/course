@@ -137,7 +137,7 @@ Require evidence of each distinct choice and its effect, plus negative and bound
 Ask for additional tests only for an unproved essential mechanic. Suggested extra permutations,
 such as a different final score with the same scoring rule, belong in optional_polish.
 Review the player's request, not imagined preferences. Caption observations show sampled
-[field path, before, after] changes for the first three actions and last action, in order.
+[field path, before, after] changes for up to three opening moves followed by the finishing move.
 If both code fixes and stronger tests are necessary, choose the code area for repair and
 put specific requests to the tester in additional_tests. Otherwise leave additional_tests empty.
 The tester asserts rules and views. A supplemental test can also replay explicit UI events
@@ -190,7 +190,8 @@ outcome with turn=null prevents further play in the host. Never demand moves aft
 Reject with repair=rules for server or textual rules defects,
 or repair=presentation for UI-only defects. Standard platform limits: one complete scored hand is
 a match unless the user asks for a series. The walkthrough illustrates a game, not every variation.
-Only five walkthrough steps carry captions. All intermediate silent moves count. The host has
+Walkthrough captions cover the goal, up to three opening moves and the finishing move.
+A finishing move that occurs in the first three needs only one caption. Silent moves count. The host has
 already replayed the complete sequence. Do not infer illegality from captions or gaps. Check that
 the captions explain real events and the actual result. The visual plan is a design proposal, not
 a player requirement. Evaluate the delivered controls and legibility on their merits.
