@@ -92,7 +92,7 @@ test.describe('HTTP error reporting with an active service worker',()=>{
   });
 });
 
-test('Portal waits for consent, remembers it and removes queued reports on withdrawal',async({page,request})=>{
+test('Portal waits for consent, remembers it and removes queued reports on withdrawal',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Automatic report account'));
   await loginAs(page,user);
   const sent:any[]=[];
@@ -131,7 +131,9 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
   expect(sent[2].body.diagnostics.automatic_error.stack).toBe('12:9');
   expect(sent[2].body.diagnostics.context.portalBundle).toMatch(/^[0-9a-f]{32}$/);
   const withdraw=page.getByRole('button',{name:'Turn off automatic reports',exact:true});
-  await selectDrawerItem(page,'account').then(()=>showFully(withdraw));
+  await selectDrawerItem(page,'account');
+  await showFully(withdraw);
+  await page.screenshot({path:info.outputPath('automatic-reports-enabled.png')});
   await withdraw.click().then(()=>showFully(allow));
   await expect(withdraw).toHaveCount(0);
   await expect(allow).toBeVisible();
@@ -283,7 +285,7 @@ test('a rejected capture from a previous account cannot enter the next report di
   await expect(page.getByText(submitted.postDataJSON().text,{exact:true}).first()).toBeVisible();
 });
 
-test('a late report success preserves a newer reopened draft',async({page,request})=>{
+test('a late report success preserves a newer reopened draft',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Report player')));
   let respond:(()=>Promise<void>)|undefined;
   await page.route('**/bug-reports',route=>{respond=()=>route.fulfill({status:201,json:{id:'delayed-report',status:'open'}});});
@@ -302,6 +304,7 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await expect(input).toHaveValue(nextDraft);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();await bug.click();
   await expect(input).toHaveValue(nextDraft);
+  await page.screenshot({path:info.outputPath('reopened-newer-draft.png')});
   // A successful send still clears its own unchanged draft.
   respond=undefined;await page.getByRole('button',{name:'Send report',exact:true}).click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();
@@ -309,6 +312,7 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
   await page.getByRole('button',{name:'Close',exact:true}).click();await bug.click();
   await expect(input).toHaveValue('');
+  await page.screenshot({path:info.outputPath('cleared-sent-draft.png')});
 });
 
 test('fast draft edits survive an account visit and reopening from the header without sending',async({page,request})=>{
