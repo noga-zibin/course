@@ -180,7 +180,15 @@ class PublicAppearance(BaseModel):
     background: str = ""
 
 
+class CurrentMatchOut(BaseModel):
+    id: str
+    game_name: str
+
+
 class UserOut(PublicAppearance):
+    online: bool | None = None
+    blocked_by_you: bool | None = None
+    current_match: CurrentMatchOut | None = None
     user_code: str = ""
     id: str
     display_name: str

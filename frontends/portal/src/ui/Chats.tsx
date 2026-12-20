@@ -10,6 +10,7 @@ import {ChatAttachment} from './ChatAttachment';
 import {uploadFile} from '../platform/chat-share';
 import {MAX_CHAT_ATTACHMENT_BYTES,type DraftItem} from '../platform/chat-share-types';
 import {PlayerIdentity, PlayerName} from './PlayerIdentity';
+import {PlayerMatchActivity, usePlayerInteractions} from './PlayerInteractions';
 import {usePlayerProfiles} from './usePlayerProfiles';
 import type {PublicAppearance} from '../core/types';
 import {friendInviteUrl} from '../core/links';
@@ -252,6 +253,7 @@ function MatchChatBar({navigation}:{navigation:MatchChatNavigation}){
 
 function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCalls,room,me,scope,readable,onCall,openInvite,back,onPeople,pickGame,muted,setMuted,rename,fill,menu,matchNavigation}:ShareProps & {fill:boolean;muted:boolean;setMuted:(muted:boolean)=>Promise<void>;rename:(title:string)=>Promise<void>;readable:boolean;pickGame:number;room:Room;me:string;scope:string;onCall:(v:Call)=>void;openInvite:(code:string)=>Promise<void>;back:()=>void;onPeople:()=>void;menu?:ChatMenu;matchNavigation?:MatchChatNavigation}){
   const {p,run,openMatch,notify,callGame,openPlayerUrl}=useApp();
+  const interactions=usePlayerInteractions();
   const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
   const {height:windowHeight}=useWindowDimensions();
@@ -567,7 +569,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
       <Pressable accessibilityRole="button" accessibilityLabel={heading} accessibilityHint={copyText('Conversation options')}
         accessibilityState={{expanded:settings}} style={s.chatIdentity}
         onPress={()=>{setGroupName(room.title||'');setSettings(true);}}>
-        <PlayerIdentity profile={profile} label={heading} presence={direct} singleLine
+        <PlayerIdentity profile={profile} label={heading} presence={direct} profilePress={false} singleLine
           style={{flex:1}} nameStyle={{fontWeight:'800'}}/>
         {muted&&<NavigationGlyph kind="bellOff" color={colors.muted} size={16}/>}
       </Pressable>
@@ -576,6 +578,7 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
     </View>
     {matchNavigation?.actions}
     <Dialog visible={settings} title={heading} onClose={()=>setSettings(false)}>
+      {settings&&direct&&<PlayerMatchActivity id={direct} onOpen={()=>setSettings(false)}/>}
       <Row>
         {(menu||matchNavigation)&&<Button compact secondary onPress={()=>{setSettings(false);back();}}>{copyText('Chats')}</Button>}
         <Button compact secondary icon={<NavigationGlyph kind="games" size={18}/>} onPress={()=>{setSettings(false);setGames(true);}}>{copyText('Play')}</Button>
@@ -593,8 +596,10 @@ function Thread({matchReactionId,shared,removeShared,revealSharedDraft,endedCall
           style={{flex:1,minWidth:116}}/>
         {id!==me&&<SafetyReport reference={room.id} player={id}/>}
         {id!==me&&<Button compact secondary onPress={()=>run(async()=>{
-          await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id));
-          setSettings(false);onPeople();
+          setSettings(false);
+          if(interactions)await interactions.block(id);
+          else await p.actions.messengerRequest('PUT','/messenger/blocks/'+encodeURIComponent(id));
+          onPeople();
         })}>{copyText('Block')}</Button>}</Row>)}
     </Dialog>
     {games&&(fill?<ScrollView style={s.threadOptions} contentContainerStyle={s.optionsContent} keyboardShouldPersistTaps="handled">{gameOptions}</ScrollView>:gameOptions)}
@@ -747,6 +752,7 @@ function CallInfo({item,me,record,close,message,start,pending}:{
     </ScrollView>
     {showProfile&&<Dialog visible title={copyText('Profile')} onClose={()=>setShowProfile(false)}>
       <PlayerIdentity stacked profile={profile} label={profileName} size={72} nameStyle={{fontSize:21}}/>
+      {id&&<PlayerMatchActivity id={id} onOpen={()=>setShowProfile(false)}/>}
       {!id&&Object.entries(item.room.members).filter(([member])=>member!==me)
         .map(([member,displayName])=><PlayerIdentity key={member} profile={profileFor(member)}
           label={profileFor(member)?.display_name||displayName} presence={member}/>)}
@@ -931,7 +937,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
           const gameName=(match&&matchGameName(match,p))||i.game_name;
           const preview=(i.sender!==me&&Object.keys(i.room.members).length>2?i.room.members[i.sender]+': ':'')+(gameName?gameName+' · ':'')+(i.kind==='text'?i.text:copyText(summary(i)));
           return <Pressable key={i.room.id} accessibilityRole="button" onPress={()=>setRoom(i.room)} onLongPress={()=>setOptions(i.room)} style={[s.conversation,i.room.id===room?.id&&s.active]}>
-            <PlayerIdentity presence={id} profile={profile} label={label} index={j} singleLine style={{flex:1}}
+            <PlayerIdentity presence={id} profilePress={false} profile={profile} label={label} index={j} singleLine style={{flex:1}}
               trailing={<Copy small style={{color:unread?'#62d999':colors.muted}}>{formatActivityTimestamp(i.stamp,p.locale)}</Copy>}>
               <View style={s.previewLine}>
                 {i.sender===me&&<Checks status={checks}/>}
@@ -947,7 +953,7 @@ function Inbox({matchReactionId,initialMembers,shared,removeShared,revealSharedD
         {existing.map((r,j)=>{
           const id=r.ids.length===1?r.ids[0]:undefined,profile=profileFor(id);
           return <Pressable key={r.id} accessibilityRole="button" onPress={()=>void run(()=>open(r.ids))} style={s.thread}>
-            <PlayerIdentity presence={id} profile={profile} label={profile?.display_name||r.title} index={j} style={{flex:1}}>
+            <PlayerIdentity presence={id} profilePress={false} profile={profile} label={profile?.display_name||r.title} index={j} style={{flex:1}}>
               <Copy muted small>{r.game}</Copy>
             </PlayerIdentity>
           </Pressable>;

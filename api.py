@@ -931,10 +931,18 @@ def list_users(
 
 
 @router.get("/users/{user_id}")
-def get_user(platform: Platform, user_id: str, caller_id: OptionalCallerId) -> UserOut:
-    """Private profile details are included only for the caller."""
+def get_user(platform: Platform, user_id: str, caller_id: OptionalCallerId, response: Response,
+             activity: bool = False) -> UserOut:
+    """Any BuildPlay account can request a public profile with live activity."""
     user = platform.get_user(user_id)
-    return UserOut.of(user, own=caller_id is not None and caller_id == user.id)
+    result = UserOut.of(user, own=caller_id == user.id)
+    if activity:
+        response.headers["Cache-Control"] = "private, no-store"
+        if caller_id is not None and getattr(platform._store, "scalable", False):
+            from game_platform.messenger import player_activity
+
+            result.online, result.current_match, result.blocked_by_you = player_activity(platform, caller_id, user.id)
+    return result
 
 
 @router.patch("/users/{user_id}")

@@ -420,6 +420,89 @@ def test_presence_expires_without_a_foreground_heartbeat():
     assert friend not in online(me, [friend])
 
 
+def test_profile_activity_is_live_public_to_players_and_hidden_in_both_block_directions():
+    api = Api(store=query_store("player_activity"))
+    player, opponent, viewer = [api.new_user(name) for name in ("Player", "Opponent", "Viewer")]
+    game = api.new_game(owner=player, allowed_player_counts=(2,))
+    match = api.new_match(owner=player, game_id=game, joiners=(opponent,))
+    profile_path = f"/users/{player}?activity=true"
+
+    def heartbeat(user, match_id=None, players=()):
+        return api.ok("POST", "/messenger/presence", as_user=user,
+                      json={"players": list(players), "match_id": match_id})["online"]
+
+    def profile(user):
+        return api.ok("GET", profile_path, as_user=user)
+
+    assert profile(viewer)["online"] is False
+    heartbeat(viewer, match)
+    assert api.ok("GET", f"/users/{viewer}?activity=true", as_user=player)["current_match"] is None
+    heartbeat(player, match)
+    assert profile(viewer)["current_match"] == {"id": match, "game_name": "Amber"}
+    assert profile(None)["current_match"] is None
+    assert api.ok("GET", f"/matches/{match}", as_user=viewer)["id"] == match
+    assert "no-store" in api.request("GET", profile_path, as_user=viewer).headers["cache-control"]
+
+    for blocker, other in [(viewer, player), (player, viewer)]:
+        path = f"/messenger/blocks/{other}"
+        api.ok("PUT", path, as_user=blocker)
+        assert player not in heartbeat(viewer, players=(player,))
+        assert viewer not in heartbeat(player, match, (viewer,))
+        assert profile(viewer)["online"] is None
+        assert profile(viewer)["current_match"] is None
+        api.ok("PUT", path + "?blocked=false", as_user=blocker)
+
+    heartbeat(player)
+    assert profile(viewer)["online"] is True
+    assert profile(viewer)["current_match"] is None
+    heartbeat(player, match)
+    api.ok("POST", f"/matches/{match}/leave", as_user=opponent)
+    assert profile(viewer)["current_match"] is None
+
+
+def test_second_distinct_guest_offers_reversible_guest_blocking():
+    api = Api(store=query_store("guest_blocks"))
+    owner, first, second, future, verified = [
+        api.new_user(name) for name in ("Owner", "First", "Second", "Future", "Verified")
+    ]
+    api.platform.login_with_linked_account(
+        as_user_id=verified, kind="email", identifier="verified-guest-block@example.test", display_name="Verified",
+    )
+
+    def block(player):
+        return api.ok("PUT", f"/messenger/blocks/{player}", as_user=owner)["offer_guest_block"]
+
+    assert not block(first)
+    assert not block(first)
+    assert not block(verified)
+    assert block(second)
+    assert not block(second)
+    signed_in, _ = api.platform.login_with_linked_account(
+        kind="email", identifier="another-guest-block@example.test", display_name="Another verified",
+    )
+    api.passwords_by_user_id[signed_in.id] = signed_in.password
+    settings = "/messenger/guest-block"
+    assert api.ok("GET", settings, as_user=owner) == {"enabled": False, "offered": True}
+    code = api.platform.get_user(owner).user_code
+    invite = f"/friends/{code}"
+    room = api.ok("POST", "/messenger/rooms", as_user=future, json={"members": [owner]})
+    api.ok("POST", "/messenger/presence", as_user=owner, json={"players": []})
+    api.ok("PUT", settings, as_user=owner, json={"enabled": True})
+    assert api.ok("GET", settings, as_user=owner) == {"enabled": True, "offered": True}
+    assert api.request("POST", invite, as_user=future).status_code == 403
+    assert api.request("POST", "/messenger/rooms", as_user=future, json={"members": [owner]}).status_code == 403
+    assert api.request("POST", "/messenger/rooms/" + room["id"], as_user=future,
+                       json={"nonce": str(uuid.uuid4()), "text": "Hello"}).status_code == 403
+    assert api.ok("POST", "/messenger/presence", as_user=future,
+                  json={"players": [owner]})["online"] == [future]
+    assert api.ok("GET", f"/users/{owner}?activity=true", as_user=future)["online"] is None
+    assert api.ok("POST", invite, as_user=signed_in.id)["id"] == owner
+
+    api.ok("PUT", settings, as_user=owner, json={"enabled": False})
+    assert api.ok("POST", invite, as_user=future)["id"] == owner
+    assert api.request("POST", invite, as_user=first).status_code == 403
+
+
 def test_open_contact_chat_retries_room_creation_after_contention(monkeypatch):
     from google.api_core.exceptions import Aborted
     from game_platform.tests.fake_firestore import Transaction

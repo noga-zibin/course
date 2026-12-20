@@ -17,6 +17,7 @@ from game_platform.cosmetics import public_appearance
 from game_platform.models import UserNotification
 from game_platform.push import PushMessage, private_chat_alert
 from game_platform.query_store import retry_transaction
+from game_platform.schemas import CurrentMatchOut
 
 
 class Conversation(BaseModel):
@@ -53,6 +54,11 @@ class PushAcknowledgement(Receipt):
 
 class PresenceQuery(BaseModel):
     players: list[Annotated[str, Field(max_length=128)]] = Field(max_length=100)
+    match_id: str | None = Field(default=None, max_length=128)
+
+
+class GuestBlock(BaseModel):
+    enabled: bool
 
 
 def message_ref(store, room, sender, nonce):
@@ -155,7 +161,7 @@ def contact_matches(platform, owner, identifiers):
                 user = platform._opponent_account(verified["owner"])
                 if user and not any(a.kind == "google" and a.identifier == verified["subject"] for a in user.linked_accounts):
                     user = None
-        if user and not user.deletion_started_at and user.id != owner.id and owner.id not in user.blocked_user_ids and user.id not in owner.blocked_user_ids:
+        if user and not user.deletion_started_at and user.id != owner.id and not owner.has_block_with(user):
             found[value] = {"id": user.id, "name": user.display_name, "identifier": value, **public_appearance(user)}
     return list(found.values())
 
@@ -235,7 +241,7 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
         return
     users = [u for i in room["members"] if (u := platform._store.get_user(i)) and not u.deletion_started_at]
     author = next(u for u in users if u.id == sender)
-    if len(users) == 2 and any(sender in u.blocked_user_ids or u.id in author.blocked_user_ids for u in users):
+    if len(users) == 2 and any(author.has_block_with(u) for u in users):
         raise HTTPException(403, "Conversation unavailable")
     event = {"id": str(nonce), "room": room, "sender": sender, "kind": kind, "text": text}
     if match is not None:
@@ -251,7 +257,7 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
     pushes = []
     counts_unread = notify and kind not in ("audio", "video")
     for user in users:
-        if sender in user.blocked_user_ids or user.id in author.blocked_user_ids:
+        if author.has_block_with(user):
             continue
         preview = previews.incoming(store, user.id, room["id"], sender, nonce, counts_unread and user.id != sender)
         feed.append(store, f"inbox/{user.id}", event)
@@ -309,11 +315,37 @@ def record_roster_match(platform, match, sender, event):
     if any(u is None for u in users):
         return
     ids = {u.id for u in users}
-    if len(ids) < 2 or sender not in ids or any(ids & u.blocked_user_ids for u in users):
+    if len(ids) < 2 or sender not in ids or any(u.has_block_with(other) for u in users for other in users):
         return
     room = thread(platform, ids)
     nonce = uuid.uuid5(uuid.NAMESPACE_URL, f"buildplay/match/{match.id}/{room['id']}")
     deliver(platform, room, sender, "match", match.invite_code, nonce, notify=False, match=match, match_event=event)
+
+
+def player_activity(platform, caller_id, user_id):
+    store = platform._store
+
+    def read():
+        viewer = platform._opponent_account(caller_id)
+        player = platform._opponent_account(user_id)
+        if not viewer or not player:
+            return None, None, None
+        blocked = viewer.has_individual_block(player)
+        if viewer.has_block_with(player):
+            return None, None, blocked
+        row = store.raw_get(store.ref("messenger_discovery", "presence/" + player.id))
+        if not row or row["seen"] <= int(time.time()) - portal_analytics.LIVE_SECONDS:
+            return False, None, blocked
+        match_id = row.get("match_id")
+        match = store.get_match(match_id) if match_id else None
+        if (not match or match.status != "ongoing"
+                or not set(match.active_human_user_ids).intersection((player.id, *player.replaced_user_ids))):
+            return True, None, blocked
+        game = store.get_game_version_without_code(match.game_id, match.game_version)
+        current = CurrentMatchOut(id=match.id, game_name=game.name) if game else None
+        return True, current, blocked
+
+    return retry_transaction(store, read)
 
 
 def install(app):
@@ -328,14 +360,29 @@ def install(app):
         def heartbeat():
             now = int(time.time())
             rows = store._get_all(refs)
-            if not rows[0] or rows[0]["seen"] <= now - 20:
-                store.raw_put(refs[0], {"owner": caller_id, "seen": now})
+            live = [uid for uid, row in zip(ids[1:], rows[1:])
+                    if row and row["seen"] > now - portal_analytics.LIVE_SECONDS]
+            online = [caller_id]
+            if live:
+                store._get_all([store.ref("users", uid) for uid in [caller_id, *live]])
+                viewer = platform._opponent_account(caller_id)
+                if viewer:
+                    for uid in live:
+                        player = platform._opponent_account(uid)
+                        if player and player.id == uid and not viewer.has_block_with(player):
+                            online.append(uid)
+
+            previous = rows[0] or {}
+            seen = previous.get("seen", 0)
+            match_id = body.match_id
+            if seen <= now - 20 or match_id != previous.get("match_id"):
+                entry = {"owner": caller_id, "seen": now}
+                if match_id:
+                    entry["match_id"] = match_id
+                store.raw_put(refs[0], entry)
                 seen = now
-            else:
-                seen = rows[0]["seen"]
             portal_analytics.after_commit(store, "live", seen=seen)
-            return {"online": [caller_id, *(uid for uid, row in zip(ids[1:], rows[1:])
-                                            if row and row["seen"] > now - portal_analytics.LIVE_SECONDS)]}
+            return {"online": online}
 
         return retry_transaction(store, heartbeat)
 
@@ -406,6 +453,9 @@ def install(app):
                 raise HTTPException(400, "Choose up to seven other players")
             if len(ids) < 2:
                 raise HTTPException(400, "Choose another player")
+            owner = platform._require_user(caller_id)
+            if any(owner.has_block_with(platform._require_user(uid)) for uid in ids - {caller_id}):
+                raise HTTPException(403, "Conversation unavailable")
             return thread(platform, ids, body.title.strip() if len(ids) > 2 else "")
 
         return retry_transaction(store, create_or_open)
@@ -475,20 +525,56 @@ def install(app):
             people[person.id] = {
                 "id": person.id, "name": person.display_name, **public_appearance(person),
                 "user_code": platform.ensure_user_code(person).user_code,
-                "is_friend": bool(user.friend_ids & aliases), "blocked": bool(user.blocked_user_ids & aliases),
+                "is_friend": bool(user.friend_ids & aliases), "blocked": user.has_individual_block(person),
             }
         return sorted(people.values(), key=lambda row: (not row["is_friend"], row["name"].casefold(), row["id"]))
 
-    @app.put("/messenger/blocks/{user_id}")
-    def block(user_id: str, platform: Platform, caller_id: CallerId, blocked: bool = True):
+    @app.get("/messenger/guest-block")
+    def guest_block(platform: Platform, caller_id: CallerId):
+        user = platform.get_user(caller_id)
+        return {"enabled": user.block_guests, "offered": user.guest_block_prompt_seen}
+
+    @app.put("/messenger/guest-block")
+    def set_guest_block(body: GuestBlock, platform: Platform, caller_id: CallerId):
         with platform._lock:
             user = platform._require_user(caller_id)
-            target = platform._resolve_replaced(platform._require_user(user_id)).id
-            if target == caller_id:
+            if user.block_guests != body.enabled:
+                platform._store.put_user(replace(
+                    user, block_guests=body.enabled,
+                    guest_block_prompt_seen=user.guest_block_prompt_seen or body.enabled,
+                ))
+        return {"enabled": body.enabled}
+
+    @app.put("/messenger/blocks/{user_id}")
+    def block(user_id: str, platform: Platform, caller_id: CallerId, blocked: bool = True):
+        def update():
+            user = platform._require_user(caller_id)
+            target = platform._resolve_replaced(platform._require_user(user_id))
+            if target.id == caller_id:
                 raise HTTPException(400, "Choose another player")
-            ids = user.blocked_user_ids | {target} if blocked else user.blocked_user_ids - {target}
-            platform._store.put_user(replace(user, blocked_user_ids=ids))
-        return {"blocked": blocked}
+            aliases = {target.id, *target.replaced_user_ids}
+            ids = user.blocked_user_ids - aliases
+            if blocked:
+                ids |= {target.id}
+            offer = False
+            if (blocked and user.blocked_user_ids.isdisjoint(aliases) and not target.linked_accounts
+                    and not user.block_guests and not user.guest_block_prompt_seen):
+                offer = any(
+                    guest.id != target.id and not guest.linked_accounts
+                    for uid in user.blocked_user_ids
+                    if (guest := platform._opponent_account(uid)) is not None
+                )
+            if ids != user.blocked_user_ids:
+                platform._store.put_user(replace(
+                    user, blocked_user_ids=ids,
+                    guest_block_prompt_seen=user.guest_block_prompt_seen or offer,
+                ))
+            return {"blocked": blocked, "offer_guest_block": offer}
+
+        if getattr(platform._store, "scalable", False):
+            return retry_transaction(platform._store, update)
+        with platform._lock:
+            return update()
 
     @app.post("/messenger/contacts")
     def discover(body: Contacts, platform: Platform, caller_id: CallerId):

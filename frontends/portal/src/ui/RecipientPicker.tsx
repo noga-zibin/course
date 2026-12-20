@@ -1,4 +1,5 @@
 import {PlayerIdentity} from './PlayerIdentity';
+import {usePresenceRefresh} from './Presence';
 import type {PublicAppearance} from '../core/types';
 import {copyText} from '../platform/i18n';
 import {visibleErrorMessage} from '../core/account-scope';
@@ -16,6 +17,7 @@ export function RecipientPicker({actions}: {
 }) {
   const {p, run} = useApp();
   const api = p.actions.messengerRequest;
+  const refreshPresence = usePresenceRefresh();
   const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState('');
   const [contactsFailed, setContactsFailed] = useState(false);
@@ -85,7 +87,9 @@ export function RecipientPicker({actions}: {
         {visible.map(person => <Row key={person.id}>
           <PlayerIdentity profile={person} label={person.name} presence={person.id} size={32} style={{flex:1,minWidth:110}}/>
           {person.blocked ? <Button compact secondary onPress={() => run(async () => {
-            await api('PUT','/messenger/blocks/'+encodeURIComponent(person.id)+'?blocked=false'); reload(n => n+1);
+            await api('PUT','/messenger/blocks/'+encodeURIComponent(person.id)+'?blocked=false');
+            refreshPresence?.();
+            reload(n => n+1);
           })}>{copyText('Unblock')}</Button> : <Button compact secondary onPress={() => toggle(person)}>
             {selected.some(item => item.id === person.id) ? copyText('Remove') : copyText('Select')}
           </Button>}

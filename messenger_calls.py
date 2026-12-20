@@ -133,9 +133,9 @@ def install(app):
             if (not invite or invite.get("ended") or caller in invite.get("declined", ())
                     or invite["expires"] < time.time() and not members):
                 raise HTTPException(410, "Call ended")
-            blocked = platform._require_user(caller).blocked_user_ids
+            user = platform._require_user(caller)
             participants = members | {invite["sender"]}
-            if participants & blocked or any(caller in platform._require_user(i).blocked_user_ids for i in participants):
+            if any(user.has_block_with(platform._require_user(i)) for i in participants):
                 raise HTTPException(403, "Call unavailable")
             if "answered_by" in invite:
                 update = {}
@@ -161,8 +161,8 @@ def install(app):
         peers = calls.get(key, {})
         if caller not in peers:
             raise HTTPException(410, "Call ended")
-        blocked = platform._require_user(caller).blocked_user_ids
-        if set(peers) & blocked or any(caller in platform._require_user(i).blocked_user_ids for i in peers):
+        user = platform._require_user(caller)
+        if any(user.has_block_with(platform._require_user(i)) for i in peers):
             if len(peers) == 2:
                 finish_interval(platform, *key, time.time_ns() // 1_000_000)
             del peers[caller]
@@ -264,8 +264,8 @@ def install(app):
             if len(players) < 2:
                 raise HTTPException(409, "Wait for another player to join the call")
             users = [platform._opponent_account(uid) for uid in players]
-            if any(not user or user.id != uid or user.blocked_user_ids.intersection(players)
-                   for uid, user in zip(players, users)):
+            if (any(not user or user.id != uid for uid, user in zip(players, users))
+                    or any(user.has_block_with(other) for user in users for other in users)):
                 raise HTTPException(403, "Call unavailable")
             counts = platform._get_live_game(body.game_id).rules.allowed_player_counts
             target = body.target_player_count or min((n for n in counts if n >= len(players)), default=0)

@@ -1,7 +1,7 @@
 import {stubEmptyInbox} from './helpers';
 import {expect,test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
-import {createGame,createUser,loginAs,selectDrawerItem,uniqueName} from './helpers';
+import {createGame,createUser,currentMatchId,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
 test('call history shows relative dates and opens private call details',async({page,request})=>{
   const owner=await createUser(request,uniqueName('Call history owner'));
@@ -435,6 +435,82 @@ test('a single friend code previews the player before opening a direct chat',asy
   await page.getByRole('button',{name:'Start chat',exact:true}).click();
   await expect(page.getByTestId('chat-bar').getByRole('button',{name:friend.display_name,exact:true})).toBeVisible();
   expect(await people()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
+});
+
+test('people can watch an active player and manage guest blocking from Account',async({page,request})=>{
+  await stubEmptyInbox(page);
+  const viewer=await createUser(request,uniqueName('Viewer'));
+  const player=await createUser(request,uniqueName('Player'));
+  const opponent=await createUser(request,uniqueName('Opponent'));
+  const gameName=uniqueName('Tic-tac-toe');
+  const game=await createGame(request,gameName);
+  const created=await request.post('/matches',{
+    headers:{'X-User-Id':player.id,'X-User-Password':player.password},data:{game_id:game},
+  });
+  expect(created.ok()).toBeTruthy();
+  const match=await created.json();
+  const joined=await request.post('/matches/'+match.id+'/join',{
+    headers:{'X-User-Id':opponent.id,'X-User-Password':opponent.password},
+  });
+  expect(joined.ok()).toBeTruthy();
+
+  const blocked=new Set<string>();
+  let guestsBlocked=false;
+  await loginAs(page,viewer);
+  await page.route('**/storage/capabilities',async route=>{
+    const original=await route.fetch();
+    await route.fulfill({response:original,json:{...await original.json(),messenger_delta:true}});
+  });
+  const people=[player,opponent];
+  await page.route('**/messenger/people',route=>route.fulfill({json:people.map(person=>({
+    id:person.id,name:person.display_name,is_friend:true,blocked:blocked.has(person.id),
+  }))}));
+  await page.route('**/messenger/presence',route=>route.fulfill({json:{online:[viewer.id,...people.filter(person=>!blocked.has(person.id)).map(person=>person.id)]}}));
+  for(const person of people){
+    await page.route('**/users/'+person.id+'?activity=true',route=>route.fulfill({json:{
+      online:blocked.has(person.id)?null:true,blocked_by_you:blocked.has(person.id),
+      current_match:blocked.has(person.id)?null:{id:match.id,game_name:gameName},
+    }}));
+  }
+  await page.route('**/messenger/blocks/*',route=>{
+    blocked.add(new URL(route.request().url()).pathname.split('/').at(-1)!);
+    return route.fulfill({json:{blocked:true,offer_guest_block:blocked.size===2}});
+  });
+  await page.route('**/messenger/guest-block',route=>{
+    if(route.request().method()==='PUT')guestsBlocked=route.request().postDataJSON().enabled;
+    return route.fulfill({json:{enabled:guestsBlocked,offered:blocked.size===2}});
+  });
+
+  async function openPeople(){
+    await page.goto('/portal#chats');
+    await page.getByRole('button',{name:'New chat',exact:true}).click();
+  }
+  async function openPlayer(person:typeof player){
+    await page.getByRole('button',{name:person.display_name,exact:true}).click();
+    await expect(page.getByRole('dialog').getByRole('heading',{name:person.display_name,exact:true})).toBeVisible();
+  }
+  const dialog=page.getByRole('dialog');
+  await openPeople();
+  await openPlayer(player);
+  await dialog.getByRole('button',{name:'Watch '+gameName,exact:true}).click();
+  await expect.poll(()=>currentMatchId(page)).toBe(match.id);
+
+  await openPeople();
+  await openPlayer(player);
+  await dialog.getByRole('button',{name:'Block',exact:true}).click();
+  await expect.poll(()=>blocked.size).toBe(1);
+  await expect(dialog.getByRole('heading',{name:'Block all guests?'})).toHaveCount(0);
+  await openPlayer(opponent);
+  await dialog.getByRole('button',{name:'Block',exact:true}).click();
+  await expect(dialog.getByRole('heading',{name:'Block all guests?'})).toBeVisible();
+  await dialog.getByRole('button',{name:'Block all guests',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(guestsBlocked).toBe(true);
+
+  await selectDrawerItem(page,'account');
+  await dialog.getByRole('button',{name:'Allow guest accounts',exact:true}).click();
+  await expect(dialog.getByRole('button',{name:'Block all guests',exact:true})).toBeVisible();
+  expect(guestsBlocked).toBe(false);
 });
 
 test('the attachment button opens the browser picker and sends selected photos, videos and files',async({page,request})=>{

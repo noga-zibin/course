@@ -4,6 +4,7 @@ import type {PublicAppearance} from '../core/types';
 import {CosmeticFrame} from './CosmeticFrame';
 import {CosmeticName} from './CosmeticName';
 import {PresenceDot} from './Presence';
+import {usePlayerInteractions} from './PlayerInteractions';
 import {ProfileBackdrop} from './ProfileBackdrop';
 import {Copy} from './components';
 import {useApp} from './context';
@@ -26,12 +27,16 @@ export function PlayerName({profile, label, style, singleLine}: {
 
 /** Keep the picture, presence and name together. Only shade the player's own area. */
 export function PlayerIdentity({profile, label, presence, size = 40, index = 0, stacked, singleLine,
-  style, nameStyle, trailing, children}: {
+  style, nameStyle, trailing, children, profilePress=true}: {
   profile?: PublicAppearance; label: string; presence?: string | null; size?: number; index?: number;
   stacked?: boolean; singleLine?: boolean; style?: ViewStyle; nameStyle?: TextStyle;
-  trailing?: ReactNode; children?: ReactNode;
+  trailing?: ReactNode; children?: ReactNode; profilePress?: boolean;
 }) {
   const {p} = useApp();
+  const interactions = usePlayerInteractions();
+  const me = [p.account?.id, p.account?.canonical_user_id, p.profile?.id];
+  const open = profilePress && presence && p.network && p.messengerAvailable && interactions && !me.includes(presence)
+    ? () => interactions.open(presence, label) : undefined;
   const [failed, setFailed] = useState<string>();
   const picture = imageUrl(profile?.picture_url, p.baseUrl);
   const background = imageUrl(profile?.background, p.baseUrl);
@@ -44,7 +49,7 @@ export function PlayerIdentity({profile, label, presence, size = 40, index = 0, 
           {Array.from(label.trim())[0]?.toUpperCase()}
         </Copy>
       </View>;
-  return <ProfileBackdrop picture={background} shade style={[{
+  return <ProfileBackdrop picture={background} shade onPress={open} label={label} style={[{
     flexDirection:stacked?'column':'row', alignItems:'center', gap:stacked?12:8,
     minWidth:0, padding:background?(stacked?12:4):0,
   }, style]}>

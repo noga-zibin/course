@@ -255,6 +255,8 @@ class User:
     # Defaults to empty so older data files load.
     theme: str = ""
     blocked_user_ids: frozenset[str] = frozenset()
+    block_guests: bool = False
+    guest_block_prompt_seen: bool = False
     trusted_reporter: bool | None = None
     notifications_enabled: bool = True
     message_previews_enabled: bool = True
@@ -343,6 +345,17 @@ class User:
     equipped_cosmetic_ids: tuple[str, ...] = ()
     created_at: dt.datetime
     updated_at: dt.datetime
+
+    def has_individual_block(self, other: "User") -> bool:
+        return bool(self.blocked_user_ids.intersection((other.id, *other.replaced_user_ids)))
+
+    def blocks(self, other: "User") -> bool:
+        return self.id != other.id and (
+            self.has_individual_block(other) or (self.block_guests and not other.linked_accounts)
+        )
+
+    def has_block_with(self, other: "User") -> bool:
+        return self.blocks(other) or other.blocks(self)
 
 
 @dataclass(frozen=True, kw_only=True)

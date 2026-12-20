@@ -16,6 +16,7 @@ import {Button, Card, Copy, Dialog, Notice, Row, Title, applyTheme, colors, page
 import {Context, Screen, text} from './ui/context';
 import {CHAT_SPLIT_WIDTH} from './ui/ChatViewport';
 import {PresenceProvider} from './ui/Presence';
+import {PlayerInteractions} from './ui/PlayerInteractions';
 import type {Call} from './ui/CallOverlay';
 import {DailySeedPage} from './ui/DailySeed';
 import {DailyPanel} from './ui/DailyPanel';
@@ -754,6 +755,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       {p.ready&&reportPrompt}
   </>;
   return <Context.Provider value={{p,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
+    <PlayerInteractions key={JSON.stringify([p.baseUrl,p.account?.id])}>
     <PageLayout toolbar={toolbar} page={page} scrollRef={content} catalog={catalogViewport} overlays={overlays}
       headerHeight={loginRequired||matchFocused||threadHeader?0:headerHeight}
       callHeight={call?.owner===chatScope?callControlsHeight:0}>
@@ -778,6 +780,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
             {gameDetails?<View style={[s.content,s.detailContent,{padding:detailPadding}]}>{contentBody}</View>:contentBody}
           </ScrollView>}
     </PageLayout>
+    </PlayerInteractions>
   </Context.Provider>;
 }
 export default function App() {
@@ -804,6 +807,10 @@ export default function App() {
   const matchKey=JSON.stringify([p.baseUrl,p.account?.id,match?.id]);
   const [chatMatch,setChatMatch]=useState<string|null>(null);
   const matchChatOpen=boardVisible&&chatMatch===matchKey;
+  const myIds=[p.account?.id,p.account?.canonical_user_id,p.profile?.id];
+  const playingMatch=boardVisible&&match?.status==='ongoing'&&p.replayIndex===null&&
+    match.players.some(player=>player.user_id&&player.active!==false&&myIds.includes(player.user_id))
+    ? match.id : undefined;
   useEffect(()=>setChatMatch(null),[matchKey]);
   const [paintedTurn,setPaintedTurn]=useState<{key:string; seats:number[]|null}|null>(null);
   const onScene=useCallback<MatchHistoryController['onScene']>((scene,applied)=>{
@@ -855,7 +862,7 @@ export default function App() {
         onToggleFocus={boardVisible?toggleMatchFocus:undefined}
         history={boardVisible?{...history.controls,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>;
   return <NativeGestureRoot>
-    <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly}>
+    <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly} matchId={playingMatch}>
       <ErrorBoundary>
         {EmbeddedGameHost&&embedded?<EmbeddedGameHost spec={JSON.parse(embedded.textContent||'null')}/>:
           <PortalApp toolbar={toolbar} loginRequired={loginRequired} localOnly={localOnly} openMatchChat={openMatchChat} matchChatOpen={matchChatOpen} closeMatchChat={()=>setChatMatch(null)} headerNavigation={headerNavigation} p={p} boardVisible={boardVisible} matchFocused={matchFocused} matchMenuOpen={matchMenuOpen} onOpenMatchMenu={toggleMatchMenu} onCloseMatchMenu={()=>setMatchMenuOpen(false)} threadHeader={threadHeader} onThreadHeader={setThreadHeader} history={{...history,onScene}}/>}

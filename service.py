@@ -1221,8 +1221,7 @@ class GamePlatform:
         inviter = self._opponent_account(uid) if uid else None
         if inviter is None:
             raise NotFoundError("user code not found")
-        if player.blocked_user_ids.intersection((inviter.id, *inviter.replaced_user_ids)) or (
-                inviter.blocked_user_ids.intersection((player.id, *player.replaced_user_ids))):
+        if player.has_block_with(inviter):
             raise ForbiddenError("friend unavailable")
         return inviter
 
@@ -2137,6 +2136,8 @@ class GamePlatform:
         into = replace(
             into,
             blocked_user_ids=into.blocked_user_ids | source.blocked_user_ids,
+            block_guests=into.block_guests or source.block_guests,
+            guest_block_prompt_seen=into.guest_block_prompt_seen or source.guest_block_prompt_seen,
             notifications_enabled=into.notifications_enabled and source.notifications_enabled,
             message_previews_enabled=into.message_previews_enabled and source.message_previews_enabled,
             notification_prompt_seen=into.notification_prompt_seen or source.notification_prompt_seen,
@@ -4222,7 +4223,7 @@ class GamePlatform:
             users = {}
             for user_id in sorted(owner.previous_opponent_ids | owner.friend_ids):
                 user = self._opponent_account(user_id)
-                if user is None or excluded.intersection((user.id, *user.replaced_user_ids)):
+                if user is None or owner.has_block_with(user) or excluded.intersection((user.id, *user.replaced_user_ids)):
                     continue
                 users[user.id] = user
             return [
@@ -4246,6 +4247,8 @@ class GamePlatform:
                     or known.isdisjoint((player.id, *player.replaced_user_ids))
                     and not any(self._opponent_account(uid) == player for uid in known)):
                 raise NotFoundError("previous opponent not found")
+            if owner.has_block_with(player):
+                raise ForbiddenError("friend unavailable")
             player_ids = {player.id, *player.replaced_user_ids}
             if not player_ids.isdisjoint(match.human_user_ids):
                 return match
