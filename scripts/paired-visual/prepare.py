@@ -220,6 +220,19 @@ for relative in ['src/ui/CosmeticName.tsx','src/ui/CosmeticFrame.tsx','src/game/
     assert 'AccessibilityInfo.isReduceMotionEnabled()' in data
     path.write_text(data.replace('AccessibilityInfo.isReduceMotionEnabled()', 'Promise.resolve(true)'))
 
+# These asynchronous views can be one screen behind the action registry
+# on a busy simulator. Observe the actual layout of the requested stage.
+path=portal/'src/ui/GameVote.tsx'
+data=path.read_text()
+for marker, stage in [
+    ('<Copy small testID="game-rating-label"', 'summary'),
+    ('<View testID="game-vote-card"', 'prompt'),
+    ("{stage === 'thanks' && <Copy muted", 'thanks'),
+]:
+    assert data.count(marker)==1
+    data=data.replace(marker, marker+' onLayout={globalThis.reviewRating.'+stage+'}')
+path.write_text(data)
+
 # A chat can first render the inbox, then the room, then the search results.
 # Observe layout of the actual error notice, not completion of the mock API.
 path=portal/'src/ui/components.tsx'

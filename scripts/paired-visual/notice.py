@@ -85,6 +85,9 @@ def stale_chat_frame(key, image):
 # Compare the actual frame with its pre-action view. A completed React
 # render can precede presentation by the simulator compositor.
 PRE_ACTION = {
+    'platform-edge-rating': 'platform-edge-stakes',
+    'platform-edge-rating+game-vote-up': 'platform-edge-rating',
+    'platform-guest-matches': 'platform-edge-rating+game-vote-up',
     'calls+Call info for Ada': 'calls',
     'calls-missed+Call info for Ada': 'calls-missed',
     'calls-answered+Call info for Ada+Profile': 'calls-answered+Call info for Ada',
@@ -112,6 +115,10 @@ def action_visible(key, previous, image):
             scale = 3 if w==1179 else 2 if w in (1640,2752) else 1
             return frame.crop((0, 60*scale, w, 290*scale)).convert('RGB').resize(
                 (480, 200), Image.Resampling.BOX)
+        if key == 'platform-edge-rating+game-vote-up':
+            # The confirmation occupies only the very top on large devices.
+            return frame.crop((0, 0, w, round(h*.25))).convert('RGB').resize(
+                (480, 180), Image.Resampling.BOX)
         right = w
         if key.startswith('messages+') and w/h > .6:
             # On the larger displays only the left pane contains recipients.

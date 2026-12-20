@@ -74,6 +74,12 @@ export default function Paired(){
         failure='';
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
           createCases(state):Extra;
+        // Bind each callback to its own capture so a late event cannot
+        // satisfy the next screen's readiness check.
+        const rating=new Set();
+        globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
+          stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},
+        ]));
         globalThis.reviewThread=false;
         globalThis.reviewPreviews=new Set();
         globalThis.reviewReactions=new Set();
@@ -84,6 +90,16 @@ export default function Paired(){
         // Let effects register controls before the first command. Keep all
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length)await delay(100);
+        if(state==='platform-edge-stakes'){
+          await waitForLayout(()=>rating.has('summary'),'game rating summary');
+        }
+        if(state==='platform-edge-rating'){
+          await waitForLayout(()=>rating.has('prompt')&&registered('game-vote-up')&&
+            registered('game-vote-down'),'postgame rating prompt');
+        }
+        if(state==='platform-guest-matches'){
+          await waitForLayout(()=>registered('Log in to see your matches'),'guest match list');
+        }
         if(['platform-chat-games','platform-chat-draft','thread','group'].includes(state)){
           await waitForLayout(()=>globalThis.reviewThread,'conversation');
         }
@@ -111,6 +127,9 @@ export default function Paired(){
           }
           if(command==='Select'&&state==='messages'){
             await waitForLayout(()=>registered('Open conversation'),'open conversation button');
+          }
+          if(command==='game-vote-up'){
+            await waitForLayout(()=>rating.has('thanks')&&!registered('game-vote-up'),'rating confirmation');
           }
           if(command==='game-vote-down'){
             await waitForLayout(()=>registered('What could be better?','')&&
