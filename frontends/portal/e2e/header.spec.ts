@@ -1,8 +1,8 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {stubEmptyInbox} from './helpers';
+import {stubDailyChallenge} from './daily-challenge';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
-import {createGame,createUser,loginAs,uniqueName} from './helpers';
+import {createGame,createUser,loginAs,showFully,stubEmptyInbox,uniqueName} from './helpers';
 
 const hugeBalance=9_876_543_210_123;
 function notificationPage(count:number){
@@ -116,7 +116,17 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   await stubEmptyInbox(page);
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
   await page.route('**/me/feedback-approvals',route=>route.fulfill({json:{items:[]}}));
-  await page.route('**/users/me/analytics?*',route=>route.fulfill({json:{start:0,end:60,step:1,series:[]}}));
+  await page.clock.setFixedTime(new Date('2026-12-18T12:00:00Z'));
+  await page.route('**/users/me/analytics?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    return route.fulfill({json:{start:Number(params.get('start')),end:Number(params.get('end')),step:60,series:[]}});
+  });
+  await stubDailyChallenge(page,'not_played');
+  const entries=['ant','bat','bee','butterfly','canary','narwhal'].map((animal,i)=>({
+    picture_url:'/static/avatars/shop/'+animal+'.png',
+    user_id:'rank-'+i,display_name:'Player '+(i+1),wins:10-i,losses:i,draws:0,tokens_earned:50-i*5,
+  }));
+  await page.route('**/leaderboard?scope=global',route=>route.fulfill({json:{entries}}));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   let reference:{x:number;y:number;gap:number}|undefined;
@@ -127,7 +137,21 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     const item=page.getByTestId('header-'+id);
     const name=await item.getAttribute('aria-label');
     expect(name).toBeTruthy();
-    await item.click();
+    await showFully(item);
+    await item.click().then(async()=>{
+      if(id==='games')await waitForAccountCatalog(page);
+      if(id==='daily-seed'){
+        await page.getByTestId('daily-seed-card').locator('img').first().evaluate((img:HTMLImageElement)=>img.decode());
+        await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
+      }
+      if(id==='leaderboard'){
+        const portraits=page.locator('[data-testid^="leaderboard-entry-rank-"]').getByTestId('player-picture').locator('img');
+        await expect.poll(()=>portraits.count()).toBe(entries.length);
+        await portraits.evaluateAll(nodes=>Promise.all(nodes.map(node=>(node as HTMLImageElement).decode())));
+        await expect(page.getByTestId('leaderboard-entry-rank-0')).toBeInViewport({ratio:1});
+      }
+      if(id==='analytics')await expect(page.getByText('No data in this time range.',{exact:true})).toBeVisible();
+    });
     const heading=page.getByRole('heading',{name:name!,exact:true});
     await expect(heading).toBeInViewport();
     await expect(page.getByRole('button',{name:'Menu',exact:true})).toHaveCount(1);
