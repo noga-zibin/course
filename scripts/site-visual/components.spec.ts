@@ -341,9 +341,10 @@ for(const mode of ['welcome','result','bulk','remove','leave','record','local-lo
       const more=button('Load more matches');
       await more.scrollIntoViewIfNeeded();
       await expect(more).toBeInViewport();
-      await more.click();
       const match=page.getByTestId('record-match-sample');
-      await match.scrollIntoViewIfNeeded();
+      await more.click().then(()=>match.scrollIntoViewIfNeeded());
+      await expect(match.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
+      await expect(match.getByRole('button',{name:'Play again',exact:true})).toBeInViewport({ratio:1});
       await expect(match).toContainText('You won');
       await expect(more).toBeHidden();
       return;
