@@ -74,7 +74,7 @@ export function Button({children, icon, onPress, secondary, danger, disabled, bu
 }) {
   const {pending:working, perform} = usePendingAction();
   const pending = busy || working;
-  return <Pressable android_ripple={{color:secondary?'#596583':'#4692ad'}} accessibilityRole="button" accessibilityLabel={label===undefined?undefined:playerText(label)} accessibilityState={{disabled: Boolean(disabled || pending), busy: Boolean(pending), selected, expanded}} {...(Platform.OS==='web'?{'aria-pressed':selected,'aria-expanded':expanded}:{})} testID={testID}
+  return <Pressable android_ripple={{color:secondary?'#596583':'#4692ad'}} accessibilityRole="button" accessibilityLabel={label===undefined?undefined:playerText(label)} accessibilityState={{disabled: Boolean(disabled || pending), busy: Boolean(pending), selected, expanded}} {...(Platform.OS==='web'?{'aria-busy':pending||undefined,'aria-pressed':selected,'aria-expanded':expanded}:{})} testID={testID}
     disabled={disabled || pending} onPress={() => {
       if (!onPress || disabled || pending) return;
       return perform(() => {recordDiagnosticEvent('press',{label:label||textContent(children)}); return onPress();});
