@@ -185,6 +185,10 @@ test('the docked match remote frees the board in focus mode and its compact cont
   const preview=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
   await preview.evaluate(element=>(element as HTMLImageElement).decode());
   await preview.scrollIntoViewIfNeeded();
-  await expect(preview).toBeInViewport({ratio:0.25});
+  await expect(preview).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Send report',exact:true})).toBeInViewport({ratio:1});
+  const help=page.getByText('Describe what happened, what you expected, or the feature you would like.',{exact:true});
+  await help.scrollIntoViewIfNeeded();
+  await expect(help).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Send report',exact:true})).toBeInViewport({ratio:1});
 });

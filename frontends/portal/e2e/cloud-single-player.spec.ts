@@ -1,4 +1,4 @@
-import {currentMatchId,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,currentMatchId,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect} from '@playwright/test';
 
 test.use({serviceWorkers:'allow'});
@@ -19,7 +19,10 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   const id=await currentMatchId(page);
   await ensureMatchMenuOpen(page);
-  await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible();
+  const savedLabel=page.getByText('Saved in the cloud',{exact:true});
+  await expect(savedLabel).toBeVisible();
+  await showFully(savedLabel);
+  await expect(savedLabel).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Share match',exact:true})).toBeEnabled();
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
@@ -28,15 +31,23 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await context.setOffline(true);await ensureMatchMenuClosed(page);
   for(const cell of [1,4,2])await page.getByRole('button',{name:`Cell ${cell}`,exact:true}).click();
   await ensureMatchMenuOpen(page);
-  await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
+  const pending=page.getByText('Saved locally · waiting to sync',{exact:true});
+  await expect(pending).toBeVisible();
+  await showFully(pending);
+  await expect(pending).toBeInViewport({ratio:1});
   await expect(page.getByText(/3 moves/)).toBeVisible();
   await page.reload();await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();await ensureMatchMenuOpen(page);
   await expect(page.getByText(/3 moves/)).toBeVisible();
   await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
+  await showFully(pending);
+  await expect(pending).toBeInViewport({ratio:1});
+  await expect(page.getByText(/3 moves/)).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('offline-private-save.png')});
   await context.setOffline(false);
   await ensureMatchMenuOpen(page);
   await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible({timeout:30000});
+  await showFully(savedLabel);
+  await expect(savedLabel).toBeInViewport({ratio:1});
   const saved=await request.get(`/matches/${id}`,{headers:headers(owner)});
   expect(saved.ok(),await saved.text()).toBeTruthy();
   expect(await saved.json()).toMatchObject({match_kind:'pass_and_play',move_count:3,single_player_state:{move_count:3}});
@@ -71,7 +82,15 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
 test('a spectator can watch a cloud-saved computer match via its share button',async({page,request,browser,isMobile,hasTouch})=>{
   const owner=await createUser(request,uniqueName('Cloud computer owner'));
   await loginAs(page,owner);await page.goto('/portal#local');
-  await page.getByRole('button',{name:'Practice with a computer',exact:true}).click();
+  // Give the computer the first move with a repeatable practice seed.
+  // Verify the spectator receives the played position, even on a cold load.
+  const random=await page.evaluateHandle(()=>Math.random);
+  await page.evaluate(()=>{Math.random=()=>0.75;});
+  const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
+  await page.getByRole('button',{name:'Practice with a computer',exact:true}).click()
+    .then(()=>expect(mark).toBeVisible({timeout:30000}));
+  await random.evaluate(original=>{Math.random=original;});
+  await random.dispose();
   await ensureMatchMenuOpen(page);
   await expect(page.getByText('Saved in the cloud',{exact:true})).toBeVisible({timeout:30000});
   const id=await currentMatchId(page);
@@ -99,7 +118,9 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
   const spectator=await browser.newPage({viewport:page.viewportSize()!,isMobile,hasTouch});
   try{
     await loginAs(spectator,await createUser(request,uniqueName('Cloud computer spectator')));
-    await spectator.goto(page.url());
+    const sharedMark=spectator.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
+    await spectator.goto(page.url()).then(()=>expect(sharedMark).toBeVisible({timeout:30000}));
+    await expect(sharedMark).toBeInViewport({ratio:1});
     await expect(spectator.getByTestId('game-stage')).toBeVisible();
     await expect(spectator.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
   }finally{await spectator.close();}
