@@ -113,12 +113,25 @@ def capture(device,stage,web):
             if previous.size!=image.size:
                 changes[name]='resized'
             else:
-                diff=ImageChops.difference(previous.convert('RGB'),image)
+                expected=previous.convert('RGB')
+                new_navigation=False
+                if name=='pixel-02-keyboard.png':
+                    # System UI owns the bottom 126 of 2400 raw rows. Require
+                    # an exact match for the entire bar, including icon shapes.
+                    bar=(0,image.height-42,width,image.height)
+                    actual=image.crop(bar).tobytes()
+                    if actual!=expected.crop(bar).tobytes():
+                        with Image.open(approved/'dark-navigation'/name) as dark:
+                            if dark.size==image.size and actual==dark.crop(bar).convert('RGB').tobytes():
+                                expected.paste(dark.crop(bar),bar)
+                            else:
+                                new_navigation=True
+                diff=ImageChops.difference(expected,image)
                 # Keep the actual captures intact. The emulator varies the
                 # contrast of the system navigation icons. Quick Look shows
                 # a random file prefix on every launch.
                 ignore=ImageDraw.Draw(diff)
-                if device=='pixel' and not web:
+                if device=='pixel' and not web and stage!='02-keyboard':
                     ignore.rectangle((0,image.height-21,width,image.height),fill='black')
                 if not web and stage=='07-audio-viewer':
                     if device=='iphone':
@@ -129,10 +142,10 @@ def capture(device,stage,web):
                         ignore.rectangle(filename,fill='black')
                 mask=diff.convert('L').point(lambda n: 255 if n>22 else 0)
                 changed=mask.histogram()[255]
-                if changed>max(30,image.width*image.height*.001):
-                    changes[name]=changed
+                if new_navigation or changed>max(30,image.width*image.height*.001):
+                    changes[name]='unreviewed navigation bar' if new_navigation else changed
                     diff.save(out/('diff-'+name))
-                    previous.save(out/('before-'+name))
+                    expected.save(out/('before-'+name))
     return image
 
 
