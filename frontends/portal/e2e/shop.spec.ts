@@ -1,13 +1,19 @@
-import {test, expect,type Page} from '@playwright/test';
+import {test, expect,type Locator,type Page} from '@playwright/test';
 import {createUser, loginAs} from './helpers';
 async function openFilters(page:Page){await page.getByRole('button',{name:'Filters',exact:true}).click();}
 async function showItems(page:Page){await page.getByRole('button',{name:'Show items',exact:true}).click();}
 async function openMore(page:Page,name:string){await page.getByRole('button',{name:'More',exact:true}).click();await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();}
 
+async function showStoreControl(control: Locator) {
+  await control.evaluate(node => node.scrollIntoView({block: 'center', inline: 'nearest'}));
+  await expect(control).toBeInViewport({ratio: 1});
+}
+
 async function closeCompactPreview(page: Page) {
   if (page.viewportSize()!.width >= 1000) return;
   const review = page.getByRole('dialog', {name: 'Review your look'});
   await expect(review.getByText('Preview only · not equipped', {exact: true})).toBeInViewport();
+  await showStoreControl(review.getByTestId('store-apply-look'));
   await review.getByRole('button', {name: 'Close dialog', exact: true}).click();
 }
 
@@ -153,7 +159,9 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-item-details')).toBeVisible();
   await expect(page.getByTestId('store-item-details').getByText('Profile size',{exact:true})).toBeVisible();
   expect(applied).toEqual([]);
-  await page.getByRole('button',{name:'Try in my look',exact:true}).click();
+  const details=page.getByTestId('store-item-details');
+  await showStoreControl(details.getByRole('button',{name:'Remove favorite',exact:true}));
+  await details.getByRole('button',{name:'Try in my look',exact:true}).click();
   await closeCompactPreview(page);
   await openMore(page,'Collections');
   await expect(page.getByRole('heading',{name:'Collections',exact:true})).toBeVisible();
@@ -163,11 +171,13 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-collection-ocean')).toContainText('Leafy Seadragon');
   await page.getByTestId('store-collection-ocean').getByRole('button',{name:'Try complete look',exact:true}).click();
   await expect(page.getByTestId('store-apply-look')).toBeDisabled();
+  await showStoreControl(page.getByTestId('store-apply-look'));
   expect(applied).toEqual([]);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByTestId('store-collection-blossom').getByRole('button',{name:'Try complete look',exact:true}).click();
   await expect(page.getByTestId('store-look-review')).toBeVisible();
   await expect(page.getByTestId('store-apply-look')).toHaveText('Buy & wear · 355 tokens');
+  await showStoreControl(page.getByTestId('store-apply-look'));
   expect(applied).toEqual([]);
   await page.getByTestId('store-apply-look').click();
   await expect(page.getByTestId('store-look-review')).toHaveCount(0);
@@ -187,7 +197,7 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-item-frame-blossom')).toHaveCount(0);
   await expect(page.locator('[data-testid^="store-item-frame-"]').first()).toHaveAttribute('data-testid','store-item-frame-bronze');
   await openMore(page, 'Owned');
-  await expect(page.getByTestId('store-item-frame-blossom')).toBeVisible();
+  await showStoreControl(page.getByTestId('store-item-frame-blossom'));
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
 
@@ -308,14 +318,19 @@ test('shop collection reward is explicit, refreshes the wallet and remains claim
   await page.goto('/portal#store');await openMore(page,'Collections');
   const blossom=page.getByTestId('store-collection-blossom');
   await expect(blossom).toContainText('4 of 4 owned');
-  await expect(blossom.getByRole('button',{name:'Claim 25 tokens',exact:true})).toBeEnabled();
+  const claim=blossom.getByRole('button',{name:'Claim 25 tokens',exact:true});
+  const receipt=blossom.getByText('Reward claimed',{exact:true});
+  await expect(claim).toBeEnabled();
+  await showStoreControl(claim);
   expect(claims).toBe(0);
-  await blossom.getByRole('button',{name:'Claim 25 tokens',exact:true}).click();
-  await expect(blossom).toContainText('Reward claimed');
-  await expect(page.getByTestId('store-token-balance')).toContainText('525');
+  await claim.click();
+  await showStoreControl(receipt);
+  const balance=page.getByTestId('store-token-balance');
+  await expect(balance).toContainText('525');
+  await showStoreControl(balance);
   await page.reload();await openMore(page,'Collections');
-  await expect(page.getByTestId('store-collection-blossom')).toContainText('Reward claimed');
-  await expect(page.getByTestId('store-collection-blossom').getByRole('button',{name:'Claim 25 tokens',exact:true})).toHaveCount(0);
+  await showStoreControl(receipt);
+  await expect(claim).toHaveCount(0);
   expect(claims).toBe(1);
 });
 
