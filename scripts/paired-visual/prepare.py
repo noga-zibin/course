@@ -69,6 +69,12 @@ for name in ('ant','bat','bee','butterfly','canary','snow-leopard','red-panda','
     animals[name] = png(Image.open(io.BytesIO(data)))
 cases = cases.replace("'/static/backgrounds/'+backgrounds[index].file","backgrounds[index].uri")
 cases = cases.replace("'/static/avatars/shop/'+animal+'.png'","require('./animals.json')[animal]")
+# Account settings use literal URLs, unlike the rotating profile gallery.
+# The paired clients have no avatar server. Use the same bundled artwork.
+for animal in ('ant','bat'):
+    url=f"'/static/avatars/shop/{animal}.png'"
+    assert url in cases
+    cases=cases.replace(url, f"require('./animals.json').{animal}")
 (portal/'visual-backgrounds.json').write_text(json.dumps(backgrounds))
 (portal/'animals.json').write_text(json.dumps(animals))
 (portal/'pairedCases.tsx').write_text('\n'.join(imports)+"""
@@ -227,6 +233,13 @@ for relative in ['src/ui/CosmeticName.tsx','src/ui/CosmeticFrame.tsx','src/game/
     data=path.read_text()
     assert 'AccessibilityInfo.isReduceMotionEnabled()' in data
     path.write_text(data.replace('AccessibilityInfo.isReduceMotionEnabled()', 'Promise.resolve(true)'))
+
+# Confirm that both account choices decoded before capturing their frames.
+path=portal/'src/ui/AvatarPicker.tsx'
+data=path.read_text()
+avatar='<Image source={{uri: absolute(entry.picture_url)}}'
+assert data.count(avatar)==1
+path.write_text(data.replace(avatar,avatar+' onLoad={globalThis.reviewAvatar(entry.picture_url)}'))
 
 # These asynchronous views can be one screen behind the action registry
 # on a busy simulator. Observe the actual layout of the requested stage.

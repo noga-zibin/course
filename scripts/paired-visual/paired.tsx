@@ -76,6 +76,8 @@ export default function Paired(){
           createCases(state):Extra;
         // Bind each callback to its own capture so a late event cannot
         // satisfy the next screen's readiness check.
+        const avatars=new Set();
+        globalThis.reviewAvatar=url=>()=>avatars.add(url);
         const rating=new Set();
         globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
           stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},
@@ -174,6 +176,10 @@ export default function Paired(){
         }
         if(state==='platform-edge-edit-disconnect')globalThis.reviewDisconnect();
         await waitForDialogs();
+        if(state==='avatars'||(state==='platform-edge-edit'&&Dimensions.get('window').width===820&&
+            (!commands.length||commands.includes('Request account deletion')))){
+          await waitForLayout(()=>avatars.size===2,'both account pictures');
+        }
         if(commands.includes('Request account deletion')){
           // Opening the inline warning expands the account card. Scroll past
           // the language and theme rows to include the decision and buttons.
