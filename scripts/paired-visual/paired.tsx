@@ -61,6 +61,7 @@ export default function Paired(){
           createCases(state):Extra;
         globalThis.reviewThread=false;
         globalThis.reviewPreviews=new Set();
+        globalThis.reviewReactions=new Set();
         globalThis.reviewNotice=null;
         globalThis.reviewDialog=null;
         globalThis.reviewPageLoaded=null;
@@ -78,6 +79,8 @@ export default function Paired(){
         }
         if(state==='messages')await waitForLayout(
           ()=>globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews');
+        if(state==='platform-reactions')await waitForLayout(
+          ()=>globalThis.reviewReactions.size===3,'all three reaction chips');
         for(const command of commands){
           await activate(command);
           await delay(220);

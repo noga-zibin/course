@@ -200,6 +200,17 @@ data=path.read_text()
 assert 'REACTION_DISPLAY_MS = 4000;' in data
 path.write_text(data.replace('REACTION_DISPLAY_MS = 4000;', 'REACTION_DISPLAY_MS = 60000;'))
 
+# The overlay mounts empty. Observe each chip after the incoming reaction
+# effect has populated it, leaving the real enter animation in place.
+path=portal/'src/ui/MatchReactions.tsx'
+data=path.read_text()
+chip='<ReviewPressable style={styles.chip}'
+assert data.count(chip)==1
+path.write_text(data.replace(chip,chip+''' onLayout={event=>{
+  const {width,height}=event.nativeEvent.layout;
+  if(width>0 && height>0)globalThis.reviewReactions.add(reaction.id);
+}}'''))
+
 # Freeze only the visible countdown and its corresponding control. The
 # renderer also uses real elapsed time for board motion and input locks.
 path=portal/'src/game/GameRenderer.tsx'
