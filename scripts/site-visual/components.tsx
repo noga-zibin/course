@@ -348,8 +348,8 @@ function EdgeState({mode,p,match}){
         await window.releaseVisualRankings?.();
         return {entries:[]};
       }
-      if(mode==='unavailable')throw Error('Shop temporarily unavailable.');
-      if(mode==='store-rewards-unavailable'){
+      if(mode==='unavailable'&&!window.visualShopRecovered)throw Error('Shop temporarily unavailable.');
+      if(mode==='store-rewards-unavailable'||mode==='unavailable'){
         switch(path){
           case '/store/cosmetics': return [];
           case '/users/me/store': return {token_balance:42,owned_cosmetic_ids:[],equipped_cosmetic_ids:[]};

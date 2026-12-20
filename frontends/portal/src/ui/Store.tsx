@@ -54,6 +54,7 @@ export function Store() {
   const account = p.account, me = account?.canonical_user_id || account?.id;
   const scope = JSON.stringify([p.baseUrl, account?.id, me]);
   const currentScope = useRef(scope); currentScope.current = scope;
+  const [shopVersion, setShopVersion] = useState(0);
   const [catalog, setCatalog] = useState<Cosmetic[]>([]);
   const [loadedWallet, setWallet] = useState<{scope: string; value: Wallet | null} | null>(null);
   const wallet = loadedWallet?.scope === scope ? loadedWallet.value : null;
@@ -111,7 +112,7 @@ export function Store() {
       }
     })();
     return () => {current = false;};
-  }, [me, p.baseUrl, scope, p.locale, favoriteKey]);
+  }, [me, p.baseUrl, scope, p.locale, favoriteKey, shopVersion]);
   useEffect(()=>{
     let active=true;setSavedLooks([]);setLookName('');
     if(me)readShopLooks(looksKey).then(value=>{if(active)setSavedLooks(value);}).catch(()=>{if(active)setError(copyText('Could not load saved looks.'));});
@@ -367,7 +368,9 @@ export function Store() {
   return <View style={[s.page,{gap:small?16:24}]}>
     <Copy muted>{copyText('Find your animal. Add your finishing touch.')}</Copy>
     {error ? <Notice error>{error}</Notice> : null}
-    {!shopReady ? !error&&<Copy muted accessibilityLiveRegion="polite">{copyText('Loading…')}</Copy> :
+    {!shopReady ? (error
+      ? <Button compact secondary onPress={()=>setShopVersion(value=>value+1)}>{copyText('Try again')}</Button>
+      : <Copy muted accessibilityLiveRegion="polite">{copyText('Loading…')}</Copy>) :
     <View testID="store-layout" onLayout={event=>setLayoutWidth(event.nativeEvent.layout.width)} style={[s.layout, {gap,flexDirection: wide ? 'row' : 'column'}]}>
       <View style={[s.sidebar, wide ? {width: sidebarWidth, ...(Platform.OS==='web'?{position:'sticky' as any,top:16}:{})} : {width: '100%'}]}>
         {wide ? <>

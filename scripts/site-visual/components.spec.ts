@@ -243,7 +243,16 @@ for(const [mode,text] of Object.entries({
     if(mode==='unavailable'){
       await expect(message).toBeInViewport();
       await expect(page.getByText('Loading…',{exact:true})).toBeHidden();
-      await expect(page.getByRole('button',{name:'More',exact:true})).toBeHidden();
+      const more=page.getByRole('button',{name:'More',exact:true});
+      await expect(more).toBeHidden();
+      const retry=page.getByRole('button',{name:'Try again',exact:true});
+      await expect(retry).toBeInViewport({ratio:1});
+      await page.evaluate(()=>{(window as any).visualShopRecovered=true;});
+      await retry.click();
+      await expect(page.getByTestId('store-token-balance').getByText('42',{exact:true})).toBeInViewport({ratio:1});
+      await expect(message).toBeHidden();
+      await expect(retry).toBeHidden();
+      await expect(more).toBeEnabled();
     }
     if(mode==='visitor'){
       await page.getByText('Friends',{exact:true}).click();
