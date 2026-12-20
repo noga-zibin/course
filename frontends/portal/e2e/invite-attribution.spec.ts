@@ -14,13 +14,25 @@ async function attribution(request:APIRequestContext,id:string){
 }
 
 for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survives guest signup and credits the match host`,async({page,request})=>{
-  const {host,match}=await lobby(request),name=uniqueName('Recruited guest'),calls:{path:string;visitor:string|undefined}[]=[];
+  const {host,match,name:gameName}=await lobby(request),name=uniqueName('Recruited guest'),calls:{path:string;visitor:string|undefined}[]=[];
   await verifiedSignInFixtures(page,[]);
   page.on('request',request=>{const path=new URL(request.url()).pathname;if(path===`/matches/${match.id}`||path.startsWith('/invites/')||path==='/users')calls.push({path,visitor:request.headers()['x-visitor-id']});});
   await page.goto(kind==='invite'?`/match/${match.invite_code}`:`/portal#match=${match.id}`);
   await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();await page.getByRole('textbox',{name:/Your name|Display name/}).fill(name);
   const created=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/users');
-  await page.getByRole('button',{name:'Continue as guest',exact:true}).click();const user=await(await created).json();
+  const submit=page.getByRole('button',{name:'Continue as guest',exact:true});
+  const cancel=page.getByTestId('confirm-guest-login').getByRole('button',{name:'Cancel',exact:true});
+  await cancel.scrollIntoViewIfNeeded();
+  await expect(cancel).toBeInViewport({ratio:1});
+  await expect(submit).toBeInViewport({ratio:1});
+  await submit.click();
+  const user=await(await created).json();
+  if(kind==='invite'){
+    await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
+  }else{
+    await expect(page.getByRole('heading',{name:gameName,exact:true})).toBeInViewport();
+    await expect(page.getByRole('button',{name:'Join match',exact:true})).toBeInViewport({ratio:1});
+  }
   await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleDescription(name));
   await expect.poll(()=>attribution(request,user.id)).toMatchObject({inviter_user_id:host.id,invite_source:1,via_match_id:match.id});
   const storedMatch=await request.get(`/matches/${match.id}`);const players=(await storedMatch.json()).players;
@@ -60,6 +72,9 @@ for(const kind of ['match','invite'] as const)test(`a saved existing account rec
     await expect.poll(()=>attribution(request,existing.id)).toMatchObject({inviter_user_id:host.id,invite_source:1,via_match_id:match.id});
     await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.invite-match.v1')||localStorage.getItem('game-platform.invite-token.v1'))).toBeNull();
     release();
+    if(kind==='invite'){
+      await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
+    }
     await expect.poll(async()=>{
       const response=await request.get('/admin/conversion-funnel/events',{headers:E2E_ADMIN_HEADERS,params:{match_id:match.id}});
       expect(response.status()).toBe(200);
