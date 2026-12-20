@@ -245,8 +245,11 @@ test('a failed direct game load offers a return to the catalog',async({page,requ
   await expect(back).toBeVisible();
   await expect(page.getByText('Loading game…',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
-  await back.click();
-  await waitForAccountCatalog(page);
+  const failure=page.getByText('Fixture temporarily unavailable',{exact:true});
+  await expect(failure).toBeInViewport({ratio:1});
+  await back.click().then(()=>waitForAccountCatalog(page));
+  await expect(failure).toHaveCount(0);
+  await expect(back).toHaveCount(0);
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
 });
 

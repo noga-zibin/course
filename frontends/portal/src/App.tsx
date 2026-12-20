@@ -190,6 +190,12 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const clearInvite = () => {navigation.current++; acceptingInvite.current=''; setPendingInvite(''); setInvitePreview(null);};
   const showScreen = (next: Screen) => {
     onCloseMatchMenu();closeMatchChat();history.stopPlayback();clearInvite();
+    // A failed direct load can put the same error in the store and the
+    // action notice. Leave unrelated notices alone when returning to Games.
+    if(next==='games'&&screen==='games'&&p.selectedGameId&&!p.selectedGame&&!p.selectedGameLoading&&p.error){
+      if(notice===p.error)setNotice('');
+      p.actions.clearError();
+    }
     p.actions.clearGame();setFeedbackId('');setScreen(next);
     setFriendCode('');setFriend('');setChat('');
   };
