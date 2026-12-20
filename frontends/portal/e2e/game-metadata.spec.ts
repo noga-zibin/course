@@ -35,8 +35,12 @@ test('player screens hide game revisions while saved matches retain their exact 
   expect(created.ok(),await created.text()).toBeTruthy();const match=await created.json();expect(match.game_version).toBe(1);
   const joined=await request.post(`/matches/${match.id}/join`,{headers:{'X-User-Id':opponent.id,'X-User-Password':opponent.password},data:{}});
   expect(joined.ok(),await joined.text()).toBeTruthy();
-  expect((await joined.json()).game_version).toBe(1);
-  await loginAs(page,opponent);
+  const started=await joined.json();
+  expect(started.game_version).toBe(1);
+  // Seats are randomized. Inspect the playable board for the participant on turn.
+  const active=started.players.find((player:{player_index:number})=>started.turn_of_player_indices.includes(player.player_index));
+  expect([host.id,opponent.id]).toContain(active.user_id);
+  await loginAs(page,active.user_id===host.id?host:opponent);
   const detailDownload=page.waitForResponse(response=>new URL(response.url()).pathname===`/games/${gameId}`&&response.status()===200);
   await page.goto(`/portal#game=${gameId}`);
   expect((await(await detailDownload).json()).version).toBe(1);

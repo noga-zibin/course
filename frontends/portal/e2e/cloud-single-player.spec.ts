@@ -23,7 +23,9 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await expect(savedLabel).toBeVisible();
   await showFully(savedLabel);
   await expect(savedLabel).toBeInViewport({ratio:1});
-  await expect(page.getByRole('button',{name:'Share match',exact:true})).toBeEnabled();
+  const share=page.getByRole('button',{name:'Share match',exact:true});
+  await showFully(share);
+  await expect(share).toBeEnabled();
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
@@ -100,18 +102,20 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
   expect(match.players.filter((player:any)=>player.kind==='human').map((player:any)=>player.user_id)).toEqual([owner.id]);
   expect(match.players.some((player:any)=>player.kind==='computer')).toBe(true);
   expect(match.invite_code).toMatch(/^[a-z]+$/);
-  await expect(page.getByRole('button',{name:'Share match',exact:true})).toBeEnabled();
+  const share=page.getByRole('button',{name:'Share match',exact:true});
+  await showFully(share);
+  await expect(share).toBeEnabled();
   expect((await (await request.get(`/matches/${id}`)).json()).single_player_state).toBeNull();
   await page.evaluate(()=>{
     Object.defineProperty(navigator,'share',{configurable:true,value:async(data:ShareData)=>{
       document.documentElement.dataset.sharedMatch=data.url;
     }});
   });
-  await page.getByRole('button',{name:'Share match',exact:true}).click();
+  await share.click();
   await expect(page.locator('html')).toHaveAttribute('data-shared-match',page.url());
   // A browser without Web Share confirms the clipboard copy as a status message.
   await page.evaluate(()=>{Object.defineProperty(navigator,'share',{configurable:true,value:undefined});});
-  await page.getByRole('button',{name:'Share match',exact:true}).click();
+  await share.click();
   await ensureMatchMenuClosed(page);
   await expect(page.getByRole('status').filter({hasText:'Invite link copied.'})).toBeVisible();
   await expect(page.getByRole('alert').filter({hasText:'Invite link copied.'})).toHaveCount(0);
