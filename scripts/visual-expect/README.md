@@ -24,6 +24,14 @@ whether to rotate again. The three iOS inventory
 rows show time inside each device job. A missing capture or upload still
 requires review. Deployment runs keep separate simulators.
 
+For diagnostics only, a shared benchmark can also take
+`-f benchmark_build=PORTAL_APPS_RUN_ID` when the default binary is incompatible.
+It requires successful shared checks, standalone Android and simulator builds,
+iOS launch, main ancestry and unchanged native inputs. Check the source run
+for unrelated failures, including Android startup or TestFlight. A benchmark
+cannot authorize a release or override those results. Post-release runs
+always resolve the normal successful Portal apps build.
+
 Measure from workflow creation through the final summary, including runner queues.
 The Visual expectations summary shows the elapsed time when the summary runs.
 For the final duration run `python3 scripts/visual-expect/timing.py RUN_ID`

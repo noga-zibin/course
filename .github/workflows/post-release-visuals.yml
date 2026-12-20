@@ -11,6 +11,10 @@ on:
         description: Benchmark both suites on one simulator per size
         type: boolean
         default: false
+      benchmark_build:
+        description: Optional Portal apps ID for a shared benchmark with successful native builds
+        type: string
+        default: ''
       revision:
         description: Full commit deployed on the VM or selected for benchmarking
         required: true
@@ -29,6 +33,7 @@ jobs:
     with:
       revision: ${{ inputs.revision }}
       bundle_only: true
+      benchmark_build: ${{ inputs.benchmark_build }}
 
   chat-fixtures:
     # Building the chat JS and media does not need the native app. Its

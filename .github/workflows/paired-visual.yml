@@ -5,6 +5,9 @@ on:
       source:
         value: ${{ jobs.bundle.outputs.source }}
     inputs:
+      benchmark_build:
+        type: string
+        default: ''
       bundle_only:
         type: boolean
         default: false
@@ -66,7 +69,8 @@ jobs:
         continue-on-error: ${{ inputs.revision != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.build_run }}
+          RUN: ${{ inputs.benchmark_build || inputs.build_run }}
+          CHECK_BUILDS: ${{ inputs.bundle_only && inputs.benchmark_build != '' }}
         run: |
           if [[ -z "$RUN" ]]; then
             RUN=$(gh run list -w portal-apps.yml -b main --status success -L 1 --json databaseId -q '.[0].databaseId')
@@ -74,6 +78,14 @@ jobs:
           [[ "$RUN" =~ ^[0-9]+$ ]]
           base=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'select(.head_branch=="main" and .path==".github/workflows/portal-apps.yml")|.head_sha')
           git merge-base --is-ancestor "$base" HEAD
+          if [[ "$CHECK_BUILDS" == true ]]; then
+            # This diagnostic does not certify startup performance, distribution
+            # or release. Require unambiguous build and simulator results.
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" |
+              jq -e '(["Shared portal checks", "BuildPlay Android (standalone APK)",
+                       "BuildPlay iOS (simulator build)", "BuildPlay iOS (simulator launch)"] -
+                      [.jobs[] | select(.conclusion=="success") | .name]) == []'
+          fi
           git diff --exit-code "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android}
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
       - name: Export paired web and native fixtures
