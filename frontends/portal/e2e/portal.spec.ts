@@ -144,7 +144,7 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeAttached();await expect(page.getByRole('button',{name:'I’m ready'})).toHaveCount(0);
 });
 
-test('the address bar shares a multiplayer lobby and keeps the same link after play starts',async({page,request,browser,baseURL})=>{
+test('the address bar shares a multiplayer lobby and keeps the same link after play starts',async({page,request,browser,baseURL},info)=>{
   const user=await account(request,'Reload player'),created=await game(request,uniqueName('Reload game'));
   await restore(page,user);await page.goto(`/portal#game=${created.id}`);
   await expect(page.getByText('Computer opponents',{exact:true})).toHaveCount(0);
@@ -177,6 +177,7 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   const resumed=page.waitForResponse(response=>new URL(response.url()).pathname===`/invites/${state.invite_code}`);
   await page.reload().then(()=>showFully(share));
   await resumed;
+  await page.screenshot({path:info.outputPath('restored-lobby.png')});
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeVisible();
   await page.getByTestId('match-code').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('match-code')).toHaveText(state.invite_code);
@@ -206,6 +207,7 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
     await expect(joined.getByTestId('game-stage')).toBeVisible();
     await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
     await expect(joined).toHaveURL(inviteUrl);
+    await joined.screenshot({path:info.outputPath('restored-guest-board.png')});
   } finally { await guestContext.close(); }
 });
 
@@ -540,7 +542,7 @@ test('a delayed browser Back response cannot replace newer Matches navigation',a
   await expect(saved.getByRole('button',{name:'Open match',exact:true})).toBeEnabled();
 });
 
-test('campaign arrival persists before login and attributes the guest signup',async({page,request})=>{
+test('campaign arrival persists before login and attributes the guest signup',async({page,request},info)=>{
   await stubAccountCatalog(page.context());
   const name=uniqueName('Arrival campaign');
   const key=uniqueName('arrival-campaign').toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,50);
@@ -569,6 +571,7 @@ test('campaign arrival persists before login and attributes the guest signup',as
     await expect(page.getByText('Loading games…',{exact:true})).toHaveCount(0);
     await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription(guestName));
     expect(await page.evaluate(()=>localStorage.getItem('game-platform.experiment-campaign.v1'))).toBe(key);
+    await page.screenshot({path:info.outputPath('campaign-reload.png')});
     const stats=await request.get('/admin/experiments',{headers:E2E_ADMIN_HEADERS});
     expect(stats.ok()).toBeTruthy();
     const variant=(await stats.json()).campaign_experiment.variants.find((item:{key:string})=>item.key===key);
@@ -799,7 +802,7 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   await expect(remove).toBeDisabled();
 });
 
-test('short invitation starts the match after guest sign-in and lets the guest move first',async({page,request})=>{
+test('short invitation starts the match after guest sign-in and lets the guest move first',async({page,request},info)=>{
   test.setTimeout(120000);
   const owner=await account(request,'Invite host'),created=await game(request,`Shared invite ${Date.now()}`),headers={'X-User-Id':owner.id,'X-User-Password':owner.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
@@ -818,13 +821,13 @@ test('short invitation starts the match after guest sign-in and lets the guest m
     await page.getByRole('button',{name:'Continue as guest',exact:true}).click();
     await expect(page.getByText('Loading match invitation…',{exact:true})).toBeInViewport({ratio:1});
   }finally{release();}
+  const openingCell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await expect(openingCell).toBeEnabled();
+  await expect(openingCell).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Close dialog'})).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
   await expect(page.getByLabel('Match invite QR code')).toHaveCount(0);
-  const openingCell=page.getByRole('button',{name:'Cell 1',exact:true});
-  await expect(openingCell).toBeEnabled();
-  await expect(openingCell).toBeInViewport({ratio:1});
   await openingCell.click().then(()=>expectPaintedMarks(page,1));
   await expect.poll(async()=>(await(await request.get(`/matches/${match.id}`,{headers})).json()).move_count).toBe(1);
   const detail=await(await request.get(`/matches/${match.id}`,{headers})).json();
@@ -835,6 +838,7 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   await page.reload().then(()=>expectPaintedMarks(page,1));
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(hostTurn).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('restored-opening-move.png')});
 });
 
 test('a signed-in player opening a started match watches without taking a seat',async({page,request})=>{
