@@ -52,11 +52,16 @@ export async function activate(command){
 // A mounted Modal can expose working callbacks before UIKit presents it.
 // Wait for the actual native presentation and ignore dialogs since unmounted.
 const pending = new Set();
+const presented = new Set();
+export const hasDialog=()=>presented.size>0;
 export function ReviewModal({visible,...props}){
   const marker=React.useRef({}).current;
   useLayoutEffect(()=>{
-    if(visible&&Platform.OS==='ios')pending.add(marker);
-    return ()=>pending.delete(marker);
+    if(visible&&Platform.OS==='ios'){
+      presented.add(marker);
+      pending.add(marker);
+    }
+    return ()=>{pending.delete(marker);presented.delete(marker);};
   },[visible,marker]);
   return <Modal {...props} visible={visible}
     animationType={Platform.OS==='ios'?'none':props.animationType}

@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {Dimensions,Platform,View,StatusBar} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
-import {activate,delay,registered,waitForDialogs} from './controls';
+import {activate,delay,hasDialog,registered,waitForDialogs} from './controls';
 import {colors} from './src/ui/components';
 import {createCases} from './pairedCases';
 import {Extra} from './extra';
@@ -49,12 +49,27 @@ async function connect(show){
 export default function Paired(){
   const [screen,setScreen]=useState(null);
   useEffect(()=>{
+    // A fresh key forces a layout event even when two cases have equal bounds.
+    // Never accept a late callback for a previous case as readiness for this one.
+    function present(key,children){
+      return new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('No layout for '+key)),8000);
+        setScreen(<View key={key} style={{flex:1}} onLayout={({nativeEvent:{layout}})=>{
+          if(layout.width>0&&layout.height>0){
+            clearTimeout(timer);
+            resolve();
+          }
+        }}>{children}</View>);
+      });
+    }
     connect(async index=>{
       const key=keys[index];
       try{
         const [state,...commands]=key.split('+');
-        setScreen(null);
-        await delay(Platform.OS==='ios'?380:180);
+        const dismissing=hasDialog();
+        await present('reset-'+index,null);
+        // UIKit can keep presenting a dismissed window past the root layout.
+        if(dismissing)await delay(380);
         if(['platform-edge-streak','platform-edge-counted'].includes(state))await removeItem(WELCOME_BACK_SHOWN_KEY);
         failure='';
         const Page=special.includes(state)||state.startsWith('platform-')||state.startsWith('seed-')?
@@ -65,8 +80,10 @@ export default function Paired(){
         globalThis.reviewNotice=null;
         globalThis.reviewDialog=null;
         globalThis.reviewPageLoaded=null;
-        setScreen(<Catch key={key}><Page state={state}/></Catch>);
-        await delay(460);
+        await present(key,<Catch><Page state={state}/></Catch>);
+        // Let effects register controls before the first command. Keep all
+        // per-screen readiness checks and the final compositor settle below.
+        if(commands.length)await delay(100);
         if(['platform-chat-games','platform-chat-draft','thread','group'].includes(state)){
           await waitForLayout(()=>globalThis.reviewThread,'conversation');
         }
@@ -164,7 +181,7 @@ export default function Paired(){
   return <GestureHandlerRootView style={{flex:1}}>
     <SafeAreaProvider><SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
       <StatusBar barStyle="light-content"/>
-      <View style={{flex:1}}>{screen}</View>
+      {screen}
     </SafeAreaView></SafeAreaProvider>
   </GestureHandlerRootView>;
 }
