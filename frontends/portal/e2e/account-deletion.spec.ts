@@ -96,8 +96,13 @@ test('the translated profile confirmation can be dismissed without a deletion re
   const user=await createUser(request,uniqueName('Deletion Arabic'));await loginAs(page,user);await page.goto('/portal');
   const dialog=await openAccount(page);await dialog.getByRole('button').filter({hasText:'العربية'}).last().click();
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
-  await dialog.getByRole('button',{name:copy['Request account deletion'].ar,exact:true}).click();
-  await expect(dialog.getByRole('button',{name:copy['Confirm account deletion'].ar,exact:true})).toBeVisible();
-  await dialog.getByRole('button',{name:copy['Keep my account'].ar,exact:true}).click();
+  const confirmation=dialog.getByTestId('account-deletion-confirmation');
+  await dialog.getByRole('button',{name:copy['Request account deletion'].ar,exact:true}).click()
+    .then(()=>confirmation.scrollIntoViewIfNeeded());
+  await expect(confirmation.getByRole('button',{name:copy['Confirm account deletion'].ar,exact:true})).toBeInViewport({ratio:1});
+  const keepAccount=confirmation.getByRole('button',{name:copy['Keep my account'].ar,exact:true});
+  await expect(keepAccount).toBeInViewport({ratio:1});
+  await keepAccount.click();
+  await expect(confirmation).toHaveCount(0);
   expect((await profile(request,user)).deletion_scheduled_at).toBeNull();
 });

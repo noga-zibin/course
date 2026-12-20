@@ -1,6 +1,6 @@
 import {selectDrawerItem,checkDrawer,createUser} from './helpers';
 import {createHash, randomBytes} from 'node:crypto';
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
 import {seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 
 test.use({locale:'en-US'});
@@ -167,6 +167,15 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await expect(page.getByRole('button',{name:'Account to use: Use another account',exact:true})).toHaveCount(0);
 });
 
+async function openLinkConfirmation(page:Page){
+  const confirmation=page.getByTestId('confirm-login-link');
+  await page.getByRole('button',{name:'Link a verified login',exact:true}).click()
+    .then(()=>confirmation.scrollIntoViewIfNeeded());
+  await expect(confirmation.getByRole('button',{name:'Confirm link',exact:true})).toBeInViewport({ratio:1});
+  await expect(confirmation.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
+  return confirmation;
+}
+
 for(const method of ['email','phone'] as const)test(`linking ${method} confirms first, stays on the same account, and shows the verified balance`,async({page,request},info)=>{
   const user=await createUser(request,`Auth ${method} fixture`);await seedAccounts(page,[user]);await verifiedSignInFixtures(page,[user]);
   const identifier=method==='email'?'player@example.test':'+12025550123';
@@ -177,12 +186,13 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
   await page.route(`**/auth/${method}/verify`,route=>{balance=10;user.linked=[{kind:method,identifier}];return route.fulfill({json:{...user,user_id:user.id,token_balance:balance,is_verified:true,free_tokens_granted:10,last_token_grant_day:new Date().toISOString().slice(0,10),linked_accounts:user.linked}});});
   await page.goto('/portal');await selectDrawerItem(page,'account');
   await expect(page.getByRole('button',{name:'Continue with: Guest',exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:'Link a verified login',exact:true}).click();
-  await expect(page.getByTestId('confirm-login-link')).toContainText('same BuildPlay account');
+  const confirmation=await openLinkConfirmation(page);
+  await expect(confirmation).toContainText('same BuildPlay account');
   await page.getByRole('button',{name:'Cancel',exact:true}).click();expect(authCalls).toEqual([]);
   expect(await page.evaluate(()=>(window as any).__testGoogle.callbacks.length)).toBe(0);
   for(let attempt=0;attempt<2;attempt++){
-    await page.getByRole('button',{name:'Link a verified login',exact:true}).click();await page.getByRole('button',{name:'Confirm link',exact:true}).click();
+    await openLinkConfirmation(page);
+    await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
     await expect(page.getByRole('button',{name:'Continue with: Guest',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Continue as guest',exact:true})).toHaveCount(0);
     const label=method==='email'?'Email':'Phone number';
@@ -213,10 +223,11 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
     await code.fill('a012-345');
     await expect(code).toHaveValue('012345');
     const verified=page.waitForRequest(req=>new URL(req.url()).pathname===`/auth/${method}/verify`);
-    await page.getByRole('button',{name:'Verify',exact:true}).click();
+    // The gallery checkpoint after this action should show the finished link.
+    await page.getByRole('button',{name:'Verify',exact:true}).click()
+      .then(()=>expect(page.getByRole('alert')).toContainText(`${label} verified and linked: ${identifier}`));
     expect((await verified).postDataJSON().code).toBe('012345');
     await expect(page.getByRole('button',{name:'Confirm link',exact:true})).toHaveCount(0);
-    await expect(page.getByRole('alert')).toContainText(`${label} verified and linked: ${identifier}`);
     await expect(page.getByText(`${label} (1)`,{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Close dialog',exact:true}).click();
     await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(user.display_name));
@@ -255,9 +266,11 @@ test('verified-account Google linking requires confirmation, ignores closed call
   const user=await createUser(request,'Verified auth fixture');user.linked=[{kind:'email'}];await seedAccounts(page,[user]);await verifiedSignInFixtures(page,[user]);
   const requests:{caller:string|undefined;body:any}[]=[];page.on('request',request=>{if(new URL(request.url()).pathname==='/auth/google')requests.push({caller:request.headers()['x-user-id'],body:request.postDataJSON()});});
   await page.goto('/portal');await selectDrawerItem(page,'account');
-  await page.getByRole('button',{name:'Link a verified login',exact:true}).click();await page.getByRole('button',{name:'Cancel',exact:true}).click();expect(requests).toHaveLength(0);
+  const confirmation=await openLinkConfirmation(page);
+  await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();expect(requests).toHaveLength(0);
   expect(await page.evaluate(()=>(window as any).__testGoogle.callbacks.length)).toBe(0);
-  await page.getByRole('button',{name:'Link a verified login',exact:true}).click();await page.getByRole('button',{name:'Confirm link',exact:true}).click();
+  await openLinkConfirmation(page);
+  await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await expect(page.getByRole('button',{name:'Continue with: Guest',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Continue as guest',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeVisible();
@@ -268,15 +281,16 @@ test('verified-account Google linking requires confirmation, ignores closed call
   await selectDrawerItem(page,'account');
   await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Link a verified login',exact:true}).click();await page.getByRole('button',{name:'Confirm link',exact:true}).click();
+  await openLinkConfirmation(page);
+  await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
   await page.evaluate(id=>{(window as any).__testGoogle.token=id;},user.id);
   await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click();
   await expect(page.getByRole('button',{name:'Continue with: Google',exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click();
+  await page.getByRole('button',{name:'Test Google sign-in',exact:true}).click()
+    .then(()=>expect(page.getByText('Google login verified and linked.')).toBeVisible());
   await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toHaveCount(0);
   expect(requests).toEqual([{caller:user.id,body:{id_token:user.id}}]);
-  await expect(page.getByText('Google login verified and linked.')).toBeVisible();
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
   await expect(page.getByText('Email (1)',{exact:true})).toBeVisible();
   await expect(page.getByText('player@google.example',{exact:true})).toBeVisible();

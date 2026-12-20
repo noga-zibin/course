@@ -16,11 +16,12 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
     let documents = 0;
     let checks = 0;
     let failures = 0;
-    // Pre-authorize delivery so the absence of a report cannot be caused by
-    // the browser waiting for a consent decision.
-    await page.addInitScript(() => {
-      localStorage.setItem('buildplay.automatic-consent.v1.' + JSON.stringify([location.origin, null]), 'allow:test');
-    });
+    if (scenario !== 'current bundle failed') {
+      // Authorize delivery so the stale cases prove there is no report to send.
+      await page.addInitScript(() => {
+        localStorage.setItem('buildplay.automatic-consent.v1.' + JSON.stringify([location.origin, null]), 'allow:test');
+      });
+    }
     const sent: string[] = [];
     await page.route(/\/(bug-reports|client-errors)$/, route => {
       sent.push(new URL(route.request().url()).pathname);
@@ -56,6 +57,13 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
       expect(await page.evaluate(() => sessionStorage.getItem('buildplay.portal-startup-retried'))).toBe('1');
     } else {
       await page.waitForLoadState();
+      const consent = page.getByRole('dialog', {name: 'Send automatic error reports?'});
+      const allow = consent.getByRole('button', {name: 'Allow automatic reports', exact: true});
+      await expect(allow).toBeInViewport({ratio: 1});
+      await expect(consent.getByRole('button', {name: 'Don’t send', exact: true})).toBeInViewport({ratio: 1});
+      expect(sent).toEqual([]);
+      await allow.click();
+      await expect(consent).toHaveCount(0);
       await expect.poll(() => sent.slice().sort()).toEqual(['/bug-reports', '/client-errors']);
       expect(documents).toBe(1);
       expect(failures).toBe(1);
