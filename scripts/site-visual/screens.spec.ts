@@ -18,6 +18,30 @@ async function stubDailyChallenge(page:Page,status:string){
   return result;
 }
 
+// Other shards create and withdraw games while this journey scrolls. Use
+// fixed rows with enough cards to keep horizontal paging on large screens.
+async function stubMemberCatalog(page:Page){
+  const rows=[{id:'new',title:'New Games'},{id:'popular',title:'Popular Games'},
+    {id:'board',title:'Classical Board Games'},{id:'miscellaneous',title:'Miscellaneous'}];
+  const items=Array.from({length:6},(_,i)=>({
+    id:'visual-board-'+i,version:1,name:`Tic-tac-toe practice board ${i+1}`,
+    description:'Make a line of three marks before your opponent.',
+    allowed_player_counts:[2],renderer_type:'declarative',
+    cover_url:'/games/tictactoe/versions/1/cover',
+  }));
+  await page.route('**/v2/games/carousels',route=>route.fulfill({json:rows.map(row=>({...row,has_games:true}))}));
+  await page.route('**/v2/games/carousels/*?*',route=>route.fulfill({json:{items,next_cursor:null}}));
+  await page.route('**/games/ratings?ids=*',route=>route.fulfill({json:{ratings:{}}}));
+}
+
+async function waitForMemberCatalog(page:Page){
+  const row=page.getByTestId('category-new');
+  const first=row.getByRole('img',{name:'Tic-tac-toe practice board 1',exact:true});
+  await first.locator('xpath=self::img | .//img').first().evaluate((node:HTMLImageElement)=>node.decode());
+  await expect(first).toBeInViewport();
+  await expect(page.getByTestId('catalog-next-category-new')).toBeEnabled();
+}
+
 async function expectDailyChallengeCover(page:Page){
   const cover=page.getByTestId('daily-seed-card').getByRole('img',{name:challengeGame.game_name,exact:true});
   // React Native Web may render the accessible role on a wrapper.
@@ -51,9 +75,16 @@ for(const member of [false,true]){
       losses:index,draws:1,tokens_earned:(20-index)*4,
     }));
     await page.route('**/leaderboard?scope=global',route=>route.fulfill({json:{entries:rankings}}));
-    if(member)await stubDailyChallenge(page,'not_played');
+    if(member){
+      await stubDailyChallenge(page,'not_played');
+      await stubMemberCatalog(page);
+    }
     for(const screen of ['games','matches','local','chats','calls','store','daily-seed','streak','leaderboard','record','build','feedback','approvals']){
-      await page.goto('/portal#'+screen);
+      await page.goto('/portal#'+screen).then(async()=>{
+        if(member&&screen==='games')await waitForMemberCatalog(page);
+        if(member&&screen==='leaderboard')await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeVisible();
+        if(member&&screen==='daily-seed')await expectDailyChallengeCover(page);
+      });
       await page.waitForTimeout(750);
       await expect(page.locator('body')).toBeVisible();
       if(!member){
@@ -63,7 +94,6 @@ for(const member of [false,true]){
         await expect(login.getByRole('button',{name:'Continue with: Guest',exact:true})).toBeInViewport({ratio:1});
         await expect(page.getByTestId('leaderboard-entry-rank-1')).toHaveCount(0);
       }
-      if(member&&screen==='daily-seed')await expectDailyChallengeCover(page);
       if(member&&screen==='leaderboard'){
         await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeInViewport({ratio:1});
       }
@@ -83,6 +113,14 @@ for(const member of [false,true]){
         }
       }
       await panels.dispose();
+      if(member&&screen==='games'){
+        const footer=page.getByRole('link',{name:'Privacy',exact:true});
+        await footer.scrollIntoViewIfNeeded();
+        const last=page.getByTestId('category-miscellaneous').getByRole('img',{name:'Tic-tac-toe practice board 1',exact:true});
+        await last.locator('xpath=self::img | .//img').first().evaluate((node:HTMLImageElement)=>node.decode());
+        await expect(last).toBeInViewport();
+        await expect(footer).toBeInViewport({ratio:1});
+      }
       if(member&&screen==='leaderboard'){
         const last=page.getByTestId('leaderboard-entry-rank-20');
         await last.scrollIntoViewIfNeeded();
