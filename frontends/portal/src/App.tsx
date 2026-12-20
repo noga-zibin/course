@@ -776,7 +776,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
             <Button danger onPress={()=>respondToCall(false)}>{copyText('Decline call')}</Button></Row>
         </Dialog>}
         {CallOverlay&&call?.owner===chatScope&&<CallOverlay key={call.id} call={call} hangup={finishCall}
-          readyToPlay={readyToPlay} headerClearance={headerHeight+insets.top} onControlsHeight={setCallControlsHeight}
+          splitChat={fullChats&&width>=CHAT_SPLIT_WIDTH} readyToPlay={readyToPlay} headerClearance={headerHeight+insets.top} onControlsHeight={setCallControlsHeight}
           onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
             ? {...current,participants:count}:current)}
           play={()=>{setPickGame(v=>v+1);openConversation(call.room);}}/>}

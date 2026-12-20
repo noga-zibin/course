@@ -1,6 +1,6 @@
 import {AgentMark} from './AgentMark';
 import {pageLabels} from './pageLabels';
-import {CHAT_SPLIT_WIDTH} from './ChatViewport';
+import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH,CHAT_SPLIT_WIDTH} from './ChatViewport';
 import {PageContent} from './PageLayout';
 import {portalDimensions} from '../core/api';
 import {SafetyReport} from './SafetyReport';
@@ -968,7 +968,7 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
   const list=matchNavigation ? conversationList : <PageContent page="chats">{conversationList}</PageContent>;
   return <View testID="chat-layout" style={[s.layout,fill&&s.fill,wide&&s.split]}>
     {matchNavigation&&!activeRoom&&<MatchChatBar navigation={matchNavigation}/>}
-    {(wide||!room||compose)&&<View style={[fill&&s.fill,matchNavigation&&{padding:16},wide&&{flexBasis:330,flexGrow:0,flexShrink:0}]}>
+    {(wide||!room||compose)&&<View style={[fill&&s.fill,matchNavigation&&{padding:16},wide&&{flexBasis:CHAT_INBOX_WIDTH,flexGrow:0,flexShrink:0}]}>
       {fill?<ScrollView style={s.fill} keyboardShouldPersistTaps="handled">{list}</ScrollView>:list}
     </View>}
     {contacts&&<ContactSelection rows={contacts} busy={importing} close={()=>setContacts(null)}
@@ -1028,7 +1028,7 @@ const s=StyleSheet.create({
   fill:{flex:1,minHeight:0},
   split:{flexDirection:'row',gap:0},
   threadFrame:{flexGrow:1,flexShrink:1,minWidth:0},
-  chatBar:{minHeight:62,flexShrink:0,flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:8,borderBottomWidth:StyleSheet.hairlineWidth},
+  chatBar:{minHeight:CHAT_BAR_HEIGHT,flexShrink:0,flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:8,borderBottomWidth:StyleSheet.hairlineWidth},
   chatIcon:{width:44,height:44,borderRadius:14,alignItems:'center',justifyContent:'center'},
   chatIdentity:{flex:1,minWidth:0,minHeight:44,flexDirection:'row',alignItems:'center',gap:8},
   listContent:{gap:14},

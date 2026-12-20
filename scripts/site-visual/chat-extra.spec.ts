@@ -146,6 +146,15 @@ for(const mode of ['Audio','Video']){
       await button('Camera on').click().then(()=>expect.poll(cameraIsPainted).toBe(true));
     }
     await button('Minimize').click();
+    const tile=page.getByTestId('call-tile');
+    await expect(tile).toBeInViewport({ratio:1});
+    await expect(tile.getByText('You',{exact:true})).toBeVisible();
+    if(page.viewportSize()!.width>=820){
+      const bar=(await page.getByTestId('chat-bar').boundingBox())!;
+      const box=(await tile.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(bar.x);
+      expect(box.y).toBeGreaterThanOrEqual(bar.y+bar.height);
+    }
     await button('Expand').click();
     await button('Unmute').click();
     await button('End call').click();

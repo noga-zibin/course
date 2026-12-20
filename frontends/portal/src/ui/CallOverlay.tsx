@@ -1,4 +1,5 @@
 import {usePlayerProfiles} from './usePlayerProfiles';
+import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH} from './ChatViewport';
 import {PlayerIdentity} from './PlayerIdentity';
 import React,{useEffect,useRef,useState} from 'react';
 import {Animated,PanResponder,View,useWindowDimensions} from 'react-native';
@@ -7,17 +8,28 @@ import {ApiError,PortalApi} from '../core/api';
 import {recordDiagnosticEvent} from '../core/diagnostics';
 import {useApp} from './context';
 import {Button,Copy,Title,Row,colors} from './components';
-import {copyText} from '../platform/i18n';
+import {copyText,getDirection} from '../platform/i18n';
 
 export type Call = {room:string;id:string;video:boolean;members:Record<string,string>};
-export type CallOverlayProps = {call:Call; headerClearance:number; readyToPlay:boolean; onParticipants:(count:number)=>void;
+export type CallOverlayProps = {call:Call; splitChat?:boolean; headerClearance:number; readyToPlay:boolean; onParticipants:(count:number)=>void;
   hangup:(invitationEnded?:boolean)=>void;play:()=>void;onControlsHeight:(height:number)=>void};
-function Tile({stream,label,local,index,headerClearance}:{stream:any;label:string;local:boolean;index:number;headerClearance:number}) {
+function Tile({stream,label,local,index,headerClearance,splitChat,video,profile}:{
+  stream:any;label:string;local:boolean;index:number;headerClearance:number;splitChat:boolean;video:boolean;
+  profile:React.ComponentProps<typeof PlayerIdentity>['profile'];
+}) {
   const {width,height}=useWindowDimensions();
   const pos=useRef(new Animated.ValueXY()).current;
   const origin=useRef({x:0,y:0});
-  const startX=(index%Math.max(1,Math.floor(width/116)))*116+4;
-  const startY=Math.max(76,headerClearance+4)+Math.floor(index/Math.max(1,Math.floor(width/116)))*100;
+  // Dock on the conversation side below its controls, clear of the inbox.
+  const columns=Math.max(1,Math.floor((width-(splitChat?CHAT_INBOX_WIDTH:0))/116));
+  const offset=(index%columns)*116+4;
+  const startX=splitChat&&getDirection()==='ltr'?width-110-offset:offset;
+  const startY=Math.max(76,headerClearance+(splitChat?CHAT_BAR_HEIGHT+8:4))+Math.floor(index/columns)*100;
+  // A drag offset from the opposite dock can put a tile outside the window.
+  React.useLayoutEffect(()=>{
+    origin.current={x:0,y:0};
+    pos.setValue(origin.current);
+  },[pos,startX,startY,width,height]);
   const drag=React.useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponder:()=>true,
     onPanResponderMove:(_,g)=>pos.setValue({x:origin.current.x+g.dx,y:origin.current.y+g.dy}),
@@ -26,14 +38,18 @@ function Tile({stream,label,local,index,headerClearance}:{stream:any;label:strin
         y:Math.max(-startY,Math.min(height-100-startY,origin.current.y+g.dy))};pos.setValue(origin.current);
     },
   }),[width,height,startX,startY,pos]);
-  return <Animated.View {...drag.panHandlers} style={{position:'absolute',left:startX,top:startY,width:110,height:94,
+  return <Animated.View testID="call-tile" {...drag.panHandlers} style={{position:'absolute',left:startX,top:startY,width:110,height:94,
     borderRadius:14,overflow:'hidden',backgroundColor:colors.raised,transform:pos.getTranslateTransform()}}>
-    <View pointerEvents="none" style={{flex:1}}><Video stream={stream} local={local}/></View>
-    <Copy small numberOfLines={1}>{label}</Copy>
+    <View pointerEvents="none" style={video?{flex:1}:{position:'absolute',width:1,height:1,opacity:0}}>
+      <Video stream={stream} local={local}/>
+    </View>
+    {video?<Copy small numberOfLines={1}>{label}</Copy>:
+      <PlayerIdentity profile={profile} label={label} stacked singleLine size={32} profilePress={false}
+        style={{flex:1,justifyContent:'center',paddingHorizontal:4,gap:6}}/>}
   </Animated.View>;
 }
 
-export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,hangup,play,onControlsHeight}:CallOverlayProps) {
+export function CallOverlay({call,splitChat=false,headerClearance,readyToPlay,onParticipants,hangup,play,onControlsHeight}:CallOverlayProps) {
   const {p,notify}=useApp();
   const me=p.account?.canonical_user_id||p.account!.id;
   const profileFor=usePlayerProfiles(Object.keys(call.members),true);
@@ -89,7 +105,7 @@ export function CallOverlay({call,headerClearance,readyToPlay,onParticipants,han
       </View>)}
       </View></>}
 
-    {compact&&entries.map(([id,stream],i)=><Tile key={id} stream={stream} local={id===me} label={id===me?'You':call.members[id]||'Participant'} index={i} headerClearance={headerClearance}/>)}
+    {compact&&entries.map(([id,stream],i)=><Tile key={id} splitChat={splitChat} video={call.video} profile={profileFor(id)} stream={stream} local={id===me} label={id===me?'You':call.members[id]||'Participant'} index={i} headerClearance={headerClearance}/>)}
     <View testID="call-controls" onLayout={({nativeEvent:{layout}})=>onControlsHeight(layout.height+8)}
       style={{position:'absolute',bottom:8,alignSelf:'center',maxWidth:'100%',padding:6,borderRadius:14,backgroundColor:colors.surface}}>
       {compact&&status==='stalled'&&<Copy>{label}</Copy>}
