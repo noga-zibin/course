@@ -71,13 +71,22 @@ test('My record only fetches account data when signed in', async ({page, request
   await selectDrawerItem(page, 'record');
   const response = await loaded;
   expect(response.ok()).toBeTruthy();
-  expect(await response.json()).toMatchObject({display_name: user.display_name});
+  const record=await response.json();
+  expect(record).toMatchObject({display_name: user.display_name});
   await expect(page.getByText('Win rate', {exact: true})).toBeVisible();
   expect(recordRequests).toContain('GET');
   const firstTier=page.getByTestId('pass-tier-first-match');
   await showFully(firstTier);
   await expect(firstTier).toBeInViewport({ratio:1});
   await expect(firstTier.getByText('Locked',{exact:true})).toBeInViewport({ratio:1});
+  // Jumping straight to By game leaves the middle of the Pass uncaptured.
+  const tiers=page.getByTestId(/^pass-tier-/);
+  await expect(tiers).toHaveCount(record.pass.tiers.length);
+  for(const tier of record.pass.tiers){
+    const row=page.getByTestId('pass-tier-'+tier.id);
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeInViewport({ratio:1});
+  }
   const empty=page.getByText('No games played yet.',{exact:true});
   await showFully(empty);
   await expect(empty).toBeInViewport({ratio:1});
