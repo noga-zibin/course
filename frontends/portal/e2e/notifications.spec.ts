@@ -351,9 +351,10 @@ test('the inbox updates automatically, keeps one named opponent update per match
     return route.continue();
   });
   await notification.click();await expect(notification).toContainText('Please try opening this notification again.');
+  await expect(page.getByText('Please try opening this notification again.',{exact:true})).toHaveCount(1);
   expect((await inbox(request,bob)).items.map((item:any)=>item.id)).toEqual([latest.id]);
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
-  await notification.click();await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
+  await notification.click().then(()=>expectPaintedMarks(page,3));await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
   const availableCell=page.getByTestId('game-stage').getByRole('button',{name:'Cell 3',exact:true});
   await expect(availableCell).toBeInViewport({ratio:1});

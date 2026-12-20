@@ -232,6 +232,9 @@ test('a refused acknowledgement keeps the notification available to open again',
   try{
     f.setRead(async()=>{throw new Error('Read failed');});
     await assert.rejects(f.store.actions.readNotification('alice'),/Read failed/);
+    assert.match(f.store.getSnapshot().error??'',/Read failed/);
+    await assert.rejects(f.store.actions.readNotification('alice','inline'),/Read failed/);
+    assert.equal(f.store.getSnapshot().error,null);
     assert.deepEqual(f.store.getSnapshot().notifications.map(item=>item.id),['alice']);assert.equal(f.store.getSnapshot().unreadNotifications,1);
   }finally{f.restore();}
 });

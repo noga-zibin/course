@@ -217,7 +217,7 @@ export class PortalStore {
     this.patch({matchGames:this.downloadedGameNames()});
   }
   private capture() { const epoch = this.generation, account = this.identity(), base = this.state.baseUrl; return () => { if (epoch !== this.generation || account !== this.identity() || base !== this.state.baseUrl) throw new AccountScopeChangedError(); }; }
-  private async perform<T>(run: () => Promise<T>, loading = true): Promise<T> {
+  private async perform<T>(run: () => Promise<T>, loading = true, errorDisplay: 'global' | 'inline' = 'global'): Promise<T> {
     // Bootstrap adopts its origin and initial account within this operation.
     // Explicit account transitions advance generation and own the new UI state.
     const epoch=this.generation;
@@ -229,7 +229,7 @@ export class PortalStore {
       // The board already shows the rules rejection next to the attempted move.
       // Still reject the action so the renderer re-enables the player's controls.
       const message=visibleErrorMessage(error);
-      if(message!==null && !(error instanceof InactiveSignInError) && !(error instanceof InvalidLocalMoveError)){
+      if(errorDisplay==='global' && message!==null && !(error instanceof InactiveSignInError) && !(error instanceof InvalidLocalMoveError)){
         this.patch({error:message});
       }
       throw error;
@@ -2533,7 +2533,10 @@ export class PortalStore {
     clearNotifications: () => this.clearNotifications(),
     dismissNotification: (id: string) => this.readNotification(id, true),
     refreshAttentionCounts: () => this.refreshAttentionCounts(),
-    refreshNotifications: (more = false) => this.refreshNotifications(more), readNotification: (id: string) => this.perform(() => this.readNotification(id), false), snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationPromptReady: false, creationReminder: false}),
+    refreshNotifications: (more = false) => this.refreshNotifications(more),
+    readNotification: (id: string, errorDisplay: 'global' | 'inline' = 'global') =>
+      this.perform(() => this.readNotification(id), false, errorDisplay),
+    snoozeNotificationReminder: () => this.snoozeNotificationReminder(), claimNotificationPrompt: (subscribed = false) => this.claimNotificationPrompt(subscribed), dismissNotificationPrompt: () => this.patch({notificationPrompt: false, notificationPromptReady: false, creationReminder: false}),
     bootstrap: (baseUrl?: string, localOnly = false,initialUrl?:string) => this.bootstrap(baseUrl, localOnly,initialUrl), refresh: () => this.refresh(), refreshProfile: () => this.refreshProfile(), refreshMatch: () => this.refreshMatch(),
     refreshLocalMatchFromStorage: (key?:string|null) => this.refreshLocalMatchFromStorage(key),
     rememberAttribution:(url:string)=>this.rememberAttribution(url),

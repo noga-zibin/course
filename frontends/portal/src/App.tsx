@@ -403,7 +403,9 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     const scope=notificationScope.current;
     await openNotificationUrl(item.url);
     if(scope!==notificationScope.current)return;
-    await p.actions.readNotification(item.id);
+    // The inbox card displays the retry message. A second banner behind
+    // the modal would remain visible after dismissing it.
+    await p.actions.readNotification(item.id,inbox?'inline':'global');
     if(scope!==notificationScope.current)return;
     setInbox(false); setNotificationBanner(current=>current?.id===item.id?null:current);
   };
