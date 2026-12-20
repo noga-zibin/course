@@ -332,7 +332,7 @@ test('verified-account Google linking requires confirmation, ignores closed call
   expect(requests).toEqual([{caller:user.id,body:{id_token:user.id}}]);
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
   await expect(page.getByText('Email (1)',{exact:true})).toBeVisible();
-  await expect(page.getByText('player@google.example',{exact:true})).toBeVisible();
+  await showFully(page.getByText('player@google.example',{exact:true}));
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(user.display_name));
   await selectDrawerItem(page,'account');
@@ -473,6 +473,7 @@ test('app login confirms the selected account and leaves a direct return link', 
   const confirm = page.getByRole('button', {name: `Continue as ${user.display_name}`, exact: true});
   await expect(confirm).toBeVisible();
   await expect(confirm).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('daily-seed-play')).toBeVisible();
   await expect(page.getByText('Loading games…',{exact:true})).toHaveCount(0);
   expect(confirmations).toBe(0);
 

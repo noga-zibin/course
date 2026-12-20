@@ -81,7 +81,10 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   expect((await undone).status()).toBe(200);
   await expect(page.getByTestId('account-deletion-warning')).toHaveCount(0);
   expect((await profile(request,user)).deletion_scheduled_at).toBeNull();
-  dialog=await openAccount(page);await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeVisible();
+  dialog=await openAccount(page);
+  await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
+  await centerPanel(dialog.getByRole('heading',{name:user.display_name,exact:true}));
+  await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeInViewport({ratio:1});
   expect(mutations).toEqual(['POST','DELETE']);
 });
 
@@ -101,6 +104,8 @@ test('a saved request and its confirmation remain isolated to the selected accou
   await expect(dialog.getByTestId('account-deletion-confirmation')).toBeVisible();
   await logoutAndSignIn(page,alice);
   await expect(dialog).toHaveCount(0).then(()=>waitForAccountCatalog(page));dialog=await openAccount(page);
+  const aliceName=dialog.getByRole('heading',{name:alice.display_name,exact:true});
+  await centerPanel(aliceName);
   await centerPanel(dialog.getByTestId('account-deletion-status'));
   await expect(dialog.getByTestId('account-deletion-status')).toBeVisible();
   await expect(dialog.getByTestId('account-deletion-confirmation')).toHaveCount(0);
@@ -109,6 +114,8 @@ test('a saved request and its confirmation remain isolated to the selected accou
   const undone=deletionResponse(page,'DELETE');await dialog.getByRole('button',{name:'Undo account deletion',exact:true}).click();expect((await undone).status()).toBe(200);
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled();
+  await centerPanel(aliceName);
+  await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeInViewport({ratio:1});
   expect((await profile(request,alice)).deletion_scheduled_at).toBeNull();
 });
 
