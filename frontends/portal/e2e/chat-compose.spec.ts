@@ -126,12 +126,12 @@ test('chat creation requires another player and sends each recipient once',async
   await search.fill('My friend');
   await page.getByRole('button',{name:'Select',exact:true}).click();
   await expect(open).toBeVisible();
-  await remove.scrollIntoViewIfNeeded();
+  await showFully(remove);
   await expect(remove).toBeInViewport({ratio:1});
   await search.fill('Previous player');
   await page.getByRole('button',{name:'Select',exact:true}).click();
   await expect(open).toBeEnabled();
-  await remove.scrollIntoViewIfNeeded();
+  await showFully(remove);
   await expect(remove).toBeInViewport({ratio:1});
   await expect(open).toBeInViewport({ratio:1});
   const [submitted]=await Promise.all([
@@ -281,6 +281,8 @@ test('a chat invite still connects both players after the sign-in handoff leaves
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   expect((await accepted).ok()).toBeTruthy();
+  await showFully(page.getByTestId('daily-seed-play'));
+  await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
   const headers={'X-User-Id':sender.id,'X-User-Password':sender.password};
   const people=await request.get('/messenger/people',{headers});
   expect(await people.json()).toEqual(expect.arrayContaining([expect.objectContaining({id:recipient.id,is_friend:true})]));
@@ -941,8 +943,12 @@ test('the chat game picker fills with favorites first and paginates past duplica
 
   await page.goto('/portal#chat='+room.id);
   await page.getByTestId('chat-bar').getByRole('button',{name:'Friend',exact:true}).click();
-  await page.getByRole('button',{name:'Play',exact:true}).click();
   const suggestions=page.getByRole('button',{name:/^(Favorite |Weekly game )/});
+  // The search field mounts before the last cursor page arrives.
+  await page.getByRole('button',{name:'Play',exact:true}).click()
+    .then(()=>suggestions.nth(11).waitFor());
+  const done=page.getByRole('button',{name:'Done',exact:true});
+  await expect(done).toBeInViewport({ratio:1});
   await expect(suggestions).toHaveText([
     'Favorite 1','Favorite 2',...Array.from({length:10},(_,i)=>'Weekly game '+(i+1)),
   ]);
@@ -951,6 +957,10 @@ test('the chat game picker fills with favorites first and paginates past duplica
   for(const suggestion of await suggestions.all()){
     await showFully(suggestion);
   }
+  await showFully(done);
+  await done.click();
+  await expect(suggestions).toHaveCount(0);
+  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
   expect(requested).toEqual([
     'favorites:limit=12','favorites:limit=11&cursor=favorite-tail',
     'popular:limit=10','popular:limit=1&cursor=popular-tail',
