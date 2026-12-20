@@ -740,6 +740,60 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
     assert build.authorized == team.digest(draft)
 
 
+@pytest.mark.parametrize("mode", ["replace", "unchanged", "different_case", "unlisted", "all", "overlap"])
+def test_only_reviewed_paths_can_be_rebuilt_after_a_rules_change(monkeypatch, mode):
+    base = dict(mechanic=1, players=2, seed=7)
+    cases = [dict(base, kind=kind, script=kind) for kind in ("positive", "negative", "edge")]
+    draft = {"server_code": "old", "declarative_ui": {}}
+    replacement = {**cases[0], "script": "legal continuation"}
+    expected = [*cases[1:], replacement]
+
+    def respond(_instructions, prompt, **options):
+        data = json.loads(prompt)
+        if options["schema"] == team.SUITE:
+            assert mode == "replace" and data["invalid_paths"] == [cases[0]]
+            assert data["existing_cases"] == cases[1:]
+            for bad in ({**replacement, "seed": 8}, {**replacement, "kind": "edge"}):
+                response = options["advance"](json.dumps({"cases": [bad], "defect": ""}))
+                assert "preserving mechanic" in response[0]
+            assert options["advance"](json.dumps({"cases": [replacement], "defect": ""})) is None
+            return "{}"
+        assert options["security_review"]
+        if data["candidate"]["server_code"] == "old":
+            return json.dumps({"approved": False, "findings": ["Illegal continuation"], "repair": "rules",
+                               "invalid_paths": {"unlisted": [2], "all": [1, 2, 3]}.get(mode, [1]),
+                               "wrong_expectations": [1] if mode == "overlap" else []})
+        assert data["cases"] == expected
+        assert data["prior_findings"][-1]["invalid_paths"] == [cases[0]]
+        assert data["prior_findings"][-1]["replacements"] == [replacement]
+        return json.dumps({"approved": True, "findings": [], "repair": "none", "evidence": ["Replayed"]})
+
+    def verify(inputs, mechanics, suite, *, ui=False):
+        if not ui and suite != expected:
+            return {"ok": False, "case": 1, "error": "Illegal move"}
+        return {"ok": True, "evidence": [{"case": i, "requests_hash": f"trace{i}"} for i in (1, 2, 3)]}
+
+    build = host(respond)
+    build.lock({"mechanics": ["Continuation"]})
+    build.cases = cases
+    monkeypatch.setattr(team.checks, "verify", verify)
+    with pytest.raises(ValueError, match="Illegal continuation"):
+        build.review(draft, {})
+    if mode != "unchanged":
+        draft["server_code"] = "corrected"
+    if mode == "different_case":
+        build.cases = [{**cases[0], "script": "changed"}, *cases[1:]]
+    if mode != "replace":
+        with pytest.raises(ValueError, match="Illegal move"):
+            build.validate(draft)
+        assert build.authorized is None
+        return
+    build.validate(draft)
+    assert build.cases == expected and not build.invalid_paths and build.authorized is None
+    build.review(draft, {})
+    assert build.authorized == team.digest(draft)
+
+
 def test_large_checklist_keeps_sections_provisional_until_full_replay(monkeypatch):
     from threading import Barrier
 

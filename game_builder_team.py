@@ -40,6 +40,8 @@ VERDICT = record(evidence={"type": "array", "items": TEXT},
                                                                "maximum": checks.MAX_CASES}},
                  wrong_expectations={"type": "array", "items": {"type": "integer", "minimum": 1,
                                                                  "maximum": checks.MAX_CASES}},
+                 invalid_paths={"type": "array", "items": {"type": "integer", "minimum": 1,
+                                                         "maximum": checks.MAX_CASES}},
                  additional_tests=TEXT,
                  repair={"type": "string", "enum": ["none", "rules", "presentation", "tests"]},
                  approved={"type": "boolean"})
@@ -107,8 +109,13 @@ UI replay is valid evidence for a rare transition. It cannot establish reachabil
 normal play. Use the full seeded walkthrough and play scenarios for normal play evidence.
 If a rules defect is also asserted as correct by a test, choose repair=rules and put
 those exact 1-based case numbers in wrong_expectations. Cite the incorrect and correct
-expectations in findings. Otherwise leave it empty. Only new games qualify. Compare
-each replacement in prior_findings to its original and reject weakened assertions.
+expectations in findings. Use wrong_expectations only for unchanged setup and moves.
+If the repair itself makes a previously tested action or setup illegal, list the affected
+1-based case numbers in invalid_paths instead, with repair=rules. Identify exactly why
+each sequence will no longer be legal, including related cases. Require the same decision
+and boundary to be tested under the corrected rules. Use empty lists otherwise. Only new
+games qualify. Compare every replacement with its original in prior_findings. Reject
+lost coverage, weaker assertions and substitutions that hide a regression.
 Do not require random discovery of the same rare position. If a branch has no player choice,
 check the automatic result against the transition in code and relevant action evidence.
 Report all confirmed material defects together in the first review, including weak tests.
@@ -369,6 +376,7 @@ class BuildTeam:
         self.pending_tests = ""
         self.invalid_fixtures = set()
         self.wrong_expectations = {}
+        self.invalid_paths = {}
 
     def refresh(self):
         with self._state_lock:
@@ -507,7 +515,7 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
         self.test_sections.clear()
         self.results.clear()
 
-    def _write_tests(self, draft, *, additions="", previous_gap="", resume=None, section=None):
+    def _write_tests(self, draft, *, additions="", previous_gap="", resume=None, section=None, rebuild=None):
         attempts = 0
         probes = 0
         failures = {}
@@ -522,7 +530,10 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
         presentation = draft.get("declarative_ui") if additions else None
         uncertainties = []
         replacing = []
-        if additions and self.invalid_fixtures:
+        if rebuild:
+            replacing = [case for i, case in enumerate(original, 1) if i in rebuild]
+            previous = [case for i, case in enumerate(original, 1) if i not in rebuild]
+        elif additions and self.invalid_fixtures:
             replacing = [case for i, case in enumerate(original, 1) if i in self.invalid_fixtures]
             previous = [case for i, case in enumerate(original, 1) if i not in self.invalid_fixtures]
         cases, failed, audited = [], None, False
@@ -585,7 +596,14 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                     raise ValueError(f"Use at most {max_cases} cases including retained cases.")
                 if len(cases) == len(previous) or any(case in previous for case in cases[len(previous):]):
                     raise ValueError("Provide new executable cases.")
-                if replacing:
+                if rebuild:
+                    extra = cases[len(previous):]
+                    if (len(extra) != len(replacing) or any(case in replacing for case in extra)
+                            or len({digest(case) for case in extra}) != len(extra)
+                            or any(any(a[key] != b[key] for key in ("mechanic", "players", "seed", "kind"))
+                                   for a, b in zip(replacing, extra))):
+                        raise ValueError("Replace each invalid path in order, preserving mechanic, players, seed and kind.")
+                elif replacing:
                     extra = cases[len(previous):]
                     needed = Counter(case["mechanic"] for case in replacing)
                     supplied = Counter(case["mechanic"] for case in extra if case["kind"] == "edge")
@@ -691,7 +709,15 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                     "server view, and records the rendered evidence in views_checked in the UI pass. "
                     "Use explore_position with one seed to inspect it. Still include a real asserted "
                     "server move. Repeat the local path from scratch for the valid move.")
-            if replacing:
+            if rebuild:
+                instructions += ("\nThe reviewer identified paths invalidated by the corrected rules. "
+                                 "Return exactly one case for each invalid_path in order with the same "
+                                 "mechanic, kind, players and seed. Verify the original trigger, the correct "
+                                 "boundary and a legal continuation. If an old action is now forbidden, "
+                                 "check its exclusion. Report a defect if the implementation is wrong. "
+                                 "A later test pass covers supplemental UI evidence.")
+                context["invalid_paths"] = replacing
+            elif replacing:
                 instructions += ("\nThe reviewer disqualified specific synthetic setups. Replace EACH entry "
                                  "in invalid_setups with a distinct edge case for the SAME mechanic and "
                                  "intent. Check conservation from the actual initial state and compute the "
@@ -718,7 +744,8 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                 raise ValueError(str(exc)) from exc
             self.repair()
             progress = (previous, cases, failed, audited, uncertainties) if failed or audited else None
-            return self._write_tests(draft, additions=additions, previous_gap=str(exc), resume=progress, section=section)
+            return self._write_tests(draft, additions=additions, previous_gap=str(exc), resume=progress,
+                                     section=section, rebuild=rebuild)
         except SuiteFailure as exc:
             if additions and presentation:
                 # A tester can discover missing server data while checking a UI
@@ -733,8 +760,14 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
                                             "mechanics": plan["mechanics"]})
         if section:
             return completed
+        if rebuild:
+            self.prior_findings.append({"area": "tests", "invalid_paths": replacing,
+                                        "replacements": completed[len(previous):]})
+            retained = [i for i in range(1, len(original) + 1) if i not in rebuild]
+            self.invalid_fixtures = {i for i, old in enumerate(retained, 1) if old in self.invalid_fixtures}
+        else:
+            self.invalid_fixtures.clear()
         self.cases = completed
-        self.invalid_fixtures.clear()
 
     def _audit_failure(self, draft, report):
         """Audit stale provisional cases or a specific expectation disputed in review."""
@@ -745,6 +778,16 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
         case = self.cases[index - 1]
         disputed = self.wrong_expectations.get(index)
         rules = self.rules_key(draft)
+        if index in self.invalid_paths:
+            if any(item["rules"] == rules or item["case"] != digest(self.cases[i - 1])
+                   for i, item in self.invalid_paths.items()):
+                return None
+            self.repair()
+            self.trace("audit_invalid_paths", case=index, count=len(self.invalid_paths))
+            self._write_tests(draft, additions=self.invalid_paths[index]["reason"] + "\n" + diagnostic(report),
+                              rebuild=self.invalid_paths)
+            self.invalid_paths.clear()
+            return self.results[False][1]
         if disputed:
             if disputed["rules"] == rules or disputed["case"] != digest(case):
                 return None
@@ -821,6 +864,7 @@ Never discard an assertion to accept a regression. The final reviewer compares b
                 raise ValueError("Mechanic verification failed." + path_hint + " " + diagnostic(report))
             self.provisional_sources.clear()
             self.wrong_expectations.clear()
+            self.invalid_paths.clear()
             self.results[ui] = (key, report)
         self.trace("mechanics_passed", ui=ui, cases=len(self.cases),
                    fixtures=sum("fixture" in item for item in self.results[ui][1].get("evidence", [])
@@ -911,7 +955,8 @@ Never discard an assertion to accept a regression. The final reviewer compares b
                              "including the walkthrough, mechanic assertions, UI paths and prior findings. "
                              "Check each repair on related boundary cases as well as the reported example. "
                              "Report blockers with request_play=false and a repair area. Otherwise set "
-                             "request_play=true, repair=none, findings=[], invalid_fixtures=[], wrong_expectations=[] and "
+                             "request_play=true, repair=none, findings=[], invalid_fixtures=[], "
+                             "wrong_expectations=[], invalid_paths=[] and "
                              "additional_tests empty. This only requests scenarios. The initial empty list "
                              "is expected. Only the second turn asks for approval after completed_scenarios.")
         if revision:
@@ -938,6 +983,7 @@ Never discard an assertion to accept a regression. The final reviewer compares b
         def clean(verdict, flag="approved"):
             return (verdict.get(flag) is True and verdict.get("findings") == []
                     and not verdict.get("invalid_fixtures") and not verdict.get("wrong_expectations")
+                    and not verdict.get("invalid_paths")
                     and verdict.get("repair") == "none"
                     and not verdict.get("additional_tests", "").strip()
                     and len(verdict.get("evidence", [])) == expected
@@ -987,17 +1033,22 @@ Never discard an assertion to accept a regression. The final reviewer compares b
             evidence_round == self.reviews and final_decision == decision))
         self.trace("review_decision", approved=approved, round=self.reviews)
         self.wrong_expectations.clear()
+        self.invalid_paths.clear()
         if not approved:
             reason = " ".join(decision["findings"])[:3000] or more or "Incomplete evidence for the checklist."
             self.rejected[evidence_key] = reason
             disputed = decision.get("wrong_expectations", [])
-            if disputed and not revision and decision["repair"] == "rules" and decision["findings"]:
+            paths = decision.get("invalid_paths", [])
+            if (disputed or paths) and not revision and decision["repair"] == "rules" and decision["findings"]:
                 traces = {e["case"]: e["requests_hash"] for e in report.get("evidence", [])
                           if e.get("requests_hash")}
-                if all(type(i) is int and i in traces and 1 <= i <= len(self.cases) for i in disputed):
-                    self.wrong_expectations = {
+                if (all(type(i) is int and i in traces and 1 <= i <= len(self.cases) for i in disputed + paths)
+                        and not set(disputed).intersection(paths) and len(paths) < len(self.cases)):
+                    authorized = {
                         i: {"case": digest(self.cases[i - 1]), "rules": self.rules_key(draft),
-                            "trace": traces[i], "reason": reason} for i in disputed}
+                            "trace": traces[i], "reason": reason} for i in disputed + paths}
+                    self.wrong_expectations = {i: authorized[i] for i in disputed}
+                    self.invalid_paths = {i: authorized[i] for i in paths}
             if flagged and not revision:
                 actual = {item["case"] for item in report.get("evidence", []) if "fixture" in item}
                 if all(type(i) is int and i in actual for i in flagged):

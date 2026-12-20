@@ -321,6 +321,8 @@ def run(work, sock, args):
             note("independent_review", area=verdict["repair"], findings=str(verdict["findings"])[:800],
                  approved=verdict.get("approved", False), evidence=len(verdict["evidence"]),
                  invalid_fixtures=verdict.get("invalid_fixtures", []),
+                 invalid_paths=verdict.get("invalid_paths", []),
+                 wrong_expectations=verdict.get("wrong_expectations", []),
                  additional_tests=verdict["additional_tests"][:500])
         return raw
     agent.respond = respond

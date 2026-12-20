@@ -69,7 +69,11 @@ cannot authorize anything.
 When a reviewer flags a wrong expectation in a new game's acceptance test,
 an independent tester can correct the assertion after a rules change. The
 host checks the same seed, setup, moves, view queries and explicit gestures.
-The next reviewer receives both scripts and the justification. For UI text,
+The next reviewer receives both scripts and the justification. A reviewer
+must separately flag any action sequence made illegal by the repair. After
+the host observes a failed replay, an independent tester can replace those
+flagged paths with the same mechanics, case kinds, seeds and player counts.
+The next review compares both versions for lost coverage. For UI text,
 the tester can check exact scene label strings by ID at any queried position.
 A proposal, a clarification or an incomplete run never counts as a pass. A correction means the worker asked
 for a revised artifact within the request. An interruption means the session
