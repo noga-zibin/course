@@ -41,7 +41,8 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
     wallet={...wallet,token_balance:15};
     return route.fulfill({status:409,json:{detail:"you don't have enough tokens"}});
   });
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await openMatchMenu(page);
   await page.getByTestId('header-store').click();
   const balance=page.getByTestId('store-token-balance');
@@ -87,7 +88,8 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
     wallet={...wallet,token_balance:25};
     return route.fulfill({status:409,json:{detail:"you don't have enough tokens"}});
   });
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await openMatchMenu(page);
   await page.getByTestId('header-store').click();
   const balance=page.getByTestId('store-token-balance');
@@ -115,7 +117,8 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
   await page.route('**/me/feedback-approvals',route=>route.fulfill({json:{items:[]}}));
   await page.route('**/users/me/analytics?*',route=>route.fulfill({json:{start:0,end:60,step:1,series:[]}}));
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   let reference:{x:number;y:number;gap:number}|undefined;
   for(const id of ['matches','chats','calls','games','store','build','daily-seed','streak','leaderboard','record','approvals','analytics']){
     await openMatchMenu(page);
@@ -186,7 +189,8 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   let attention={matches:2,feedback:4,chats:3,calls:2,streak:1};
   await page.route('**/users/me/attention',route=>route.fulfill({json:attention}));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(5)}));
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByTestId('toolbar-notifications').getByText('5',{exact:true})).toBeVisible();
   const menu=page.getByTestId('match-menu-button');
   await expect(menu.getByText('17',{exact:true})).toBeVisible();
@@ -293,6 +297,10 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
     await expect(exactBalance).toBeVisible();
     await profile.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
     await expect(exactBalance).toBeInViewport({ratio:1});
+    const deletion=page.getByRole('dialog').getByRole('button',{name:translated('Request account deletion',locale),exact:true});
+    await deletion.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+    await expect(deletion).toBeInViewport({ratio:1});
+    await expect(exactBalance).toBeInViewport({ratio:1});
     await closeTopDialog(page,translated('Close dialog',locale));
     await openMatchMenu(page);
   }
@@ -315,6 +323,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
       ...Array.from({length:98},(_,index)=>({picture_url:avatar+'#owned-'+index,owned:true,selected:false})),
     ],
   }}));
+  await stubAccountCatalog(page.context());
   await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
   await page.getByRole('button',{name:'Cell 1',exact:true}).click();await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('history-play')).toBeEnabled();
@@ -357,7 +366,7 @@ test('match menu opens inbox and account while the bug form opens from the heade
   await expect(page.getByTestId('drawer-items')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Report a bug or request a feature',exact:true})).toBeVisible();
   await menu.click();await expect(account).toBeVisible();
-  await page.getByRole('button',{name:'Games',exact:true}).click();await expect(menu).toHaveAttribute('aria-expanded','false');
+  await page.getByRole('button',{name:'Games',exact:true}).click().then(()=>waitForAccountCatalog(page));await expect(menu).toHaveAttribute('aria-expanded','false');
   await page.screenshot({path:info.outputPath('header-avatar-actions.png')});
 });
 
@@ -366,9 +375,10 @@ test('game details and browsing share the left drawer without a full-screen butt
   const name=uniqueName('Navigation game'),id=await createGame(request,name);
   const player=await createUser(request,uniqueName('Navigation player'));
   await loginAs(page,player);
+  await stubAccountCatalog(page.context());
   for(const width of [320,390,1440]){
-    await page.setViewportSize({width,height:844});await page.goto(`/portal#game=${id}`);
-    await expect(page.getByTestId('game-detail-scroll').getByRole('heading',{name,exact:true})).toBeVisible();
+    await page.setViewportSize({width,height:844});await page.goto(`/portal#game=${id}`)
+      .then(()=>expect(page.getByTestId('game-detail-scroll').getByRole('heading',{name,exact:true})).toBeVisible());
     const menu=page.getByTestId('match-menu-button'),focus=page.getByTestId('match-focus-button');
     await expect(page.getByTestId('header-games')).toHaveCount(0);
     await expect(focus).toHaveCount(0);
@@ -394,7 +404,7 @@ test('game details and browsing share the left drawer without a full-screen butt
       await expect(signOut).toBeInViewport({ratio:1});
     }
     await closeTopDialog(page);
-    await page.getByTestId('toolbar-brand').click();await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
+    await page.getByTestId('toolbar-brand').click().then(()=>waitForAccountCatalog(page));await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
     await expect(focus).toHaveCount(0);
   }
 });
@@ -402,15 +412,16 @@ test('game details and browsing share the left drawer without a full-screen butt
 test('server order, hidden links and English wording apply to the left menu',async({page,request})=>{
   await stubEmptyInbox(page);
   await loginAs(page,await createUser(request,uniqueName('Configured menu')));
-  await page.route('**/v2/games/carousels',route=>route.fulfill({json:[]}));
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,calls:3}}));
   await page.route('**/storage/capabilities',route=>route.fulfill({json:{
+    pagination:true,game_carousels:true,catalog_carousels:true,
     portal:{menu:['matches','chats','approvals'],hidden:['calls','store'],showProposal:false},
   }}));
   await page.route('**/i18n/bundle/en',route=>route.fulfill({json:{
     catalog:{messages:{},interface_copy:{Chats:'Messages'}},games:{},
   }}));
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await openMatchMenu(page);
   const actions=page.getByTestId('drawer-items').getByRole('button');
   await expect(actions.nth(0)).toHaveAttribute('data-testid','header-matches');
