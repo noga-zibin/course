@@ -142,6 +142,29 @@ def test_saved_summaries_keep_cached_data_isolated_and_observe_transaction_write
     assert [game.id for game in store.public_game_summaries(games)] == games
 
 
+def test_saved_page_refreshes_visibility_in_one_batch_after_external_unpublish(paginated_api):
+    _, store, _, _, games, _ = paginated_api
+    other = query_store(store.namespace, store.client)
+    jobs = []
+    store.clear_cache()
+    try:
+        with patch.object(store._cache, "_clock", return_value=0) as clock, \
+                patch.object(store._cache, "_submit", side_effect=jobs.append):
+            assert [game.id for game in store.public_game_summaries(games)] == games
+            other.set_game_published(games[0], False)
+            clock.return_value = 2
+            # Current headers use the short document refresh interval, even
+            # when their version metadata remains in the catalog cache.
+            assert [game.id for game in store.public_game_summaries(games)] == games
+            refresh, = jobs
+            with patch.object(store.client, "get_all", wraps=store.client.get_all) as fetch:
+                refresh()
+                fetch.assert_called_once()
+            assert [game.id for game in store.public_game_summaries(games)] == games[1:]
+    finally:
+        other.close()
+
+
 def test_catalog_alias_preserves_public_visibility_and_shared_cursors(paginated_api):
     api, store, owner, other, games, _ = paginated_api
     assert api.ok("GET", "/v2/builder/games")["items"]
