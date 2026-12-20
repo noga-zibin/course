@@ -1,5 +1,5 @@
 import {stubEmptyInbox} from './helpers';
-import {expect,test} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createGame,createUser,currentMatchId,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
@@ -72,6 +72,26 @@ test('call history shows relative dates and opens private call details',async({p
   await expect(page.getByRole('dialog').getByTestId('cosmetic-frame-frame-tide')).toBeVisible();
 });
 
+// Room creation is mocked in these journeys. Serve the same room when the
+// transcript opens because the memory server cannot query messenger history.
+async function stubNewConversation(page:Page,room:{id:string;title:string;members:Record<string,string>}){
+  const path='/messenger/rooms/'+room.id;
+  let loaded=false;
+  await page.route('**'+path+'/info',route=>route.fulfill({json:room}));
+  await page.route(new RegExp(path+'(?:[?].*)?$'),async route=>{
+    expect(route.request().method()).toBe('GET');
+    await route.fulfill({json:{items:[],older:null,room}});
+    loaded=true;
+  });
+  return ()=>loaded;
+}
+
+async function checkNewConversation(page:Page){
+  await expect(page.getByText('Send the first message or invite the group to a game.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('Messaging requires query storage',{exact:true})).toHaveCount(0);
+}
+
 test('chat creation requires another player and sends each recipient once',async({page,request})=>{
   const account=await createUser(request,uniqueName('Chat player'));
   await loginAs(page,account);
@@ -85,9 +105,9 @@ test('chat creation requires another player and sends each recipient once',async
       document.documentElement.dataset.sharedUrl=data.url;
     }});
   });
-  await page.route('**/messenger/rooms',route=>route.fulfill({json:{
-    id:'test-room',title:'',members:{[account.id]:'Chat player','other-player':'Other player'},
-  }}));
+  const room={id:'test-room',title:'',members:{[account.id]:'Chat player',friend:'My friend',opponent:'Previous player'}};
+  const historyLoaded=await stubNewConversation(page,room);
+  await page.route('**/messenger/rooms',route=>route.fulfill({json:room}));
   await page.goto('/portal#chats');
   await page.getByRole('button',{name:'New chat',exact:true}).click();
   await expect(page.getByText('My friend',{exact:true})).toBeVisible();
@@ -107,11 +127,17 @@ test('chat creation requires another player and sends each recipient once',async
   await search.fill('Previous player');
   await page.getByRole('button',{name:'Select',exact:true}).click();
   await expect(open).toBeEnabled();
+  const remove=page.getByRole('button',{name:'Remove',exact:true});
+  await remove.scrollIntoViewIfNeeded();
+  await expect(remove).toBeInViewport({ratio:1});
+  await expect(open).toBeInViewport({ratio:1});
   const [submitted]=await Promise.all([
     page.waitForRequest(request=>new URL(request.url()).pathname==='/messenger/rooms'&&request.method()==='POST'),
     open.click(),
   ]);
   expect(submitted.postDataJSON().members).toEqual(['friend','opponent']);
+  await expect.poll(historyLoaded).toBe(true);
+  await checkNewConversation(page);
 });
 
 test('Google contact import retries an interrupted upload and shows matched contacts',async({page,request})=>{
@@ -190,6 +216,7 @@ test('Google contact import retries an interrupted upload and shows matched cont
 });
 
 test('opening your own chat link explains who to send it to without accepting or reporting it', async ({page,request})=>{
+  await stubEmptyInbox(page);
   const sender=await createUser(request,uniqueName('Invite sender'));
   await loginAs(page,sender);
   const unexpected:string[]=[];
@@ -222,10 +249,13 @@ test('a shared user link adds a friend and opens their conversation', async ({pa
   const owner=await createUser(request,uniqueName('Link recipient'));
   const friend=await createUser(request,uniqueName('Link sender'));
   await loginAs(page,owner);
-  await page.route('**/messenger/rooms',route=>route.fulfill({json:{
-    id:'test-room',title:'',members:{[owner.id]:owner.display_name,[friend.id]:friend.display_name},
-  }}));
+  await stubEmptyInbox(page);
+  const room={id:'test-room',title:'',members:{[owner.id]:owner.display_name,[friend.id]:friend.display_name}};
+  const historyLoaded=await stubNewConversation(page,room);
+  await page.route('**/messenger/rooms',route=>route.fulfill({json:room}));
   await page.goto('/user/'+friend.user_code);
+  await expect.poll(historyLoaded).toBe(true);
+  await checkNewConversation(page);
   await expect(page.getByText(friend.display_name,{exact:true}).first()).toBeVisible();
   const people=await request.get('/messenger/people',{headers:{'X-User-Id':owner.id,'X-User-Password':owner.password}});
   expect(await people.json()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
@@ -421,9 +451,11 @@ test('a single friend code previews the player before opening a direct chat',asy
   const friend=await createUser(request,uniqueName('Code sender'));
   await loginAs(page,me);
   const people=()=>request.get('/messenger/people',{headers:{'X-User-Id':me.id,'X-User-Password':me.password}}).then(r=>r.json());
+  const room={id:'direct-room',title:'',members:{[me.id]:me.display_name,[friend.id]:friend.display_name}};
+  const historyLoaded=await stubNewConversation(page,room);
   await page.route('**/messenger/rooms',route=>{
     expect(route.request().postDataJSON().members).toEqual([friend.id]);
-    return route.fulfill({json:{id:'direct-room',title:'',members:{[me.id]:me.display_name,[friend.id]:friend.display_name}}});
+    return route.fulfill({json:room});
   });
   await page.goto('/portal#chats');
   await page.getByRole('button',{name:'New chat',exact:true}).click();
@@ -433,6 +465,8 @@ test('a single friend code previews the player before opening a direct chat',asy
   await expect(page.getByRole('button',{name:'Start chat',exact:true})).toBeEnabled();
   expect(await people()).not.toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
   await page.getByRole('button',{name:'Start chat',exact:true}).click();
+  await expect.poll(historyLoaded).toBe(true);
+  await checkNewConversation(page);
   await expect(page.getByTestId('chat-bar').getByRole('button',{name:friend.display_name,exact:true})).toBeVisible();
   expect(await people()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
