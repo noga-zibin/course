@@ -232,12 +232,19 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await expect(button('Audio call')).toBeEnabled();
   await expect(button('Video call')).toBeEnabled();
   await expect(limit).toHaveCount(0);
+  // Short desktop viewports can still be scrolled down to the eighth row.
+  await button('Audio call').scrollIntoViewIfNeeded();
+  await expect(button('Audio call')).toBeInViewport({ratio:1});
+  await expect(button('Video call')).toBeInViewport({ratio:1});
   await button('Unblock').scrollIntoViewIfNeeded();
   await expect(button('Unblock')).toBeInViewport({ratio:1});
   await button('More contacts').scrollIntoViewIfNeeded();
   await expect(button('More contacts')).toBeInViewport({ratio:1});
   await button('More contacts').click();
-  await expect(page.getByText('Invitee 51',{exact:true})).toBeVisible();
+  const lastContact=page.getByText('Invitee 51',{exact:true});
+  await expect(lastContact).toBeVisible();
+  await lastContact.scrollIntoViewIfNeeded();
+  await expect(lastContact).toBeInViewport({ratio:1});
 });
 
 test('earlier conversation history, emoji and attachment viewers including recoverable errors',async({page,request})=>{
