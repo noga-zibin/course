@@ -249,7 +249,7 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
       await page.getByRole('textbox',{name:label,exact:true}).fill(identifier);
     }
     const started=page.waitForRequest(req=>new URL(req.url()).pathname===`/auth/${method}/start`);
-    const resend=page.getByRole('button',{name:'Use another address or resend',exact:true});
+    const resend=page.getByRole('button',{name:method==='phone'?'Phone number · Change':'Use another address or resend',exact:true});
     await page.getByRole('button',{name:'Send code',exact:true}).click().then(()=>showFully(resend));
     expect((await started).postDataJSON()).toEqual(method==='phone'?{phone_number:identifier,delivery_method:'sms'}:{email:identifier});
     const code=page.getByRole('textbox',{name:'Verification code',exact:true});
@@ -583,10 +583,10 @@ test('an emailed account link returns to the requesting player',async({page,requ
   await selectDrawerItem(page,'account');
   const confirmation=await openLinkConfirmation(page);
   await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
-  await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
-  await page.getByRole('textbox',{name:'Email',exact:true}).fill('linked@example.test');
-  await page.getByRole('button',{name:'Email me a sign-in link',exact:true}).click();
-  await expect(page.getByText(/Check your email for your sign-in link/)).toBeVisible();
+  await showLinkMethod(page,'Email');
+  const magic=page.getByRole('button',{name:'Email me a sign-in link',exact:true});
+  await page.getByRole('textbox',{name:'Email',exact:true}).fill('linked@example.test').then(()=>showFully(magic));
+  await magic.click().then(()=>showFully(page.getByText(/Check your email for your sign-in link/)));
   await page.goto('about:blank');
   await page.goto('/portal#link-email=email-proof');
   const email=page.getByText('linked@example.test',{exact:true});
