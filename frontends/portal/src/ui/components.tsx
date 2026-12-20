@@ -178,7 +178,7 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
   const shade=[styles.modalShade,drawer&&{direction:'ltr' as const,alignItems:'flex-start' as const,padding:0},fullScreen&&{padding:0},fullScreen&&hideHeader&&{backgroundColor:colors.background},!drawer&&bottomClearance?{paddingBottom:bottomClearance}:undefined];
   return avoidKeyboard&&Platform.OS!=='web'?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':'height'} style={shade}>{content}</KeyboardAvoidingView>:<View style={shade}>{content}</View>;
 }
-export function Dialog({visible,title,children,onClose,onDismiss,wide,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,drawerFooter}: {visible:boolean;title:string;children:ReactNode;onClose?:()=>void;onDismiss?:()=>void;wide?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode}) {
+export function Dialog({visible,fixedBody,title,children,onClose,onDismiss,wide,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,drawerFooter}: {visible:boolean;fixedBody?:boolean;title:string;children:ReactNode;onClose?:()=>void;onDismiss?:()=>void;wide?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode}) {
   const id=useRef(Symbol('dialog')).current,captureView=useRef<React.ComponentRef<typeof View>>(null),report=useNativeBugReport();
   useLayoutEffect(()=>{if(visible&&!reporting)return registerDialog(id,captureView);},[visible,reporting,id]);
   // Web fade-out keeps focusable controls mounted after close, including when
@@ -189,7 +189,7 @@ export function Dialog({visible,title,children,onClose,onDismiss,wide,reporting,
       <View ref={captureView} collapsable={false} style={{flex:1}}>
         <View style={{flex:1}} accessibilityElementsHidden={Boolean(report&&!reporting)} importantForAccessibility={report&&!reporting?'no-hide-descendants':'auto'}>
           <DialogContent drawerFooter={drawerFooter} title={title} onClose={onClose} wide={wide} drawer={drawer} headerAction={headerAction}
-            avoidKeyboard={reporting||(fullScreen&&hideHeader&&Platform.OS==='ios')} scrollBody={!reporting&&!fullScreen}
+            avoidKeyboard={fixedBody||reporting||(fullScreen&&hideHeader&&Platform.OS==='ios')} scrollBody={!fixedBody&&!reporting&&!fullScreen}
             fullScreen={fullScreen} hideHeader={hideHeader} bottomClearance={bottomClearance}>{children}</DialogContent>
         </View>
         {Platform.OS!=='web'&&report&&!reporting&&<View style={[StyleSheet.absoluteFill,{zIndex:2147483646,elevation:99}]}>{report.content}</View>}

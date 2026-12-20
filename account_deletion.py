@@ -356,6 +356,7 @@ def _query_step(platform, ref, revoked=None):
             store.delete_user(account_id)
             store.raw_put(store.ref("users", account_id), None)
             store.raw_put(store.ref("cleanup", "users:" + account_id), None)
+        store.raw_put(store.ref("personal_agents", account_id), None)
         store.raw_put(store.ref("feedback_limits", account_id), None)
         store.raw_put(store._feedback_target_ref("user", account_id), None)
         store.raw_put(store.ref("bug_report_limits", "user:" + account_id), None)

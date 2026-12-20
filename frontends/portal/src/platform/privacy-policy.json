@@ -62,6 +62,10 @@
     },
     {
       "kind": "paragraph",
+      "text": "With your permission, your personal agent shares requests, recent conversation, notes, game activity and relevant chats, friend activity and board views with OpenAI. Firebase stores recent conversation, preferences and reminders until account deletion or earlier replacement. Web searches require confirmation. You can withdraw sharing in Account on this device."
+    },
+    {
+      "kind": "paragraph",
       "text": "BuildPlay asks before sharing Build conversations and attachments with OpenAI to create or edit games, investigate issues and respond. If you agree, BuildPlay remembers your permission for future messages and conversations from your account on this device. You can withdraw it in Account. The bug reporter asks separately for each manual report, which may include diagnostics. You can remove a screenshot before sending. You can still play and chat if you decline."
     },
     {

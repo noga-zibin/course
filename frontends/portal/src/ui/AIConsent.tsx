@@ -8,6 +8,7 @@ export const reportNotice='Allow BuildPlay to share this report, any screenshot 
 export const feedbackNotice='Allow BuildPlay to share this and future Build conversations and attachments with OpenAI to build games, investigate reports and respond?';
 
 // Unified Build includes feedback, so the former game-only permission cannot cover it.
+export const agentKey=(base:string,id:string)=>'buildplay.ai.personal.openai.v1.'+JSON.stringify([base,id]);
 const buildKey=(base:string,id:string)=>'buildplay.ai.build.openai.v1.'+JSON.stringify([base,id]);
 
 export function useBuildConsent(base:string,id?:string){
@@ -32,8 +33,8 @@ export function useBuildConsent(base:string,id?:string){
   return {authorize,dialog};
 }
 
-export function BuildSharingSettings({base,id}:{base:string;id:string}){
-  const key=buildKey(base,id);
+export function BuildSharingSettings({base,id,agent=false}:{base:string;id:string;agent?:boolean}){
+  const key=agent?agentKey(base,id):buildKey(base,id);
   const [allowed,setAllowed]=useState(false);
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
@@ -44,7 +45,7 @@ export function BuildSharingSettings({base,id}:{base:string;id:string}){
   },[key]);
   if(!allowed&&!failed)return null;
   return <View style={{gap:8}}>
-    {allowed&&<Copy small>{copyText('You allowed BuildPlay to share Build conversations and attachments with OpenAI on this device.')}</Copy>}
+    {allowed&&<Copy small>{copyText(agent?'You allowed your personal agent to share requests and player context with OpenAI on this device.':'You allowed BuildPlay to share Build conversations and attachments with OpenAI on this device.')}</Copy>}
     {failed&&<Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>}
     <Button compact secondary onPress={async()=>{
       try{await removeItem(key);setAllowed(false);setFailed(false);}

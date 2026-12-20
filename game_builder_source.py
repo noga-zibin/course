@@ -28,6 +28,14 @@ class CoreRepository:
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"},
         ).stdout
 
+    def snapshot(self):
+        """Pin the shared builder mirror without a network call on warm reads."""
+        try:
+            commit = self.git("rev-parse", "--verify", CORE_REF).decode("ascii").strip()
+        except (OSError, subprocess.SubprocessError):
+            return self.refresh()
+        return CoreSnapshot(self, commit)
+
     def refresh(self):
         # The mirror has no working tree or local commits. Moving its ref to
         # upstream gives each author a clean equivalent of a rebased checkout.

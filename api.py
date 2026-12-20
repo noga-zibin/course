@@ -3688,6 +3688,8 @@ def create_app(
     install_safety_reports(app)
     from game_platform.game_builder import install as install_game_builder
     install_game_builder(app, codex_user=game_builder_codex_user, origin=game_builder_origin)
+    from game_platform.personal_agent import install as install_personal_agent
+    install_personal_agent(app, game_builder_codex_user)
     app.include_router(router)
     from game_platform.scaling_api import install as install_scaling_api
     install_scaling_api(app)

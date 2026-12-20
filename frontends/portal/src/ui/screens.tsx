@@ -16,6 +16,7 @@ import {MatchOutcome} from './MatchOutcome';
 import {GameInstructions} from './GameInstructions';
 import {walkthroughOf} from '../game/walkthrough';
 import {matchGameName} from './match-game';
+import {AgentTeaser} from './PersonalAgent';
 import {GameSearch} from './GameSearch';
 import {CatalogCovers, CoversContext, GameCover} from './GameCover';
 import {matchKind, matchSection, multiplayerMatches, singlePlayerMatches, type MatchSection} from './match-kind';
@@ -175,7 +176,7 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
 
 function GameCardSeparator() {return <View style={{width:GAME_CARD_GAP}}/>;}
 
-export function Catalog({viewport}: {viewport: CatalogViewport}) {
+export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:()=>void}) {
   const {p,navigate,openAccount} = useApp(), t=useText();
   const settings=p.presentation;
   const favoritesReady=!p.account||settings?.showFavorites===false||p.savedGamesReady;
@@ -189,6 +190,7 @@ export function Catalog({viewport}: {viewport: CatalogViewport}) {
   useEffect(()=>()=>covers.close(),[covers]);
   useEffect(()=>viewport.subscribe(covers.schedule),[viewport,covers]);
   return <CoversContext.Provider value={covers}>
+    {onAgent&&<AgentTeaser open={onAgent}/>}
     <Copy muted>{copyText('Play against computers, pass the device, or invite friends.')}</Copy>
     {settings?.showSearch!==false&&<GameSearch/>}
     {!p.account && settings?.showWelcome!==false && <Card><Title small>{t('ui.auth.welcome','Make yourself at home')}</Title><Copy muted>{t('ui.portal.login_note','Log in or continue as a guest to create and join matches.')}</Copy><Row><Button onPress={openAccount}>{t('ui.auth.log_in','Log in / continue as guest')}</Button><Copy small muted>{copyText('Your account keeps every match saved in the cloud.')}</Copy></Row></Card>}

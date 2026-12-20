@@ -49,6 +49,7 @@ import type {InAppNotification,Match} from './core/types';
 import {isSinglePlayerMatch} from './ui/match-kind';
 import {useNotificationDelivery} from './ui/useNotificationDelivery';
 import {NotificationInbox, NotificationItem, NotificationPrompt} from './ui/Notifications';
+import {PersonalAgent} from './ui/PersonalAgent';
 import {PortalDrawerItems,ToolbarLinks,TrustedDrawerItems} from './ui/PortalHeader';
 import {useMatchHistory,type MatchHistoryController} from './ui/matchHistory';
 import {matchPath,portalPath,usePageHistory} from './ui/pageHistory';
@@ -85,7 +86,7 @@ function AppLoginHandoff({session, accountName, onLogin, complete}: {
   </Card>;
 }
 
-type HeaderNavigation={feedback:(id:string)=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
+type HeaderNavigation={agent:()=>void;feedback:(id:string)=>void;games:()=>void;account:()=>void;notifications:()=>void;store:()=>void};
 function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,closeMatchChat,headerNavigation,p,boardVisible,matchFocused,matchMenuOpen,onOpenMatchMenu,onCloseMatchMenu,threadHeader,onThreadHeader,history}: {toolbar:(onBack:()=>void,canGoBack:boolean)=>React.ReactNode;loginRequired:boolean;localOnly:boolean;openMatchChat:()=>void;matchChatOpen:boolean;closeMatchChat:()=>void;headerNavigation:React.RefObject<HeaderNavigation|null>;p:ReturnType<typeof usePortal>;boardVisible:boolean;matchFocused:boolean;matchMenuOpen:boolean;onOpenMatchMenu:()=>void;onCloseMatchMenu:()=>void;threadHeader:boolean;onThreadHeader:(active:boolean)=>void;history:MatchHistoryController}) {
   // The signed-in user's theme choice (account setting) restyles the
   // portal: applyTheme swaps the shared palette and rebuilds the shared
@@ -119,8 +120,10 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const [call,setCall]=useState<(Call & {owner:string;participants:number})|null>(null);
   const [callControlsHeight,setCallControlsHeight]=useState(0);
   const [endedCalls,setEndedCalls]=useState<{scope:string;ids:ReadonlySet<string>}|null>(null);
+  const [agent,setAgent]=useState<{scope:string;discovery:boolean}|null>(null);
+  const [activeRoom,setActiveRoom]=useState('');
   const chatScope=JSON.stringify([p.baseUrl,p.account?.id]);
-  useEffect(()=>{setCall(null);setIncomingCall(null);},[chatScope]);
+  useEffect(()=>{setAgent(null);setActiveRoom('');setCall(null);setIncomingCall(null);},[chatScope]);
   // OAuth callbacks and magic links hand the session back on the web: a
   // buildplay-auth postMessage to this window, or the stored response the
   // handoff page leaves in shared device storage before returning to the portal.
@@ -625,7 +628,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     onCloseMatchMenu();showHeaderDialog(destination);
   };
   const menuDismissed=()=>{const destination=menuDestination;setMenuDestination(null);showHeaderDialog(destination);};
-  React.useImperativeHandle(headerNavigation,()=>({feedback:openFeedback,games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
+  React.useImperativeHandle(headerNavigation,()=>({agent:()=>setAgent({scope:chatScope,discovery:false}),feedback:openFeedback,games:()=>navigate('games'),account:()=>openHeaderDialog('account'),notifications:()=>openHeaderDialog('inbox'),store:()=>navigate('store')}));
   const navigationProps={
     onCalls:()=>navigate('calls'),onGames:()=>navigate('games'),onMatches:()=>navigate('matches'),onDailySeed:()=>navigate('daily-seed'),onStreak:()=>navigate('streak'),onLeaderboard:()=>navigate('leaderboard'),onRecord:()=>navigate('record'),onBuild:()=>navigate('build'),onChats:()=>{if(fullChats)setShareSession(n=>n+1);navigate('chats');},
   };
@@ -691,6 +694,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     });
   };
   const recordChatRoom=useCallback((id:string)=>{
+    setActiveRoom(id);
     pageHistory.write(portalPath(id?'chat='+encodeURIComponent(id):'chats'));
   },[pageHistory.write]);
   const chatView=screen==='chats'&&Chats&&<Chats key={shareSession} fill={fullChats} onRoomChange={recordChatRoom} onPageBack={goBack} menu={fullChats&&width<CHAT_SPLIT_WIDTH?{onVisibilityChange:onThreadHeader,open:onOpenMatchMenu,expanded:matchMenuOpen,count:menuBadgeCount(p)}:undefined} shared={shared?.items} removeShared={removeShared} revealSharedDraft={revealSharedDraft} readable={destinationVisible} pickGame={pickGame} initialRoom={chat} friend={friend} friendCode={friendCode} openInvite={openInvite} onCall={enterCall} endedCalls={endedCalls?.scope===chatScope?endedCalls.ids:undefined}/>;
@@ -739,7 +743,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     {pendingInvite&&!p.account&&invitePreview?.usable&&<Card><Title small>{copyText('You’re invited to play')}</Title><Copy muted>{copyText('Log in or continue as a guest to join this match.')}</Copy><Row><Button onPress={()=>setAccount(true)}>{copyText('Log in to join')}</Button><Button secondary onPress={()=>{p.actions.watchInvite();clearInvite();replaceMatchRoute(invitePreview.match);}}>{copyText('Watch match')}</Button></Row></Card>}
     {!p.ready || loadingInvite || loadingMatchLink ? <View style={s.loading}><ActivityIndicator size="large" color={colors.accent}/><Copy muted>{loadingInvite?copyText('Loading match invitation…'):copyText("Loading BuildPlay…")}</Copy></View>
       : MatchStage ? <MatchStage focused={Platform.OS==='web'&&matchFocused} openChat={openMatchChat} chat={matchChat} closeChat={closeMatchChat} invitePrompt={Boolean(pendingInvite&&invitePreview?.usable)} menuOpen={boardVisible&&matchMenuOpen} onCloseMenu={onCloseMatchMenu} menuHeader={drawerItems} menuExtras={extras} menuFooter={trustedItems} history={history} onMenuDismissed={menuDismissed}/>
-      : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <Catalog viewport={catalogViewport} />
+      : screen==='games' ? p.selectedGameId ? <GameDetail viewportHeight={Math.max(0,detailViewportHeight-2*detailPadding)} /> : <Catalog viewport={catalogViewport} onAgent={p.personalAgent&&p.account?()=>setAgent({scope:chatScope,discovery:true}):undefined} />
       : Calls ? <Calls key={chatScope} readable={destinationVisible} onCall={enterCall} onMessage={openConversation}/>
       : Store ? <Store key={chatScope}/>
       : screen==='daily-seed' ? <DailySeedPage/>
@@ -776,7 +780,9 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
           onParticipants={count=>setCall(current=>current?.id===call.id&&current.owner===call.owner&&current.participants!==count
             ? {...current,participants:count}:current)}
           play={()=>{setPickGame(v=>v+1);openConversation(call.room);}}/>}
-        {!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
+        {agent?.scope===chatScope&&p.personalAgent&&p.account&&<PersonalAgent key={chatScope} screen={screen} room={activeRoom||chat}
+          discovery={agent.discovery} close={()=>setAgent(null)} openChat={openConversation}/>}
+        {!agent&&!publicPage&&!matchMenuOpen&&!account&&!inbox&&!incomingCall&&!call&&<NotificationPrompt/>}
         {inbox!==null&&<NotificationInbox visible={inbox} onClose={()=>setInbox(false)} onOpen={openNotification}/>}
       </>}
       {AccountDialog&&<AccountDialog visible={accountVisible} required={loginRequired}
@@ -884,6 +890,7 @@ export default function App() {
   const toolbar=(onBack:()=>void,canGoBack:boolean)=>!embedded&&!loginRequired&&!threadHeader&&!matchChatOpen&&!dialogCount&&<BugButton toolbarLinks={reportControls=><ToolbarLinks account={p.account} baseUrl={p.baseUrl} ready={p.ready} unread={p.unreadNotifications}
         centered={centerToolbar} turnStatus={centerToolbar?matchStatus:undefined} clock={centerToolbar?turnClock:undefined}
         reportControls={reportControls}
+        onAgent={p.personalAgent&&p.account?()=>headerNavigation.current?.agent():undefined}
         onMatchChat={boardVisible?openMatchChat:undefined}
         onBack={onBack} canGoBack={canGoBack} onGames={()=>headerNavigation.current?.games()}
         onAccount={()=>headerNavigation.current?.account()} onNotifications={()=>headerNavigation.current?.notifications()} onStore={()=>headerNavigation.current?.store()}/>} menuLabel={copyText(boardVisible?'Match menu':'Menu')} onMenuPress={p.ready?toggleMatchMenu:undefined} menuExpanded={matchMenuOpen} menuCount={menuBadgeCount(p)}

@@ -1,0 +1,156 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {Pressable,ScrollView,View,useWindowDimensions} from 'react-native';
+import {randomUUID} from 'expo-crypto';
+import {portal} from '../core';
+import {getItem,setItem} from '../platform/storage';
+import {copyText} from '../platform/i18n';
+import {AgentMark} from './AgentMark';
+import {agentKey} from './AIConsent';
+import {Button,Copy,Dialog,Field,Notice,Row,colors} from './components';
+import {useApp,type Portal,type Screen} from './context';
+
+type Suggestion={kind:string;id:string;token:string;text?:string;label?:string;count?:number;minutes?:number;interval?:number};
+type Conversation={history:{role:string;text:string}[];busy:boolean;version:string|null;action:Suggestion|null};
+const navigation=['page','game','match','chat'];
+const labels:Record<string,string>={web:'Search the web',send:'Send message',move:'Play move',save:'Add to favorites',unsave:'Remove from favorites',remind:'Set reminder',cancel:'Stop reminder'};
+
+function context(p:Portal,screen:string,room:string){
+  const m=screen==='match'?p.selectedMatch:null,g=p.game;
+  const board=m?{id:m.id,game_id:m.game_id,move_count:m.move_count,status:m.status,
+    turn:m.turn_of_player_indices,players:m.players.map(({user_id,player_index})=>({user_id,player_index})),
+    state:m.state,move_schema:g?.game_schemas?.move}:undefined;
+  const data={screen,room:screen==='chats'?room:undefined,locale:p.locale,game:p.selectedGameId,
+    title:g?.name,description:g?.description?.slice(0,2000),board};
+  if(JSON.stringify(data).length>32000&&board)board.move_schema=undefined;
+  if(JSON.stringify(data).length>32000&&board)board.state=undefined;
+  return JSON.stringify(data);
+}
+
+export function AgentTeaser({open}:{open:()=>void}){
+  return <Pressable accessibilityRole="button" testID="agent-teaser" onPress={open}
+    style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:12,padding:14,borderRadius:16,
+      backgroundColor:pressed?colors.raised:colors.surface,borderWidth:1,borderColor:colors.border})}>
+    <AgentMark size={44}/>
+    <View style={{flex:1,gap:3}}>
+      <Copy style={{fontWeight:'800',color:colors.purple}}>{copyText('What should we play?')}</Copy>
+      <Copy small>{copyText('Chat with your personal agent to find games you’ll like and explore BuildPlay.')}</Copy>
+    </View>
+    <Copy style={{fontSize:24,color:colors.purple}}>›</Copy>
+  </Pressable>;
+}
+
+export function PersonalAgent({discovery,screen,room,close,openChat}:{
+  discovery:boolean;screen:string;room:string;close:()=>void;openChat:(id:string)=>void;
+}){
+  const {p,navigate,openGame,openMatch}=useApp();
+  const key=agentKey(p.baseUrl,p.account!.id);
+  const [allowed,setAllowed]=useState<boolean|null>(null),[draft,setDraft]=useState('');
+  const [state,update]=useState<Conversation|null>(null),[error,setError]=useState(''),[status,setStatus]=useState('');
+  const [working,setWorking]=useState(false);
+  const scroll=useRef<ScrollView>(null),active=useRef(true),submitted=useRef<string|null>(null);
+  const {height}=useWindowDimensions();
+  const request=p.actions.messengerRequest;
+  const current=()=>active.current&&portal.getSnapshot().account?.id===p.account?.id&&portal.getSnapshot().baseUrl===p.baseUrl;
+  const fail=(e:unknown)=>setError(e instanceof Error?e.message:copyText('Please try again.'));
+  useEffect(()=>{
+    active.current=true;
+    void getItem(key).then(value=>setAllowed(value==='allowed'),()=>setAllowed(false));
+    return ()=>{active.current=false;};
+  },[key]);
+  async function decide(action:Suggestion,accept:boolean){
+    setWorking(true);setError('');
+    try{
+      await request('POST','/personal-agent/decision',{token:action.token,accept});
+      if(!current())return;
+      update(old=>old&&({...old,action:null}));
+      if(!accept)return;
+      const {id,kind}=action;
+      if(kind==='web'){
+        if(await getItem(key)!=='allowed'){setAllowed(false);return;}
+        if(!current())return;
+        update(await request('POST','/personal-agent',{message:action.text,consent:true,web:true}));
+        return;
+      }
+      if(navigation.includes(kind)){
+        close();
+        if(kind==='game')await openGame(id);
+        else if(kind==='match')await openMatch(id);
+        else if(kind==='chat')openChat(id);
+        else navigate(id as Screen);
+        return;
+      }
+      if(kind==='move'){
+        const live=portal.getSnapshot();
+        if(screen!=='match'||live.selectedMatch?.id!==id||live.selectedMatch.move_count!==action.count||live.replayIndex!==null)
+          throw new Error(copyText('Return to the live board and ask for a new move.'));
+        await p.actions.submitMove(JSON.parse(action.text!));
+        close();return;
+      }
+      if(kind==='send')await p.actions.queueChat(id,randomUUID(),action.text!);
+      if(kind==='save'||kind==='unsave')await p.actions.saveGame(id,kind==='save');
+      setStatus(copyText(kind==='send'?'Message queued.':kind==='remind'?'Reminder set.':kind==='cancel'?'Reminder stopped.':'Favorites updated.'));
+    }catch(e){fail(e);}finally{setWorking(false);}
+  }
+  useEffect(()=>{
+    if(!allowed||state&&!state.busy)return;
+    let done=false;
+    const timer=setTimeout(async()=>{
+      try{
+        const result:Conversation=await request('GET','/personal-agent');
+        if(done||!current())return;
+        if(state&&result.version!==state.version&&result.version!==null&&result.busy){update({...state});return;}
+        update(result);
+        if(result.action&&submitted.current===result.version&&navigation.includes(result.action.kind)){
+          submitted.current=null;
+          await decide(result.action,true);
+        }
+      }catch(e){if(!done)fail(e);}
+    },state?1800:0);
+    return ()=>{done=true;clearTimeout(timer);};
+  },[allowed,state]);
+  async function send(){
+    if(!draft.trim()||working||!state||state.busy)return;
+    setWorking(true);setError('');setStatus('');
+    try{
+      if(await getItem(key)!=='allowed'){setAllowed(false);return;}
+      if(!current())return;
+      const result:Conversation=await request('POST','/personal-agent',{message:draft.trim(),context:context(p,screen,room),consent:true});
+      submitted.current=result.version;update(result);setDraft('');
+    }catch(e){fail(e);}finally{setWorking(false);}
+  }
+  const suggestion=state?.action;
+  const greeting=discovery?'Want help finding a game? Tell me what you like, or who you’re playing with.':
+    screen==='match'?'Want a hint, a rules explanation, or help choosing your next move?':'What would you like to do? I can find a game, check on friends, or help with a match.';
+  return <Dialog visible title={copyText('Personal agent')} onClose={close} headerAction={<AgentMark/>} fixedBody>
+    {allowed===false?<View style={{gap:16}}>
+      <Copy>{copyText('Allow BuildPlay to share your requests, conversation, saved notes, game activity and relevant chats, friends and match views with OpenAI? The agent can search the web for public information.')}</Copy>
+      <Copy small muted>{copyText('BuildPlay saves recent conversation and preferences in your account. You can ask me to forget preferences. Change sharing in Account on this device.')}</Copy>
+      <Row><Button secondary onPress={close}>{copyText('Cancel')}</Button>
+        <Button onPress={async()=>{try{await setItem(key,'allowed');setAllowed(true);setError('');}catch(e){fail(e);}}}>{copyText('Allow and continue')}</Button></Row>
+    </View>:allowed&&<View style={{height:Math.min(520,height*.62),flexShrink:1,gap:12}}>
+      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10,paddingEnd:6}}
+        onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:false})}>
+        {state?.history.map((item,index)=><View key={index} style={{maxWidth:'92%',padding:12,borderRadius:15,
+          alignSelf:item.role==='user'?'flex-end':'flex-start',backgroundColor:item.role==='user'?colors.selectedBackground:colors.raised}}>
+          <Copy selectable>{item.text}</Copy></View>)}
+        {(!state?.history.length||discovery&&!submitted.current)&&<Copy>{copyText(greeting)}</Copy>}
+        {state?.busy&&<Copy muted accessibilityLiveRegion="polite">{copyText('Thinking…')}</Copy>}
+        {suggestion&&<View style={{gap:8,borderWidth:1,borderColor:colors.purple,borderRadius:12,padding:12}}>
+          <Copy>{copyText(labels[suggestion.kind]||'Open')} {suggestion.kind==='web'?'':suggestion.label||suggestion.id}</Copy>
+          {suggestion.text&&<Copy selectable>{suggestion.text}</Copy>}
+          {suggestion.kind==='remind'&&<Copy>{copyText('In {v0} minutes',{v0:suggestion.minutes})}
+            {!!suggestion.interval&&copyText(' · Every {v0} minutes',{v0:suggestion.interval})}</Copy>}
+          <Row><Button compact disabled={working} onPress={()=>decide(suggestion,true)}>{copyText('Confirm')}</Button>
+            <Button compact secondary disabled={working} onPress={()=>decide(suggestion,false)}>{copyText('Dismiss')}</Button></Row>
+        </View>}
+        {!!status&&<Copy accessibilityLiveRegion="polite">{status}</Copy>}
+      </ScrollView>
+      <View style={{flexDirection:'row',gap:8,alignItems:'flex-end'}}>
+        <View style={{flex:1}}><Field label={copyText('Message')} value={draft} maxLength={3000} editable={!working}
+          placeholder={copyText('Ask me anything…')} onChangeText={setDraft} onSubmitEditing={send}/></View>
+        <Button disabled={!state||working||state.busy||!draft.trim()} onPress={send}>{copyText('Send')}</Button>
+      </View>
+    </View>}
+    {!!error&&<View><Notice error>{error}</Notice>{allowed&&<Button secondary onPress={()=>{setError('');update(null);}}>{copyText('Refresh')}</Button>}</View>}
+  </Dialog>;
+}

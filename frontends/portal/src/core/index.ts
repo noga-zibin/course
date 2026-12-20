@@ -844,7 +844,7 @@ export class PortalStore {
         this.categoryCarousels=result.catalog_carousels===true;
         this.patch({
           presentation:presentation(result.portal), analyticsAvailable:result.portal_analytics===true,
-          messengerAvailable:this.messengerDelta, supportsSavedContacts:result.saved_contacts===true,
+          messengerAvailable:this.messengerDelta, personalAgent:result.personal_agent===true, supportsSavedContacts:result.saved_contacts===true,
           ...(!this.categoryCarousels && {gameCategories: [], categoryGames: {}}),
         });
       };
