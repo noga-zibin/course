@@ -19,8 +19,7 @@ export async function showFully(control: Locator) {
 
 // Exiting marks are hidden from accessibility before the SVG stops painting
 // them. Inspect the board itself, including while input is inert during a send.
-export async function expectPaintedMarks(page:Page,count:number){
-  const stage=page.getByTestId('game-stage');
+export async function expectPaintedMarks(page:Page,count:number,stage=page.getByTestId('game-stage')){
   // Observe both conditions in one render. An exiting piece loses its
   // label before its ghost disappears, even when the new count is zero.
   await expect.poll(()=>stage.evaluate(node=>({

@@ -415,11 +415,14 @@ test('full localized instructions remain available between public turns, at game
   await expect(page.locator('html')).toHaveAttribute('lang','ar');await page.getByRole('button',{name:sharedCopy['Close dialog'].ar,exact:true}).click();
   await expect(page.getByTestId('game-instructions')).toContainText(created.translations.ar.game_logic_rules);
   await expect(page.getByTestId('game-instructions')).toContainText(created.translations.ar.game_ui_rules);
-  await page.getByTestId('game-detail-walkthrough').click();
   const caption=page.getByTestId('walkthrough-text');
   const steps=created.walkthrough.steps;
+  const walkthrough=page.getByTestId('walkthrough-stage');
+  await page.getByTestId('game-detail-walkthrough').click()
+    .then(()=>expect(walkthrough.locator('svg').first()).toBeVisible());
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[0].text]);
-  await page.getByTestId('walkthrough-next').click();
+  await page.getByTestId('walkthrough-next').click()
+    .then(()=>expectPaintedMarks(page,1,walkthrough));
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[1].text]);
   await expect(caption).toBeInViewport({ratio:1});
   await expect(page.getByTestId('walkthrough-stage')).toBeVisible();
@@ -428,7 +431,9 @@ test('full localized instructions remain available between public turns, at game
   await expect(page.locator('html')).toHaveAttribute('lang','en');await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
   await expect(page.getByTestId('game-instructions')).not.toContainText(created.translations.ar.game_logic_rules);
-  await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();
+  const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
+  await showFully(pass);
+  await pass.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   await expect(page.getByTestId('game-stage')).toBeVisible();
   const boardBounds=await page.getByTestId('game-stage').boundingBox();await ensureMatchMenuOpen(page);
   const savedStatus=page.getByText('Saved in the cloud',{exact:true});
@@ -445,7 +450,8 @@ test('full localized instructions remain available between public turns, at game
       await page.getByRole('button',{name:'Close dialog',exact:true}).click();
     }
     await ensureMatchMenuClosed(page);
-    const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click();await expect(target).toHaveCount(0);
+    const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click().then(()=>expectPaintedMarks(page,index+1));
+    await expect(target).toHaveCount(0);
   }
   await ensureMatchMenuOpen(page);
   const outcome=page.getByTestId('match-outcome');
@@ -455,11 +461,13 @@ test('full localized instructions remain available between public turns, at game
   const svg=await page.getByTestId('game-stage').locator('svg').first().elementHandle();
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_ui_rules);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();expect(await svg!.evaluate(node=>node===document.querySelector('[data-testid="game-stage"] svg'))).toBe(true);
-  await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click();await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
+  await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
   await ensureMatchMenuOpen(page);
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
   await expect(page.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(outcome).toHaveText('Player 1 won');
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(outcome).toHaveText('Player 1 won');
+  await showFully(outcome);
 });
 
 test('a delayed browser Back response cannot replace newer Matches navigation',async({page,request})=>{
