@@ -26,10 +26,13 @@ async function move(request:APIRequestContext,user:any,matchId:string,cell:numbe
 }
 async function openWithRecentGame(page:Page){
   await stubAccountCatalog(page.context());
-  await page.goto('/portal');
-  const cover=page.getByTestId('recentGames').getByRole('img').first();
-  await cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
-  await expect(cover).toBeInViewport();
+  const recent=page.getByTestId('recentGames');
+  const cover=recent.getByRole('img').first();
+  await page.goto('/portal').then(async()=>{
+    await page.getByTestId('daily-seed-card').locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
+    await showFully(recent).then(()=>cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode()));
+  });
+  await expect(cover).toBeInViewport({ratio:1});
 }
 async function openInboxEntry(page:Page,id:string){
   const entry=page.getByTestId('notification-'+id);
@@ -237,31 +240,34 @@ test('the Matches page acknowledges only visible turns and leaves both games pla
 });
 
 test('a free rematch starts with both players and the opponent can open it from the inbox',async({page,request})=>{
-  const alice=await createUser(request,uniqueName('Rematch host')),bob=await createUser(request,uniqueName('Rematch recipient'));
+  const alice=await createUser(request,'Rematch host'),bob=await createUser(request,'Rematch recipient');
   const match=await createMatch(request,bob,await createGame(request,uniqueName('Rematch game')));await acceptInvite(request,bob,alice,match.id);
   for(const [index,cell]of [0,3,1,4,2].entries()){
     const moved=await request.post(`/matches/${match.id}/moves`,{headers:headers(index%2?bob:alice),data:{move:{cell},expected_move_count:index}});expect(moved.ok(),await moved.text()).toBeTruthy();
   }
   const requester=await page.context().newPage();
-  await loginAs(requester,alice);await requester.goto(`/portal#match=${match.id}`);
+  await loginAs(requester,alice);await requester.goto(`/portal#match=${match.id}`)
+    .then(()=>expect(requester.getByTestId('game-stage').locator('g[aria-label="X"]')).toHaveCount(3));
   const created=requester.waitForResponse(response=>response.request().method()==='POST'&&
     new URL(response.url()).pathname===`/matches/${match.id}/rematch`);
   await requester.getByTestId('match-menu-button').click();
   const rematchButton=requester.getByRole('dialog',{name:'Match menu',exact:true}).getByRole('button',{name:'Play again',exact:true});
+  await showFully(requester.getByTestId('match-details').getByRole('heading').first());
   await showFully(rematchButton);
-  await rematchButton.click();
+  await rematchButton.click().then(()=>expect(requester.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   const rematch=await created;expect(rematch.ok()).toBeTruthy();const next=await rematch.json();
   expect(next.status).toBe('ongoing');
   expect(next.players.map((player:any)=>player.user_id)).toEqual([alice.id,bob.id]);
   await expect(requester).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await requester.close();
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='rematch_started');expect(entry).toBeTruthy();
-  await loginAs(page,bob);await page.goto('/portal');await selectDrawerItem(page,'notifications');
+  await loginAs(page,bob);await openWithRecentGame(page);await selectDrawerItem(page,'notifications');
   await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
   expect((await inbox(request,bob)).items.some((item:any)=>item.id===entry.id)).toBe(false);
+  await expect(page.getByTestId('history-status')).toContainText(alice.display_name);
   await move(request,alice,next.id,0,0);
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled();
 });
@@ -348,7 +354,7 @@ test('the inbox updates automatically, keeps one named opponent update per match
   await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'notifications');
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();await expect(rows).toHaveCount(0);
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.reload();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.reload().then(()=>expect(availableCell).toBeEnabled());
   await expect(availableCell).toBeInViewport({ratio:1});
   await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'notifications');
