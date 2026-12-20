@@ -1,6 +1,6 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {expect,test} from '@playwright/test';
-import {checkDrawer,createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
+import {showFully,checkDrawer,createUser,E2E_ADMIN_HEADERS,expectReplyAboveKeyboard,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
 test('feedback conversation can be reopened from its notification',async({baseURL,page,request})=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
@@ -177,7 +177,8 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
     items:events.slice(Number(new URL(route.request().url()).searchParams.get('after')))}}));
   await loginAs(page,user);
   await page.setViewportSize({width:390,height:844});
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const attention=page.waitForResponse('**/users/me/attention');
   await checkDrawer(page,async()=>{
     await attention;
@@ -205,9 +206,14 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
   const decline=page.getByRole('button',{name:'Decline',exact:true});
   await expect(decline).toBeInViewport();
   await expect(page.getByRole('textbox',{name:'Reply',exact:true})).toHaveCount(0);
+  const original=page.getByText('Full report about sign-in.',{exact:true});
+  await showFully(original);
+  await expect(original).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Requested by · Alex'}).click();
   await expect(page.getByRole('link',{name:'alex@example.test'})).toHaveAttribute('href','mailto:alex@example.test');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await showFully(decline);
+  await expect(decline).toBeInViewport({ratio:1});
   await decline.click();
   await expect(page.getByText('No feedback awaiting approval.')).toBeVisible();
   expect(choices).toEqual([{decision:'approved',version:timestamp},{decision:'declined',version:timestamp}]);

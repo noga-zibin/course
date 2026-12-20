@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {createUser,loginAs,selectDrawerItem,uniqueName} from './helpers';
+import {createUser,loginAs,selectDrawerItem,showFully} from './helpers';
 import {test,expect,type Page,type APIRequestContext} from '@playwright/test';
 
 const headers=(user:any)=>({'X-User-Id':user.id,'X-User-Password':user.password});
@@ -13,6 +13,10 @@ async function expectBalance(page:Page,amount:number){
   const balance=page.getByRole('dialog').getByText(new RegExp(' · '+amount+' tokens$'));
   await expect(balance).toBeVisible();
   await balance.scrollIntoViewIfNeeded();
+  await expect(balance).toBeInViewport({ratio:1});
+  const deletion=page.getByRole('button',{name:'Request account deletion',exact:true});
+  await deletion.scrollIntoViewIfNeeded();
+  await expect(deletion).toBeInViewport({ratio:1});
   await expect(balance).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
 }
@@ -40,7 +44,7 @@ test('a retained verified session claims a real daily reward once and retains it
 });
 
 test('a retained guest session receives no daily reward or daily claim requests',async({page,request})=>{
-  const user=await createUser(request,uniqueName('Daily reward guest'));
+  const user=await createUser(request,'Daily reward guest with a long display name');
   const claims:string[]=[];page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/auth/daily-login')claims.push(request.url());});
   await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));await expectBalance(page,0);
   await page.reload().then(()=>waitForAccountCatalog(page));await expectBalance(page,0);
@@ -60,7 +64,7 @@ test('My record only fetches account data when signed in', async ({page, request
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(recordRequests).toEqual([]);
 
-  const user = await createUser(request, uniqueName('My record guest'));
+  const user = await createUser(request, 'My record guest with a long display name');
   await loginAs(page, user);
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const loaded = page.waitForResponse(response => new URL(response.url()).pathname === '/me/record');
@@ -70,4 +74,11 @@ test('My record only fetches account data when signed in', async ({page, request
   expect(await response.json()).toMatchObject({display_name: user.display_name});
   await expect(page.getByText('Win rate', {exact: true})).toBeVisible();
   expect(recordRequests).toContain('GET');
+  const firstTier=page.getByTestId('pass-tier-first-match');
+  await showFully(firstTier);
+  await expect(firstTier).toBeInViewport({ratio:1});
+  await expect(firstTier.getByText('Locked',{exact:true})).toBeInViewport({ratio:1});
+  const empty=page.getByText('No games played yet.',{exact:true});
+  await showFully(empty);
+  await expect(empty).toBeInViewport({ratio:1});
 });
