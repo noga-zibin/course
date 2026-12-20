@@ -9,7 +9,7 @@ test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Cloud save checks require a disposable loopback server.');
 });
 
-for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline turns through restart and resumes from cloud on another device (${source})`,async({page,request,context,browser,baseURL},info)=>{
+for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline turns through restart and resumes from cloud on another device (${source})`,async({page,request,context,browser,baseURL,isMobile,hasTouch},info)=>{
   test.setTimeout(90000);
   const owner=await createUser(request,uniqueName('Cloud handoff owner'));
   const stranger=await createUser(request,uniqueName('Cloud handoff stranger'));
@@ -43,7 +43,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   expect((await (await request.get(`/matches/${id}`)).json()).single_player_state).toBeNull();
   expect((await request.get(`/matches/${id}`,{headers:headers(stranger)})).status()).toBe(200);
   expect((await request.post(`/matches/${id}/join`,{headers:headers(stranger)})).ok()).toBeFalsy();
-  const other=await browser.newContext({baseURL,viewport:page.viewportSize()!});
+  const other=await browser.newContext({baseURL,viewport:page.viewportSize()!,isMobile,hasTouch});
   try{
     const second=await other.newPage();await loginAs(second,owner);await second.goto(`/portal#match=${id}`);await ensureMatchMenuOpen(second);
     await expect(second.getByText(/3 moves/)).toBeVisible();
@@ -61,7 +61,7 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   }finally{await other.close();}
 });
 
-test('a spectator can watch a cloud-saved computer match via its share button',async({page,request,browser})=>{
+test('a spectator can watch a cloud-saved computer match via its share button',async({page,request,browser,isMobile,hasTouch})=>{
   const owner=await createUser(request,uniqueName('Cloud computer owner'));
   await loginAs(page,owner);await page.goto('/portal#local');
   await page.getByRole('button',{name:'Practice with a computer',exact:true}).click();
@@ -89,7 +89,7 @@ test('a spectator can watch a cloud-saved computer match via its share button',a
   await ensureMatchMenuClosed(page);
   await expect(page.getByRole('status').filter({hasText:'Invite link copied.'})).toBeVisible();
   await expect(page.getByRole('alert').filter({hasText:'Invite link copied.'})).toHaveCount(0);
-  const spectator=await browser.newPage();
+  const spectator=await browser.newPage({viewport:page.viewportSize()!,isMobile,hasTouch});
   try{
     await loginAs(spectator,await createUser(request,uniqueName('Cloud computer spectator')));
     await spectator.goto(page.url());

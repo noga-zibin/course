@@ -1,4 +1,4 @@
-import {test as base, type Page} from '@playwright/test';
+import {test as base, type Browser, type BrowserContext, type Page} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -7,7 +7,7 @@ const directory=path.resolve(__dirname,'../../../evidence');
 const totals:any={};
 const linked=new Map<string,Set<string>>();
 const seen=new Set<string>();
-let current:Page|undefined;
+let current:{browser:Browser; primary:BrowserContext; existing:Set<BrowserContext>}|undefined;
 let number=0;
 
 function accumulate(report:any){
@@ -23,8 +23,10 @@ function accumulate(report:any){
   }
 }
 export const test=base.extend<{evidence:void}>({
-  evidence:[async({page},use,info)=>{
-    current=page;seen.clear();number=0;
+  evidence:[async({page,browser},use,info)=>{
+    const primary=page.context();
+    current={browser,primary,existing:new Set(browser.contexts())};
+    seen.clear();number=0;
     fs.mkdirSync(directory,{recursive:true});
     await page.context().exposeFunction('__bpCoverage',accumulate);
     await page.context().addInitScript(()=>{
@@ -55,8 +57,20 @@ function local(tab:Page){
 
 export async function visualCheckpoint(line:number){
   if(!current)return;
-  for(const tab of current.context().pages()){
-    if(local(tab))await capture(tab,line);
+  const {browser,primary,existing}=current;
+  for(const context of browser.contexts()){
+    if(context!==primary&&existing.has(context))continue;
+    for(const tab of context.pages()){
+      if(!local(tab))continue;
+      if(context!==primary){
+        // A test-created context has no fixture init script. Collect its
+        // current counters before the journey can close that context.
+        const counts=await tab.evaluate(()=>Object.fromEntries(Object.entries<any>((window as any).__coverage__||{}).map(
+          ([file,{s,f,b}])=>[file,{s,f,b}]))).catch(()=>null);
+        if(counts)accumulate(counts);
+      }
+      await capture(tab,line);
+    }
   }
 }
 
