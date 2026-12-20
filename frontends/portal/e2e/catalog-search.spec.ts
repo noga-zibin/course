@@ -20,6 +20,15 @@ test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Catalog checks require a disposable loopback server.');
 });
 
+async function checkPlayChoices(page:Page){
+  for(const mode of ['computer','online','pass','random']){
+    const card=page.getByTestId('play-'+mode);
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toBeInViewport({ratio:1});
+    await expect(card.getByRole('button')).toBeInViewport({ratio:1});
+  }
+}
+
 async function catalog(page:Page,searchReply?:(prefix:string)=>Promise<void>){
   const queries:string[]=[],invalid:string[]=[],libraryWrites:string[]=[],opens:string[]=[];
   page.on('request',request=>{if(/\/saved-games\//.test(new URL(request.url()).pathname)&&request.method()!=='GET')libraryWrites.push(request.method());});
@@ -79,6 +88,7 @@ test('catalog keeps recent/popular discovery and offers bounded name suggestions
   await expect(alternate).toHaveText('Cobalt Foxtrot (Arctic Fox)');
   await expect(page.getByRole('option')).toHaveCount(1);await search.press('ArrowDown');await search.press('Enter');
   await expect(page.getByRole('heading',{name:'Cobalt Foxtrot',exact:true})).toBeVisible();
+  await checkPlayChoices(page);
   expect(observed.opens).toEqual(['search-fixture-5']);
   expect(observed.invalid).toEqual([]);expect(observed.libraryWrites).toEqual([]);
   await expect(page.getByText('search requires one word prefix of 2 to 24 characters',{exact:true})).toHaveCount(0);
@@ -102,6 +112,7 @@ test('late suggestions cannot replace newer typing and a real suggestion tap ope
     if(info.project.name==='mobile')await page.getByRole('option',{name:'Quartz',exact:true}).tap();
     else await page.getByRole('option',{name:'Quartz',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Quartz',exact:true})).toBeVisible();
+    await checkPlayChoices(page);
     expect(observed.invalid).toEqual([]);
   }finally{release();}
 });
@@ -227,7 +238,9 @@ test('the catalog warms one continuation and fetches deeper pages when browsing'
   }
 
   await lastHeading.scrollIntoViewIfNeeded();
-  await expect(page.getByTestId('category-miscellaneous').getByRole('link')).toBeInViewport();
+  const lastCard=page.getByTestId('category-miscellaneous').getByRole('link');
+  await lastCard.scrollIntoViewIfNeeded();
+  await expect(lastCard).toBeInViewport({ratio:1});
   expect(lowerRows.filter(row=>row==='miscellaneous')).toHaveLength(1);
 });
 
