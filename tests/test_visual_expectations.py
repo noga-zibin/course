@@ -321,12 +321,13 @@ def test_report_only_exceptions_are_known_and_narrow():
                 assert not advisory(size, platform, 'chat-'+stage)
             for name in ('platform-reactions', 'platform-edge-rating_game-vote-down',
                          'platform-saved-bulk_Select_Select_all', 'platform-chat-games_Done',
-                         'platform-chat-draft'):
+                         'platform-chat-draft', 'platform-chat-inbox', 'boards'):
                 assert not advisory(size, platform, name)
 
 
-def test_known_action_exception_cannot_hide_unexpected_failure():
-    from visual_policy import action_advisory
+def test_known_action_exception_cannot_hide_unexpected_failure(monkeypatch):
+    from visual_policy import TARGETS, action_advisory
+    monkeypatch.setitem(TARGETS, ('laptop','android','boards'), 'test only')
     error = {'key':'boards','failure':'decode timed out'}
     assert action_advisory('laptop','android',error,['boards'])
     assert not action_advisory('laptop','android',error,['other'])

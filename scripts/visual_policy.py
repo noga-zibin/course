@@ -10,9 +10,7 @@ import sys
 # Names are the stems used in visual-{size}/changes.json. Keep exceptions
 # as narrow as possible. A diagnostic still needs a reviewed reference.
 TARGETS = {
-    ('phone', 'ios', 'platform-chat-inbox'): 'Simulator banner (50639057075)',
     ('phone', 'ios', 'platform-chat-roster'): 'Simulator banner (50639057075)',
-    ('laptop', 'android', 'boards'): 'Asynchronous PNG decoding (50625528356)',
 }
 
 
