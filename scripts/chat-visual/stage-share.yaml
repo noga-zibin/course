@@ -5,9 +5,11 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     notVisible: 'Close dialog'
     timeout: 30000
-- tapOn: 'Menu'
-# Staging copies fixture files asynchronously. Wait for the enabled button
-# before pressing it, including when XCTest takes longer to refresh its tree.
+- tapOn:
+    text: 'Menu'
+    waitToSettleTimeoutMs: 500
+# Staging copies fixture files asynchronously. The enabled button confirms
+# that the preview is ready after the tap's short settle wait.
 - extendedWaitUntil:
     visible:
       id: 'chat-send-attachment'
