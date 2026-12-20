@@ -327,8 +327,50 @@ def test_guided_retry_finds_legal_continuation_without_changing_recorded_positio
     initial = json.loads(json.dumps(trial.progress))
     assert winning_continuation(trial) == {0: {"choice": True}}
     assert trial.progress == initial
+    class LongTrial(Trial):
+        def apply_move(self, seat, move):
+            if self.progress["ctx"]["move_count"] == 99:
+                return super().apply_move(seat, move)
+            self.progress["ctx"]["move_count"] += 1
+
+        def call(self, callback, state, player, *, ctx, seed):
+            return {"choice": seed == 49 + 99 + 7919}
+
+    long_trial = LongTrial()
+    assert winning_continuation(long_trial) == {}
+    assert winning_continuation(long_trial, policy_only=True) == {"retry_policy": 1}
+    assert long_trial.progress == initial
     trial.progress["attempt"] = 0
     assert winning_continuation(trial) == {}
+
+
+@pytest.mark.parametrize("policy,expected", [(0, 0), (5, 5), (True, None), (6, None), (-1, None)])
+def test_retry_worker_uses_current_failed_scenario_and_only_returns_a_policy(monkeypatch, policy, expected):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from game_platform import ui_authoring as ui
+
+    row = {"revision": 2, "failure": "wrong winner", "ctx": {"move_count": 100},
+           "attempt": 4, "index": 0}
+    store = SimpleNamespace(atomic=nullcontext, raw_get=lambda ref: {"chunks": 1})
+    body = SimpleNamespace(server_code="code", unit_tests={"cases": []}, allowed_player_counts=[2],
+                           all_state_public=True, declarative_ui={}, private="excluded")
+    monkeypatch.setattr(ui.traces, "_read_chunks", lambda *args: json.dumps(row))
+    calls = []
+
+    def simulate(command, **options):
+        assert command[-1] == "--retry-policy" and options["timeout"] == 25
+        data = json.loads(options["input"])
+        assert "private" not in data["body"] and data["attempt"] == 5
+        calls.append(command)
+        return SimpleNamespace(stdout=json.dumps({"retry_policy": policy, "game_id": "ignored"}))
+
+    monkeypatch.setattr(ui.subprocess, "run", simulate)
+    assert ui._long_retry_policy(store, "ref", body, 1) is None
+    assert ui._long_retry_policy(store, "ref", body, 2) == expected
+    row["failure"] = None
+    assert ui._long_retry_policy(store, "ref", body, 2) is None
+    assert len(calls) == 1
 
 
 def test_independent_case_repairs_keep_progress_across_multiple_failures(monkeypatch):

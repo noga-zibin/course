@@ -66,6 +66,10 @@ candidate before guided play. A `review_requested_play` event means the
 reviewer needs the full scenario results. Only a later `review_decision`
 with approval can authorize publication. An interrupted or compacted review
 cannot authorize anything.
+After losing a long win scenario, a bounded worker can search the next
+synthetic seed for a useful move selector. A `retry_search` line reports
+whether it found one. Only the selector number returns. Real UI replay
+must still meet the original scenario goal before approval.
 When a reviewer flags a wrong expectation in a new game's acceptance test,
 an independent tester can correct the assertion after a rules change. The
 host checks the same seed, setup, moves, view queries and explicit gestures.

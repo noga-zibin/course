@@ -224,6 +224,13 @@ def run(work, sock, args):
         tester_interruptions += action == 'tester_interrupted'
         note(action, peak=peak, **fields)
     builder.trace_build = trace
+    from game_platform import ui_authoring
+    select_policy = ui_authoring._long_retry_policy
+    def measured_policy(*a):
+        policy = select_policy(*a)
+        note("retry_search", found=policy is not None)
+        return policy
+    ui_authoring._long_retry_policy = measured_policy
     def render(*a):
         nonlocal previews
         report, images = preview.review_input(*a)

@@ -1,6 +1,8 @@
 """Server-owned declarative play tests for a recorded game submission."""
 
 import json
+import subprocess
+import sys
 import time
 from copy import deepcopy
 
@@ -73,6 +75,7 @@ class Play:
         return self.plan[self.progress["index"]]
 
     def start(self):
+        self.progress.pop("retry_policy", None)
         item = self.current
         human = item.get("human_player_index")
         players = [
@@ -220,10 +223,23 @@ def retry_opening(move, choices, attempt, seat, winner):
     return choices[index]
 
 
-def winning_continuation(runner):
+def _policy_move(runner, variation):
+    trial = runner.progress
+    ctx, seat = trial["ctx"], runner.seat()
+    winner = runner.current["winner"]
+    computer = (variation % 3 == 0 and seat == winner) or (variation % 3 == 2 and seat != winner)
+    callback = "computerMove" if computer else "randomMove"
+    if not runner.logic.has(callback):
+        callback = "randomMove" if computer else "computerMove"
+    seed = (trial["seed"] + ctx["move_count"] + 7919 * variation) % 2**32
+    return runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
+                             ctx=ctx, seed=seed)
+
+
+def winning_continuation(runner, *, policy_only=False):
     """Try bounded selector variations for a simulated pass-and-play retry.
 
-    Return moves, never a result. The recorded play must still realize each move
+    Return moves or a selector number. Recorded play must still realize each move
     through the actual UI and meet the original goal at the original seed.
     """
     progress = runner.progress
@@ -231,33 +247,26 @@ def winning_continuation(runner):
     if winner is None or not progress["attempt"] or progress["ctx"]["move_count"] >= 80:
         return {}
     desired = progress["ctx"]["players"][winner]["id"]
-    deadline = time.monotonic() + 1.5
-    budget = 200
+    deadline = time.monotonic() + (20 if policy_only else 1.5)
+    budget = 3000 if policy_only else 200
+    limit = traces.MAX_MOVES_PER_MATCH if policy_only else 80
     try:
         for variation in range(6):
             trial = runner.progress = {**progress, "ctx": dict(progress["ctx"])}
             moves = {}
             while trial["result"]["turn"] is not None:
-                if budget <= 0 or len(moves) >= 80 or time.monotonic() >= deadline:
+                played = trial["ctx"]["move_count"] - progress["ctx"]["move_count"]
+                if budget <= 0 or played >= limit or time.monotonic() >= deadline:
                     return {}
                 budget -= 1
                 seat = runner.seat()
-                ctx = trial["ctx"]
-                ply = ctx["move_count"]
-                computer = variation % 3 == 0 and seat == winner
-                if variation % 3 == 2:
-                    computer = seat != winner
-                callback = "computerMove" if computer else "randomMove"
-                if not runner.logic.has(callback):
-                    callback = "randomMove" if computer else "computerMove"
-                seed = (trial["seed"] + ply + 7919 * variation) % 2**32
-                move = runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
-                                         ctx=ctx, seed=seed)
-                moves[ply] = move
+                move = _policy_move(runner, variation)
+                if not policy_only:
+                    moves[trial["ctx"]["move_count"]] = move
                 runner.apply_move(seat, move)
             outcome = trial["result"].get("outcome") or {}
             if outcome.get("kind") == "win" and desired in outcome.get("winner_ids", []):
-                return moves
+                return {"retry_policy": variation} if policy_only else moves
     except (ValueError, GameLogicError, InvalidMoveError):
         # The normal guided path supplies diagnostics for the actual move.
         return {}
@@ -271,7 +280,8 @@ def suggest_events(body, progress, *, diagnostic=None):
     runner = Play(body, deepcopy(progress))
     scenario = runner.progress["index"]
     desired_winner = runner.current.get("winner")
-    plan = winning_continuation(runner) if diagnostic is not None else {}
+    policy = progress.get("retry_policy") if diagnostic is not None and desired_winner is not None else None
+    plan = winning_continuation(runner) if diagnostic is not None and policy is None else {}
     events = []
     while len(events) < MAX_PLAY_EVENTS:
         trial = runner.progress
@@ -294,13 +304,16 @@ def suggest_events(body, progress, *, diagnostic=None):
             callback = "randomMove" if callback == "computerMove" else "computerMove"
         area = "rules"
         try:
-            if move_number in plan:
+            if policy is not None:
+                move = _policy_move(runner, policy)
+            elif move_number in plan:
                 move = plan[move_number]
             else:
                 move = runner.logic.call(callback, trial["result"]["state"], ctx["players"][seat]["id"],
                                          ctx=ctx, seed=(trial["seed"] + move_number) % 2**32)
             view = trial["message"]["view"]
-            if move_number not in plan and not round_number and desired_winner is not None and isinstance(view, dict):
+            if (policy is None and move_number not in plan and not round_number
+                    and desired_winner is not None and isinstance(view, dict)):
                 choices = view.get("legal_moves")
                 move = retry_opening(move, choices, trial["attempt"], seat, desired_winner)
                 if move_number == 0:
@@ -310,7 +323,8 @@ def suggest_events(body, progress, *, diagnostic=None):
             # If the search already found another offered legal move, use
             # that path only when a fresh batch would otherwise stall. Replay
             # still checks every event and the original scenario goal.
-            alternatives = view.get("legal_moves") if not events and not plan and isinstance(view, dict) else None
+            alternatives = (view.get("legal_moves") if not events and not plan and policy is None
+                            and isinstance(view, dict) else None)
             path = scene_event(runner.ui, trial["message"], frame, move, alternatives=alternatives,
                                budget=180, depth=MAX_PLAY_EVENTS - len(events), return_path=True,
                                diagnose=diagnostic is not None and not events)
@@ -334,9 +348,40 @@ def suggest_events(body, progress, *, diagnostic=None):
     return events
 
 
+def _long_retry_policy(store, ref, body, revision):
+    """Search outside the transaction. Only a selector number crosses back."""
+    from game_platform.game_builder_worker import environment
+
+    with store.atomic():
+        row = store.raw_get(ref)
+        if not row or row.get("complete") or row.get("game_id"):
+            return None
+        prior = json.loads(traces._read_chunks(store, ref, row["chunks"]))
+    if (prior["revision"] != revision or not prior.get("failure") or prior["ctx"]["move_count"] < 80
+            or scenarios(body)[prior["index"]].get("winner") is None):
+        return None
+    data = {"body": {key: getattr(body, key) for key in (
+        "server_code", "unit_tests", "allowed_player_counts", "all_state_public", "declarative_ui")},
+            "index": prior["index"], "attempt": prior["attempt"] + 1}
+    try:
+        result = subprocess.run([sys.executable, "-m", "game_platform.ui_authoring", "--retry-policy"],
+                                input=json.dumps(data).encode(), env=environment(), timeout=25,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
+        answer = json.loads(result.stdout)
+        policy = answer.get("retry_policy") if isinstance(answer, dict) else None
+        if type(policy) is int and 0 <= policy < 6:
+            return policy
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def play(store, submission, body, payload, *, target_revision=None):
     ref = progress_ref(store, submission["id"])
     events = [event.model_dump(exclude_none=True) for event in payload.events]
+    policy = None
+    if submission.get("defer_publication") and payload.restart and not events:
+        policy = _long_retry_policy(store, ref, body, payload.revision)
     with store.atomic():
         row = store.raw_get(ref)
         if row is None:
@@ -365,6 +410,8 @@ def play(store, submission, body, payload, *, target_revision=None):
                     raise ValueError("Send restart without events")
                 progress["attempt"] += 1
                 runner.start()
+                if policy is not None:
+                    progress["retry_policy"] = policy
             else:
                 applied = runner.events(events)
             progress["revision"] += 1
@@ -375,3 +422,17 @@ def play(store, submission, body, payload, *, target_revision=None):
     if events:
         response["events_applied"] = applied
     return progress, response
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--retry-policy"]:
+    from types import SimpleNamespace
+    from game_platform.game_builder_worker import restrict
+
+    restrict(cpu_seconds=15)
+    request = json.load(sys.stdin)
+    candidate = SimpleNamespace(**request["body"])
+    search = Play(candidate, {"index": request["index"], "attempt": request["attempt"]})
+    # Simulation only. The recorded path always runs with per-call isolation.
+    search.logic = ContractLogic(candidate.server_code, candidate.unit_tests, isolate_calls=False)
+    search.start()
+    print(json.dumps(winning_continuation(search, policy_only=True)))
