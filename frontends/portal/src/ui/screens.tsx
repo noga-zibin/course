@@ -400,6 +400,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
 
 type MatchSelection = {
   selecting: boolean;
+  eligibleIds: ReadonlySet<string>;
   selected: ReadonlySet<string>;
   toggle: (id: string) => void;
   selectMany: (ids: string[]) => void;
@@ -488,14 +489,26 @@ function MatchCarousel({matches,local=false,testID,turnLabels}: {matches: Match[
   return <ScrollView testID={testID} horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:6}}>{matches.map(match=><MatchCard key={match.id} match={match} local={local} carousel turnLabels={turnLabels}/>)}</ScrollView>;
 }
 
-function LocalMatchCarousels() {
-  const {p}=useApp();
+function SelectSection({matches}:{matches:Match[]}) {
   const selection=useContext(MatchSelectionContext);
-  const saved=singlePlayerMatches(p.myMatches,p.localMatches);
-  const groups=[{id:'computer-local-matches',title:copyText('Play against the computer'),kind:'computer'},{id:'pass-local-matches',title:copyText('Pass and play'),kind:'pass_and_play'}];
-  return <>{groups.map(group=>{const matches=saved.filter(match=>matchKind(match)===group.kind);return matches.length?<View key={group.id} testID={group.id} style={{gap:12}}><Row><Title small>{group.title}</Title>{selection?.selecting&&<Button secondary compact onPress={()=>selection.selectMany(matches.filter(match=>!p.deletingMatchIds?.includes(match.id)&&matchBulkEligible(match,true,bulkIdentity(true,{accountId:p.account?.id}))).map(match=>match.id))}>{copyText('Select all')}</Button>}</Row><MatchCarousel matches={matches} local testID={`${group.id}-carousel`}/></View>:null;})}</>;
+  if(!selection?.selecting)return null;
+  const ids=matches.map(match=>match.id).filter(id=>selection.eligibleIds.has(id));
+  if(!ids.length)return null;
+  return <Button secondary compact onPress={()=>selection.selectMany(ids)}>{copyText('Select all')}</Button>;
 }
 
+function LocalMatchCarousels() {
+  const {p}=useApp();
+  const saved=singlePlayerMatches(p.myMatches,p.localMatches);
+  const groups=[{id:'computer-local-matches',title:copyText('Play against the computer'),kind:'computer'},{id:'pass-local-matches',title:copyText('Pass and play'),kind:'pass_and_play'}];
+  return <>{groups.map(group=>{
+    const matches=saved.filter(match=>matchKind(match)===group.kind);
+    return matches.length?<View key={group.id} testID={group.id} style={{gap:12}}>
+      <Row><Title small>{group.title}</Title><SelectSection matches={matches}/></Row>
+      <MatchCarousel matches={matches} local testID={`${group.id}-carousel`}/>
+    </View>:null;
+  })}</>;
+}
 
 function deletionResult(deleted:number, failures:number) {
   if(failures===1)return deleted===1
@@ -520,7 +533,7 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
   const toggle=(id:string)=>setSelected(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next;});
   const selectMany=(ids:string[])=>setSelected(previous=>{const next=new Set(previous);for(const id of ids)next.add(id);return next;});
   const exitSelecting=()=>{setSelecting(false);setSelected(new Set());};
-  const selection:MatchSelection={selecting,selected,toggle,selectMany};
+  const selection:MatchSelection={selecting,selected,toggle,selectMany,eligibleIds:new Set(eligible.map(target=>target.match.id))};
   const single=bulkConfirm?.length===1?bulkConfirm[0]:null;
   const leaving=single&&!single.local&&single.match.status!=='over';
   const counts=bulkConfirm&&!single?breakdownByKind(bulkConfirm):null;
@@ -557,7 +570,7 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
         const matches=groups[section];
         return <View key={section} style={{gap:12}}>
           <Row><Title small>{sectionTitle(section)} · {matches.length}</Title>
-            {selecting&&<Button secondary compact onPress={()=>selectMany(matches.filter(match=>matchBulkEligible(match,false,cloudIdentity)).map(match=>match.id))}>{copyText('Select all')}</Button>}
+            <SelectSection matches={matches}/>
           </Row>
           {matches.length?<MatchCarousel matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>:<Empty>{copyText("No matches here yet.")}</Empty>}
         </View>;

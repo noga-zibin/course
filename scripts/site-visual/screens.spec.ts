@@ -298,6 +298,8 @@ test('select matches in each state and check the batch confirmation before cance
   await expect(page.getByText('Result unavailable',{exact:true})).toHaveCount(0);
   const boxes=page.getByRole('checkbox',{name:'Select match'});
   await expect(boxes).toHaveCount(3);
+  // Global plus the three populated sections. Opponent’s turn is empty.
+  await expect(button('Select all')).toHaveCount(4);
   for(const match of matches){
     const row=page.getByTestId('match-card-'+match.id);
     await row.scrollIntoViewIfNeeded();
@@ -312,6 +314,8 @@ test('select matches in each state and check the batch confirmation before cance
   await button('Delete selected (3)').click();
   await expect(page.getByText('Only the matches loaded on this screen are included.')).toBeInViewport();
   await page.getByRole('dialog').getByRole('button',{name:'Close dialog'}).click();
+  await expect(button('Delete selected (3)')).toBeEnabled();
+  await expect(page.getByRole('checkbox',{name:'Select match',checked:true})).toHaveCount(3);
   await button('Cancel').click();
   await button('Delete all').click();
   await expect(button('Delete 3 matches')).toBeEnabled();
