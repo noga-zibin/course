@@ -170,19 +170,31 @@ for(const status of ['ranked','started','not_played','rejected']){
     // behind the rankings independent of the other shards.
     await stubMemberCatalog(page);
     const result=await stubDailyChallenge(page,status);
+    const previousDay=new Date(Date.parse(challengeGame.date)-86400000).toISOString().slice(0,10);
     await page.route('**/daily-seed/leaderboard?day=*',route=>{
-      const yesterday=route.request().url().endsWith('yesterday');
-      return route.fulfill({json:{...challengeGame,finalized:yesterday,entries:yesterday?
-        [{...result,user_id:'me',display_name:'Ada',is_caller:true}]:[]}});
+      const yesterday=new URL(route.request().url()).searchParams.get('day')==='yesterday';
+      const date=yesterday?previousDay:challengeGame.date;
+      const entries=status==='ranked'?[{...result,user_id:'me',display_name:'Ada',is_caller:true,
+        prize_tokens:yesterday?result.prize_tokens:0}]:[];
+      return route.fulfill({json:{...challengeGame,date,finalized:yesterday,entries}});
     });
     await page.goto('/portal#daily-seed').then(()=>expectDailyChallengeCover(page));
     await waitForMemberCatalog(page);
     await expectDailyChallengeCover(page);
-    if(status!=='ranked')return;
+    if(status!=='ranked'&&status!=='not_played')return;
     await page.getByRole('button',{name:'Leaderboard',exact:true}).click();
-    await expect(page.getByText('No ranked players yet.')).toBeVisible();
+    const board=page.getByRole('dialog',{name:'Daily Challenge leaderboard'});
+    await expect(board.getByText(challengeGame.game_name+' · '+challengeGame.date,{exact:true})).toBeInViewport({ratio:1});
+    if(status==='not_played'){
+      await expect(page.getByText('No ranked players yet.')).toBeVisible();
+      await page.getByRole('button',{name:'Close dialog'}).click();
+      return;
+    }
+    await expect(board.getByText('#1',{exact:true})).toBeInViewport({ratio:1});
     await page.getByRole('button',{name:'Day: Yesterday',exact:true}).click();
     await expect(page.getByText(/Final — prizes paid/)).toBeVisible();
+    await expect(board.getByText(challengeGame.game_name+' · '+previousDay+' · Final — prizes paid',{exact:true})).toBeInViewport({ratio:1});
+    await expect(board.getByText('+'+result.prize_tokens,{exact:true})).toBeInViewport({ratio:1});
     await page.getByRole('button',{name:'Close dialog'}).click();
   });
 }
