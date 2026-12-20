@@ -1023,8 +1023,11 @@ user namespace restrictions. The existing `buildplay-audits.slice` must
 already be installed. Use the [operator readiness check](docs/build-once.md)
 after provisioning. There is no unsandboxed fallback.
 
-Only the lead can run Python or Node on a serialized copy of its own draft
-with selected scratch files. SVG and image conversion and PDF text extraction
+The lead can run Python or Node on a serialized copy of its own draft
+with selected scratch files. Consulted mechanics, server, client and testing
+specialists may compute on their own provided fields up to three times each,
+within the same request budget and without access to the lead's scratch
+files. Independent reviewers and acceptance testers have no such runtime. SVG and image conversion and PDF text extraction
 use the same isolation. Each call receives a new dynamic identity, private
 namespaces, a fresh 32 MiB tmpfs with 512 inodes and a read-only runtime.
 The sandbox has no host checkout, home, credentials, process filesystem

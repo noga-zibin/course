@@ -886,3 +886,33 @@ def test_large_checklist_keeps_sections_provisional_until_full_replay(monkeypatc
     assert reports == [(7, "first", False), (8, "incompatible", False),
                        (15, "incompatible", False), (15, "fixed", False), (15, "fixed", True)]
     assert build.prior_findings[0]["tester_uncertainties"] == ["Check the uncommon branch"]
+
+
+def test_computation_is_scoped_to_consulted_specialist_inputs():
+    calls = []
+
+    def respond(instructions, prompt, **options):
+        if not options['tools']:
+            assert 'research' in instructions or options['security_review']
+            assert not options.get('call_tool')
+            return '{"answer":"none"}'
+        assert [spec['name'] for spec in options['tools']] == ['run_draft_code']
+        ask = options['call_tool']
+        args = {"runtime": "node", "source": "console.log(draft)"}
+        for name in ("patch_draft", "inspect_asset", "read_scratch_file", "test_game"):
+            assert 'error' in ask(name, {})
+        assert 'error' in ask('run_draft_code', dict(args, save_as="new"))
+        for _ in range(3):
+            assert ask('run_draft_code', args) == {"output": "ok"}
+        assert 'error' in ask('run_draft_code', args)
+        return '{"answer":"computed"}'
+
+    build = host(respond)
+    build.compute = lambda args, fields: calls.append(fields) or {"output": "ok"}
+    draft = {"server_code": "rules", "declarative_ui": {"ui_code": "ui"}, "extra": "private"}
+    build.consult("server", "logic", draft)
+    build.consult("client", "presentation", draft)
+    build.consult("research", "research", draft)
+    build.specialist("review", "", {}, team.VERDICT)
+    assert calls == [{"server_code": "rules"}] * 3 + [
+        {"server_code": "rules", "declarative_ui": {"ui_code": "ui"}}] * 3

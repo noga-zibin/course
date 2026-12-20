@@ -436,7 +436,8 @@ REPAIR_GUIDANCE = (
     "actions together satisfy a prerequisite. Repair the shared predicate rather than adding "
     "an exception for the example. Reuse the same predicate for all ways of offering and accepting "
     "the action. For tentative selections verify the exact submission before enabling any shortcut. "
-    "Check the reported failure, a neighboring legal route and a near miss in test_javascript. "
+    "Use simulate_draft for a saved failing position and run_draft_code to compare alternatives. "
+    "Check the reported failure, a neighboring legal route and a near miss. "
     "For private decisions vary only hidden values and confirm identical public options. "
     "For a projection leak preserve accurate internal history and private move handles. "
     "Redact in view_for and other outward projections. Check every affected viewer. "
@@ -1389,6 +1390,7 @@ changes call request_game_approval unless the host supplied approval for that ex
         else:
             author_tools = [entry for entry in author_tools if entry["name"] not in CORE_TOOLS]
         lab = diagnostics.Diagnostics()
+        team.compute = lab.compute
         lab_specs = diagnostics.tools(tool)
         lab_names = {spec["name"] for spec in lab_specs} - {"search_core"}
         author_tools.extend(spec for spec in lab_specs if core or spec["name"] != "search_core")
@@ -2500,7 +2502,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                                 + PATCH_GUIDANCE + "Read server_code and unit_tests from read_game_draft if needed. "
                                 "Edit original fields only. Return only new or changed state_fields and view_fields "
                                 "with definition as a JSON object encoded as a string. Leave move_variants empty "
-                                "unless replacing all variants. Check the correction in test_javascript. "
+                                "unless replacing all variants. To replay a bot failure in simulate_draft use "
+                                "the reported seed and selector, e.g. let r=start; while(r.turn && r.ply<20) "
+                                "r=yield {bot:'randomMove'}; return r; adjust the stopping ply. "
+                                "Inspect the failing branch before changing it. Check the correction in test_javascript. "
                                 + RULE_BODY_BINDINGS, RULE_REPAIR)
                     if (phase == 1 and corrections >= 2 and not str(exc).startswith("No edits applied.")
                             and diagnostic.get("reason") not in {

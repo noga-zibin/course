@@ -138,6 +138,12 @@ class Diagnostics:
             return {**info, "revision": revision}, updated
         return info, None
 
+    def compute(self, args, fields):
+        self.charge("run_draft_code")
+        if args["runtime"] not in ("python", "node"):
+            raise ValueError("Choose python or node.")
+        return sandbox.run(args["runtime"], args["source"], fields, {})
+
     def execute(self, name, args, draft, scratch):
         if name == "inspect_draft":
             return self.inspect(draft, args)

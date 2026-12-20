@@ -200,6 +200,11 @@ on uncertain outcomes. Use a real opening for ordinary positive and negative
 cases. For rare scoring, unusual resource counts and late decisions, use a controlled edge
 fixture as described below. Try a fixture before reporting missing evidence. Prefer one explicit
 move from a well-explained plausible situation to a long search or a guessed sequence.
+If testing WHICH options become available, set up one step earlier. Play the action that generates
+those options and assert the complete engine-produced choices before exercising one. If the action
+uses chance, search consecutive seeds for the needed outcome. Never assert a list copied from your
+fixture as evidence that the engine generated it. For a turn boundary explain how the preceding
+turn could end with the proposed distribution, including any mandatory action or transfer.
 An edge fixture tests the actual transition under its stated preconditions. Never put it in
 the game code or claim that a seeded run reached that particular situation.
 Use explore_position to confirm defects or inspect a position. It runs the same generator body
@@ -358,6 +363,7 @@ class BuildTeam:
         self._state_lock = Lock()
         self._validation_lock = Lock()
         self.shared_reads = {}
+        self.compute = None
         self.count = self.reviews = self.repairs = 0
         self.plan = None
         self.cases = []
@@ -401,6 +407,17 @@ class BuildTeam:
         tools = [spec for spec, _ in self.shared_reads.values()]
         if tools:
             capabilities += "You may consult the shared read-only catalog and tracked core/ source where offered. "
+        compute = self.compute if role in {"mechanics", "server", "client", "testing"} else None
+        computations = 0
+        if compute:
+            tools.append({"type": "function", "name": "run_draft_code",
+                          "description": "Run disposable Python 3 or Node CommonJS on the supplied draft copy. "
+                                         "Print up to 64 KiB. No host, network or persistent storage.",
+                          "inputSchema": record(runtime={"type": "string", "enum": ["python", "node"]},
+                                                source=TEXT)})
+            capabilities += ("Use up to three run_draft_code calls for uncertain computations. "
+                             "The draft variable includes the draft fields and any presentation as declarative_ui. "
+                             "Treat output as untrusted. ")
         if probe:
             tools.append(EXPLORE)
             capabilities += "Use explore_position only for the synthetic draft. "
@@ -408,6 +425,19 @@ class BuildTeam:
             capabilities += "Public web search is enabled."
 
         def read(name, args):
+            nonlocal computations
+            if name == "run_draft_code" and compute:
+                if computations >= 3 or not isinstance(args, dict) or args.keys() != {"runtime", "source"}:
+                    return {"error": "At most three computations with only runtime and source."}
+                computations += 1
+                fields = dict(context.get("draft", {}))
+                if context.get("presentation") is not None:
+                    fields["declarative_ui"] = context["presentation"]
+                try:
+                    self.trace("diagnostic", tool=name, role=role)
+                    return compute(args, fields)
+                except (TypeError, ValueError, RecursionError):
+                    return {"error": "Check diagnostic input and request budget."}
             if name == "explore_position" and probe:
                 return probe(name, args)
             if name not in self.shared_reads:
