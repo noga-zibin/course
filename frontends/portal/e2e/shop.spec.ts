@@ -297,7 +297,8 @@ test('partial catalogs retain the required collection size and show an initial f
   await loginAs(page,await createUser(request,'Shop fallback'));
   await page.route('**/store/cosmetics',route=>route.fulfill({json:[]}));
   await page.route('**/users/me/store/collections',route=>route.fulfill({json:{collections:[],verification_required:false}}));
-  await page.goto('/portal#store');
+  const emptyCatalog=page.getByText('No items found.',{exact:true});
+  await page.goto('/portal#store').then(()=>expect(emptyCatalog).toBeInViewport({ratio:1}));
   await openMore(page,'Collections');
   const card=page.getByTestId('store-collection-snow-day');
   await card.scrollIntoViewIfNeeded();
