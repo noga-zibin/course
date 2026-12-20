@@ -59,8 +59,12 @@ test('players can read Privacy offline from the translated account dialog',async
   await page.getByRole('button',{name:copy.Privacy.fr,exact:true}).click();
   const content=page.getByTestId('privacy-policy-content');
   await expect(page.getByRole('heading',{name:(copy as Record<string,Record<string,string>>)['Privacy Policy for BuildPlay'].fr,exact:true})).toBeVisible();
-  await expect(content).toContainText((copy as Record<string,Record<string,string>>)['How we use it'].fr);
-  await expect(content).toContainText((copy as Record<string,Record<string,string>>)[retention].fr);
+  const phrases=copy as Record<string,Record<string,string>>;
+  for(const source of ['How we use it',retention]){
+    const section=content.getByText(phrases[source].fr,{exact:true});
+    await section.scrollIntoViewIfNeeded();
+    await expect(section).toBeInViewport({ratio:1});
+  }
   await page.getByRole('button',{name:copy['Close dialog'].fr,exact:true}).last().click();
   await expect(content).toHaveCount(0);
   await expect(page.getByRole('button',{name:copy.Privacy.fr,exact:true})).toBeVisible();

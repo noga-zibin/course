@@ -74,8 +74,17 @@ test('practice leaves an existing random-opponent request waiting', async ({page
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/matches/random-opponent');
   await page.getByTestId('play-random').getByRole('button', {name: 'Random opponent', exact: true}).click();
   const lobby = await (await queued).json();
-  await page.getByRole('button', {name: 'Play against the computer', exact: true}).click();
+  const browse = page.getByRole('button', {name: 'Play another game', exact: true});
+  const practice = page.getByRole('button', {name: 'Play against the computer', exact: true});
+  await browse.scrollIntoViewIfNeeded();
+  await expect(browse).toBeInViewport({ratio:1});
+  await expect(practice).toBeInViewport({ratio:1});
+  // Fix the local seat so the gallery compares the same opening position.
+  await page.evaluate(()=>{Math.random=()=>0;});
+  await practice.click();
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
+  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toHaveAttribute('aria-disabled','false');
+  await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
   const stillWaiting = await request.get(`/matches/${lobby.id}`, {
     headers: {'X-User-Id': player.id, 'X-User-Password': player.password},
   });
