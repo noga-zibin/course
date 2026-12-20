@@ -65,15 +65,15 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await expect(button('Import Google contacts')).toBeEnabled();
 });
 
-async function openRoom(page:Page,account:any,group=false){
+async function openRoom(page:Page,account:any,group=false,now=Date.now()){
   await loginAs(page,account);
   const members={[account.id]:'Me',peer:'Ada',...(group?{other:'Leo'}:{})};
   const room={id:'a'.repeat(64),members,title:group?'Weekend friends':''};
   const thread='/messenger/rooms/'+room.id;
   const items=[
-    {room,sender:'peer',id:'greeting',stamp:Date.now()-3600000,text:'Welcome! https://example.test/',kind:'text'},
-    {room,sender:'peer',id:'call',stamp:Date.now()-500000,text:'',kind:'audio'},
-    {room,sender:'peer',id:'current',stamp:Date.now()-30000,text:'',kind:'video'},
+    {room,sender:'peer',id:'greeting',stamp:now-3600000,text:'Welcome! https://example.test/',kind:'text'},
+    {room,sender:'peer',id:'call',stamp:now-500000,text:'',kind:'audio'},
+    {room,sender:'peer',id:'current',stamp:now-30000,text:'',kind:'video'},
   ];
   await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
   await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
@@ -530,11 +530,12 @@ test('call WebView displays local and remote cameras, compact locations and depa
 });
 
 test('unavailable inbox and thread recover without announcing an empty conversation',async({page,request})=>{
-  const user=await createUser(request,uniqueName('Recovering chat'));
+  const user=await createUser(request,'Chat viewer');
   await loginAs(page,user);
-  await page.setViewportSize({width:393,height:852});
+  const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+  await page.clock.setFixedTime(now);
   const room={id:'c'.repeat(64),title:'',members:{[user.id]:'Sam',peer:'Ada'}};
-  const item={room,sender:'peer',id:'hello',stamp:Date.now()-300000,text:'See you Saturday',kind:'text'};
+  const item={room,sender:'peer',id:'hello',stamp:now-300000,text:'See you Saturday',kind:'text'};
   let inboxReady=false,roomReady=false;
   const text=(value:string)=>page.getByText(value,{exact:true});
   await page.route('**/messenger/acknowledge',route=>route.fulfill({json:{ok:true}}));
@@ -566,8 +567,9 @@ test('unavailable inbox and thread recover without announcing an empty conversat
 });
 
 test('direct chat and call profiles show the same public badges, outfit and current match',async({page,request})=>{
-  const user=await createUser(request,uniqueName('Profile viewer'));
-  await page.setViewportSize({width:393,height:852});
+  const user=await createUser(request,'Sam');
+  const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+  await page.clock.setFixedTime(now);
   const room={id:'a'.repeat(64),title:'',members:{[user.id]:'Me',peer:'Ada'}};
   // The in-memory server has no live presence service. Enable the same
   // capability as the hosted client and supply the two players locally.
@@ -587,15 +589,18 @@ test('direct chat and call profiles show the same public badges, outfit and curr
     const dialog=page.getByRole('dialog').last();
     await expect(dialog.getByTestId('cosmetic-frame-frame-tide')).toBeInViewport({ratio:1});
     await expect(dialog.locator('.bp-name.effect-sunset')).toHaveText('Ada');
+    await expect(dialog.getByTestId('cosmetic-frame-frame-tide').getByTestId('player-picture').locator('img'))
+      .toHaveAttribute('src',/shop\/ant\.png/);
+    await expect(dialog.getByTestId('profile-backdrop-image').locator('img')).toHaveAttribute('src',/woodland\.png/);
     await expect(dialog.getByText(/First match/)).toBeInViewport({ratio:1});
     await expect(dialog.getByText(/First victory/)).toBeInViewport({ratio:1});
     await expect(dialog.getByRole('button',{name:'Watch Tic-tac-toe'})).toBeInViewport({ratio:1});
   };
-  await openRoom(page,user);
+  await openRoom(page,user,false,now);
   await page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true}).click();
   await verifyProfile();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  const call={room,sender:'peer',id:'previous',stamp:Date.now()-600000,text:'',kind:'audio'};
+  const call={room,sender:'peer',id:'previous',stamp:now-600000,text:'',kind:'audio'};
   await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:[call],older:null}}));
   await page.route('**/messenger/call-history',route=>route.fulfill({json:{
     calls:[{outcome:'answered',duration_ms:69000}],
