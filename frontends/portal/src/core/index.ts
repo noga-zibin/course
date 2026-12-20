@@ -2652,7 +2652,24 @@ export class PortalStore {
     },false),
     openInvite: (token: string) => this.perform(() => this.openInvite(token)),
     acceptInvite: (token: string) => this.perform(() => this.acceptInvite(token)),
-    setLocale: (locale: string) => this.perform(async () => { if (!await setLocale(locale)) return; this.patch({ locale }); if (this.state.account) await this.updateProfile({ locale }); }),
+    setLocale: (locale: string) => this.perform(async () => {
+      const guard = this.capture();
+      if (!await setLocale(locale)) return;
+      guard();
+      this.patch({ locale });
+      const {account, baseUrl} = this.state;
+      if (!account) return;
+      if (!this.localOnly && isOnline()) return this.updateProfile({ locale });
+      // Bootstrap prefers the saved account over the device default. Keep
+      // an offline choice on this device without making a profile request.
+      const saved = await loadAccounts(baseUrl);
+      guard();
+      if (getLocale() !== locale || !saved.some(item => item.id === account.id)) return;
+      const withLocale = (item: Account) => item.id === account.id ? {...item, locale} : item;
+      await saveAccounts(saved.map(withLocale), baseUrl);
+      guard();
+      if (getLocale() === locale) this.patch({account: {...this.state.account!, locale}, accounts: this.state.accounts.map(withLocale)});
+    }),
     setTheme: (theme: string) => this.perform(async () => { if (this.state.account) await this.updateProfile({ theme }); }),
     dailySeedToday: () => this.read('/daily-seed/today'),
     dailySeedLeaderboard: (day: string) => this.read(`/daily-seed/leaderboard?day=${encodeURIComponent(day)}`),

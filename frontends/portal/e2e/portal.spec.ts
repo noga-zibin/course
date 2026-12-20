@@ -602,7 +602,11 @@ test('a full legacy browser cache is evicted automatically while durable saves a
   expect(preserved.legacy.unknownRecovery).toEqual({keep:true});
   expect(preserved.saved.responses['/games/preserved/versions/7']).toBeUndefined();
   expect(preserved.credentials).toBe('[]');expect(preserved.selection).toBe('visitor');expect(preserved.other).toBe('protected other account bytes');
-  const owner=await createUser(request,'Player 1');await loginAs(page,owner);await page.reload();await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleName('Account menu'));await expect(page.getByRole('heading',{name:created.name,exact:true})).toBeVisible();
+  const owner=await createUser(request,'Player 1');await loginAs(page,owner);
+  const title=page.getByRole('heading',{name:created.name,exact:true});
+  await page.reload().then(()=>expect(title).toBeVisible());
+  await checkDrawer(page,()=>expect(page.getByTestId('header-account')).toHaveAccessibleName('Account menu'));
+  await expect(title).toBeVisible();
   await page.evaluate(async()=>{if('serviceWorker'in navigator)await navigator.serviceWorker.ready;});await context.setOffline(true);
   const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
   await pass.scrollIntoViewIfNeeded();
@@ -694,11 +698,22 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   }
   await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('Draw');
+  await showFully(page.getByTestId('match-outcome'));
   // Spanish has never been downloaded in this fresh browser context.
+  let localeWrites=0;
+  page.on('request',request=>{
+    if(request.method()==='PATCH'&&/^\/users\/[^/]+$/.test(new URL(request.url()).pathname)&&request.postDataJSON()?.locale)localeWrites++;
+  });
   await context.setOffline(true);
   await selectDrawerItem(page,'account');
   await page.getByRole('button',{name:/Language:.*Español/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','es');
+  await expect.poll(()=>page.evaluate(()=>{
+    const id=localStorage.getItem('game-platform.current-account.v1');
+    return JSON.parse(localStorage.getItem('game-platform.accounts.v1')||'[]').find((item:any)=>item.id===id)?.locale;
+  })).toBe('es');
+  expect(localeWrites).toBe(0);
+  await expect(page.getByText('Failed to fetch',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Cerrar diálogo',exact:true}).click();
   await ensureMatchMenuOpen(page);
   const outcome=page.getByTestId('match-outcome');
