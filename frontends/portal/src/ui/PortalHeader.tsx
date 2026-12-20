@@ -29,7 +29,7 @@ function AccountActions({account,baseUrl,unread,ready,onAccount,onNotifications,
     const hint=bell?(unread?copyText('Unread notifications: {v0}',{v0:unread}):undefined):store?undefined:account?.display_name;
     return <Pressable key={kind} testID={`${compact?'toolbar':'header'}-${kind}`} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
       {...(Platform.OS==='web'&&hint?{'aria-describedby':description+kind}:{})} disabled={!ready} onPress={bell&&account?onNotifications:store?onStore:onAccount}
-      style={({pressed})=>[compact?s.iconButton:s.row,tight&&s.tightButton,buttonWidth&&{width:buttonWidth},pressed&&s.pressed]}>
+      style={({pressed})=>[compact?s.iconButton:s.row,tight&&s.tightButton,buttonWidth===undefined?undefined:{width:buttonWidth},pressed&&s.pressed]}>
       <View style={s.icon}>{!bell&&!store&&picture&&failed!==picture?<Image source={{uri:picture}} onError={()=>setFailed(picture)} accessible={false} style={s.avatar}/>:<NavigationGlyph kind={kind} color={bell && unread > 0 ? badgeColor : undefined}/>}
         {kind==='account'&&<PresenceDot id={account?.canonical_user_id||account?.id} overlay/>}{bell&&<CountBadge count={unread}/>}</View>
       {!compact&&<Text style={s.text}>{label}</Text>}
