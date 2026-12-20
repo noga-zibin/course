@@ -1,4 +1,4 @@
-import {checkDrawer,createGame,createUser,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
+import {expectTurnName,checkDrawer,createGame,createUser,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext} from '@playwright/test';
 import {verifiedSignInFixtures} from './auth-fixtures';
 
@@ -33,10 +33,7 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   const user=await(await created).json();
   if(kind==='invite'){
     await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
-    const turn=page.getByTestId('history-status');
-    await expect(turn).toContainText(name);
-    await expect(turn).toBeInViewport({ratio:1});
-    await expect.poll(()=>turn.evaluate(node=>node.scrollHeight<=node.clientHeight+1 && node.scrollWidth<=node.clientWidth+1)).toBe(true);
+    await expectTurnName(page,name);
   }else{
     await expect(page.getByRole('heading',{name:gameName,exact:true})).toBeInViewport();
     await expect(page.getByRole('button',{name:'Join match',exact:true})).toBeInViewport({ratio:1});
@@ -90,7 +87,10 @@ for(const kind of ['match','invite'] as const)test(`a saved existing account rec
     await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.invite-match.v1')||localStorage.getItem('game-platform.invite-token.v1'))).toBeNull();
     release();
     if(kind==='invite'){
-      await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
+      const first=page.getByRole('button',{name:'Cell 1',exact:true});
+      await expect(first).toBeInViewport({ratio:1});
+      await expect(first).toBeEnabled();
+      await expectTurnName(page,existing.display_name);
     }
     await expect.poll(async()=>{
       const response=await request.get('/admin/conversion-funnel/events',{headers:E2E_ADMIN_HEADERS,params:{match_id:match.id}});

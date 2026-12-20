@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectTurnName,selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 
 test.beforeEach(async({baseURL})=>{
@@ -119,9 +119,11 @@ test('a slow profile lookup shows a loading label until the opponent name arrive
   });
   await loginAs(page,viewer);
   try{
-    await page.goto(`/portal#match=${match.id}`);
+    const board=page.getByTestId('game-stage').getByLabel('Game board. Use pieces and highlighted destinations.');
+    await page.goto(`/portal#match=${match.id}`).then(()=>board.waitFor({state:'visible'}));
     await expect(page.getByTestId('game-stage')).toBeVisible();
     await expect(page.getByTestId('history-status')).toHaveText('Current turn · Loading…');
   }finally{releaseProfile();}
   await expect(page.getByTestId('history-status')).toHaveText(`Waiting for ${opponent.display_name}`);
+  await expectTurnName(page,opponent.display_name);
 });

@@ -17,6 +17,15 @@ export async function showFully(control: Locator) {
   }).toPass({timeout: 5000});
 }
 
+// A clamped turn label can be fully inside the viewport while hiding the name.
+export async function expectTurnName(page: Page, name: string) {
+  const turn = page.getByTestId('history-status');
+  await expect(turn).toContainText(name);
+  await expect(turn).toBeInViewport({ratio: 1});
+  await expect.poll(() => turn.evaluate(node =>
+    node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+}
+
 // Exiting marks are hidden from accessibility before the SVG stops painting
 // them. Inspect the board itself, including while input is inert during a send.
 export async function expectPaintedMarks(page:Page,count:number,stage=page.getByTestId('game-stage')){

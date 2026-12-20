@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {expectPaintedMarks,showFully,selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import {logoutAndSignIn,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 
@@ -453,8 +453,10 @@ test('first confirmed turn handoff asks once and profile controls register and d
   await toggle.click();await expect(toggle).not.toBeChecked();
   await expect(page.getByText('Push notifications are off for your account.',{exact:true})).toBeInViewport({ratio:1});
   await expect.poll(async()=>(await (await request.get('/push/subscriptions',{headers:headers(alice)})).json()).length).toBe(0);
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.reload();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.reload().then(()=>expectPaintedMarks(page,3));
   await expect(page.getByTestId('history-status')).toHaveText(`Waiting for ${bob.display_name}`);
+  await expectTurnName(page,bob.display_name);
   await expect(page.getByTestId('game-stage').getByLabel('Game board. Use pieces and highlighted destinations.')).toBeVisible();
   await expect(page.getByTestId('game-stage').getByLabel('Loading game board')).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'Know when it’s your turn',exact:true})).toHaveCount(0);
