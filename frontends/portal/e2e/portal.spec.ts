@@ -508,6 +508,7 @@ test('a delayed browser Back response cannot replace newer Matches navigation',a
 });
 
 test('campaign arrival persists before login and attributes the guest signup',async({page,request})=>{
+  await stubAccountCatalog(page.context());
   const name=uniqueName('Arrival campaign');
   const key=uniqueName('arrival-campaign').toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,50);
   const created=await request.post('/admin/experiments/campaign-links',{headers:E2E_ADMIN_HEADERS,data:{name,key}});
@@ -523,14 +524,14 @@ test('campaign arrival persists before login and attributes the guest signup',as
     const guestName=uniqueName('Campaign guest');
     await page.getByRole('textbox',{name:/Your name|Display name/}).fill(guestName);
     const signupRequest=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/users');
-    await page.getByRole('button',{name:'Continue as guest',exact:true}).click();
+    await page.getByRole('button',{name:'Continue as guest',exact:true}).click().then(()=>waitForAccountCatalog(page));
     const signup=await signupRequest;
     expect(signup.headers()['x-campaign-code']).toBe(key);
     expect(signup.headers()['authorization']).toBeUndefined();
     await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
     await expect(page.getByText('Loading games…',{exact:true})).toHaveCount(0);
     await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription(guestName));
-    await page.reload();
+    await page.reload().then(()=>waitForAccountCatalog(page));
     await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeInViewport({ratio:1});
     await expect(page.getByText('Loading games…',{exact:true})).toHaveCount(0);
     await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription(guestName));
@@ -772,7 +773,17 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   await page.goto(`/match/${match.invite_code}`);await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
   await expect(page.getByRole('textbox',{name:/Invite link|Player code or ID|Open a match or invite link/})).toHaveCount(0);
   await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
-  await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');await page.getByRole('button',{name:'Continue as guest',exact:true}).click();
+  await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');
+  let release!:()=>void;
+  const acceptance=new Promise<void>(resolve=>{release=resolve;});
+  await page.route(`**/invites/${match.invite_code}/accept`,async route=>{
+    await acceptance;
+    await route.continue();
+  });
+  try{
+    await page.getByRole('button',{name:'Continue as guest',exact:true}).click();
+    await expect(page.getByText('Loading match invitation…',{exact:true})).toBeInViewport({ratio:1});
+  }finally{release();}
   await expect(page.getByRole('button',{name:'Close dialog'})).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
@@ -780,14 +791,14 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   const openingCell=page.getByRole('button',{name:'Cell 1',exact:true});
   await expect(openingCell).toBeEnabled();
   await expect(openingCell).toBeInViewport({ratio:1});
-  await openingCell.click();
+  await openingCell.click().then(()=>expectPaintedMarks(page,1));
   await expect.poll(async()=>(await(await request.get(`/matches/${match.id}`,{headers})).json()).move_count).toBe(1);
   const detail=await(await request.get(`/matches/${match.id}`,{headers})).json();
   expect(detail.players.map((player:any)=>player.user_id)).toEqual([expect.any(String),owner.id]);
   expect(detail.last_move_player_index).toBe(0);
   const hostTurn=page.getByText('Waiting for Invite host',{exact:true});
   await expect(hostTurn).toBeInViewport({ratio:1});
-  await page.reload();
+  await page.reload().then(()=>expectPaintedMarks(page,1));
   await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(hostTurn).toBeInViewport({ratio:1});
 });

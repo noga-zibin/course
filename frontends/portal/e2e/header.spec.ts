@@ -155,8 +155,11 @@ test('page headings match the drawer and share one toolbar',async({page,request}
     expect(name).toBeTruthy();
     await showFully(item);
     await item.click().then(async()=>{
-      if(id==='games')await waitForAccountCatalog(page);
+      if(id==='build')await page.getByText('No conversations yet.',{exact:true}).waitFor();
+      if(id==='store')await page.getByTestId('store-token-balance').waitFor();
+      if(id==='record')await page.getByTestId('record-pass').waitFor();
       if(id==='games'){
+        await waitForAccountCatalog(page);
         await page.getByTestId('daily-seed-card').locator('img').first().evaluate((img:HTMLImageElement)=>img.decode());
         await expect(page.getByTestId('daily-seed-play')).toBeInViewport({ratio:1});
       }
@@ -166,7 +169,9 @@ test('page headings match the drawer and share one toolbar',async({page,request}
         await expect.poll(()=>portraits.count()).toBe(entries.length);
         await portraits.evaluateAll(nodes=>Promise.all(nodes.map(node=>(node as HTMLImageElement).decode())));
         await expect(page.getByTestId('leaderboard-entry-rank-0')).toBeInViewport({ratio:1});
+        await expect(page.getByTestId('page-title')).toHaveText('Leaderboard');
         await page.getByRole('button',{name:'Challenges & Rankings',exact:true}).click();
+        await page.getByText('Streak milestones',{exact:true}).waitFor();
       }
       if(id==='analytics')await expect(page.getByText('No data in this time range.',{exact:true})).toBeVisible();
     });
