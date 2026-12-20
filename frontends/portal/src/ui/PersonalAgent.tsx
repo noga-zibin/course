@@ -3,19 +3,19 @@ import {Pressable,ScrollView,View,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
 import {portal} from '../core';
 import {getItem,setItem} from '../platform/storage';
-import {copyText} from '../platform/i18n';
+import {copyText,playerCountLabel} from '../platform/i18n';
 import {AgentMark} from './AgentMark';
 import {agentKey} from './AIConsent';
 import {Button,Copy,Dialog,Field,Notice,Row,colors} from './components';
 import {useApp,type Portal,type Screen} from './context';
 
-type Suggestion={kind:string;id:string;token:string;text?:string;label?:string;count?:number;minutes?:number;interval?:number};
+type Suggestion={kind:string;id:string;token:string;text?:string;label?:string;count?:number;players?:number;minutes?:number;interval?:number};
 type Conversation={history:{role:string;text:string}[];busy:boolean;version:string|null;action:Suggestion|null};
 const navigation=['page','game','match','chat'];
-const labels:Record<string,string>={web:'Search the web',send:'Send message',move:'Play move',save:'Add to favorites',unsave:'Remove from favorites',remind:'Set reminder',cancel:'Stop reminder'};
+const labels:Record<string,string>={direct:'Send message',computer:'Play against the computer',pass:'Pass and play',multiplayer:'Multiplayer',web:'Search the web',send:'Send message',move:'Play move',save:'Add to favorites',unsave:'Remove from favorites',remind:'Set reminder',cancel:'Stop reminder'};
 
 function context(p:Portal,screen:string,room:string){
-  const m=screen==='match'?p.selectedMatch:null,g=p.game;
+  const m=screen==='match'&&!p.selectedMatch?.awaitingHandoff&&p.replayIndex===null?p.selectedMatch:null,g=p.game;
   const board=m?{id:m.id,game_id:m.game_id,move_count:m.move_count,status:m.status,
     turn:m.turn_of_player_indices,players:m.players.map(({user_id,player_index})=>({user_id,player_index})),
     state:m.state,move_schema:g?.game_schemas?.move}:undefined;
@@ -42,7 +42,7 @@ export function AgentTeaser({open}:{open:()=>void}){
 export function PersonalAgent({discovery,screen,room,close,openChat}:{
   discovery:boolean;screen:string;room:string;close:()=>void;openChat:(id:string)=>void;
 }){
-  const {p,navigate,openGame,openMatch}=useApp();
+  const {p,navigate,openGame,openMatch,showSelectedMatch}=useApp();
   const key=agentKey(p.baseUrl,p.account!.id);
   const [allowed,setAllowed]=useState<boolean|null>(null),[draft,setDraft]=useState('');
   const [state,update]=useState<Conversation|null>(null),[error,setError]=useState(''),[status,setStatus]=useState('');
@@ -81,14 +81,26 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
       }
       if(kind==='move'){
         const live=portal.getSnapshot();
-        if(screen!=='match'||live.selectedMatch?.id!==id||live.selectedMatch.move_count!==action.count||live.replayIndex!==null)
+        if(screen!=='match'||live.selectedMatch?.awaitingHandoff||live.selectedMatch?.id!==id||live.selectedMatch.move_count!==action.count||live.replayIndex!==null)
           throw new Error(copyText('Return to the live board and ask for a new move.'));
         await p.actions.submitMove(JSON.parse(action.text!));
         close();return;
       }
-      if(kind==='send')await p.actions.queueChat(id,randomUUID(),action.text!);
+      if(kind==='computer'||kind==='pass'||kind==='multiplayer'){
+        const players=action.players!;
+        const match=kind==='multiplayer'
+          ?await p.actions.createMatch({game_id:id,match_kind:'multiplayer',target_player_count:players,bet_per_player:0})
+          :await p.actions.startPractice(id,{humans:kind==='pass'?players:1,computers:kind==='pass'?0:players-1});
+        if(current()){close();showSelectedMatch(match.id,match.invite_code);}
+        return;
+      }
+      if(kind==='direct'||kind==='send'){
+        const room=kind==='direct'?(await request('POST','/messenger/rooms',{members:[id]})).id:id;
+        if(!current())return;
+        await p.actions.queueChat(room,randomUUID(),action.text!);
+      }
       if(kind==='save'||kind==='unsave')await p.actions.saveGame(id,kind==='save');
-      setStatus(copyText(kind==='send'?'Message queued.':kind==='remind'?'Reminder set.':kind==='cancel'?'Reminder stopped.':'Favorites updated.'));
+      setStatus(copyText(kind==='send'||kind==='direct'?'Message queued.':kind==='remind'?'Reminder set.':kind==='cancel'?'Reminder stopped.':'Favorites updated.'));
     }catch(e){fail(e);}finally{setWorking(false);}
   }
   useEffect(()=>{
@@ -137,6 +149,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
         {state?.busy&&<Copy muted accessibilityLiveRegion="polite">{copyText('Thinking…')}</Copy>}
         {suggestion&&<View style={{gap:8,borderWidth:1,borderColor:colors.purple,borderRadius:12,padding:12}}>
           <Copy>{copyText(labels[suggestion.kind]||'Open')} {suggestion.kind==='web'?'':suggestion.label||suggestion.id}</Copy>
+          {suggestion.players&&<Copy>{playerCountLabel(suggestion.players)}</Copy>}
           {suggestion.text&&<Copy selectable>{suggestion.text}</Copy>}
           {suggestion.kind==='remind'&&<Copy>{copyText('In {v0} minutes',{v0:suggestion.minutes})}
             {!!suggestion.interval&&copyText(' · Every {v0} minutes',{v0:suggestion.interval})}</Copy>}

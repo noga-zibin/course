@@ -109,10 +109,14 @@ class CatalogFile:
 
         terms = {normalized(query) for query in queries}
         exact, partial, descriptions = [], [], []
-        self._reader.seek(0)
-        self._reader.readline()  # Category manifest, also supplied directly in the prompt.
-        for line in iter(self._reader.readline, b""):
-            entry = json.loads(line)
+        # Parallel specialists must never move one another's mmap cursor.
+        offset_bytes = self._reader.find(b"\n") + 1
+        while offset_bytes < len(self._reader):
+            end = self._reader.find(b"\n", offset_bytes)
+            if end < 0:
+                break
+            entry = json.loads(self._reader[offset_bytes:end])
+            offset_bytes = end + 1
             if category and entry["category"] != category:
                 continue
             names = [normalized(value) for value in (entry["name"], *entry["aliases"], *entry["hidden_aliases"])]

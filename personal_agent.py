@@ -8,13 +8,14 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fastapi import HTTPException, Response
 from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, StrictBool
 
 from game_platform import messenger, messenger_feed
-from game_platform.game_builder import CATALOG_TOOL, TOOLS, read_core, tool
+from game_platform.game_builder import CATALOG_TOOL, SCRATCH_FILENAME, SCRATCH_MAX_FILES, TOOLS, read_core, tool
 from game_platform.game_builder_catalog import CatalogFile, categories
 from game_platform.game_builder_codex import run_codex
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository
@@ -39,13 +40,15 @@ READ_TOOLS = [entry for entry in TOOLS if entry["name"] in CORE_TOOLS] + [
          {"file": ID, "content": TEXT}, optional=("content",)),
     tool("remember", "Replace durable memory with a compact set of useful player preferences and notes. "
          "Include earlier facts worth keeping. Empty clears memory.", {"notes": TEXT}),
-    tool("action", "Offer one Portal action. Use id for page, game, match or chat room. For web use id web and text with a short public query for player review. For move use JSON "
+    tool("action", "Offer one Portal action. Use id for page, game, match or chat room. For direct use a person id and text. "
+         "For computer, pass or multiplayer use game id and players. For web use id web and text with "
+         "a short public query for player review. For move use JSON "
          "in text. For reminder on current match give minutes from now and optional interval in minutes "
          "(0 once). For cancel use reminder id.",
-         {"kind": {"type": "string", "enum": ["page", "game", "match", "chat", "send", "move", "web",
+         {"kind": {"type": "string", "enum": ["page", "game", "match", "chat", "send", "move", "web", "direct", "computer", "pass", "multiplayer",
                                              "save", "unsave", "remind", "cancel"]},
-          "id": ID, "text": TEXT, "minutes": NUMBER, "interval": NUMBER},
-         optional=("text", "minutes", "interval")),
+          "id": ID, "text": TEXT, "players": NUMBER, "minutes": NUMBER, "interval": NUMBER},
+         optional=("text", "players", "minutes", "interval")),
 ]
 INSTRUCTIONS = """You are BuildPlay's personal game companion. Reply briefly in the player's language in plain text.
 Help navigate, find friends, discuss chats, explain rules and advise on the visible board. Use search_catalog
@@ -99,7 +102,8 @@ class Companion:
         self.notes = row.get("notes", "")
         self.reminders = row.get("reminders", [])
         self.action = None
-        self.files = {}
+        self.scratch = None
+        self.people = {}
         self.remaining = 26
         self.rooms = {}
         self.matches = set()
@@ -114,6 +118,13 @@ class Companion:
             return action
         if kind in ("game", "save", "unsave") and target in self.catalog.games:
             return dict(action, label=self.catalog.games[target].name)
+        if kind in ("computer", "pass", "multiplayer") and target in self.catalog.games:
+            game = self.catalog.games[target]
+            players = args["players"]
+            if type(players) is int and players in game.rules.allowed_player_counts and (kind == "pass" or players >= 2):
+                return dict(action, label=game.name, players=players)
+        if kind == "direct" and target in self.people and 0 < len(args["text"].strip()) <= 2000:
+            return dict(action, label=self.people[target], text=args["text"].strip())
         if kind == "match" and target in self.matches:
             return action
         if kind in ("chat", "send") and target in self.rooms:
@@ -157,13 +168,17 @@ class Companion:
             self.notes = args["notes"]
             return {"saved": True}
         if name == "scratch":
-            key = identifier(args["file"])
+            if not self.scratch or not SCRATCH_FILENAME.fullmatch(args["file"]):
+                raise ValueError
+            path = self.scratch / args["file"]
             if "content" in args:
                 if not isinstance(args["content"], str) or len(args["content"]) > 32000:
                     raise ValueError
-                self.files[key] = args["content"]
+                if not path.exists() and sum(1 for _ in self.scratch.iterdir()) >= SCRATCH_MAX_FILES:
+                    raise ValueError
+                path.write_text(args["content"], encoding="utf-8")
                 return {"written": True}
-            return self.files[key]
+            return path.read_text(encoding="utf-8")
         if name == "action":
             if self.action:
                 raise ValueError
@@ -177,7 +192,7 @@ class Companion:
             page = self.catalog.search(args)
             for item in page.get("items", []):
                 game = self.catalog.ordered[item["ref"] - 1]
-                item.update(id=game.id, players=game.allowed_player_counts)
+                item.update(id=game.id, players=game.rules.allowed_player_counts)
             return page
         if name == "people":
             user = self.platform.get_user(self.owner)
@@ -185,10 +200,12 @@ class Companion:
             start = args.get("offset", 0)
             if type(start) is not int or start < 0:
                 raise ValueError
-            return {"total": len(ids), "people": [
+            people = [
                 {"id": person.id, "name": person.display_name, "friend": uid in user.friend_ids}
                 for uid in ids[start:start + 30] if (person := self.platform._opponent_account(uid))
-                and not user.has_block_with(person)]}
+                and not user.has_block_with(person)]
+            self.people.update({p["id"]: p["name"] for p in people})
+            return {"total": len(ids), "people": people}
         if name == "activity":
             online, current, _ = messenger.player_activity(self.platform, self.owner, identifier(args["id"]))
             if current:
@@ -203,6 +220,12 @@ class Companion:
             return {"items": items, "cursor": page.next_cursor}
         if name == "board":
             match = self.store.get_match(identifier(args["id"]))
+            if not match or not self.platform._match_is_declarative(match):
+                raise ValueError
+            if match.effective_match_kind != "multiplayer" and match.owner_user_id == self.owner:
+                # Local hands can be hidden during a device handoff. Only use
+                # the explicitly supplied on-screen view for those matches.
+                return summary(self.platform, match)
             view = self.platform.view_state(match, self.owner)
             self.matches.add(match.id)
             return dict(summary(self.platform, match), state=view)
@@ -237,8 +260,10 @@ class Companion:
         if prompt["compact"]:
             schema = {"type": "object", "additionalProperties": False,
                       "properties": {"reply": TEXT, "notes": TEXT}, "required": ["reply", "notes"]}
-        result = run_codex(runner, INSTRUCTIONS, json.dumps(prompt, ensure_ascii=False), effort="low",
-                           schema=schema, tools=READ_TOOLS, call_tool=self.call, timeout_seconds=150)
+        with TemporaryDirectory(prefix="buildplay-personal-") as directory:
+            self.scratch = Path(directory)
+            result = run_codex(runner, INSTRUCTIONS, json.dumps(prompt, ensure_ascii=False), effort="low",
+                               schema=schema, tools=READ_TOOLS, call_tool=self.call, timeout_seconds=150)
         if schema:
             compact = json.loads(result)
             self.notes = compact["notes"][:4000]

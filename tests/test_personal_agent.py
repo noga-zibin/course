@@ -11,7 +11,7 @@ def test_companion_reads_builder_snapshot_without_remote_requests(tmp_path, monk
     try:
         api = Api(store=store)
         owner = api.new_user("Player")
-        game = api.new_game(owner=owner)
+        game = api.new_game(owner=owner, allowed_player_counts=(2,))
         store.game_catalog()
         builder = BuildAgent("runner", "", cache_dir=tmp_path, namespace=store.namespace)
         builder.catalog.update(store.builder_games())
@@ -113,3 +113,46 @@ def test_private_prompts_responses_and_confirmations_are_not_logged():
     for path in ("/personal-agent", "/personal-agent/decision"):
         assert _omit_request_bodies({"path": path})
         assert _omit_request_bodies({"path": "/api" + path, "root_path": "/api"})
+
+
+def test_recurring_reminder_catches_up_once_and_stays_private():
+    store = query_store("reminders")
+    try:
+        api = Api(store=store)
+        owner, other = api.new_user("Player"), api.new_user("Other")
+        game = api.new_game(owner=owner, allowed_player_counts=(2,))
+        match = api.new_match(owner=owner, game_id=game, joiners=[other])
+        ref = store.ref("personal_agents", owner)
+        row = {"owner": owner}
+        agent.schedule(row, [{"id": "wake", "match": match, "due": 10, "interval": 60}])
+        store.raw_put(ref, row)
+        for _ in range(2):
+            with store.atomic():
+                agent.deliver_due(api.platform, ref, 8000)
+        assert store.raw_get(ref)["due"] == 10810
+        notes = [n for n in store.get_user(owner).notifications if n.event == "personal_reminder"]
+        assert len(notes) == 1 and notes[0].url == "/portal#match=" + match
+        assert all(n.event != "personal_reminder" for n in store.get_user(other).notifications)
+    finally:
+        store.close()
+
+
+def test_compaction_returns_preferences_and_removes_scratch(monkeypatch):
+    from types import SimpleNamespace
+    user = SimpleNamespace(recent_game_ids=(), saved_game_ids=())
+    platform = SimpleNamespace(_store=None, get_user=lambda _: user)
+    row = {"history": [{"role": "user", "text": "Hello"}] * 15}
+    companion = agent.Companion(platform, "owner", SimpleNamespace(games={}), None, {}, row)
+
+    def run(*args, **options):
+        assert options["schema"]["required"] == ["reply", "notes"]
+        call = options["call_tool"]
+        assert call("scratch", {"file": "notes.txt", "content": "private"}) == {"written": True}
+        assert call("scratch", {"file": "notes.txt"}) == "private"
+        assert "error" in call("scratch", {"file": "../notes.txt"})
+        return '{"reply":"Hi","notes":"Short games"}'
+
+    monkeypatch.setattr(agent, "run_codex", run)
+    assert companion.respond("runner", row) == "Hi"
+    assert companion.notes == "Short games"
+    assert not companion.scratch.exists()

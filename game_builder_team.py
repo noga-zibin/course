@@ -357,6 +357,7 @@ class BuildTeam:
         self._refresh = refresh
         self._state_lock = Lock()
         self._validation_lock = Lock()
+        self.shared_reads = {}
         self.count = self.reviews = self.repairs = 0
         self.plan = None
         self.cases = []
@@ -397,14 +398,26 @@ class BuildTeam:
         capabilities = ("You are a specialist in a separate session. Return the requested structured output "
                         "directly. You have no authoring, publishing, delegation or approval tools. "
                         "The host runs any test cases you return. ")
+        tools = [spec for spec, _ in self.shared_reads.values()]
+        if tools:
+            capabilities += "You may consult the shared read-only catalog and tracked core/ source where offered. "
         if probe:
-            capabilities += "Your only tool is explore_position for the synthetic draft."
-        else:
-            capabilities += "Only public web search is enabled." if search else "You have no tools."
+            tools.append(EXPLORE)
+            capabilities += "Use explore_position only for the synthetic draft. "
+        if search:
+            capabilities += "Public web search is enabled."
+
+        def read(name, args):
+            if name == "explore_position" and probe:
+                return probe(name, args)
+            if name not in self.shared_reads:
+                return {"error": "Unavailable tool."}
+            return self.shared_reads[name][1](name, args)
+
         try:
             raw = self.respond(self.isolation + "\n" + capabilities + "\n" + instructions, prompt,
                                schema=schema, inputs=inputs, security_review=role == "review",
-                               tools=[EXPLORE] if probe else [], call_tool=probe, web_search=search,
+                               tools=tools, call_tool=read if tools else None, web_search=search,
                                effort="high" if role == "review" else "medium",
                                **({"paired_specialist": True} if paired_specialist else {}),
                                advance=advance, timeout_seconds=TESTER_SECONDS if role == "tests" else SPECIALIST_SECONDS)

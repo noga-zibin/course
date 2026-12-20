@@ -1367,8 +1367,8 @@ changes call request_game_approval unless the host supplied approval for that ex
 
         if not game_id:
             context["categories"] = self.read_contract("categories")
-            if self.catalog.games is not None:
-                author_tools.append(CATALOG_TOOL)
+        if self.catalog.games is not None:
+            author_tools.append(CATALOG_TOOL)
         core = None
         if self.core_repository is not None:
             try:
@@ -1378,6 +1378,17 @@ changes call request_game_approval unless the host supplied approval for that ex
             context["core_repository"] = {"directory": "core", "commit": core.commit}
         else:
             author_tools = [entry for entry in author_tools if entry["name"] not in CORE_TOOLS]
+        # Specialists share only immutable inputs, never the lead's action dispatcher.
+        def shared_read(name, args):
+            if name == "search_catalog":
+                return self.catalog.search(args)
+            try:
+                return read_core(core, name, args)
+            except (CoreSourceError, ValueError, TypeError, KeyError):
+                return {"error": "Use a valid tracked core/ path and page."}
+
+        team.shared_reads = {spec["name"]: (spec, shared_read) for spec in author_tools
+                             if spec["name"] in CORE_TOOLS or spec["name"] == "search_catalog"}
         scratch = TemporaryDirectory(prefix="buildplay-author-")
         scratch_root = Path(scratch.name)
         scratch_tools = {"read_scratch_file", "write_scratch_file"}
@@ -1407,7 +1418,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                     return {"test": case, "requirement": team.plan["mechanics"][case["mechanic"] - 1]}
                 if name == "set_mechanic_path" and not game_id:
                     return team.set_path(args["case"], args["events"])
-                if name == "search_catalog" and not game_id and self.catalog.games is not None:
+                if name == "search_catalog" and self.catalog.games is not None:
                     return self.catalog.search(args)
                 if name == "request_game_approval" and name in tool_names:
                     if not 5 <= len(args["summary"].strip()) <= 500:
