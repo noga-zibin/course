@@ -232,8 +232,15 @@ jobs:
           path: captures
       - run: |
           pip install 'Pillow>=12,<13'
-          python3 scripts/chat-visual/check-matched.py | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/chat-visual/check-matched.py | tee -a matched.txt "$GITHUB_STEP_SUMMARY"
+          if grep -q '^::warning::Report only' matched.txt; then
+            echo 'review=true' >> "$GITHUB_OUTPUT"
+          fi
         shell: bash
+        id: matched
+      - name: Report-only screenshot differences
+        if: steps.matched.outputs.review == 'true'
+        run: echo 'Review the device captures for the warnings above.' >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()

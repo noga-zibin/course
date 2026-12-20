@@ -29,6 +29,12 @@ confirm another main run passes. Record the evidence in the commit.
 Adding an exception requires evidence of instability and an explicit
 decision. New visual changes require review.
 
+The additional iOS video timeline screenshot must be present at the correct
+size. On iPhone and landscape iPad, a decoded clip with an auto-hidden AVKit
+timeline produces a warning. Inspect `06-video-controls.png` in the device
+artifact. A blank player still fails. This diagnostic is separate from the
+2,511 reference comparisons.
+
 ## When a screenshot check warns
 
 1. Check the deployed SHA in the run title, job logs and artifact provenance with `gh run view RUN_ID`.

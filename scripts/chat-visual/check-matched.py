@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from visual_policy import advisory
+from visual_policy import TIMELINE_WARNINGS, advisory
 from PIL import Image
 from video_controls import has_video_timeline
 
@@ -57,9 +57,7 @@ for ios,android,width,height,keyboard in [
                 if abs(w-width)>tolerance or abs(h-target)>tolerance:
                     problems.append(f'{name} {stage} · unexpected size {w} × {h}')
                     continue
-                if stage == '06-video-controls' and not has_video_timeline(image):
-                    problem(f'{name} {stage} · video timeline missing')
-                    continue
+                hidden_timeline = stage == '06-video-controls' and not has_video_timeline(image)
                 if stage=='07-audio-viewer' and name==android:
                     # The Android player is a dialog over the chat. Require
                     # its green seek bar in the center of the actual frame.
@@ -69,7 +67,7 @@ for ios,android,width,height,keyboard in [
                     if green<150:
                         problem(f'{name} {stage} · audio playback bar missing')
                         continue
-                if stage in ('05-photo-viewer', '06-video-viewer'):
+                if stage in ('05-photo-viewer', '06-video-viewer') or hidden_timeline:
                     # Both synthetic files have large red and blue bars. Native
                     # controls dim the frame while visible on Android.
                     colors = list(image.convert('RGB').resize((64,64)).getdata())
@@ -78,6 +76,10 @@ for ios,android,width,height,keyboard in [
                     if min(red,blue)<12:
                         problem(f'{name} {stage} · missing decoded color bars')
                         continue
+                if hidden_timeline:
+                    reason = TIMELINE_WARNINGS.get(name)
+                    problem(f'{name} {stage} · video timeline missing')
+                    continue
                 count += 1
         print(f'{name} · {count} of {len(expected)} verified  ')
 if problems:

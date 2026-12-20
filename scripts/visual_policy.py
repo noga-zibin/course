@@ -16,6 +16,14 @@ TARGETS = {
 }
 
 
+# Extra AVKit evidence is outside the reference set. Still require a
+# correctly sized screenshot with decoded video on these two devices.
+TIMELINE_WARNINGS = {
+    'iphone': 'AVKit overlay timing (50657490446)',
+    'wide': 'AVKit overlay timing (50662518404)',
+}
+
+
 def slug(key):
     return re.sub(r'[^a-zA-Z0-9-]+', '_', key).strip('_')
 
