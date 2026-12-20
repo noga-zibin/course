@@ -16,7 +16,9 @@ for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.spec.ts'))){
       // Explicit screenshots can follow gestures or geometry assertions that
       // otherwise leave no checkpoint in the website gallery.
       const interaction=/\.(click|tap|fill|check|uncheck|press|selectOption|setInputFiles|goto|reload|goBack|hover|scrollIntoViewIfNeeded|setViewportSize|screenshot)\(/;
-      if(assertion.test(call)||interaction.test(call)){
+      // helpers.ts is outside the instrumented specs. Capture a centered
+      // control before the next click replaces it with its destination.
+      if(assertion.test(call)||interaction.test(call)||/^await\s+showFully\(/.test(call)){
         const line=node.loc.start.line;
         inserts.push([node.end,';await visualCheckpoint('+line+');']);
       }

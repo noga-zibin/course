@@ -456,13 +456,22 @@ test('full localized instructions remain available between public turns, at game
 });
 
 test('a delayed browser Back response cannot replace newer Matches navigation',async({page,request})=>{
-  const created=await game(request,uniqueName('Delayed history game'));await page.goto(`/portal#game=${created.id}`);
-  await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();await expect(page).toHaveURL(/\/match\/[a-z]+$/);
+  const created=await game(request,uniqueName('Delayed history game'));
+  const pass=page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true});
+  await page.goto(`/portal#game=${created.id}`).then(()=>expect(pass).toBeEnabled());
+  await showFully(pass);
+  await pass.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
+  await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   const savedId=await currentMatchId(page);
   let release!:()=>void,started!:()=>void;
   const held=new Promise<void>(resolve=>{release=resolve;}),requested=new Promise<void>(resolve=>{started=resolve;});
   await page.context().route(`**/games/${created.id}`,async route=>{started();await held;await route.continue();});
-  await page.goBack();await requested;
+  // Back can display the cached game summary or its loading label. Wait
+  // for that destination while the response is still held.
+  await page.goBack().then(async()=>{
+    await requested;
+    await expect(page.getByTestId('game-detail-rules').or(page.getByText('Loading game…',{exact:true}))).toBeVisible();
+  });
   await selectDrawerItem(page,'matches');await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   const response=page.waitForResponse(response=>new URL(response.url()).pathname===`/games/${created.id}`);
   release();await (await response).finished();

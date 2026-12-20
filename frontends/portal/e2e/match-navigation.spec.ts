@@ -1,5 +1,5 @@
 import {test,expect,type Locator,type Page} from '@playwright/test';
-import {createGame,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Match navigation checks require a disposable loopback server.');
@@ -236,6 +236,7 @@ test('online matches use the shared navigation and retain their public game thro
     await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
     await activate(reopen,isMobile);
     await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
+    await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled();
   }
   expect(mutations).toEqual([]);
   const response=await request.get(`/matches/${match.id}`,{headers:viewerHeaders});expect(response.ok()).toBeTruthy();
@@ -281,6 +282,9 @@ test('single-player matches use the shared navigation and resume the played boar
     const moveCount=page.getByText('1 move · 2 players · Pass and play',{exact:true});
     await moveCount.scrollIntoViewIfNeeded();
     await expect(moveCount).toBeInViewport({ratio:1});
+    const copyCode=page.getByTestId('portal-drawer').getByRole('button',{name:'Copy code',exact:true});
+    await showFully(copyCode);
+    await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
     await activate(page.getByTestId('portal-drawer').getByRole('button',{name:'Close dialog',exact:true}),isMobile);
     await expect(matchesNavigation(page)).toHaveCount(0);
     await expect(backToMatches(page)).toHaveCount(0);
