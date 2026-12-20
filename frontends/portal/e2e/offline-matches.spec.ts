@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.use({serviceWorkers:'allow'});
 
@@ -66,14 +66,22 @@ test('match names and playable packages download without catalog entries and sur
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
 
-  offline=true;await context.setOffline(true);await page.reload();
+  offline=true;await context.setOffline(true);
+  await page.reload().then(()=>expect(cardTitle).toBeVisible());
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(cardTitle).toBeVisible();
-  await page.getByRole('button',{name:'Open match',exact:true}).click();await ensureMatchMenuOpen(page);
-  await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();await ensureMatchMenuClosed(page);
+  await showFully(card);
+  const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
+  await card.getByRole('button',{name:'Open match',exact:true}).click().then(()=>expect(firstCell).toBeEnabled());
+  await ensureMatchMenuOpen(page);
+  const pinnedName=page.getByRole('heading',{name,exact:true});
+  await showFully(pinnedName);
+  await ensureMatchMenuClosed(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Cell 1',exact:true}).click();
-  await expect(page.getByTestId('history-status')).toHaveText('Saved locally · waiting to sync');
+  const status=page.getByTestId('history-status');
+  const pendingStatus='Saved locally · waiting to sync';
+  await firstCell.click().then(()=>expect(status).toHaveText(pendingStatus));
+  await expect(page.getByTestId('game-stage').getByRole('button',{name:'Cell 1',exact:true,disabled:false})).toHaveCount(0);
   await ensureMatchMenuOpen(page);
   const pendingMove=page.getByText(/Your move is saved and waiting for server confirmation/);
   await pendingMove.scrollIntoViewIfNeeded();
@@ -84,8 +92,8 @@ test('match names and playable packages download without catalog entries and sur
     return {moves:data?.queues?.[matchId]?.map((item:any)=>item.body),packageSaved:!!data?.responses?.[`/games/${gameId}/versions/${version}`]?.server_code};
   },{userId:player.id,matchId:match.id,gameId,version:match.game_version});
   await expect.poll(queued).toEqual({moves:[{move:{cell:0},expected_move_count:0}],packageSaved:true});
-  await page.reload();await ensureMatchMenuOpen(page);
-  const pinnedName=page.getByRole('heading',{name,exact:true});
+  await page.reload().then(()=>expect(status).toHaveText(pendingStatus));
+  await ensureMatchMenuOpen(page);
   await pinnedName.scrollIntoViewIfNeeded();
   await expect(pinnedName).toBeInViewport({ratio:1});
   await pendingMove.scrollIntoViewIfNeeded();
@@ -99,4 +107,11 @@ test('match names and playable packages download without catalog entries and sur
     const current=await response.json();
     return {count:current.move_count,turn:current.turn_of_player_indices};
   },{timeout:30000}).toEqual({count:1,turn:[1]});
+  // Server acknowledgement can precede both local reconciliation and paint.
+  await expect.poll(queued,{timeout:30000}).toEqual({moves:[],packageSaved:true});
+  await expect(pendingMove).toHaveCount(0);
+  await showFully(pinnedName);
+  await ensureMatchMenuClosed(page);
+  await expect(page.getByTestId('game-stage').locator('g[aria-label="X"]')).toHaveCSS('opacity','1');
+  await expect(status).toContainText(opponent.display_name);
 });
