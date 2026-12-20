@@ -35,7 +35,7 @@ async function checkPreview(page: Page, expectedCost?: number) {
 }
 
 
-test('shop collection filters, safe previews and mobile layout', async ({page,request,baseURL}) => {
+test('shop collection filters, safe previews and mobile layout', async ({page,request,baseURL},info) => {
   if (!baseURL || !['127.0.0.1','localhost'].includes(new URL(baseURL).hostname)) throw Error('Shop checks require a disposable local server.');
   const user = await createUser(request, 'Shop review fixture');
   await loginAs(page, user);
@@ -165,6 +165,8 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   await page.reload().then(()=>waitForStoreArt(page));
   await expect(page.getByRole('button',{name:'All (105)',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Reset preview',exact:true})).toHaveCount(0);
+  // A successful reset restores the initial catalog, including the original portrait.
+  await page.screenshot({path:info.outputPath('store-preview-reset.png')});
 });
 
 test('shop favorites persist, details preview safely, and collections are reviewed before purchase',async({page,request,baseURL})=>{
