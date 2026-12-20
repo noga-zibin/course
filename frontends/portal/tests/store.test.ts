@@ -708,6 +708,7 @@ test('gateway errors back off a durable move and retry with the same request key
     assert.match(store.getSnapshot().error || '', /saved on this device/i);
     await store.actions.refreshMatch();
     await store.actions.refreshMatch();
+    assert.match(store.getSnapshot().error || '', /saved on this device/i);
     assert.equal(reads, readsBeforeMove);
     assert.deepEqual(requestKeys, [pending.requestId]);
 
@@ -717,6 +718,7 @@ test('gateway errors back off a durable move and retry with the same request key
     assert.equal(reads, readsBeforeMove + 1);
     assert.deepEqual(requestKeys, [pending.requestId, pending.requestId]);
     assert.equal((await repo.read('visitor')).queues[match.id], undefined);
+    assert.equal(store.getSnapshot().error, null);
     assert.equal(store.getSnapshot().selectedMatch?.move_count, 1);
   } finally { restore(); }
 });

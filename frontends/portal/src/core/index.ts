@@ -41,6 +41,7 @@ import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCa
 export * from './types';
 export { t } from '../platform/i18n';
 
+const queuedMoveMessage = 'Action saved on this device. It will sync after reconnecting.';
 const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
@@ -178,6 +179,12 @@ export class PortalStore {
   private patch(update: Partial<PortalState>) {
     if (Object.hasOwn(update, 'selectedMatch')) {
       update.selected = update.selectedMatch;
+      // A lost reply may be reconciled by a background refresh, with no new
+      // user action to clear the notice. Never clear an unrelated failure.
+      if (this.state.error === queuedMoveMessage && !Object.hasOwn(update, 'error') &&
+          (update.selectedMatch?.id !== this.state.selectedMatch?.id || !update.selectedMatch?.pending || update.selectedMatch.conflict)) {
+        update.error = null;
+      }
       if (this.state.notificationPrompt && !this.state.creationReminder && !sameTurn(this.state.selectedMatch, update.selectedMatch)) {
         update.notificationPrompt = false;
         update.notificationPromptReady = false;
@@ -2052,7 +2059,9 @@ export class PortalStore {
       } catch (error) {
         if (error instanceof ApiError && error.status !== 409 && error.status < 500) throw error;
         guard();
-        if (this.state.selectedMatch?.id === match.id) this.patch({ error: 'Action saved on this device. It will sync after reconnecting.' });
+        if (this.state.selectedMatch?.id === match.id && this.data.queues[match.id]?.some(item => item.requestId === entry.requestId)) {
+          this.patch({ error: queuedMoveMessage });
+        }
       }
     } finally {
       finishMove();

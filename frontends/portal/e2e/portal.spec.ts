@@ -688,6 +688,8 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   await page.getByRole('button',{name:'Cell 1',exact:true}).click();
   await expect(bob.getByRole('button',{name:'Cell 4',exact:true})).toBeVisible();await bob.getByRole('button',{name:'Cell 4',exact:true}).click();
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible({timeout:20000});
+  expect(lost).toBe(true);
+  await expect(page.getByText('Action saved on this device. It will sync after reconnecting.',{exact:true})).toHaveCount(0);
   const state=await request.get(`/matches/${match.id}`,{headers});expect((await state.json()).move_count).toBe(2);
   await page.context().setOffline(true);await page.getByRole('button',{name:'Cell 2',exact:true}).click();
   await ensureMatchMenuOpen(page);
