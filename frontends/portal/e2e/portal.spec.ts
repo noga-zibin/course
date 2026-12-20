@@ -398,7 +398,10 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   created.walkthrough={steps:[{text:'Make a line of three.'},...moves.map((cell,index)=>({move:{cell},text:captions[index]}))]};
   await page.route(url=>url.pathname===`/games/${created.id}`||url.pathname===`/games/${created.id}/versions/${created.version}`,route=>route.fulfill({json:created}));
   await page.goto(`/portal#game=${created.id}`);
-  await page.getByTestId('game-detail-walkthrough').click();
+  const stage=page.getByTestId('walkthrough-stage');
+  const painted=(count:number)=>expectPaintedMarks(page,count,stage);
+  await page.getByTestId('game-detail-walkthrough').click()
+    .then(()=>expect(stage.locator('svg').first()).toBeVisible());
   const next=page.getByTestId('walkthrough-next'),caption=page.getByTestId('walkthrough-text');
   const body=page.getByTestId('walkthrough-body-scroll'),footer=page.getByTestId('walkthrough-navigation');
   await expect(next).toBeInViewport();
@@ -407,8 +410,8 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   expect(bodyBounds!.y+bodyBounds!.height).toBeLessThanOrEqual(footerBounds!.y);
   expect(footerBounds!.y+footerBounds!.height).toBeGreaterThan(627);
 
-  for(const text of captions.slice(0,3)){
-    await next.click();await expect(caption).toHaveText(text!);
+  for(const [index,text] of captions.slice(0,3).entries()){
+    await next.click().then(()=>painted(index+1));await expect(caption).toHaveText(text!);
     await expect.poll(()=>body.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
   }
   await next.click();
@@ -418,11 +421,12 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await page.getByTestId('history-next').click();
   await remotePlay.click();
   await expect(caption).toHaveText(captions[6]!,{timeout:20000});
-  await next.click();await expect(caption).toHaveText('Match finished');
-  await page.getByTestId('walkthrough-back').click();await expect(caption).toHaveText(captions[6]!);
+  await painted(6);
+  await next.click().then(()=>painted(7));await expect(caption).toHaveText('Match finished');
+  await page.getByTestId('walkthrough-back').click().then(()=>painted(6));await expect(caption).toHaveText(captions[6]!);
   await page.getByTestId('walkthrough-back').click();
-  await page.getByTestId('history-start').click();await expect(caption).toHaveText(captions[2]!);
-  await next.click();await page.getByTestId('history-end').click();await expect(caption).toHaveText(captions[6]!);
+  await page.getByTestId('history-start').click().then(()=>painted(3));await expect(caption).toHaveText(captions[2]!);
+  await next.click();await page.getByTestId('history-end').click().then(()=>painted(6));await expect(caption).toHaveText(captions[6]!);
   await page.setViewportSize({width:900,height:600});
   await expect(body).toHaveCount(0);
   await footer.scrollIntoViewIfNeeded();
@@ -431,7 +435,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(body).toBeVisible();
   await expect(caption).toBeInViewport({ratio:1});
   await expect(next).toBeInViewport({ratio:1});
-  await next.click();
+  await next.click().then(()=>painted(7));
   await expect(caption).toHaveText('Match finished');
   await expect(caption).toBeInViewport({ratio:1});
 });
