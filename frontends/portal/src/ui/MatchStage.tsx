@@ -78,7 +78,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   },[voteMatchScope,match.status]);
   const canPlayAgain=over&&(singlePlayer?(owner||local):participant);
   const canDeletePrivate=singlePlayer&&(owner||local);
-  const deleteDisabled=p.loading||!p.network||Boolean(match.cloud_pending||match.pending||match.conflict);
+  const deleteDisabled=p.deletingMatchIds?.includes(match.id)||p.loading||!p.network||Boolean(match.cloud_pending||match.pending||match.conflict);
   const activePlayers=match.players.filter(player=>player.active!==false).length;
   const privateReady=activePlayers===1?t('ui.match.ready_one','Ready to start with 1 player.'):text(p,'ui.match.ready_many','Ready to start with {count} players.',{count:activePlayers});
   const awaitingRematch=Boolean(match.awaiting_rematch_confirmation);

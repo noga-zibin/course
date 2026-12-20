@@ -41,7 +41,7 @@ import type { Account, AccountData, CategoryCarousel, Game, GameCarousel, GameCa
 export * from './types';
 export { t } from '../platform/i18n';
 
-const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
+const initial = (): PortalState => ({ pendingLink: null, attentionCounts: null, chatDrafts:[], savedAddressBook: undefined, sendingMoveIds: [], blockedReactionMatchIds: [], creatingMatchIds: [], deletingMatchIds: [], matchDeletion: null, ready: false, baseUrl: '', account: null, accounts: [], profile: null, deletionUpdating: false, profiles: {}, authConfig: {}, games: [], popularGames: [], recentGames: [], gameCategories: [], categoryGames: {}, myMatches: [], matchGames: {}, savedGames: [], savedGamesReady: false, recentGamesReady: false, catalogRowsReady: false, matchIndexReady: false, notifications: [], notificationCursor: null, unreadNotifications: 0, notificationPrompt: false, creationReminder: false, notificationPromptReady: false, localMatches: [], selectedMatch: null, matchLinkLoading: false, selected: null, selectedGame: null, game: null, selectedGameId: null, selectedGameLoading: false, history: null, replayIndex: null, pending: 0, conflicts: {}, network: isOnline(), loading: false, statusMessage: '', error: null, storageError: null, locale: 'en', query: '', cursors: {} });
 const listPaths: Record<ListKind, string> = { games: '/games', myMatches: '/matches', savedGames: '/users/me/saved-games' };
 type ListFormat = 'paged' | 'array';
 function sameTurn(previous: Match | null, current: Match | null | undefined) {
@@ -171,6 +171,7 @@ export class PortalStore {
   private get turnSaveError(){return copyText('Move is in memory. Device storage could not save it yet. Keep the app open while it retries.');}
   private volatileResponses = new Map<string,Map<string,any>>();
   private sendingMoves = new Map<string, symbol>();
+  private deletingMatches = new Map<string, Promise<void>>();
   private unknownOnlineMoves = new Map<string,{moveCount:number;message:string}>();
   getSnapshot = () => this.state;
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
@@ -1538,7 +1539,7 @@ export class PortalStore {
     await this.writeSelection(id,current).catch(()=>{});current();
     const target=loginAttribution??await newAccountAttribution(this.state.accounts);current();
     const { ready, baseUrl, accounts, authConfig, locale, storageError, presentation } = this.state;
-    this.unknownOnlineMoves.clear(); this.sendingMoves.clear();
+    this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.deletingMatches.clear();
     // Keep the requested destination visible while the new account loads its
     // own data. The account reset clears the visitor's match and game data.
     const pendingGame = this.requestedLink === gameLink ? gameLink : null;
@@ -1620,7 +1621,7 @@ export class PortalStore {
     await saveAccounts(accounts,this.state.baseUrl).catch(warning);guard();
     // Follow any older selection write; it must not resurrect another login.
     await this.writeSelection('visitor',guard).catch(warning);guard();const { ready, baseUrl, authConfig, locale,storageError,presentation } = this.state;
-    this.unknownOnlineMoves.clear(); this.sendingMoves.clear();
+    this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.deletingMatches.clear();
     this.data = emptyAccountData(); this.patch({ ...initial(), ready, baseUrl, accounts,authConfig, locale,storageError, presentation, network: !this.localOnly && isOnline() }); await this.reloadData();guard();this.patch(cachedCarousels(this.data.responses, false));await this.refresh();guard();
   }
   private async attribution(): Promise<MatchAttribution> {if(this.bootstrapPromise&&!this.state.ready)await this.bootstrapPromise;return newAccountAttribution(this.state.accounts);}
@@ -2395,7 +2396,19 @@ export class PortalStore {
     this.patch({myMatches:this.state.myMatches.filter(match=>match.id!==id)});
     return removedSelected && this.selection===token+1 && this.state.selectedMatch===null;
   }
-  async deleteSinglePlayer(id: string) {
+  deleteSinglePlayer(id: string): Promise<void> {
+    const active = this.deletingMatches.get(id);
+    if (active) return active;
+    const deletion = this.deleteSinglePlayerMatch(id).finally(() => {
+      if (this.deletingMatches.get(id) !== deletion) return;
+      this.deletingMatches.delete(id);
+      this.patch({deletingMatchIds: [...this.deletingMatches.keys()]});
+    });
+    this.deletingMatches.set(id, deletion);
+    this.patch({deletingMatchIds: [...this.deletingMatches.keys()]});
+    return deletion;
+  }
+  private async deleteSinglePlayerMatch(id: string) {
     const guard=this.capture(),match=this.data.local[id];
     if(!match) {
       if(this.localOnly)return this.archiveMatch(id);

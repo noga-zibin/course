@@ -176,13 +176,17 @@ test('a timed match shows its countdown in live play and explains when time expi
   await page.goto(`/portal#match=${id}`);
   const group=page.getByTestId('match-floating-controls');
   const clock=group.getByTestId('match-turn-clock');
-  await expect(clock).toBeVisible();
+  const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
+  await expect(mark).toBeVisible();
+  await expect(clock).toBeInViewport({ratio:1});
   await expect(clock).toHaveText(/^\d+:\d{2}$/);
   await group.getByTestId('history-start').click();
   await expect(group.getByTestId('history-status')).toHaveText('Move 0 of 1');
   await expect(clock).toHaveCount(0);
+  await expect(mark).toHaveCount(0);
   await group.getByTestId('history-end').click();
-  await expect(clock).toBeVisible();
+  await expect(mark).toBeVisible();
+  await expect(clock).toBeInViewport({ratio:1});
   const matchEndpoint=(url:URL)=>url.pathname===`/matches/${id}`;
   await page.route(matchEndpoint,async route=>{
     const response=await route.fetch();
@@ -193,8 +197,12 @@ test('a timed match shows its countdown in live play and explains when time expi
   });
   await expect(group.getByTestId('history-status')).toHaveText('Time expired');
   await expect(clock).toHaveCount(0);
+  await expect(group.getByText('Time expired',{exact:true})).toBeInViewport({ratio:1});
   await page.getByTestId('match-menu-button').click();
-  await expect(matchMenu(page).getByTestId('match-outcome')).toHaveText('Time expired');
+  const outcome=matchMenu(page).getByTestId('match-outcome');
+  await expect(outcome).toHaveText('Time expired');
+  await outcome.scrollIntoViewIfNeeded();
+  await expect(outcome).toBeInViewport({ratio:1});
 });
 
 test('a multiplayer move blocks board input while the remote can review and leave',async({page,request})=>{
@@ -252,12 +260,21 @@ test('a multiplayer move blocks board input while the remote can review and leav
     await matchMenu(page).getByTestId('header-matches').click();
     await expect(page).toHaveURL(/#matches$/);
     await expect(spinner).toHaveCount(0);
+    const pendingCard=page.getByTestId(`match-card-${id}`);
+    await expect(pendingCard.getByRole('button',{name:'Leave',exact:true})).toBeDisabled();
+    const pendingMessage=pendingCard.getByText('Sync or resolve pending actions before leaving or deleting this match.',{exact:true});
+    await pendingMessage.scrollIntoViewIfNeeded();
+    await expect(pendingMessage).toBeInViewport({ratio:1});
 
     const acknowledged=page.waitForResponse(response=>isMove(new URL(response.url()))&&response.request().method()==='POST');
     release();
     const reply=await acknowledged;
     expect(reply.ok(),await reply.text()).toBeTruthy();
     await expect(page).toHaveURL(/#matches$/);
+    const updatedCard=page.getByTestId('multiplayer-opponent-turn-carousel').getByTestId(`match-card-${id}`);
+    await expect(updatedCard.getByRole('button',{name:'Leave',exact:true})).toBeEnabled();
+    await updatedCard.getByRole('button',{name:'Open match',exact:true}).scrollIntoViewIfNeeded();
+    await expect(updatedCard.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
     expect(posts).toBe(1);
   }finally{release();}
 });
@@ -320,10 +337,14 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   await expect(page.getByText('1 of 2 seats filled. The match starts automatically when all seats are filled.',{exact:true})).toBeVisible();
   await expect(page.getByTestId('match-menu-button')).toBeVisible();await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeDisabled();
   await expect(page.getByTestId('match-menu-button')).toHaveAccessibleName('Menu');
-  const guestContext=await browser.newContext({baseURL});
+  const guestContext=await browser.newContext({baseURL,viewport:page.viewportSize()});
   try{
     const guestPage=await guestContext.newPage();await loginAs(guestPage,guest);await guestPage.goto(`/portal#match=${match.id}`);
-    await expect(guestPage.getByTestId('match-menu-button')).toBeVisible();await guestPage.getByRole('button',{name:'Join match',exact:true,disabled:false}).click();
+    await expect(guestPage.getByTestId('match-menu-button')).toBeVisible();
+    const join=guestPage.getByRole('button',{name:'Join match',exact:true,disabled:false});
+    await join.scrollIntoViewIfNeeded();
+    await expect(join).toBeInViewport({ratio:1});
+    await join.click();
     for(const playerPage of [page,guestPage]){
       await expect(playerPage.getByTestId('game-stage')).toBeVisible();await expect(playerPage.getByTestId('drawer-items')).toHaveCount(0);
       await expect(playerPage.getByTestId('match-menu-button')).toHaveAttribute('aria-expanded','false');
@@ -355,21 +376,31 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(page.getByTestId('game-stage')).toBeVisible();
     expect(page.url()).toBe(matchUrl);
     await page.getByTestId('match-menu-button').click();await expect(matchMenu(page)).toBeVisible();
-    await expect(matchMenu(page).getByTestId('match-details').getByText(host.display_name,{exact:true})).toBeVisible();
-    await expect(matchMenu(page).getByTestId('match-details').getByText(guest.display_name,{exact:true})).toBeVisible();
-    await expect(matchMenu(page).getByTestId('match-details').getByText('1500 Elo',{exact:true})).toHaveCount(2);
+    const details=matchMenu(page).getByTestId('match-details');
+    const hostName=details.getByText(host.display_name,{exact:true});
+    const guestName=details.getByText(guest.display_name,{exact:true});
+    await hostName.scrollIntoViewIfNeeded();
+    await guestName.scrollIntoViewIfNeeded();
+    await expect(hostName).toBeInViewport({ratio:1});
+    await expect(guestName).toBeInViewport({ratio:1});
+    await expect(details.getByText('1500 Elo',{exact:true})).toHaveCount(2);
     await expect(matchMenu(page).getByRole('button',{name:'Games',exact:true})).toBeVisible();
     await expect(matchMenu(page).getByRole('button',{name:'Matches',exact:true})).toBeVisible();
-    await matchMenu(page).getByRole('button',{name:'Leave match',exact:true}).click();
-    const heading=page.getByText('Leave this match?',{exact:true});
-    await heading.click();
-    await expect(heading).toBeVisible();
+    const leave=matchMenu(page).getByRole('button',{name:'Leave match',exact:true});
+    await leave.scrollIntoViewIfNeeded();
+    await expect(leave).toBeInViewport({ratio:1});
+    await leave.click();
+    const leaveDialog=page.getByRole('dialog',{name:'Leave this match?',exact:true});
+    await expect(leaveDialog.getByRole('button',{name:'Preview leaving',exact:true})).toBeInViewport({ratio:1});
     await page.mouse.click(385,450);
     await expect(matchMenu(page).getByRole('button',{name:'Leave match',exact:true})).toBeVisible();
     await page.mouse.click(385,450);
     await expect(matchMenu(page)).toHaveCount(0);
     await page.getByTestId('match-menu-button').click();await matchMenu(page).getByTestId('header-matches').click();
     await expect(page).toHaveURL(/#matches$/);
+    const open=page.getByTestId(`match-card-${match.id}`).getByRole('button',{name:'Open match',exact:true});
+    await open.scrollIntoViewIfNeeded();
+    await expect(open).toBeInViewport({ratio:1});
     await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
     await expect(page.getByTestId('match-menu-button')).toHaveAttribute('aria-expanded','false');await expect(matchMenu(page)).toHaveCount(0);
   }finally{await guestContext.close();}
@@ -386,6 +417,8 @@ test('a private match can be deleted from its menu while the match is ongoing',a
   const menu=page.getByTestId('match-menu-button');
   await menu.click();
   const remove=matchMenu(page).getByRole('button',{name:'Delete',exact:true});
+  await remove.scrollIntoViewIfNeeded();
+  await expect(remove).toBeInViewport({ratio:1});
   await expect(remove).toBeEnabled();
   await expect(matchMenu(page).getByRole('button',{name:'Back to matches',exact:true})).toBeVisible();
   await remove.click();
@@ -408,8 +441,12 @@ test('a private match can be deleted from its menu while the match is ongoing',a
     await confirm.getByRole('button',{name:'Delete',exact:true}).click();
     await expect(page.getByTestId('game-stage')).toHaveCount(0);
     await expect(confirm).toHaveCount(0);
+    const card=page.getByTestId(`match-card-${matchId}`);
+    await expect(card.getByRole('link')).toBeDisabled();
+    await expect(card.getByRole('button',{name:'Open match',exact:true})).toBeDisabled();
+    await expect(card.getByRole('button',{name:'Delete',exact:true})).toHaveAttribute('aria-busy','true');
     release();
     expect((await deleted).ok()).toBe(true);
-    await expect(page.getByTestId(`match-card-${matchId}`)).toHaveCount(0);
+    await expect(card).toHaveCount(0);
   }finally{release();}
 });
