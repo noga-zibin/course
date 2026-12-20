@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
+import {showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
 import {test,expect,Page,APIRequestContext} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -636,8 +636,10 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport({ratio:1});
   await selectDrawerItem(page,'account');
   const privacy=page.getByRole('button',{name:'Privacy',exact:true});
-  await expect(privacy).toBeVisible();
-  await privacy.scrollIntoViewIfNeeded();
+  // The avatar grid replaces a short loading notice above the footer.
+  // Wait for its rows before scrolling, or Privacy moves below the fold.
+  await expect(page.getByTestId('avatar-picker').getByRole('button').first()).toBeVisible();
+  await showFully(privacy);
   await expect(privacy).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
