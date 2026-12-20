@@ -156,7 +156,7 @@ def selection_difference(requested, emitted):
     return _move_tokens(before) ^ _move_tokens(after)
 
 
-def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=False,
+def scene_event(ui, message, frame, move, *, budget=4000, depth=None, return_path=False,
                 diagnose=False, alternatives=None, distinct_targets=False):
     """Find an exact UI path. Only free play may offer alternate legal moves."""
     planner = getattr(ui, "plan_events", None)
@@ -188,6 +188,10 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     sequences = [v for v in move.values() if isinstance(v, list) and v
                  and all(type(item) in (str, int) for item in v)] if isinstance(move, dict) else []
     sequence = [str(item).lower() for item in sequences[0]] if len(sequences) == 1 else []
+    if depth is None:
+        # Leave room to confirm a long selection. Explicit batch limits and
+        # the total reducer budget remain authoritative.
+        depth = min(32, max(8, max(len(sequence), len(selections)) + 1))
     labels = {}
 
     def id_parts(identifier):
@@ -213,6 +217,32 @@ def scene_event(ui, message, frame, move, *, budget=4000, depth=8, return_path=F
     samples = []
     selections_seen = []
     calls = 0
+    # Try an ordered sequence of uniquely identified taps before expanding
+    # every sibling. A large scene can exhaust the budget even along a
+    # correctly ranked path. The original frontier remains available on misses.
+    if 4 <= len(sequence) <= min(depth, budget // 4, 32):
+        current = frame
+        path = ()
+        for token in sequence:
+            scene = current["scene"]
+            blocked = ambiguous_destinations(scene) if distinct_targets else set()
+            choices = [event for event in offered_events(scene, move)
+                       if event["type"] == "tap" and token in id_parts(event["id"])
+                       and not ambiguous_event(event, blocked)]
+            if len(choices) != 1:
+                break
+            event, = choices
+            calls += 1
+            current = ui.reduce({"type": "ui_event", "event": event,
+                                 "state_changed": message}, current.get("local_state"))
+            path = (*path, event)
+            if current.get("make_move") is not None:
+                if canonical_json(current["make_move"]) == target:
+                    return list(path) if return_path else current
+                break
+        else:
+            if len(path) < depth:
+                heappush(frontier, ((-1, 0, 0), next(order), path, current, frozenset(sequence)))
     while frontier and calls < budget:
         _, _, path, current, picked = heappop(frontier)
         # Visible text can identify a requested object even when its ID is an

@@ -1974,3 +1974,34 @@ def test_later_trust_cannot_auto_approve_an_earlier_build_proposal():
     jobs.update(job, stage="proposal", message="Review.", proposal=proposal)
     assert jobs.poll(identifier, "v1", delegate_game=True, settings=settings)["stage"] == "failed"
     assert jobs.poll(identifier, "v1")["proposal"] == proposal
+
+
+def test_long_ordered_selection_leaves_room_for_confirmation_with_bounded_search():
+    wanted = [17, 4, 29, 0, 5, 9, 13, 24, 2, 11]
+    calls = []
+    target = {"items": wanted}
+
+    def reduce(message, local=None):
+        selected = list(local or [])
+        if "event" in message:
+            key = message["event"]["id"]
+            calls.append(key)
+            if key == "finish":
+                return {"make_move": {"items": selected}}
+            selected.append(int(key.split("_")[-1]))
+        return {"local_state": selected, "scene": {
+            "pieces": [{"id": f"piece_{index}", "actions": ["tap"]} for index in range(32)],
+            "controls": [{"id": "finish"}] if len(selected) == len(wanted) else []}}
+
+    ui = SimpleNamespace(reduce=reduce)
+    path = scene_event(ui, {}, reduce({}), target, return_path=True, budget=80)
+    assert [event["id"] for event in path] == [*(f"piece_{item}" for item in wanted), "finish"]
+    assert len(calls) <= 80
+    calls.clear()
+    with pytest.raises(ValueError, match="no offered UI action"):
+        scene_event(ui, {}, reduce({}), target, depth=len(wanted), budget=80)
+    assert len(calls) <= 80
+    calls.clear()
+    with pytest.raises(ValueError, match="no offered UI action"):
+        scene_event(ui, {}, reduce({}), {**target, "unreachable": True}, budget=80)
+    assert len(calls) <= 80
