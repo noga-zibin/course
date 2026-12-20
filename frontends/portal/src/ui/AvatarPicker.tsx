@@ -3,6 +3,7 @@ import {Image, Pressable, StyleSheet, View} from 'react-native';
 import {Card, Copy, Notice, Title, colors} from './components';
 import {useApp} from './context';
 import {copyText} from '../platform/i18n';
+import {visibleErrorMessage} from '../core/account-scope';
 import type {AvatarCatalogEntry, AvatarPanelData} from '../core/feature-bundle';
 
 const MAX_CHOICES = 9;
@@ -40,13 +41,16 @@ export function AvatarPicker() {
         const result: AvatarPanelData = await p.actions.request('GET', '/me/avatar');
         if (current) setChoices(sampleChoices(result.catalog));
       } catch (failure) {
-        if (current) setError(failure instanceof Error ? failure.message : String(failure));
+        // A completed login invalidates the old request. The new session
+        // loads its own catalog even when the linked account ID is unchanged.
+        const message = visibleErrorMessage(failure);
+        if (current && message !== null) setError(message);
       }
     })();
     return () => {
       current = false;
     };
-  }, [accountId, p.baseUrl]);
+  }, [accountId, p.baseUrl, p.accountGeneration]);
 
   if (!p.account) return null;
 

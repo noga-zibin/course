@@ -407,6 +407,14 @@ test('verified link asks before merging and lets the player stay or switch witho
   }
   expect(actions).toEqual(['keep','switch']);
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(bob.id);
+  const accountDialog=page.getByRole('dialog',{name:'Account menu',exact:true});
+  if(!await accountDialog.isVisible()){
+    await expect(page.getByTestId('header-account')).toHaveAccessibleDescription(bob.display_name);
+    await selectDrawerItem(page,'account');
+  }
+  const switched=accountDialog.getByRole('heading',{name:bob.display_name,exact:true});
+  await showFully(switched);
+  await expect(page.getByRole('heading',{name:alice.display_name,exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((user:any)=>user.id))).toEqual([bob.id]);
 });
 
@@ -528,6 +536,9 @@ test('GitHub linking completes in a fresh tab with the original account',async({
   await page.getByRole('button',{name:'Continue with GitHub',exact:true}).click();
   await expect(page).toHaveURL(/fixture-provider/);
   await callbackTab.goto('/portal#link-oauth=github&ticket=verified-proof');
+  const picker=callbackTab.getByTestId('avatar-picker');
+  await expect(picker.getByRole('button').first()).toBeVisible();
+  await expect(picker.getByText('Account changed',{exact:true})).toHaveCount(0);
   const github=callbackTab.getByText('GitHub (1)',{exact:true});
   await github.scrollIntoViewIfNeeded();
   await expect(github).toBeInViewport({ratio:1});

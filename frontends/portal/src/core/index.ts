@@ -1552,7 +1552,7 @@ export class PortalStore {
     const pendingGame = this.requestedLink === gameLink ? gameLink : null;
     const pendingMatch = !!matchLink&&this.requestedLink===matchLink&&target.invite_match_id===matchLink.id;
     this.data = emptyAccountData();
-    this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, locale, storageError, presentation,
+    this.patch({ ...initial(), ready, baseUrl, accounts, authConfig, account, accountGeneration: transition, locale, storageError, presentation,
       network: !this.localOnly && isOnline(), selectedGameId: pendingGame?.id ?? null, selectedGameLoading: !!pendingGame,
       matchLinkLoading: pendingMatch });
     const guard = this.capture();
