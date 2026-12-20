@@ -71,7 +71,7 @@ export function ToolbarLinks({onAgent,onMatchChat,onGames,navigation,centered,tu
   const brand=<Pressable accessibilityRole="button" accessibilityLabel="BuildPlay" accessibilityHint={copyText('Back to games')}
     testID="toolbar-brand" onPress={onGames} style={({pressed})=>[s.brand,centered&&s.centerBrand,pressed&&s.pressed]}>
     <Image accessible={false} source={require('../../assets/home-mark.png')} style={{width:markSize,height:markSize}}/>{!short&&<Text numberOfLines={1} style={s.wordmark}>BuildPlay</Text>}
-    {centered&&<Text numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
+    {centered&&<Text testID="toolbar-return-label" numberOfLines={1} style={s.brandReturn}>{copyText('Back to games')}</Text>}
   </Pressable>;
   const agent=onAgent&&<Pressable testID="toolbar-agent" accessibilityRole="button" accessibilityLabel={copyText('Personal agent')}
     style={({pressed})=>[s.iconButton,{width:buttonWidth},pressed&&s.pressed]} onPress={onAgent}><AgentMark/></Pressable>;
@@ -148,14 +148,17 @@ export function PortalDrawerItems({menu=drawerItems,onGames,onMatches,onChats,on
     })}
   </View>;
 }
+// Reserve room on either side of the centered wordmark for the longest
+// localized return label, keeping navigation outside the entire press target.
+const centerHalfWidth=184;
 const s=StyleSheet.create({
   toolbar:{flex:1,minWidth:0,height:44,alignSelf:'flex-start',flexDirection:'row',alignItems:'center'},
   wideToolbar:{position:'absolute',left:0,right:0,top:0,justifyContent:'flex-end'},
-  toolbarCenter:{position:'absolute',left:'50%',marginLeft:-170,width:340,height:44,alignItems:'center',justifyContent:'center'},
-  centerNavigation:{position:'absolute',right:'50%',marginRight:170,top:0,flexDirection:'row'},
+  toolbarCenter:{position:'absolute',left:'50%',marginLeft:-centerHalfWidth,width:2*centerHalfWidth,height:44,alignItems:'center',justifyContent:'center'},
+  centerNavigation:{position:'absolute',right:'50%',marginRight:centerHalfWidth,top:0,flexDirection:'row'},
   centerBrand:{height:18,width:'100%',justifyContent:'center'},
   turnStatus:{fontSize:13,lineHeight:13,fontWeight:'600',color:colors.text,maxWidth:'100%',textAlign:'center'},
-  brandReturn:{position:'absolute',right:0,maxWidth:102,fontSize:12,color:colors.text,textDecorationLine:'underline'},
+  brandReturn:{position:'absolute',right:0,maxWidth:centerHalfWidth-54,fontSize:12,color:colors.text,textDecorationLine:'underline'},
   brand:{height:44,flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:4,flexShrink:1},
   description:{position:'absolute',width:1,height:1,overflow:'hidden',opacity:0},
   wordmark:{color:colors.text,fontSize:17,letterSpacing:-.6,fontWeight:'800',flexShrink:1},

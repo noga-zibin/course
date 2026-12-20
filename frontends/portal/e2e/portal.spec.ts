@@ -37,6 +37,14 @@ test('host controls and the offline starter game retain all eight languages with
     await expect(page.locator('html')).toHaveAttribute('lang',locale);await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
     await page.getByRole('button',{name:copy('Close dialog',locale),exact:true}).click();
     await expect(page.getByRole('button',{name:copy('Play history',locale),exact:true})).toBeVisible();
+    if(page.viewportSize()!.width>=1160){
+      const brand=page.getByTestId('toolbar-brand');
+      const label=brand.getByTestId('toolbar-return-label');
+      await expect(label).toHaveText(copy('Back to games',locale));
+      await expect.poll(()=>label.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+      const wordmark=(await brand.getByText('BuildPlay',{exact:true}).boundingBox())!;
+      expect(wordmark.x+wordmark.width).toBeLessThanOrEqual((await label.boundingBox())!.x);
+    }
     const cell=locale==='en'?'Cell {n}':fixture.translations[locale].client_strings.cell;
     await expect(page.getByRole('button',{name:cell.replace('{n}','1'),exact:true})).toBeVisible();
     expect(await board!.evaluate(node=>node===document.querySelector('[data-testid="game-stage"] svg'))).toBe(true);
@@ -653,6 +661,8 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await page.getByRole('button',{name:/Continue as guest/}).click().then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
   await page.reload().then(()=>waitForAccountCatalog(page));await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
+  await showFully(page.getByTestId('daily-seed-play'));
+  await showFully(page.getByTestId('category-new').getByRole('button',{name:'Play',exact:true}));
   await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
   await page.getByRole('textbox',{name:'Bug or feature request'}).fill('The shared portal feedback acceptance check.');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
