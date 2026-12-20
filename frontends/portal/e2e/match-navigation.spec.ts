@@ -1,5 +1,5 @@
 import {test,expect,type Locator,type Page} from '@playwright/test';
-import {showFully,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.beforeEach(async({baseURL})=>{
   if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Match navigation checks require a disposable loopback server.');
@@ -14,7 +14,7 @@ async function activate(control:Locator,touch:boolean){if(touch)await control.ta
 async function expectOpeningMark(page:Page){
   const stage=page.getByTestId('game-stage');
   await expect(stage.locator('g[aria-label="X"]')).toHaveCSS('opacity','1');
-  await expect(stage.getByTestId('history-ghost')).toHaveCount(0);
+  await expectPaintedMarks(page,1,stage);
 }
 
 test('fullscreen fits the board in both orientations and enables pinch zoom for a fixed board',async({page,request,isMobile},info)=>{
