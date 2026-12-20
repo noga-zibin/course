@@ -15,7 +15,9 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   const stranger=await createUser(request,uniqueName('Cloud handoff stranger'));
   const gameId=source==='downloaded'?await createGame(request,uniqueName('Cloud offline game')):null;
   await loginAs(page,owner);await page.goto(gameId?`/portal#game=${gameId}`:'/portal#local');
-  await page.getByRole('button',{name:'Pass and play',exact:true}).click();
+  const pass=page.getByRole('button',{name:'Pass and play',exact:true});
+  await showFully(pass);
+  await pass.click();
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   const id=await currentMatchId(page);
   await ensureMatchMenuOpen(page);
@@ -32,13 +34,21 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
 
   await context.setOffline(true);await ensureMatchMenuClosed(page);
   for(const cell of [1,4,2])await page.getByRole('button',{name:`Cell ${cell}`,exact:true}).click();
+  const board=page.getByTestId('game-stage');
+  const crosses=board.getByRole('img',{name:'X',exact:true});
+  const circle=board.getByRole('img',{name:'O',exact:true});
+  await expect(crosses).toHaveCount(2);
+  await expect(circle).toBeInViewport({ratio:1});
   await ensureMatchMenuOpen(page);
   const pending=page.getByText('Saved locally · waiting to sync',{exact:true});
   await expect(pending).toBeVisible();
   await showFully(pending);
   await expect(pending).toBeInViewport({ratio:1});
   await expect(page.getByText(/3 moves/)).toBeVisible();
-  await page.reload();await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();await ensureMatchMenuOpen(page);
+  await page.reload().then(()=>expect(crosses).toHaveCount(2));
+  await expect(circle).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
+  await ensureMatchMenuOpen(page);
   await expect(page.getByText(/3 moves/)).toBeVisible();
   await expect(page.getByText('Saved locally · waiting to sync',{exact:true})).toBeVisible();
   await showFully(pending);
