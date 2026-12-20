@@ -174,6 +174,7 @@ function PlatformState(){
   };
   const p={...context.p,notifications:[],myMatches:[],localMatches:[],profiles:{},selectedMatch:match,
     games:[],savedGames:[],recentGames:[],popularGames:[],conflicts:{},cursors:{myMatches:mode==='more'?'cursor':null},
+    matchIndexReady:true,
     blockedReactionMatchIds:[],sendingMoveIds:mode==='sending'?[match.id]:[],creatingMatchIds:[],replayIndex:null,
     account:mode.startsWith('guest')?null:context.p.account,
     matchDeletion:({
@@ -236,7 +237,7 @@ function SavedCases({mode,p,match}){
   const record=mode==='record';
   const store={...p,game,games:[game],actions,network:!guest,account:guest?null:p.account,
     cursors:{myMatches:record&&more?'older':null},
-    presentation:{showSearch:false},gameCategories:[],popularGames:[game],
+    presentation:{showSearch:false},gameCategories:[],popularGames:[game],catalogRowsReady:true,
     myMatches:mode==='leave'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
       outcome:{kind:'win',winner_indices:[0]},end_reason:'finished'}]:[],
     matchDeletion:removed?{deleted:1,failures:0}:null,
@@ -326,6 +327,14 @@ function EdgeState({mode,p,match}){
     },
     async request(method,path,body){
       if(mode==='unavailable')throw Error('Shop temporarily unavailable.');
+      if(mode==='store-rewards-unavailable'){
+        switch(path){
+          case '/store/cosmetics': return [];
+          case '/users/me/store': return {token_balance:42,owned_cosmetic_ids:[],equipped_cosmetic_ids:[]};
+          case '/users/sample': return {display_name:'Sam',picture_url:''};
+          default: throw Error('Could not read '+path);
+        }
+      }
       if(path==='/users/me/daily')return {day:'2026-12-19',rewards_eligible:true,streak:6,
         counted_today:mode==='counted',lost_streak:0,best_streak:8,freezes:1,max_freezes:2,
         missions:[{id:'moves',target:5,progress:mode==='counted'?5:2,done:mode==='counted',reward:3}],
@@ -355,7 +364,7 @@ function EdgeState({mode,p,match}){
       mode==='approvals-list'?<PageContent page="approvals"><Approvals selected="" onSelect={()=>{}}/></PageContent>:
       mode.startsWith('approvals-')?<Approvals selected="sample" onSelect={()=>{}}/>:
       ['switch','unlink','edit','region'].includes(mode)?<AccountDialog visible onClose={()=>{}}/>:
-      mode==='unavailable'?<PageContent page="store"><Store/></PageContent>:scheduled?<AccountDeletionBanner/>:
+      ['unavailable','store-rewards-unavailable'].includes(mode)?<PageContent page="store"><Store/></PageContent>:scheduled?<AccountDeletionBanner/>:
       mode==='visitor'||mode==='records'?<><PageContent page="record"><PlayerRecord/></PageContent>
         <PageContent page="leaderboard"><Leaderboard/></PageContent></>:
       mode==='seed'?<PageContent page="daily-seed"><DailySeedPage/></PageContent>:

@@ -172,13 +172,9 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByText('Could not update this profile.')).toBeVisible();
     }
     if(mode==='unavailable'){
-      for(const [tab,problem] of [['Collections','Could not load collection rewards.'],['Pass rewards','Could not load pass rewards.']]){
-        await page.getByRole('button',{name:'More',exact:true}).click();
-        await page.getByRole('button',{name:tab,exact:true}).click();
-        const notice=page.getByText(problem);
-        await expect(notice).toBeVisible();
-        await notice.scrollIntoViewIfNeeded();
-      }
+      await expect(message).toBeInViewport();
+      await expect(page.getByText('Loading…',{exact:true})).toBeHidden();
+      await expect(page.getByRole('button',{name:'More',exact:true})).toBeHidden();
     }
     if(mode==='visitor'){
       await page.getByText('Friends',{exact:true}).click();
@@ -314,6 +310,19 @@ for(const state of ['list','request']){
     await expect(notice).toBeInViewport();
   });
 }
+
+test('Store reward failures appear in their tabs after the wallet loads',async({page})=>{
+  await page.goto('/portal?visual-case=platform-edge-store-rewards-unavailable');
+  const balance=page.getByTestId('store-token-balance');
+  await expect(balance.getByText('42',{exact:true})).toBeVisible();
+  for(const [tab,problem] of [['Collections','Could not load collection rewards.'],['Pass rewards','Could not load pass rewards.']]){
+    await page.getByRole('button',{name:'More',exact:true}).click();
+    await page.getByRole('button',{name:tab,exact:true}).click();
+    const notice=page.getByText(problem);
+    await notice.scrollIntoViewIfNeeded();
+    await expect(notice).toBeInViewport({ratio:1});
+  }
+});
 
 for(const mode of ['welcome','result','bulk','remove','leave','record']){
   test('guest catalog and saved matches · '+mode,async({page})=>{
