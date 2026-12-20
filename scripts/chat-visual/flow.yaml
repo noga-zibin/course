@@ -154,12 +154,11 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'Close dialog'
     timeout: 45000
-# In the matched matrix the clip can finish while Maestro is finding
-# Pause, so tapping by ID may actually restart playback. Wait for the
-# end state with the Play control. The verifier checks the decoded frame.
+# A tap by ID can pause or restart the clip depending on runner speed.
+# Wait for the same decoded end frame and replay control at every size.
 - runFlow:
     when:
-      true: ${DEVICE == 'pixel-phone' || DEVICE == 'pixel-tablet' || DEVICE == 'pixel-wide'}
+      platform: Android
     commands:
       # Play can also be visible during buffering, before the clip starts.
       # Require the position (not the duration label) at the last second.
@@ -173,34 +172,17 @@ appId: ${APP_ID}
             id: '.*exo_play_pause'
             text: 'Play'
           timeout: 15000
-# Keep the standalone Android smoke journey exercising the pause action.
+- waitForAnimationToEnd
+- takeScreenshot: 06-video-viewer
+# Exercise the standalone player's control after saving the end frame.
 - runFlow:
     when:
       true: ${DEVICE == 'pixel'}
     commands:
-      - runFlow:
-          when:
-            notVisible:
-              id: '.*exo_play_pause'
-          commands:
-            - tapOn:
-                point: "50%,40%"
-                retryTapIfNoChange: false
-      # A second check handles the controls fading out between finding
-      # the player and tapping it on a slower tablet.
-      - runFlow:
-          when:
-            notVisible:
-              id: '.*exo_play_pause'
-          commands:
-            - tapOn:
-                point: "50%,40%"
-                retryTapIfNoChange: false
       - tapOn:
           id: '.*exo_play_pause'
+          text: 'Play'
           retryTapIfNoChange: false
-- waitForAnimationToEnd
-- takeScreenshot: 06-video-viewer
 - tapOn: 'Close dialog'
 - tapOn: 'Menu'
 - tapOn: 'Send to Ada'
@@ -354,14 +336,14 @@ appId: ${APP_ID}
             - waitForAnimationToEnd
       - assertVisible: '.*[Tt]one.*'
 # Opening the system player is asynchronous. Both the inbox and the
-# message already say tone.wav, but only the player shows the cache ID
-# assigned by bundle.sh in matched captures.
+# message already say tone.wav, but only the player shows the UUID prefix.
+# Standalone runs use the production-generated name. Matched runs pin it.
 - runFlow:
     when:
-      true: ${DEVICE == 'pixel-phone' || DEVICE == 'pixel-tablet' || DEVICE == 'pixel-wide'}
+      platform: Android
     commands:
       - extendedWaitUntil:
-          visible: '.*a8888f08.*'
+          visible: '${AUDIO_TITLE}'
           timeout: 30000
       # Accessibility can expose the title while the emulator still draws
       # the chat. Let the one-second tone finish and the player settle.
@@ -371,5 +353,5 @@ appId: ${APP_ID}
             true: ${Date.now() < output.playerReadyAt}
           commands:
             - waitForAnimationToEnd
-      - assertVisible: '.*a8888f08.*'
+      - assertVisible: '${AUDIO_TITLE}'
 - takeScreenshot: 07-audio-viewer

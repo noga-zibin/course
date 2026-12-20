@@ -48,7 +48,12 @@ case "$DEVICE" in
     app_id=fun.buildplay.debug
     ;;
 esac
-"$tmp/driver/maestro/bin/maestro" --device "$device" test -e "DEVICE=$DEVICE" -e "APP_ID=$app_id" \
+# Only the matched fixture pins the external player's cache filename.
+audio_title='.*a8888f08.*'
+if [[ "$DEVICE" == pixel ]]; then
+  audio_title='.*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-.*'
+fi
+"$tmp/driver/maestro/bin/maestro" --device "$device" test -e "DEVICE=$DEVICE" -e "APP_ID=$app_id" -e "AUDIO_TITLE=$audio_title" \
   --debug-output "$GITHUB_WORKSPACE/debug" --test-output-dir "$GITHUB_WORKSPACE/shots" \
   scripts/chat-visual/flow.yaml || {
     status=$?
