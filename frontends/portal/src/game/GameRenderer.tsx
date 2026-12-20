@@ -929,7 +929,9 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
         {templates.upper.length>0&&<Defs>{templates.upper}</Defs>}{upperArt}</Svg>}
       {boardInput.feedback}
     </View>;
-  const controls=display.scene.controls?.length ? <View style={styles.controls}>
+  // Leave the browser focus outline inside the board at either edge.
+  const insetFields=Platform.OS==='web'&&display.scene.controls?.some(control=>control.kind==='text'||control.kind==='number');
+  const controls=display.scene.controls?.length ? <View style={[styles.controls,insetFields&&{paddingHorizontal:4}]}>
     {display.scene.controls.map(control=><SceneControl key={control.id} control={control} enabled={controlEnabled(control,active,localActive)} dispatch={dispatch} fontFamily={fontOf(spec)}/>)}
   </View> : null;
   const cameraControlsEnabled=spec.viewport.camera_controls===true&&cameraEnabled;

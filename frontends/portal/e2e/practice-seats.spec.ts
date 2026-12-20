@@ -207,8 +207,17 @@ test('clicking a scene action submits edits made in browser text fields',async({
   await expect(page).toHaveURL(/#match=local-/);
   const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('match')!;
   await page.getByRole('button',{name:'I’m ready',exact:true}).click();
-  await page.getByRole('textbox',{name:'First answer'}).fill('alpha');
-  await page.getByRole('textbox',{name:'Second answer'}).fill('beta');
+  for(const [name,value] of [['First answer','alpha'],['Second answer','beta']] as const){
+    const input=page.getByRole('textbox',{name});
+    await input.fill(value);
+    await expect(input).toBeFocused();
+    await expect(input).toBeInViewport({ratio:1});
+    await expect.poll(()=>input.evaluate(node=>{
+      const box=node.getBoundingClientRect(),style=getComputedStyle(node);
+      const ring=Math.max(2,parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset));
+      return box.left>=ring&&box.right+ring<=innerWidth;
+    })).toBe(true);
+  }
   const send=page.getByRole('button',{name:'Send answers'});
   await expect(send).toBeInViewport({ratio:1});
   await send.click();
