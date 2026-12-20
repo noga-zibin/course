@@ -44,6 +44,8 @@ test('trusted analytics starts with live users and expands all series in the tab
   await selectDrawerItem(page,'analytics');
   const chart=page.getByTestId('analytics-chart');
   await expect(chart.locator('svg path')).toHaveCount(1);
+  // The shared heading pushes the bottom of the initial graph below the fold.
+  await showFully(page.getByTestId('analytics-plot'));
   const total=page.getByTestId('analytics-new-users');
   const acquisition=page.getByTestId('analytics-acquisition');
   const logins=page.getByTestId('analytics-logins');
@@ -59,9 +61,11 @@ test('trusted analytics starts with live users and expands all series in the tab
   await page.getByRole('button',{name:/Break down by/}).click();
   await page.getByRole('button',{name:'Country',exact:true}).click();
   await expect(chart.locator('svg path')).toHaveCount(10);
+  await showFully(chart);
   const canada=page.getByTestId('analytics-series-CA');
   await canada.click();
   await expect(chart.locator('svg path')).toHaveCount(1);
+  await showFully(chart);
   const china=page.getByTestId('analytics-series-CN');
   await showFully(china);
   await expect(china).toBeInViewport({ratio:1});
@@ -69,6 +73,7 @@ test('trusted analytics starts with live users and expands all series in the tab
   await expect(chart.locator('svg path')).toHaveCount(10);
   await page.getByRole('button',{name:'1 hour',exact:true}).click();
   await expect.poll(()=>Number(queries.at(-1)?.get('end'))-Number(queries.at(-1)?.get('start'))).toBe(59);
+  await showFully(chart);
   const table=page.getByTestId('analytics-table');
   const firstCountry=table.getByText('United States',{exact:true});
   const viewAll=page.getByRole('button',{name:/View all 11/});
