@@ -61,13 +61,19 @@ test('the web preview uses the page offset at the time capture begins',async({pa
   await page.goto('/portal');
   const control=page.getByRole('button',{name:label,exact:true});
   await expect(control).toBeVisible();
-  const snapOffset=await page.evaluate(()=>{
+  const {height,snapOffset}=await page.evaluate(()=>{
     const height=window.innerHeight;
     document.documentElement.style.overflow='auto';
+    document.documentElement.style.overflowAnchor='none';
     document.body.style.overflow='visible';
     document.body.style.minHeight=`${2*height}px`;
     const bands=document.createElement('div');
-    bands.style.cssText=`position:absolute;inset:0 0 auto;height:${2*height}px;z-index:2147483645;pointer-events:none;background:linear-gradient(red 50%, blue 50%)`;
+    bands.style.cssText='position:absolute;inset:0 0 auto;z-index:2147483645;pointer-events:none';
+    for(const color of ['red','blue']){
+      const band=document.createElement('div');
+      band.style.cssText=`height:${height}px;background:${color}`;
+      bands.append(band);
+    }
     document.body.append(bands);
     const scroller=document.createElement('div');
     scroller.style.cssText='position:absolute;width:4px;height:4px;overflow:auto;pointer-events:none';
@@ -80,22 +86,28 @@ test('the web preview uses the page offset at the time capture begins',async({pa
     });
     observer.observe(scroller,{attributes:true,attributeFilter:['data-bug-scroll-id']});
     window.scrollTo(0,height);
-    return window.scrollY;
+    return {height,snapOffset:window.scrollY};
   });
-  expect(snapOffset).toBeGreaterThan(0);
-  await control.click();
+  expect(snapOffset).toBe(height);
+  // Activate the fixed button without Playwright adjusting the document scroll.
+  const button=(await control.boundingBox())!;
+  await page.mouse.click(button.x+button.width/2,button.y+button.height/2);
   const preview=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
   await expect(preview).toBeVisible();
   expect(await page.evaluate(()=>window.scrollY)).toBe(0);
-  const [red,,blue]=await preview.evaluate(async node=>{
+  const samples=await preview.evaluate(async node=>{
     const image=node as HTMLImageElement;await image.decode();
     const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
     const context=canvas.getContext('2d')!;
-    context.drawImage(image,Math.floor(image.naturalWidth/2),Math.floor(image.naturalHeight/2),1,1,0,0,1,1);
-    return Array.from(context.getImageData(0,0,1,1).data);
+    return [0.25,0.5,0.75].map(y=>{
+      context.drawImage(image,Math.floor(image.naturalWidth/2),Math.floor(image.naturalHeight*y),1,1,0,0,1,1);
+      return Array.from(context.getImageData(0,0,1,1).data);
+    });
   });
-  expect(blue).toBeGreaterThan(180);
-  expect(red).toBeLessThan(70);
+  for(const [red,,blue] of samples){
+    expect(blue).toBeGreaterThan(180);
+    expect(red).toBeLessThan(70);
+  }
 });
 
 test('the docked match remote frees the board in focus mode and its compact controls stay in view',async({page,request,isMobile})=>{
