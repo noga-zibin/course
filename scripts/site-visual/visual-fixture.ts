@@ -178,6 +178,8 @@ async function capture(page:Page,line:number,explicit:boolean){
       controls.add([role,id||'',name].join(' | '));
       if(rect.left<-1||rect.right>innerWidth+1)overflow.push(role+' '+Math.round(rect.left)+'..'+Math.round(rect.right));
       elements.push([role,el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement?el.value:'',
+        // Native switch inputs can change without changing aria-checked or their value.
+        el instanceof HTMLInputElement ? el.checked : null,
         Math.round(rect.left),Math.round(rect.top),el.getAttribute('aria-checked'),el.getAttribute('aria-expanded'),
         el.getAttribute('aria-selected'),el.getAttribute('aria-disabled'),el===document.activeElement].join('/'));
     }

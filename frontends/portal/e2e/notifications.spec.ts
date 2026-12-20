@@ -420,7 +420,7 @@ test('a guest opens the invitation without an empty list and can play again when
   expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(0);
 });
 
-test('first confirmed turn handoff asks once and profile controls register and disable web push',async({page,request})=>{
+test('first confirmed turn handoff asks once and profile controls register and disable web push',async({page,request},info)=>{
   const alice=await createUser(request,uniqueName('Notification player')),bob=await createUser(request,uniqueName('Other player'));
   const match=await createMatch(request,bob,await createGame(request,uniqueName('Consent game')));await acceptInvite(request,bob,alice,match.id);
   await fakeWebPush(page);await loginAs(page,alice);await page.goto(`/portal#match=${match.id}`);
@@ -457,6 +457,7 @@ test('first confirmed turn handoff asks once and profile controls register and d
   await expect(previews).not.toBeChecked();
   await previews.click();
   await expect(previews).toBeChecked();
+  await page.screenshot({path:info.outputPath('previews-restored.png')});
   expect(await page.evaluate(()=>(window as any).__notificationPrompts)).toBe(1);
   const subscriptions=await request.get('/push/subscriptions',{headers:headers(alice)});expect((await subscriptions.json()).length).toBe(1);
   await toggle.click();await expect(toggle).not.toBeChecked();
@@ -469,6 +470,7 @@ test('first confirmed turn handoff asks once and profile controls register and d
   await expect(page.getByTestId('game-stage').getByLabel('Game board. Use pieces and highlighted destinations.')).toBeVisible();
   await expect(page.getByTestId('game-stage').getByLabel('Loading game board')).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'Know when it’s your turn',exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('handoff-reload.png')});
 });
 
 test('a late refresh of the previous match cannot undo opening a turn notification',async({page,request})=>{
