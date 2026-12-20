@@ -111,6 +111,7 @@ export function Extra({state}){
     notificationPrompt:true,notificationPromptReady:true,creationReminder:state==='prompt-match',
     profile:{id:'sample',notifications_enabled:state!=='preferences-off'},
     savedAddressBook:{found:[],unmatched:people.slice(3)},supportsSavedContacts:true,games:[game],savedGames:[game],myMatches:[],localMatches:[],
+    savedGamesReady:true,recentGamesReady:true,catalogRowsReady:true,
     recentGames:[game],popularGames:[game],profiles:{},gameCategories:[],cursors:{},presentation:{}};
   const value={p,notificationDelivery:{busy:false,status:{permission:'granted',enabled:true}},run:async task=>task(),openAccount:noop,notify:noop,navigate:noop,openGame:noop};
   return <Context.Provider value={value}>
