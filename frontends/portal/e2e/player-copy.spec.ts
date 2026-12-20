@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {expectTurnName,selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {showFully,expectTurnName,selectDrawerItem,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 
 test.beforeEach(async({baseURL})=>{
@@ -68,7 +68,8 @@ test('legacy title tags stay hidden for cached pinned matches after the catalog 
   await page.goto(`/portal#match=${match.id}`).then(()=>expect(firstCell).toBeVisible());
   await expect(page.getByTestId('game-stage')).toBeVisible();await ensureMatchMenuOpen(page);
   const pinnedTitle=page.getByRole('heading',{name,exact:true});
-  await pinnedTitle.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('drawer-items')).toBeVisible();
+  await showFully(pinnedTitle);
   await expect(pinnedTitle).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:rawName,exact:true})).toHaveCount(0);await ensureMatchMenuClosed(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
@@ -80,7 +81,8 @@ test('legacy title tags stay hidden for cached pinned matches after the catalog 
   await page.route(`**/games/${gameId}/versions/1`,route=>route.abort());
   await page.reload().then(()=>expect(firstCell).toBeVisible());
   await expect(page.getByTestId('game-stage')).toBeVisible();await ensureMatchMenuOpen(page);
-  await pinnedTitle.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('drawer-items')).toBeVisible();
+  await showFully(pinnedTitle);
   await expect(pinnedTitle).toBeInViewport({ratio:1});
   await expect(page.getByRole('heading',{name:rawName,exact:true})).toHaveCount(0);await ensureMatchMenuClosed(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();

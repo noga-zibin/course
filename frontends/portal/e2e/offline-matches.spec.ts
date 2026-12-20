@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {showFully,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
+import {expectPaintedMarks,showFully,ensureMatchMenuClosed,ensureMatchMenuOpen,createGame,createUser,loginAs,uniqueName} from './helpers';
 
 test.use({serviceWorkers:'allow'});
 
@@ -74,6 +74,7 @@ test('match names and playable packages download without catalog entries and sur
   const firstCell=page.getByRole('button',{name:'Cell 1',exact:true});
   await card.getByRole('button',{name:'Open match',exact:true}).click().then(()=>expect(firstCell).toBeEnabled());
   await ensureMatchMenuOpen(page);
+  await expect(page.getByTestId('drawer-items')).toBeVisible();
   const pinnedName=page.getByRole('heading',{name,exact:true});
   await showFully(pinnedName);
   await ensureMatchMenuClosed(page);
@@ -120,5 +121,6 @@ test('match names and playable packages download without catalog entries and sur
   await showFully(pinnedName);
   await ensureMatchMenuClosed(page);
   await expect(page.getByTestId('game-stage').locator('g[aria-label="X"]')).toHaveCSS('opacity','1');
+  await expectPaintedMarks(page,1);
   await expect(status).toContainText(opponent.display_name);
 });
