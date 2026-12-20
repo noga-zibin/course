@@ -51,8 +51,15 @@ for(const member of [false,true]){
       await page.goto('/portal#'+screen);
       await page.waitForTimeout(750);
       await expect(page.locator('body')).toBeVisible();
+      if(!member){
+        // Signed-out deep links must stop at login, including the rankings route.
+        const login=page.getByRole('dialog',{name:'Log in',exact:true});
+        await expect(login).toBeVisible();
+        await expect(login.getByRole('button',{name:'Continue with: Guest',exact:true})).toBeInViewport({ratio:1});
+        await expect(page.getByTestId('leaderboard-entry-rank-1')).toHaveCount(0);
+      }
       if(member&&screen==='daily-seed')await expectDailyChallengeCover(page);
-      if(screen==='leaderboard'){
+      if(member&&screen==='leaderboard'){
         await expect(page.getByTestId('leaderboard-entry-rank-1')).toBeInViewport({ratio:1});
       }
       if(member&&screen==='approvals'){
@@ -71,7 +78,7 @@ for(const member of [false,true]){
         }
       }
       await panels.dispose();
-      if(screen==='leaderboard'){
+      if(member&&screen==='leaderboard'){
         const last=page.getByTestId('leaderboard-entry-rank-20');
         await last.scrollIntoViewIfNeeded();
         await expect(last).toBeInViewport({ratio:1});
