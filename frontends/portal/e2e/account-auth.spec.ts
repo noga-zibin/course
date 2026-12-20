@@ -339,7 +339,7 @@ test('verified-account Google linking requires confirmation, ignores closed call
   await expect(page.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
 });
 
-test('linked logins omit unused providers and unlink only the selected identity',async({page,request})=>{
+test('linked logins omit unused providers and unlink only the selected identity',async({page,request},info)=>{
   const user=await createUser(request,'OAuth linked logins fixture');
   user.linked=[{kind:'google',identifier:'one',google_email:'one@example.test'},{kind:'google',identifier:'two',google_email:'two@example.test'},{kind:'github',identifier:'github-fixture'},{kind:'microsoft',identifier:'microsoft-fixture'}];
   const removed:any[]=[];
@@ -372,6 +372,7 @@ test('linked logins omit unused providers and unlink only the selected identity'
   const confirm=page.getByRole('button',{name:'Unlink login',exact:true});
   await remove.click().then(()=>showFully(confirm));
   await expect(page.getByRole('dialog')).toContainText('two@example.test');
+  await page.screenshot({path:info.outputPath('unlink-after-cancel.png')});
   await confirm.click().then(()=>showFully(page.getByText('Login unlinked.',{exact:true})));
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
   expect(removed).toEqual([{kind:'google',identifier:'two'}]);
@@ -435,7 +436,7 @@ test('verified link asks before merging and lets the player stay or switch witho
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((user:any)=>user.id))).toEqual([bob.id]);
 });
 
-test('switching saved accounts requires logout and explicit signed-out state survives reload',async({page,request})=>{
+test('switching saved accounts requires logout and explicit signed-out state survives reload',async({page,request},info)=>{
   const alice=await createUser(request,'Logout Alice fixture'),bob=await createUser(request,'Saved Bob fixture');
   await seedAccounts(page,[alice,bob]);await verifiedSignInFixtures(page,[alice,bob]);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
@@ -446,6 +447,7 @@ test('switching saved accounts requires logout and explicit signed-out state sur
   await expect(page.getByRole('button',{name:`Sign in as ${bob.display_name}`,exact:true})).toBeVisible();
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('game-platform.accounts.v1')!).map((item:any)=>item.id))).toEqual([bob.id]);
   expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe('visitor');
+  await page.screenshot({path:info.outputPath('signed-out-after-reload.png')});
   await page.getByRole('button',{name:`Sign in as ${bob.display_name}`,exact:true}).click().then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription(bob.display_name));
   await selectDrawerItem(page,'account');await expect(page.getByRole('heading',{name:bob.display_name,exact:true})).toBeVisible();
