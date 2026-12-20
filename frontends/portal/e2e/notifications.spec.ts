@@ -24,6 +24,13 @@ async function move(request:APIRequestContext,user:any,matchId:string,cell:numbe
   const response=await request.post(`/matches/${matchId}/moves`,{headers:headers(user),data:{move:{cell},expected_move_count:expectedMoveCount}});
   expect(response.ok(),await response.text()).toBeTruthy();return response.json();
 }
+async function openWithRecentGame(page:Page){
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal');
+  const cover=page.getByTestId('recentGames').getByRole('img').first();
+  await cover.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  await expect(cover).toBeInViewport();
+}
 async function openInboxEntry(page:Page,id:string){
   const entry=page.getByTestId('notification-'+id);
   await entry.scrollIntoViewIfNeeded();
@@ -138,7 +145,9 @@ test('a rejected enrollment from the previous account stays out of the next acco
   await page.getByRole('button',{name:'Report a bug or request a feature',exact:true}).click();
   await page.getByRole('textbox',{name:'Bug or feature request',exact:true}).fill('Bob reports a separate issue after changing accounts.');
   await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  const conversation=page.getByRole('button',{name:'View conversation',exact:true});
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click()
+    .then(()=>expect(conversation).toBeInViewport({ratio:1}));
   await expect.poll(()=>report).toBeTruthy();
   expect(JSON.stringify(report)).not.toContain(marker);
 });
@@ -148,14 +157,14 @@ test('a turn update appears in-app with push disabled and opens its match',async
   await request.patch(`/users/${bob.id}`,{headers:headers(bob),data:{notifications_enabled:false}});
   const match=await createMatch(request,bob,await createGame(request,uniqueName('Turn notification game')));
   await acceptInvite(request,bob,alice,match.id);
-  await loginAs(page,bob);await page.goto('/portal');
+  await loginAs(page,bob);await openWithRecentGame(page);
   await move(request,alice,match.id,0,0);
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='turn');expect(entry).toBeTruthy();
   await selectDrawerItem(page,'notifications');
   await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));
   await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeInViewport({ratio:1});
   expect((await inbox(request,bob)).items.some((item:any)=>item.id===entry.id)).toBe(false);
 });
 
@@ -172,7 +181,8 @@ test('visiting a match clears its updates, including a later turn on the open bo
   expect(await unreadTurns(request,alice)).toBe(2);
 
   await loginAs(page,alice);
-  await page.goto('/match/'+visited.invite_code);
+  const marks=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
+  await page.goto('/match/'+visited.invite_code).then(()=>expect(marks).toHaveCount(1));
   await expect(page.getByRole('button',{name:'Cell 2',exact:true})).toBeEnabled();
   const remaining=async()=>(await inbox(request,alice)).items.map((item:any)=>item.match_id);
   await expect.poll(remaining).toEqual([other.id]);
@@ -182,12 +192,14 @@ test('visiting a match clears its updates, including a later turn on the open bo
 
   await move(request,alice,visited.id,3,1);
   await move(request,bob,visited.id,4,2);
+  // Cell 3 was also available before either move. Wait for the new board.
+  await expect(marks).toHaveCount(2,{timeout:15000});
   await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeEnabled();
   await expect.poll(remaining,{timeout:15000}).toEqual([other.id]);
   expect(await unreadTurns(request,alice)).toBe(1);
   // Reload the board with a warm list cache. A transient list during navigation
   // must never consume the other match's notification.
-  await page.reload();
+  await page.reload().then(()=>expect(marks).toHaveCount(2));
   await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeEnabled();
   await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
   expect(await remaining()).toEqual([other.id]);
@@ -244,7 +256,7 @@ test('a free rematch starts with both players and the opponent can open it from 
   await expect(requester).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await requester.close();
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='rematch_started');expect(entry).toBeTruthy();
-  await loginAs(page,bob);await page.goto('/portal');await selectDrawerItem(page,'notifications');
+  await loginAs(page,bob);await openWithRecentGame(page);await selectDrawerItem(page,'notifications');
   await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
   await expect(page.getByTestId('game-stage')).toBeVisible();
@@ -358,18 +370,25 @@ test('a guest opens the invitation without an empty list and can play again when
     observer.observe(document,{subtree:true,childList:true,characterData:true});
   });
   await page.goto('/match/'+match.invite_code);
-  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
-  await page.getByRole('textbox',{name:/Your name|Display name/}).fill(uniqueName('Invited guest'));
-  await page.getByRole('button',{name:'Continue as guest',exact:true}).click();
+  const confirmation=page.getByTestId('confirm-guest-login');
+  const submit=confirmation.getByRole('button',{name:'Continue as guest',exact:true});
+  const cancel=confirmation.getByRole('button',{name:'Cancel',exact:true});
+  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click().then(()=>showFully(cancel));
+  await expect(submit).toBeDisabled();
+  await confirmation.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');
+  await expect(submit).toBeInViewport({ratio:1});
+  await expect(cancel).toBeInViewport({ratio:1});
   const first=page.getByRole('button',{name:'Cell 1',exact:true});
-  await expect(first).toBeEnabled({timeout:15000});
+  await submit.click().then(()=>expect(first).toBeEnabled({timeout:15000}));
   expect(await page.locator('html').getAttribute('data-empty-matches')).toBeNull();
   await first.click();
   const prompt=page.getByRole('heading',{name:'Know when it’s your turn',exact:true});
   await expect(prompt).toBeVisible();
   await move(request,host,match.id,3,1);
-  await expect(prompt).toHaveCount(0,{timeout:15000});
-  await page.getByRole('button',{name:'Cell 2',exact:true}).click();
+  const second=page.getByRole('button',{name:'Cell 2',exact:true});
+  await expect(prompt).toHaveCount(0,{timeout:15000}).then(()=>expect(second).toBeEnabled());
+  await expect(page.getByTestId('game-stage').getByRole('img',{name:'O',exact:true})).toBeInViewport({ratio:1});
+  await second.click().then(()=>expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(2));
   await expect.poll(async()=>{
     const response=await request.get('/matches/'+match.id,{headers:headers(host)});
     return (await response.json()).move_count;
