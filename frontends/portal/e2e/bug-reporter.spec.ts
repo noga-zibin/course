@@ -32,6 +32,13 @@ test('the report composer and send button stay visible below the preview on a sh
   await dialog.getByRole('button',{name:'Remove screenshot'}).click().then(atEnd);
   await expect(image).toHaveCount(0);
   await expect(restore).toBeInViewport({ratio:1});
+  await expect.poll(()=>restore.evaluate(button=>{
+    const viewport=button.closest('[data-testid="bug-report-scroll"]')!.getBoundingClientRect();
+    const bounds=button.getBoundingClientRect();
+    const style=getComputedStyle(button);
+    const ring=Math.max(2,parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset));
+    return bounds.left-ring>=viewport.left && bounds.right+ring<=viewport.right;
+  })).toBe(true);
   expect(await input.boundingBox()).toEqual(inputBox);
   await restore.click().then(atEnd);
   await expect(image).toBeInViewport({ratio:1});
@@ -432,6 +439,11 @@ test('capture failure still allows a report, and reconnect retries a lost upload
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));await page.evaluate(()=>{HTMLCanvasElement.prototype.toDataURL=()=>{throw new Error('Screenshot test failure');};});
   await page.getByRole('button',{name:label,exact:true}).click();await expect(page.getByText(/Screenshot unavailable:/)).toBeVisible();
+  const dialog=page.getByRole('dialog',{name:'Report a bug or feature request',exact:true});
+  const heading=await dialog.getByText('Report a bug or feature request',{exact:true}).boundingBox();
+  const close=dialog.getByRole('button',{name:'Close dialog',exact:true});
+  await expect(close).toBeInViewport({ratio:1});
+  expect((await close.boundingBox())!.y).toBeLessThan(heading!.y+heading!.height);
   const text='Keep this report when the connection fails.';
   const attempts:{id:string;body:any}[]=[];
   await page.route('**/bug-reports',route=>{

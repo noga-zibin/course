@@ -1,5 +1,4 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {useWindowDimensions} from 'react-native';
 import {createPortal} from 'react-dom';
 import {Button,Row,Title,colors} from './components';
 import {copyText} from '../platform/i18n';
@@ -7,7 +6,6 @@ import {copyText} from '../platform/i18n';
 /** A true browser modal also covers fullscreen content and any previously
  * opened native dialog. */
 export function BugReportDialog({visible,title,children,onClose}: {visible:boolean;title:string;children:(dismiss:()=>void)=>React.ReactNode;onClose:()=>void;wide?:boolean}) {
-  const short=useWindowDimensions().height<600;
   const [host,setHost]=useState<HTMLDialogElement|null>(null);
   const close=useRef(onClose);close.current=onClose;
   const dismiss=useCallback((node:HTMLDialogElement)=>{
@@ -34,8 +32,8 @@ export function BugReportDialog({visible,title,children,onClose}: {visible:boole
   useEffect(()=>{if(!host)return;host.setAttribute('aria-label',title);if(visible){const parent=document.fullscreenElement||document.body;if(host.parentElement!==parent)parent.appendChild(host);if(!host.open)host.showModal();}else if(host.open)host.close();},[host,visible,title]);
   return host&&visible?createPortal(
     <div style={{display:'flex',flexDirection:'column',gap:14,maxHeight:'calc(90dvh - 46px)'}}>
-      <Row style={{justifyContent:'space-between',flexWrap:short?'nowrap':'wrap'}}>
-        {short?<div style={{flex:1,minWidth:0}}><Title small>{title}</Title></div>:<Title small>{title}</Title>}
+      <Row style={{justifyContent:'space-between',flexWrap:'nowrap'}}>
+        <div style={{flex:1,minWidth:0}}><Title small>{title}</Title></div>
         <Button compact secondary label={copyText('Close dialog')} onPress={()=>dismiss(host)}>×</Button>
       </Row>
       {children(()=>dismiss(host))}

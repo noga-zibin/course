@@ -83,7 +83,9 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
   // scroll. The outer gap already separates the preview from the input.
   const formGap=compactPreview?8:12;
   if(Platform.OS==='web')return <View style={{gap:formGap,flexShrink:1,minHeight:0}}>
-    <ScrollView {...formScroll} testID="bug-report-scroll" style={{flexShrink:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:compactPreview?8:18,paddingBottom:height<700?0:10}}>
+    <ScrollView {...formScroll} testID="bug-report-scroll" keyboardShouldPersistTaps="handled"
+      style={{flexShrink:1,minHeight:0,marginHorizontal:-4}}
+      contentContainerStyle={{paddingHorizontal:4,gap:compactPreview?8:18,paddingBottom:height<700?0:10}}>
       {preview}
     </ScrollView>
     <View style={{gap:formGap,flexShrink:0}}>{input}{sendError}{send}</View>
