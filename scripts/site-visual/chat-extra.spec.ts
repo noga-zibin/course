@@ -119,13 +119,6 @@ for(const mode of ['Audio','Video']){
     await page.route('**/messenger/rooms/*/calls/**',route=>route.fulfill({json:{peers:[],iceServers:[],events:[]}}));
     await openRoom(page,await createUser(request,uniqueName('Caller')));
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
-    await button(mode+' call').click();
-    await expect(page.getByText('Waiting for others to join…',{exact:true})).toBeVisible();
-    const controls=page.getByTestId('call-controls');
-    const labels=['End call','Mute',...(mode==='Video'?['Camera off']:[]),'Play a game','Minimize'];
-    await expect(controls.getByRole('button')).toHaveText(labels);
-    await expect(controls).toBeInViewport({ratio:1});
-    await expect(button('Play a game')).toBeDisabled();
     const preview=page.locator('video').first();
     const cameraIsPainted=()=>preview.evaluate(node=>{
       const video=node as HTMLVideoElement;
@@ -138,6 +131,18 @@ for(const mode of ['Audio','Video']){
       const painted=context.getImageData(0,0,1,1).data[1]>50;
       return painted===track.enabled?painted:null;
     });
+    // Opening and switching presentation remount the video element.
+    // Let the new element receive a frame before the visual checkpoint.
+    const waitForCamera=async()=>{
+      if(mode==='Video')await expect.poll(cameraIsPainted).toBe(true);
+    };
+    await button(mode+' call').click().then(waitForCamera);
+    await expect(page.getByText('Waiting for others to join…',{exact:true})).toBeVisible();
+    const controls=page.getByTestId('call-controls');
+    const labels=['End call','Mute',...(mode==='Video'?['Camera off']:[]),'Play a game','Minimize'];
+    await expect(controls.getByRole('button')).toHaveText(labels);
+    await expect(controls).toBeInViewport({ratio:1});
+    await expect(button('Play a game')).toBeDisabled();
     if(mode==='Video'){
       await expect(preview).toHaveJSProperty('videoWidth',300).then(()=>expect.poll(cameraIsPainted).toBe(true));
       await expect(preview).toBeInViewport();
@@ -150,8 +155,16 @@ for(const mode of ['Audio','Video']){
       await expect(button('Camera on')).toBeEnabled();
       await button('Camera on').click().then(()=>expect.poll(cameraIsPainted).toBe(true));
     }
-    await button('Minimize').click();
     const tile=page.getByTestId('call-tile');
+    await button('Minimize').click().then(async()=>{
+      await tile.waitFor({state:'visible'});
+      await waitForCamera();
+    });
+    const day=page.getByTestId('chat-pinned-day');
+    await expect(day).toBeInViewport({ratio:1});
+    const pinned=(await day.boundingBox())!;
+    expect((await tile.boundingBox())!.y).toBeGreaterThanOrEqual(pinned.y+pinned.height);
+    await expect(controls).toBeInViewport({ratio:1});
     await expect(tile).toBeInViewport({ratio:1});
     await expect(tile.getByText('You',{exact:true})).toBeVisible();
     if(page.viewportSize()!.width>=820){
@@ -160,7 +173,10 @@ for(const mode of ['Audio','Video']){
       expect(box.x).toBeGreaterThanOrEqual(bar.x);
       expect(box.y).toBeGreaterThanOrEqual(bar.y+bar.height);
     }
-    await button('Expand').click();
+    await button('Expand').click().then(async()=>{
+      await tile.waitFor({state:'detached'});
+      await waitForCamera();
+    });
     await button('Unmute').click();
     await button('End call').click();
     await expect(button('End call')).toHaveCount(0);
@@ -415,6 +431,8 @@ for(const event of ['audio','video']){
     await page.goto('/portal#chats').then(()=>expect(dialog).toBeVisible());
     await expect(dialog.getByText('Ada',{exact:true})).toBeVisible();
     await expect(dialog.getByRole('button',{name:'Accept call'})).toBeEnabled();
+    await expect(dialog.getByRole('button',{name:'Accept call'})).toBeInViewport({ratio:1});
+    await expect(dialog.getByRole('button',{name:'Decline call'})).toBeInViewport({ratio:1});
     const declined=page.waitForRequest(req=>req.method()==='POST'&&req.url().endsWith(path+'/decline'));
     await dialog.getByRole('button',{name:'Decline call'}).click();
     await declined;
