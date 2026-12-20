@@ -634,8 +634,12 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
   await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
   await button.click().then(()=>waitForAccountCatalog(page));
   await expect(page).toHaveURL(origin + '/portal?fixture=redirect');
-  await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true}))
-    .toHaveAccessibleDescription(user.display_name));
+  await checkDrawer(page, async () => {
+    const account=page.getByRole('button', {name: 'Account menu', exact: true});
+    await expect(account).toHaveAccessibleDescription(user.display_name);
+    await showFully(account);
+    await expect(account).toBeInViewport({ratio:1});
+  });
   expect(await page.evaluate(() => sessionStorage.getItem('buildplay.google-redirect-result'))).toBeNull();
 });
 

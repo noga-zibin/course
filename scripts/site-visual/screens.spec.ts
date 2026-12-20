@@ -31,7 +31,12 @@ async function expectDailyChallengeCover(page:Page){
 test.beforeEach(async({page})=>{
   // Intentional server errors may open the real diagnostic consent dialog.
   const decline=page.getByRole('button',{name:/Don.t send/,exact:true});
-  await page.addLocatorHandler(decline,async()=>{await decline.click();});
+  await page.addLocatorHandler(decline,async()=>{
+    const dialog=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
+    await expect(dialog.getByRole('button',{name:'Allow automatic reports',exact:true})).toBeInViewport({ratio:1});
+    await expect(decline).toBeInViewport({ratio:1});
+    await decline.click();
+  });
   page.setDefaultTimeout(10000);
 });
 
