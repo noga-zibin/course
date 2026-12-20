@@ -4,6 +4,16 @@ async function openFilters(page:Page){await page.getByRole('button',{name:'Filte
 async function showItems(page:Page){await page.getByRole('button',{name:'Show items',exact:true}).click();}
 async function openMore(page:Page,name:string){await page.getByRole('button',{name:'More',exact:true}).click();await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();}
 
+// Initial store checkpoints can otherwise retain an empty avatar halo.
+async function waitForStoreArt(page:Page) {
+  const preview=page.getByTestId('store-preview');
+  await preview.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  const cards=page.locator('[data-testid^="store-item-avatar-"]');
+  const count=page.viewportSize()!.width>=1000?5:2;
+  await Promise.all(Array.from({length:count},(_,i)=>
+    cards.nth(i).locator('img').first().evaluate((image:HTMLImageElement)=>image.decode())));
+}
+
 async function checkPreview(page: Page, expectedCost?: number) {
   if (page.viewportSize()!.width >= 1000) {
     if (expectedCost === undefined) return;
@@ -31,7 +41,7 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   await loginAs(page, user);
   const purchases: string[] = [];
   page.on('request', request => {if (['POST','PUT','DELETE'].includes(request.method()) && /\/users\/me\/(?:cosmetics|equipped)\//.test(request.url())) purchases.push(request.url());});
-  await page.goto('/portal#store');
+  await page.goto('/portal#store').then(()=>waitForStoreArt(page));
   await expect(page.locator('[data-testid^="store-item-avatar-"]')).toHaveCount(105);
   await expect(page.getByRole('heading',{name:'Profile pictures',exact:true})).toHaveCount(0);
   // Retain the overview as well as the complete first product row. At
@@ -152,7 +162,7 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   expect(purchases).toEqual([]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   expect(overflow).toBe(false);
-  await page.reload();
+  await page.reload().then(()=>waitForStoreArt(page));
   await expect(page.getByRole('button',{name:'All (105)',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Reset preview',exact:true})).toHaveCount(0);
 });
@@ -169,7 +179,7 @@ test('shop favorites persist, details preview safely, and collections are review
     wallet={token_balance:145,owned_cosmetic_ids:applied,equipped_cosmetic_ids:applied};
     await route.fulfill({json:wallet});
   });
-  await page.goto('/portal#store');
+  await page.goto('/portal#store').then(()=>waitForStoreArt(page));
   await page.getByRole('button',{name:'Manage equipped items',exact:true}).click();
   await expect(page.getByTestId('store-equipped')).toContainText('Your default look is active.');
   await expect(page.getByTestId('store-equipped').getByText('None',{exact:true})).toHaveCount(0);
@@ -177,7 +187,7 @@ test('shop favorites persist, details preview safely, and collections are review
   await page.getByTestId('store-favorite-avatar-animal-bat').click();
   await expect(page.locator('[data-testid^="store-item-avatar-"]').first()).toHaveAttribute('data-testid','store-item-avatar-animal-bat');
   await expect(page.getByRole('button',{name:'Remove favorite: Bat',exact:true})).toBeAttached();
-  await page.reload();
+  await page.reload().then(()=>waitForStoreArt(page));
   await expect(page.locator('[data-testid^="store-item-avatar-"]').first()).toHaveAttribute('data-testid','store-item-avatar-animal-bat');
   await expect(page.getByRole('button',{name:'Remove favorite: Bat',exact:true})).toBeAttached();
   await openFilters(page);
@@ -199,8 +209,11 @@ test('shop favorites persist, details preview safely, and collections are review
   await expect(page.getByTestId('store-collections')).not.toContainText('tokens to complete');
   await expect(page.getByTestId('store-collection-ocean')).toContainText('Leafy Seadragon');
   await page.getByTestId('store-collection-ocean').getByRole('button',{name:'Try complete look',exact:true}).click();
-  await expect(page.getByTestId('store-apply-look')).toBeDisabled();
-  await showFully(page.getByTestId('store-apply-look'));
+  const ocean=page.getByTestId('store-apply-look');
+  await expect(ocean).toBeDisabled();
+  await showFully(ocean);
+  await expect(ocean).toHaveText('Buy & wear · 680 tokens');
+  await expect(page.getByTestId('store-look-review').getByText('180 more tokens',{exact:true})).toBeInViewport({ratio:1});
   expect(applied).toEqual([]);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByTestId('store-collection-blossom').getByRole('button',{name:'Try complete look',exact:true}).click();
@@ -238,10 +251,12 @@ test('shop claims existing pass goals and refreshes ownership',async({page,reque
   await page.route('**/me/record',route=>route.fulfill({json:{pass:{tiers:[coinTier,tier()],claimed:claimed?1:0,total:2}}}));
   await page.route('**/me/pass/claim',route=>{expect(route.request().postDataJSON()).toEqual({tier_id:'ten-wins'});claimed=true;return route.fulfill({json:{pass:{tiers:[tier()],claimed:1,total:1}}});});
   await page.route('**/users/me/store',route=>route.fulfill({json:{token_balance:0,owned_cosmetic_ids:claimed?['frame-bronze']:[],equipped_cosmetic_ids:[]}}));
-  await page.goto('/portal#store');await openMore(page,'Milestone rewards');
+  await page.goto('/portal#store').then(()=>waitForStoreArt(page));await openMore(page,'Milestone rewards');
   await expect(page.getByTestId('store-pass-first-match')).toHaveCount(0);
   await expect(page.getByTestId('store-pass-ten-wins')).toContainText('Bronze frame');
-  await page.getByTestId('store-pass-ten-wins').getByRole('button',{name:'Claim reward',exact:true}).click();
+  const reward=page.getByTestId('store-pass-ten-wins');
+  await showFully(reward);
+  await reward.getByRole('button',{name:'Claim reward',exact:true}).click();
   await expect(page.getByTestId('store-pass-ten-wins').getByText('Claimed',{exact:true})).toBeVisible();
   await openMore(page,'Owned');
   await expect(page.getByTestId('store-item-frame-bronze')).toBeVisible();
@@ -322,7 +337,7 @@ test('shop cosmetic pass groups wins first and orders targets within each group'
   const make=(id:string,name:string,target:number,reward_item_id:string,reward_name:string)=>({id,name,target,progress:0,done:false,claimed:false,reward_tokens:0,reward_item_id,reward_name});
   const tiers=[make('fifty-wins','Win 50 games',50,'frame-platinum','Platinum frame'),make('seven-day-streak','Reach a 7-day streak',7,'frame-silver','Silver frame'),make('ten-games','Play 10 different games',10,'avatar-animal-capybara','Capybara'),make('twenty-five-wins','Win 25 games',25,'frame-gold','Gold frame'),make('ten-wins','Win 10 games',10,'frame-bronze','Bronze frame')];
   await page.route('**/me/record',route=>route.fulfill({json:{pass:{tiers,claimed:0,total:5}}}));
-  await page.goto('/portal#store');await openMore(page,'Milestone rewards');
+  await page.goto('/portal#store').then(()=>waitForStoreArt(page));await openMore(page,'Milestone rewards');
   await expect(page.getByTestId('store-pass-group-streaks')).toBeVisible();
   const groupIds=await page.locator('[data-testid^="store-pass-group-"]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-testid')));
   expect(groupIds).toEqual(['store-pass-group-wins','store-pass-group-games','store-pass-group-streaks']);
@@ -344,7 +359,7 @@ test('shop collection reward is explicit, refreshes the wallet and remains claim
   await page.route('**/users/me/store',route=>route.fulfill({json:{token_balance:claimed?525:500,owned_cosmetic_ids:owned,equipped_cosmetic_ids:[]}}));
   await page.route('**/users/me/store/collections',route=>route.fulfill({json:status()}));
   await page.route('**/users/me/store/collections/blossom/claim',route=>{claims++;claimed=true;return route.fulfill({json:status()});});
-  await page.goto('/portal#store');await openMore(page,'Collections');
+  await page.goto('/portal#store').then(()=>waitForStoreArt(page));await openMore(page,'Collections');
   const blossom=page.getByTestId('store-collection-blossom');
   await expect(blossom).toContainText('4 of 4 owned');
   const claim=blossom.getByRole('button',{name:'Claim 25 tokens',exact:true});
@@ -357,8 +372,10 @@ test('shop collection reward is explicit, refreshes the wallet and remains claim
   const balance=page.getByTestId('store-token-balance');
   await expect(balance).toContainText('525');
   await showFully(balance);
-  await page.reload();await openMore(page,'Collections');
-  await showFully(receipt);
+  await page.reload().then(()=>waitForStoreArt(page));await openMore(page,'Collections');
+  await showFully(blossom);
+  await expect(receipt).toBeInViewport({ratio:1});
+  await expect(balance).toContainText('525');
   await expect(claim).toHaveCount(0);
   expect(claims).toBe(1);
 });
