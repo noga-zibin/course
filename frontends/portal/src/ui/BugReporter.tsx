@@ -53,7 +53,7 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
       layoutRecorded.current=true;
       recordDiagnosticEvent('bug_form_laid_out',{capture_ms:captured.captureMs,total_ms:Math.round(performance.now()-captured.started)});
     }}>
-    <Copy muted>{copyText("Describe what happened, what you expected, or the feature you would like.")}</Copy>
+    <Copy muted small={compactPreview}>{copyText("Describe what happened, what you expected, or the feature you would like.")}</Copy>
     </View>
     {compactPreview&&screenshot?<View style={{minHeight:compactHeight,flexDirection:'row',alignItems:'center',gap:10}}>
       {thumbnail}<View style={{flex:1}}>{toggle}</View>
@@ -79,11 +79,14 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
       finally{sending.current=false;setSubmitting(false);setReview(false);}
     }}/></ScrollView>;
   const send=<Button disabled={text.trim().length<5||submitting||!p.ready||!p.baseUrl} onPress={()=>setReview(true)}>{copyText("Send report")}</Button>;
-  if(Platform.OS==='web')return <View style={{gap:12,flexShrink:1,minHeight:0}}>
-    <ScrollView {...formScroll} testID="bug-report-scroll" style={{flexShrink:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10}}>
+  // Keep the help and attachment together when only a few pixels would
+  // scroll. The outer gap already separates the preview from the input.
+  const formGap=compactPreview?8:12;
+  if(Platform.OS==='web')return <View style={{gap:formGap,flexShrink:1,minHeight:0}}>
+    <ScrollView {...formScroll} testID="bug-report-scroll" style={{flexShrink:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:compactPreview?8:18,paddingBottom:height<700?0:10}}>
       {preview}
     </ScrollView>
-    <View style={{gap:12,flexShrink:0}}>{input}{sendError}{send}</View>
+    <View style={{gap:formGap,flexShrink:0}}>{input}{sendError}{send}</View>
   </View>;
   return <View style={{flexShrink:1,gap:12}}>
     <ScrollView {...formScroll} style={{flexShrink:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:18,paddingBottom:10}}>

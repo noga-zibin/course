@@ -191,6 +191,12 @@ test('the docked match remote frees the board in focus mode and its compact cont
       return Math.max(Math.abs(floating.x-dock.x),Math.abs(floating.y-dock.y));
     }).toBeLessThan(1);
   }
+  // The restored dock origin overlaps the title on the 320px board.
+  // Keep that position check above, then move clear for the report.
+  await drag(page,focus,290,450,isMobile);
+  await expect.poll(async()=>(await group.boundingBox())!.y).toBeGreaterThan(400);
+  await assertPair();
+  await expect(focus).toBeInViewport({ratio:1});
   if(isMobile)await bug.tap();else await bug.click();
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Remove screenshot',exact:true})).toBeInViewport({ratio:1});
@@ -202,5 +208,7 @@ test('the docked match remote frees the board in focus mode and its compact cont
   const help=page.getByText('Describe what happened, what you expected, or the feature you would like.',{exact:true});
   await help.scrollIntoViewIfNeeded();
   await expect(help).toBeInViewport({ratio:1});
+  await expect(preview).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Remove screenshot',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Send report',exact:true})).toBeInViewport({ratio:1});
 });

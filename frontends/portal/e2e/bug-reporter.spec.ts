@@ -317,6 +317,9 @@ test('fast draft edits survive an account visit and reopening from the header wi
   // A surrounding app render must reconcile this same field, not replace it.
   const viewport=page.viewportSize()!;await page.setViewportSize({...viewport,height:viewport.height-40});
   expect(await input.evaluate(node=>(window as any).__draftInput===node)).toBe(true);await expect(input).toHaveValue(draft);
+  const help=page.getByText('Describe what happened, what you expected, or the feature you would like.',{exact:true});
+  await expect(help).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Remove screenshot',exact:true})).toBeInViewport({ratio:1});
   await page.getByRole('dialog',{name:'Report a bug or feature request',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();await expect(input).toHaveCount(0);
   await selectDrawerItem(page,'account');
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
