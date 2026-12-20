@@ -102,6 +102,9 @@ normally. A new suggestion image fails the check and needs inspection.
 Keep the unmodified full screenshot in the report. Never add alternative
 expectations for application content.
 
+Run 50610806325 showed the iPhone combination “reply”, “replace” and
+“replaced”. Only those suggestion glyphs changed in the full frame.
+
 The initial reviewed crops come from runs 50528548871 (pending suggestions
 on phone and landscape), 50528410808 (“To” on phone and tablet, “This” in
 landscape) and 50533481390 attempt 1 (“This” on tablet, “To” in landscape). Run 50542176810 also showed “This” on the phone.
