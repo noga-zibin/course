@@ -77,6 +77,10 @@ def test_case_trace_binds_requests_independently_of_final_assertion(draft, cases
     assert trace(original) == trace(original.replace("r.seat===1", "r.seat!==0"))
     assert trace(original) != trace(original.replace("4", "3"))
     assert trace(original) != trace("yield {view_for:null};" + original)
+    expected = trace(original)
+    cases[0]["script"] = original.replace("r.seat===1", "r.seat===0")
+    failed = verify(draft, CHECKLIST, cases)
+    assert not failed["ok"] and failed["failed_requests_hash"] == expected
 
 
 def test_terminal_replay_rejects_a_diverted_balance_even_when_totals_match(draft, cases):

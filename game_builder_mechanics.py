@@ -444,6 +444,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
 
     def record_request(value):
         trace.update(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode() + b"\n")
+        failure["failed_requests_hash"] = trace.hexdigest()
 
     def step(frame):
         done, request = generate(frame)

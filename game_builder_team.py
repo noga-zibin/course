@@ -36,6 +36,10 @@ AUDIT_CASE = record(
     justification=TEXT,
     replacement=CASE,
 )
+AUDIT_ASSERTION = record(
+    decision=AUDIT_CASE["properties"]["decision"], justification=TEXT,
+    edits={"type": "array", "items": record(find=TEXT, replace=TEXT), "maxItems": 8},
+)
 VERDICT = record(evidence={"type": "array", "items": TEXT},
                  optional_polish={"type": "array", "items": TEXT},
                  findings={"type": "array", "items": TEXT, "description":
@@ -314,6 +318,23 @@ def patch_setups(flagged, patches):
                 raise ValueError(f"Select one unique match in invalid_setups item {index}.")
             edited[index] = {**case, "script": text.replace(find, replacement, 1)}
     return [edited[i] for i in sorted(edited)]
+
+
+def edit_assertion(case, edits):
+    if not isinstance(edits, list) or not 1 <= len(edits) <= 8:
+        raise ValueError("Supply 1–8 exact edits of the disputed expectation.")
+    text = case["script"]
+    for edit in edits:
+        find, replace = edit["find"], edit["replace"]
+        if not isinstance(find, str) or not find or not isinstance(replace, str):
+            raise ValueError("Use a nonempty literal and replacement text.")
+        at = text.find(find)
+        if at < 0 or text.find(find, at + 1) >= 0:
+            raise ValueError("Select exactly one occurrence of the disputed expectation.")
+        text = text.replace(find, replace, 1)
+        if len(text.encode()) > 8192:
+            raise ValueError("The corrected test exceeds 8192 bytes.")
+    return {**case, "script": text}
 
 
 def bind_replay(case, example):
@@ -896,21 +917,26 @@ consistent game terminology. Translate rules completely. Keep empty arrays empty
             return None
         self.repair()
         self.trace("audit_expectation" if disputed else "audit_provisional", case=index)
-        result = self.specialist("tests", checks.CASE_INSTRUCTIONS + "\n" + task + """
+        output = ("For stale_test supply 1–8 sequential literal edits to the expected values only. "
+                  "Use a unique find string with enough context and its replacement in replace. "
+                  "Leave every request, fixture (including its reason), and action untouched. "
+                  "Otherwise return empty edits." if disputed else
+                  "Only for stale_test provide a corrected script in replacement. Otherwise copy the original.")
+        result = self.specialist("tests", checks.CASE_INSTRUCTIONS + "\n" + task + "\n" + output + """
 Check the intent against the locked mechanic, the current rules and the observed failure.
 Choose current_game_defect only when the CURRENT implementation violates the rules.
 Choose stale_test when the implementation is correct and the old test expects the wrong result.
 Choose uncertain if you cannot establish which is correct. Explain the decision in justification.
-Only for stale_test provide a corrected script in replacement. Otherwise copy the original.
 Keep the same trigger, conditions, coverage and expected rules. Verify the actual effect.
 Never discard an assertion to accept a regression. The final reviewer compares both scripts.
 """, {"plan": self.plan, "rules": logic_fields(draft), "original": case,
-      "finding": disputed["reason"] if disputed else "", "failure": diagnostic(report)}, AUDIT_CASE)
+      "finding": disputed["reason"] if disputed else "", "failure": diagnostic(report)},
+                                 AUDIT_ASSERTION if disputed else AUDIT_CASE)
         if result.get("decision") != "stale_test":
             problem = ("Independent tester found a rules defect" if result.get("decision") == "current_game_defect"
                        else "Independent tester could not verify the expectation")
             raise ValueError(problem + ": " + result["justification"][:1400])
-        replacement = dict(result["replacement"])
+        replacement = edit_assertion(case, result["edits"]) if disputed else dict(result["replacement"])
         if "events" in case:
             replacement["events"] = case["events"]
         if (not result["justification"].strip() or replacement.get("script") == case["script"]
@@ -920,10 +946,19 @@ Never discard an assertion to accept a regression. The final reviewer compares b
         revised[index - 1] = replacement
         checks.validate_cases(self.plan["mechanics"], revised)
         replay = checks.verify(draft, self.plan["mechanics"], revised)
-        if disputed and not any(item.get("case") == index and item.get("requests_hash") == disputed["trace"]
-                                for item in replay.get("evidence", [])):
-            raise ValueError("The revised assertion must pass on the identical sequence of case requests. "
-                             + diagnostic(replay))
+        if disputed:
+            trace = next((item.get("requests_hash") for item in replay.get("evidence", [])
+                          if item.get("case") == index), None)
+            if trace != disputed["trace"]:
+                # A later failing case is unrelated to this trace discrepancy.
+                if trace:
+                    same = trace == report.get("failed_requests_hash")
+                    self.trace("assertion_path_changed", case=index, matches_failed_attempt=same)
+                    detail = ("The original test already generated different requests under the revised rules."
+                              if same else "Check the setup, view queries, actions and gestures.")
+                else:
+                    detail = diagnostic(replay)
+                raise ValueError(f"Case {index} must pass on the identical sequence of case requests. " + detail)
         self.prior_findings.append({"area": "tests", "case": index, "original": case, "replacement": replacement,
                                     "justification": result["justification"][:1200]})
         self.provisional_sources.pop(index, None)

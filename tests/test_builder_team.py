@@ -802,9 +802,9 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
 
     def respond(instructions, prompt, **options):
         data = json.loads(prompt)
-        if options["schema"] == team.AUDIT_CASE:
+        if options["schema"] == team.AUDIT_ASSERTION:
             assert data["original"] == cases[2] and data["finding"] == "Wrong total"
-            return json.dumps({"replacement": dict(base, kind="edge", script="corrected"),
+            return json.dumps({"edits": [{"find": "edge", "replace": "corrected"}],
                                "decision": "stale_test", "justification": "Count the last move."})
         assert options["security_review"]
         if data["candidate"]["server_code"] == "old":
@@ -819,8 +819,10 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
             return {"ok": True, "evidence": [{"case": 3}]}
         if not ui and suite[2]["script"] != "corrected":
             return {"ok": False, "case": 3, "error": "failed assertion"}
-        trace = "changed" if not ui and mode == "different_moves" else "original"
-        return {"ok": True, "evidence": [{"case": 3, "requests_hash": trace}]}
+        if not ui and mode == "different_moves":
+            return {"ok": False, "case": 4, "error": "unrelated failure",
+                    "evidence": [{"case": 3, "requests_hash": "changed"}]}
+        return {"ok": True, "evidence": [{"case": 3, "requests_hash": "original"}]}
 
     build = host(respond)
     build.lock({"mechanics": ["Count the total"]})
@@ -833,8 +835,9 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
     if mode == "changed_case":
         build.cases = [*cases[:2], {**cases[2], "seed": 8}]
     if mode != "allow":
-        with pytest.raises(ValueError, match="failed assertion|identical sequence"):
+        with pytest.raises(ValueError, match="failed assertion|identical sequence") as error:
             build.validate(draft)
+        assert "unrelated failure" not in str(error.value)
         assert build.cases[2]["script"] == "edge" and build.authorized is None
         return
     build.validate(draft)
@@ -842,6 +845,16 @@ def test_only_disputed_assertion_on_identical_requests_can_change(monkeypatch, m
     assert build.authorized is None and not build.wrong_expectations
     build.review(draft, {})
     assert build.authorized == team.digest(draft)
+
+
+def test_expectation_edits_copy_untouched_setup_and_require_unique_literals():
+    case = {"script": "start; check(2,2)", "seed": 42, "events": [{"type": "tap"}]}
+    fixed = team.edit_assertion(case, [{"find": "2,", "replace": "3,"}, {"find": "2)", "replace": "4)"}])
+    assert fixed == {**case, "script": "start; check(3,4)"}
+    assert case["script"] == "start; check(2,2)"
+    for find in ("", "2", "missing"):
+        with pytest.raises(ValueError):
+            team.edit_assertion(case, [{"find": find, "replace": "3"}])
 
 
 @pytest.mark.parametrize("mode", ["replace", "unchanged", "different_case", "unlisted", "all", "overlap"])
