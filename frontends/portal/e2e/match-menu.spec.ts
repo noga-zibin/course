@@ -9,6 +9,25 @@ test.beforeEach(async({baseURL})=>{
 });
 const historyIds=['history-start','history-previous','history-play','history-next','history-end'];
 const matchMenu=(page:Page)=>page.getByRole('dialog',{name:'Match menu',exact:true});
+async function openPlayOption(page:Page,id:string,mode:'pass'|'online'){
+  const name=mode==='pass'?'Pass and play':'Invite your friends to play';
+  const action=page.getByTestId('play-'+mode).getByRole('button',{name,exact:true});
+  await page.goto(`/portal#game=${id}`).then(()=>expect(action).toBeEnabled());
+  await action.scrollIntoViewIfNeeded();
+  await expect(action).toBeInViewport({ratio:1});
+  return action;
+}
+
+// Exiting marks are hidden from accessibility before the SVG stops painting
+// them. Inspect the board itself, including while input is inert during a send.
+async function expectPaintedMarks(page:Page,count:number){
+  const stage=page.getByTestId('game-stage');
+  const pieces=stage.locator('g[aria-label="X"],g[aria-label="O"]');
+  await expect.poll(()=>pieces.evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).opacity)))
+    .toEqual(Array(count).fill('1'));
+  await expect(stage.getByTestId('history-ghost')).toHaveCount(0);
+}
+
 async function assertBoardUnchanged(page:Page){
   const current=await page.getByTestId('game-stage').evaluate(node=>{
     const previous=(window as any).__menuBoard;
@@ -31,8 +50,8 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   const response=await request.get(`/games/${gameId}`);expect(response.ok(),await response.text()).toBeTruthy();
   const game=await response.json();
   await page.setViewportSize({width,height:width===390?667:900});await loginAs(page,owner);
-  await page.goto(`/portal#game=${game.id}`);
-  await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();
+  const pass=await openPlayOption(page,game.id,'pass');
+  await pass.click();
   const menu=page.getByTestId('match-menu-button'),group=page.getByTestId('match-floating-controls');
   const title=page.getByRole('heading',{name:game.name,exact:true});
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
@@ -94,6 +113,9 @@ for(const width of [390,1440])test(`match keeps its fitted board unchanged benea
   const moveCount=matchMenu(page).getByText('1 move · 2 players · Pass and play',{exact:true});
   await moveCount.scrollIntoViewIfNeeded();
   await expect(moveCount).toBeInViewport({ratio:1});
+  const currentTurn=matchMenu(page).getByText('Current turn',{exact:true});
+  await currentTurn.scrollIntoViewIfNeeded();
+  await expect(currentTurn).toBeInViewport({ratio:1});
   await matchMenu(page).getByRole('button',{name:'How to play',exact:true}).click();
   await expect(page.getByTestId('game-instructions')).toContainText(game.game_logic_rules);
   await page.getByRole('dialog',{name:'How to play',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -142,8 +164,8 @@ test('a focused portrait match keeps opted-in zoom controls within reach',async(
   const id=await submitGameFixture(request,fixture);
   await page.setViewportSize({width:390,height:844});
   await loginAs(page,owner);
-  await page.goto(`/portal#game=${id}`);
-  await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();
+  const pass=await openPlayOption(page,id,'pass');
+  await pass.click();
   const stage=page.getByTestId('game-stage');
   const cell=stage.getByRole('button',{name:'Cell 1',exact:true});
   await expect(cell).toBeVisible();
@@ -183,18 +205,18 @@ test('a timed match shows its countdown in live play and explains when time expi
 
   await page.setViewportSize({width:390,height:850});
   await loginAs(page,owner);
-  await page.goto(`/portal#match=${id}`);
   const group=page.getByTestId('match-floating-controls');
   const clock=group.getByTestId('match-turn-clock');
   const mark=page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true});
+  await page.goto(`/portal#match=${id}`).then(()=>expectPaintedMarks(page,1));
   await expect(mark).toBeVisible();
   await expect(clock).toBeInViewport({ratio:1});
   await expect(clock).toHaveText(/^\d+:\d{2}$/);
-  await group.getByTestId('history-start').click();
+  await group.getByTestId('history-start').click().then(()=>expectPaintedMarks(page,0));
   await expect(group.getByTestId('history-status')).toHaveText('Move 0 of 1');
   await expect(clock).toHaveCount(0);
   await expect(mark).toHaveCount(0);
-  await group.getByTestId('history-end').click();
+  await group.getByTestId('history-end').click().then(()=>expectPaintedMarks(page,1));
   await expect(mark).toBeVisible();
   await expect(clock).toBeInViewport({ratio:1});
   const matchEndpoint=(url:URL)=>url.pathname===`/matches/${id}`;
@@ -232,7 +254,9 @@ test('a multiplayer move blocks board input while the remote can review and leav
   const opening=await request.post(path,{headers:headers(playerToMove(started)),data:{move:{cell:0},expected_move_count:0}});
   expect(opening.ok(),await opening.text()).toBeTruthy();
   await loginAs(page,playerToMove(await opening.json()));
-  await page.goto(`/portal#match=${id}`);
+  const stage=page.getByTestId('game-stage');
+  const nextCell=stage.getByRole('button',{name:'Cell 3',exact:true});
+  await page.goto(`/portal#match=${id}`).then(()=>expect(nextCell).toBeVisible());
 
   let release!:()=>void, posts=0;
   const held=new Promise<void>(resolve=>{release=resolve;});
@@ -244,8 +268,6 @@ test('a multiplayer move blocks board input while the remote can review and leav
     await route.continue();
   });
   try{
-    const stage=page.getByTestId('game-stage');
-    const nextCell=stage.getByRole('button',{name:'Cell 3',exact:true});
     await expect(nextCell).toBeVisible();
     const cell=await nextCell.boundingBox();
     expect(cell).not.toBeNull();
@@ -262,10 +284,10 @@ test('a multiplayer move blocks board input while the remote can review and leav
     await page.mouse.up();
     await expect.poll(()=>posts).toBe(1);
 
-    await page.getByTestId('history-previous').click();
+    await page.getByTestId('history-previous').click().then(()=>expectPaintedMarks(page,0));
     await expect(page.getByTestId('history-status')).toHaveText('Move 0 of 1');
     await expect(spinner).toBeVisible();
-    await page.getByTestId('history-end').click();
+    await page.getByTestId('history-end').click().then(()=>expectPaintedMarks(page,1));
     await page.getByTestId('match-menu-button').click();
     await matchMenu(page).getByTestId('header-matches').click();
     await expect(page).toHaveURL(/#matches$/);
@@ -307,14 +329,20 @@ test('floating history remote disables empty history, seeks frames and returns t
   }
   await expect(page.getByTestId('history-start')).toBeEnabled();await expect(page.getByTestId('history-previous')).toBeEnabled();
   await expect(page.getByTestId('history-next')).toBeDisabled();await expect(page.getByTestId('history-end')).toBeDisabled();
-  await page.getByTestId('history-start').click();await expect(page.getByText('Move 0 of 3',{exact:true})).toBeVisible();
+  // The remote updates its counter before the board finishes the seek.
+  await page.getByTestId('history-start').click().then(()=>expectPaintedMarks(page,0));
+  await expect(page.getByText('Move 0 of 3',{exact:true})).toBeVisible();
   await expect(page.getByTestId('history-start')).toBeDisabled();await expect(page.getByTestId('history-previous')).toBeDisabled();
   await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(0);
-  await page.getByTestId('history-next').click();await expect(page.getByText('Move 1 of 3',{exact:true})).toBeVisible();
+  await page.getByTestId('history-next').click().then(()=>expectPaintedMarks(page,1));
+  await expect(page.getByText('Move 1 of 3',{exact:true})).toBeVisible();
   await expect(page.getByTestId('game-stage').getByRole('img',{name:'X',exact:true})).toHaveCount(1);
-  await page.getByTestId('history-next').click();await expect(page.getByText('Move 2 of 3',{exact:true})).toBeVisible();
-  await page.getByTestId('history-previous').click();await expect(page.getByText('Move 1 of 3',{exact:true})).toBeVisible();
-  await page.getByTestId('history-end').click();await expect(page.getByTestId('history-status')).toHaveText(/^Current turn|Finished$/);
+  await page.getByTestId('history-next').click().then(()=>expectPaintedMarks(page,2));
+  await expect(page.getByText('Move 2 of 3',{exact:true})).toBeVisible();
+  await page.getByTestId('history-previous').click().then(()=>expectPaintedMarks(page,1));
+  await expect(page.getByText('Move 1 of 3',{exact:true})).toBeVisible();
+  await page.getByTestId('history-end').click().then(()=>expectPaintedMarks(page,3));
+  await expect(page.getByTestId('history-status')).toHaveText(/^Current turn|Finished$/);
   await expect(page.getByTestId('history-end')).toBeDisabled();await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeVisible();
   const nextMove=page.getByRole('button',{name:'Cell 3',exact:true});
   await nextMove.click();await expect(nextMove).toHaveCount(0);
@@ -338,14 +366,18 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   await stubEmptyInbox(page);
   const gameId=await leavingGame(request);
   const host=await createUser(request,uniqueName('Menu lobby host')),guest=await createUser(request,uniqueName('Menu lobby guest'));
-  await loginAs(page,host);await page.goto(`/portal#game=${gameId}`);
+  await loginAs(page,host);
+  const invite=await openPlayOption(page,gameId,'online');
   const created=page.waitForResponse(response=>new URL(response.url()).pathname==='/matches'&&response.request().method()==='POST');
-  await page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play'}).click();
+  await invite.click();
   await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Invite your friends to play',exact:true}).click();
   const response=await created;
   expect(response.ok(),await response.text()).toBeTruthy();const match=await response.json();
   expect(match.target_player_count).toBe(2);
-  await expect(page.getByText('1 of 2 seats filled. The match starts automatically when all seats are filled.',{exact:true})).toBeVisible();
+  const seats=page.getByText('1 of 2 seats filled. The match starts automatically when all seats are filled.',{exact:true});
+  await expect(seats).toBeVisible();
+  await seats.scrollIntoViewIfNeeded();
+  await expect(seats).toBeInViewport({ratio:1});
   await expect(page.getByTestId('match-menu-button')).toBeVisible();await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeDisabled();
   await expect(page.getByTestId('match-menu-button')).toHaveAccessibleName('Menu');
   const guestContext=await browser.newContext({baseURL,viewport:page.viewportSize()});
@@ -421,8 +453,8 @@ test('a private match can be deleted from its menu while the match is ongoing',a
   const owner=await createUser(request,uniqueName('Private match owner'));
   const gameId=await createGame(request,uniqueName('Private match menu'));
   await loginAs(page,owner);
-  await page.goto(`/portal#game=${gameId}`);
-  await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();
+  const pass=await openPlayOption(page,gameId,'pass');
+  await pass.click();
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   const matchId=await currentMatchId(page);
   const menu=page.getByTestId('match-menu-button');
