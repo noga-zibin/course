@@ -352,6 +352,8 @@ for(const event of ['audio','video']){
     await dialog.getByRole('button',{name:'Decline call'}).click();
     await declined;
     await expect(dialog).toBeHidden();
+    await expect(page.getByText('Incoming '+event+' call',{exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeInViewport({ratio:1});
   });
 }
 
