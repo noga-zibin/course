@@ -287,7 +287,7 @@ test('a late report success preserves a newer reopened draft',async({page,reques
 });
 
 test('fast draft edits survive an account visit and reopening from the header without sending',async({page,request})=>{
-  await loginAs(page,await createUser(request,uniqueName('Report player')));
+  await loginAs(page,await createUser(request,'Report player with a long display name'));
   let sent=0;page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports')sent++;});
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
@@ -302,6 +302,9 @@ test('fast draft edits survive an account visit and reopening from the header wi
   await page.getByRole('dialog',{name:'Report a bug or feature request',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();await expect(input).toHaveCount(0);
   await selectDrawerItem(page,'account');
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
+  const deletion=page.getByRole('button',{name:'Request account deletion',exact:true});
+  await deletion.scrollIntoViewIfNeeded();
+  await expect(deletion).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:label,exact:true}).click();await expect(input).toHaveValue(draft);
   await input.click();await input.press('ControlOrMeta+End');await input.pressSequentially(' Still here.',{delay:0});

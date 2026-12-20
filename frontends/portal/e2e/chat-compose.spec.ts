@@ -1,11 +1,12 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {showFully,stubEmptyInbox} from './helpers';
 import {expect,test,type Page} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createGame,createUser,currentMatchId,loginAs,selectDrawerItem,uniqueName} from './helpers';
 
 test('call history shows relative dates and opens private call details',async({page,request})=>{
-  const owner=await createUser(request,uniqueName('Call history owner'));
-  const peer=await createUser(request,uniqueName('Call contact'));
+  const owner=await createUser(request,'Call history owner with a long display name');
+  const peer=await createUser(request,'Call contact with a long display name');
   await loginAs(page,owner);
   await page.setViewportSize({width:390,height:844});
   const now=await page.evaluate(()=>new Date(2026,11,14,16,0).getTime());
@@ -240,7 +241,8 @@ test('signing in as the sender explains the invite even after leaving the link U
   await page.evaluate(async user=>{
     await (window as any).BuildPlayStorage.setItem('game-platform.auth-response',JSON.stringify(user));
   },sender);
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByRole('status').filter({hasText:'You can’t invite yourself.'})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem('game-platform.chat-invite.v1'))).toBeNull();
 });
@@ -600,7 +602,8 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
     {id:'clip',kind:'movie',text:'sample.webm',room,sender:me.id,stamp:now-1},
     {id:'photo',kind:'photo',text:'sample.png',room,sender:me.id,stamp:now},
   ];
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const media=await page.evaluate(async()=>{
     const canvas=document.createElement('canvas');
     canvas.width=canvas.height=64;

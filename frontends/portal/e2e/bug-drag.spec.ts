@@ -22,7 +22,7 @@ async function drag(page:Page,control:Locator,x:number,y:number,touch:boolean) {
 }
 
 test('the bug control stays beside the bell and never appears in the menu or account dialog',async({page,request,isMobile})=>{
-  await loginAs(page,await createUser(request,uniqueName('Bug drag player')));
+  await loginAs(page,await createUser(request,'Bug drag player with a long display name'));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const control=page.getByRole('button',{name:label,exact:true});await expect(control).toBeVisible();
@@ -39,6 +39,9 @@ test('the bug control stays beside the bell and never appears in the menu or acc
   const account=page.getByRole('dialog',{name:'Account menu',exact:true});
   await expect(account).toBeVisible();
   await expect(page.getByTestId('bug-report-button')).toHaveCount(0);
+  const deletion=page.getByRole('button',{name:'Request account deletion',exact:true});
+  await deletion.scrollIntoViewIfNeeded();
+  await expect(deletion).toBeInViewport({ratio:1});
   await account.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(control).toBeVisible();
   await expect(page.getByTestId('bug-report-button')).toHaveCount(1);

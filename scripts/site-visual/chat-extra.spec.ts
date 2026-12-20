@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 import {createUser,loginAs,stubEmptyInbox,uniqueName,selectDrawerItem} from './helpers';
@@ -353,7 +354,8 @@ test('older group calls, participants and muting an unread room from the inbox',
 test('mixed script group, long name and typed reply in right-to-left mode',async({page,request})=>{
   const user=await createUser(request,uniqueName('Bilingual'));
   await loginAs(page,user);
-  await page.goto('/portal');
+  await stubAccountCatalog(page.context());
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   const account=page.getByRole('dialog',{name:'Account menu'});
   await account.getByRole('button',{name:/Theme:.*Game Night/}).click();
