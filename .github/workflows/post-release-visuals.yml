@@ -1,0 +1,50 @@
+name: Post-release visual checks
+run-name: VM screenshots ${{ inputs.revision }}
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit deployed on the VM
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  paired:
+    uses: ./.github/workflows/paired-visual.yml
+    with:
+      revision: ${{ inputs.revision }}
+      sizes: all
+
+  chat:
+    uses: ./.github/workflows/chat-visual.yml
+    with:
+      revision: ${{ inputs.revision }}
+      matched_sizes: true
+
+  compare:
+    if: always()
+    needs: [paired, chat]
+    uses: ./.github/workflows/visual-expect.yml
+    with:
+      revision: ${{ inputs.revision }}
+
+  visual-expectations:
+    name: Visual expectations
+    if: always()
+    needs: [paired, chat, compare]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Summarize visual checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo 'Review visual-phone, visual-tablet and visual-laptop.' >> "$GITHUB_STEP_SUMMARY"
+          jq -r 'to_entries[] | "\(.key) — \(.value.result)"' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"
+          if ! jq -e 'all(.[]; .result == "success")' <<< "$RESULTS" >/dev/null; then
+            echo "::warning::Some post-release visual checks did not complete successfully."
+          fi

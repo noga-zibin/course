@@ -13,12 +13,28 @@ screens = module_from_spec(spec)
 spec.loader.exec_module(screens)
 
 
-def test_both_vm_workflows_require_the_gate():
+def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
     workflows = ROOT / ".github/workflows"
     main = (workflows / "ci.yml").read_text()
-    assert "needs: [unit-tests, ui-tests, production-runtime, visual-expectations]" in main.split("\n  deploy:\n")[1]
-    assert "needs: [paired, chat, compare]" in main
-    assert "'Visual expectations'" in (workflows / "deploy-tested.yml").read_text()
+    manual = (workflows / "deploy-tested.yml").read_text()
+    assert "needs: [unit-tests, ui-tests, production-runtime]" in main.split("\n  deploy:\n")[1]
+    assert "needs.deploy.outputs.released == 'true'" in main
+    assert "needs.deploy.outputs.revision" in manual
+    for workflow in (main, manual):
+        assert "Visual expectations" not in workflow
+        assert "paired-visual.yml" not in workflow
+        dispatch = workflow.split("\n  queue-visuals:\n")[1]
+        assert "needs: deploy" in dispatch
+        assert "continue-on-error: true" in dispatch
+        assert "gh workflow run post-release-visuals.yml" in dispatch
+    review = (workflows / "post-release-visuals.yml").read_text()
+    assert "needs: [paired, chat, compare]" in review
+    assert "matched_sizes: true" in review and "sizes: all" in review
+    for name in ("paired-visual", "chat-visual", "visual-expect"):
+        assert f"uses: ./.github/workflows/{name}.yml" in review
+        child = (workflows / f"{name}.yml").read_text()
+        assert "continue-on-error: ${{ inputs.revision != '' }}" in child
+        assert "Post-release visual warning" in child
 
 
 def test_reference_inventory_covers_every_target():

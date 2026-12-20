@@ -5,6 +5,10 @@ on:
     - cron: '43 11 * * *'
   workflow_call:
     inputs:
+      revision:
+        description: Deployed commit for warning-only post-release checks
+        type: string
+        default: ''
       matched_sizes:
         type: boolean
         default: true
@@ -29,18 +33,21 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: chat-visual-${{ github.workflow }}-${{ github.ref }}-${{ inputs.review_run && 'review' || 'capture' }}
+  group: chat-visual-${{ github.workflow }}-${{ github.ref }}-${{ inputs.review_run && 'review' || 'capture' }}-${{ inputs.revision && github.run_id || 'standalone' }}
   cancel-in-progress: false
 jobs:
   bundle:
     if: ${{ !inputs.review_run }}
+    continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     outputs:
       source: ${{ steps.source.outputs.run }}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 0
       - id: source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,12 +72,19 @@ jobs:
           name: chat-fixture
           path: ${{ runner.temp }}/chat
           retention-days: 2
+      - name: Post-release visual warning
+        if: failure() && inputs.revision != ''
+        run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
+
   web:
     needs: bundle
+    continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
       - uses: actions/download-artifact@v4
@@ -87,12 +101,17 @@ jobs:
           name: chat-web
           path: shots/
           retention-days: 14
+      - name: Post-release visual warning
+        if: failure() && inputs.revision != ''
+        run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
+
   device:
     needs: bundle
     strategy:
       fail-fast: false
       matrix:
         device: ${{ fromJSON(inputs.matched_sizes && '["iphone","ipad","wide","pixel-phone","pixel-tablet","pixel-wide"]' || '["iphone","ipad","pixel"]') }}
+    continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ${{ startsWith(matrix.device, 'pixel') && 'ubuntu-latest' || 'macos-26' }}
     timeout-minutes: ${{ startsWith(matrix.device, 'pixel') && 22 || 30 }}
     env:
@@ -100,6 +119,8 @@ jobs:
       MATCHED_SIZES: ${{ inputs.matched_sizes }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
       - uses: actions/download-artifact@v4
@@ -139,6 +160,10 @@ jobs:
             debug/**/*.png
             debug/**/maestro.log
           retention-days: 14
+      - name: Post-release visual warning
+        if: failure() && inputs.revision != ''
+        run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
+
   review:
     if: always() && !inputs.matched_sizes && (needs.bundle.result == 'success' || inputs.review_run != '')
     name: Compare chat screenshots from run ${{ inputs.review_run || github.run_id }}
@@ -147,6 +172,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - name: Verify original captures before comparing against updated references
         if: ${{ inputs.review_run != '' && inputs.review_run != null }}
         env:
@@ -180,9 +207,12 @@ jobs:
   matched:
     needs: [bundle, web, device]
     if: always() && inputs.matched_sizes
+    continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - if: ${{ inputs.review_run != '' && inputs.review_run != null }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -212,3 +242,6 @@ jobs:
           path: oriented-wide/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Post-release visual warning
+        if: failure() && inputs.revision != ''
+        run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."

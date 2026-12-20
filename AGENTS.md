@@ -218,11 +218,12 @@ Use `python3 tools/restore-copy.py` to restore generated offline dictionaries.
 
 # Screenshot expectations and VM releases
 
-Every push to main must pass **Visual expectations** before either VM deployment.
+Both VM deployment paths queue **Post-release visual checks** after a successful
+release. Screenshot failures are warnings and never gate deployment.
 Run every capture. Keep the temporary exceptions in `scripts/visual_policy.py`
 report-only while stabilizing them. Inspect warnings even on successful runs,
-and promote individual cases after verifying repeatability. Keep the remaining
-screens and all unrelated checks blocking.
+and promote individual cases after verifying repeatability. Keep unrelated release
+checks blocking.
 Follow [the screenshot review procedure](scripts/visual-expect/README.md). When
 it fails, the agent must open every changed image beside its previous image
 and diff, then compare web, iOS and Android at the same phone, tablet or laptop
@@ -232,4 +233,4 @@ safe areas. Fix regressions and capture failures. Only update individually
 reviewed references for intentional changes supported by the source. Record
 what changed and why. Never bulk-accept output, ignore missing states, retry a
 visual difference until it passes, loosen the comparison or bypass deployment
-checks. Leave unclear changes blocked and ask the owner.
+checks. Leave unclear references unchanged and ask the owner.

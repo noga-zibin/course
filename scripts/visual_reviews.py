@@ -13,7 +13,8 @@ from zoneinfo import ZoneInfo
 
 ET = ZoneInfo("America/New_York")
 REPO = "yoav-zibin/course"
-GATE = "ci.yml"
+GATE = "ci.yml"  # Preserve the existing queue and historical reviews.
+RELEASE = "post-release-visuals.yml"
 SITE = "site-visual.yml"
 CHAT = "chat-visual.yml"
 GUIDES = {
@@ -55,6 +56,13 @@ def url(run):
 
 def gate_result(api, run, *, include_advisories=False):
     jobs = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", per_page=100)
+    if run.get("post_release") and any(
+        job["conclusion"] in ("failure", "timed_out", "cancelled") or any(
+            step["name"] == "Post-release visual warning" and step["conclusion"] == "success"
+            for step in job.get("steps", [])
+        ) for job in jobs["jobs"]
+    ):
+        return "failure"
     if include_advisories and any(
         step["name"] == "Report-only screenshot differences" and step["conclusion"] == "success"
         for job in jobs["jobs"] for step in job.get("steps", [])
@@ -67,7 +75,7 @@ def discover(queue, workflow, runs, state, api):
     # The old attempted/ files were created on launch. Only written review
     # decisions count as historical resolutions. Empty receipts need recovery.
     for run in reversed(runs):
-        if run["event"] != ("push" if workflow == GATE else "schedule"):
+        if not run.get("post_release") and run["event"] != ("push" if workflow == GATE else "schedule"):
             continue
         if run["status"] != "completed":
             continue
@@ -83,7 +91,8 @@ def discover(queue, workflow, runs, state, api):
                 queue["seen"].append(k)
                 continue
             result = gate_result(api, run, include_advisories=True)
-            if result != "advisory" and (run["conclusion"] == "success" or result not in ("failure", "timed_out")):
+            legacy_success = not run.get("post_release") and run["conclusion"] == "success"
+            if result != "advisory" and (legacy_success or result not in ("failure", "timed_out")):
                 queue["seen"].append(k)
                 continue
         elif run["conclusion"] == "success":
@@ -132,7 +141,7 @@ def verify(folder, queue, workflow, runs, workspace, api):
     if workflow == GATE:
         # A push can replace a queued commit. A later green descendant also
         # exercises the fix, but never clears a failure the worker hasn't seen.
-        candidates = [r for r in runs if r["event"] == "push" and r["conclusion"] != "cancelled"]
+        candidates = [r for r in runs if (r.get("post_release") or r["event"] == "push") and r["conclusion"] != "cancelled"]
         run = next((r for r in candidates if r["head_sha"] == target), None)
         if not run:
             run = next((r for r in candidates if includes(workspace, target, r["head_sha"])), None)
@@ -351,6 +360,14 @@ def window(api, workflow, since, until=None):
         page += 1
 
 
+def release_runs(runs):
+    # Dispatch resolves main again. The workflow title carries the deployed checkout.
+    for run in runs:
+        match = re.fullmatch(r"VM screenshots ([0-9a-f]{40})", run["display_title"])
+        if run["event"] == "workflow_dispatch" and match:
+            yield dict(run, head_sha=match[1], post_release=True)
+
+
 def tick(workspace, state, api, *, poll_only=False):
     root = state / "reviews"
     queues, ready = {}, []
@@ -369,6 +386,10 @@ def tick(workspace, state, api, *, poll_only=False):
             full = time.time() - q.get("full_scan", 0) >= 86400
             runs = recent(api, workflow, 14 if full else 1)
             discover(q, workflow, runs, state, api)
+            if workflow == GATE:
+                # Legacy failures still need review. Only deployed captures verify new fixes.
+                runs = list(release_runs(recent(api, RELEASE, 14 if full else 1)))
+                discover(q, workflow, runs, state, api)
             if full:
                 q["full_scan"] = time.time()
             verify(folder, q, workflow, runs, workspace, api)

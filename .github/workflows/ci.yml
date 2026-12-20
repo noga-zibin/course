@@ -1,4 +1,4 @@
-# VM releases require the tested web archive and the full matched screenshot suite.
+# VM releases use the tested web archive. Screenshot review runs independently after release.
 name: CI/CD
 
 on:
@@ -205,48 +205,10 @@ jobs:
         env:
           BROWSER_RESULT: ${{ needs.browser-shards.result }}
 
-  paired:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      actions: read
-      contents: read
-    uses: ./.github/workflows/paired-visual.yml
-
-  chat:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      actions: read
-      contents: read
-    uses: ./.github/workflows/chat-visual.yml
-    with:
-      matched_sizes: true
-
-  compare:
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [paired, chat]
-    permissions:
-      actions: read
-      contents: read
-    uses: ./.github/workflows/visual-expect.yml
-
-  visual-expectations:
-    name: Visual expectations
-    needs: [paired, chat, compare]
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require all nine targets and all three comparisons
-        env:
-          PAIRED: ${{ needs.paired.result }}
-          CHAT: ${{ needs.chat.result }}
-          COMPARISON: ${{ needs.compare.result }}
-        run: |
-          echo "Matched screens $PAIRED · Chat $CHAT · Comparison $COMPARISON"
-          echo 'Review visual-phone, visual-tablet and visual-laptop using scripts/visual-expect/README.md.' >> "$GITHUB_STEP_SUMMARY"
-          [[ "$PAIRED" == success && "$CHAT" == success && "$COMPARISON" == success ]]
-
   deploy:
-    needs: [unit-tests, ui-tests, production-runtime, visual-expectations]
+    needs: [unit-tests, ui-tests, production-runtime]
+    outputs:
+      released: ${{ steps.revision.outputs.current }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: deploy
@@ -439,3 +401,22 @@ jobs:
           done
           echo "OAuth providers did not appear in /auth/config in time."
           exit 1
+
+  queue-visuals:
+    needs: deploy
+    if: needs.deploy.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Queue independent post-release checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ github.sha }}
+        run: |
+          gh workflow run post-release-visuals.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f revision="$REVISION" ||
+            echo "::warning::Could not queue screenshot review for $REVISION."

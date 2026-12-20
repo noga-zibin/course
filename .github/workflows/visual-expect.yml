@@ -1,6 +1,11 @@
 name: Review matched screenshots
 on:
   workflow_call:
+    inputs:
+      revision:
+        description: Deployed commit for warning-only post-release checks
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       paired:
@@ -20,19 +25,22 @@ jobs:
       fail-fast: false
       matrix:
         size: [phone, tablet, laptop]
+    continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - run: pip install 'Pillow>=12,<13'
       - name: Download the captures from this CI run
-        if: github.event_name != 'workflow_dispatch'
+        if: inputs.revision != '' || github.event_name != 'workflow_dispatch'
         uses: actions/download-artifact@v4
         with:
           pattern: '{comparison-sheets,paired-*-${{ matrix.size }},chat-iphone,chat-ipad,chat-wide,chat-landscape-ios,chat-pixel-*,chat-web}'
           path: evidence
       - name: Retrieve archived captures for a diagnostic comparison
-        if: github.event_name == 'workflow_dispatch'
+        if: inputs.revision == '' && github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           SIZE: ${{ matrix.size }}
@@ -51,7 +59,7 @@ jobs:
           fi
       - name: Report-only screenshot differences
         if: steps.frames.outputs.review == 'true'
-        run: echo "Inspect advisory.json in visual-${{ matrix.size }}." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "::warning::Inspect advisory.json in visual-${{ matrix.size }}."
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,3 +67,6 @@ jobs:
           path: report
           if-no-files-found: error
           retention-days: 14
+      - name: Post-release visual warning
+        if: failure() && inputs.revision != ''
+        run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."

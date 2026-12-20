@@ -162,3 +162,21 @@ def test_nonblocking_diffs_still_reach_the_agent_once(review, tmp_path):
     jobs[1]["steps"][0]["conclusion"] = "skipped"
     review.discover(q, review.GATE, [run(26, "push", "success")], tmp_path, api)
     assert len(q["open"]) == 1
+
+
+def test_release_warning_uses_deployed_commit_even_if_main_advanced(review, tmp_path):
+    q = queue()
+    sha = "b" * 40
+    runs = list(review.release_runs([
+        run(22, "workflow_dispatch", "success", display_title="VM screenshots " + sha),
+        run(21, "workflow_dispatch", "success", display_title="unrelated"),
+    ]))
+    api = Mock(return_value={"jobs": [
+        {"name": "Visual expectations", "conclusion": "success"},
+        {"name": "compare", "conclusion": "success", "steps": [
+            {"name": "Post-release visual warning", "conclusion": "success"},
+        ]},
+    ]})
+    review.discover(q, review.GATE, runs, tmp_path, api)
+    assert [(r["id"], r["sha"]) for r in q["open"]] == [(22, sha)]
+    assert review.gate_result(api, runs[0]) == "failure"

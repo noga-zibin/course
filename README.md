@@ -905,6 +905,9 @@ already controlled by an older worker is cleaned up when opened through `/portal
 `.github/workflows/ci.yml` runs the pytest suite and the UI tests on pushes to `main` and pull
 requests. On a push to `main`, once those and the production-runtime check pass, it SSHes into the Google Cloud VM and runs a
 staged deployment using the VM host, SSH user and deploy key configured in GitHub Actions.
+Both VM workflows then queue **Post-release visual checks** for the deployed commit.
+Screenshot warnings and artifacts are available in that separate run. Neither
+deployment nor subsequent CI runs wait for the screenshots.
 
 Both deployment workflows hard-link the outgoing release's hashed Expo scripts
 and PNGs into `/opt/game-platform/portal-assets` before switching releases. Keep

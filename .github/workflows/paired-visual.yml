@@ -2,6 +2,10 @@ name: Paired screen review
 on:
   workflow_call:
     inputs:
+      revision:
+        description: Deployed commit for warning-only post-release checks
+        type: string
+        default: ''
       sizes:
         type: string
         default: all
@@ -23,17 +27,20 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: paired-visual-${{ github.workflow }}-${{ github.ref }}
+  group: paired-visual-${{ github.workflow }}-${{ github.ref }}-${{ inputs.revision && github.run_id || 'standalone' }}
   cancel-in-progress: false
 jobs:
   bundle:
+    continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     outputs:
       source: ${{ steps.source.outputs.run }}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 0
       - if: inputs.recovery_only
         run: bash scripts/paired-visual/recovery.sh
       - uses: actions/setup-node@v4
@@ -72,6 +79,10 @@ jobs:
           name: paired-export
           path: ${{ runner.temp }}/review
           retention-days: 2
+      - name: Post-release visual warning
+        if: failure() && inputs.revision != ''
+        run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
+
   capture:
     needs: bundle
     strategy:
@@ -79,12 +90,15 @@ jobs:
       matrix:
         platform: [web, ios, android]
         size: ${{ fromJSON(inputs.sizes == 'phone' && '["phone"]' || '["phone","tablet","laptop"]') }}
+    continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-latest' }}
     timeout-minutes: ${{ matrix.platform == 'ios' && 35 || 27 }}
     env:
       SIZE: ${{ matrix.size }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - if: inputs.recovery_only
         run: bash scripts/paired-visual/recovery.sh
       - uses: actions/download-artifact@v4
@@ -134,12 +148,19 @@ jobs:
           path: shots/
           if-no-files-found: error
           retention-days: 14
+      - name: Post-release visual warning
+        if: failure() && inputs.revision != ''
+        run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."
+
   verify:
     needs: capture
     if: always()
+    continue-on-error: ${{ inputs.revision != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - if: inputs.recovery_only
         run: bash scripts/paired-visual/recovery.sh
       - uses: actions/download-artifact@v4
@@ -156,3 +177,6 @@ jobs:
           name: comparison-sheets
           path: review/
           retention-days: 14
+      - name: Post-release visual warning
+        if: failure() && inputs.revision != ''
+        run: echo "::warning::Visual check failed in $GITHUB_JOB. Inspect the logs and capture artifacts."

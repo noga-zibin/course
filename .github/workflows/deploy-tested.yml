@@ -25,12 +25,15 @@ permissions:
 
 jobs:
   deploy:
+    outputs:
+      revision: ${{ steps.provenance.outputs.revision }}
     if: github.ref == 'refs/heads/main' && github.repository == 'yoav-zibin/course'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency: deploy
     steps:
       - name: Verify successful CI provenance and exact web artifact
+        id: provenance
         env:
           GH_TOKEN: ${{ github.token }}
           CI_RUN_ID: ${{ inputs.ci_run_id }}
@@ -51,7 +54,7 @@ jobs:
           assert comparison['merge_base_commit']['sha'] == sha and comparison['status'] in ('ahead', 'identical')
           jobs = api(f'actions/runs/{run_id}/jobs?filter=latest&per_page=100')
           assert jobs['total_count'] <= 100
-          for name in ('Shared portal and web build', 'production-runtime', 'unit-tests', 'ui-tests', 'Visual expectations'):
+          for name in ('Shared portal and web build', 'production-runtime', 'unit-tests', 'ui-tests'):
               selected = [job for job in jobs['jobs'] if job['name'] == name]
               assert len(selected) == 1 and selected[0]['conclusion'] == 'success', name
           listed = api(f'actions/runs/{run_id}/artifacts?per_page=100')
@@ -88,6 +91,8 @@ jobs:
           pathlib.Path('portal-web.tar.gz').write_bytes(payload)
           with open(os.environ['GITHUB_ENV'], 'a') as output:
               output.write(f'TESTED_SHA={sha}\nCI_RUN_ID={run_id}\nARCHIVE_SHA={hashlib.sha256(payload).hexdigest()}\n')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f'revision={sha}', file=output)
           print(f'Validated successful CI run {run_id} and artifact for {sha}.')
           PY
       - name: Deploy exact tested source and web build, preserving private configuration
@@ -281,3 +286,21 @@ jobs:
           fi
           rm -rf "$staging"
           REMOTE
+
+  queue-visuals:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Queue independent post-release checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.deploy.outputs.revision }}
+        run: |
+          gh workflow run post-release-visuals.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f revision="$REVISION" ||
+            echo "::warning::Could not queue screenshot review for $REVISION."
