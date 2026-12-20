@@ -351,8 +351,11 @@ test('Build history, game link, delete confirmation, detailed response and attac
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByText(title,{exact:true}).click();
   await expect(page.getByText('The last move now has a highlight.')).toBeVisible();
-  const attachment=page.getByText('notes.txt',{exact:true});
-  await attachment.scrollIntoViewIfNeeded();
+  const history=page.getByTestId('conversation-history');
+  await showFully(history.getByText('Show the last move',{exact:true}));
+  const attachment=history.getByRole('button',{name:'notes.txt',exact:true});
+  await showFully(attachment);
+  await expect(page.getByText('notes.txt',{exact:true})).toBeInViewport({ratio:1});
   await expect(attachment).toBeInViewport({ratio:1});
   const gameLink=page.getByTestId('conversation-history').getByRole('link',{name:'Tic-tac-toe',exact:true});
   await gameLink.scrollIntoViewIfNeeded();

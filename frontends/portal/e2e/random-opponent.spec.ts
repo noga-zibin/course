@@ -1,16 +1,17 @@
 import {expect, test, type Route} from '@playwright/test';
-import {showFully, createGame, createUser, loginAs, uniqueName} from './helpers';
+import {expectPaintedMarks, expectTurnName, showFully, createGame, createUser, loginAs, uniqueName} from './helpers';
 
 test('Random opponent plays and rematches in viewable matches', async ({page, request}) => {
   const first = await createUser(request, uniqueName('First player'));
   const second = await createUser(request, uniqueName('Second player'));
   const gameId = await createGame(request, uniqueName('Random opponent game'));
   await loginAs(page, first);
-  await page.goto(`/portal#game=${gameId}`);
-  await expect(page.getByTestId('play-random')).toContainText('1500–1599');
+  await page.goto(`/portal#game=${gameId}`).then(()=>expect(page.getByTestId('play-random')).toContainText('1500–1599'));
   const waiting = page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/matches/random-opponent');
-  await page.getByTestId('play-random').getByRole('button', {name: 'Random opponent', exact: true}).click();
+  const random=page.getByTestId('play-random').getByRole('button', {name:'Random opponent',exact:true});
+  await showFully(random);
+  await random.click();
   const queued = await waiting;
   expect(queued.ok(), await queued.text()).toBeTruthy();
   const lobby = await queued.json();
@@ -35,6 +36,7 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   await expect(page.getByTestId('match-menu-button')).toBeVisible();
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
 
+  await expectTurnName(page,second.display_name);
   for (const [index, cell] of [0, 3, 1, 4, 2].entries()) {
     const player = index % 2 ? first : second;
     const moved = await request.post(`/matches/${lobby.id}/moves`, {
@@ -44,6 +46,7 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
     expect(moved.ok(), await moved.text()).toBeTruthy();
   }
   await expect(page.getByTestId('finished-board-outcome')).toHaveText(/^You (won|lost)\b/);
+  await expectPaintedMarks(page,5);
   const rematchPath = `/matches/${lobby.id}/rematch`;
   const rematchRoute = (url: URL) => url.pathname === rematchPath;
   const blockRematchRead = (route: Route) => route.abort();
@@ -69,6 +72,10 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   await expect(page).toHaveURL(new RegExp('/match/'+next.invite_code+'$'));
   await expect(page.getByTestId('finished-board-outcome')).toHaveCount(0);
   await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
+  await expectPaintedMarks(page,0);
+  const active=next.players.find((player:{player_index:number})=>next.turn_of_player_indices.includes(player.player_index));
+  expect([first.id,second.id]).toContain(active.user_id);
+  await expectTurnName(page,active.user_id===first.id?first.display_name:second.display_name);
   await page.unroute(`**/matches/${next.id}`, blockRematchRead);
   expect((await request.get(`/matches/${next.id}`)).status()).toBe(200);
 });
@@ -77,7 +84,7 @@ test('practice leaves an existing random-opponent request waiting', async ({page
   const player = await createUser(request, uniqueName('Waiting player'));
   const gameId = await createGame(request, uniqueName('Practice while waiting'));
   await loginAs(page, player);
-  await page.goto(`/portal#game=${gameId}`);
+  await page.goto(`/portal#game=${gameId}`).then(()=>expect(page.getByTestId('play-random')).toContainText('1500–1599'));
   const queued = page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/matches/random-opponent');
   const random = page.getByTestId('play-random').getByRole('button', {name: 'Random opponent', exact: true});
@@ -110,12 +117,14 @@ test('multiplayer-only games omit private starts on the game page and in the wai
   const player = await createUser(request, uniqueName('Multiplayer player'));
   const gameId = await createGame(request, uniqueName('Online Tic-tac-toe'), false, ['multiplayer']);
   await loginAs(page, player);
-  await page.goto(`/portal#game=${gameId}`);
+  await page.goto(`/portal#game=${gameId}`).then(()=>expect(page.getByTestId('play-random')).toContainText('1500–1599'));
   await expect(page.getByTestId('play-online')).toBeVisible();
   await expect(page.getByTestId('play-computer')).toHaveCount(0);
   await expect(page.getByTestId('play-pass')).toHaveCount(0);
-  await page.getByTestId('play-random').getByRole('button', {name: 'Random opponent', exact: true}).click();
+  const random=page.getByTestId('play-random').getByRole('button', {name:'Random opponent',exact:true});
+  await showFully(random);
+  await random.click();
   await expect(page.getByText('Waiting for opponents', {exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Play against the computer', exact: true})).toHaveCount(0);
-  await expect(page.getByRole('button', {name: 'Play another game', exact: true})).toBeVisible();
+  await showFully(page.getByRole('button', {name: 'Play another game', exact: true}));
 });
