@@ -311,18 +311,24 @@ for(const state of ['list','request']){
   });
 }
 
-test('Store reward failures appear in their tabs after the wallet loads',async({page})=>{
-  await page.goto('/portal?visual-case=platform-edge-store-rewards-unavailable');
-  const balance=page.getByTestId('store-token-balance');
-  await expect(balance.getByText('42',{exact:true})).toBeVisible();
-  for(const [tab,problem] of [['Collections','Could not load collection rewards.'],['Pass rewards','Could not load pass rewards.']]){
+for(const [tab,problem] of [
+  ['Collections','Could not load collection rewards.'],
+  ['Pass rewards','Could not load pass rewards.'],
+]){
+  test(`Store ${tab} shows a retry after the wallet loads`,async({page})=>{
+    await page.goto('/portal?visual-case=platform-edge-store-rewards-unavailable');
+    const balance=page.getByTestId('store-token-balance');
+    await expect(balance.getByText('42',{exact:true})).toBeInViewport();
     await page.getByRole('button',{name:'More',exact:true}).click();
     await page.getByRole('button',{name:tab,exact:true}).click();
     const notice=page.getByText(problem);
     await notice.scrollIntoViewIfNeeded();
     await expect(notice).toBeInViewport({ratio:1});
-  }
-});
+    const retry=page.getByRole('button',{name:'Try again',exact:true});
+    await expect(retry).toBeInViewport({ratio:1});
+    await expect(retry).toBeEnabled();
+  });
+}
 
 for(const mode of ['welcome','result','bulk','remove','leave','record','local-loading']){
   test('guest catalog and saved matches · '+mode,async({page})=>{
