@@ -106,3 +106,10 @@ def test_no_other_players_chats_or_unseen_recipients():
         assert not companion.action
     finally:
         store.close()
+
+
+def test_private_prompts_responses_and_confirmations_are_not_logged():
+    from game_platform.observability import _omit_request_bodies
+    for path in ("/personal-agent", "/personal-agent/decision"):
+        assert _omit_request_bodies({"path": path})
+        assert _omit_request_bodies({"path": "/api" + path, "root_path": "/api"})

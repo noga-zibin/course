@@ -1261,6 +1261,7 @@ def _omit_request_bodies(scope: Scope) -> bool:
     if root and path.startswith(root + "/"):
         path = path[len(root):]
     return (path.startswith("/messenger/") or path.startswith("/users/me/notifications")
+            or path == "/personal-agent" or path.startswith("/personal-agent/")
             or path == "/game-test" or path.startswith("/game-test/")
             or path == "/game-server-bugs" or path.startswith("/game-server-bugs/")
             or path == "/bug-reports" or path.startswith("/bug-reports/")
