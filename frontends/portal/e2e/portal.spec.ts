@@ -112,8 +112,7 @@ test('short screens refit the complete board after rotation and resizing without
   await expect(page.getByTestId('match-details')).toHaveCount(0);
   await expect(canvas).toHaveAttribute('viewBox','0 0 600 560');
   await expect.poll(async()=>{const box=(await board.boundingBox())!;return box.y>=-1&&box.y+box.height<=481;}).toBe(true);
-  await page.getByRole('button',{name:'Cell 2',exact:true}).click();
-  await expectPaintedMarks(page,7);
+  await page.getByRole('button',{name:'Cell 2',exact:true}).click().then(()=>expectPaintedMarks(page,7));
   await expect.poll(savedMoves).toBe(7);expect(page.url()).toBe(route);
 });
 
@@ -289,7 +288,10 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   const row=page.getByTestId('category-miscellaneous');
   try{
     await page.goto('/portal').then(()=>page.getByTestId('daily-seed-play').waitFor());
-    await expect(row.getByRole('link',{name:'Play '+card.name,exact:true})).toBeVisible();
+    const detail=row.getByRole('link',{name:'Play '+card.name,exact:true});
+    await expect(detail).toBeVisible();
+    await showFully(detail);
+    await expect(row.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
     expect(manifests).toBe(3);
     await expect(page.getByText('Gateway timeout',{exact:true})).toHaveCount(0);
     expect(reads).toBe(2);
@@ -300,6 +302,7 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   await art.locator('xpath=self::img | .//img').first().evaluate((image:HTMLImageElement)=>image.decode());
   await expect(art).toBeInViewport({ratio:1});
   await expect(row.getByText('◇',{exact:true})).toHaveCount(0);
+  await expect(row.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
   expect(covers).toBe(3);
 });
 
@@ -419,17 +422,21 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
     await next.click().then(()=>painted(index+1));await expect(caption).toHaveText(text!);
     await expect.poll(()=>body.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
   }
-  await next.click();
   const remotePlay=page.getByTestId('history-play');
-  await expect(remotePlay).toHaveAccessibleName('Pause history');
-  await remotePlay.click();await expect(remotePlay).toHaveAccessibleName('Play history');
-  await page.getByTestId('history-next').click();
-  await remotePlay.click();
+  // Pause before an automatic screenshot can advance playback. The current
+  // SVG transition still runs to completion after the remote is paused.
+  await next.click().then(async()=>{
+    await expect(remotePlay).toHaveAccessibleName('Pause history');
+    await remotePlay.click().then(()=>painted(4));
+  });
+  await expect(remotePlay).toHaveAccessibleName('Play history');
+  await page.getByTestId('history-next').click().then(()=>painted(5));
+  await remotePlay.click().then(()=>expect(remotePlay).toHaveAccessibleName('Pause history'));
   await expect(caption).toHaveText(captions[6]!,{timeout:20000});
   await painted(6);
   await next.click().then(()=>painted(7));await expect(caption).toHaveText('Match finished');
   await page.getByTestId('walkthrough-back').click().then(()=>painted(6));await expect(caption).toHaveText(captions[6]!);
-  await page.getByTestId('walkthrough-back').click();
+  await page.getByTestId('walkthrough-back').click().then(()=>painted(6));
   await page.getByTestId('history-start').click().then(()=>painted(3));await expect(caption).toHaveText(captions[2]!);
   await next.click();await page.getByTestId('history-end').click().then(()=>painted(6));await expect(caption).toHaveText(captions[6]!);
   await page.setViewportSize({width:900,height:600});
