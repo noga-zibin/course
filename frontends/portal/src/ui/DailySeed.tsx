@@ -1,3 +1,4 @@
+import {visibleErrorMessage} from '../core/account-scope';
 import {shareInvite} from '../platform/share';
 import {Countdown} from './Countdown';
 import {PlayerIdentity} from './PlayerIdentity';
@@ -75,6 +76,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     return () => clearTimeout(timer);
   }, [today?.reset_at]);
 
+  // Linking a login invalidates pending reads even when the ID stays the same.
   useEffect(() => {
     let current = true;
     setCopied(false);
@@ -85,11 +87,12 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
         const result: DailySeedToday | null = await p.actions.dailySeedToday();
         if (current) setToday(result);
       } catch (failure) {
-        if (current) setError(failure instanceof Error ? failure.message : String(failure));
+        const message = visibleErrorMessage(failure);
+        if (current && message !== null) setError(message);
       }
     })();
     return () => { current = false; };
-  }, [accountId, p.baseUrl, p.network, revision]);
+  }, [accountId, p.accountGeneration, p.baseUrl, p.network, revision]);
 
   const coverPath = today && today.has_cover !== false && `/games/${encodeURIComponent(today.game_id)}/versions/${today.game_version}/cover`;
   const coverUri = coverPath ? new URL(coverPath, p.baseUrl).href : undefined;
@@ -187,11 +190,12 @@ export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean
         const result: DailySeedBoard = await p.actions.dailySeedLeaderboard(day);
         if (current) setBoard(result);
       } catch (failure) {
-        if (current) setError(failure instanceof Error ? failure.message : String(failure));
+        const message = visibleErrorMessage(failure);
+        if (current && message !== null) setError(message);
       }
     })();
     return () => { current = false; };
-  }, [visible, day, p.account?.id]);
+  }, [visible, day, p.account?.id, p.accountGeneration, p.baseUrl]);
 
   const entries = board?.entries.filter(row => !friends || row.is_friend || row.is_caller) ?? [];
   return <Dialog visible={visible} title={copyText('Daily Challenge leaderboard')} onClose={onClose}>
@@ -242,7 +246,7 @@ export function DailySeedBanner({match}: {match: Match}) {
       .then((value: DailySeedToday) => { if (current) setToday(value); })
       .catch(() => {});
     return () => { current = false; };
-  }, [marker?.date, marker?.ranked, match.id, match.status, match.cloud_pending, p.account?.id, p.baseUrl, p.network]);
+  }, [marker?.date, marker?.ranked, match.id, match.status, match.cloud_pending, p.account?.id, p.accountGeneration, p.baseUrl, p.network]);
 
   if (!marker || match.status !== 'over') return null;
   if (!marker.ranked) {

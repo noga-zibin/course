@@ -555,7 +555,11 @@ test('GitHub linking completes in a fresh tab with the original account',async({
   await expect(page.getByText('Or continue with',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Continue with GitHub',exact:true}).click();
   await expect(page).toHaveURL(/fixture-provider/);
-  await callbackTab.goto('/portal#link-oauth=github&ticket=verified-proof');
+  const challenge=callbackTab.getByTestId('daily-seed-card');
+  await callbackTab.goto('/portal#link-oauth=github&ticket=verified-proof').then(async()=>{
+    await callbackTab.getByRole('dialog',{name:'Account menu',exact:true}).waitFor();
+    await challenge.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  });
   const picker=callbackTab.getByTestId('avatar-picker');
   await expect(picker.getByRole('button').first()).toBeVisible();
   await expect(picker.getByText('Account changed',{exact:true})).toHaveCount(0);
@@ -565,6 +569,8 @@ test('GitHub linking completes in a fresh tab with the original account',async({
   await expect(callbackTab.getByText('Google (1)',{exact:true})).toBeInViewport({ratio:1});
   await expect(callbackTab.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
   await expect(callbackTab).toHaveURL(/\/portal$/);
+  await expect(challenge.getByTestId('daily-seed-play')).toBeVisible();
+  await expect(callbackTab.getByText('Account changed',{exact:true})).toHaveCount(0);
 });
 
 test('an emailed account link returns to the requesting player',async({page,request})=>{
