@@ -46,15 +46,22 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   const other=await browser.newContext({baseURL,viewport:page.viewportSize()!,isMobile,hasTouch});
   try{
     const second=await other.newPage();await loginAs(second,owner);await second.goto(`/portal#match=${id}`);await ensureMatchMenuOpen(second);
-    await expect(second.getByText(/3 moves/)).toBeVisible();
+    const resumed=second.getByText(/3 moves/);
+    await resumed.scrollIntoViewIfNeeded();
+    await expect(resumed).toBeInViewport({ratio:1});
     await ensureMatchMenuClosed(second);
     for(const cell of [5,3]){
       const target=second.getByRole('button',{name:`Cell ${cell}`,exact:true});
       await target.click();await expect(target).toHaveCount(0);
     }
     await ensureMatchMenuOpen(second);
-    await expect(second.getByTestId('match-outcome')).toBeVisible();
-    await expect(second.getByText('Saved in the cloud',{exact:true})).toBeVisible({timeout:30000});
+    const outcome=second.getByTestId('match-outcome');
+    await outcome.scrollIntoViewIfNeeded();
+    await expect(outcome).toBeInViewport({ratio:1});
+    const synced=second.getByText('Saved in the cloud',{exact:true});
+    await expect(synced).toBeVisible({timeout:30000});
+    await synced.scrollIntoViewIfNeeded();
+    await expect(synced).toBeInViewport({ratio:1});
     const finished=await request.get(`/matches/${id}`,{headers:headers(owner)});
     expect(await finished.json()).toMatchObject({status:'over',move_count:5,single_player_state:{move_count:5}});
     await second.screenshot({path:info.outputPath('cloud-save-another-device.png')});
