@@ -168,6 +168,9 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     void run(()=>p.actions.deleteLocal(id));
   };
   const profileFor=usePlayerProfiles(waiting||menuOpen?match.players.flatMap(player=>player.user_id?[player.user_id]:[]):[]);
+  // The private drawer already provides Back beside Delete. A waiting
+  // draft also renders its details directly on the page without that row.
+  const showBackInDetails=singlePlayer?(!canDeletePrivate||!menuOpen):!participant&&!canLeave;
   const details=<View testID="match-details" style={{gap:22}}>
     <View style={{gap:8}}><Row><Title>{gameTitle}</Title><View style={{flex:1}}/>{over?<MatchOutcome match={match}/>:<Copy style={{color:yourTurn?colors.accent:colors.blue,fontWeight:'700'}}>{waiting?singlePlayer?privateReady:copyText("Waiting for players"):yourTurn?copyText("Your turn"):copyText("Game in progress")}</Copy>}</Row><Copy small muted>{moveCountLabel(match.move_count)}{' · '}{playerCountLabel(waiting?activePlayers:match.players.length)}{' · '}{matchKind(match)==='computer'?copyText('Against computers'):matchKind(match)==='pass_and_play'?copyText('Pass and play'):randomOpponent?copyText('Random opponent'):copyText('Multiplayer')}<TurnClock deadline={match.turn_deadline} serverTime={match.server_time}/></Copy></View>
     {!singlePlayer&&match.cloud_pending&&<Notice busy={creatingMatch}>
@@ -177,7 +180,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         :copyText('Match saved locally. Connect to save it in the cloud and get an invite link.')}
     </Notice>}
     {singlePlayer&&<Copy small muted>{match.saving_on_device?copyText('Saving on this device…'):match.cloud_pending?copyText('Saved locally · waiting to sync'):copyText('Saved in the cloud')}</Copy>}
-    {(singlePlayer||(!participant&&!canLeave))&&<Button icon={<NavigationGlyph kind="back"/>} secondary onPress={()=>navigate('matches')}>{singlePlayer?t('ui.match.leave','Leave match'):copyText('Back to matches')}</Button>}
+    {showBackInDetails&&<Button icon={<NavigationGlyph kind="back"/>} secondary onPress={()=>navigate('matches')}>{copyText('Back to matches')}</Button>}
     {local&&matchKind(match)==='computer'&&!over&&!waiting&&<Button icon={<NavigationGlyph kind="flag"/>} danger onPress={()=>setConfirm('resign')}>{copyText('Resign')}</Button>}
     <Row>{match.players.map(player=>{const profile=profileFor(player.user_id??undefined);const label=matchPlayerLabel(player,p);return <Card key={player.player_index} style={{padding:12,flexGrow:1,flexBasis:150,borderColor:turns.includes(player.player_index)?colors.accent:colors.border}}>
       {player.user_id?<PlayerIdentity profile={profile} presence={player.user_id} label={label} size={32}/>
