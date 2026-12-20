@@ -366,17 +366,34 @@ test('header stays behind browser dialogs and unrelated fullscreen content witho
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByTestId('match-menu-button')).toBeVisible();
   const bug=page.getByRole('button',{name:label,exact:true});await expect(bug).toBeVisible();
-  await page.evaluate(()=>{const dialog=document.createElement('dialog');dialog.id='blocking-dialog';dialog.style.cssText='position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;background:black;';dialog.textContent='Blocking native browser dialog';document.body.appendChild(dialog);dialog.showModal();});
+  // Give each cover a readable, distinct surface so its capture can be
+  // distinguished from a blank frame even when the header is fully hidden.
+  const coverStyle='position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;display:grid;place-items:center;color:white;font:600 20px sans-serif;';
+  await page.evaluate(style=>{
+    const dialog=document.createElement('dialog');
+    dialog.id='blocking-dialog';
+    dialog.style.cssText=style+'background:linear-gradient(#172554,#334155);';
+    dialog.textContent='Blocking native browser dialog';
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  },coverStyle);
   const hitTest=()=>page.getByTestId('bug-report-button').evaluate(node=>{
     const r=node.getBoundingClientRect();
     return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
   });
   await expect.poll(hitTest).toBe(false);
   await expect(page.locator('#blocking-dialog')).toBeInViewport({ratio:1});
-  await page.evaluate(()=>{(document.getElementById('blocking-dialog') as HTMLDialogElement).close();});
+  await page.evaluate(()=>{const dialog=document.getElementById('blocking-dialog') as HTMLDialogElement;dialog.close();dialog.remove();});
   await expect.poll(hitTest).toBe(true);
   if(!isMobile){
-    await page.evaluate(async()=>{const full=document.createElement('div');full.id='fullscreen-cover';full.style.cssText='position:fixed;inset:0;background:black';document.body.appendChild(full);await full.requestFullscreen();});
+    await page.evaluate(async style=>{
+      const full=document.createElement('div');
+      full.id='fullscreen-cover';
+      full.style.cssText=style+'background:linear-gradient(#064e3b,#134e4a);';
+      full.textContent='Fullscreen content';
+      document.body.appendChild(full);
+      await full.requestFullscreen();
+    },coverStyle);
     await expect.poll(hitTest).toBe(false);
     await expect(page.locator('#fullscreen-cover')).toBeInViewport({ratio:1});
     await page.evaluate(()=>document.exitFullscreen());
