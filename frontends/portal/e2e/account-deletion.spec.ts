@@ -98,7 +98,8 @@ test('the translated profile confirmation can be dismissed without a deletion re
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
   const confirmation=dialog.getByTestId('account-deletion-confirmation');
   await dialog.getByRole('button',{name:copy['Request account deletion'].ar,exact:true}).click()
-    .then(()=>confirmation.scrollIntoViewIfNeeded());
+    .then(()=>confirmation.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})));
+  await expect(confirmation).toBeInViewport({ratio:1});
   await expect(confirmation.getByRole('button',{name:copy['Confirm account deletion'].ar,exact:true})).toBeInViewport({ratio:1});
   const keepAccount=confirmation.getByRole('button',{name:copy['Keep my account'].ar,exact:true});
   await expect(keepAccount).toBeInViewport({ratio:1});
