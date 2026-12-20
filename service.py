@@ -190,6 +190,10 @@ class InvalidRequestError(PlatformError):
     """The request's values don't make sense for the resource it targets."""
 
 
+class NoDailyChallenge(InvalidRequestError):
+    """The published catalog currently has no game for a ranked challenge."""
+
+
 class GameMessageError(InvalidRequestError):
     """A text the game's own server code wrote (the reason of an InvalidMove): answered 400
     like InvalidRequestError, and translated for the viewer through the game version's string
@@ -3441,7 +3445,7 @@ class GamePlatform:
                 self._finalize_daily_seed_day(record)
         eligible = self._daily_seed_eligible_games()
         if not eligible:
-            raise InvalidRequestError(
+            raise NoDailyChallenge(
                 "no game is eligible for today's Daily Seed"
             )
         window_start = daily_seed.day_string(
@@ -3468,7 +3472,7 @@ class GamePlatform:
             if sample:
                 break
         if not sample:
-            raise InvalidRequestError("no game is eligible for today's Daily Seed")
+            raise NoDailyChallenge("no game is eligible for today's Daily Seed")
         votes = self._store.game_vote_totals([g.id for g in sample])
 
         # Prior play is a better signal than the number of turns. Include
@@ -3522,6 +3526,7 @@ class GamePlatform:
             "game_id": record.game_id,
             "game_version": record.game_version,
             "game_name": game.name if game is not None else record.game_id,
+            "has_cover": bool(game and (game.import_package or {}).get("images")),
             "seed": record.seed,
             "prize_pool_tokens": daily_seed.PRIZE_POOL_TOKENS,
             "prizes": list(daily_seed.PRIZE_BY_PLACE),

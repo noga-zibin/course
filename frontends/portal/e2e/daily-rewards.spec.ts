@@ -80,7 +80,7 @@ test('My record only fetches account data when signed in', async ({page, request
   await expect(firstTier).toBeInViewport({ratio:1});
   await expect(firstTier.getByText('0/1',{exact:true})).toBeInViewport({ratio:1});
   await firstTier.click();
-  await expect(page.getByRole('dialog').getByText('Locked',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('0/1 · Locked',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByTestId('pass-tier-three-day-streak')).toHaveCount(0);
   const tiers=page.getByTestId(/^pass-tier-/);

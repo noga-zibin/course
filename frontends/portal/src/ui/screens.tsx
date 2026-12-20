@@ -61,7 +61,11 @@ function GameCarouselRow({kind, title, viewport, rowIndex}: {rowIndex: number; k
   const layout = useRef<{y:number; height:number; width:number} | null>(null);
   const visible = useRef(false);
   const [near, setNear] = useState(false);
-  const [revealed, setRevealed] = useState(false);
+  // Keep the first two discovery rows and the legacy popular row mounted.
+  // A tall challenge or large type can put them beyond the observer margin.
+  // Cover downloads and deeper page requests still follow the viewport.
+  const [seen, setRevealed] = useState(false);
+  const revealed = seen || rowIndex < 2 || kind === 'popularGames';
   const [rowWidth, setRowWidth] = useState(0);
   const [scrollOffset, setScrollOffset] = useState(0);
   const reportVisibility = useCallback((next: boolean) => {

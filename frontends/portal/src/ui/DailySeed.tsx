@@ -23,7 +23,7 @@ export interface DailySeedResult {
 
 export interface DailySeedToday {
   date: string; game_id: string; game_version: number; game_name: string;
-  participants?: number; reset_at?: string; seed: number; prize_pool_tokens: number; prizes: number[];
+  has_cover?: boolean; participants?: number; reset_at?: string; seed: number; prize_pool_tokens: number; prizes: number[];
   status: 'not_played' | 'started' | 'ranked' | 'rejected';
   attempt_match_id: string | null;
   result: DailySeedResult | null;
@@ -57,7 +57,7 @@ export function DailySeedPage() {
 
 export function DailySeedCard({covers}: {covers: CatalogCovers}) {
   const {p, run, openAccount, showSelectedMatch} = useApp();
-  const [today, setToday] = useState<DailySeedToday | null>(null);
+  const [today, setToday] = useState<DailySeedToday | null>();
   const [error, setError] = useState('');
   const [boardOpen, setBoardOpen] = useState(false);
   const accountId = p.account?.id;
@@ -71,7 +71,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     if (!today?.reset_at) return;
     const delay = Date.parse(today.reset_at) - Date.now();
     if (delay < 0 || !Number.isFinite(delay)) return;
-    const timer = setTimeout(() => {setToday(null); refresh();}, delay + 1000);
+    const timer = setTimeout(() => {setToday(undefined); refresh();}, delay + 1000);
     return () => clearTimeout(timer);
   }, [today?.reset_at]);
 
@@ -82,7 +82,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     if (!accountId) return () => { current = false; };
     (async () => {
       try {
-        const result: DailySeedToday = await p.actions.dailySeedToday();
+        const result: DailySeedToday | null = await p.actions.dailySeedToday();
         if (current) setToday(result);
       } catch (failure) {
         if (current) setError(failure instanceof Error ? failure.message : String(failure));
@@ -91,7 +91,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     return () => { current = false; };
   }, [accountId, p.baseUrl, p.network, revision]);
 
-  const coverPath = today && `/games/${encodeURIComponent(today.game_id)}/versions/${today.game_version}/cover`;
+  const coverPath = today && today.has_cover !== false && `/games/${encodeURIComponent(today.game_id)}/versions/${today.game_version}/cover`;
   const coverUri = coverPath ? new URL(coverPath, p.baseUrl).href : undefined;
   useEffect(() => {
     if (!coverUri) return undefined;
@@ -115,6 +115,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     return <Card testID="daily-seed-card"><Copy muted>{error}</Copy>
       <Button compact secondary onPress={()=>refresh()}>{copyText('Try again')}</Button></Card>;
   }
+  if (today === null) return null;
   if (!today) {
     return <Card testID="daily-seed-card">
       <Copy small style={{fontWeight: '800', color: colors.accent}}>{copyText('Daily Challenge')}</Copy>

@@ -280,6 +280,7 @@ class DailySeedTodayOut(BaseModel):
     game_name: str
     seed: int
     participants: int
+    has_cover: bool
     reset_at: str
     prize_pool_tokens: int
     prizes: list[int]

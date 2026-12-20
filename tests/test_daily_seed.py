@@ -548,6 +548,7 @@ def test_api_daily_seed_flow_and_auth():
     assert today.status_code == 200
     payload = today.json()
     assert payload["game_id"] == "race"
+    assert payload["has_cover"] is False
     assert payload["seed"] == 123456789
     assert payload["status"] == "not_played"
     started = client.post("/daily-seed/start", headers=headers)
@@ -563,3 +564,13 @@ def test_api_daily_seed_flow_and_auth():
     )
     assert patched.status_code == 200
     assert patched.json()["theme"] == "gamenight"
+
+
+def test_empty_catalog_omits_the_card_without_reporting_a_client_error():
+    platform, _store, _clock = make_platform()
+    client = TestClient(create_app(platform))
+    user = client.post("/users", json={"display_name": "alice"}).json()
+    headers = {"X-User-Id": user["id"], "X-User-Password": user["password"]}
+    response = client.get("/daily-seed/today", headers=headers)
+    assert response.status_code == 200 and response.json() is None
+    assert client.post("/daily-seed/start", headers=headers).status_code == 400

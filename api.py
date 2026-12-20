@@ -130,6 +130,7 @@ from game_platform.service import (
     LinkDecision,
     GameMessageError,
     InvalidRequestError,
+    NoDailyChallenge,
     NotFoundError,
     PlatformError,
     TooManyRequestsError,
@@ -690,11 +691,12 @@ def dismiss_notification(platform: Platform, caller_id: CallerId, notification_i
 @router.get("/daily-seed/today")
 def daily_seed_today(
     platform: Platform, caller_id: CallerId
-) -> DailySeedTodayOut:
-    """Today's Daily Seed challenge and the caller's standing in it."""
-    return DailySeedTodayOut(
-        **platform.daily_seed_today(caller_id=caller_id)
-    )
+) -> DailySeedTodayOut | None:
+    """An empty catalog has no featured card. Starting still requires a game."""
+    try:
+        return DailySeedTodayOut(**platform.daily_seed_today(caller_id=caller_id))
+    except NoDailyChallenge:
+        return None
 
 
 @router.post("/daily-seed/start")
