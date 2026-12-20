@@ -44,6 +44,7 @@ export function ContactSelection({rows,busy,close,save}:Props) {
       <Button disabled={busy||!selected.size} onPress={()=>save(rows.filter((_,i)=>selected.has(i)))}>
         {copyText(allSelected?'Import all ({count})':'Import selected ({count})',{count:selected.size})}
       </Button>
+      {matches.length===0&&<Copy muted accessibilityLiveRegion="polite">{copyText('No items found.')}</Copy>}
       {/* Contact details must never become diagnostic button labels or translation keys. */}
       {matches.slice(0,limit).map(({row,index})=>
         <Pressable key={index} accessibilityRole="checkbox" aria-checked={selected.has(index)} accessibilityState={{checked:selected.has(index)}}

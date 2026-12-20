@@ -41,7 +41,7 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await expect(button('Import all (27)')).toBeEnabled();
   await button('Clear selection').click();
   await button('Show more').scrollIntoViewIfNeeded();
-  await expect(button('Show more')).toBeInViewport();
+  await expect(button('Show more')).toBeInViewport({ratio:1});
   await button('Show more').click();
   await page.getByRole('checkbox',{name:/Contact 26/}).click();
   const search=page.getByRole('textbox',{name:'Search contacts'});
@@ -52,7 +52,11 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await expect(page.getByRole('checkbox')).toBeChecked();
   await search.fill('nobody');
   await expect(page.getByRole('checkbox')).toHaveCount(0);
+  const noResults=page.getByText('No items found.',{exact:true});
+  await expect(noResults).toBeInViewport({ratio:1});
+  await expect(button('Import selected (2)')).toBeInViewport({ratio:1});
   await search.fill('');
+  await expect(noResults).toHaveCount(0);
   await expect(button('Import selected (2)')).toBeEnabled();
   await button('Cancel').scrollIntoViewIfNeeded();
   await expect(button('Cancel')).toBeInViewport({ratio:1});
