@@ -752,7 +752,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       : screen==='streak' ? <DailyPanel/>
       : Build ? <Build onGame={id=>void openGame(id)} selected={screen==='feedback'?feedbackId:''} onSelect={openFeedback} readable={destinationVisible} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Analytics ? <Analytics key={chatScope}/>
-      : Approvals ? <Approvals selected={feedbackId} onSelect={openApproval} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
+      : Approvals ? <Approvals onGame={id=>void openGame(id)} selected={feedbackId} onSelect={openApproval} key={JSON.stringify([p.baseUrl,p.account?.id])}/>
       : Leaderboard ? <Leaderboard/>
       : Record ? <Record/>
       : screen==='chats' ? chatView

@@ -357,13 +357,52 @@ def feedback_view(row):
             "milestones": legacy_milestones(row), "attachments": row.get("attachments", [])}
 
 
-def approval_summary(row):
+def approval_requester(platform, identifier):
+    # Resolve merges and deletions on read. Never reuse the submission snapshot
+    # or serialize login subjects, grants or entire provider profiles.
+    if not identifier:
+        return None
+    from game_platform.service import NotFoundError
+    try:
+        user = platform.get_user(identifier)
+    except NotFoundError:
+        return None
+    logins = []
+    for account in user.linked_accounts:
+        profile = account.provider_profile
+        login = {"kind": account.kind}
+        if account.kind == "email":
+            login["emails"] = [account.identifier]
+        elif account.kind == "phone":
+            login["phone"] = account.identifier
+        else:
+            for key in ("display_name", "login", "username"):
+                if isinstance(profile.get(key), str) and profile[key]:
+                    login[key] = profile[key]
+            if account.kind == "github":
+                emails = profile.get("emails") or []
+                verified = [entry["email"] for entry in emails if isinstance(entry, dict)
+                            and entry.get("verified") is True and isinstance(entry.get("email"), str)]
+                if verified:
+                    login["emails"] = list(dict.fromkeys(verified))
+            elif (profile.get("email_verified") in (True, "true") or
+                  (account.kind == "discord" and profile.get("verified") is True)):
+                if isinstance(profile.get("email"), str) and profile["email"]:
+                    login["emails"] = [profile["email"]]
+        logins.append(login)
+    return {"id": user.id, "display_name": user.display_name, "user_code": user.user_code,
+            "locale": user.locale, "created_at": user.created_at.isoformat(),
+            "email": user.email, "logins": logins}
+
+
+def approval_summary(row, requester):
     question = row.get("approval_question") or row["text"][:500]
     if proposal := row.get("platform_proposal"):
         # An approval must show the entire file, even for summaries over 500 characters.
         summary = proposal["summary"]
         question = summary if summary.startswith(question) else question + "\n\n" + summary
-    return {**public_summary(row), "proposal": question,
+    return {**public_summary(row), "proposal": question, "requester": requester,
+            "draft_name": row.get("draft_name") if not row.get("game_id") else None,
             "requested_at": row.get("approval_requested_at") or row["updated_at"]}
 
 
@@ -801,7 +840,13 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
     @router.get("/me/feedback-approvals")
     def approvals(request: Request, platform=Depends(platform_dependency), caller=Depends(caller_dependency)):
         approver(request, platform, caller)
-        items = [approval_summary(row) for row in pending_approvals(platform._store)]
+        requesters = {}
+        items = []
+        for row in pending_approvals(platform._store):
+            identifier = row.get("reporter_user_id")
+            if identifier not in requesters:
+                requesters[identifier] = approval_requester(platform, identifier)
+            items.append(approval_summary(row, requesters[identifier]))
         return {"items": sorted(items, key=lambda row: (row["requested_at"], row["id"]))}
 
     @router.get("/me/feedback-approvals/{identifier}")
@@ -811,7 +856,8 @@ def make_router(platform_dependency, automation_dependency, caller_dependency):
         row = platform._store.get_bug_report(identifier)
         if not row or not awaiting_decision(row):
             raise HTTPException(404, "Pending approval not found")
-        return {**feedback_view(row), **approval_summary(row)}
+        requester = approval_requester(platform, row.get("reporter_user_id"))
+        return {**feedback_view(row), **approval_summary(row, requester)}
 
     @router.get("/me/feedback-approvals/{identifier}/events")
     def approval_events(request: Request, identifier: str, after: int = Query(0, ge=0),

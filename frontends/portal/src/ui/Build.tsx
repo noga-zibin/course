@@ -3,9 +3,10 @@ import {useBuildConsent} from './AIConsent';
 import {AgentAttachmentButton,AgentAttachmentDrafts,AgentAttachmentHistory,useAgentAttachments,type AttachmentInfo} from './AgentAttachments';
 import {ThreadLayout} from './ThreadLayout';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {AppState,Image,Platform,Pressable,Text,View} from 'react-native';
+import {AppState,Image,Linking,Platform,Pressable,Text,View} from 'react-native';
 import {ApiError,PortalApi} from '../core/api';
 import {portalBugReports} from '../core/bug-report-outbox';
+import {OAUTH_PROVIDER_LABELS} from '../core/feature-bundle';
 import {requestId} from '../core/random-id';
 import {notificationTarget} from '../core/notifications';
 import type {InAppNotification} from '../core/types';
@@ -53,7 +54,9 @@ type Summary=Progress&{id:string;title:string;created_at:string;updated_at:strin
 type Turn={links?:{id:string;name:string}[];id?:string;at:string;role:string;state:string;text:string;attachments?:AttachmentInfo[];analysis?:string;reproduced?:boolean};
 type Detail=Summary&{text:string;screenshot:string|null;attachments?:AttachmentInfo[];milestones:Turn[]};
 type Index={items:Summary[]};
-type Proposal=Summary&{proposal:string;requested_at:string};
+type Login={kind:string;display_name?:string;username?:string;login?:string;phone?:string;emails?:string[]};
+type Requester={id:string;display_name:string;user_code:string;locale:string;created_at:string;email:string;logins:Login[]};
+type Proposal=Summary&{proposal:string;requested_at:string;requester?:Requester|null;draft_name?:string|null};
 type Decision='approved'|'declined';
 const approvalPath='/me/feedback-approvals';
 const approvalRoute=(id:string)=>'/portal#approvals='+encodeURIComponent(id);
@@ -197,7 +200,55 @@ function ApprovalActions({proposal,busy,onDecide}:{proposal:Proposal;busy:boolea
   </Row></>;
 }
 
-export function Approvals({selected,onSelect}:{selected:string;onSelect:(id:string)=>void}){
+function Contact({value,phone=false}:{value:string;phone?:boolean}){
+  const uri=phone?'tel:'+value:'mailto:'+encodeURIComponent(value).replace('%40','@');
+  const style={color:colors.blue,textDecorationLine:'underline' as const};
+  if(Platform.OS==='web')return <a href={uri} style={{...style,overflowWrap:'anywhere'}}>{value}</a>;
+  return <Text selectable accessibilityRole="link" style={style}
+    onPress={()=>void Linking.openURL(uri).catch(()=>{})}>{value}</Text>;
+}
+
+function RequesterDetails({user}:{user:Requester}){
+  const {p}=useApp();
+  const labels:Record<string,string>={...OAUTH_PROVIDER_LABELS,google:'Google',email:copyText('Email'),phone:copyText('Phone number')};
+  const extraEmail=user.email&&!user.logins.some(login=>login.emails?.includes(user.email));
+  return <View style={{gap:4}}>
+    <Copy selectable style={{fontWeight:'700'}}>{user.display_name}</Copy>
+    <Copy small muted>{user.logins.length?copyText('Verified logins'):copyText('Guest')}</Copy>
+    {user.logins.map((login,index)=>{
+      const values=[login.display_name,login.username||login.login].filter(Boolean);
+      return <View key={index} style={{gap:2}}>
+        <Copy small selectable>{[labels[login.kind]||login.kind,...values].join(' · ')}</Copy>
+        {!!login.phone&&<Contact phone value={login.phone}/>}
+        {login.emails?.map(email=><Contact key={email} value={email}/>)}
+      </View>;
+    })}
+    {extraEmail&&<><Copy small>{copyText('Account email')}</Copy><Contact value={user.email}/></>}
+    {!!user.user_code&&<Copy small selectable>{copyText('Player code')} · {user.user_code}</Copy>}
+    <Copy small muted selectable>{copyText('User ID')} · {user.id}</Copy>
+    <Copy small muted>{copyText('Joined')} · {new Date(user.created_at).toLocaleDateString(p.locale)}{user.locale?' · '+user.locale:''}</Copy>
+  </View>;
+}
+
+function ApprovalContext({item,onGame,compact=false}:{item:Partial<Proposal>;onGame:(id:string)=>void;compact?:boolean}){
+  const [show,setShow]=useState(false);
+  const user=item.requester;
+  const contact=user?.logins.map(login=>login.phone||login.emails?.[0]).find(Boolean)||user?.email;
+  return <View style={{gap:5}}>
+    {user?compact?<><Pressable accessibilityRole="button" onPress={()=>setShow(true)}>
+      <Copy small numberOfLines={1} style={{color:colors.blue,textDecorationLine:'underline'}}>{copyText('Requested by')} · {user.display_name}</Copy>
+    </Pressable>
+    {!!contact&&<Text selectable numberOfLines={1} style={{color:colors.text}}>{contact}</Text>}
+    <Dialog visible={show} title={copyText('Requester details')} onClose={()=>setShow(false)}>
+      <RequesterDetails user={user}/>
+    </Dialog></>:<><Copy small muted>{copyText('Requested by')}</Copy><RequesterDetails user={user}/></>
+    :item.requester===null&&<Copy small muted>{copyText('Requester unavailable')}</Copy>}
+    {item.game_id?<PlayLink game={{id:item.game_id,name:copyText('Existing game')+' · '+(item.game_name||item.game_id)}} onGame={onGame}/>
+      :!!item.draft_name&&<Copy small selectable>{copyText('New game')} · {item.draft_name}</Copy>}
+  </View>;
+}
+
+export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(id:string)=>void;onGame:(id:string)=>void}){
   const {p,openAccount}=useApp();
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
   const [items,setItems]=useState<Proposal[]|null>(null);
@@ -235,7 +286,7 @@ export function Approvals({selected,onSelect}:{selected:string;onSelect:(id:stri
 
   if(!p.account)return <Card><Button onPress={openAccount}>{copyText('Log in')}</Button></Card>;
   if(selected)return <Thread key={selected} id={selected} api={api} readable={false} onRemoved={()=>onSelect('')}
-    back={()=>open('')} approval={{busy,error,onDecide:decide}}/>;
+    back={()=>open('')} onGame={onGame} approval={{busy,error,onDecide:decide}}/>;
   return <View style={{gap:16}}>
     {!!error&&<Notice error>{error}</Notice>}
     {!items&&!error&&<Copy muted>{copyText('Loading…')}</Copy>}
@@ -243,6 +294,7 @@ export function Approvals({selected,onSelect}:{selected:string;onSelect:(id:stri
     {items?.map(item=><Card key={item.id}>
       <Title small>{item.title}</Title>
       <Copy small muted>{formatActivityTimestamp(item.requested_at,p.locale)}</Copy>
+      <ApprovalContext item={item} onGame={onGame}/>
       <ApprovalActions proposal={item} busy={busy} onDecide={decide}/>
       {Platform.OS==='web'
         ? <a href={approvalRoute(item.id)} style={{color:colors.blue,alignSelf:'flex-start'}}
@@ -341,7 +393,8 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   return <ThreadLayout renderHeader={compact=><View style={{gap:6}}>
     {!compact&&<Row><Button secondary compact onPress={back}>{copyText(approval?'Approvals':'Back to Build')}</Button>
       {detail&&!approval&&<SafetyReport reference={id}/>}</Row>}
-    {!!gameId&&onGame&&<PlayLink game={{id:gameId,name:copyText('Play {v0}',{v0:progress.game_name||detail?.game_name||gameId})}} onGame={onGame}/>}
+    {approval&&detail&&onGame&&<ApprovalContext item={detail} onGame={onGame} compact/>}
+    {!approval&&!!gameId&&onGame&&<PlayLink game={{id:gameId,name:copyText('Play {v0}',{v0:progress.game_name||detail?.game_name||gameId})}} onGame={onGame}/>}
     {detail&&<Copy small muted testID="build-stage" accessibilityLiveRegion="polite">{ended?copyText('Conversation ended'):progress.build_stage?stageLabel(progress.build_stage):label(state||detail.state)}</Copy>}
   </View>} reply={detail&&!approval?{
     label: copyText(ended?'What would you like to do?':'Reply'), sendLabel: copyText(ended?'Start conversation':'Send reply'), value: draft, maxLength: 4000,

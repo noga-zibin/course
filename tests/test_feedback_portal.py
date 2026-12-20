@@ -1,5 +1,6 @@
 """Account-scoped feedback sessions, approvals, and transactional inbox updates."""
 import base64
+from dataclasses import replace
 from io import BytesIO
 import uuid
 from datetime import datetime, timezone
@@ -206,7 +207,7 @@ def test_background_feedback_checks_are_silent_until_the_phase_changes(api):
 def test_trusted_reviewer_decides_the_current_proposal(api):
     from game_platform.config import BugReportConfig
     owner = verified_user(api, "Owner", "google")
-    reporter = api.new_user("Player")
+    reporter = verified_user(api, "Player", "email")
     reviewer = verified_user(api, "Trusted reviewer", "email")
     trust = f"/admin/report-trust/{reviewer}"
     assert api.local.put(trust + "?trusted=true", headers={"X-Automation-Name": "codex-reviewer"}).is_success
@@ -220,9 +221,22 @@ def test_trusted_reviewer_decides_the_current_proposal(api):
         "feedback": {"run": str(uuid.uuid4()), "state": "pending_owner", "score": 4, "rationale": "Product change",
                      "approval_question": "Change the menu for all players?", "message": "Waiting for a decision."}})
     assert result.is_success, result.text
+    # Login changes after submission should be visible only to reviewers.
+    user = api.platform._store.get_user(reporter)
+    google = replace(user.linked_accounts[0], kind="google", identifier="private-subject",
+                     provider_profile={"email": "player@example.test", "email_verified": True,
+                                       "display_name": "Provider name", "private": "omit"})
+    api.platform._store.put_user(replace(user, display_name="Current player", linked_accounts=(*user.linked_accounts, google)))
     proposals = "/me/feedback-approvals"
     item = api.request("GET", proposals, as_user=owner).json()["items"][0]
     assert item["proposal"] == "Change the menu for all players?"
+    requester = item["requester"]
+    assert requester["id"] == reporter and requester["display_name"] == "Current player"
+    assert requester["logins"] == [{"kind": "email", "emails": [f"{reporter}@example.test"]},
+                                    {"kind": "google", "emails": ["player@example.test"], "display_name": "Provider name"}]
+    assert "password" not in requester
+    assert "requester" not in api.ok("GET", "/me/feedback/" + identifier, as_user=reporter)
+    assert api.ok("GET", proposals + "/" + identifier, as_user=reviewer)["requester"] == requester
     assert api.request("GET", "/me/feedback", as_user=owner).json()["trusted"] is True
     choice = {"decision": "approved", "version": item["updated_at"]}
     assert api.request("POST", proposals + "/" + identifier, as_user=reporter, json=choice).status_code == 403

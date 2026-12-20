@@ -149,9 +149,11 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
   const user=await createUser(request,uniqueName('Approval reviewer'));
   const prefix='/me/feedback-approvals';
   const timestamp='2026-12-12T18:00:00+00:00';
-  const proposals=[{id:'a'.repeat(32),title:'Portal navigation suggestion',proposal:'Place match settings under the main menu.'},
-    {id:'b'.repeat(32),title:'Portal sign-in suggestion',proposal:'Show account choices before the sign-in form.'}]
-    .map(item=>({...item,state:'pending_owner',created_at:timestamp,updated_at:timestamp,requested_at:timestamp}));
+  const proposals=[{id:'a'.repeat(32),title:'Portal navigation suggestion',draft_name:'Board draft',proposal:'Place match settings under the main menu.'},
+    {id:'b'.repeat(32),title:'Portal sign-in suggestion',game_id:'tic-tac-toe',game_name:'Tic-tac-toe',proposal:'Show account choices before the sign-in form.'}]
+    .map(item=>({...item,state:'pending_owner',created_at:timestamp,updated_at:timestamp,requested_at:timestamp,
+      requester:{id:'player-1',display_name:'Alex',created_at:timestamp,locale:'en',user_code:'ABC123',email:'',
+        logins:[{kind:'google',emails:['alex@example.test']}]}}));
   let trusted=false;
   const choices:unknown[]=[];
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,build:0,feedback:0,
@@ -186,17 +188,26 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
     await expect(page.getByTestId('header-approvals').getByText('2',{exact:true})).toBeVisible();
   });
   await selectDrawerItem(page,'approvals');
+  await expect(page.getByText('New game · Board draft')).toBeVisible();
+  await expect(page.getByRole('link',{name:'alex@example.test'})).toHaveCount(2);
+  const game=page.getByRole('link',{name:'Existing game · Tic-tac-toe'});
+  await expect(game).toHaveAttribute('href','/game/tic-tac-toe');
   await page.getByRole('button',{name:'Approve',exact:true}).first().click();
   await expect(page.getByRole('heading',{name:'Portal navigation suggestion'})).toHaveCount(0);
   await page.getByRole('link',{name:'View report'}).click();
   await expect(page).toHaveURL(new RegExp('#approvals='+proposals[0].id+'$'));
   await expect(page.getByText('Full report about sign-in.')).toBeVisible();
+  await expect(game).toHaveAttribute('href','/game/tic-tac-toe');
+  await expect(page.getByText('alex@example.test',{exact:true})).toBeVisible();
   await expect(page.getByText('A trusted reviewer needs to approve this change.')).toBeInViewport();
   await expect(page.getByText(proposals[0].proposal)).toBeInViewport();
   await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeInViewport();
   const decline=page.getByRole('button',{name:'Decline',exact:true});
   await expect(decline).toBeInViewport();
   await expect(page.getByRole('textbox',{name:'Reply',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Requested by · Alex'}).click();
+  await expect(page.getByRole('link',{name:'alex@example.test'})).toHaveAttribute('href','mailto:alex@example.test');
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await decline.click();
   await expect(page.getByText('No feedback awaiting approval.')).toBeVisible();
   expect(choices).toEqual([{decision:'approved',version:timestamp},{decision:'declined',version:timestamp}]);
