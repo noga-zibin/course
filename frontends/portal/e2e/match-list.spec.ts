@@ -23,8 +23,10 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   const joined=await request.post(`/matches/${match.id}/join`,{headers:headers(guest)});expect(joined.ok(),await joined.text()).toBeTruthy();
   const stakedHost=await profile(request,host),stakedGuest=await profile(request,guest);
   expect(stakedHost.token_balance).toBe(beforeHost.token_balance-1);expect(stakedGuest.token_balance).toBe(beforeGuest.token_balance-1);
-  await loginAs(page,{...beforeGuest,...guest});await page.goto('/portal#matches');
-  const row=card(page,match.id);await expect(row.getByRole('heading',{name:`${name} against ${beforeHost.display_name}`,exact:true})).toBeVisible();
+  await loginAs(page,{...beforeGuest,...guest});
+  const row=card(page,match.id);
+  await page.goto('/portal#matches').then(()=>
+    expect(row.getByRole('heading',{name:`${name} against ${beforeHost.display_name}`,exact:true})).toBeVisible());
   await frameCard(row);
   await page.screenshot({path:info.outputPath('opponent-names.png')});
   await expect(row.getByRole('button',{name:'Hide from list',exact:true})).toHaveCount(0);await expect(row.getByRole('button',{name:'Delete',exact:true})).toHaveCount(0);
@@ -52,24 +54,27 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(row).toHaveCount(0);
   expect((await listed(request,guest)).some((item:any)=>item.id===match.id)).toBe(false);expect((await listed(request,host)).some((item:any)=>item.id===match.id)).toBe(true);
   const preserved=await matchDetail(request,match.id,host);expect(preserved.state).toEqual(opponentBeforeDelete.state);expect(preserved.players).toEqual(opponentBeforeDelete.players);expect(preserved.token_payouts).toEqual(opponentBeforeDelete.token_payouts);
-  await page.reload();await expect(card(page,match.id)).toHaveCount(0);
+  await page.reload().then(()=>expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport());await expect(card(page,match.id)).toHaveCount(0);
   const opponentContext=await browser.newContext({baseURL,viewport:page.viewportSize()!});
   try{
     const opponentPage=await opponentContext.newPage();
     await loginAs(opponentPage,{...afterHost,...host});
-    await opponentPage.goto('/portal#matches');
     const retained=card(opponentPage,match.id);
-    await expect(retained.getByRole('heading',{name:`${name} against ${beforeGuest.display_name}`,exact:true})).toBeVisible();
+    await opponentPage.goto('/portal#matches').then(()=>
+      expect(retained.getByRole('heading',{name:`${name} against ${beforeGuest.display_name}`,exact:true})).toBeVisible());
     await frameCard(retained);
   }finally{await opponentContext.close();}
 });
 
 test('list Leave frees a waiting guest seat while preserving the host lobby',async({page,request})=>{
-  const host=await createUser(request,uniqueName('List lobby host')),guest=await createUser(request,uniqueName('List lobby guest')),gameId=await createGame(request,uniqueName('List lobby'),'chutes_ladders');
+  const host=await createUser(request,uniqueName('List lobby host')),guest=await createUser(request,uniqueName('List lobby guest'));
+  const name=uniqueName('List lobby'),gameId=await createGame(request,name,true);
   const created=await request.post('/matches',{headers:headers(host),data:{game_id:gameId}});expect(created.ok()).toBeTruthy();const match=await created.json();
   const joined=await request.post(`/matches/${match.id}/join`,{headers:headers(guest)});expect(joined.ok()).toBeTruthy();
-  await loginAs(page,guest);await page.goto('/portal#matches');
+  await loginAs(page,guest);
   const row=card(page,match.id);
+  await page.goto('/portal#matches').then(()=>
+    expect(row.getByRole('heading',{name:`${name} against ${host.display_name}`,exact:true})).toBeVisible());
   await expect(row.getByRole('heading')).toContainText(host.display_name);
   await frameCard(row);
   await row.getByRole('button',{name:'Leave',exact:true}).click();
@@ -106,7 +111,11 @@ test('local carousels are newest first, show opponent labels and disappear indep
     await expect(target).toHaveCount(0);
   }
   await ensureMatchMenuOpen(page);
-  await expect(page.getByTestId('match-outcome')).toContainText('won');await selectDrawerItem(page,'matches');
+  const outcome=page.getByTestId('match-outcome');
+  await expect(outcome).toContainText('won');
+  await outcome.scrollIntoViewIfNeeded();
+  await expect(outcome).toBeInViewport({ratio:1});
+  await selectDrawerItem(page,'matches');
   const computers=page.getByTestId('computer-local-matches'),passes=page.getByTestId('pass-local-matches');
   await expect(computers).toBeVisible();await expect(passes).toBeVisible();
   const multiplayer=page.getByRole('heading',{name:'Multiplayer',exact:true});
@@ -125,7 +134,7 @@ test('local carousels are newest first, show opponent labels and disappear indep
   await frameCard(card(page,newPass));
   await card(page,newPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(card(page,newPass)).toHaveCount(0);await expect(card(page,oldPass)).toBeVisible();
   await card(page,oldPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(passes).toHaveCount(0);
-  await page.reload();
+  await page.reload().then(()=>expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport());
   await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport();
   await expect(page.getByTestId('computer-local-matches')).toHaveCount(0);await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
 });
@@ -133,7 +142,7 @@ test('local carousels are newest first, show opponent labels and disappear indep
 test('every multiplayer category scrolls horizontally and keeps its match state when reopened',async({page,request,isMobile},info)=>{
   test.setTimeout(90000);
   const owner=await createUser(request,uniqueName('Carousel owner')),opponent=await createUser(request,uniqueName('Carousel opponent'));
-  const gameId=await createGame(request,uniqueName('Carousel game'));
+  const name=uniqueName('Carousel game'),gameId=await createGame(request,name);
   const groups=[
     {id:'your-turn',status:'ongoing',label:'Your turn'},
     {id:'opponent-turn',status:'ongoing',label:'Opponent’s turn'},
@@ -157,7 +166,10 @@ test('every multiplayer category scrolls horizontally and keeps its match state 
     }
     saved.set(group.id,matches);
   }
-  await loginAs(page,owner);await page.goto('/portal#matches');
+  await loginAs(page,owner);
+  const firstRow=page.getByTestId('multiplayer-your-turn-carousel');
+  await page.goto('/portal#matches').then(()=>
+    expect(firstRow.getByRole('heading',{name:`${name} against ${opponent.display_name}`,exact:true})).toHaveCount(2));
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByText(/^(?:On this device|Saved on this device)$/)).toHaveCount(0);
   const mutations:string[]=[];page.on('request',request=>{if(/^\/matches(?:\/|$)/.test(new URL(request.url()).pathname)&&!['GET','HEAD'].includes(request.method()))mutations.push(request.method());});
