@@ -1,3 +1,4 @@
+import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect} from '@playwright/test';
 import {createUser,loginAs,uniqueName} from './helpers';
 
@@ -76,8 +77,10 @@ for(const scenario of ['standalone tab','Portal tab','permission denied','differ
       });
     },scenario);
     const portal=scenario==='Portal tab';
+    if(portal)await stubAccountCatalog(page.context());
     if(portal)await loginAs(page,await createUser(request,uniqueName('Portal tab reporter')));
     await page.goto(portal?'/portal#games':'/site-bug-fixture');
+    if(portal)await waitForAccountCatalog(page);
     if(portal)await expect(page.locator('#site-bug-button')).toHaveCount(0);
     if(!portal&&scenario!=='private content')await page.locator('input[type=password]').evaluate(node=>node.remove());
     const bug=page.getByRole('button',{name:label,exact:true});

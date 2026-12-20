@@ -284,10 +284,16 @@ test('Build history, game link, delete confirmation, detailed response and attac
   await page.goto('/portal#build');
   await page.getByRole('button',{name:'Delete conversation: '+title}).click();
   await expect(page.getByText('Delete conversation?',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByText(title,{exact:true}).click();
   await expect(page.getByText('The last move now has a highlight.')).toBeVisible();
-  await expect(page.getByTestId('conversation-history').getByRole('link',{name:'Tic-tac-toe',exact:true})).toBeInViewport();
+  const attachment=page.getByText('notes.txt',{exact:true});
+  await attachment.scrollIntoViewIfNeeded();
+  await expect(attachment).toBeInViewport({ratio:1});
+  const gameLink=page.getByTestId('conversation-history').getByRole('link',{name:'Tic-tac-toe',exact:true});
+  await gameLink.scrollIntoViewIfNeeded();
+  await expect(gameLink).toBeInViewport({ratio:1});
 });
 
 test('avatar picker loads distinct artwork, saves a choice and shows it after reload',async({page,request})=>{

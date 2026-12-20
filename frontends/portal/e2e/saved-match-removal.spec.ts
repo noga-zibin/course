@@ -49,11 +49,18 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   }
   const before=await read();
   const remove=()=>source==='list'?page.getByTestId(`match-card-${target}`).getByRole('button',{name:'Remove saved copy…',exact:true}):page.getByRole('button',{name:'Remove saved copy…',exact:true});
+  await remove().scrollIntoViewIfNeeded();
+  await expect(remove()).toBeInViewport({ratio:1});
   await remove().click();await expect(page.getByRole('heading',{name:'Remove this saved copy?',exact:true})).toBeVisible();
   await expect(page.getByText(/Any cloud match stays unchanged\./)).toBeVisible();
+  const confirmRemoval=page.getByRole('button',{name:'Remove saved copy',exact:true});
+  await expect(confirmRemoval).toBeInViewport({ratio:1});
   await page.getByRole('dialog',{name:'Remove this saved copy?',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
   expect((await read()).data.local[target]).toEqual(before.data.local[target]);
-  await remove().click();await page.getByRole('button',{name:'Remove saved copy',exact:true}).click();
+  await expect(confirmRemoval).toHaveCount(0);
+  await remove().click();
+  await expect(confirmRemoval).toBeInViewport({ratio:1});
+  await confirmRemoval.click();
   await expect(page).toHaveURL(/#matches$/);
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   const retainedCard=page.getByTestId(`match-card-${keep}`);
@@ -72,6 +79,8 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   await page.screenshot({path:info.outputPath(`removed-${source}-recovery.png`),fullPage:true});
   await page.reload();await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
   await expect(page.getByTestId(`match-card-${target}`)).toHaveCount(0);await expect(page.getByTestId(`match-card-${keep}`)).toBeVisible();
+  await retainedCard.scrollIntoViewIfNeeded();
+  await expect(retainedCard).toBeInViewport({ratio:1});
   if(source==='board')await expect(page.getByText('Could not load games. Try again.',{exact:true})).toHaveCount(0);
   expect((await read()).data.archives).toEqual(after.data.archives);
   await context.setOffline(false);

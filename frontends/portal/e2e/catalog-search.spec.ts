@@ -389,6 +389,13 @@ test('catalog waits for Favorites and reserves carousel height before cards arri
     await expect(page.getByTestId('catalog-next-category-board')).toBeVisible();
     const finalTop=await lowerHeading.evaluate(offset);
     expect(finalTop).toBeCloseTo(top,0);
+    // Preserve the offset comparison before scrolling to inspect both rows.
+    for(const id of ['category-board','category-cards']){
+      if(id==='category-cards')await lowerHeading.scrollIntoViewIfNeeded();
+      const first=page.getByTestId(id).getByRole('link',{name:'Play Cobalt Alpha',exact:true});
+      await first.scrollIntoViewIfNeeded();
+      await expect(first).toBeInViewport({ratio:1});
+    }
   } finally {
     showFavorites();
     showCards();

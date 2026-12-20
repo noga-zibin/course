@@ -17,7 +17,12 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   await expect(page.getByText('Waiting for opponents', {exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Share link', exact: true})).toHaveCount(0);
   await expect(page.getByRole('button', {name: 'Start match', exact: true})).toHaveCount(0);
-  await expect(page.getByRole('button', {name: 'Play against the computer', exact: true})).toBeEnabled();
+  const practice=page.getByRole('button', {name: 'Play against the computer', exact: true});
+  const browse=page.getByRole('button', {name: 'Play another game', exact: true});
+  await expect(practice).toBeEnabled();
+  await browse.scrollIntoViewIfNeeded();
+  await expect(browse).toBeInViewport({ratio:1});
+  await expect(practice).toBeInViewport({ratio:1});
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
 
   const started = await request.post('/matches/random-opponent', {
@@ -61,6 +66,9 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   expect(next.id).not.toBe(lobby.id);
   await expect(playAgain).toHaveCount(0);
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
+  await expect(page).toHaveURL(new RegExp('/match/'+next.invite_code+'$'));
+  await expect(page.getByTestId('finished-board-outcome')).toHaveCount(0);
+  await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
   await page.unroute(`**/matches/${next.id}`, blockRematchRead);
   expect((await request.get(`/matches/${next.id}`)).status()).toBe(200);
 });
