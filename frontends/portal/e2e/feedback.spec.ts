@@ -23,13 +23,18 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await photos.setFiles({name:'status-screenshot.png',mimeType:'image/png',buffer:screenshot});
   await expect(page.getByRole('button',{name:'Remove status-screenshot.png'})).toBeVisible();
   const saved=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/me/feedback/'+id+'/messages');
-  await page.getByRole('button',{name:'Send reply',exact:true}).click();
-  expect((await saved).ok()).toBeTruthy();
+  const photo=page.getByRole('img',{name:'status-screenshot.png',exact:true});
+  await page.getByRole('button',{name:'Send reply',exact:true}).click().then(async()=>{
+    expect((await saved).ok()).toBeTruthy();
+    await photo.evaluate((image:HTMLImageElement)=>image.decode());
+  });
   await expect(page.getByRole('textbox',{name:'Reply',exact:true})).toHaveValue('');
   await expect(page.getByText('This happens on the small screen.',{exact:true})).toBeVisible();
-  const photo=page.getByRole('img',{name:'status-screenshot.png',exact:true});
   await expect(photo).toBeVisible();
-  await photo.evaluate((image:HTMLImageElement)=>image.decode());
+  // On desktop the attachment pushes the author and time above the history.
+  const author=page.getByTestId('conversation-history').getByText(/^You ·/).last();
+  await showFully(author);
+  await expect(page.getByText('This happens on the small screen.',{exact:true})).toBeInViewport({ratio:1});
   await photo.scrollIntoViewIfNeeded();
   await expect(photo).toBeInViewport({ratio:1});
   const viewer=page.getByRole('dialog',{name:'Photo',exact:true});
@@ -223,6 +228,12 @@ test('trusted reviewers can decide from the approvals list or a report',async({p
   await page.getByRole('button',{name:'Requested by · Alex'}).click();
   await expect(page.getByRole('link',{name:'alex@example.test'})).toHaveAttribute('href','mailto:alex@example.test');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  // The initial and final scroll positions omit observations 3 through 7.
+  for(let index=0;index<10;index++){
+    const entry=page.getByText('Sign-in screen observation '+index,{exact:true}).locator('..');
+    await entry.scrollIntoViewIfNeeded();
+    await expect(entry).toBeInViewport({ratio:1});
+  }
   await showFully(decline);
   await expect(decline).toBeInViewport({ratio:1});
   await decline.click();
