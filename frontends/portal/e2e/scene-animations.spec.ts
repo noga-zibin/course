@@ -198,16 +198,30 @@ for(const mode of ['initial','reduced','history jump'] as const)test(`explicit $
 });
 
 test('own moves remain immediate without an explicit request and an empty list suppresses opponent inference',async({page,request},info)=>{
+  // The angle must change immediately. The separate move feedback pulse
+  // still scales all three pieces, so wait for normal size only after the
+  // immediate-angle assertion and before capturing the result.
+  const normalSize=async()=>{
+    const pieces=page.locator('g[aria-label="Rotating plate"],g[aria-label="Riding marble"],g[aria-label="Unanimated marker"]');
+    await expect.poll(()=>pieces.evaluateAll(nodes=>nodes.map(node=>{
+      const matrix=new DOMMatrixReadOnly(getComputedStyle(node).transform);
+      return Math.abs(Math.hypot(matrix.a,matrix.b)-1)<0.00001 &&
+        Math.abs(Math.hypot(matrix.c,matrix.d)-1)<0.00001;
+    }))).toEqual([true,true,true]);
+  };
   await mount(page,request,specification(false));
   await expect(page.getByLabel('Rotating plate',{exact:true})).toBeInViewport({ratio:1});
+  await normalSize();
   await page.screenshot({path:info.outputPath('initial-plate.png')});
   await send(page,state({move_count:1,last_move_player_index:0,view:{step:1}}));
   await painted(page,1);expect(await angle(page,'Rotating plate')).toBe(90);
+  await normalSize();
   await page.screenshot({path:info.outputPath('immediate-own-move.png')});
   await mount(page,request,specification());
   await send(page,state({move_count:1,last_move_player_index:1,view:{step:1,suppress:true}}));
   await painted(page,1);expect(await angle(page,'Rotating plate')).toBe(90);
   await noMoves(page);
+  await normalSize();
   await page.screenshot({path:info.outputPath('suppressed-opponent-animation.png')});
 });
 
