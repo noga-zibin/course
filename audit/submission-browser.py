@@ -144,6 +144,7 @@ def development_candidate(body):
         "renderer_type": "declarative", "code": body.client_code, "declarative_ui": body.declarative_ui,
         "server_code": body.server_code, "game_schemas": body.game_schemas(),
         "public_rules_state": body.all_state_public,
+        "match_display": body.match_display.to_storage() if body.match_display else None,
         "game_logic_rules": body.rules, "game_ui_rules": body.ui_instructions,
         "tutorial_html": body.tutorial["html"], "tutorial_text": body.tutorial["text"],
         "walkthrough": body.walkthrough.model_dump(),

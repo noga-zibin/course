@@ -44,3 +44,25 @@ def test_invalid_development_package_does_not_print_private_payload(tmp_path, mo
     output = capsys.readouterr()
     assert 'failed validation' in output.err
     assert credential not in output.err + output.out
+
+
+def test_disposable_catalog_preserves_verified_views_and_board_settings():
+    from game_platform.e2e.catalog import catalog_game
+    from game_platform.schemas import GameOut
+
+    repo = Path(__file__).resolve().parents[1]
+    payload = json.loads((repo / 'examples/agent-game.json').read_text())
+    payload['match_display'] = {'controls_below_board': True}
+    builder = runpy.run_path(str(repo / 'audit/submission-browser.py'))['development_candidate']
+    row = builder(GameImport.model_validate(payload))['game']
+    row.update(all_state_public=True, public_rules_state=True, server_code='const game = {};')
+
+    response = GameOut.of(catalog_game(row))
+    assert response.public_rules_state
+    assert response.match_display == payload['match_display']
+    assert response.walkthrough == row['walkthrough']
+
+    # A legacy public declaration on its own cannot skip the game's projection.
+    del row['public_rules_state']
+    assert not catalog_game(row).public_rules_state
+    assert not catalog_game({**row, 'all_state_public': False, 'public_rules_state': True}).public_rules_state
