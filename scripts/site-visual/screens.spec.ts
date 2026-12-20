@@ -145,17 +145,20 @@ test('leaderboard details, failure, retry, rankings and friends',async({page,req
   const retry=page.getByRole('button',{name:'Try again',exact:true});
   await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByText('Rankings unavailable',{exact:true})).toHaveCount(1);
+  await expect(page.getByRole('button',{name:'Challenges & Rankings',exact:true})).toBeInViewport({ratio:1});
   await retry.click();
-  await expect(page.getByTestId('leaderboard-entry-ada')).toBeVisible();
+  const firstRow=page.getByTestId('leaderboard-entry-ada');
+  await expect(firstRow).toBeInViewport({ratio:1});
   const last=page.getByTestId('leaderboard-entry-leo');
   await expect(last).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'How the leaderboard works'}).click();
   await expect(page.getByText(/Wins, losses and draws count/)).toBeVisible();
-  await last.scrollIntoViewIfNeeded();
+  await showFully(last);
+  await expect(firstRow).toBeInViewport({ratio:1});
   await expect(last).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Leaderboard: Friends',exact:true}).click();
   await expect(page.getByText(/No friends appear/)).toBeVisible();
-  await expect(page.getByText(/No friends appear/)).toBeInViewport({ratio:1});
+  await showFully(page.getByText(/No friends appear/));
 });
 
 for(const status of ['ranked','started','not_played','rejected']){
@@ -257,6 +260,9 @@ test('My record recovers from a failed read, shows past games and claims an earn
   await page.getByTestId('record-pass').scrollIntoViewIfNeeded();
   await expect(page.getByText('2 of 3 badges earned')).toBeVisible();
   const tier=page.getByTestId('pass-tier-wins-2');
+  await showFully(tier);
+  await expect(tier.getByText(/Claim/)).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('pass-tier-wins-5')).toContainText('2/5');
   await tier.click();
   const claim=page.getByRole('dialog').getByRole('button',{name:'Claim',exact:true});
   await claim.scrollIntoViewIfNeeded();
@@ -264,7 +270,8 @@ test('My record recovers from a failed read, shows past games and claims an earn
   await claim.click();
   await expect(page.getByRole('dialog').getByText(/Claimed/)).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(tier.getByText(/Earned/)).toBeVisible();
+  await expect(tier.getByText(/Earned/)).toBeInViewport({ratio:1});
+  await expect(tier.getByText(/Claim/)).toHaveCount(0);
   await page.getByText('Finished matches',{exact:true}).scrollIntoViewIfNeeded();
   await expect(page.getByText('Finished matches',{exact:true})).toBeInViewport();
   const finished=page.getByTestId('record-match-'+match.id);
