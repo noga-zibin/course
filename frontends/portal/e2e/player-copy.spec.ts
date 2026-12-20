@@ -22,8 +22,7 @@ test('account settings omit the player code while profile editing and notificati
   const response=await request.get(`/users/${user.id}`,{headers});expect(response.ok()).toBeTruthy();
   const profile=await response.json();expect(profile).not.toHaveProperty('referral_code');
   await stubAccountCatalog(page.context());
-  await loginAs(page,user);await page.goto('/portal');
-  await waitForAccountCatalog(page);
+  await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByRole('heading',{name:'Account menu',exact:true})).toBeVisible();

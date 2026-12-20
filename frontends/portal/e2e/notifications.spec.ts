@@ -82,8 +82,7 @@ test('notification cards use the chat activity timestamp format',async({page,req
     url:'/portal#feedback',created_at,read_at:null,
   }));
   await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{items,next_cursor:null,unread_count:items.length}}));
-  await page.goto('/portal');
-  await waitForAccountCatalog(page);
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'notifications');
   const labels=['12:34 PM','Yesterday','Friday','Dec 1','Dec 31, 2025'];
   for(const [index,label] of labels.entries()){
@@ -589,7 +588,7 @@ test('a foreground turn banner leaves the portrait board touch targets clear',as
   await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
 });
 
-test('feedback updates light the bell quietly and can be cleared together',async({page,request})=>{
+test('feedback updates light the bell quietly and can be cleared together',async({page,request},info)=>{
   await stubAccountCatalog(page.context());
   const user=await createUser(request,uniqueName('Feedback inbox'));
   await loginAs(page,user);
@@ -607,8 +606,7 @@ test('feedback updates light the bell quietly and can be cleared together',async
     return route.fulfill({json:dismissed});
   });
   const initial=page.waitForResponse(response=>response.url().includes('/users/me/notifications?'));
-  await page.goto('/portal');
-  await waitForAccountCatalog(page);
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await initial;
   items=[item('latest','a'),item('other','b'),item('older','a')];
   const bell=page.getByTestId('toolbar-notifications');
@@ -629,6 +627,7 @@ test('feedback updates light the bell quietly and can be cleared together',async
   await expect(bell).not.toContainText('Unread notifications:');
   await expect(bell.locator('svg')).not.toHaveCSS('stroke','rgb(255, 104, 104)');
   await expect(menu.getByText('1',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('feedback-bell-cleared.png')});
 });
 
 test('opening feedback and chat clears only notifications for the loaded destinations',async({page,request})=>{

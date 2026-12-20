@@ -128,8 +128,7 @@ test('toggling push notifications shows immediate feedback and restores the cont
   const owner=await createUser(request,uniqueName('Slow notification settings owner'));
   await loginAs(page,owner);
   await stubAccountCatalog(page.context());
-  await page.goto('/portal');
-  await waitForAccountCatalog(page);
+  await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'account');
   const toggle=page.getByRole('switch',{name:'Push notifications',exact:true});
   await expect(toggle).toBeChecked();
