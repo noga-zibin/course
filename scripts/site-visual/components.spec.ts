@@ -14,6 +14,20 @@ for(const [state,text] of Object.entries({
     await page.goto('/portal?visual-case='+state);
     await expect(page.getByTestId('visual-case')).toContainText(text);
     if(state==='ready')await expect(page.getByText('Allow and send',{exact:true})).toHaveCount(0);
+    if(state==='ready'||state==='claimed'){
+      await expect(page.getByText('Streak milestones',{exact:true})).toBeVisible();
+      const reward=state==='ready'?page.getByRole('button',{name:'Claim',exact:true}):page.getByText('Claimed',{exact:true});
+      await reward.scrollIntoViewIfNeeded();
+      await expect(reward).toBeInViewport({ratio:1});
+      const play=page.getByTestId('daily-seed-play');
+      await play.scrollIntoViewIfNeeded();
+      await expect(play).toBeInViewport({ratio:1});
+    }
+    if(state==='error'){
+      await expect(page.getByText('Streak milestones unavailable',{exact:true})).toBeVisible();
+      await expect(page.getByText('Challenge unavailable',{exact:true})).toBeVisible();
+    }
+    await expect(page.getByTestId('visual-case')).not.toContainText(/is not a function|is undefined|TypeError:/);
     if(state==='graphics')await expect(page.locator('svg').first()).toBeVisible();
   });
 }

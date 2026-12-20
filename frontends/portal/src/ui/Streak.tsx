@@ -44,7 +44,7 @@ export function Milestones({revision,refresh}:{revision:number;refresh:()=>void}
     let live=true;
     if (p.network && p.account) p.actions.request('GET','/me/record')
       .then(value=>{if(live){setData(value);setError('');}})
-      .catch(reason=>{if(live)setError(String(reason));});
+      .catch(reason=>{if(live)setError(reason instanceof Error?reason.message:String(reason));});
     return ()=>{live=false;};
   },[p.account?.id,p.baseUrl,p.network,revision]);
   if (error) return <Copy muted>{error}</Copy>;

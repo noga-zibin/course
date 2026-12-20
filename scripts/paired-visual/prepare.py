@@ -262,6 +262,14 @@ for marker, stage in [
     data=data.replace(marker, marker+' onLayout={globalThis.reviewRating.'+stage+'}')
 path.write_text(data)
 
+# A disabled or absent Claim action alone does not prove that the claimed
+# milestone has appeared. Require its actual label to lay out.
+path=portal/'src/ui/Streak.tsx'
+data=path.read_text()
+claimed="<Copy small muted>{copyText('Claimed')}</Copy>"
+assert data.count(claimed)==1
+path.write_text(data.replace(claimed,claimed.replace('<Copy ', '<Copy onLayout={globalThis.reviewClaimed} ')))
+
 # Changing the day replaces the rows without necessarily resizing the
 # dialog. Observe layout for the first player on the requested board.
 path=portal/'src/ui/DailySeed.tsx'

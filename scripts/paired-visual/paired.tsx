@@ -84,6 +84,8 @@ export default function Paired(){
         globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
           stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},
         ]));
+        let claimed=false;
+        globalThis.reviewClaimed=({nativeEvent:{layout}})=>{claimed=layout.height>0;};
         let standings='';
         globalThis.reviewStandings=date=>({nativeEvent:{layout}})=>{
           if(layout.width>0&&layout.height>0)standings=date;
@@ -103,6 +105,11 @@ export default function Paired(){
         // Let effects register controls before the first command. Keep all
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length)await delay(100);
+        if(state==='ready'||state==='claimed'){
+          await waitForLayout(()=>registered('daily-seed-play')&&registered('daily-badge')&&
+            registered('Claim')===(state==='ready')&&claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
+        }
+        if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');
         if(state==='record'){
           await waitForLayout(()=>registered('pass-tier-first-match')&&registered('pass-tier-five-wins'),'earned and locked badges');
         }

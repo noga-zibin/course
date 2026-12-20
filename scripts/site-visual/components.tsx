@@ -20,6 +20,13 @@ const state=new URLSearchParams(location.search).get('visual-case');
 const context={
   p:{account:state==='guest'?null:{id:'sample'},baseUrl:location.origin,network:state!=='offline',locale:'en-US',
     actions:{
+      async dailySeedToday(){
+        if(state==='loading')return new Promise(()=>{});
+        if(state==='error')throw Error('Challenge unavailable');
+        return {date:'2026-12-19',game_id:'bundled-tictactoe',game_name:'Tic-tac-toe',game_version:1,
+          status:'not_played',result:null,has_cover:false,participants:25,streak:{current:0,best:3},
+          seed:123,prize_pool_tokens:60,prizes:[30,20,10],attempt_match_id:null};
+      },
       async dailyPanel(){
         if(state==='loading')return new Promise(()=>{});
         if(state==='offline'||state==='error')throw Error('Daily progress unavailable');
@@ -28,6 +35,20 @@ const context={
             {id:'two',name:'Finish two games',progress:1,target:2,reward:3}]};
       },
       async request(_,path){
+        if(path==='/users/me/daily'||path==='/me/record'){
+          if(state==='loading')return new Promise(()=>{});
+          if(state==='error')throw Error('Streak milestones unavailable');
+          const daily={day:'2026-12-19',streak:0,lost_streak:0,best_streak:3,rewards_eligible:true,
+            counted_today:false,activity:['2026-12-13','2026-12-14','2026-12-15'],
+            freezes:0,max_freezes:3,freeze_price:5,token_balance:42,
+            missions:[{id:'moves',target:5,progress:1,done:false,reward:3}],
+            weekly_social:{target:3,progress:1,reward:5,paid:false},bonus:{done:false,paid:false,reward:4}};
+          if(path==='/users/me/daily')return daily;
+          return {daily,pass:{tiers:[
+            {id:'three-day-streak',target:3,done:true,claimed:state==='claimed',reward_tokens:20},
+            {id:'seven-day-streak',target:7,done:false,claimed:false,reward_name:'Silver frame'},
+          ]}};
+        }
         if(path.endsWith('/leaderboard'))return {placement_matches:5,
           you:state==='ranked'?{rank:12,matches:5}:{matches:2},
           entries:state==='ranked'?Array.from({length:12},(_,i)=>({
@@ -36,7 +57,7 @@ const context={
         throw Error('Daily progress unavailable');
       },
     }},
-  run:async task=>task(),openAccount:()=>{},notify:()=>{},
+  run:async task=>task(),openAccount:()=>{},notify:()=>{},navigate:()=>{},
 };
 function Unavailable(){throw Error('Simulated rendering failure');}
 
@@ -63,7 +84,7 @@ export default function Cases(){
     <View testID="visual-case" style={{flex:1,gap:12,padding:14,backgroundColor:colors.background}}>
       {state.startsWith('platform-')?<PlatformState/>:state.startsWith('seed-')?<SeedState/>:state==='boards'||state==='invalid'?<Boards/>:state==='visitors'?<Guests/>:
         state==='ranked'||state==='unranked'?<GameLeaderboard gameId="tictactoe"/>:
-        state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:<DailyPanel/>}
+        state==='graphics'?<Graphics/>:state==='boundary'?<ErrorBoundary><Unavailable/></ErrorBoundary>:<ScrollView><DailyPanel/></ScrollView>}
     </View>
   </Context.Provider></SafeAreaProvider>;
 }
@@ -131,7 +152,7 @@ function SeedState(){
     async dailySeedToday(){
       if(state==='seed-error')throw Error('Challenge unavailable');
       return {date,status:state==='seed-rejected'?'rejected':'ranked',
-        result:{kind:'win',rank:2,prize_tokens:15}};
+        result:state==='seed-rejected'?null:{kind:'win',rank:2,prize_tokens:0}};
     },
     async dailySeedLeaderboard(){
       if(state==='seed-loading')return new Promise(()=>{});
