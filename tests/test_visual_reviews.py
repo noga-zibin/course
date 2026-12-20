@@ -1,0 +1,148 @@
+"""Regression tests for the VM screenshot queue, without GitHub or Codex access."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+from unittest.mock import Mock
+
+import pytest
+
+
+@pytest.fixture
+def review():
+    path = Path(__file__).resolve().parents[1] / "scripts/visual_reviews.py"
+    spec = importlib.util.spec_from_file_location("visual_reviews", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run(i, event="schedule", result="failure", **extra):
+    return dict(id=i, head_sha="a"*40, run_attempt=1, event=event, conclusion=result,
+                status="completed" if result else "in_progress", display_title="trial") | extra
+
+
+def queue():
+    return {"seen": [], "open": [], "history": []}
+
+
+def test_all_scheduled_failures_survive_later_success_and_legacy_launch(review, tmp_path):
+    old = tmp_path / "attempted"
+    old.mkdir()
+    (old / "visual-12-1").touch()
+    runs = [run(15, "workflow_dispatch"), run(14, result="success"), run(13), run(12)]
+    q = queue()
+    for _ in range(2):
+        review.discover(q, review.SITE, runs, tmp_path, None)
+    assert [r["id"] for r in q["open"]] == [12, 13]
+    assert q["latest_success"]["id"] == 14
+
+
+def test_superseded_gate_attempts_and_device_timeouts(review, tmp_path):
+    q = queue()
+    old = tmp_path / "attempted"
+    old.mkdir()
+    (old / "11-1").write_text("Inspected and fixed")
+    (old / "12-1").touch()
+    api = Mock(side_effect=lambda path, **kw: {"jobs": [] if "/10/" in path else
+               [{"name": "Visual expectations", "conclusion": "failure"}]})
+    runs = [run(14, "push", "success"), run(13, "push", "cancelled"), run(12, "push"),
+            run(11, "push"), run(10, "push", "cancelled"), run(9, "workflow_dispatch")]
+    for _ in range(2):
+        review.discover(q, review.GATE, runs, tmp_path, api)
+    assert [r["id"] for r in q["open"]] == [12, 13]
+    assert api.call_count == 3
+    review.discover(q, review.GATE, [run(12, "push", run_attempt=2)], tmp_path, api)
+    assert q["open"][-1]["attempt"] == 2
+    for term in ("visual-phone", "visual-tablet", "visual-laptop", "web,", "OPEN"):
+        assert term in review.GUIDES[review.GATE]
+
+
+def pending(review, ready=True):
+    q = queue()
+    review.enqueue(q, run(1))
+    q.update(report={"fixes": "fixed"}, check={"token": "abc", "revision": "a"*40,
+                                               "ready": ready, "count": 1, "started": 1})
+    return q
+
+
+def test_dispatch_saved_before_call_and_recovers_by_token(review, tmp_path, monkeypatch):
+    q = pending(review)
+    def submit(args, **kwargs):
+        assert "verification_id=abc" in args
+        assert json.loads((tmp_path / "queue.json").read_text())["check"]["sent"]
+        raise subprocess.TimeoutExpired(args, 60)
+    monkeypatch.setattr(review.subprocess, "run", submit)
+    with pytest.raises(subprocess.TimeoutExpired):
+        review.verify(tmp_path, q, review.SITE, [], tmp_path, None)
+    q = json.loads((tmp_path / "queue.json").read_text())
+    unrelated = run(3, "workflow_dispatch", "success")
+    actual = run(2, "workflow_dispatch", None, display_title="Visual verification abc")
+    review.verify(tmp_path, q, review.SITE, [unrelated, actual], tmp_path, None)
+    assert q["check"]["run"]["id"] == 2 and q["open"]
+    review.verify(tmp_path, q, review.SITE, [], tmp_path, lambda _: dict(actual, status="completed", conclusion="failure"))
+    assert [r["id"] for r in q["open"]] == [1, 2]
+    assert "check" not in q and not q["history"]
+
+
+@pytest.mark.parametrize("ready,new_failure,ancestor,closed", [
+    (True, False, True, True), (False, False, True, False),
+    (True, True, True, False), (True, False, False, False)])
+def test_only_a_verified_complete_review_closes(review, tmp_path, monkeypatch, ready, new_failure, ancestor, closed):
+    q = pending(review, ready)
+    if new_failure:
+        review.enqueue(q, run(3))
+    monkeypatch.setattr(review, "includes", lambda *args: ancestor)
+    monkeypatch.setattr(review, "git", Mock())
+    actual = run(2, "workflow_dispatch", "success", display_title="Visual verification abc")
+    review.verify(tmp_path, q, review.CHAT, [actual], tmp_path, None)
+    assert bool(q["history"]) == closed
+    assert bool(q["open"]) != closed
+
+
+def test_ci_checks_the_visual_job_on_descendant_after_cancellation(review, tmp_path, monkeypatch):
+    q = pending(review)
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    runs = [run(3, "push", "failure", head_sha="b"*40), run(2, "push", "cancelled")]
+    api = Mock(return_value={"jobs": [{"name": "Visual expectations", "conclusion": "success"}]})
+    review.verify(tmp_path, q, review.GATE, runs, tmp_path, api)
+    assert q["history"][0]["check"]["run"]["id"] == 3
+
+
+def test_worker_report_requires_pushed_clean_checkout(review, monkeypatch):
+    q = queue()
+    result = dict(status="verify", bugs="clipping", fixes="layout", open="", revision="a"*40)
+    monkeypatch.setattr(review, "includes", lambda *args: True)
+    monkeypatch.setattr(review, "git", Mock(side_effect=["", "a"*40, "dirty", "", "a"*40, ""]))
+    for bad in ({}, dict(result, open="unresolved"), result):
+        with pytest.raises(ValueError):
+            review.accept_result(q, bad, None)
+        assert "check" not in q
+    review.accept_result(q, result, None)
+    assert q["check"]["ready"] and not q["history"]
+
+
+def test_timeout_preserves_work_and_resumes_one_worker_per_tick(review, tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "git", Mock())
+    api = lambda path, **kw: {"workflow_runs": [run(1)] if review.SITE in path else []}
+    session = "abcd1234-5678-1234-1234-123456789012"
+    folder = tmp_path / "reviews/site-visual"
+    def timeout(directory, q, workflow, workspace):
+        q["worker_log"] = "log"
+        (directory / "log").write_text("session id: " + session)
+        (directory / "progress.md").write_text("remaining groups")
+        raise subprocess.TimeoutExpired("codex", 60)
+    monkeypatch.setattr(review, "reviewer", timeout)
+    review.tick(tmp_path, tmp_path, api)
+    q = json.loads((folder / "queue.json").read_text())
+    assert q["session"] == session and q["open"]
+    assert "TimeoutExpired" in (tmp_path / "reviews/summary.md").read_text()
+    worker = Mock()
+    monkeypatch.setattr(review, "reviewer", worker)
+    review.tick(tmp_path, tmp_path, api)
+    worker.assert_not_called()
+    monkeypatch.setattr(review.time, "time", lambda: q["due"] + 1)
+    review.tick(tmp_path, tmp_path, api)
+    worker.assert_called_once()
+    assert worker.call_args.args[1]["session"] == session
+    assert (folder / "progress.md").read_text() == "remaining groups"

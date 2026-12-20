@@ -39,8 +39,8 @@ media players can legitimately differ.
    intentional change copy only the specific reviewed WebP to
    `scripts/visual-expect/approved/SIZE/PLATFORM/NAME.webp`. Verify the expected
    path, resolution and diff. Record the run, scenarios and reason in the commit.
-   Never import the entire current directory. If the change is ambiguous, keep
-   the failure and ask the owner. Do not approve stale results against newer UI.
+   Never import the entire current directory. Resolve ambiguity independently using
+   history, current behavior and corresponding screens. Fix issues you find. Do not approve stale results against newer UI.
 5. Integrate main and push directly. Confirm a fresh full CI run passes and the
    deployment verifies the exact revision. Diagnostic actions and TestFlight
    updates do not grant VM deployment approval.
@@ -59,14 +59,32 @@ at even one logical pixel requires review.
 
 ## Agent handoff
 
-The maintenance VM invokes `scripts/check-ci-health.py --visual-review` with its
-existing workspace and state directory under the repair lock every five minutes.
-The reviewer looks for failed main push runs, including superseded commits,
-and checks the Visual expectations job. It dispatches a Codex review with the
-run URL and SHA and shares per-attempt receipts with hourly CI maintenance.
-Neither the watcher nor the CI comparator can mark an image as approved.
-Only a new commit with corrected UI or individually reviewed images and a
-successful pipeline can ship. A reviewer outage keeps changed output blocked.
+The VM runs `scripts/check-ci-health.py --visual-review` every five minutes
+under the same repair lock as general CI maintenance. Install both that script
+and `scripts/visual_reviews.py` together. The reviewer has authority to fix bugs,
+resolve design questions, and update individually inspected references without
+asking for approval. Preserve all checks. Never accept a change just to clear CI.
+
+The monitor queues failed Visual expectations jobs on main, including superseded
+runs, and failed scheduled website and chat audits. Only the release gate blocks
+deployment. Each workflow keeps its own checkout, private progress journal,
+queue and verification history under `STATE/reviews/<workflow>/`. The monitor
+rotates between ready queues, running one Codex worker at a time. Record each
+decision in progress.md as you go. Interrupted work resumes from the session
+when available, otherwise from the checkout and journal. Keep large downloads
+outside Git. The worker returns bugs, fixes, remaining work and the pushed
+revision. Use `continue` for a partial batch, `recheck` for more evidence, or
+`verify` once nothing is outstanding. Let the monitor start and track verification.
+
+A clean worker exit alone cannot close a review. For the release gate the
+monitor checks the Visual expectations job at the pushed revision or a successor
+that includes it. For daily audits it dispatches a full run with a unique
+verification ID and tracks it to completion. A failed follow-up joins the same
+queue. Even a passing run leaves the review open if new failures arrived or the
+worker still had outstanding items. Independent diagnostics stay separate.
+Read `STATE/reviews/summary.md` for current findings and the past day's resolutions.
+The per-workflow queue.json retains the run attempts and verification history.
+Keep this state private. Never edit the queue or receipts to dismiss a failure.
 
 ## iOS keyboard suggestions
 

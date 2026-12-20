@@ -1,0 +1,23 @@
+name: Screenshot monitor
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/check-ci-health.py
+      - scripts/visual_reviews.py
+      - tests/test_visual_reviews.py
+      - tests/test_ci_health_testflight.py
+      - .github/workflows/visual-monitor.yml
+permissions:
+  contents: read
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pytest requests PyJWT
+      - run: python scripts/check-ci-health.py --help
+      - run: python -m pytest --noconftest tests/test_visual_reviews.py tests/test_ci_health_testflight.py -q

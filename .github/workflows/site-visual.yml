@@ -1,9 +1,13 @@
 name: Website screenshot coverage
+run-name: ${{ inputs.verification_id && format('Visual verification {0}', inputs.verification_id) || 'Website screenshot coverage' }}
 on:
   schedule:
     - cron: '23 11 * * *'
   workflow_dispatch:
     inputs:
+      verification_id:
+        description: Tracking ID supplied by the screenshot reviewer
+        type: string
       reference_run:
         description: Optional earlier website run for diagnostic comparison only
         type: string

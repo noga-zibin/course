@@ -1,4 +1,5 @@
 name: Chat visual checks
+run-name: ${{ inputs.verification_id && format('Visual verification {0}', inputs.verification_id) || 'Chat visual checks' }}
 on:
   schedule:
     - cron: '43 11 * * *'
@@ -9,6 +10,9 @@ on:
         default: true
   workflow_dispatch:
     inputs:
+      verification_id:
+        description: Tracking ID supplied by the screenshot reviewer
+        type: string
       build_run:
         description: Compatible Portal apps run (leave blank for latest available)
         type: string
