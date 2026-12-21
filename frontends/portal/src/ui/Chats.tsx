@@ -616,7 +616,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
       {canChat&&!feed.error&&!timeline.length&&<Copy muted>{copyText('Send the first message or invite the group to a game.')}</Copy>}
       {days.content}
     </ScrollView></View>
-    {communication&&!canChat&&<View style={s.section}>
+    {communication&&!canChat&&<View style={[s.section,s.consentBar]}>
       <Copy small muted>{copyText('Random opponents must both agree to messages, attachments and calls.')}</Copy>
       <Row>
         {group?<Button secondary compact onPress={showSettings}>{copyText('Participants')}</Button>:
@@ -939,7 +939,7 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
         {missed>0&&<Copy>{missed} · {copyText('Missed')}</Copy>}
       </Row>}
       {!!shared?.length&&<Row><Copy>{copyText('Choose a conversation for your shared items.')}</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>{copyText('Discard share')}</Button></Row>}
-      <Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>
+      {(Platform.OS!=='web'||!!p.authConfig?.google_client_id)&&<Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>}
       {!compose && <Copy small muted>{copyText('Open New chat to find your saved contacts.')}</Copy>}
       <Row><Button compact onPress={()=>{setCompose(!compose);setRoom(null);if(room)onRoomChange?.('');}}>{compose?copyText('Inbox'):copyText('New chat')}</Button>
         {Platform.OS==='web'
@@ -1063,6 +1063,7 @@ const s=StyleSheet.create({
   fullTimeline:{flexGrow:1,justifyContent:'flex-end'},
   messageMeta:{alignSelf:'flex-end',minHeight:18,flexDirection:'row',alignItems:'center',gap:3},
   messageTime:{fontSize:11},
+  consentBar:{paddingHorizontal:12,paddingVertical:10,backgroundColor:colors.surface,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.border},
   composerBar:{flexWrap:'nowrap',gap:6,padding:8,borderTopWidth:StyleSheet.hairlineWidth},
   composer:{flex:1,minWidth:0,width:'100%',borderRadius:14,backgroundColor:colors.raised,padding:12,color:colors.text,
     // Smaller text makes iPhone browsers zoom on focus, pushing Send off screen.
