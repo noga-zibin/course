@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test';
-import {showFully, createGame, createUser, loginAs, selectDrawerItem, uniqueName} from './helpers';
+import {showFully, createGame, createUser, loginAs, mockLiveChange, selectDrawerItem, uniqueName} from './helpers';
 
 test('Build clears its history error after a successful retry',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Build history'));
@@ -14,10 +14,12 @@ test('Build clears its history error after a successful retry',async({page,reque
     const now=new Date().toISOString();
     return route.fulfill({json:{items:[{id:'a'.repeat(32),title,state:'closed',created_at:now,updated_at:now}]}});
   });
-  await page.goto('/portal#build');
   const error=page.getByText('History temporarily unavailable',{exact:true});
+  const retry=page.getByRole('button',{name:'Try again',exact:true});
+  await page.goto('/portal#build').then(()=>retry.waitFor());
   await expect(error).toBeVisible();
   await expect(error).toBeInViewport({ratio:1});
+  await expect(retry).toBeInViewport({ratio:1});
   await expect(page.getByText(title,{exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('build-history-outage.png')});
   unavailable=false;
@@ -26,7 +28,67 @@ test('Build clears its history error after a successful retry',async({page,reque
   await expect(conversation).toBeVisible();
   await expect(conversation).toBeInViewport({ratio:1});
   await expect(error).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
   await page.screenshot({path:info.outputPath('build-history-recovered.png')});
+});
+
+test('Build retains the older page error and retry across a first-page refresh',async({page,request},info)=>{
+  const notify=await mockLiveChange(page,'build');
+  await loginAs(page,await createUser(request,uniqueName('Build pages')));
+  await page.clock.setFixedTime(new Date('2026-12-21T12:00:00Z'));
+  const item=(n:number,title:string)=>{
+    const at=new Date(Date.UTC(2026,11,18,15,0,-n)).toISOString();
+    return {id:String(n).padStart(32,'0'),title,state:'closed',created_at:at,updated_at:at};
+  };
+  const older='Earlier design notes';
+  const message='Older conversations temporarily unavailable';
+  const refreshed='Updated board request';
+  let retrying=false,refresh=false,available=false;
+  let release=()=>{};
+  const clicked=new Promise<void>(resolve=>{release=resolve;});
+  const cursors:string[]=[];
+  await page.route('**/me/feedback?*',async route=>{
+    const cursor=new URL(route.request().url()).searchParams.get('cursor');
+    if(cursor===null){
+      if(!retrying)return route.fulfill({status:503,json:{detail:'History temporarily unavailable'}});
+      // A live wakeup during the click must not remove its target.
+      await clicked;
+      const items=Array.from({length:8},(_,i)=>item(i+1,refresh&&i===0?refreshed:`Board request ${i+1}`));
+      return route.fulfill({json:{items,next_cursor:'older/page'}});
+    }
+    cursors.push(cursor);
+    return available?route.fulfill({json:{items:[item(9,older)],next_cursor:null}})
+      :route.fulfill({status:503,json:{detail:message}});
+  });
+  const last=page.getByRole('button',{name:'Delete conversation: Board request 8',exact:true});
+  const error=page.getByText(message,{exact:true});
+  const retry=page.getByRole('button',{name:'Try again',exact:true});
+  await page.goto('/portal#build').then(()=>retry.waitFor());
+  retrying=true;
+  await retry.click().finally(release).then(()=>last.waitFor());
+  await expect(page.getByText('History temporarily unavailable',{exact:true})).toHaveCount(0);
+  await showFully(last);
+  await showFully(retry);
+  await expect(error).toBeInViewport({ratio:1});
+  await expect(last).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('build-older-failed.png')});
+
+  refresh=true;
+  await notify();
+  await expect(page.getByText(refreshed,{exact:true})).toBeVisible();
+  await expect(error).toBeInViewport({ratio:1});
+  await expect(retry).toBeInViewport({ratio:1});
+  expect(cursors).toEqual(['older/page']);
+  available=true;
+  const restored=page.getByText(older,{exact:true});
+  await retry.click().then(()=>restored.waitFor());
+  await showFully(page.getByRole('button',{name:'Delete conversation: '+older,exact:true}));
+  await expect(restored).toBeInViewport({ratio:1});
+  await expect(last).toBeInViewport({ratio:1});
+  await expect(retry.or(error)).toHaveCount(0);
+  await expect(page.getByText(refreshed,{exact:true})).toHaveCount(1);
+  expect(cursors).toEqual(['older/page','older/page']);
+  await page.screenshot({path:info.outputPath('build-older-recovered.png')});
 });
 
 test('Build keeps the draft private and retryable if sharing preferences cannot load',async({page,request},info)=>{

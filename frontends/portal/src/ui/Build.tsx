@@ -56,7 +56,8 @@ type Progress={game_id?:string;game_name?:string;build_stage?:string;too_long?:b
 type Summary=Progress&{id:string;title:string;created_at:string;updated_at:string;state:string;verification_requested?:boolean};
 type Turn={links?:{id:string;name:string}[];id?:string;at:string;role:string;state:string;text:string;attachments?:AttachmentInfo[];analysis?:string;reproduced?:boolean};
 type Detail=Summary&{turn_count?:number;text:string;screenshot:string|null;attachments?:AttachmentInfo[];milestones:Turn[]};
-type Index={items:Summary[];next_cursor?:string|null;expanded?:boolean};
+type Index={items:Summary[];next_cursor?:string|null};
+type HistoryIndex=Index&{expanded?:boolean;olderError?:string};
 type Login={kind:string;display_name?:string;username?:string;login?:string;phone?:string;emails?:string[]};
 type Requester={id:string;display_name:string;user_code:string;locale:string;created_at:string;email:string;logins:Login[]};
 type Proposal=Summary&{proposal:string;requested_at:string;requester?:Requester|null;draft_name?:string|null};
@@ -92,7 +93,7 @@ function conversationGroups(items:Summary[]){
 export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>void;selected:string;onSelect:(id:string)=>void;readable:boolean}){
   const {p,openAccount}=useApp();
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
-  const [index,setIndex]=useState<Index|null>(null);
+  const [index,setIndex]=useState<HistoryIndex|null>(null);
   const [historyError,setHistoryError]=useState('');
   const loadNext=useRef<()=>Promise<void>>(async()=>{});
   const cursor=index?.next_cursor;
@@ -143,8 +144,9 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
           for(const row of data.items)items.set(row.id,row);
           return {...data,items:[...items.values()],expanded:true};
         });
-        setHistoryError('');
-      }catch(e){if(live)setHistoryError(problem(e));}
+      }catch(e){
+        if(live)setIndex(current=>current?.next_cursor===cursor?{...current,olderError:problem(e)}:current);
+      }
       finally{fetching=false;}
     };
     const load=async()=>{
@@ -153,7 +155,12 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
         const data=await api.request<Index>('GET',path,undefined,p.account);
         if(!live)return;
         setIndex(current=>{
-          if(!current?.expanded||!data.next_cursor)return data;
+          // Refreshing the newest conversations does not retry a failed
+          // older page. Keep its recovery action with the same cursor.
+          if(!current?.expanded||!data.next_cursor){
+            return current?.olderError&&current.next_cursor===data.next_cursor
+              ?{...data,olderError:current.olderError}:data;
+          }
           const head=new Set(data.items.map(row=>row.id));
           return {...current,items:[...data.items,...current.items.filter(row=>!head.has(row.id))]};
         });
@@ -201,7 +208,10 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
     </Row>
     {!!error&&<Notice error>{error}</Notice>}{!!notice&&<Notice>{notice}</Notice>}
     <Copy small muted>{copyText('You can also ask for changes to a game or suggest improvements to BuildPlay.')}</Copy>
-    {!!historyError&&<Notice error>{historyError}</Notice>}
+    {!!historyError&&<View style={{gap:8}}>
+      <Notice error>{historyError}</Notice>
+      <Button secondary onPress={()=>setRefresh(v=>v+1)}>{copyText('Try again')}</Button>
+    </View>}
     {!index?(historyError?null:<Copy muted>{copyText('Loading…')}</Copy>):!index.items.length?<Copy muted>{copyText('No conversations yet.')}</Copy>:
       conversationGroups(index.items).filter(group=>group.rows.length).map(group=>
         <View key={group.title} style={{gap:10}}><Title small>{copyText(group.title)}</Title>
@@ -214,7 +224,10 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
           </Card>)}
         </View>)}
     {cursor&&<PageBoundary key={cursor} load={()=>loadNext.current()}>
-      {!!historyError&&<Button secondary onPress={()=>loadNext.current()}>{copyText('Try again')}</Button>}
+      {!!index?.olderError&&<View style={{gap:8}}>
+        <Notice error>{index.olderError}</Notice>
+        <Button secondary onPress={()=>loadNext.current()}>{copyText('Try again')}</Button>
+      </View>}
     </PageBoundary>}
     {deleting&&<Dialog visible title={copyText('Delete conversation?')} onClose={()=>{if(!busy)setDeleting(null);}}>
       <Copy>{deleting.title}</Copy><Copy>{copyText('Any game already published from this conversation will stay available.')}</Copy>
