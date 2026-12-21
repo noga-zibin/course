@@ -1190,6 +1190,7 @@ def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatc
     published = []
     requests = []
     reviewed = []
+    submissions = []
 
     if structured in ("early_review", "many_scenarios"):
         def plan(team, *_):
@@ -1197,7 +1198,8 @@ def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatc
             team.lock({"mechanics": [f"Choice {i}" for i in range(count)]})
 
         def review(team, candidate, play, *, finish_play):
-            assert len(requests) == 1 and not play and team.authorized is None
+            assert len(requests) == len(submissions) == (0 if structured == "early_review" else 1)
+            assert not play and team.authorized is None
             assert finish_play() == [{"moves": 1}]
             assert len(requests) == 3 and not published
             # A restarted review must receive the same completed evidence.
@@ -1233,16 +1235,71 @@ def test_worker_finishes_guided_play_in_session_or_after_interruption(monkeypatc
             result["suggested_events"] = [event]
         return result
 
+    def stage_tests(body, *_):
+        submissions.append(body.model_dump())
+        return {"submission_id": "staged"}
+
     monkeypatch.setattr(agent, "read_contract", lambda _document: [])
     monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (stub_body(), draft, set()))
-    monkeypatch.setattr(agent, "stage_tests", lambda *_: {"submission_id": "staged"})
+    monkeypatch.setattr(agent, "stage_tests", stage_tests)
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(agent, "game_api", api)
     agent.author({}, [{"role": "user", "text": "Build Example."}], None,
                  lambda _stage, **_: None, lambda *game: published.append(game),
                  catalog_review={} if structured else None)
     assert published == [("example", "Example")]
+    assert submissions == [draft]
     assert len(requests) == 3
+
+
+@pytest.mark.parametrize("mode", ["reject", "premature", "server_failure", "mismatch"])
+def test_deferred_submission_needs_server_checks_and_matching_play(monkeypatch, mode):
+    agent = BuildAgent("test-builder", "http://127.0.0.1:8000")
+    draft = {"name": "Example"}
+    submissions = []
+
+    def plan(team, *_):
+        team.lock({"mechanics": [f"Choice {i}" for i in range(12)]})
+
+    def review(team, candidate, play, *, finish_play):
+        assert not submissions and not play
+        if mode == "reject":
+            raise ValueError("Missing evidence")
+        if mode != "premature":
+            finish_play()
+        team.authorized = game_builder.digest(candidate)
+
+    def stage_tests(body, *_):
+        submissions.append(body.model_dump())
+        if mode == "server_failure":
+            raise game_builder.BuildError("Server checks failed.")
+        return {"submission_id": "staged"}
+
+    def api(path, **kwargs):
+        assert mode == "mismatch" and path == "/game-test/play"
+        return {"status": "review", **binding(), "inputs_hash": "wrong", "completed": [{}]}
+
+    class Done(Exception):
+        pass
+
+    def respond(*_, call_tool, **kwargs):
+        call_tool("save_game_draft", {"fields": draft})
+        error = call_tool("test_game_draft", {})["error"]
+        assert {"reject": "Missing evidence", "premature": "requires completed server",
+                "server_failure": "Server checks failed", "mismatch": "different candidate"}[mode] in error
+        raise Done()
+
+    monkeypatch.setattr(game_builder.BuildTeam, "check_candidate", plan)
+    monkeypatch.setattr(game_builder.BuildTeam, "review", review)
+    monkeypatch.setattr(agent, "read_contract", lambda _document: [])
+    monkeypatch.setattr(agent, "prepare_candidate", lambda *_: (stub_body(), draft, set()))
+    monkeypatch.setattr(agent, "stage_tests", stage_tests)
+    monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(agent, "game_api", api)
+    with pytest.raises(Done):
+        agent.author({}, [{"role": "user", "text": "Build Example."}], None,
+                     lambda *a, **kw: None, lambda *_: pytest.fail("Published"), catalog_review={})
+    assert submissions == ([] if mode in ("reject", "premature") else [draft])
 
 
 def test_long_play_plan_is_split_and_stops_at_a_new_scenario(monkeypatch):

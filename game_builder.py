@@ -1614,6 +1614,7 @@ changes call request_game_approval unless the host supplied approval for that ex
             nonlocal attempts, tested, draft, last_error, rehearsal, rehearsals, play_progress, accepted_play_events
             check_time()
             check_play_size = False
+            pending_submission = None
             # A play batch verifies the lease at play_tests below. Do not
             # oscillate between refining and play_tests on every batch.
             if tested is None or name not in {"play_game", "play_suggested"}:
@@ -1835,37 +1836,53 @@ changes call request_game_approval unless the host supplied approval for that ex
                                                  lambda: review_input(draft["declarative_ui"],
                                                                       draft["images"][0]["svg"], snapshots))
                         team.require_repair(candidate)
-                        tested = self.stage_tests(body, stage, walk_regressions, row.get("id"))
-                        # On larger games a rejected change can cost minutes
-                        # of unnecessary play. Let the independent reviewer
-                        # inspect the full mechanic evidence before that work.
                         check_play_size = not game_id and bool(team.plan)
+                        pending_submission = body
                         guided_restarts.clear()
                         play_progress = {}
                     args = {}
                     name = "play_game"
                 if name not in {"play_game", "play_suggested"}:
                     raise BuildError("Unknown BuildPlay authoring tool.")
-                if tested is None:
-                    raise BuildError("Run test_game with the candidate first.")
-                stage("play_tests", submission_id=tested["submission_id"])
-                report = (self.play_suggested(tested) if name == "play_suggested"
-                          else self.play_events(tested, args))
-                play_progress = {key: report[key] for key in
-                                 ("status", "scenario", "scenario_count", "move_count", "revision")
-                                 if key in report}
-                accepted_play_events += report.get("events_applied", 0)
-                early_review = check_play_size and (len(team.plan["mechanics"]) >= 12
-                                                    or report.get("scenario_count", 0) >= 12)
-                if report["status"] == "review" or (early_review and report["status"] == "playing"):
-                    binding = {"submission_id": tested["submission_id"], "inputs_hash": digest(candidate)}
+
+                def read_play():
+                    nonlocal tested, play_progress, accepted_play_events
+                    if tested is None:
+                        if pending_submission is None:
+                            raise BuildError("Run test_game with the candidate first.")
+                        check_time()
+                        tested = self.stage_tests(pending_submission, stage, walk_regressions, row.get("id"))
+                    stage("play_tests", submission_id=tested["submission_id"])
+                    progress = (self.play_suggested(tested) if name == "play_suggested"
+                                else self.play_events(tested, args))
+                    if progress.get("status") == "published":
+                        raise BuildError("Play returned an unexpected publication without review.")
+                    play_progress = {key: progress[key] for key in
+                                     ("status", "scenario", "scenario_count", "move_count", "revision")
+                                     if key in progress}
+                    accepted_play_events += progress.get("events_applied", 0)
+                    return progress
+
+                # A known large checklist can be rejected before staging.
+                # Scenario counts for smaller checklists require a submission.
+                defer = check_play_size and len(team.plan["mechanics"]) >= 12
+                report = None if defer else read_play()
+                if (defer or report["status"] == "review" or
+                        (check_play_size and report["status"] == "playing" and report.get("scenario_count", 0) >= 12)):
+                    fingerprint = digest(candidate)
 
                     def verify_play():
+                        if tested is None or report is None:
+                            raise BuildError("Independent review requires completed server and play checks.")
+                        binding = {"submission_id": tested["submission_id"], "inputs_hash": fingerprint}
                         if report.get("status") != "review" or any(report.get(k) != v for k, v in binding.items()):
                             raise BuildError("The completed play tests belong to a different candidate.")
+                        return binding
 
                     def finish_play():
                         nonlocal report
+                        if report is None:
+                            report = read_play()
                         if report.get("status") != "review":
                             report = resume_guided_play(report, collecting=True)
                         if report.get("status") != "review":
@@ -1873,12 +1890,12 @@ changes call request_game_approval unless the host supplied approval for that ex
                         verify_play()
                         return report.get("completed")
 
-                    if report["status"] == "review":
+                    if report is not None and report["status"] == "review":
                         verify_play()
                         if collecting:
                             return report
                     try:
-                        if report["status"] == "playing":
+                        if report is None or report["status"] == "playing":
                             team.review(candidate, {}, finish_play=finish_play)
                         else:
                             team.review(candidate, report, revision=bool(game_id))
@@ -1889,7 +1906,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                         if team.reviews >= MAX_REVIEWS:
                             raise ReviewFailed(str(exc)) from None
                         raise
-                    verify_play()
+                    binding = verify_play()
                     if team.authorized != binding["inputs_hash"]:
                         raise BuildError("Missing independent approval for this package.")
                     check_time()
@@ -1903,8 +1920,6 @@ changes call request_game_approval unless the host supplied approval for that ex
                         raise PublicationUnconfirmed("Publication could not be confirmed.")
                     published(report["game_id"], report["name"])
                     raise Published()
-                if report["status"] == "published":
-                    raise BuildError("Play returned an unexpected publication without review.")
                 last_error = ""
                 if report.get("scene") is not None:
                     report["offered_events"] = offered_events(report["scene"])

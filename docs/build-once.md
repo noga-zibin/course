@@ -98,9 +98,11 @@ supplemental tester shared that same resource budget. The host waits for both,
 keeps the tests mandatory and discards translations if the source changes.
 Require both rules and UI mechanic checks, an affirmative
 independent decision and the explicit publish call against the local listener.
-For a new game with 12 or more mechanics or guided scenarios, the reviewer can reject the
-candidate before guided play. A `review_requested_play` event means the
-reviewer needs the full scenario results. Only a later `review_decision`
+For a new game with 12 or more mechanics the reviewer can reject the
+candidate before staging and server checks. For smaller checklists with 12 or
+more scenarios, this review starts after staging and before guided play.
+A `review_requested_play` event requests the remaining checks. Server validation
+and guided play must pass for the exact submission. Only a later `review_decision`
 with approval can authorize publication. An interrupted or compacted review
 cannot authorize anything.
 After losing a long win scenario, a bounded worker can search the next
