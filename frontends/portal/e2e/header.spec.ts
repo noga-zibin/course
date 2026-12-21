@@ -4,9 +4,9 @@ import copy from '../src/platform/ui-copy.json';
 import {expectPaintedMarks,createGame,createUser,loginAs,selectDrawerItem,showFully,waitForStoreAvatars,waitForStoreFrames,stubEmptyInbox,uniqueName} from './helpers';
 
 const hugeBalance=9_876_543_210_123;
-function notificationPage(count:number){
+function notificationPage(count:number,turn={title:'Your turn',body:'A match is waiting.'}){
   const items=Array.from({length:Math.min(count,50)},(_,index)=>({
-    id:'header-notification-'+index,event:'your_turn',title:'Your turn',body:'A match is waiting.',
+    id:'header-notification-'+index,event:'turn',...turn,
     url:'/portal#match=header-match-'+index,match_id:'header-match-'+index,
     created_at:new Date(2026,10,19,12,0,index).toISOString(),read_at:null,
   }));
@@ -363,7 +363,17 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
   const account=await initial.json();
   await page.route(`**/users/${user.id}`,route=>route.fulfill({json:{...account,token_balance:balance,picture_url:'/header-avatar-unavailable'}}));
   await page.route('**/header-avatar-unavailable',route=>route.fulfill({status:404,body:''}));
-  await page.route('**/users/me/notifications?*',route=>route.fulfill({json:notificationPage(150)}));
+  // Match notifications arrive already localized. Exercise the real turn
+  // template and game title in the inbox, including its compact RTL layout.
+  const catalog=await request.get(`/i18n/${locale}?prefix=notify.&fallback=false`);
+  expect(catalog.ok()).toBeTruthy();
+  const {messages}=await catalog.json();
+  expect(messages['notify.opponent']).toBeTruthy();
+  if(locale==='ar')expect(messages['notify.turn']).toMatch(/\p{Script=Arabic}/u);
+  const title=locale==='ar'?'لقاء الأصدقاء':'Friends meetup';
+  const body=messages['notify.turn'].replace('{name}',messages['notify.opponent']).replace('{game}',title);
+  const inbox=notificationPage(150,{title,body});
+  await page.route('**/users/me/notifications?*',route=>route.fulfill({json:inbox}));
   await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
   await expect(page.getByTestId('match-menu-button').getByText('99+',{exact:true})).toBeVisible();
   await page.getByTestId('match-menu-button').click();
@@ -386,6 +396,9 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
     await page.getByTestId('header-notifications').click();
     await expect(page.getByRole('heading',{name:translated('Notifications',locale),exact:true})).toBeVisible();
     await refreshed;
+    const first=page.getByRole('button',{name:title+'. '+body,exact:true}).first();
+    await expect(first).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`header-inbox-${locale}-${nextBalance}.png`)});
     await closeTopDialog(page,translated('Close dialog',locale));await openMatchMenu(page);
     for(const width of [320,390,799,800,1024,1279,1280,1440]){
       await page.setViewportSize({width,height:844});
