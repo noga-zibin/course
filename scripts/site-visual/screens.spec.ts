@@ -570,7 +570,7 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
   await expect(pass.getByText(/Already owned. Collect its token value/)).toBeInViewport({ratio:1});
 });
 
-test('analytics recovers from service failure and shows empty and warming states',async({page,request})=>{
+test('analytics recovers from service failure and shows empty and warming states',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Analytics recovery')));
   await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
   await page.route('**/users/me/attention',route=>route.fulfill({json:{matches:0,feedback:0,approvals:0}}));
@@ -581,17 +581,25 @@ test('analytics recovers from service failure and shows empty and warming states
     const start=Number(params.get('start')),end=Number(params.get('end'));
     return route.fulfill({json:{start,end,step:60,samples:0,series:[],warming}});
   });
-  await page.goto('/portal#analytics');
+  const consent=await manualDiagnostics(page);
+  await page.goto('/portal#analytics').then(()=>consent.dialog.waitFor());
+  await declineDiagnostics(page,consent);
   await expect(page.getByText('Could not load analytics.')).toBeInViewport({ratio:1});
   const retryButton=page.getByRole('button',{name:'Try again',exact:true});
   await expect(retryButton).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('analytics-retry.png')});
   retry=true;
-  await retryButton.click();
   const plot=page.getByTestId('analytics-plot');
-  await expect(plot.getByText('Loading earlier samples…')).toBeInViewport({ratio:1});
+  const earlier=plot.getByText('Loading earlier samples…');
+  await retryButton.click().then(()=>earlier.waitFor());
+  await expect(earlier).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('analytics-warming.png')});
   warming=false;
-  await page.getByRole('button',{name:'6 hours',exact:true}).click();
-  await expect(plot.getByText('No data in this time range.')).toBeInViewport({ratio:1,timeout:8000});
+  const empty=plot.getByText('No data in this time range.');
+  await page.getByRole('button',{name:'6 hours',exact:true}).click().then(()=>empty.waitFor({timeout:8000}));
+  await expect(empty).toBeInViewport({ratio:1,timeout:8000});
+  await expect(earlier).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('analytics-empty.png')});
 });
 
 test('public profile badge limit, removal and replacement',async({page,request,baseURL},info)=>{
