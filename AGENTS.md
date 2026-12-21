@@ -217,6 +217,13 @@ observed event order and leave dispatch compliance open.
 Request a revisit only when evidence identifies a completed outcome that
 needs correction.
 
+For a Build request closed with a ready reply, compare the reply with the
+builder's publication path and the Portal conversation. The audit snapshot
+omits the structured Build stage, game identity and reply links. The Portal
+can render the Play action from the associated game even when the saved reply
+is plain text. Record the builder's reported outcome and leave the exact
+publication and playable state open when the packet does not establish them.
+
 # Live app content
 
 Read [live app settings](docs/app-content.md) before editing translations,
