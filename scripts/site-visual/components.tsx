@@ -435,6 +435,37 @@ import {AutomaticSettings} from './src/ui/AutomaticReports';
 import {NotificationPreferences,NotificationInbox} from './src/ui/Notifications';
 import {Analytics} from './src/ui/Analytics';
 
+// Exercise the real guest consent flow against the shared browser adapter.
+// Seed the previous choice before mounting and reject only its first update.
+function GuestReportSettings({base}){
+  const [ready,setReady]=React.useState(false);
+  React.useEffect(()=>{
+    const storage=globalThis.BuildPlayStorage;
+    const key='buildplay.automatic-consent.v1.'+JSON.stringify([base,null]);
+    const {getItem,setItem}=storage;
+    let active=true;
+    if(new URLSearchParams(location.search).get('fault')==='read'){
+      storage.getItem=async name=>{
+        if(name===key)throw new Error('Cannot read guest preferences');
+        return getItem(name);
+      };
+      setReady(true);
+    }else{
+      void setItem(key,'allow:visual').then(()=>{
+        if(!active)return;
+        storage.setItem=async(name,value)=>{
+          if(name!==key)return setItem(name,value);
+          storage.setItem=setItem;
+          throw new Error('Cannot save guest preferences');
+        };
+        setReady(true);
+      });
+    }
+    return ()=>{active=false;storage.getItem=getItem;storage.setItem=setItem;};
+  },[base]);
+  return ready?<AutomaticSettings base={base} account={null}/>:null;
+}
+
 function EdgeState({mode,p,match}){
   const pending=()=>new Promise(()=>{});
   const storedBytes=React.useRef(1250000);
@@ -530,7 +561,7 @@ function EdgeState({mode,p,match}){
       mode==='counted'||mode==='streak'?<DailyBadge onBalanceChanged={()=>{}}/>:
       mode==='entry'?<PageContent page="matches"><Matches onOpenCode={async()=>{}}/></PageContent>:
       mode==='rating'?<GameVoteCard gameTitle="Tic-tac-toe" match={{...match,status:'over',end_reason:'finished'}}/>:
-      mode==='guest-reports'?<AutomaticSettings base={p.baseUrl} account={null}/>:
+      mode==='guest-reports'?<GuestReportSettings base={p.baseUrl}/>:
       mode.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} account={p.account}/>:
       mode==='permissions'?<NotificationPreferences/>:
       mode==='inbox'?<NotificationInbox visible onClose={()=>{}} onOpen={async()=>{}}/>:
