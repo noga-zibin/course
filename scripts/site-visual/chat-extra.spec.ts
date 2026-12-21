@@ -553,8 +553,14 @@ test('call WebView displays local and remote cameras, compact locations and depa
   const tile=page.locator('article');
   await expect.poll(()=>tile.boundingBox()).toEqual({x:24,y:40,width:110,height:94});
   await expect(tile.locator('b')).toBeHidden();
-  await page.evaluate(()=>(window as any).buildPlayMedia({type:'close'}));
-  await expect(page.locator('article')).toHaveCount(0);
+  // The native shell removes this transparent WebView on hangup. Check
+  // teardown synchronously before disposing of the corresponding tab.
+  const remaining=await page.evaluate(()=>{
+    (window as any).buildPlayMedia({type:'close'});
+    return document.querySelectorAll('article').length;
+  });
+  expect(remaining).toBe(0);
+  await page.close();
 });
 
 test('unavailable inbox and thread recover without announcing an empty conversation',async({page,request})=>{
