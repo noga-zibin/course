@@ -14,8 +14,12 @@ async function lobby(request:APIRequestContext,scenario:string){
 async function checkUnjoinedLobby(page:Page,code:string){
   await expect(page.getByRole('button',{name:'Back to matches',exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Leave match',exact:true})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Join match',exact:true})).toBeInViewport({ratio:1});
-  await showFully(page.getByRole('button',{name:'Share link',exact:true}));
+  const join=page.getByRole('button',{name:'Join match',exact:true});
+  const share=page.getByRole('button',{name:'Share link',exact:true});
+  await expect(join).toBeInViewport({ratio:1});
+  await expect(page.getByText('Waiting for the host',{exact:true})).toHaveCount(0);
+  expect((await join.boundingBox())!.y).toBeLessThan((await share.boundingBox())!.y);
+  await showFully(share);
   await expect(page.getByTestId('match-code')).toHaveText(code);
   await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
   await expect(page.getByText('Friends who open this link join an available seat or watch the match.',{exact:true})).toBeInViewport({ratio:1});
@@ -86,7 +90,7 @@ for(const kind of ['match','invite'] as const)test(`a saved existing account rec
     const response=await route.fetch();
     started();await gate;await route.fulfill({response});
   });
-  await page.addInitScript(account=>{localStorage.setItem('game-platform.accounts.v1',JSON.stringify([account]));localStorage.setItem('game-platform.current-account.v1','visitor');},existing);
+  await page.addInitScript(account=>{if(window!==window.top)return;localStorage.setItem('game-platform.accounts.v1',JSON.stringify([account]));localStorage.setItem('game-platform.current-account.v1','visitor');},existing);
   try{
     await page.goto(kind==='invite'?`/match/${match.invite_code}`:`/portal#match=${match.id}`);await anonymousStarted;
     // The source detail has not returned, so rendered selectedMatch cannot be

@@ -179,7 +179,7 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   // Hosts need the link immediately. Visitors should see the terms and Join first.
   const invitation=!singlePlayer&&!randomOpponent&&waiting&&!awaitingRematch&&<Card>
       {owner?inviteUrl&&<Title small>{copyText("Your lobby is ready")}</Title>
-        :<Title small>{copyText("Waiting for the host")}</Title>}
+        :participant&&<Title small>{copyText("Waiting for the host")}</Title>}
       {seatCount}
       {code&&inviteUrl&&<>
         <Row><Button icon={<NavigationGlyph kind="share" color={colors.ink}/>} onPress={shareMatch}>{copyText('Share link')}</Button></Row>
