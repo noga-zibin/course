@@ -304,25 +304,11 @@ appId: ${APP_ID}
     below: '.*Hi from yesterday.*'
     above: '.*Good morning.*'
 - takeScreenshot: 09-scroll
+# The accessible node can still say closed while the first press is
+# opening the tray. A second press on that same button closes it again.
 - tapOn:
     id: 'chat-emoji-closed'
     retryTapIfNoChange: false
-- waitForAnimationToEnd
-# A slow accessibility query for a glyph must not toggle the tray shut.
-# The emulator can also lose input immediately after the transcript swipe.
-- repeat:
-    times: 3
-    while:
-      visible:
-        id: 'chat-emoji-closed'
-    commands:
-      # The first tap can open the tray between the visibility check and
-      # this retry. The open state and the emoji below are still required.
-      - tapOn:
-          id: 'chat-emoji-closed'
-          optional: true
-          retryTapIfNoChange: false
-      - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
       id: 'chat-emoji-open'
@@ -333,7 +319,13 @@ appId: ${APP_ID}
 - takeScreenshot: 10-emoji
 
 # Audio uses the OS viewer or chooser. Exercise it after all in-app checks.
-- tapOn: 'Emoji'
+- tapOn:
+    id: 'chat-emoji-open'
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: 'chat-emoji-closed'
+    timeout: 20000
 - scrollUntilVisible:
     element: '.*Scroll message 30.*'
     direction: DOWN
