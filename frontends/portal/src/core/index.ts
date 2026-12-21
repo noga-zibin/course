@@ -2596,7 +2596,10 @@ export class PortalStore {
     removeChatDraft:(id:string)=>this.removeChatDraft(id),
     analyticsRequest: (method: 'GET'|'POST', path:string) => this.request(method,'/users/me/analytics'+path),
     messengerRequest: (method: string,path:string,body?:unknown) => this.request(method,path,body),
-    request: (method: string, path: string, body?: any) => this.perform(() => this.request(method, path, body), false),
+    // A panel handling its own errors must neither replace nor clear another
+    // action's banner. request() still guards the response against account changes.
+    request: (method: string, path: string, body?: any, errorDisplay: 'global' | 'inline' = 'global') =>
+      errorDisplay === 'inline' ? this.request(method, path, body) : this.perform(() => this.request(method, path, body), false),
     listPreviousOpponents: (matchId: string) => this.request('GET', `/matches/${encodeURIComponent(matchId)}/previous-opponents`),
     requestRematch: async (match: Match) => {
       const guard = this.capture();

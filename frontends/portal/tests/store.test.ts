@@ -1229,6 +1229,24 @@ test('an earlier delayed account switch cannot replace a newer selection or pers
   assert.equal(store.getSnapshot().account!.id,'charlie');assert.equal(saved['game-platform.current-account.v1'],'charlie');
 });
 
+test('inline reward reads reject without publishing or clearing a global error',async()=>{
+  browserStorage(true);
+  const store=new PortalStore(testRuntime());
+  await store.actions.bootstrap('https://local.test',true);
+  await assert.rejects(store.actions.request('GET','/me/record',undefined,'inline'),/entirely on this device/);
+  assert.equal(store.getSnapshot().error,null);
+  await assert.rejects(store.actions.request('GET','/users/me/store'),/entirely on this device/);
+  const banner=store.getSnapshot().error;
+  assert.match(banner||'',/entirely on this device/);
+  const published:(string|null)[]=[];
+  const stop=store.subscribe(()=>published.push(store.getSnapshot().error));
+  try{
+    await assert.rejects(store.actions.request('GET','/users/me/store/collections',undefined,'inline'),/entirely on this device/);
+    assert.equal(store.getSnapshot().error,banner);
+    assert.ok(published.every(value=>value===banner));
+  }finally{stop();}
+});
+
 test('a late API failure cannot publish the previous account private error to the next account',async()=>{
   const saved=browserStorage();
   saved['game-platform.accounts.v1']=JSON.stringify(['alice','bob'].map(id=>({id,password:`${id}-secret`,display_name:id})));

@@ -120,12 +120,12 @@ export function Store() {
   },[scope,looksKey]);
   useEffect(()=>{
     let active=true;setPass(null);setPassError('');
-    if(me)p.actions.request('GET','/me/record').then(record=>{if(active)setPass(record.pass);}).catch(()=>{if(active)setPassError(copyText('Could not load rewards.'));});
+    if(me)p.actions.request('GET','/me/record',undefined,'inline').then(record=>{if(active)setPass(record.pass);}).catch(()=>{if(active)setPassError(copyText('Could not load rewards.'));});
     return()=>{active=false;};
   },[scope,passVersion]);
   useEffect(()=>{
     let active=true;setCollectionRewards(null);setCollectionError('');
-    if(me&&category==='collections')p.actions.request('GET','/users/me/store/collections').then(value=>{if(active)setCollectionRewards(value);}).catch(()=>{if(active)setCollectionError(copyText('Could not load collection rewards.'));});
+    if(me&&category==='collections')p.actions.request('GET','/users/me/store/collections',undefined,'inline').then(value=>{if(active)setCollectionRewards(value);}).catch(()=>{if(active)setCollectionError(copyText('Could not load collection rewards.'));});
     return()=>{active=false;};
   },[scope,category,collectionVersion]);
   const refreshShop=async()=>{
