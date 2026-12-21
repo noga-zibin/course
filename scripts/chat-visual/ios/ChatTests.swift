@@ -33,39 +33,60 @@ final class ChatTests: XCTestCase {
 
     // A SpringBoard notification can cover the header while all of the
     // conversation's accessibility elements remain available. Check the
-    // otherwise dark strip immediately below the Dynamic Island.
+    // dark safe area above the conversation before advancing.
     private func bannerCoversChat(_ shot: XCUIScreenshot, _ name: String) -> Bool {
-        guard profile == "iphone", name != "failure", !name.hasSuffix("-viewer"),
+        guard name != "failure", !name.hasSuffix("-viewer"),
               name != "06-video-controls", let frame = shot.image.cgImage else { return false }
         return bannerInHeader(frame)
     }
 
     private func bannerInHeader(_ frame: CGImage) -> Bool {
-        // XCTest rounds the 393pt screen down to 1178px on some simulators.
-        // Inspect the same strip across the widths accepted by check-matched.
-        guard abs(frame.width - 1179) <= 1,
-              let band = frame.cropping(to: CGRect(x: 230, y: 165, width: 720, height: 21)),
-              let gray = CGContext(data: nil, width: 32, height: 1, bitsPerComponent: 8,
-                                   bytesPerRow: 32, space: CGColorSpaceCreateDeviceGray(),
+        // Match the same safe-area strips as the inventory driver, allowing
+        // XCTest to round a Retina dimension by one pixel. Landscape-left
+        // can arrive as a portrait framebuffer with the header on the right.
+        let strip: CGRect
+        let mid = frame.width / 2
+        switch frame.width {
+        case 1178...1180:
+            strip = CGRect(x: mid - 360, y: 165, width: 720, height: 21)
+        case 1639...1641, 2751...2753:
+            strip = CGRect(x: mid - 360, y: 24, width: 720, height: 16)
+        case 2063...2065 where abs(frame.height - 2752) <= 1:
+            strip = CGRect(x: frame.width - 40, y: frame.height / 2 - 360, width: 16, height: 720)
+        default:
+            return false
+        }
+        let vertical = strip.height > strip.width
+        let width = vertical ? 1 : 32
+        let height = vertical ? 32 : 1
+        guard let band = frame.cropping(to: strip),
+              let gray = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                   bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
                                    bitmapInfo: CGImageAlphaInfo.none.rawValue),
               let bytes = gray.data?.assumingMemoryBound(to: UInt8.self) else { return false }
-        gray.draw(band, in: CGRect(x: 0, y: 0, width: 32, height: 1))
+        gray.draw(band, in: CGRect(x: 0, y: 0, width: width, height: height))
         return (0..<32).filter { bytes[$0] >= 120 }.count >= 16
     }
 
     func testHeaderBannerAtRetinaWidths() throws {
-        for width in [1178, 1179, 1180] {
+        for width in [1178, 1179, 1180, 1640, 2752, 2064] {
             // Center the sampled band so CGContext's bottom-left origin
             // and CGImage's top-left crop address the same rows.
-            let height = 165 * 2 + 21
+            let sideways = width == 2064
+            let phone = width < 1200
+            let height = sideways ? 2752 : (phone ? 351 : 64)
             let frame = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                                                 bitmapInfo: CGImageAlphaInfo.none.rawValue))
             frame.setFillColor(gray: 0, alpha: 1)
-            frame.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+            frame.fill(CGRect(x: 0, y: 0, width: width, height: height))
             XCTAssertFalse(bannerInHeader(try XCTUnwrap(frame.makeImage())))
             frame.setFillColor(gray: 0.8, alpha: 1)
-            frame.fill(CGRect(x: 230, y: 165, width: 720, height: 21))
+            if sideways {
+                frame.fill(CGRect(x: 2024, y: 1016, width: 16, height: 720))
+            } else {
+                frame.fill(CGRect(x: width / 2 - 360, y: phone ? 165 : 24, width: 720, height: phone ? 21 : 16))
+            }
             XCTAssertTrue(bannerInHeader(try XCTUnwrap(frame.makeImage())))
         }
     }
