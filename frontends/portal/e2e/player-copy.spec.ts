@@ -81,8 +81,12 @@ test('legacy title tags stay hidden for cached pinned matches after the catalog 
   await page.reload().then(()=>expect(firstCell).toBeVisible());
   await expect(page.getByTestId('game-stage')).toBeVisible();await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('drawer-items')).toBeVisible();
+  // The cached drawer should look identical to the online one. Preserve both
+  // views explicitly so gallery deduplication cannot hide a missing reload.
+  await page.screenshot({path:info.outputPath('cached-pinned-drawer.png')});
   await showFully(pinnedTitle);
   await expect(pinnedTitle).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('cached-pinned-title.png')});
   await expect(page.getByRole('heading',{name:rawName,exact:true})).toHaveCount(0);await ensureMatchMenuClosed(page);
   await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
   await expect.poll(()=>cachedName(page,gameId,1)).toEqual({id:gameId,version:1,name:rawName});
