@@ -31,7 +31,9 @@ test('public deletion instructions explain login, profile, confirmation and the 
   await expect(page.getByRole('heading',{name:'Delete your BuildPlay account',exact:true})).toBeVisible();
   await expect(page.getByRole('link',{name:'Open BuildPlay',exact:true})).toHaveAttribute('href','/portal');
   await expect(page.locator('ol')).toContainText('log in to the account you want to delete');
-  await expect(page.locator('ol')).toContainText('Open your profile');
+  await expect(page.locator('ol')).toContainText('your profile picture in the top bar');
+  await expect(page.locator('ol')).toContainText('“Account menu”');
+  await expect(page.locator('body')).toContainText('You have 24 hours to undo your request.');
   await expect(page.locator('ol')).toContainText('Confirm account deletion');
   await expect(page.getByRole('heading',{name:'How to undo a request',exact:true})).toBeVisible();
   await expect(page.locator('body')).toContainText('permanent deletion may take up to another hour');
