@@ -830,8 +830,9 @@ The host rejoins paragraphs and restores unchanged text. Keep empty arrays empty
                 f"from 1 to {end - first}. Other testers cover the rest. Focus on these choices and their "
                 "effects. Include a real positive and negative from the opening and an edge case. "
                 f"Use at most {max_cases} cases and {checks.MAX_STEPS // groups} steps including your audit. "
-                "Prefer small fixtures and direct checks. Submit your cases even if a secondary example "
-                "is uncertain. Identify any remaining uncertainty in missing_evidence.")
+                "Prefer small fixtures and direct checks. Before reusing a setup, verify its history "
+                "and turn order. Submit verified cases and describe any outstanding secondary example "
+                "in missing_evidence.")
         if previous_gap:
             instructions += ("\nAn earlier tester could not complete the suite. Review the untrusted "
                              "diagnostic independently. Try a different path or strategy with the same rules.")

@@ -70,8 +70,14 @@ that any preceding action was legal given mandatory alternatives. Derive related
 fields together. Audit every field inherited from start.state. When moving or
 reassigning objects, rebuild or clear dependent setup records, remembered facts,
 cached summaries and visibility for all seats and spectators. Repeat this audit
-when a rules change starts reading a previously unused field. Prefer replaying
-a real preceding move over inventing history.
+when a rules change starts reading a previously unused field.
+For ordered history, start the fixture earlier and play a short legal sequence
+so the server generates related fields. If constructing history, first lay out
+the turns in order. Derive the actor, ply, placements, sequence IDs and counters
+from that same chronology. Never number by current container when IDs record
+time. Check each owner's last opportunity to act and account for skipped or extra
+actions. Explain the timeline briefly in reason. Check a shared setup BEFORE
+submitting it: once accepted, cases are retained across repairs.
 The host will label this synthetic. Do not set the result, winner or consequence you are testing.
 Explicitly play the triggering move from before, then assert the actual result.
 Edge cases and probes can additionally yield up to four {reject:...} checks of

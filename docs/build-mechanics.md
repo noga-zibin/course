@@ -73,6 +73,11 @@ return after.ply === before.ply && after.state.board[4] === start.seat;
 
 An edge case can start with a single synthetic position. The tester copies the initial state, arranges the preconditions for a rare decision and supplies a short explanation. The first request has the form `yield {fixture:{state,seat,ply,reason}}`. The host checks the state schema, roster index, move count and reason. It constructs the turn from the roster and obtains the actual player view. An offered move must pass the real rules and UI replay. The test must check the consequence of that action.
 
+For ordered histories, prefer an earlier fixture and a short sequence of legal moves.
+When constructing a position directly, derive the actor, move count, sequence IDs
+and placements from the same timeline. Check when each owner could have acted.
+Explain the order in the fixture rationale before reusing the setup.
+
 The reviewer receives the test, the fixture label, setup excerpt and rationale. Review conservation, plausible turn order, legal choices and the independence of the assertion. A schema alone cannot establish that a position is possible. Report this evidence as a check of a transition under stated assumptions. Only forward play from an opening demonstrates reachability. Fixtures cannot replace normal positive cases, illegal-move rejection, walkthroughs, random play or guided scenarios. They stay in the isolated test subprocess and never change a match or the game package.
 
 ## UI verification and repairs
