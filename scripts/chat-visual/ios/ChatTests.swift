@@ -422,9 +422,10 @@ final class ChatTests: XCTestCase {
         let title = app.descendants(matching: .any).matching(
             NSPredicate(format: "label MATCHES[c] %@", "^tone([.]wav)?(, Actions Menu)?$")).firstMatch
         require(title, timeout: 90)
-        // On the landscape iPad the elapsed-time bubble can still be
-        // visible seven seconds after Quick Look exposes the filename.
-        Thread.sleep(forTimeInterval: profile == "wide" ? 12 : 7)
+        // On iPhone and landscape iPad the elapsed-time bubble can
+        // outlast the first seven seconds after the filename appears.
+        // Let it fade before the single full-screen capture.
+        Thread.sleep(forTimeInterval: profile == "ipad" ? 7 : 12)
         XCTAssertTrue(title.exists, "Quick Look closed before the audio capture")
         capture("07-audio-viewer", settle: 0)
     }
