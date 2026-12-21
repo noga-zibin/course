@@ -5,7 +5,7 @@ import {createUser,loginAs,showFully,stubEmptyInbox,uniqueName,selectDrawerItem}
 
 test.beforeEach(async({page},info)=>{
   page.setDefaultTimeout(10000);
-  if(/^(call recipient limits|unavailable inbox and thread|personal agent in chat retries)/.test(info.title))return;
+  if(/^(group options|recover from unavailable contact import|call recipient limits|unavailable inbox and thread|personal agent in chat retries)/.test(info.title))return;
   // Intentional server errors may open the real diagnostic consent dialog.
   const decline=page.getByRole('button',{name:/Don.t send/,exact:true});
   await page.addLocatorHandler(decline,async()=>{await decline.click();});
@@ -107,7 +107,7 @@ async function openRoom(page:Page,account:any,group=false,now=Date.now()){
   await expect(page.getByText('Join call',{exact:true})).toBeVisible();
 }
 
-test('group options, participant controls and report outcomes',async({page,request})=>{
+test('group options, participant controls and report outcomes',async({page,request},info)=>{
   let reports=0;
   await page.route('**/users/me/safety-reports',route=>route.fulfill({status:++reports===1?400:200,json:{}}));
   await openRoom(page,await createUser(request,uniqueName('Group member')),true);
@@ -115,10 +115,16 @@ test('group options, participant controls and report outcomes',async({page,reque
   await expect(page.getByText('Participants',{exact:true})).toBeVisible();
   await page.getByRole('textbox',{name:'Group name'}).fill('Weekend chat');
   await page.getByRole('button',{name:'Report abuse'}).first().click();
-  await page.getByRole('button',{name:'Harassment',exact:true}).click();
-  await expect(page.getByText('Report could not be sent. Please email support.')).toBeVisible();
+  await page.getByRole('button',{name:'Harassment',exact:true}).click()
+    .then(()=>page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor());
+  await page.screenshot({path:info.outputPath('report-diagnostics.png')});
+  await declineDiagnostics(page);
+  await expect(page.getByText('Report could not be sent. Please email support.')).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Other',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('report-failed.png')});
   await page.getByRole('button',{name:'Other',exact:true}).click();
-  await expect(page.getByText('Report queued for review.')).toBeVisible();
+  await expect(page.getByText('Report queued for review.')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('report-queued.png')});
 });
 
 for(const mode of ['Audio','Video']){
@@ -448,8 +454,12 @@ test('recover from unavailable contact import, failed recipient list and unknown
   await button('Retry').click();
   await expect(failure).toBeHidden();
   await expect(button('Import Google contacts')).toBeEnabled();
-  await button('New chat').click();
-  await expect(page.getByText('People unavailable')).toBeVisible();
+  await button('New chat').click()
+    .then(()=>page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor());
+  await declineDiagnostics(page);
+  await expect(page.getByText('People unavailable')).toBeInViewport({ratio:1});
+  await expect(button('Retry')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('people-unavailable.png')});
   retry=true;
   await button('Retry').click();
   await expect(page.getByText('Sam Example')).toBeVisible();

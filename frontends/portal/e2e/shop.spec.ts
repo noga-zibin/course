@@ -291,7 +291,14 @@ test('shop backgrounds preview safely and saved looks survive reload before expl
     applied++;wallet={token_balance:425,owned_cosmetic_ids:['background-woodland'],equipped_cosmetic_ids:['background-woodland']};return route.fulfill({json:wallet});
   });
   await page.goto('/portal#store').then(()=>waitForStoreArt(page));
-  await page.getByRole('button',{name:'Backgrounds',exact:true}).click();
+  // Finish decoding the first row before the click checkpoint, even on
+  // a cold cache. The cards can be laid out while their artwork is blank.
+  await page.getByRole('button',{name:'Backgrounds',exact:true}).click().then(async()=>{
+    const cards=page.locator('[data-testid^="store-item-background-"]');
+    await expect(cards).toHaveCount(25);
+    await Promise.all(Array.from({length:5},(_,i)=>
+      cards.nth(i).locator('img').first().evaluate((image:HTMLImageElement)=>image.decode())));
+  });
   await expect(page.getByRole('heading',{name:'Profile backgrounds',exact:true})).toHaveCount(0);
   await expect(page.locator('[data-testid^="store-item-background-"]')).toHaveCount(25);
   for(const tier of ['Common','Uncommon','Rare','Super Rare','Legendary'])await expect(page.getByRole('button',{name:`${tier} (5)`,exact:true})).toBeVisible();
