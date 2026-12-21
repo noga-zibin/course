@@ -147,18 +147,50 @@ path.write_text(path.read_text().replace('new PortalApi(p.baseUrl,()=>p.locale)'
 path=portal/'src/ui/BugReporter.tsx'
 path.write_text(path.read_text().replace('function BugReportForm(', 'export function BugReportForm('))
 shutil.copy(here/'service.ts',portal/'service.ts')
-# Show the real call controls in the connecting state without asking the
-# runner for camera/microphone permission or making signaling requests.
+# Keep the two connecting screens. Subsequent actions have two participants
+# with synthetic camera surfaces. Exercise the real WebView placement and
+# native profile overlay without a network, camera, microphone or signaling.
 path=portal/'src/ui/CallOverlay.tsx'
 data=path.read_text().replace("require('../../../../static/shared/call-engine.js')",
-    "({start:()=>({mute(){},camera(){},close(){}})})")
+    """({start:({changed,onConnectionStatus})=>{
+      if(globalThis.reviewConnected){changed({sample:null,peer:null});onConnectionStatus('connected');}
+      return {mute(){},camera(enabled){globalThis.reviewCamera=enabled;},close(){}};
+    }})""")
+assert 'globalThis.reviewConnected' in data
 path.write_text(data)
+paint="linear-gradient(145deg,#195962 50%,#27517b 50%)"
+path=portal/'src/platform/call-media.tsx'
+path.write_text(path.read_text().replace("objectFit:'cover'", "objectFit:'cover',background:local&&!globalThis.reviewCamera?'black':'"+paint+"'"))
+html=Path('static/call-media.html').read_text()
+html=re.sub(r'<meta http-equiv=.*$', '', html,flags=re.M)
+html=re.sub(r'<script.*?</script>', '', html)
+media=Path('static/shared/native-call.js').read_text()
+media=re.sub(r'const video=tile.firstElementChild;.*$', "if(options.video)tile.firstElementChild.style.background='"+paint+"';", media,flags=re.M)
+assert paint in media
+media=media.replace('position();}',"""position();
+  if(layout.nativeLabels&&tiles.size===2&&[...tiles.values()].every(tile=>tile.lastElementChild.hidden&&tile.offsetWidth>0))
+    requestAnimationFrame(()=>requestAnimationFrame(()=>post({type:'painted',compact:layout.compact})));
+  }""")
+assert "type:'painted'" in media
+markup={}
+for mode in ('connecting','connected'):
+    stub="window.BuildPlayCall={start(o){"+("o.changed({sample:{},peer:{}});" if mode=='connected' else "")+"return {close(){},mute(){},camera(enabled){document.querySelector('video').style.background=enabled?'"+paint+"':'black';}}}};"
+    markup[mode]={'html':html.replace('</body>', '<script>'+stub+media+'</script></body>')}
+(portal/'media.json').write_text(json.dumps(markup))
 path=portal/'src/ui/CallOverlay.native.tsx'
 data=path.read_text()
-start=data.index('<WebView<object> ref=')
-end=data.index('/>',start)
-data=data[:start]+'<View style={{flex:1}}'+data[end:]
+data=re.sub(r'source=\{\{uri:url\}\} originWhitelist=.*$',"""source={require('../../media.json')[globalThis.reviewConnected?'connected':'connecting']} originWhitelist={['*']}""",data,flags=re.M)
+data=data.replace("if(Platform.OS==='android'){","if(false){")
+data=data.replace("if(msg.type==='ready'){","if(msg.type==='painted'){globalThis.reviewPainted=msg.compact;return;}if(msg.type==='ready'){")
 data=data.replace('void api.request(\'DELETE\',path,undefined,account).catch(()=>{});','void 0;')
+assert 'reviewConnected' in data and 'reviewPainted' in data and "if(false){" in data
+path.write_text(data)
+path=portal/'src/ui/CallIdentity.tsx'
+data=path.read_text().replace('return <PlayerIdentity','''React.useLayoutEffect(()=>{
+    if(profile?.frame==='frame-tide'&&profile?.background&&label==='Ada')globalThis.reviewIdentity=compact;
+  },[profile,compact,label]);
+  return <PlayerIdentity''')
+assert 'reviewIdentity' in data
 path.write_text(data)
 # Avoid live requests inside the in-app reader. The same HTML from our
 # disposable backend is served to WebKit and embedded in the native WebView.

@@ -1,5 +1,6 @@
 // In-memory service results shared by all three UI runtimes.
 import {SHOP_COLLECTIONS} from './src/ui/shop-collections';
+import backgrounds from './visual-backgrounds.json';
 import animals from './animals.json';
 import starter from './src/core/bundled-tictactoe.json';
 export const id='f'.repeat(32);
@@ -67,7 +68,8 @@ export function services(state){
     loadSavedContacts:async()=>{if(state==='people-failed')throw Error('Unavailable');},
     async messengerRequest(method,path,body){
       if(path==='/messenger/people')return users;
-      if(path.startsWith('/users?'))return person;
+      if(path.startsWith('/users?'))return state==='video'||state==='audio'
+        ?person.map(row=>({...row,background:backgrounds[0].uri})):person;
       if(path.endsWith('/info'))return active;
       if(path==='/messenger/call-history')return {calls:body.calls.map(call=>{
         if(state==='calls-missed'&&call.room===room.id)return {outcome:'unanswered'};

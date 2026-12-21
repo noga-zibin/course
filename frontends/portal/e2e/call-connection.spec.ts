@@ -10,6 +10,9 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
   const now=Date.now();
   const item={id:randomUUID(),sender:me.id,room,kind:'video',text:'',stamp:now};
   await loginAs(page,me);
+  await page.route('**/users?ids=peer',r=>r.fulfill({json:[{id:'peer',display_name:'Ada',
+    picture_url:'/static/backgrounds/sunny-meadow.png',frame:'frame-tide',
+    background:'/static/backgrounds/woodland.png',name_effect:'effect-sunset'}]}));
   await page.route('**/messenger/inbox*',r=>r.fulfill({json:{
     items:new URL(r.request().url()).searchParams.has('after')?[]:[item],older:null,
   }}));
@@ -33,7 +36,7 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
     };
   });
   const join=page.getByRole('button',{name:'Join call',exact:true});
-  const conversation=page.getByTestId('chat-layout').getByRole('button').filter({hasText:'Other caller'}).filter({hasText:'Video call'});
+  const conversation=page.getByTestId('chat-layout').getByRole('button').filter({hasText:'Ada'}).filter({hasText:'Video call'});
   await page.goto('/portal#chat='+room.id).then(async()=>{
     await expect(join).toBeInViewport({ratio:1});
     if(page.viewportSize()!.width>=820)await expect(conversation).toBeInViewport({ratio:1});
@@ -54,6 +57,11 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
   const pinned=(await day.boundingBox())!;
   const tiles=page.getByTestId('call-tile');
   await expect(tiles).toHaveCount(2);
+  const remote=tiles.filter({hasText:'Ada'});
+  await expect(remote.locator('.bp-name.effect-sunset')).toHaveText('Ada');
+  await expect(remote.getByTestId('cosmetic-frame-frame-tide')).toBeInViewport({ratio:1});
+  await expect(remote.getByTestId('player-picture')).toBeVisible();
+  await expect(remote.getByTestId('profile-backdrop-image')).toBeVisible();
   for(const tile of await tiles.all()){
     await expect(tile).toBeInViewport({ratio:1});
     expect((await tile.boundingBox())!.y).toBeGreaterThanOrEqual(pinned.y+pinned.height);

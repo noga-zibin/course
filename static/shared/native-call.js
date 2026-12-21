@@ -3,11 +3,17 @@
   const post=message=>window.ReactNativeWebView.postMessage(JSON.stringify(message));
   let next=0,session,options,layout={compact:false,positions:{}};
   function position(){
-    root.className=layout.compact?'compact':'';
+    // Older apps rely on the document's grid and plain text labels.
+    const placed=layout.compact||layout.nativeLabels;
+    root.className=placed?'compact':'';
     for(const [id,tile] of tiles){
       const point=layout.positions[id];
-      tile.style.left=layout.compact && point?point.x+'px':'';
-      tile.style.top=layout.compact && point?point.y+'px':'';
+      const native=layout.nativeLabels&&point;
+      tile.lastElementChild.hidden=!!native;
+      tile.style.width=native?point.width+'px':'';
+      tile.style.height=native?point.height+'px':'';
+      tile.style.left=placed && point?point.x+'px':'';
+      tile.style.top=placed && point?point.y+'px':'';
     }
   }
   function changed(streams){

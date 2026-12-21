@@ -103,6 +103,10 @@ export default function Paired(){
         globalThis.reviewRecord=node=>{history=node;};
         let roster=false, callControls=false;
         globalThis.reviewRoster=({nativeEvent:{layout}})=>{roster=layout.height>0;};
+        globalThis.reviewCamera=true;
+        globalThis.reviewConnected=(state==='audio'||state==='video')&&commands.length>0;
+        globalThis.reviewPainted=null;
+        globalThis.reviewIdentity=null;
         globalThis.reviewCallControls=height=>{callControls=height>8;};
         globalThis.reviewThread=false;
         globalThis.reviewPreviews=new Set();
@@ -232,6 +236,11 @@ export default function Paired(){
             await waitForLayout(()=>registered('Search people','Ada')&&registered('Select')&&
               !registered('Unblock'),'filtered recipient list');
           }
+        }
+        if(globalThis.reviewConnected){
+          const compact=commands.includes('Minimize');
+          await waitForLayout(()=>globalThis.reviewIdentity===compact&&
+            (Platform.OS==='web'||globalThis.reviewPainted===compact),'participant profile and media layout');
         }
         if(commands.includes('Search countries or regions=Canada')){
           await waitForLayout(()=>registered('Canada (+1)'),'Canadian calling code');

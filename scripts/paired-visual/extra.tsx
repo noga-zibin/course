@@ -119,7 +119,7 @@ export function Extra({state}){
   const value={p,notificationDelivery:{busy:false,status:{permission:'granted',enabled:true}},run:async task=>task(),openAccount:noop,notify:noop,navigate:noop,openGame:noop};
   return <Context.Provider value={value}>
     {state==='toolbar'?<GameToolbar account={account} baseUrl={p.baseUrl}/>:
-     state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Ada'}}}
+     state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Old name'}}}
        readyToPlay onParticipants={noop} hangup={noop} play={noop} onControlsHeight={globalThis.reviewCallControls} headerClearance={54}/>:
      state.startsWith('calls')?<Calls readable onCall={noop} onMessage={noop}/>:
      ['messages','thread','group','people-failed'].includes(state)?<Chats fill

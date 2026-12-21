@@ -788,7 +788,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     await openMatch(match.id,match);
   }} : undefined;
   // Minimized web tiles float above the transcript. Keep its pinned date readable.
-  const callHeaderClearance=headerHeight+insets.top+(Platform.OS==='web'&&fullChats?CHAT_DAY_HEIGHT:0);
+  const callHeaderClearance=headerHeight+insets.top+(fullChats?CHAT_DAY_HEIGHT:0);
   const overlays=<>
       {!loginRequired&&<>
         {!boardVisible&&<Dialog drawer instant drawerFooter={trustedItems} visible={matchMenuOpen} title={copyText('Menu')} onClose={onCloseMatchMenu} onDismiss={menuDismissed}>

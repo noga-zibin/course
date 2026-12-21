@@ -1,6 +1,6 @@
 import {usePlayerProfiles} from './usePlayerProfiles';
 import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH} from './ChatViewport';
-import {PlayerIdentity} from './PlayerIdentity';
+import {CallIdentity} from './CallIdentity';
 import React,{useEffect,useRef,useState} from 'react';
 import {Animated,PanResponder,View,useWindowDimensions} from 'react-native';
 import {Video} from '../platform/call-media';
@@ -15,7 +15,7 @@ export type CallOverlayProps = {call:Call; splitChat?:boolean; headerClearance:n
   hangup:(invitationEnded?:boolean)=>void;play:()=>void;onControlsHeight:(height:number)=>void};
 function Tile({stream,label,local,index,headerClearance,splitChat,video,profile}:{
   stream:any;label:string;local:boolean;index:number;headerClearance:number;splitChat:boolean;video:boolean;
-  profile:React.ComponentProps<typeof PlayerIdentity>['profile'];
+  profile:React.ComponentProps<typeof CallIdentity>['profile'];
 }) {
   const {width,height}=useWindowDimensions();
   const pos=useRef(new Animated.ValueXY()).current;
@@ -43,9 +43,7 @@ function Tile({stream,label,local,index,headerClearance,splitChat,video,profile}
     <View pointerEvents="none" style={video?{flex:1}:{position:'absolute',width:1,height:1,opacity:0}}>
       <Video stream={stream} local={local}/>
     </View>
-    {video?<Copy small numberOfLines={1}>{label}</Copy>:
-      <PlayerIdentity profile={profile} label={label} stacked singleLine size={32} profilePress={false}
-        style={{flex:1,justifyContent:'center',paddingHorizontal:4,gap:6}}/>}
+    <CallIdentity profile={profile} label={label} compact video={video}/>
   </Animated.View>;
 }
 
@@ -89,7 +87,7 @@ export function CallOverlay({call,splitChat=false,headerClearance,readyToPlay,on
     :status==='stalled'?copyText('Still trying to connect. Check your network or end the call and try again.')
     :copyText('Connecting…');
   const compact=minimized||!!p.selectedMatch;
-  const title=Object.entries(call.members).filter(([id])=>id!==me).map(([,n])=>n).join(', ');
+  const title=Object.entries(call.members).filter(([id])=>id!==me).map(([id,n])=>profileFor(id)?.display_name||n).join(', ');
 
   return <View pointerEvents={compact?'box-none':'auto'} style={{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:5,
     ...(compact?{}:{backgroundColor:colors.background,padding:18,paddingTop:64})}}>
@@ -99,13 +97,12 @@ export function CallOverlay({call,splitChat=false,headerClearance,readyToPlay,on
         minHeight:84,backgroundColor:colors.raised,borderRadius:18,overflow:'hidden'}}>
         {call.video?<View style={{flex:1}}><Video stream={stream} local={id===me}/></View>:
           <View style={{position:'absolute',width:1,height:1,opacity:0}}><Video stream={stream} local={id===me}/></View>}
-        <PlayerIdentity profile={profileFor(id)} presence={id} singleLine
-          label={id===me?'You':profileFor(id)?.display_name||call.members[id]||''}
-          size={call.video?28:40} style={{padding:6,...(!call.video&&{flex:1})}}/>
+        <CallIdentity profile={profileFor(id)} presence={id} compact={false} video={call.video}
+          label={id===me?'You':profileFor(id)?.display_name||call.members[id]||''}/>
       </View>)}
       </View></>}
 
-    {compact&&entries.map(([id,stream],i)=><Tile key={id} splitChat={splitChat} video={call.video} profile={profileFor(id)} stream={stream} local={id===me} label={id===me?'You':call.members[id]||'Participant'} index={i} headerClearance={headerClearance}/>)}
+    {compact&&entries.map(([id,stream],i)=><Tile key={id} splitChat={splitChat} video={call.video} profile={profileFor(id)} stream={stream} local={id===me} label={id===me?'You':profileFor(id)?.display_name||call.members[id]||'Participant'} index={i} headerClearance={headerClearance}/>)}
     <View testID="call-controls" onLayout={({nativeEvent:{layout}})=>onControlsHeight(layout.height+8)}
       style={{position:'absolute',bottom:8,alignSelf:'center',maxWidth:'100%',padding:6,borderRadius:14,backgroundColor:colors.surface}}>
       {compact&&status==='stalled'&&<Copy>{label}</Copy>}

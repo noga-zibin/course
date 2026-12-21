@@ -1,4 +1,6 @@
-import {PresenceDot} from './Presence';
+import {CallIdentity} from './CallIdentity';
+import {usePlayerProfiles} from './usePlayerProfiles';
+import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH} from './ChatViewport';
 import React,{useEffect,useRef,useState} from 'react';
 import {PanResponder,PermissionsAndroid,Platform,View,useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -8,10 +10,10 @@ import {ApiError,PortalApi} from '../core/api';
 import {useApp} from './context';
 import {Button,Copy,Row,Title,colors} from './components';
 import type {CallOverlayProps} from './CallOverlay';
-import {copyText} from '../platform/i18n';
+import {getDirection,copyText} from '../platform/i18n';
 
 type Point={x:number;y:number};
-function DragTarget({label,point,move}:{label:string;point:Point;move:(p:Point)=>void}){
+function DragTarget({label,point,move,children}:{label:string;point:Point;move:(p:Point)=>void;children:React.ReactNode}){
   const live=useRef({point,move});live.current={point,move};
   const responder=React.useMemo(()=>{
     let start:Point;
@@ -20,11 +22,15 @@ function DragTarget({label,point,move}:{label:string;point:Point;move:(p:Point)=
       onPanResponderMove:(_,g)=>live.current.move({x:start.x+g.dx,y:start.y+g.dy})});
   },[]);
   return <View accessibilityLabel={label} {...responder.panHandlers}
-    style={{position:'absolute',left:point.x,top:point.y,width:110,height:94}}/>;
+    style={{position:'absolute',left:point.x,top:point.y,width:110,height:94,borderRadius:14,overflow:'hidden',justifyContent:'flex-end'}}>
+    {children}
+  </View>;
 }
 
-export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onControlsHeight}:CallOverlayProps){
+export function CallOverlay({call,splitChat=false,headerClearance,readyToPlay,onParticipants,hangup,play,onControlsHeight}:CallOverlayProps){
   const {p,notify}=useApp(),account=p.account!,me=account.canonical_user_id||account.id;
+  const profileFor=usePlayerProfiles(Object.keys(call.members),true);
+  const name=(id:string)=>id===me?'You':profileFor(id)?.display_name||call.members[id]||'Participant';
   const browser=useRef<WebView<object>>(null),disposed=useRef(false),started=useRef(false);
   const invitationEnded=useRef(false);
   const path=`/messenger/rooms/${call.room}/calls/${call.id}`;
@@ -38,17 +44,35 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
   const top=insets.top+matchDockSize(width,insets,!!p.selectedMatch).height+8;
   const [controls,setControls]=useState(0);
   const compact=minimized||!!p.selectedMatch;
+  // Both the native label and the media document use these same bounds.
+  // The WebView handles media only and never needs the profile artwork.
+  const rtl=getDirection()==='rtl';
   const positions=React.useMemo(()=>{
-    const cols=Math.max(1,Math.floor(area.width/116)),result:Record<string,Point>={};
+    const result:Record<string,Point&{width:number;height:number}>={};
+    const cols=Math.max(1,Math.floor((area.width-(splitChat?CHAT_INBOX_WIDTH:0))/116));
+    const startY=Math.max(4,headerClearance-top+(splitChat?CHAT_BAR_HEIGHT+8:4));
+    const rows=Math.ceil(ids.length/2);
+    const available=Math.max(0,area.height-controls-84);
+    const width=Math.floor(Math.max(0,area.width-24)*(ids.length===1?0.94:0.46));
+    const height=Math.floor(Math.min(available*.4,Math.max(0,(available-10*(rows-1))/Math.max(1,rows))));
     ids.forEach((id,i)=>{
-      const pos=offsets[id]||{x:4+(i%cols)*116,y:4+Math.floor(i/cols)*100};
-      result[id]={x:Math.max(0,Math.min(area.width-110,pos.x)),y:Math.max(0,Math.min(area.height-controls-94,pos.y))};
-    });return result;
-  },[area,ids,offsets,controls]);
+      if(!compact){
+        const lastAlone=i===ids.length-1&&i%2===0;
+        result[id]={width,height,x:Math.round((area.width-width)/2+(lastAlone?0:(i%2-.5)*(width+10))),
+          y:Math.round(80+(available-rows*height-10*(rows-1))/2+Math.floor(i/2)*(height+10))};
+        return;
+      }
+      const x=4+(i%cols)*116;
+      const pos=offsets[id]||{x:splitChat&&!rtl?area.width-110-x:x,y:startY+Math.floor(i/cols)*100};
+      result[id]={width:110,height:94,x:Math.max(0,Math.min(area.width-110,pos.x)),
+        y:Math.max(0,Math.min(area.height-controls-94,pos.y))};
+    });
+    return result;
+  },[area,ids,offsets,controls,splitChat,headerClearance,top,compact,rtl]);
   function dispatch(value:object){
     browser.current?.injectJavaScript('window.buildPlayMedia?.('+JSON.stringify(value)+');true;');
   }
-  useEffect(()=>{dispatch({type:'layout',compact,positions});},[compact,positions]);
+  useEffect(()=>{dispatch({type:'layout',compact,positions,nativeLabels:true});},[compact,positions]);
   useEffect(()=>{disposed.current=false;return()=>{
     disposed.current=true;
     void api.request('DELETE',path,undefined,account).catch(()=>{});
@@ -100,11 +124,19 @@ export function CallOverlay({call,readyToPlay,onParticipants,hangup,play,onContr
         onMessage={e=>{void receive(e.nativeEvent.data).catch(error=>{notify(error.message);leave();});}}/>
     </View>
     {!compact&&<View pointerEvents="none" style={{paddingHorizontal:18,paddingTop:4,maxHeight:'28%',overflow:'hidden'}}>
-      <Row>{Object.entries(call.members).filter(([id])=>id!==me).map(([id,name])=><Row key={id}><PresenceDot id={id}/><Title>{name}</Title></Row>)}</Row>
+      <Title>{Object.keys(call.members).filter(id=>id!==me).map(name).join(', ')}</Title>
       <Copy muted>{ids.length>1?(call.video?'Video call':'Audio call'):ids.length?'Waiting for others to join…':'Connecting…'}</Copy>
     </View>}
-    {compact&&ids.map(id=><DragTarget key={id} label={'Move '+(id===me?'your video':call.members[id])}
-      point={positions[id]} move={pos=>setOffsets(v=>({...v,[id]:pos}))}/>)}
+    {ids.map(id=>{
+      const frame=positions[id];
+      const identity=<CallIdentity profile={profileFor(id)} presence={id} label={name(id)} compact={compact} video={call.video}/>;
+      return compact?<DragTarget key={id} label={'Move '+(id===me?'your video':name(id))}
+        point={frame} move={pos=>setOffsets(v=>({...v,[id]:pos}))}>{identity}</DragTarget>:
+        <View key={id} pointerEvents="box-none" style={{position:'absolute',left:frame.x,top:frame.y,
+          width:frame.width,height:frame.height,justifyContent:'flex-end',borderRadius:16,overflow:'hidden'}}>
+          {identity}
+        </View>;
+    })}
     {/* Explicit horizontal constraints let Yoga measure every wrapped row before bottom anchoring. */}
     <View onLayout={({nativeEvent:{layout}})=>{setControls(layout.height+8);onControlsHeight(layout.height+8);}}
       style={{position:'absolute',bottom:8,left:4,right:4,borderRadius:14,padding:5,backgroundColor:colors.surface}}>
