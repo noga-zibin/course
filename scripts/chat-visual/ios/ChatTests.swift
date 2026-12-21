@@ -88,7 +88,16 @@ final class ChatTests: XCTestCase {
                 print(app.debugDescription)
             }
         }
-        app.launch()
+        // run.sh already launched this installation. Don't let activate()
+        // silently start a replacement if the fixture crashed during setup.
+        let state = app.state
+        guard state == .runningForeground || state == .runningBackground ||
+              state == .runningBackgroundSuspended else {
+            XCTFail("Chat fixture stopped before the journey (state \(state.rawValue))")
+            return
+        }
+        if state != .runningForeground { app.activate() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
         XCUIDevice.shared.orientation = profile == "wide" ? .landscapeLeft : .portrait
         require(message, timeout: 60)
         if profile == "wide" {

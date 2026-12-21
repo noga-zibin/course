@@ -9,6 +9,13 @@ cp scripts/chat-visual/ios/{ChatTests.swift,project.yml} "$work/"
 printf '\nprivate let profile = "%s"\n' "$DEVICE" >> "$work/ChatTests.swift"
 (cd "$work" && xcodegen generate)
 result="$work/conversation.xcresult"
+# Start the freshly installed fixture once while the test runner builds.
+# On cold iPads XCTest can time out launching it before the first assertion.
+if ! xcrun simctl launch "$sim" edu.columbia.gameportal.starter; then
+  echo "Simulator failed to launch the chat fixture before XCTest" > shots/xctest-errors.log
+  xcrun simctl io "$sim" screenshot shots/failure.png || true
+  exit 1
+fi
 status=0
 xcodebuild -project "$work/ChatJourney.xcodeproj" -scheme ChatJourney -configuration Release \
   -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$work/build" \
