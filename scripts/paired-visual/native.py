@@ -149,7 +149,7 @@ def ios_frame(index, result):
                 image.close()
                 continue
             result['failure']=result.get('failure') or 'iOS notification still visible'
-        # Shared simulator experiment. Once the frame is frozen and any
+        # On shared simulators, once the frame is frozen and any
         # banner has cleared, overlap ONLY the next render with PNG encoding
         # and checks on this in-memory image. A restart clears both tickets.
         if (os.getenv('SIMULATOR') and index+1 < len(keys) and

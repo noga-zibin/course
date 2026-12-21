@@ -31,7 +31,14 @@ def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
     review = (workflows / "post-release-visuals.yml").read_text()
     assert "needs: [paired, chat, sheets, compare]" in review
     assert "matched_sizes: true" in review and "sizes: all" in review
-    assert "inputs.benchmark && inputs.share_simulators" in review
+    for flag in ("share_simulators", "xctest"):
+        assert re.search(rf"^      {flag}:\n        description: .+\n        type: boolean\n        default: true$", review, re.M)
+    assert review.count("if: inputs.share_simulators") == 2
+    assert "prepared_bundle: ${{ inputs.share_simulators }}" in review
+    assert "prepared_chat: ${{ inputs.share_simulators }}" in review
+    assert "xctest: ${{ inputs.share_simulators && inputs.xctest }}" in review
+    assert "benchmark_build: ${{ inputs.benchmark && inputs.share_simulators && inputs.benchmark_build || '' }}" in review
+    assert review.count("inputs.benchmark_build") == 1
     assert "needs: [paired, chat]" in review.split("\n  sheets:\n")[1].split("\n  compare:\n")[0]
     assert "needs: [paired, chat]" in review.split("\n  compare:\n")[1]
     for name in ("paired-visual", "chat-visual", "paired-sheets", "visual-expect"):
@@ -41,7 +48,7 @@ def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
         assert "Post-release visual warning" in child
 
 
-def test_xctest_benchmark_preserves_the_complete_chat_journey():
+def test_xctest_preserves_the_complete_chat_journey():
     chat = ROOT / "scripts/chat-visual"
     flow = (chat / "flow.yaml").read_text()
     swift = (chat / "ios/ChatTests.swift").read_text()
@@ -411,7 +418,7 @@ def test_post_release_timings_include_queue_and_distinguish_advisories(capsys):
     assert "5 of 23 jobs need review" in capsys.readouterr().out
 
 
-def test_shared_simulator_benchmark_still_requires_all_23_results(capsys):
+def test_shared_simulator_run_still_requires_all_23_results(capsys):
     spec = spec_from_file_location("timing", ROOT / "scripts/visual-expect/timing.py")
     timing = module_from_spec(spec)
     spec.loader.exec_module(timing)

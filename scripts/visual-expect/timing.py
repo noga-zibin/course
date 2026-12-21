@@ -44,7 +44,7 @@ def capture_results(jobs):
     fixture = by_name.get('fixtures / bundle')
     if not fixture or fixture['conclusion'] == 'skipped':
         return by_name
-    # The shared-simulator benchmark uses three fewer Mac jobs. Report
+    # The shared-simulator workflow uses three fewer Mac jobs. Report
     # each inventory separately and require both capture and upload. The
     # full device row already accounts for its queue and total runtime.
     by_name['paired / bundle'] = fixture

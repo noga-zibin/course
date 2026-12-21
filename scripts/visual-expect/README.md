@@ -15,21 +15,21 @@ A benchmark uses the same jobs and artifacts but never serves as a deployment
 receipt. The comparison jobs use the scenario order published by the bundle
 so they can run alongside the sheet generator. Both must finish.
 
-To benchmark three shared iOS simulators, append `-f share_simulators=true`
-to the benchmark command. Both flags are required. Each Mac runs the chat
-walkthrough, archives the evidence, uninstalls the app, and installs the
-paired inventory using the same compatible binary. The two exports are prepared
-in parallel. The second app checks the shared iPad orientation before deciding
-whether to rotate again. The three iOS inventory
-rows show time inside each device job. A missing capture or upload still
-requires review. Deployment runs keep separate simulators.
+Post-release and diagnostic runs default to one iOS simulator per size.
+Each Mac builds the XCTest driver during simulator boot, runs the complete
+chat walkthrough including keyboard geometry and AVKit checks, archives
+the evidence, then uninstalls the app. The paired screens run in a clean
+install using the same compatible native build. Both JS exports run in
+parallel. The landscape iPad verifies its orientation before reuse.
+The three iOS inventory rows show time inside the device jobs. A missing
+capture or upload still requires review.
 
-For an iOS driver experiment, add `-f xctest=true` to a shared benchmark.
-This runs the chat journey through XCTest directly, including explicit
-keyboard geometry checks and the separate AVKit timeline. The real actions,
-checkpoint names, fixtures and comparison rules stay the same. For a shorter
-driver diagnostic, dispatch chat-visual.yml with `matched_sizes=true` and
-`xctest=true`. Standalone diagnostics cannot count as full timing samples.
+For comparison, append `-f xctest=false` to use Maestro on shared simulators,
+or `-f share_simulators=false` to use the original separate Mac jobs with
+Maestro. The real actions, checkpoint names, fixtures and comparison rules
+stay the same. For a shorter driver diagnostic, dispatch chat-visual.yml
+with `matched_sizes=true` and `xctest=true`. Standalone diagnostics cannot
+count as full timing samples.
 
 For diagnostics only, a shared benchmark can also take
 `-f benchmark_build=PORTAL_APPS_RUN_ID` when the default binary is incompatible.

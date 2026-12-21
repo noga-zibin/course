@@ -1,7 +1,7 @@
 import XCTest
 
 // Use the same installed app, chat fixture, checkpoints and approved images
-// as flow.yaml. Only the driver changes in this benchmark.
+// as flow.yaml. Only the driver changes.
 final class ChatTests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "edu.columbia.gameportal.starter")
     private var split: Bool { profile != "iphone" }

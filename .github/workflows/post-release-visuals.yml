@@ -8,13 +8,13 @@ on:
         type: boolean
         default: false
       share_simulators:
-        description: Benchmark both suites on one simulator per size
+        description: Run both iOS suites on one simulator per size
         type: boolean
-        default: false
+        default: true
       xctest:
-        description: Benchmark the iOS walkthrough directly with XCTest
+        description: Use XCTest for chat on shared simulators
         type: boolean
-        default: false
+        default: true
       benchmark_build:
         description: Optional Portal apps ID for a shared benchmark with successful native builds
         type: string
@@ -29,20 +29,20 @@ permissions:
   actions: read
 
 jobs:
-  # In the experiment both capture workflows need the paired bundle. Pin
-  # chat to its same compatible simulator build, even during a new release.
+  # Pin both suites to the same compatible native build, even if a new
+  # Portal apps run finishes between the two exports.
   fixtures:
-    if: inputs.benchmark && inputs.share_simulators
+    if: inputs.share_simulators
     uses: ./.github/workflows/paired-visual.yml
     with:
       revision: ${{ inputs.revision }}
       bundle_only: true
-      benchmark_build: ${{ inputs.benchmark_build }}
+      benchmark_build: ${{ inputs.benchmark && inputs.share_simulators && inputs.benchmark_build || '' }}
 
   chat-fixtures:
     # Building the chat JS and media does not need the native app. Its
     # capture jobs use the build validated by fixtures once both finish.
-    if: inputs.benchmark && inputs.share_simulators
+    if: inputs.share_simulators
     uses: ./.github/workflows/chat-visual.yml
     with:
       revision: ${{ inputs.revision }}
@@ -56,7 +56,7 @@ jobs:
     with:
       revision: ${{ inputs.revision }}
       sizes: all
-      prepared_bundle: ${{ inputs.benchmark && inputs.share_simulators }}
+      prepared_bundle: ${{ inputs.share_simulators }}
       prepared_source: ${{ needs.fixtures.outputs.source }}
 
   chat:
@@ -66,8 +66,8 @@ jobs:
     with:
       revision: ${{ inputs.revision }}
       matched_sizes: true
-      prepared_chat: ${{ inputs.benchmark && inputs.share_simulators }}
-      xctest: ${{ inputs.benchmark && inputs.share_simulators && inputs.xctest }}
+      prepared_chat: ${{ inputs.share_simulators }}
+      xctest: ${{ inputs.share_simulators && inputs.xctest }}
       paired_source: ${{ needs.fixtures.outputs.source }}
 
   sheets:
