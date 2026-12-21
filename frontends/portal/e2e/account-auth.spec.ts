@@ -130,6 +130,52 @@ test('login providers keep a common icon column and centered labels when resized
   }
 });
 
+test('choosing a login method on a phone brings its fields and actions into view',async({page})=>{
+  await page.setViewportSize({width:375,height:740});
+  await verifiedSignInFixtures(page,[]);
+  await page.route('**/auth/config',route=>route.fulfill({
+    json:{google_client_id:'fixture-google-client',oauth_providers:['apple','github','discord'],email_login_enabled:true,phone_login_enabled:true},
+  }));
+  await page.goto('/');
+  const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  await expect(login.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+  for(const [method,action] of [['Email','Email me a sign-in link'],['Phone number','Send code'],['Guest','Continue as guest']]){
+    await login.getByRole('button',{name:'Continue with: '+method,exact:true}).click();
+    await expect(login.getByRole('button',{name:action,exact:true})).toBeInViewport({ratio:1});
+    await expect(login.getByRole('textbox')).toBeInViewport({ratio:1});
+  }
+});
+
+test('a sign-in link confirmation belongs only to the address that requested it',async({page})=>{
+  await verifiedSignInFixtures(page,[]);
+  const recipients:string[]=[];
+  let finish:()=>void;
+  const delayed=new Promise<void>(resolve=>{finish=resolve;});
+  await page.route('**/auth/email/magic/start',async route=>{
+    recipients.push(route.request().postDataJSON().email);
+    if(recipients.length===1)await delayed;
+    await route.fulfill({json:{expires_in_seconds:900}});
+  });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
+  const email=page.getByRole('textbox',{name:'Email',exact:true});
+  const send=page.getByRole('button',{name:'Email me a sign-in link',exact:true});
+  const sent=page.getByText(/Check your email for your sign-in link/);
+  await email.fill('first@example.test');
+  await send.click();
+  await expect.poll(()=>recipients.length).toBe(1);
+  await email.fill('corrected@example.test');
+  finish!();
+  await expect(send).toBeEnabled();
+  await expect(sent).toHaveCount(0);
+  await send.click();
+  await expect(sent).toBeVisible();
+  expect(recipients).toEqual(['first@example.test','corrected@example.test']);
+  await email.fill('another@example.test');
+  await expect(sent).toHaveCount(0);
+  await expect(send).toBeEnabled();
+});
+
 test('the homepage requires login, orders providers first and confirms guest signup',async({page,request})=>{
   await verifiedSignInFixtures(page,[]);
   await page.route('**/auth/config',route=>route.fulfill({

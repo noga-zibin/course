@@ -11,7 +11,7 @@ import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import {copyText,tokenCountLabel} from '../platform/i18n';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Image, Linking, Platform, Pressable, Text, View, useWindowDimensions} from 'react-native';
+import {Image, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions} from 'react-native';
 import {Button, Card, Choices, Copy, Dialog, Field, Notice, Row, Title, colors} from './components';
 import {BugGlyph} from './BugGlyph';
 import {NavigationGlyph} from './NavigationGlyph';
@@ -104,6 +104,8 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const narrowProfile=useWindowDimensions().width<360;
   const {p,openPlayerUrl}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
+  const loginScroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const revealMethod=useRef('');
   const [codeRequestError,setCodeRequestError]=useState('');
   const [editing,setEditing]=useState(false),[error,setError]=useState(''),[confirmLink,setConfirmLink]=useState<number|null>(null),[approvedLink,setApprovedLink]=useState<number|null>(null);
   const [unlink,setUnlink]=useState<{epoch:number;kind:string;identifier:string;description:string}|null>(null);
@@ -211,6 +213,15 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       setApprovedLink(null);
     });
   };
+  const requestEmailLink=()=>{
+    const guard=authGuard();
+    return act(async()=>{
+      guard();
+      await p.actions.request('POST','/auth/email/magic/start',{email:identifier.trim()});
+      guard();
+      setMagicSent(true);
+    },setCodeRequestError);
+  };
   const requestVerification=(delivery: 'sms' | 'call' = 'sms')=>{
     if(selected!=='phone'&&selected!=='email')return;
     const dialog=current.current.dialog,guard=authGuard(),value=identifier.trim();
@@ -297,7 +308,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     google:'Google',email:t('ui.auth.email','Email'),phone:t('ui.auth.phone','Phone number'),...OAUTH_PROVIDER_LABELS,
   };
   // Keep the same native modal open when logout switches it to required login.
-  return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required}
+  return <Dialog key={Platform.OS==='web'&&required?'required-login':'account'} visible={visible} instant={required} scrollRef={loginScroll}
     headerAction={required&&<Pressable accessibilityRole="button" accessibilityLabel={bugButtonLabel()}
       testID="bug-report-button" onPress={openBugReport}
       style={({pressed,focused}:any)=>({width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:8,
@@ -390,8 +401,24 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       {required&&providerButtons}
     </View>}
     {required&&savedAccounts}
-    {allowed&&methods.length>0&&<>
-      <Choices label={t('ui.auth.login_method','Continue with')} value={selected??''} options={methods} onChange={value=>{++revision.current;setMethod(value);setIdentifier('');setVerification('');setCode('');setError('');setCodeRequestError('');}}/>
+    {allowed&&methods.length>0&&<View style={{gap:18}} onLayout={event=>{
+      // Reveal the newly opened form once. Don't move it again as the player types.
+      if(!required||!selected||revealMethod.current!==selected)return;
+      revealMethod.current='';
+      const {y,height}=event.nativeEvent.layout;
+      const scroll=loginScroll.current,rev=revision.current;
+      scroll?.getNativeScrollRef()?.measure((_x,_y,_width,viewport)=>{
+        if(viewport&&revision.current===rev&&loginScroll.current===scroll){
+          scroll.scrollTo({y:Math.max(0,y+height-viewport+8),animated:false});
+        }
+      });
+    }}>
+      <Choices label={t('ui.auth.login_method','Continue with')} value={selected??''} options={methods} onChange={value=>{
+        ++revision.current;
+        revealMethod.current=required?value:'';
+        setMethod(value);setIdentifier('');setVerification('');setCode('');
+        setError('');setCodeRequestError('');setMagicSent(false);
+      }}/>
       {selected==='guest'&&(required?<Card testID="confirm-guest-login">
         {hasVerifiedLogin&&<Copy testID="verified-login-bonus">{bonusMessage}</Copy>}
         {guestForm}
@@ -400,7 +427,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       {(selected==='phone'||selected==='email')&&<>
         {selected==='phone'&&!verification&&<PhoneCountryPicker key={epoch} country={phoneCountry} locale={p.locale}
           onSelect={country=>{++revision.current;setChosenPhoneRegion({epoch,country});setCodeRequestError('');}}/>}
-        <Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');}} hint={selected==='phone'&&!verification?(callingCode
+        <Field label={selected==='phone'?t('ui.auth.phone','Phone number'):t('ui.auth.email','Email')} value={identifier} onChangeText={value=>{++revision.current;setIdentifier(value);setCodeRequestError('');setMagicSent(false);}} hint={selected==='phone'&&!verification?(callingCode
         ?copyText('Local numbers use {v0}. For another country, include + and the country code.',{v0:callingCode})
         :copyText('Choose a country or enter + and the country code.')):undefined} keyboardType={selected==='phone'?'phone-pad':'email-address'} autoComplete={selected==='phone'?'tel':'email'} autoCapitalize="none" editable={!verification}/>
         {codeRequestError&&<View testID="verification-request-error"><Notice error>{codeRequestError}</Notice></View>}
@@ -411,8 +438,12 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
             <Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>setCode(value.replace(/[^0-9]/g,''))} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
             <Button disabled={!code||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code,name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}))}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');}}>{selected==='phone'?`${t('ui.auth.phone','Phone number')} · ${copyText('Change')}`:copyText('Use another address or resend')}</Button></>}
       </>}
-    </>}
-    {allowed&&selected==='email'&&!reviewAddress&&<View style={{gap:10}}><Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>{magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>:<Button secondary disabled={!identifier.trim()||!p.network} onPress={()=>act(async()=>{await p.actions.request('POST','/auth/email/magic/start',{email:identifier.trim()});setMagicSent(true);})}>{copyText('Email me a sign-in link')}</Button>}</View>}
+      {selected==='email'&&!reviewAddress&&<View style={{gap:10}}>
+        <Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>
+        {magicSent?<Copy small>{copyText('Check your email for your sign-in link. It works once and expires in 15 minutes.')}</Copy>
+          :<Button secondary disabled={!identifier.trim()||!p.network} onPress={requestEmailLink}>{copyText('Email me a sign-in link')}</Button>}
+      </View>}
+    </View>}
     {!required && allowed && providerButtons.length > 0 && <View style={providerGroup}>{providerButtons}</View>}
     <Row>
       <Button secondary compact onPress={()=>setPrivacy(true)}>{t('ui.privacy.title','Privacy')}</Button>

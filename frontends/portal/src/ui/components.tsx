@@ -154,7 +154,7 @@ function DrawerBody({children,footer}:{children:ReactNode;footer?:ReactNode}) {
   </View>;
 }
 
-export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomClearance,drawer,scrollBody=true,fullScreen,hideHeader,headerAction,drawerFooter}: {title:string;children:ReactNode;onClose?:()=>void;wide?:boolean;avoidKeyboard?:boolean;bottomClearance?:number;drawer?:boolean;scrollBody?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode}) {
+export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomClearance,drawer,scrollBody=true,fullScreen,hideHeader,headerAction,drawerFooter,scrollRef}: {title:string;children:ReactNode;onClose?:()=>void;wide?:boolean;avoidKeyboard?:boolean;bottomClearance?:number;drawer?:boolean;scrollBody?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
   const web=Platform.OS==='web';
   const insets=useSafeAreaInsets();
   const fullScreenStyle:ViewStyle|false|undefined=fullScreen&&{
@@ -172,7 +172,7 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
       {!hideHeader&&<Row style={{justifyContent:'space-between',flexWrap:'nowrap'}}><Title small initialFocus={!!headerAction}>{title}</Title>{headerAction}{onClose&&<Button compact secondary label={copyText('Close dialog')} onPress={onClose}>×</Button>}</Row>}
       {scrollBody&&drawer?<DrawerBody footer={drawerFooter}>{children}</DrawerBody>:scrollBody
         // Extend the web scroll viewport around focus outlines without moving the controls.
-        ? <ScrollView testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled"
+        ? <ScrollView ref={scrollRef} testID={web?'portal-dialog-scroll':undefined} keyboardShouldPersistTaps="handled"
             style={web?{marginStart:-4}:undefined}
             contentContainerStyle={{gap:18,paddingBottom:10,paddingStart:web?4:undefined,paddingEnd:web?8:undefined}}>
             {children}
@@ -183,7 +183,7 @@ export function DialogContent({title,children,onClose,wide,avoidKeyboard,bottomC
   const shade=[styles.modalShade,drawer&&{direction:'ltr' as const,alignItems:'flex-start' as const,padding:0},fullScreen&&{padding:0},fullScreen&&hideHeader&&{backgroundColor:colors.background},!drawer&&bottomClearance?{paddingBottom:bottomClearance}:undefined];
   return avoidKeyboard&&Platform.OS!=='web'?<KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':'height'} style={shade}>{content}</KeyboardAvoidingView>:<View style={shade}>{content}</View>;
 }
-export function Dialog({visible,fixedBody,title,children,onClose,onDismiss,wide,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,drawerFooter}: {visible:boolean;fixedBody?:boolean;title:string;children:ReactNode;onClose?:()=>void;onDismiss?:()=>void;wide?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode}) {
+export function Dialog({visible,fixedBody,title,children,onClose,onDismiss,wide,reporting,instant,bottomClearance,drawer,fullScreen,hideHeader,headerAction,drawerFooter,scrollRef}: {visible:boolean;fixedBody?:boolean;title:string;children:ReactNode;onClose?:()=>void;onDismiss?:()=>void;wide?:boolean;reporting?:boolean;instant?:boolean;bottomClearance?:number;drawer?:boolean;fullScreen?:boolean;hideHeader?:boolean;headerAction?:ReactNode;drawerFooter?:ReactNode;scrollRef?:React.Ref<React.ComponentRef<typeof ScrollView>>}) {
   const id=useRef(Symbol('dialog')).current,captureView=useRef<React.ComponentRef<typeof View>>(null),report=useNativeBugReport();
   useLayoutEffect(()=>{if(visible&&!reporting)return registerDialog(id,captureView);},[visible,reporting,id]);
   // Web fade-out keeps focusable controls mounted after close, including when
@@ -193,7 +193,7 @@ export function Dialog({visible,fixedBody,title,children,onClose,onDismiss,wide,
     <NativeGestureRoot>
       <View ref={captureView} collapsable={false} style={{flex:1}}>
         <View style={{flex:1}} accessibilityElementsHidden={Boolean(report&&!reporting)} importantForAccessibility={report&&!reporting?'no-hide-descendants':'auto'}>
-          <DialogContent drawerFooter={drawerFooter} title={title} onClose={onClose} wide={wide} drawer={drawer} headerAction={headerAction}
+          <DialogContent scrollRef={scrollRef} drawerFooter={drawerFooter} title={title} onClose={onClose} wide={wide} drawer={drawer} headerAction={headerAction}
             avoidKeyboard={fixedBody||reporting||(fullScreen&&hideHeader&&Platform.OS==='ios')} scrollBody={!fixedBody&&!reporting&&!fullScreen}
             fullScreen={fullScreen} hideHeader={hideHeader} bottomClearance={bottomClearance}>{children}</DialogContent>
         </View>
