@@ -307,7 +307,7 @@ export default function Paired(){
           // Opening the inline warning expands the account card. Scroll past
           // the language and theme rows to include the decision and buttons.
           await delay(300);
-          globalThis.reviewDialog.scrollTo({y:270,animated:false});
+          globalThis.reviewDialog.current.scrollTo({y:270,animated:false});
         }
         // The first native WebView can need several seconds to start.
         // A presented header alone is not evidence that the document loaded.

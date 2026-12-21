@@ -109,12 +109,17 @@ for name in ['components','Daily','Badges','ContactSelection','AccountDialog','S
         data=data.replace(tier,tier+' onLayout={globalThis.reviewBadge(b.id)}')
     if name=='Store':
         data=data.replace('<TextInput accessibilityLabel=', '<ReviewInput accessibilityLabel=')
+    if name=='AccountDialog':
+        # The account form already owns the scroll ref it uses to reveal
+        # login controls. Observe that ref instead of replacing it.
+        account_scroll='scrollRef={loginScroll}'
+        assert data.count(account_scroll)==1
+        data=data.replace(account_scroll,'scrollRef={globalThis.reviewDialog=loginScroll}')
     if name=='components':
         # Capture the resting dialog without Android's fading scroll indicator.
-        assert data.count('<ScrollView testID={web?')==1
-        data=data.replace('<ScrollView testID={web?', """<ScrollView
-          showsVerticalScrollIndicator={Platform.OS!=='android'}
-          ref={node=>{if(node)globalThis.reviewDialog=node;}} testID={web?""")
+        dialog_scroll='<ScrollView ref={scrollRef}'
+        assert data.count(dialog_scroll)==1
+        data=data.replace(dialog_scroll,dialog_scroll+" showsVerticalScrollIndicator={Platform.OS!=='android'}")
         data=data.replace('<Modal visible=', '<ReviewModal visible=').replace('</Modal>', '</ReviewModal>')
         data=data.replace('<TextInput {...props}', '<ReviewInput {...props}')
     path.write_text("import {ReviewPressable,ReviewInput,ReviewModal} from '../../controls';\n"+data)
@@ -243,7 +248,7 @@ export function EntryState({state}){
 
 # Pin only the fixture data and corresponding calendar readers. Keep native
 # scheduling, network timeouts, measurement and animation clocks running.
-for relative in ('service.ts','extra.tsx','pairedCases.tsx','src/ui/Chats.tsx',
+for relative in ('service.ts','extra.tsx','pairedCases.tsx','src/ui/Chats.tsx','src/ui/ChatTranscript.tsx',
                  'src/ui/AccountDeletion.tsx','src/core/account-deletion.ts',
                  'src/ui/TurnClock.tsx','src/ui/Analytics.tsx'):
     path=portal/relative
