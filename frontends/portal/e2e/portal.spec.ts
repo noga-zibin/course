@@ -447,22 +447,22 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
     await expect.poll(()=>body.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
   }
   const remotePlay=page.getByTestId('history-play');
-  // Pause before an automatic screenshot can advance playback. The current
-  // SVG transition still runs to completion after the remote is paused.
-  await next.click().then(async()=>{
-    await expect(remotePlay).toHaveAccessibleName('Pause history');
-    await remotePlay.click().then(()=>painted(4));
-  });
+  // A separate awaited assertion inside the callback also gets a CI
+  // checkpoint. Pause in the same chain so it cannot capture a fading O
+  // or advance playback while taking the screenshot.
+  await next.click()
+    .then(()=>expect(remotePlay).toHaveAccessibleName('Pause history'))
+    .then(()=>remotePlay.click()).then(()=>painted(4));
   await expect(remotePlay).toHaveAccessibleName('Play history');
   await page.getByTestId('history-next').click().then(()=>painted(5));
   await remotePlay.click().then(()=>expect(remotePlay).toHaveAccessibleName('Pause history'));
-  await expect(caption).toHaveText(captions[6]!,{timeout:20000});
-  await painted(6);
+  await expect(caption).toHaveText(captions[6]!,{timeout:20000}).then(()=>painted(6));
   await next.click().then(()=>painted(7));await expect(caption).toHaveText('Match finished');
   await page.getByTestId('walkthrough-back').click().then(()=>painted(6));await expect(caption).toHaveText(captions[6]!);
   await page.getByTestId('walkthrough-back').click().then(()=>painted(6));
   await page.getByTestId('history-start').click().then(()=>painted(3));await expect(caption).toHaveText(captions[2]!);
-  await next.click();await page.getByTestId('history-end').click().then(()=>painted(6));await expect(caption).toHaveText(captions[6]!);
+  await next.click().then(()=>page.getByTestId('history-end').click()).then(()=>painted(6));
+  await expect(caption).toHaveText(captions[6]!);
   await page.setViewportSize({width:900,height:600});
   await expect(body).toHaveCount(0);
   await footer.scrollIntoViewIfNeeded();
