@@ -41,6 +41,11 @@ test('the mobile login dialog can send a bug report while signed out', async ({p
   await expect(page.getByTestId('bug-report-button')).toHaveCount(1);
   await bug.click();
   const report = page.getByRole('dialog', {name: 'Report a bug or feature request', exact: true});
+  const instructions = report.getByText('Describe what happened, what you expected, or the feature you would like.', {exact: true});
+  await expect(instructions).toBeInViewport({ratio: 1});
+  await expect(report.getByRole('img', {name: 'Screenshot captured before opening this report'})).toBeInViewport({ratio: 1});
+  await expect(report.getByRole('button', {name: 'Remove screenshot'})).toBeInViewport({ratio: 1});
+  await expect(report.getByRole('button', {name: 'Send report', exact: true})).toBeInViewport({ratio: 1});
   const description = 'Google sent me back to the login dialog.';
   await report.getByRole('textbox', {name: 'Bug or feature request'}).fill(description);
   const submitted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/bug-reports');
@@ -48,6 +53,7 @@ test('the mobile login dialog can send a bug report while signed out', async ({p
   await expect(report.getByText(/Allow BuildPlay to share this report/)).toBeVisible();
   await report.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect(report.getByRole('textbox',{name:'Bug or feature request'})).toHaveValue(description);
+  await expect(instructions).toBeInViewport({ratio: 1});
   await report.getByRole('button', {name: 'Send report', exact: true}).click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   const request = await submitted;

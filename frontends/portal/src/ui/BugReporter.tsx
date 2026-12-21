@@ -37,13 +37,17 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
   const sending=useRef(false);
   const layoutRecorded=useRef(false);
   const formScroll=useScrollAtEnd();
-  const {height}=useWindowDimensions();
+  const {height,width}=useWindowDimensions();
   const compactPreview=Platform.OS==='web'&&height<600;
   if(sent)return <View style={{gap:18}}><Notice>{sent.id?copyText("Thanks! Your report was sent."):copyText("Report saved on this device. It will send when you reconnect.")}</Notice>{sent.id&&<Copy small muted>{copyText("Report {v0}",{v0:sent.id})}</Copy>}<Button secondary onPress={()=>{onClose();onFeedback(p.account ? sent.id ?? '' : '');}}>{copyText("View conversation")}</Button><Button onPress={onClose}>{copyText("Close")}</Button></View>;
   const compactHeight=56;
+  // On narrow web dialogs the title and instructions wrap. Reserve room
+  // for both above the pinned composer before sizing the contained image.
+  const previewHeight=compactPreview?compactHeight:
+    Platform.OS==='web'&&width<530?Math.min(220,Math.floor(height*.9)-460):220;
   const thumbnail=screenshot&&includeImage&&<Image source={{uri:screenshot}}
     accessibilityLabel={copyText("Screenshot captured before opening this report")} resizeMode="contain"
-    style={{width:compactPreview?'30%':'100%',height:compactPreview?compactHeight:220,borderRadius:8,backgroundColor:'#10141f'}}/>;
+    style={{width:compactPreview?'30%':'100%',height:previewHeight,borderRadius:8,backgroundColor:'#10141f'}}/>;
   const toggle=screenshot&&<Button compact secondary onPress={()=>setIncludeImage(value=>!value)}>
     {copyText(includeImage?'Remove screenshot':'Restore screenshot')}
   </Button>;
