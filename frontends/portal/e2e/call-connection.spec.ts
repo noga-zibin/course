@@ -47,9 +47,11 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
   await expect(page.locator('video')).toHaveCount(2);
   const connecting=page.getByText('Connecting…',{exact:true});
   await expect(connecting).toBeVisible();
+  await page.screenshot({path:info.outputPath('call-connecting.png')});
   await page.clock.setFixedTime(now+20000);
   const warning=page.getByText('Still trying to connect. Check your network or end the call and try again.',{exact:true});
   await expect(warning).toBeVisible();
+  await page.screenshot({path:info.outputPath('call-stalled.png')});
   await page.getByRole('button',{name:'Minimize',exact:true}).click();
   await expect(warning).toBeInViewport({ratio:1});
   const day=page.getByTestId('chat-pinned-day');
@@ -69,12 +71,15 @@ test('early video tracks do not hide a stalled call and ICE recovery clears the 
   const end=page.getByRole('button',{name:'End call',exact:true});
   await expect(end).toBeEnabled();
   await expect(end).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('call-compact-stalled.png')});
   await page.evaluate(()=>{(window as any).peer.iceConnectionState='completed';});
   await expect(warning).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('call-compact-recovered.png')});
   await page.getByRole('button',{name:'Expand',exact:true}).click();
   const connected=page.getByTestId('expanded-call-status');
   await expect(connected).toHaveText('Video call');
   await expect(connected).toBeVisible();
+  await page.screenshot({path:info.outputPath('call-connected.png')});
   await page.evaluate(()=>{(window as any).peer.iceConnectionState='disconnected';});
   await expect(connecting).toBeVisible();
   await end.click().then(()=>expect(join).toBeInViewport({ratio:1}));

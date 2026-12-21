@@ -504,8 +504,11 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
   await page.route('**/users/me/store',route=>route.fulfill({json:{
     token_balance:120,equipped_cosmetic_ids:[id],owned_cosmetic_ids:[id],
   }}));
-  await page.goto('/portal#store');
   const card=page.getByTestId('store-item-'+id);
+  await page.goto('/portal#store').then(async()=>{
+    await card.getByRole('button',{name:'Take off',exact:true}).waitFor();
+    await card.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
+  });
   const takeOff=card.getByRole('button',{name:'Take off',exact:true});
   await takeOff.scrollIntoViewIfNeeded();
   await expect(takeOff).toBeInViewport({ratio:1});
@@ -649,7 +652,7 @@ test('a rejected report keeps its draft and can be resent without the image',asy
   await expect(login).toBeVisible();
 });
 
-test('Store retries milestone and collection rewards independently',async({page,request})=>{
+test('Store retries milestone and collection rewards independently',async({page,request},info)=>{
   await loginAs(page,await createUser(request,'Reward recovery'));
   const tier={id:'three-wins',name:'Win three games',target:3,progress:3,done:true,claimed:false,
     reward_tokens:0,reward_item_id:'avatar-animal-bat',reward_name:'Bat'};
@@ -672,34 +675,43 @@ test('Store retries milestone and collection rewards independently',async({page,
     await page.getByTestId('store-primary-tabs').getByRole('button',{name:'More',exact:true}).click();
     await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();
   };
-  await page.goto('/portal#store');
-  await page.locator('[data-testid^="store-item-avatar-"] img').first().evaluate((img:HTMLImageElement)=>img.decode());
+  // The failed milestone request triggers consent. Wait for both layers
+  // before the next interaction invokes the suite's dismissal handler.
+  await page.goto('/portal#store').then(async()=>{
+    await page.locator('[data-testid^="store-item-avatar-"] img').first().evaluate((img:HTMLImageElement)=>img.decode());
+    await page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor();
+  });
   await more('Milestone rewards');
   const retry=page.getByRole('button',{name:'Try again',exact:true});
   const error=page.getByText('Could not load rewards.',{exact:true});
   await showFully(retry);
   await expect(error).toBeInViewport({ratio:1});
   await expect(page.getByText('Milestones unavailable',{exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('milestone-error.png')});
   milestones=true;
   try{
     await retry.click();
     await showFully(page.getByTestId('store-rewards').getByText('Loading…',{exact:true}));
     await expect(error).toHaveCount(0);
+    await page.screenshot({path:info.outputPath('milestone-loading.png')});
   }finally{finishRetry();}
   const claim=page.getByTestId('store-pass-three-wins').getByRole('button',{name:'Claim reward',exact:true});
   await showFully(claim);
   await expect(claim).toBeEnabled();
   await expect(error).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('milestone-claim.png')});
   await more('Collections');
   const loading=page.getByTestId('store-collections').getByText('Loading reward…',{exact:true});
   try{
     await showFully(loading.first());
     await expect(loading.first()).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('collection-loading.png')});
   }finally{release();}
   const failed=page.getByText('Could not load collection rewards.',{exact:true});
   await showFully(retry);
   await expect(failed).toBeInViewport({ratio:1});
   await expect(page.getByText('Collections unavailable',{exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('collection-error.png')});
   collections=true;
   const response=page.waitForResponse(r=>r.url().endsWith('/users/me/store/collections')&&r.ok());
   await retry.click();
@@ -707,6 +719,7 @@ test('Store retries milestone and collection rewards independently',async({page,
   await expect(loading).toHaveCount(0);
   await expect(failed).toHaveCount(0);
   await showFully(page.getByTestId('store-collections').getByRole('button',{name:'Complete to unlock'}).first());
+  await page.screenshot({path:info.outputPath('collection-recovered.png')});
   await more('Milestone rewards');
   await showFully(claim);
   await expect(claim).toBeEnabled();

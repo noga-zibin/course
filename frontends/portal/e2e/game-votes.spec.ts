@@ -50,7 +50,8 @@ test('rate a game after a match, edit the vote and see the public rating on its 
   const gameId = await createGame(request, name);
   const player = await createUser(request, phone ? 'Leo' : 'Maya');
   await loginAs(page, player);
-  await page.goto(`/portal#game=${gameId}`);
+  await page.goto(`/portal#game=${gameId}`).then(() =>
+    expect(page.getByTestId('play-computer').getByRole('button', {name: 'Play against the computer', exact: true})).toBeEnabled());
 
   // Use a repeatable seat and practice seed for the rating journey.
   // The rules sandbox still plays the computer's moves.

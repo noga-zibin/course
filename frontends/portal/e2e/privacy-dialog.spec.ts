@@ -12,7 +12,7 @@ test.beforeEach(async({baseURL})=>{
 
 test('Privacy opens from the bottom of the profile and preserves the profile draft and page underneath',async({page,context,request},info)=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
-  await loginAs(page,await createUser(request,uniqueName('Privacy player')));
+  await loginAs(page,await createUser(request,'Privacy player'));
   await page.goto('/portal#local');
   await expect(page.getByRole('button',{name:'Privacy',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Preferences',exact:true})).toHaveCount(0);

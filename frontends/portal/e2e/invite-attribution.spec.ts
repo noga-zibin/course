@@ -4,7 +4,7 @@ import {verifiedSignInFixtures} from './auth-fixtures';
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Invite attribution checks require a disposable loopback server.');});
 async function lobby(request:APIRequestContext){
-  const host=await createUser(request,uniqueName('Invite host')),name=uniqueName('Invite game'),gameId=await createGame(request,name);
+  const host=await createUser(request,uniqueName('Invite host')),name=uniqueName('Multiplayer invitation game'),gameId=await createGame(request,name);
   const response=await request.post('/matches',{headers:{'X-User-Id':host.id,'X-User-Password':host.password},data:{game_id:gameId}});expect(response.ok(),await response.text()).toBeTruthy();return {host,name,match:await response.json()};
 }
 async function checkUnjoinedLobby(page:Page,code:string){
