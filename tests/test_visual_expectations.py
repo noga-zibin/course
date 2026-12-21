@@ -60,6 +60,19 @@ def test_xctest_preserves_the_complete_chat_journey():
     assert "XCUIScreen.main.screenshot()" in swift
 
 
+def test_xctest_cache_only_reuses_matching_test_products():
+    workflow = (ROOT / ".github/workflows/chat-visual.yml").read_text()
+    cache = workflow.split("- name: Reuse the exact XCTest driver")[1].split("      - if:")[0]
+    assert "path: ${{ runner.temp }}/chat-test/build/Build/Products\n" in cache
+    key = next(line for line in cache.splitlines() if "key:" in line)
+    for part in ("runner.arch", "steps.toolchain.outputs.build", "matrix.device", "hashFiles('scripts/chat-visual/ios/**')"):
+        assert part in key
+    assert "restore-keys" not in cache
+    driver = (ROOT / "scripts/chat-visual/ios/run.sh").read_text()
+    assert "xcodebuild test-without-building -xctestrun" in driver
+    assert 'simctl launch "$sim"' in driver
+
+
 def test_reference_inventory_covers_every_target():
     keys, stages = screens.inventory()
     expected = {screens.slug(key) for key in keys} | {"chat-" + stage for stage in stages}

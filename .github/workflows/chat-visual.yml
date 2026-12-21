@@ -156,6 +156,24 @@ jobs:
       - run: mv fixture/native bundle
       - if: startsWith(matrix.device, 'pixel')
         run: bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
+      - name: Identify the simulator test toolchain
+        if: inputs.xctest && inputs.matched_sizes && !startsWith(matrix.device, 'pixel')
+        id: toolchain
+        shell: bash
+        run: |
+          developer=${DEVELOPER_DIR:-$(xcode-select -p)}
+          if [[ -s "$developer/../version.plist" ]]; then
+            build=$(shasum -a 256 "$developer/../version.plist" | cut -d ' ' -f1)
+            echo "build=$build" >> "$GITHUB_OUTPUT"
+          fi
+      # The driver contains the device profile. Never cache the fixture app,
+      # JS, simulator data, test results or any screenshots.
+      - name: Reuse the exact XCTest driver
+        if: steps.toolchain.outputs.build != ''
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/chat-test/build/Build/Products
+          key: chat-driver-v1-${{ runner.arch }}-${{ steps.toolchain.outputs.build }}-${{ matrix.device }}-${{ hashFiles('scripts/chat-visual/ios/**') }}
       - if: ${{ !startsWith(matrix.device, 'pixel') }}
         env:
           DIRECT_XCTEST: ${{ inputs.xctest && inputs.matched_sizes }}

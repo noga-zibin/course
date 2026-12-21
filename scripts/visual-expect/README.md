@@ -16,7 +16,9 @@ receipt. The comparison jobs use the scenario order published by the bundle
 so they can run alongside the sheet generator. Both must finish.
 
 Post-release and diagnostic runs default to one iOS simulator per size.
-Each Mac builds the XCTest driver during simulator boot, runs the complete
+Each Mac restores the XCTest driver for its exact source, device, runner
+architecture and Xcode version or builds it during simulator boot. Only
+Xcode test products are cached. Each job installs a fresh app, runs the complete
 chat walkthrough including keyboard geometry and AVKit checks, archives
 the evidence, then uninstalls the app. The paired screens run in a clean
 install using the same compatible native build. Both JS exports run in

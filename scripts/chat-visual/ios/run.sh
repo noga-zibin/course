@@ -4,10 +4,21 @@ set -euo pipefail
 sim=$1
 case "$DEVICE" in iphone|ipad|wide) ;; *) exit 2 ;; esac
 work="$RUNNER_TEMP/chat-test"
+products="$work/build/Build/Products"
+destination="platform=iOS Simulator,id=$sim"
+plans=("$products"/*.xctestrun)
+driver_ready() {
+  [[ ${#plans[@]} == 1 && -s "${plans[0]}" &&
+     -x "$products/Release-iphonesimulator/ChatTests-Runner.app/ChatTests-Runner" ]]
+}
 runner=(xcodebuild -project "$work/ChatJourney.xcodeproj" -scheme ChatJourney -configuration Release
-  -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$work/build"
+  -destination "$destination" -derivedDataPath "$work/build"
   -parallel-testing-enabled NO)
 if [[ ${2:-} == build ]]; then
+  if driver_ready; then
+    echo "Reusing compiled chat driver for $DEVICE"
+    exit 0
+  fi
   # Use the published macOS bundle, including its adjacent setting presets.
   # Homebrew can fail its sandbox check while CoreSimulator is migrating.
   mkdir -p "$work"
@@ -24,6 +35,12 @@ if [[ ${2:-} == build ]]; then
   "${runner[@]}" build-for-testing
   exit 0
 fi
+# Xcode's generated test plan locates the runner relative to the products
+# directory. Always use this path, including on the first (uncached) run.
+if ! driver_ready; then
+  echo "No complete chat test runner in $products" >&2
+  exit 1
+fi
 result="$work/conversation.xcresult"
 # Start the freshly installed fixture once before attaching the test runner.
 # On cold iPads XCTest can time out launching it before the first assertion.
@@ -33,7 +50,8 @@ if ! xcrun simctl launch "$sim" edu.columbia.gameportal.starter; then
   exit 1
 fi
 status=0
-"${runner[@]}" -resultBundlePath "$result" test-without-building 2>&1 | tee "$work/xctest.log" || status=$?
+xcodebuild test-without-building -xctestrun "${plans[0]}" -destination "$destination" \
+  -parallel-testing-enabled NO -resultBundlePath "$result" 2>&1 | tee "$work/xctest.log" || status=$?
 if (( status != 0 )); then
   # The job log stays unavailable while the paired inventory runs. Ship
   # just the test errors with the frames, even if attachment export fails.
