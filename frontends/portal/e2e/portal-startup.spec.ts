@@ -101,9 +101,6 @@ test.describe('Installed Portal recovery', () => {
 
   test('a missing cached entry reloads the live page once and keeps the route and saved login', async ({page, request, context}, info) => {
     const user = await createUser(request, 'Installed player');
-    // Keep the recovered account's backdrop independent of concurrent games.
-    // The shell, service worker, missing entry and manifest still use the server.
-    await stubAccountCatalog(context);
     await page.goto('/portal?install').then(() => page.getByRole('dialog', {name: 'Log in', exact: true}).waitFor());
     await page.screenshot({path: info.outputPath('installed-login.png')});
     // Seed the previous release once. Neither navigation can recreate it.
@@ -128,11 +125,21 @@ test.describe('Installed Portal recovery', () => {
     page.on('request', request => {
       if (request.isNavigationRequest() && new URL(request.url()).pathname === '/portal') navigations++;
     });
-    const missing = page.waitForResponse(response => new URL(response.url()).pathname === stale);
-    const manifest = page.waitForResponse(response => new URL(response.url()).pathname === '/portal-entry.json');
-    await page.goto('/portal#browse', {waitUntil: 'commit'}).then(() => waitForAccountCatalog(page));
-    expect((await missing).status()).toBe(404);
-    expect((await manifest).ok()).toBe(true);
+    // Playwright routing disables Chromium's cache. Installing catalog routes
+    // before this navigation sends the worker down its network reload path,
+    // bypassing the stale shell entirely. Only stub after that shell commits.
+    const [missing, manifest, shell] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === stale),
+      page.waitForResponse(response => new URL(response.url()).pathname === '/portal-entry.json'),
+      page.goto('/portal#browse', {waitUntil: 'commit'}).then(async response => {
+        await stubAccountCatalog(context);
+        return response;
+      }),
+    ]);
+    expect(shell?.fromServiceWorker()).toBe(true);
+    expect(missing.status()).toBe(404);
+    expect(manifest.ok()).toBe(true);
+    await waitForAccountCatalog(page);
     await expect(page.locator('#root > *').first()).toBeVisible();
     await expect(page).toHaveURL(/\/portal#browse$/);
     await page.screenshot({path: info.outputPath('installed-recovered-catalog.png')});
