@@ -423,6 +423,10 @@ def main() -> None:
                 else:
                     ram_client.close()
 
+        # The slot manager exits via os._exit, which bypasses atexit.
+        from game_platform.resource_events import flush_limits
+        flush_limits()
+
     if args.slot_port:
         # A receipt is emitted only after the HTTP drain and successful flush.
         directory = Path("/run/buildplay-handoff")

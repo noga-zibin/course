@@ -1,5 +1,4 @@
 """Fixed-cardinality resource alerts for Cloud Logging and the daily review."""
-import atexit
 import logging
 import threading
 from collections import Counter
@@ -46,7 +45,7 @@ class LimitEvents:
 
 _events = LimitEvents()
 limit_hit = _events.record
-atexit.register(_events.flush)
+flush_limits = _events.flush
 
 
 def rejection(rule, status, detail):
