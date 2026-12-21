@@ -45,9 +45,10 @@ def test_xctest_benchmark_preserves_the_complete_chat_journey():
     chat = ROOT / "scripts/chat-visual"
     flow = (chat / "flow.yaml").read_text()
     swift = (chat / "ios/ChatTests.swift").read_text()
-    assert re.findall(r'^\s*- takeScreenshot: (\S+)$', flow, re.M) == re.findall(
-        r'^\s*capture\("([^"]+)"', swift, re.M
-    )
+    # The teardown diagnostic precedes the journey in source and runs only on failure.
+    assert re.search(r'if testRun\?\.hasSucceeded == false \{\s*capture\("failure", settle: 0\)', swift)
+    stages = re.findall(r'^\s*- takeScreenshot: (\S+)$', flow, re.M)
+    assert re.findall(r'^\s*capture\("([^"]+)"', swift, re.M) == ["failure", *stages]
     assert "keyboard.frame.minY" in swift and "app.frame.contains(control.frame)" in swift
     assert "XCUIScreen.main.screenshot()" in swift
 
