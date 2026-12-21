@@ -1,7 +1,7 @@
 import {expect, test, type Route} from '@playwright/test';
 import {expectPaintedMarks, expectTurnName, showFully, createGame, createUser, loginAs, uniqueName} from './helpers';
 
-test('Random opponent plays and rematches in viewable matches', async ({page, request}) => {
+test('Random opponent plays and rematches in viewable matches', async ({page, request}, info) => {
   const first = await createUser(request, uniqueName('First player'));
   const second = await createUser(request, uniqueName('Second player'));
   const gameId = await createGame(request, uniqueName('Random opponent game'));
@@ -37,6 +37,10 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
 
   await expectTurnName(page,second.display_name);
+  const board=page.getByTestId('game-stage').locator('svg').first();
+  await expect(board).toBeInViewport({ratio:1});
+  await expectPaintedMarks(page,0);
+  await page.screenshot({path:info.outputPath('random-opponent-opening.png')});
   for (const [index, cell] of [0, 3, 1, 4, 2].entries()) {
     const player = index % 2 ? first : second;
     const moved = await request.post(`/matches/${lobby.id}/moves`, {
@@ -45,8 +49,9 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
     });
     expect(moved.ok(), await moved.text()).toBeTruthy();
   }
-  await expect(page.getByTestId('finished-board-outcome')).toHaveText(/^You (won|lost)\b/);
-  await expectPaintedMarks(page,5);
+  await expect(page.getByTestId('finished-board-outcome')).toHaveText(/^You (won|lost)\b/)
+    .then(()=>expectPaintedMarks(page,5));
+  await page.screenshot({path:info.outputPath('random-opponent-result.png')});
   const rematchPath = `/matches/${lobby.id}/rematch`;
   const rematchRoute = (url: URL) => url.pathname === rematchPath;
   const blockRematchRead = (route: Route) => route.abort();
@@ -71,11 +76,14 @@ test('Random opponent plays and rematches in viewable matches', async ({page, re
   await expect(page).toHaveURL(/\/match\/[a-z]+$/);
   await expect(page).toHaveURL(new RegExp('/match/'+next.invite_code+'$'));
   await expect(page.getByTestId('finished-board-outcome')).toHaveCount(0);
-  await expect(page.getByTestId('game-stage').locator('svg').first()).toBeInViewport({ratio:1});
+  await expect(board).toBeInViewport({ratio:1});
   await expectPaintedMarks(page,0);
   const active=next.players.find((player:{player_index:number})=>next.turn_of_player_indices.includes(player.player_index));
   expect([first.id,second.id]).toContain(active.user_id);
   await expectTurnName(page,active.user_id===first.id?first.display_name:second.display_name);
+  // The new match can look identical to the first one. Keep evidence of
+  // its own opening board while the follow-up match read is still blocked.
+  await page.screenshot({path:info.outputPath('random-opponent-rematch.png')});
   await page.unroute(`**/matches/${next.id}`, blockRematchRead);
   expect((await request.get(`/matches/${next.id}`)).status()).toBe(200);
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
