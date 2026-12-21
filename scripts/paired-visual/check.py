@@ -6,7 +6,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory, advisory, slug
-from notice import PRE_ACTION, action_visible, has_contrast, picker_error, reactions_visible, stale_chat_frame, tablet_navigation_visible
+from notice import PRE_ACTION, action_visible, daily_reward_visible, has_contrast, picker_error, reactions_visible, stale_chat_frame, tablet_navigation_visible
 
 cases = json.loads(Path(__file__).with_name('cases.json').read_text())
 keys = [key for group in cases.values() for key in group]
@@ -56,6 +56,8 @@ def check_target(device):
                     key in ('platform-chat-games','platform-chat-games+Done','thread','group','thread+Emoji') and
                     not tablet_navigation_visible(image)):
                 failures.append(f'{folder.name}/{path.name}: missing Android taskbar below composer')
+            if key=='ready' and not daily_reward_visible(image):
+                failures.append(f'{folder.name}/{path.name}: daily reward controls not painted')
             if key=='platform-reactions' and not reactions_visible(image):
                 failures.append(f'{folder.name}/{path.name}: expected three visible reactions')
             if key in ('platform-edge-counted', 'platform-edge-streak') and stale_chat_frame(key, image):

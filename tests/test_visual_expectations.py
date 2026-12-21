@@ -381,6 +381,23 @@ def test_ios_achievements_requires_painted_progress(screen):
                     assert notice.stale_chat_frame(screen, image), size
 
 
+def test_daily_reward_requires_painted_controls_after_loading():
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    for size, (_, _, width, height, scale, _) in screens.LAYOUTS.items():
+        for platform in screens.PLATFORMS:
+            for state in ("ready", "loading", "claimed"):
+                path = screens.ROOT / "approved" / size / platform / (state + ".webp")
+                with Image.open(path) as image:
+                    assert notice.daily_reward_visible(image) == (state == "ready"), path
+                    frame = image.resize((width*scale, height*scale))
+                    assert notice.daily_reward_visible(frame) == (state == "ready"), path
+                    if size != "phone" and state == "ready":
+                        frame.paste("#10141f", (0, 735*scale, frame.width, frame.height))
+                        assert not notice.daily_reward_visible(frame), path
+
+
 def test_welcome_requires_the_dialog_below_the_daily_badge():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)

@@ -51,6 +51,22 @@ def picker_error(image, split=True):
                for y,n in enumerate(rows))
 
 
+def daily_reward_visible(image):
+    # A registered Claim action can precede the native paint. Its solid
+    # green button lies to the right of the milestones, below the streak.
+    # The phone crops the Play button, so require it only on wider screens.
+    scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
+    width = image.width // scale
+
+    def filled(left, top, right, bottom):
+        box = (left*scale, top*scale, right*scale, bottom*scale)
+        area = image.crop(box).convert('RGB').resize((right-left, bottom-top), Image.Resampling.BOX)
+        return sum(g > 130 and g > r and g > 2*b for r,g,b in area.getdata())
+
+    return (filled(width-110, 320, width, 620) > 1000 and
+            (width == 393 or filled(0, 735, 210, 950) > 3000))
+
+
 def stale_chat_frame(key, image):
     if key in ('platform-edge-counted', 'platform-edge-streak'):
         # A missing welcome dialog leaves only the green daily badge at
