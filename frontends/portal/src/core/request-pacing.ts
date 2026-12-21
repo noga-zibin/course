@@ -1,6 +1,6 @@
 // Share one clock across PortalApi instances for each server and transport.
 // Only combine adjacent reads with identical account and attribution headers.
-type Options = RequestInit & {headers: Record<string, string>; signal: AbortSignal};
+type Options = Omit<RequestInit, 'headers' | 'signal'> & {headers: Record<string, string>; signal: AbortSignal};
 type Pending = {
   path: string; options: Options; single: boolean;
   resolve: (response: Response) => void; reject: (error: unknown) => void;
