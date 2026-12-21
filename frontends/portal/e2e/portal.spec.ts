@@ -14,7 +14,7 @@ async function account(request:APIRequestContext,name:string){const response=awa
 async function restore(page:Page,user:any){await page.addInitScript(user=>{localStorage.setItem('game-platform.accounts.v1',JSON.stringify([user]));localStorage.setItem('game-platform.current-account.v1',user.id);},user);}
 async function game(request:APIRequestContext,name:string){const id=await createGame(request,name);const response=await request.get(`/games/${id}`);expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
 
-test('host controls and the offline starter game retain all eight languages without changing saves',async({page,request})=>{
+test('host controls and the offline starter game retain all eight languages without changing saves',async({page,request},info)=>{
   test.setTimeout(120000);
   const copy=(source:string,locale:string)=>locale==='en'?source:(sharedCopy as Record<string,Record<string,string>>)[source][locale];
   const locales=(await (await request.get('/i18n/locales')).json()).locales;
@@ -36,6 +36,8 @@ test('host controls and the offline starter game retain all eight languages with
     const entry=locales.find((item:any)=>item.code===locale),endonym=entry.native_name||entry.name||locale;
     const language=page.getByRole('button').filter({hasText:endonym});await language.last().click();
     await expect(page.locator('html')).toHaveAttribute('lang',locale);await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
+    // Each locale can fit the same layout while changing every label.
+    await page.screenshot({path:info.outputPath(`account-language-${locale}.png`)});
     await page.getByRole('button',{name:copy('Close dialog',locale),exact:true}).click();
     await expect(page.getByRole('button',{name:copy('Suggest a move',locale),exact:true})).toBeVisible();
     if(page.viewportSize()!.width>=1160){
@@ -48,6 +50,7 @@ test('host controls and the offline starter game retain all eight languages with
     }
     const cell=locale==='en'?'Cell {n}':fixture.translations[locale].client_strings.cell;
     await expect(page.getByRole('button',{name:cell.replace('{n}','1'),exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath(`board-language-${locale}.png`)});
     expect(await board!.evaluate(node=>node===document.querySelector('[data-testid="game-stage"] svg'))).toBe(true);
     await ensureMatchMenuOpen(page);
     for(const size of [{width:320,height:480},{width:480,height:320},{width:820,height:1180},{width:1180,height:820}]){
@@ -485,7 +488,7 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await expect(caption).toBeInViewport({ratio:1});
 });
 
-test('full localized instructions remain available between public turns, at game end and read-only replay',async({page,request})=>{
+test('full localized instructions remain available between public turns, at game end and read-only replay',async({page,request},info)=>{
   const created=await game(request,uniqueName('Instruction game'));await page.goto(`/portal#game=${created.id}`);
   const detailRules=page.getByTestId('game-detail-rules');
   await expect(detailRules).toHaveAttribute('aria-expanded','false');
@@ -509,6 +512,7 @@ test('full localized instructions remain available between public turns, at game
     .then(()=>expectPaintedMarks(page,1,walkthrough));
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[1].text]);
   await expect(caption).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('arabic-first-move.png')});
   await expect(page.getByTestId('walkthrough-stage')).toBeVisible();
   await page.getByTestId('walkthrough-exit').click();
   await selectDrawerItem(page,'account');await page.getByRole('button').filter({hasText:'English'}).last().click();
@@ -542,16 +546,21 @@ test('full localized instructions remain available between public turns, at game
   await expect(outcome).toHaveText('Player 1 won');
   await outcome.scrollIntoViewIfNeeded();
   await expect(outcome).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('instructions-finished-result.png')});
   const svg=await page.getByTestId('game-stage').locator('svg').first().elementHandle();
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_ui_rules);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();expect(await svg!.evaluate(node=>node===document.querySelector('[data-testid="game-stage"] svg'))).toBe(true);
   await ensureMatchMenuClosed(page);await page.getByRole('button',{name:'Previous move',exact:true}).click().then(()=>expectPaintedMarks(page,4));await expect(page.getByTestId('history-status')).toHaveText('Move 4 of 5');
+  // The replay differs from the finished board by one mark and the history bar.
+  await expect(page.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('instructions-read-only-replay.png')});
   await ensureMatchMenuOpen(page);
   await page.getByRole('button',{name:'How to play',exact:true}).click();await expect(page.getByTestId('game-instructions')).toContainText(created.game_logic_rules);
   await expect(page.getByTestId('game-stage').locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(outcome).toHaveText('Player 1 won');
   await showFully(outcome);
+  await page.screenshot({path:info.outputPath('instructions-replay-result.png')});
 });
 
 test('a delayed browser Back response cannot replace newer Matches navigation',async({page,request})=>{
@@ -806,10 +815,19 @@ test('bundled public-state game is playable offline without handoffs, persists, 
   await expect(saved.getByText('Saved in the cloud',{exact:true})).toBeInViewport({ratio:1});
 });
 
-test('a genuinely finished local draw stays translated offline in detail and match list',async({page,context})=>{
+test('a genuinely finished local draw stays translated offline in detail and match list',async({page,context},info)=>{
   await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
-  for(const [index,cell] of [1,2,3,5,4,6,8,7,9].entries()){
-    const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});await target.click().then(()=>expectPaintedMarks(page,index+1));await expect(target).toHaveCount(0);
+  const moves=[1,2,3,5,4,6,8,7,9];
+  for(const [index,cell] of moves.entries()){
+    const target=page.getByRole('button',{name:`Cell ${cell}`,exact:true});
+    await target.click().then(async()=>{
+      await expectPaintedMarks(page,index+1);
+      const next=moves[index+1];
+      if(next)await expect(page.getByRole('button',{name:`Cell ${next}`,exact:true})).toBeEnabled();
+      else await expect(page.getByRole('button',{name:'Play again',exact:true})).toBeVisible();
+    });
+    await expect(target).toHaveCount(0);
+    await page.screenshot({path:info.outputPath(`draw-move-${index+1}.png`)});
   }
   await ensureMatchMenuOpen(page);
   await expect(page.getByTestId('match-outcome')).toHaveText('Draw');
@@ -835,6 +853,7 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   await expect(outcome).toHaveText('Empate');
   await outcome.scrollIntoViewIfNeeded();
   await expect(outcome).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('offline-spanish-draw.png')});
   await page.goto('/portal#local');
   await expect(outcome).toHaveText('Empate');
   const remove=page.getByTestId('pass-local-matches').getByRole('button',{name:'Eliminar',exact:true});
