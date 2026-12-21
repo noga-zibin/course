@@ -165,17 +165,27 @@ test('the docked match remote frees the board in focus mode and its compact cont
     await expect(menuDialog).toBeVisible();
     await menuDialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   }
-  await expect(group).toHaveAttribute('data-match-controls','docked');
-  await drag(page,bug,180,220,isMobile);
+  for(const control of [bug,focus]){
+    await drag(page,control,180,220,isMobile);
+    await expect(group).toHaveAttribute('data-match-controls','docked');
+    expect(await group.boundingBox()).toEqual(initial);
+    await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
+  }
+  if(isMobile)await focus.tap();else await focus.click();
   await expect(group).toHaveAttribute('data-match-controls','focused');
   await expect(group.getByRole('button')).toHaveCount(2);
   await expect(menu).toHaveCount(0);
   await expect(group.getByTestId('match-back-button')).toHaveCount(0);
   await expect.poll(async()=>((await board.boundingBox())?.y??initialBoard.y)).toBeLessThan(initialBoard.y);
-  await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
-  const moved=await assertPair();expect(Math.abs(moved.y-initial.y)).toBeGreaterThan(30);
-  await drag(page,focus,page.viewportSize()!.width-1,page.viewportSize()!.height-1,isMobile);
-  await expect(focus).toHaveAccessibleName('Exit full screen');await assertPair();
+  const focusedBox=await assertPair();
+  expect(focusedBox.x).toBeCloseTo(initial.x);
+  expect(focusedBox.y).toBeCloseTo(initial.y);
+  for(const control of [focus,bug]){
+    await drag(page,control,page.viewportSize()!.width-1,page.viewportSize()!.height-1,isMobile);
+    await expect(focus).toHaveAccessibleName('Exit full screen');
+    expect(await group.boundingBox()).toEqual(focusedBox);
+    await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toHaveCount(0);
+  }
   for(const viewport of [{width:844,height:390},{width:320,height:480}]){
     await page.setViewportSize(viewport);
     await expect.poll(async()=>{const box=(await group.boundingBox())!;return box.x>=0&&box.y>=0&&box.x+box.width<=viewport.width&&box.y+box.height<=viewport.height;}).toBe(true);
@@ -202,11 +212,6 @@ test('the docked match remote frees the board in focus mode and its compact cont
       return Math.max(Math.abs(floating.x-dock.x),Math.abs(floating.y-dock.y));
     }).toBeLessThan(1);
   }
-  // The restored dock origin overlaps the title on the 320px board.
-  // Keep that position check above, then move clear for the report.
-  await drag(page,focus,290,450,isMobile);
-  await expect.poll(async()=>(await group.boundingBox())!.y).toBeGreaterThan(400);
-  await assertPair();
   await expect(focus).toBeInViewport({ratio:1});
   if(isMobile)await bug.tap();else await bug.click();
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeInViewport({ratio:1});

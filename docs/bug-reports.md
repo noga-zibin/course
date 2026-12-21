@@ -6,9 +6,8 @@ keeps the icon out of the way. Each match starts with a top row containing
 the bug icon, Full screen, match menu and history controls. The row reserves space
 above the board. Its status shows whose turn it is, when the match is finished,
 or the move number during replay. End returns to the live position, and history
-controls are disabled when they have no effect. Drag the bug button or use Full screen
-to free that space for the board. The floating control then shows the bug and
-Exit full screen buttons and can be dragged clear of other controls. The
+controls are disabled when they have no effect. Use Full screen to free that space for the board.
+The bug and Exit full screen buttons stay anchored in the upper-left corner. The
 closable menu dialog contains the game name, players, current turn,
 instructions, navigation and leaving controls. Opening it preserves the
 board's size and position.
