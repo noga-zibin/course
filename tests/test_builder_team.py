@@ -1138,7 +1138,7 @@ def test_retained_schema_dependency_needs_failed_replay_and_independent_review(m
     cases = [dict(mechanic=1, players=2, seed=5, kind=kind, script=kind)
              for kind in ("positive", "negative", "edge")]
     cases.append({**cases[0], "script": "unchanged"})
-    original = {"server_code": "old", "unit_tests": {"move_schema": {"type": "number"}}}
+    original = {"declarative_ui": {}, "server_code": "old", "unit_tests": {"move_schema": {"type": "number"}}}
     draft = {**original, "server_code": "new"}
     if mode != "unchanged_schema":
         draft["unit_tests"] = {"move_schema": {"type": "object"}}
@@ -1151,7 +1151,7 @@ def test_retained_schema_dependency_needs_failed_replay_and_independent_review(m
         calls.append(options["schema"])
         if options["schema"] == team.PATH_CHECK:
             assert options["security_review"] and data["case"] == cases[1]
-            assert data["candidate"] == draft and data["original"] == original
+            assert data["candidate"] == team.logic_fields(draft) and data["original"] == team.logic_fields(original)
             assert "wrong input" in data["failure"]
             return json.dumps({"invalidated": mode == "confirmed", "reason": "The action was replaced."})
         if options["schema"] == team.SUITE:
