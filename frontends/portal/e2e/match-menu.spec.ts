@@ -449,6 +449,22 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     await expect(page.getByTestId('game-stage')).toBeVisible();
     await assertBoardUnchanged(page);
     expect(page.url()).toBe(matchUrl);
+
+    // Local games have no chat. Exercise the inbox toolbar from a real
+    // multiplayer thread as well as closing directly from the thread.
+    await page.getByTestId('toolbar-match-chat').click()
+      .then(()=>bar.getByRole('button',{name:guest.display_name,exact:true}).waitFor());
+    await bar.getByRole('button',{name:guest.display_name,exact:true}).click();
+    const options=page.getByRole('dialog',{name:guest.display_name,exact:true});
+    await options.getByRole('button',{name:'Chats',exact:true}).click()
+      .then(()=>chat.getByRole('button',{name:'New chat',exact:true}).waitFor());
+    await expect(bar.getByRole('button',{name:'Close',exact:true})).toBeInViewport({ratio:1});
+    await expect(chat.getByRole('button',{name:'New chat',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('match-chat-inbox.png')});
+    await bar.getByRole('button',{name:'Close',exact:true}).click();
+    await expect(chat).toHaveCount(0);
+    await assertBoardUnchanged(page);
+    expect(page.url()).toBe(matchUrl);
     await page.getByTestId('match-menu-button').click();await expect(matchMenu(page)).toBeVisible();
     const details=matchMenu(page).getByTestId('match-details');
     await showFully(details.getByRole('heading').first());

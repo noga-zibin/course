@@ -84,7 +84,14 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
     await ensureMatchMenuClosed(second);
     for(const [index,cell] of [5,3].entries()){
       const target=second.getByRole('button',{name:`Cell ${cell}`,exact:true});
-      await target.click().then(()=>expectPaintedMarks(second,index+4));
+      // The gallery samples both devices. Let the original device receive
+      // each turn before the next move can replace it in the cloud.
+      const count=index+4;
+      const original=page.getByTestId('match-details').getByText(new RegExp('^'+count+' moves'));
+      await target.click().then(()=>expectPaintedMarks(second,count))
+        .then(()=>original.waitFor({state:'visible',timeout:30000}));
+      await showFully(original);
+      await page.screenshot({path:info.outputPath(`cloud-received-${count}.png`)});
       await expect(target).toHaveCount(0);
     }
     await ensureMatchMenuOpen(second);

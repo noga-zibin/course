@@ -200,8 +200,10 @@ test('visiting a match clears its updates, including a later turn on the open bo
   // Cell 3 was also available before either move. Wait for the new board.
   await expect.poll(()=>marks.count(),{timeout:15000}).toBe(2);
   await expectPaintedMarks(page,3);
-  await expect(marks).toHaveCount(2,{timeout:15000});
+  // Marks settle before the next player's legal cells light up.
   await expect(page.getByRole('button',{name:'Cell 3',exact:true})).toBeEnabled();
+  await expect(marks).toHaveCount(2,{timeout:15000});
+  await page.screenshot({path:info.outputPath('quiet-live-board.png')});
   await expect.poll(remaining,{timeout:15000}).toEqual([other.id]);
   expect(await unreadTurns(request,alice)).toBe(1);
   // Reload the board with a warm list cache. A transient list during navigation
