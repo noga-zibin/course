@@ -641,6 +641,8 @@ test('full localized instructions remain available between public turns, at game
   await page.getByTestId('game-detail-walkthrough').click()
     .then(()=>expect(walkthrough.locator('svg').first()).toBeVisible());
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[0].text]);
+  await expect(caption).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('arabic-walkthrough-goal.png')});
   await page.getByTestId('walkthrough-next').click()
     .then(()=>expectPaintedMarks(page,0,walkthrough));
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[1].text]);
@@ -667,6 +669,11 @@ test('full localized instructions remain available between public turns, at game
   for(const index of [2,3]){
     await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[index].text]);
     await expect(caption).toBeInViewport({ratio:1});
+    // A short caption and a single new mark can share a layout with the
+    // previous explanation. Keep both pre-move boards in the inventory.
+    await expectPaintedMarks(page,index-1,walkthrough);
+    await expect(next).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`arabic-move-${index}-caption.png`)});
     await next.click().then(()=>skip.click())
       .then(()=>expectPaintedMarks(page,index===2?2:moveCount-1,walkthrough));
   }
