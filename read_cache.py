@@ -28,6 +28,7 @@ from dataclasses import fields, is_dataclass
 
 REFRESH_SECONDS = 1.0
 _WORKERS = 4
+_MAX_REFRESH_KEYS = 256
 
 
 def default_max_bytes() -> int:
@@ -174,6 +175,8 @@ class ReadCache:
                 due = []
                 seen = {}
                 for key in stale:
+                    if len(self._inflight) >= _MAX_REFRESH_KEYS:
+                        break
                     if key not in self._inflight:
                         self._inflight.add(key)
                         self._entries[key].refresh_after = (
@@ -302,6 +305,7 @@ class ReadCache:
         if (
             now < entry.fresh_until
             or now < entry.refresh_after
+            or len(self._inflight) >= _MAX_REFRESH_KEYS
             or key in self._inflight
         ):
             return False

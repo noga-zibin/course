@@ -484,6 +484,11 @@ def test_callback_html_handoff_by_default(monkeypatch: pytest.MonkeyPatch) -> No
     assert response.status_code == 200
     assert "buildplay-auth" in response.text
     assert "game-platform.auth-response" in response.text
+    assert response.headers["referrer-policy"] == "no-referrer"
+    policy = response.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in policy and "default-src 'none'" in policy
+    nonce = policy.split("'nonce-")[1].split("'")[0]
+    assert response.text.count(f'nonce="{nonce}"') == 2
 
 
 # Magic links: store level

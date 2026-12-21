@@ -174,6 +174,7 @@ class RequestLimits:
             return await reject(429, "Server busy. Please retry")
         hint = scope["buildplay.identity"] = {}
         scope["buildplay.charge"] = charge
+        scope["buildplay.deadline"] = ticket.deadline
         try:
             if not upload and (int(declared) or "transfer-encoding" in headers or request.method in ("POST", "PUT", "PATCH")):
                 # Bound chunked bodies before JSON parsing, including on routes

@@ -18,7 +18,7 @@ def turn_secret(tmp_path, monkeypatch):
     monkeypatch.setattr(messenger_calls, "TURN_SECRET_PATH", path)
 
 
-def test_chat_call_block_and_unblock(turn_secret):
+def test_chat_call_block_and_unblock(turn_secret, monkeypatch):
     api = Api(store=query_store("messenger"))
     alice, bob = [api.new_user(name) for name in ("Alice", "Bob")]
     room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
@@ -44,6 +44,12 @@ def test_chat_call_block_and_unblock(turn_secret):
         assert any(server.get("credential") and server["username"].endswith(":" + uid)
                    for server in servers)
     assert len(api.ok("GET", call, as_user=alice)["peers"]) == 2
+    monkeypatch.setattr(messenger_calls, "MAX_TOTAL_SIGNAL_BYTES", 4)
+    signal = {"peer": bob, "kind": "candidate", "data": "éé"}
+    api.ok("POST", call, as_user=alice, json=signal)
+    assert api.request("POST", call, as_user=alice, json=signal).status_code == 429
+    api.ok("GET", call + "?after=1", as_user=bob)
+    api.ok("POST", call, as_user=alice, json=signal)
     api.ok("DELETE", call, as_user=bob)
     assert api.ok("GET", call, as_user=alice)["peers"] == [alice]
     assert [i["kind"] for i in api.ok("GET", delta, as_user=bob)["items"]] == ["video"]

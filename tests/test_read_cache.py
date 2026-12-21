@@ -358,3 +358,20 @@ def test_served_values_are_copies():
     assert cache.get_or_fetch("k", lambda: {"nested": {"v": 2}}) == {
         "nested": {"v": 1}
     }
+
+
+def test_stale_backlog_has_a_shared_bound_and_recovers(monkeypatch):
+    from game_platform import read_cache
+    monkeypatch.setattr(read_cache, "_MAX_REFRESH_KEYS", 2)
+    cache, clock, jobs = make_cache()
+    for key in "abc":
+        cache.put(key, "old")
+    clock.now += 2
+    fetch = lambda keys: {key: "new" for key in keys}
+    cache.get_or_fetch_many("abc", fetch)
+    assert len(cache._inflight) == 2
+    assert cache.get_or_fetch("c", lambda: "new") == "old"
+    assert len(jobs) == 1
+    drain(jobs)
+    cache.get_or_fetch("c", lambda: "new")
+    assert len(jobs) == 1

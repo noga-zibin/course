@@ -19,6 +19,7 @@ from typing import Annotated, Final, Literal
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -376,7 +377,7 @@ async def _dispatch_batch_item(request: Request, item: object, budget: list[int]
     split = urlsplit(path)
     if split.path.rstrip("/") == "/batch":
         return BatchSubResponse(status=HTTPStatus.BAD_REQUEST, body={"detail": "cannot batch /batch"})
-    if (split.fragment or not re.match(r"^/(?:games|users|matches|v2/(?:games|matches|users)|messenger|friends|invites|me)(?:/|$)", split.path)
+    if (split.fragment or not re.match(r"^/(?:games|users|matches|v2/(?:games|matches|users|admin)|messenger|friends|invites|me|auth/me|admin)(?:/|$)", split.path)
             or "/attachments/" in split.path or split.path.endswith("/cover")):
         return BatchSubResponse(status=400, body={"detail": "only JSON player reads can be batched"})
     headers = [
@@ -458,7 +459,7 @@ async def batch_gets(request: Request, requests: str) -> list[BatchSubResponse]:
     if charge and len(items) > 1 and not charge(len(items) - 1):
         raise HTTPException(429, "Request limit reached", headers={"Retry-After": "1"})
     slots = asyncio.Semaphore(2)
-    deadline = time.monotonic() + 1
+    deadline = request.scope.get("buildplay.deadline", time.monotonic() + 1)
     budget = [4 * 1024 * 1024]
 
     async def run(item):
@@ -1523,20 +1524,26 @@ def _auth_handoff_response(auth: AuthResponse, request: Request) -> HTMLResponse
     and also leaves it in shared device storage for the portal to pick up,
     then goes
     to the portal. The credentials travel in the page body, never in a URL."""
-    payload = json.dumps(auth.model_dump(mode="json")).replace("</", "<\\/")
-    origin = json.dumps(_public_base(request))
+    nonce = secrets.token_urlsafe(24)
+    payload = json.dumps(auth.model_dump(mode="json")).replace("<", "\\u003c")
+    origin = json.dumps(_public_base(request)).replace("<", "\\u003c")
     page = (
         "<!doctype html><html><head><meta charset=\"utf-8\">"
         "<title>Signing you in</title></head><body>"
         "<p>Signing you in...</p>"
-        "<script src=\"/static/shared/device-storage.js?v=1\"></script><script>"
+        f'<script nonce="{nonce}" src="/static/shared/device-storage.js?v=1"></script><script nonce="{nonce}">'
         f"const auth = {payload};"
         f"try {{ if (window.opener) window.opener.postMessage({{type: 'buildplay-auth', auth}}, {origin}); }} catch (e) {{}}"
         "const go = () => location.replace('/portal');"
         "try { BuildPlayStorage.setItem('game-platform.auth-response', JSON.stringify(auth)).then(go, go); } catch (e) { go(); }"
         "</script></body></html>"
     )
-    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+    return HTMLResponse(page, headers={
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{nonce}'; base-uri 'none'; frame-ancestors 'none'",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 def _auth_result(auth: AuthResponse, request: Request) -> Response:
@@ -3793,6 +3800,17 @@ def create_app(
     app.middleware("http")(_branded_browser_responses)
     from game_platform.site_pages import SitePagesMiddleware
     app.add_middleware(SitePagesMiddleware)
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError):
+        # Validation inputs may include entire uploads, credentials or malformed
+        # bytes. Keep field locations and actionable validation messages only.
+        errors = []
+        for error in exc.errors()[:32]:
+            loc = [part if isinstance(part, int) else str(part)[:128] for part in error.get("loc", ())[:16]]
+            errors.append({"loc": loc, "msg": str(error.get("msg", "Invalid input"))[:512],
+                           "type": error.get("type", "value_error"), "input": "<redacted>"})
+        return Response(json.dumps({"detail": errors}), status_code=422, media_type="application/json")
+
     app.add_exception_handler(PlatformError, _handle_platform_error)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected_exception)

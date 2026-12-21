@@ -13,6 +13,10 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 
+MAX_ACTIVE_CALLS = 128
+MAX_CALLS_PER_USER = 3
+MAX_SIGNAL_BYTES = 512 * 1024
+MAX_TOTAL_SIGNAL_BYTES = 32 * 1024 * 1024
 TURN_SECRET_PATH = Path("/etc/buildplay/turn-secret")
 
 
@@ -159,8 +163,13 @@ def install(app):
             expire_peers(platform, key, now)
         key = (room_id, call_id)
         if join:
+            if caller not in calls.get(key, {}) and (
+                (key not in calls and len(calls) >= MAX_ACTIVE_CALLS)
+                or sum(caller in peers for peers in calls.values()) >= MAX_CALLS_PER_USER
+            ):
+                raise HTTPException(429, "Call capacity reached")
             accept(platform, room_id, call_id, caller, set(calls.get(key, {})))
-            calls.setdefault(key, {}).setdefault(caller, {"events": [], "seq": 0, "seen": now})
+            calls.setdefault(key, {}).setdefault(caller, {"events": [], "seq": 0, "seen": now, "bytes": 0})
         peers = calls.get(key, {})
         if caller not in peers:
             raise HTTPException(410, "Call ended")
@@ -293,6 +302,7 @@ def install(app):
             peers = active(platform, room_id, call_id, caller_id)
             mine = peers[caller_id]
             mine["events"] = [e for e in mine["events"] if e["seq"] > after]
+            mine["bytes"] = sum(len(event["data"].encode()) for event in mine["events"])
             return {"peers": list(peers), "events": mine["events"]}
 
     @app.post(prefix)
@@ -302,8 +312,11 @@ def install(app):
             peer = peers.get(body.peer)
             if not peer or body.peer == caller_id:
                 raise HTTPException(409, "Participant left")
-            if len(peer["events"]) >= 160:
+            size = len(body.data.encode())
+            if (len(peer["events"]) >= 160 or peer["bytes"] + size > MAX_SIGNAL_BYTES
+                    or sum(p["bytes"] for call in calls.values() for p in call.values()) + size > MAX_TOTAL_SIGNAL_BYTES):
                 raise HTTPException(429, "Too many pending signals")
+            peer["bytes"] += size
             peer["seq"] += 1
             peer["events"].append({"seq": peer["seq"], "peer": caller_id, "kind": body.kind, "data": body.data})
         return {"sent": True}
