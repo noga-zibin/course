@@ -3,8 +3,12 @@ import {test,expect,type APIRequestContext,type Page} from '@playwright/test';
 import {verifiedSignInFixtures} from './auth-fixtures';
 
 test.beforeEach(async({baseURL})=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Invite attribution checks require a disposable loopback server.');});
-async function lobby(request:APIRequestContext){
-  const host=await createUser(request,uniqueName('Invite host')),name=uniqueName('Multiplayer invitation game'),gameId=await createGame(request,name);
+async function lobby(request:APIRequestContext,scenario:string){
+  // The large three-line heading made even fixed-length random digits
+  // change the layout sample. Keep a distinct long title per fixture.
+  const {project,repeatEachIndex,retry}=test.info();
+  const name=`Multiplayer invitation game for ${scenario} on ${project.name} · ${repeatEachIndex}-${retry}`;
+  const host=await createUser(request,uniqueName('Invite host')),gameId=await createGame(request,name);
   const response=await request.post('/matches',{headers:{'X-User-Id':host.id,'X-User-Password':host.password},data:{game_id:gameId}});expect(response.ok(),await response.text()).toBeTruthy();return {host,name,match:await response.json()};
 }
 async function checkUnjoinedLobby(page:Page,code:string){
@@ -24,7 +28,7 @@ async function attribution(request:APIRequestContext,id:string){
 }
 
 for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survives guest signup and credits the match host`,async({page,request})=>{
-  const {host,match,name:gameName}=await lobby(request),name=uniqueName('Recruited guest'),calls:{path:string;visitor:string|undefined}[]=[];
+  const {host,match,name:gameName}=await lobby(request,'guest '+kind),name=uniqueName('Recruited guest'),calls:{path:string;visitor:string|undefined}[]=[];
   await verifiedSignInFixtures(page,[]);
   page.on('request',request=>{const path=new URL(request.url()).pathname;if(path===`/matches/${match.id}`||path.startsWith('/invites/')||path==='/users')calls.push({path,visitor:request.headers()['x-visitor-id']});});
   await page.goto(kind==='invite'?`/match/${match.invite_code}`:`/portal#match=${match.id}`);
@@ -63,7 +67,7 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
 });
 
 for(const kind of ['match','invite'] as const)test(`a saved existing account receives attribution after opening an anonymous ${kind} link`,async({page,request})=>{
-  const {host,name,match}=await lobby(request),existing=await createUser(request,uniqueName('Existing recruit'));
+  const {host,name,match}=await lobby(request,'saved '+kind),existing=await createUser(request,uniqueName('Existing recruit'));
   let release!:()=>void,started!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),anonymousStarted=new Promise<void>(resolve=>{started=resolve;});
   let releaseSignedIn!:()=>void;
   const signedInGate=new Promise<void>(resolve=>{releaseSignedIn=resolve;});

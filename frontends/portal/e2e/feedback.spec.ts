@@ -22,7 +22,11 @@ test('feedback conversation can be reopened from its notification',async({baseUR
     page.waitForEvent('filechooser'),page.getByRole('button',{name:'Add attachment'}).click(),
   ]);
   await photos.setFiles({name:'status-screenshot.png',mimeType:'image/png',buffer:screenshot});
-  await expect(page.getByRole('button',{name:'Remove status-screenshot.png'})).toBeVisible();
+  const remove=page.getByRole('button',{name:'Remove status-screenshot.png'});
+  await expect(remove).toBeVisible();
+  await expect(remove).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Send reply',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('reply-with-attachment.png')});
   const saved=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/me/feedback/'+id+'/messages');
   const photo=page.getByRole('img',{name:'status-screenshot.png',exact:true});
   await page.getByRole('button',{name:'Send reply',exact:true}).click().then(async()=>{
