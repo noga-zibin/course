@@ -533,3 +533,53 @@ test('analytics recovers from service failure and shows empty and warming states
   await page.getByRole('button',{name:'6 hours',exact:true}).click();
   await expect(plot.getByText('No data in this time range.')).toBeInViewport({ratio:1,timeout:8000});
 });
+
+test('public profile badge limit, removal and replacement',async({page,request,baseURL})=>{
+  if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
+  const account=await createUser(request,'Sam');
+  await loginAs(page,account);
+  await stubEmptyInbox(page);
+  const badges=['first-match','first-win','five-wins','ten-matches'].map((id,i)=>({
+    id,name:id,category:id.endsWith('match')||id.endsWith('matches')?'matches':'wins',
+    done:true,claimed:true,progress:[1,1,5,10][i],target:[1,1,5,10][i],earned_on:'2026-12-17',
+  }));
+  const data={user_id:account.id,display_name:'Sam',tokens_earned:14,matches_played:10,wins:5,losses:4,
+    draws:1,win_rate:.5,played_games:[],badges,showcased_badges:badges.slice(0,3).map(b=>b.id)};
+  await page.route('**/me/record',route=>route.fulfill({json:data}));
+  const updates:string[][]=[];
+  await page.route('**/me/achievements/showcase',route=>{
+    data.showcased_badges=route.request().postDataJSON().badges;
+    updates.push(data.showcased_badges);
+    return route.fulfill({json:data});
+  });
+  await page.goto('/portal#record');
+  const panel=page.getByTestId('record-pass');
+  const dialog=page.getByRole('dialog');
+  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
+  const add=button('Show on profile'),remove=button('Remove from profile');
+  const open=async(id:string)=>{
+    const badge=panel.getByTestId('pass-tier-'+id);
+    await showFully(badge);
+    await badge.click();
+  };
+  await open('ten-matches');
+  await expect(dialog.getByText('Public profile · 3/3')).toBeVisible();
+  await expect(add).toBeDisabled();
+  await button('Close dialog').click();
+  await open('first-win');
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  await expect(dialog.getByText('Public profile · 2/3')).toBeVisible();
+  await expect(add).toBeEnabled();
+  await button('Close dialog').click();
+  await open('ten-matches');
+  await add.click();
+  await expect(remove).toBeEnabled();
+  await expect(dialog.getByText('Public profile · 3/3')).toBeVisible();
+  await button('Close dialog').click();
+  expect(updates).toEqual([['first-match','five-wins'],['first-match','five-wins','ten-matches']]);
+  const pinned=panel.getByText(/🎮 First match/);
+  await showFully(pinned);
+  await expect(panel.getByText(/🏆 First victory/)).toHaveCount(0);
+  await expect(panel.getByText(/🕹️ Regular/)).toBeInViewport({ratio:1});
+});

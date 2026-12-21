@@ -709,3 +709,42 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await button('Close dialog').click();
   await expect(page.getByText('Join call',{exact:true})).toBeVisible();
 });
+
+test('revoke personal agent sharing from Account and reopen chat without consent',async({page,request})=>{
+  await page.route('**/storage/capabilities*',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),personal_agent:true}});
+  });
+  let requests=0;
+  await page.route('**/personal-agent',route=>{
+    requests++;
+    return route.fulfill({json:{history:[],busy:false,action:null,version:null}});
+  });
+  const account=await createUser(request,'Sam');
+  const now=await page.evaluate(()=>new Date(2026,11,19,10,15).getTime());
+  await page.clock.setFixedTime(now);
+  await openRoom(page,account,false,now);
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  const narrow=page.viewportSize()!.width<820;
+  const enter=narrow?page.getByTestId('chat-bar').getByRole('button',{name:'Personal agent'}):page.getByTestId('toolbar-agent');
+  await enter.click();
+  await button('Allow and continue').click();
+  await expect(page.getByRole('dialog').getByPlaceholder('Ask me anything…')).toBeEditable();
+  await expect.poll(()=>requests).toBe(1);
+  await button('Close dialog').click();
+  if(narrow){
+    await page.getByTestId('chat-bar').getByRole('button',{name:'Menu',exact:true}).click();
+    await page.getByTestId('header-account').click();
+  }else await selectDrawerItem(page,'account');
+  const prompt=page.getByText(/You allowed your personal agent to share/);
+  await showFully(prompt);
+  const revoke=button('Ask again next time');
+  await expect(revoke).toBeInViewport({ratio:1});
+  await revoke.click();
+  await expect(prompt).toHaveCount(0);
+  await button('Close dialog').click();
+  await enter.click();
+  await expect(button('Allow and continue')).toBeInViewport({ratio:1});
+  await button('Cancel').click();
+  expect(requests).toBe(1);
+});
