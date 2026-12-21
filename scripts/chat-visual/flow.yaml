@@ -43,7 +43,13 @@ appId: ${APP_ID}
       PREVIEW: 'Good morning'
 - takeScreenshot: 01-history
 - tapOn: 'Message.*'
-- waitForAnimationToEnd
+# iOS checks the keyboard state in type-draft. Waiting on the whole
+# display here can stall while the insertion point is blinking.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - waitForAnimationToEnd
 # If the first tap missed, restore focus before sending any keystrokes.
 - runFlow:
     when:
@@ -381,7 +387,6 @@ appId: ${APP_ID}
     above: 'Message.*'
 - tapOn:
     id: 'chat-open-file'
-- waitForAnimationToEnd
 - runFlow:
     when:
       platform: iOS
@@ -410,6 +415,7 @@ appId: ${APP_ID}
     when:
       platform: Android
     commands:
+      - waitForAnimationToEnd
       - extendedWaitUntil:
           visible: '${AUDIO_TITLE}'
           timeout: 30000

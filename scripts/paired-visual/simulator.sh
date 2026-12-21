@@ -2,7 +2,16 @@
 source scripts/paired-visual/wide.sh
 
 prepare_simulator() {
-  local suite=$1 profile=$2 model runtime boot='' app
+  local suite=$1 profile=$2 model runtime boot='' driver='' app
+  # Installer and simulator use separate directories. Check both jobs
+  # before starting the flow, including on a cold runner.
+  if [[ $suite == Visual || $profile == laptop ]]; then
+    export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
+    if [[ ! -x "$RUNNER_TEMP/driver/maestro/bin/maestro" ]]; then
+      bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver" &
+      driver=$!
+    fi
+  fi
   if [[ $suite == Paired && -n ${SIMULATOR:-} ]]; then
     device=$SIMULATOR
     xcrun simctl uninstall "$device" edu.columbia.gameportal.starter
@@ -29,13 +38,8 @@ prepare_simulator() {
   if [[ $suite == Paired ]]; then
     python3 -m pip install --target "$RUNNER_TEMP/png" 'Pillow>=11,<13'
   fi
-  if [[ $suite == Visual || $profile == laptop ]]; then
-    export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
-    if [[ ! -x "$RUNNER_TEMP/driver/maestro/bin/maestro" ]]; then
-      bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
-    fi
-  fi
   if [[ -n $boot ]]; then wait "$boot"; fi
   xcrun simctl status_bar "$device" override --time 10:15 --batteryLevel 100
   xcrun simctl install "$device" "$app"
+  if [[ -n $driver ]]; then wait "$driver"; fi
 }
