@@ -101,6 +101,14 @@ test('opening a match from its card shows immediate feedback on both open contro
     const lobby=page.getByText('Your lobby is ready',{exact:true});
     await lobby.scrollIntoViewIfNeeded();
     await expect(lobby).toBeInViewport({ratio:1});
+    await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('opened-match-invite.png')});
+    // The invitation now precedes the roster. Visit the actions below it too.
+    await showFully(page.getByRole('button',{name:'How to play',exact:true}));
+    const leave=page.getByRole('button',{name:'Leave match',exact:true});
+    await expect(leave).toBeEnabled();
+    await expect(leave).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('opened-match-actions.png')});
     expect(reads).toBe(1);
   }finally{release();}
 });

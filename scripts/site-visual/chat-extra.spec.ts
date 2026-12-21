@@ -29,7 +29,7 @@ test.beforeEach(async({page,baseURL})=>{
   await stubEmptyInbox(page);
 });
 
-test('contacts with no identifiers, paged results, filtering, selection and cancellation',async({page,request})=>{
+test('contacts with no identifiers, paged results, filtering, selection and cancellation',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Contact picker')));
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture-client'}}));
   await page.addInitScript(()=>{
@@ -57,13 +57,22 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await button('Show more').scrollIntoViewIfNeeded();
   await expect(button('Show more')).toBeInViewport({ratio:1});
   await button('Show more').click();
-  await page.getByRole('checkbox',{name:/Contact 26/}).click();
+  const laterContact=page.getByRole('checkbox',{name:/Contact 26/});
+  await laterContact.click();
+  await expect(laterContact).toBeChecked();
+  await showFully(laterContact);
+  await page.screenshot({path:info.outputPath('contact-next-page-selection.png')});
   const search=page.getByRole('textbox',{name:'Search contacts'});
   await search.fill('5550199');
   await expect(page.getByRole('checkbox')).toHaveCount(1);
   await page.getByRole('checkbox').click();
+  await expect(page.getByRole('checkbox')).toBeChecked();
+  await expect(button('Import selected (2)')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('contact-phone-selection.png')});
   await search.fill('user26@');
   await expect(page.getByRole('checkbox')).toBeChecked();
+  await expect(laterContact).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('contact-email-selection.png')});
   await search.fill('nobody');
   // The scrollport must include the entire focus ring, even with no results.
   await expect(search).toBeFocused();
@@ -83,6 +92,7 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await expect(button('Import selected (2)')).toBeEnabled();
   await button('Cancel').scrollIntoViewIfNeeded();
   await expect(button('Cancel')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('contact-cancel.png')});
   await button('Cancel').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(button('Import Google contacts')).toBeEnabled();

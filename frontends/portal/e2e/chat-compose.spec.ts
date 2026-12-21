@@ -143,7 +143,7 @@ test('chat creation requires another player and sends each recipient once',async
   await checkNewConversation(page);
 });
 
-test('Google contact import retries an interrupted upload and shows matched contacts',async({page,request})=>{
+test('Google contact import retries an interrupted upload and shows matched contacts',async({page,request},info)=>{
   await stubEmptyInbox(page);
   const account=await createUser(request,uniqueName('Contact importer'));
   await loginAs(page,account);
@@ -206,15 +206,23 @@ test('Google contact import retries an interrupted upload and shows matched cont
   await expect(second).not.toBeChecked();
   await expect(page.getByRole('button',{name:'Import selected (0)',exact:true})).toBeDisabled();
   await first.click();
+  await expect(first).toBeChecked();
+  await expect(second).not.toBeChecked();
+  await expect(page.getByRole('button',{name:'Import selected (1)',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('contact-selected-for-upload.png')});
   await page.getByRole('button',{name:'Import selected (1)',exact:true}).click();
   await expect(page.getByText('BuildPlay friend',{exact:true})).toBeVisible();
   await expect(page.getByText('1 on BuildPlay · 0 to invite')).toBeVisible();
+  await showFully(page.getByText('BuildPlay friend',{exact:true}));
+  await page.screenshot({path:info.outputPath('contact-upload-recovered.png')});
   expect([reads,uploads]).toEqual([2,2]);
   await page.getByRole('button',{name:'Delete imported contacts',exact:true}).click();
   expect(deletes).toBe(0);
   await page.getByRole('button',{name:'Delete all imported contacts',exact:true}).click();
   await expect(page.getByText('Imported contacts deleted.',{exact:true})).toBeVisible();
   await expect(page.getByText('BuildPlay friend',{exact:true})).toHaveCount(0);
+  await showFully(page.getByText('Imported contacts deleted.',{exact:true}));
+  await page.screenshot({path:info.outputPath('contact-deletion-receipt.png')});
   expect(deletes).toBe(2);
 });
 
