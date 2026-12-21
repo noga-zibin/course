@@ -1,4 +1,4 @@
-import {PagedScrollView} from './PagedScrollView';
+import {manualHistoryAnchor,PagedScrollView} from './PagedScrollView';
 import {AgentAttachmentButton,AgentAttachmentDrafts,type AttachmentDraft} from './AgentAttachments';
 import React, {useEffect, useRef, useState} from 'react';
 import {Keyboard, Platform, ScrollView, View} from 'react-native';
@@ -92,7 +92,7 @@ export function ThreadLayout({historyStart,loadEarlier,children, renderHeader, r
       <PagedScrollView {...historyScroll} onScroll={event=>{
         historyScroll.onScroll(event);
         days.onScroll(event.nativeEvent.contentOffset.y);
-      }} testID="conversation-history" style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:8,paddingBottom:4}}>
+      }} testID="conversation-history" style={[manualHistoryAnchor,{flex:1,minHeight:0}]} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:8,paddingBottom:4}}>
         {children}
         {!compact && footer}
       </PagedScrollView>

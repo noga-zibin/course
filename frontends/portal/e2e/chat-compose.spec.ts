@@ -1225,13 +1225,16 @@ for(const short of [false,true])test(short?'a short conversation fills its viewp
   const transcript=page.getByTestId('chat-transcript');
   const entry=(index:number)=>transcript.getByText('Entry '+index,{exact:true});
   await expect(entry(47)).toBeInViewport();
+  let readingOffset=0;
   if(!short){
     expect(pages).toEqual([]);
     await page.screenshot({path:test.info().outputPath('history-at-end.png')});
-    await transcript.evaluate(node=>{node.scrollTop=80;});
+    readingOffset=await transcript.evaluate(node=>{node.scrollTop=80;return node.scrollHeight-node.scrollTop;});
   }
   await expect(entry(boundary-1)).toHaveCount(1);
   await expect(entry(short?47:26)).toBeInViewport();
+  if(!short)await expect.poll(async()=>Math.abs(
+    await transcript.evaluate(node=>node.scrollHeight-node.scrollTop)-readingOffset)).toBeLessThanOrEqual(1);
   await page.screenshot({path:test.info().outputPath(short?'history-filled.png':'history-prepended.png')});
   expect(pages).toEqual(['1']);
 });

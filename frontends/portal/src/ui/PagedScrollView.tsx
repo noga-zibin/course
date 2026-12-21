@@ -1,5 +1,10 @@
 import React,{createContext,forwardRef,useCallback,useContext,useEffect,useRef,useState} from 'react';
-import {Dimensions,Platform,ScrollView,View,type ScrollViewProps} from 'react-native';
+import {Dimensions,Platform,ScrollView,View,type ScrollViewProps,type ViewStyle} from 'react-native';
+
+// These histories already compensate for the height of prepended rows.
+// Browser anchoring can otherwise update scrollTop before the resize callback
+// and cause the same height change to be applied twice.
+export const manualHistoryAnchor = Platform.OS==='web' ? {overflowAnchor:'none'} as ViewStyle : undefined;
 
 // A page can contain several lists and horizontal rows. Listen to their
 // actual vertical scroll owner without re-rendering the page on each tick.

@@ -319,6 +319,7 @@ for(const retry of [false,true])test(retry?'feedback history clears a failed pre
   expect(reads).not.toContain(0);
   const earlier=history.getByRole('button',{name:'Earlier messages',exact:true});
   const notice=history.getByText(failure,{exact:true});
+  let readingOffset=0;
   if(retry){
     await history.evaluate(node=>{node.scrollTop=0;});
     await showFully(notice);
@@ -327,12 +328,14 @@ for(const retry of [false,true])test(retry?'feedback history clears a failed pre
     await page.screenshot({path:info.outputPath('feedback-retry.png')});
     await earlier.click();
   }else{
-    await history.evaluate(node=>{node.scrollTop=80;});
+    readingOffset=await history.evaluate(node=>{node.scrollTop=80;return node.scrollHeight-node.scrollTop;});
   }
   await expect(reply(15)).toHaveCount(1);
   await expect(notice).toHaveCount(0);
   await expect(earlier).toHaveCount(0);
   await expect(reply(18)).toBeInViewport();
+  if(!retry)await expect.poll(async()=>Math.abs(
+    await history.evaluate(node=>node.scrollHeight-node.scrollTop)-readingOffset)).toBeLessThanOrEqual(1);
   await page.screenshot({path:info.outputPath('feedback-prepended.png')});
   await showFully(reply(15));
   await expect(reply(16)).toBeInViewport({ratio:1});

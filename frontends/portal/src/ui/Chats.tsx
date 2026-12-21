@@ -1,6 +1,6 @@
 import {live} from '../core/live';
 import {foreground} from './useLiveUpdates';
-import {PagedScrollView,PageBoundary,Progressive} from './PagedScrollView';
+import {manualHistoryAnchor,PagedScrollView,PageBoundary,Progressive} from './PagedScrollView';
 import {AgentMark} from './AgentMark';
 import {pageLabels} from './pageLabels';
 import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH,CHAT_SPLIT_WIDTH} from './ChatViewport';
@@ -623,7 +623,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     {feed.error&&<Notice error>{feed.error}</Notice>}
     {days.header}
     <View ref={viewport} collapsable={false} style={fill?s.fill:{maxHeight:Math.max(120,Math.floor(windowHeight*0.40))}}>
-    <PagedScrollView ref={transcript} testID="chat-transcript" style={fill?s.fill:undefined} contentContainerStyle={[s.timeline,fill&&s.fullTimeline]}
+    <PagedScrollView ref={transcript} testID="chat-transcript" style={[manualHistoryAnchor,fill&&s.fill]} contentContainerStyle={[s.timeline,fill&&s.fullTimeline]}
       nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
       onScrollBeginDrag={()=>{followAttachment.current=null;}}
       onLayout={({nativeEvent})=>{
