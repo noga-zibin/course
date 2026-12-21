@@ -135,6 +135,40 @@ test('number controls explain an out-of-range value and accept a corrected value
   await expect.poll(()=>moves(page)).toEqual([{event:{type:'change',id:'amount',value:5}}]);
 });
 
+test('a number draft gates its adjacent action and submits the corrected value',async({page,request})=>{
+  const pkg=spec(`const gameUI={reduce(message,local){
+    const event=message.event;
+    const amount=event?.type==='change'?event.value:local?.amount??3;
+    const next={local_state:{amount},scene:{controls:[
+      {id:'amount',kind:'number',label:'Amount',value:amount,min:1,max:7,step:2},
+      {id:'apply',kind:'button',label:'Apply'},
+      {id:'skip',kind:'button',label:'Skip'}
+    ]}};
+    if(event?.id==='apply')next.make_move={amount};
+    return next;
+  }};`);
+  await mount(page,request,pkg);
+  const amount=page.getByRole('textbox',{name:'Amount'});
+  const apply=page.getByRole('button',{name:'Apply',exact:true});
+  await expect(apply).toBeEnabled();
+  await amount.fill('33');
+  await expect(apply).toBeDisabled();
+  await amount.blur();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(apply).toBeDisabled();
+  await expect(page.getByRole('button',{name:'Skip',exact:true})).toBeEnabled();
+  for(const invalid of ['', '0', '4']){
+    await amount.fill(invalid);
+    await expect(apply).toBeDisabled();
+  }
+  expect(await moves(page)).toEqual([]);
+  await amount.fill('7');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect.poll(()=>moves(page)).toEqual([{amount:7}]);
+});
+
 test('board controls stay above the canvas and hexes and graph targets use board-matched shapes',async({page,request})=>{
   const pkg={
     format:'buildplay-ui',version:1,viewport:{width:400,height:300},

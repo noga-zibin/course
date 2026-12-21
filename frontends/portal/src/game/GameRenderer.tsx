@@ -933,7 +933,7 @@ function Renderer({spec, identity, message, presentationHistory, onMove, onError
   // Leave the browser focus outline inside the board at either edge.
   const insetFields=Platform.OS==='web'&&display.scene.controls?.some(control=>control.kind==='text'||control.kind==='number');
   const controls=display.scene.controls?.length ? <View style={[styles.controls,insetFields&&{paddingHorizontal:4}]}>
-    {display.scene.controls.map(control=><SceneControl key={control.id} control={control} enabled={controlEnabled(control,active,localActive)} dispatch={dispatch} fontFamily={fontOf(spec)}/>)}
+    {renderControls(display.scene.controls,active,localActive,dispatch,fontOf(spec))}
   </View> : null;
   const cameraControlsEnabled=spec.viewport.camera_controls===true&&cameraEnabled;
   const focusedCameraControls=!showToolbar&&cameraControlsEnabled&&framed;
@@ -1119,18 +1119,34 @@ const TargetGraphic=memo(function TargetGraphic({target,spec,enabled,selected,on
   </G>;
 });
 
-function SceneControl({control,enabled,dispatch,fontFamily}:{control:Control;enabled:boolean;dispatch:(event:UIEvent)=>void;fontFamily?:string}) {
-  const [draft,setDraft]=useState(String(control.value??'')),last=useRef<unknown>(control.value);
-  const [invalid,setInvalid]=useState(false);
+function renderControls(controls:Control[],active:boolean,localActive:boolean,dispatch:(event:UIEvent)=>void,fontFamily?:string) {
+  const items=[];
+  for(let i=0;i<controls.length;i++){
+    const control=controls[i],next=controls[i+1];
+    const enabled=controlEnabled(control,active,localActive);
+    // Pair an editable number with its immediate action. Later buttons and
+    // independent local or timed controls don't depend on this draft.
+    const action=enabled&&control.kind==='number'&&!control.local_only&&next?.kind==='button'&&
+      !next.local_only&&next.clock_deadline_ms===undefined ? next : undefined;
+    if(action)i++;
+    items.push(<SceneControl key={control.id} control={control} enabled={enabled} action={action} dispatch={dispatch} fontFamily={fontFamily}/>);
+  }
+  return items;
+}
+
+function SceneControl({control,enabled,action,dispatch,fontFamily}:{control:Control;enabled:boolean;action?:Control;dispatch:(event:UIEvent)=>void;fontFamily?:string}) {
+  const [edit,setEdit]=useState<string>(),last=useRef<unknown>(control.value);
+  const draft=edit??String(control.value??'');
+  const value=control.kind==='number'?Number(draft):draft;
+  const invalid=control.kind==='number'&&(!draft.trim()||!validNumber(control,value));
+  const showError=enabled&&edit!==undefined&&invalid;
   const invalidLabel=control.min!==undefined&&control.max!==undefined
     ? copyText('Enter a number from {min} to {max}.',{min:control.min,max:control.max})
     : copyText('Enter a valid number.');
-  useEffect(()=>{if(invalid)recordDiagnosticLog('warn','visible_game_input_error',control.id);},[invalid,control.id]);
-  useEffect(()=>{setDraft(String(control.value??''));last.current=control.value;setInvalid(false);},[control.value,enabled]);
+  useEffect(()=>{if(showError)recordDiagnosticLog('warn','visible_game_input_error',control.id);},[showError,control.id]);
+  useEffect(()=>{setEdit(undefined);last.current=control.value;},[control.value,enabled]);
   const submit=()=>{
-    const value=control.kind==='number'?Number(draft):draft;
-    if(control.kind==='number'&&(!draft.trim()||!validNumber(control,value))){setInvalid(true);return;}
-    setInvalid(false);
+    if(invalid){setEdit(draft);return;}
     if(Object.is(last.current,value))return;
     last.current=value;dispatch({type:'change',id:control.id,value});
   };
@@ -1140,14 +1156,22 @@ function SceneControl({control,enabled,dispatch,fontFamily}:{control:Control;ena
       ? <Tool label={control.label} text={control.label} disabled={!enabled} onPress={press} fontFamily={fontFamily}/>
       : <DeadlineButton label={control.label} deadline={control.clock_deadline_ms} enabled={enabled} onPress={press} fontFamily={fontFamily}/>;
   }
-  return <View style={styles.field}>
+  return <><View style={styles.field}>
     <Text style={[styles.fieldLabel,fontFamily?{fontFamily}:null]}>{playerText(control.label)}</Text>
     {control.kind==='choice'?<ScrollView horizontal contentContainerStyle={styles.row}>{control.options?.map((option,index)=><Pressable key={index} accessibilityRole="radio" accessibilityState={{checked:Object.is(option.value,control.value),disabled:!enabled}} disabled={!enabled}
       onPress={()=>dispatch({type:'change',id:control.id,value:option.value})} style={[styles.tool,Object.is(option.value,control.value)&&styles.chosen,!enabled&&styles.disabled]}><Text style={[styles.toolText,fontFamily?{fontFamily}:null]}>{Object.is(option.value,control.value)?'✓ ':''}{playerText(option.label)}</Text></Pressable>)}</ScrollView>:
-      <TextInput accessibilityLabel={playerText(control.label)} editable={enabled} value={draft} maxLength={control.kind==='number'?undefined:8000} keyboardType={control.kind==='number'?'numeric':'default'} onChangeText={value=>{setInvalid(false);setDraft(control.kind==='text'?Array.from(value).slice(0,4000).join(''):value);}} onBlur={Platform.OS==='web'?submit:undefined}
+      <TextInput accessibilityLabel={playerText(control.label)} editable={enabled} value={draft} maxLength={control.kind==='number'?undefined:8000} keyboardType={control.kind==='number'?'numeric':'default'} onChangeText={value=>setEdit(control.kind==='text'?Array.from(value).slice(0,4000).join(''):value)} onBlur={Platform.OS==='web'?submit:undefined}
         onEndEditing={Platform.OS==='web'?undefined:submit} onSubmitEditing={submit} style={[styles.input,fontFamily?{fontFamily}:null,!enabled&&styles.disabled]}/>}
-    {invalid&&enabled&&<Text accessibilityRole="alert" style={styles.inputError}>{invalidLabel}</Text>}
-  </View>;
+    {showError&&<Text accessibilityRole="alert" style={styles.inputError}>{invalidLabel}</Text>}
+  </View>
+  {action&&<Tool label={action.label} text={action.label} disabled={invalid||action.disabled} fontFamily={fontFamily}
+    onPress={()=>{
+      if(invalid)return;
+      // Native taps can precede end-editing. Queue the current value before the tap.
+      submit();
+      dispatch({type:'tap',id:action.id});
+    }}/>}
+  </>;
 }
 
 function DeadlineButton({label,deadline,enabled,onPress,fontFamily}: {label:string;deadline:number;enabled:boolean;onPress:()=>void;fontFamily?:string}) {

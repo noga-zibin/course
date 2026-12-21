@@ -649,6 +649,12 @@ numbers aligned to `min + n × step` (the base defaults to zero). Text controls 
 reducer, and validate the final move again on the server. Text inputs send
 their value on change rather than on every keystroke.
 
+Place the button that uses a number immediately after the number in
+`scene.controls`. Portal disables that button while the editable field is
+empty, out of range or off step. When pressed, the button sends any pending
+valid change before its tap. Later buttons remain independent. This pairing
+excludes local-only controls and buttons with a clock deadline.
+
 ### Local-only controls and skippable auto-play
 
 A control may declare `"local_only": true`. It is presentation only, so the
