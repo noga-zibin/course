@@ -57,6 +57,16 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
           if(key==='platform-chat-games'){
             await page.getByText('Game suggestions unavailable',{exact:true}).waitFor({state:'visible'});
           }
+          if(key==='avatars'){
+            const choices=page.getByTestId('avatar-picker').getByRole('button');
+            await expect(choices).toHaveCount(2);
+            for(const choice of await choices.all()){
+              const picture=choice.locator('img');
+              await expect(picture).toBeVisible();
+              await picture.evaluate(image=>image.decode());
+              await expect(choice).toBeEnabled();
+            }
+          }
         }catch(error){
           // Keep the failed checkpoint and the rest of the inventory.
           report(error.message);

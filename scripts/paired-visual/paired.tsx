@@ -85,7 +85,10 @@ export default function Paired(){
         // Bind each callback to its own capture so a late event cannot
         // satisfy the next screen's readiness check.
         const avatars=new Set();
-        globalThis.reviewAvatar=url=>()=>avatars.add(url);
+        globalThis.reviewAvatar=(url,onLoaded)=>()=>{
+          onLoaded?.();
+          avatars.add(url);
+        };
         const rating=new Set();
         globalThis.reviewRating=Object.fromEntries(['summary','prompt','thanks'].map(stage=>[
           stage,({nativeEvent:{layout}})=>{if(layout.width>0&&layout.height>0)rating.add(stage);},

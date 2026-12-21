@@ -315,7 +315,13 @@ path=portal/'src/ui/AvatarPicker.tsx'
 data=path.read_text()
 avatar='<Image source={{uri: absolute(entry.picture_url)}}'
 assert data.count(avatar)==1
-path.write_text(data.replace(avatar,avatar+' onLoad={globalThis.reviewAvatar(entry.picture_url)}'))
+data=data.replace(avatar,avatar+' onLoad={globalThis.reviewAvatar(entry.picture_url)}')
+# WebKit now renders a paced <img> grid. Bind the observer at render time
+# and keep the real success callback that advances the queue. An error also
+# advances the queue, but must never count as a decoded picture.
+loaded='onLoad={() => finish(index)}'
+assert data.count(loaded)==1
+path.write_text(data.replace(loaded,'onLoad={globalThis.reviewAvatar(entry.picture_url, () => finish(index))}'))
 
 # These asynchronous views can be one screen behind the action registry
 # on a busy simulator. Observe the actual layout of the requested stage.
