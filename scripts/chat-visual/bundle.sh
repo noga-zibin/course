@@ -3,14 +3,8 @@ set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true ]] || exit 1
 tmp="$RUNNER_TEMP/chat"
 mkdir -p "$tmp"
-# Small synthetic media, never real contacts, files or conversations.
-ffmpeg -loglevel error -f lavfi -i testsrc2=size=240x180 -frames:v 1 "$tmp/pattern.png"
-ffmpeg -loglevel error -loop 1 -framerate 12 -i "$tmp/pattern.png" -t 3 -c:v libx264 -pix_fmt yuv420p "$tmp/clip.mp4"
-# The API 35 emulator uses Goldfish for both H.264 and VP9. Use MPEG-4
-# Part 2 for the Android fixture so that decoding can run in software.
-# Leave time to expose the controls and pause on a frame while decoding.
-ffmpeg -loglevel error -loop 1 -framerate 12 -i "$tmp/pattern.png" -t 24 -c:v mpeg4 -q:v 2 -pix_fmt yuv420p "$tmp/android.mp4"
-ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=1 "$tmp/tone.wav"
+# Use the same synthetic inputs across runner updates. See media/generate.sh.
+cp scripts/chat-visual/media/{pattern.png,clip.mp4,android.mp4,tone.wav} "$tmp/"
 git show df0eea39676a51127702ed711e67b5314cdb3a06:static/avatars/shop/ant.png > "$tmp/ant.png"
 python3 - "$tmp" <<'PY'
 from pathlib import Path

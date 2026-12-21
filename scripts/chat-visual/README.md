@@ -8,6 +8,8 @@ Run `gh workflow run chat-visual.yml --ref main`. To use a specific **Portal app
 
 The disposable checkout exports the real chat and keyboard components using a fixture entry point. It supplies an in-memory mailbox, synthetic media, an archived avatar with an equipped frame, name effect and background, and deterministic message times. Menu stages an incoming share. The tests use the real preview and send controls. The native fixture copies local test bytes in place of the authenticated file transfer. The Android emulator uses an MPEG-4 Part 2 clip because the virtual H.264 and VP9 decoders produced black frames. The other targets use H.264. Both files contain the same pattern. Open the media screens to check playback controls. Audio may open the operating system's preview, chooser or share sheet. A screenshot cannot verify audible sound, camera hardware or end-to-end delivery. No fixture code goes into the published clients.
 
+The four synthetic files in `media/` are fixed inputs. Their bytes match the chat fixtures from runs 50752345782 and 50758865448. CI still builds the app and sends, opens and captures the media on every run. To intentionally change the fixtures, use `bash scripts/chat-visual/media/generate.sh EMPTY_DIRECTORY` with FFmpeg and review the generated files before replacing them. Check playback and compare the resulting screens on all nine targets.
+
 | Device | Logical viewport | Web engine |
 | --- | --- | --- |
 | iPhone 16 | 393 × 852 | WebKit |

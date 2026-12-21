@@ -83,7 +83,6 @@ jobs:
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
       # Metro checks each module's content and transform options on lookup.
       # Keep the two suites separate and always export all platforms afresh.
       - name: Reuse Metro transforms for the chat fixture
