@@ -231,8 +231,18 @@ appId: ${APP_ID}
           point: '50%,41%'
           retryTapIfNoChange: false
           waitToSettleTimeoutMs: 500
-      # XCTest can report a hierarchy change while the simulator still
-      # shows the exact pre-tap frame. Let AVKit's overlay finish drawing
+      # In 50900834272 the pre-tap frame stayed still long enough to
+      # satisfy this wait. Check for AVKit's Play button between animation
+      # waits, excluding the transcript's "Play video". Keep collecting
+      # evidence even if the OS never exposes the label.
+      - waitForAnimationToEnd
+      - repeat:
+          times: 3
+          while:
+            notVisible: '^Play$'
+          commands:
+            - waitForAnimationToEnd
+      # Accessibility can lead the display. Let the overlay finish drawing
       # before the single capture used by both timeline checks.
       - waitForAnimationToEnd
       - takeScreenshot: 06-video-controls
