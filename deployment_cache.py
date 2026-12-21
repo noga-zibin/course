@@ -48,7 +48,8 @@ def prepare(config_path, revision):
         return
     db = config.firestore
     client = LoggedFirestoreClient(project=db.project_id or None, database=db.database)
-    store = QueryStore(client, namespace=db.namespace)
+    # Historical versions are scanned once for diagnostics during preparation.
+    store = QueryStore(client, namespace=db.namespace, read_cache_bytes=64 * 1024 * 1024)
     path = config_path.with_suffix(".startup.zip")
     try:
         fingerprint = _fingerprint(client, db.namespace)

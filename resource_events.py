@@ -2,6 +2,7 @@
 import logging
 import threading
 from collections import Counter
+from pathlib import Path
 
 from game_platform.observability import log_event
 
@@ -55,3 +56,31 @@ def rejection(rule, status, detail):
     error = HTTPException(status, detail)
     error.limit_logged = True
     return error
+
+
+def worker_limits():
+    """Poll cumulative cgroup counters for the active worker and all its children."""
+    path = Path("/proc/self/cgroup")
+    if not path.exists():
+        return None
+    membership = path.read_text().strip()
+    if not membership.startswith("0::/system.slice/game-platform.service/slot-"):
+        return None
+    group = Path("/sys/fs/cgroup") / membership.removeprefix("0::/")
+
+    def counters():
+        cpu = dict(line.split() for line in (group / "cpu.stat").read_text().splitlines())
+        memory = dict(line.split() for line in (group / "memory.events").read_text().splitlines())
+        return {"api_cpu_quota": int(cpu.get("nr_throttled", 0)),
+                **{"api_memory_" + key: int(memory[key]) for key in ("high", "max", "oom_kill")}}
+
+    previous = counters()
+
+    def poll():
+        current = counters()
+        for rule, count in current.items():
+            if count > previous[rule]:
+                limit_hit(rule)
+        previous.update(current)
+
+    return poll

@@ -131,9 +131,12 @@ class WriteBackFirestore:
         self._warm_games(namespace)
 
     def _warm_games(self, namespace):
-        """Keep every current and historical game header and its code chunks resident."""
-        self._game_collections = {f"{namespace}_games", f"{namespace}_game_versions"}
-        for collection in sorted(self._game_collections | {f"{namespace}_translation_bundles"}):
+        """The fenced standby uses the bounded read-through cache for code and history."""
+        collections = {f"{namespace}_games", f"{namespace}_translation_bundles"}
+        if not self._sealed:
+            self._game_collections = {f"{namespace}_games", f"{namespace}_game_versions"}
+            collections.update(self._game_collections)
+        for collection in sorted(collections):
             documents = self._complete_documents.setdefault(collection, {})
             page = self.native.collection(collection).order_by("__name__").limit(32)
             query = page
@@ -156,7 +159,7 @@ class WriteBackFirestore:
                 if len(rows) < 32:
                     break
                 query = page.start_after({"__name__": rows[-1].reference})
-            logger.info("Warmed %d documents in %s and their code chunks", len(documents), collection)
+            logger.info("Warmed %d documents in %s", len(documents), collection)
 
     def _is_game_body(self, collection):
         parts = collection.split("/")

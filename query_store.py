@@ -276,7 +276,7 @@ class QueryStore:
     scalable = True
     last_write_error = None
 
-    def __init__(self, client, *, namespace: str):
+    def __init__(self, client, *, namespace: str, read_cache_bytes=None):
         if not namespace or not namespace.replace("_", "").replace("-", "").isalnum():
             raise ValueError("query store requires an explicit alphanumeric namespace")
         self.client = client
@@ -287,7 +287,7 @@ class QueryStore:
         # Non-transactional reads are served by this stale-while-revalidate
         # cache (see read_cache.py); transactional reads always go through
         # their Firestore transaction.
-        self._cache = ReadCache(refresh_seconds_for_key=_read_refresh_seconds)
+        self._cache = ReadCache(max_bytes=read_cache_bytes, refresh_seconds_for_key=_read_refresh_seconds)
         self._public_game_payloads = ReadCache(
             max_bytes=64 * 1024 * 1024, refresh_seconds=GAME_CATALOG_REFRESH_SECONDS,
             copy_value=lambda value: value,

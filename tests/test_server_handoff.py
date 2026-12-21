@@ -77,3 +77,18 @@ def test_staged_indexes_reconcile_claims_deletes_and_counters_after_flush():
         remote.allow_commit.set()
         old.close()
         new.close()
+
+
+def test_standby_budget_stays_below_ten_percent_until_promotion(tmp_path, monkeypatch):
+    path = Path(__file__).resolve().parents[1] / "deploy/slot-manager.py"
+    spec = importlib.util.spec_from_file_location("slot_manager", path)
+    manager = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(manager)
+    monkeypatch.setattr(manager.os, "cpu_count", lambda: 4)
+    manager.configure(tmp_path, manager.WARM_PERCENT)
+    assert (tmp_path / "cpu.max").read_text() == "36000 100000"
+    assert int((tmp_path / "memory.max").read_text()) < manager.memory_budget(10)
+    manager.configure(tmp_path, manager.ACTIVE_PERCENT)
+    assert (tmp_path / "cpu.max").read_text() == "360000 100000"
+    assert int((tmp_path / "memory.max").read_text()) == manager.memory_budget(90)
+    assert int((tmp_path / "memory.high").read_text()) < manager.memory_budget(90)

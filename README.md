@@ -946,6 +946,23 @@ The reload warms a replacement worker while the current worker continues serving
 The proxy switches to the ready worker before the previous worker drains. If preparation or
 reload fails, check the service journal and the public endpoint before taking further action.
 
+Production uses delegated cgroup v2 slot directories below
+`/sys/fs/cgroup/system.slice/game-platform.service`. Each live worker and its
+children share a hard limit of 90% of CPU capacity and physical RAM. Memory
+reclaim starts at 80%. Cache preparation, file staging and standby startup run
+sequentially, each capped at 9% of CPU and RAM with swap disabled. The standby
+loads current headers, indexes and prepared responses. It reads game code and
+historical versions on demand. Only after the previous writer exits does the
+new worker receive its full budget.
+
+Check the preparation output and service journal for each phase's peak bytes,
+throttled CPU periods and memory limit events. CPU throttling during warm-up
+is expected and reported once per phase. A warm-up memory limit hit or less
+than the warm-up budget plus 256 MiB available before staging blocks the switch.
+Other services and the OS also need RAM. Keep spare capacity or use another
+host for deployments when the VM is already under pressure. Follow the
+[queue recovery procedure](docs/queue-recovery.md) before moving hosts.
+
 ### Phone login country code
 
 Players can choose a country for local phone numbers or enter a number with

@@ -1183,9 +1183,17 @@ class Monitor:
         period = max(1.0, min(2.0, self.config.metrics_interval_seconds))
 
         def loop() -> None:
+            from game_platform.resource_events import worker_limits
+            try:
+                poll_limits = worker_limits()
+            except OSError:
+                logger.exception("Could not observe worker limits")
+                poll_limits = None
             while not self._stop.wait(period):
                 try:
                     self.tick()
+                    if poll_limits:
+                        poll_limits()
                 except Exception:  # monitoring must never take the server down
                     logger.exception("monitor tick failed")
 

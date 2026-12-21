@@ -466,3 +466,25 @@ def test_production_waits_for_remote_commit_and_rejects_unconfirmed_success():
         remote.allow_commit.set()
         store.close()
         cache.close()
+
+
+def test_fenced_standby_loads_code_and_history_on_demand():
+    remote = PausedFirestore()
+    remote.docs["writeback_games/current"] = {"body_chunks": 1}
+    remote.docs["writeback_games/current/body/000000"] = {"text": "old"}
+    remote.docs["writeback_game_versions/older"] = {"version": 1}
+    cache = WriteBackFirestore(remote)
+    try:
+        cache.pause_writes()
+        cache.warm_namespace("writeback", "retired/run/matches")
+        assert "writeback_game_versions" not in cache._complete_documents
+        assert "writeback_games/current/body" not in cache._complete_documents
+        remote.docs["writeback_games/current/body/000000"] = {"text": "new"}
+        cache.reconcile_indexes(["writeback_games/current/body/000000"])
+        cache.activate_writes()
+        header = cache.collection("writeback_games").document("current")
+        assert header.get().to_dict() == {"body_chunks": 1}
+        assert header.collection("body").document("000000").get().to_dict() == {"text": "new"}
+        assert cache.collection("writeback_game_versions").document("older").get().to_dict() == {"version": 1}
+    finally:
+        cache.close()

@@ -60,9 +60,8 @@ messages. Install the recovered databases with mode 0600 and their original
 service owner. Preserve a separate copy of any newer local state. Request
 fresh login codes for interrupted challenges.
 
-Install `ops/backup_queues.py` and the existing public PEM as
-`/usr/local/lib/buildplay/backup_queues.py` and
-`/usr/local/lib/buildplay/queues-public.pem`. Recover the public key from
+Install `ops/backup_queues.py`, `ops/report_resource.py` and the existing
+public PEM (`queues-public.pem`) under `/usr/local/lib/buildplay/`. Recover the public key from
 the escrowed private key in a trusted environment if needed. The provision
 command is for a new deployment only. Set PROJECT and NAMESPACE in
 `/etc/buildplay/queue-backup.env`, install the three queue units from `deploy/`,

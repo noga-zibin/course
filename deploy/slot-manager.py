@@ -24,6 +24,92 @@ DIRECTIVE = re.compile(r"(?m)^(\s*reverse_proxy 127\.0\.0\.1:)(800[012])(?= [\{]
 LOCAL = "\nhttp://127.0.0.1:8000 {\n    bind 127.0.0.1\n    reverse_proxy 127.0.0.1:%d {\n        lb_try_duration 15s\n    }\n}\n"
 
 
+CGROUP = Path("/sys/fs/cgroup/system.slice") / UNIT
+WARM_PERCENT = 9
+ACTIVE_PERCENT = 90
+
+
+def memory_budget(percent):
+    total = int(Path("/proc/meminfo").read_text().splitlines()[0].split()[1]) * 1024
+    return total * percent // 100 // 4096 * 4096
+
+
+def check_headroom():
+    available = next(int(line.split()[1]) * 1024 for line in Path("/proc/meminfo").read_text().splitlines()
+                     if line.startswith("MemAvailable:"))
+    if available < memory_budget(WARM_PERCENT) + 256 * 1024 * 1024:
+        raise RuntimeError("Insufficient available RAM for safe deployment")
+
+
+def configure(group, percent):
+    # cpu.max expresses aggregate CPU time per period across all online cores.
+    quota = os.cpu_count() * percent * 1000
+    (group / "cpu.max").write_text(f"{quota} 100000")
+    (group / "memory.max").write_text(str(memory_budget(percent)))
+    if percent == ACTIVE_PERCENT:
+        (group / "memory.high").write_text(str(memory_budget(80)))
+
+
+def join(group, pid=0):
+    (group / "cgroup.procs").write_text(str(pid))
+
+
+def delegate(port):
+    live = CGROUP / f"slot-{port}"
+    live.mkdir(exist_ok=True)
+    # On the first reload the old worker and its helpers are still in the
+    # parent. Subsequent reload managers already run in systemd's .control.
+    if str(os.getpid()) in (CGROUP / "cgroup.procs").read_text().split():
+        control = CGROUP / "manager"
+        control.mkdir(exist_ok=True)
+        join(control)
+    for pid in (CGROUP / "cgroup.procs").read_text().split():
+        try:
+            join(live, pid)
+        except ProcessLookupError:
+            pass
+    (CGROUP / "cgroup.subtree_control").write_text("+cpu +memory")
+    configure(live, ACTIVE_PERCENT)
+    return live
+
+
+def usage(group, phase):
+    peak = int((group / "memory.peak").read_text())
+    events = dict(line.split() for line in (group / "memory.events").read_text().splitlines())
+    cpu = dict(line.split() for line in (group / "cpu.stat").read_text().splitlines())
+    print(f"Deployment {phase} peak_bytes={peak} limit_bytes={(group / 'memory.max').read_text().strip()} "
+          f"memory_max_events={events['max']} oom_kills={events['oom_kill']} "
+          f"throttled_periods={cpu.get('nr_throttled', '0')}", flush=True)
+    if int(cpu.get("nr_throttled", 0)):
+        report_failure(f"api_{phase}_cpu_quota")
+    if int(events["max"]) or peak >= memory_budget(10):
+        report_failure(f"api_{phase}_memory_max")
+        raise RuntimeError(f"{phase} exhausted warm-up memory budget")
+
+
+def bounded(command):
+    check_headroom()
+    subprocess.run(["systemd-run", "--wait", "--collect", "--pipe", "--same-dir",
+                    "-p", f"CPUQuota={os.cpu_count() * WARM_PERCENT}%",
+                    "-p", f"MemoryMax={memory_budget(WARM_PERCENT)}", "-p", "MemorySwapMax=0",
+                    sys.executable, str(Path(__file__).resolve()), "measure", *command], check=True)
+
+
+def flush_queues():
+    subprocess.run(["systemctl", "start", "buildplay-queue-flush.service"], check=True)
+
+
+def report_failure(rule):
+    print(f"ERROR resource_limit rule={rule}", file=sys.stderr, flush=True)
+    script = Path(__file__).resolve().parents[1] / "ops/report_resource.py"
+    if not script.exists():
+        script = Path(__file__).with_name("report_resource.py")
+    try:
+        subprocess.run([ROOT / ".venv/bin/python", "-I", script, rule], timeout=20, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        print("Failed to send resource alert", file=sys.stderr)
+
+
 def active_port(config):
     ports = {int(port) for _, port in DIRECTIVE.findall(config)}
     if len(ports) != 1:
@@ -89,7 +175,8 @@ def worker(port, fd=None):
         env["BUILDPLAY_AGENT_PYTHON"] = str(slot / "agent-venv/bin/python")
     if fd is None:
         return command, env
-    return subprocess.Popen([*command, "--handoff-fd", str(fd)], pass_fds=(fd,), env=env)
+    return subprocess.Popen([*command, "--handoff-fd", str(fd)], pass_fds=(fd,), env=env,
+                            preexec_fn=lambda: join(CGROUP / f"slot-{port}"))
 
 
 def promote(pid):
@@ -114,6 +201,7 @@ def rollback():
 
 def start():
     port = active_port(CADDY.read_text())
+    join(delegate(port))
     if port == 8000:
         # The original unit may restart before the first two-port deployment.
         python = str(ROOT / ".venv/bin/python")
@@ -130,7 +218,14 @@ def reload(old_pid):
     if old_port != 8000 and (b"--slot-port" not in argv or
                              argv[argv.index(b"--slot-port") + 1] != str(old_port).encode()):
         raise RuntimeError("Refusing to stage over a slot inconsistent with the live worker")
-    stage(port)
+    delegate(old_port)
+    bounded([sys.executable, __file__, "stage", str(port)])
+    check_headroom()
+    standby = CGROUP / f"slot-{port}"
+    if standby.exists():
+        standby.rmdir()  # Refuse reuse if a previous worker is still alive.
+    standby.mkdir()
+    configure(standby, WARM_PERCENT)
     old_fd = os.pidfd_open(old_pid)
     poll = select.poll()
     poll.register(old_fd, select.POLLIN)
@@ -144,9 +239,13 @@ def reload(old_pid):
         moved = routed = draining = activated = False
         try:
             Path(f"/run/buildplay-handoff/drained-{old_pid}").unlink(missing_ok=True)
-            parent.settimeout(900)  # The active server keeps serving during full game/code warm-up.
+            parent.settimeout(900)
             if parent.recv(1) != b"R":
                 raise RuntimeError("Standby exited before it was ready")
+            usage(standby, "standby")
+            flush_queues()
+            if candidate.poll() is not None:
+                raise RuntimeError("Standby exited during queue backup")
             # The new port already has a listen backlog. Switch Caddy before
             # draining, so new connections never have to hit a closed port.
             promote(candidate.pid)
@@ -173,6 +272,7 @@ def reload(old_pid):
                     if report.get("started") == started_ns:
                         changes = report
                 receipt.unlink()
+            configure(standby, ACTIVE_PERCENT)
             parent.sendall(b"A" + json.dumps(changes).encode())
             parent.shutdown(socket.SHUT_WR)
             activated = True
@@ -181,6 +281,12 @@ def reload(old_pid):
                     raise RuntimeError("New worker failed its health check")
             elapsed = time.monotonic() - started
             print(f"Production handoff {old_port} -> {port}, healthy in {elapsed:.3f}s", flush=True)
+            # Include work accepted during drain. A failed second snapshot
+            # is logged by the backup unit and retried by the minute timer.
+            try:
+                flush_queues()
+            except subprocess.CalledProcessError:
+                report_failure("queue_backup_failed")
             if old_port == 8000:
                 change_route(next_config + LOCAL % port)
         except BaseException:
@@ -204,10 +310,27 @@ def reload(old_pid):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "start":
+    if sys.argv[1] == "measure":
+        group = Path("/sys/fs/cgroup") / Path("/proc/self/cgroup").read_text().strip().split("::/")[1]
+        try:
+            subprocess.run(sys.argv[2:], check=True)
+        finally:
+            usage(group, "stage" if "stage" in sys.argv[2:] else "prepare")
+    elif sys.argv[1] == "stage":
+        stage(int(sys.argv[2]))
+    elif sys.argv[1] == "prepare":
+        bounded(sys.argv[2:])
+    elif sys.argv[1] == "stopped":
+        if os.getenv("SERVICE_RESULT") == "oom-kill" or os.getenv("EXIT_STATUS") == "KILL":
+            report_failure("api_worker_killed")
+    elif sys.argv[1] == "start":
         start()
     elif sys.argv[1] == "reload":
-        reload(int(sys.argv[2]))
+        try:
+            reload(int(sys.argv[2]))
+        except Exception:
+            report_failure("api_handoff_failed")
+            raise
     elif sys.argv[1] == "rollback":
         subprocess.run(["systemctl", "stop", UNIT], check=True)
         rollback()

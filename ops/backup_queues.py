@@ -115,17 +115,6 @@ def recover(ref, name, metadata, key):
     return raw
 
 
-def report_failure(project):
-    import google.auth
-    from google.auth.transport.requests import AuthorizedSession
-    credentials, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/logging.write"])
-    payload = {"logName": f"projects/{project}/logs/game_platform", "resource": {"type": "global"},
-               "entries": [{"severity": "ERROR", "jsonPayload": {"event": "resource_limit",
-                            "rule": "queue_backup_failed", "occurrences": 1}}]}
-    AuthorizedSession(credentials).post("https://logging.googleapis.com/v2/entries:write",
-                                        json=payload, timeout=10).raise_for_status()
-
-
 def check_owner(collection, machine, *, claim=False):
     owner = collection.document("writer")
     state = owner.get()
@@ -187,7 +176,9 @@ def main():
         if args.action in ("backup", "flush", "claim"):
             return backup(collection, args)
     except Exception:
-        report_failure(args.project)
+        # The installed worker runs under python -I outside the application.
+        subprocess.run([sys.executable, "-I", Path(__file__).with_name("report_resource.py"),
+                        "queue_backup_failed", args.project], check=True)
         raise
     private = recovery_key(args.project)
     if args.action == "restore":
