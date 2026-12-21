@@ -22,7 +22,8 @@ const path=(request:Request)=>new URL(request.url()).pathname;
 const spinner=(control:Locator)=>control.getByTestId('loading-spinner');
 
 async function createLobby(request:APIRequestContext) {
-  const name=uniqueName('Slow network game'),gameId=await createGame(request,name);
+  // Keep the waiting status on its own line even with narrow random digits.
+  const name=uniqueName('Slow network multiplayer game'),gameId=await createGame(request,name);
   const owner=await createUser(request,uniqueName('Slow network owner'));
   const headers={'X-User-Id':owner.id,'X-User-Password':owner.password};
   const response=await request.post('/matches',{headers,data:{game_id:gameId,target_player_count:2}});
