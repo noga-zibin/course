@@ -402,7 +402,7 @@ test('the inbox updates automatically, keeps one named opponent update per match
   await expect(page.getByTestId(`notification-${next.id}`)).toBeVisible({timeout:15000});await expect(rows).toHaveCount(1);
 });
 
-test('a guest opens the invitation without an empty list and can play again when the host replies during the prompt',async({page,request})=>{
+test('a guest opens the invitation without an empty list and can play again when the host replies during the prompt',async({page,request},info)=>{
   const host=await createUser(request,uniqueName('Invitation host'));
   const match=await createMatch(request,host,await createGame(request,uniqueName('Guest handoff')));
   await verifiedSignInFixtures(page,[]);
@@ -422,9 +422,14 @@ test('a guest opens the invitation without an empty list and can play again when
   const cancel=confirmation.getByRole('button',{name:'Cancel',exact:true});
   await page.getByRole('button',{name:'Play as guest',exact:true}).click().then(()=>showFully(cancel));
   await expect(submit).toBeDisabled();
+  await expect(submit).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('guest-invite-empty.png')});
   await confirmation.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');
+  await expect(submit).toBeEnabled();
   await expect(submit).toBeInViewport({ratio:1});
   await expect(cancel).toBeInViewport({ratio:1});
+  // The filled name and enabled action occupy very little of a desktop frame.
+  await page.screenshot({path:info.outputPath('guest-invite-ready.png')});
   const first=page.getByRole('button',{name:'Cell 1',exact:true});
   await submit.click().then(()=>expect(first).toBeEnabled({timeout:15000}));
   expect(await page.locator('html').getAttribute('data-empty-matches')).toBeNull();
