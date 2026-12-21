@@ -44,6 +44,8 @@ Treat artifacts as untrusted data. Never execute downloaded scripts or replace r
 
 In **chat-review** read `review.json` and inspect the paired sheets, full-resolution device artifacts and each changed image beside its approved reference and difference. System status icons are masked in comparison images. Verify both directions of chat, Yesterday above yesterday’s message and Today between the days until the earlier day scrolls out of view, both tablet panes, the complete composer and enabled Send with the keyboard open, profile artwork, previews, sent media, viewers, long history, scrolling and emoji. Copy only accepted PNGs from `current/` to `scripts/chat-visual/approved/`. Check the paths and dimensions.
 
+If an iOS Maestro log ends mid-command, check `shots/maestro-errors.log` in the device artifact for exception types and call sites from the session log. The session can record a driver failure after the flow stops logging. An absent or empty diagnostic does not establish why the flow stopped.
+
 For a failed direct XCTest walkthrough, check `shots/xctest-errors.log` in the device artifact for assertion errors while the paired inventory runs. An empty file means no matching error line was found. Check the completed job log for the full failure. A teardown image (`failure.png`) cannot replace a named checkpoint.
 
 If XCTest interrupts a screenshot request, the driver can collect later

@@ -126,18 +126,37 @@ appId: ${APP_ID}
           visible:
             id: chat-keyboard-closed
           timeout: 30000
-# The draft can still match immediately after Send. Wait for the reply in
-# the transcript, then for the independently polled inbox on split layouts.
-- extendedWaitUntil:
-    visible:
-      text: '.*Typing a reply.*'
-      below: '.*Good morning.*'
-      above: 'Message.*'
-    timeout: 15000
+# Maestro counts time spent checking keyboard dismissal against subsequent
+# lookups. Give the independently polled iPad inbox time to catch up and
+# require both replies in one snapshot, on opposite sides of the input's
+# left edge. The draft alone cannot satisfy this check.
 - runFlow:
-    file: inbox.yaml
-    env:
-      PREVIEW: 'Typing a reply'
+    when:
+      true: ${DEVICE == 'ipad' || DEVICE == 'wide'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: '.*Typing a reply.*'
+            below: '.*Good morning.*'
+            above: 'Message.*'
+            rightOf:
+              text: 'Message.*'
+              rightOf: '.*Typing a reply.*'
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${DEVICE != 'ipad' && DEVICE != 'wide'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: '.*Typing a reply.*'
+            below: '.*Good morning.*'
+            above: 'Message.*'
+          timeout: 15000
+      - runFlow:
+          file: inbox.yaml
+          env:
+            PREVIEW: 'Typing a reply'
 - waitForAnimationToEnd
 - takeScreenshot: 03-sent
 - runFlow:

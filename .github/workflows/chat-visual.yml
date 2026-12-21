@@ -232,6 +232,7 @@ jobs:
           path: |
             shots/**/*.png
             shots/**/maestro.log
+            shots/maestro-errors.log
             shots/**/xctest-layout.log
             shots/**/xctest-errors.log
             shots/**/device-logcat.txt

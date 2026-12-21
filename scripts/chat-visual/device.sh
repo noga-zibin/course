@@ -52,6 +52,25 @@ bash scripts/chat-visual/start-driver.sh "$tmp/driver/maestro/bin/maestro" --dev
     # Retain the simulator surface separately, never as a named checkpoint.
     if [[ $DEVICE != pixel* ]]; then
       xcrun simctl io "$device" screenshot "$GITHUB_WORKSPACE/shots/failure.png" || true
+      # Maestro can log a driver exception after closing the per-flow log.
+      # Keep exception types and call sites from the hidden session log
+      # without exporting the full debug directory or exception payloads.
+      for log in "$GITHUB_WORKSPACE"/debug/.maestro/tests/*/maestro.log; do
+        [[ -f "$log" ]] || continue
+        awk '
+          $2 == "[ERROR]" && $3 ~ /^[[:alnum:]_.$-]+:$/ { print $1, $3 }
+          /^(Caused by: )?[[:alnum:]_.$]+(Exception|Error)([$:]|$)/ {
+            type = ($1 == "Caused" ? $3 : $1)
+            sub(/:.*/, "", type)
+            print type
+            frames = 8
+          }
+          frames && $1 == "at" && $2 ~ /^(maestro|xcuitest|ios)[.]/ {
+            print "  at", $2
+            frames--
+          }
+        ' "$log" | tail -n 80 >> "$GITHUB_WORKSPACE/shots/maestro-errors.log" || true
+      done
     fi
     if [[ ${MATCHED_SIZES:-false} == true ]] &&
         python3 scripts/visual_policy.py "$DEVICE" "$GITHUB_WORKSPACE/shots"; then
