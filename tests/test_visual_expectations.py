@@ -62,6 +62,16 @@ def test_fixture_cache_excludes_exports_and_captures(suite):
     assert "cache-hit" not in workflow
 
 
+def test_shared_inventory_uses_only_the_same_exported_ios_bundle():
+    workflows = ROOT / ".github/workflows"
+    paired = (workflows / "paired-visual.yml").read_text()
+    chat = (workflows / "chat-visual.yml").read_text()
+    assert "name: ios-inventory-bundle\n          path: ${{ runner.temp }}/review/ios.hbc" in paired
+    assert "with: {name: ios-inventory-bundle, path: paired-bundle}" in chat
+    assert "with: {name: paired-export, path: bundle}" in paired
+    assert 'cp bundle/ios.hbc "$app/main.jsbundle"' in (ROOT / "scripts/paired-visual/simulator.sh").read_text()
+
+
 def test_xctest_preserves_the_complete_chat_journey():
     chat = ROOT / "scripts/chat-visual"
     flow = (chat / "flow.yaml").read_text()
@@ -85,6 +95,24 @@ def test_xctest_cache_only_reuses_matching_test_products():
     driver = (ROOT / "scripts/chat-visual/ios/run.sh").read_text()
     assert "xcodebuild test-without-building -xctestrun" in driver
     assert 'simctl launch "$sim"' in driver
+
+
+@pytest.mark.parametrize("channel", range(3))
+def test_screen_contrast_uses_exact_channel_range_inside_client_area(channel):
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    image = Image.new("RGBA", (600, 700), (0, 0, 0, 255))
+    box = (0, 50, 600, 650)
+    image.paste("white", (0, 0, 600, 50))
+    assert notice.has_contrast(image)
+    assert not notice.has_contrast(image, box)
+    pixel = [0, 0, 0, 0]
+    for value in (32, 33):
+        pixel[channel] = value
+        # Outside the sample, inside the client region. Alpha varies too.
+        image.putpixel((599, 649), tuple(pixel))
+        assert notice.has_contrast(image, box) == (value > 32)
 
 
 def test_reference_inventory_covers_every_target():

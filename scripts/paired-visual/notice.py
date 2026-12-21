@@ -2,6 +2,17 @@
 from PIL import Image, ImageChops
 
 
+def has_contrast(image, box=None):
+    # A pair of actual pixels proves the range exceeds 32. NEAREST only
+    # selects original pixels. If inconclusive, always scan the full region,
+    # including single-pixel changes. Ignore the alpha channel in both paths.
+    sample = image.resize((96, 96), Image.Resampling.NEAREST, box=box)
+    if any(high-low > 32 for low, high in sample.getextrema()[:3]):
+        return True
+    area = image if box is None else image.crop(box)
+    return any(high-low > 32 for low, high in area.getextrema()[:3])
+
+
 def reactions_visible(image):
     # An onLayout for all three chips can precede the individual fade-ins.
     # Look for three separate bands of bright lettering and emoji, away

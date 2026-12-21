@@ -219,7 +219,7 @@ jobs:
       - if: ${{ !cancelled() && inputs.paired_source && !startsWith(matrix.device, 'pixel') }}
         uses: actions/download-artifact@v4
         id: inventory
-        with: {name: paired-export, path: paired-bundle}
+        with: {name: ios-inventory-bundle, path: paired-bundle}
       - name: Capture paired iOS inventory
         if: ${{ !cancelled() && steps.inventory.outcome == 'success' }}
         env:

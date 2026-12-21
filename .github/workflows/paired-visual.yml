@@ -120,6 +120,16 @@ jobs:
           name: paired-export
           path: ${{ runner.temp }}/review
           retention-days: 2
+      # A shared simulator already has the app. Only the paired Hermes
+      # bundle changes between the two installs. Avoid extracting the
+      # website and Android export on every Mac after the walkthrough.
+      - uses: actions/upload-artifact@v4
+        if: success() && inputs.bundle_only && steps.source.outputs.run != ''
+        with:
+          name: ios-inventory-bundle
+          path: ${{ runner.temp }}/review/ios.hbc
+          if-no-files-found: error
+          retention-days: 2
       # The chat export is independent. Keep its comparisons and report
       # every missing paired frame even if this fixture failed to export.
       # Only publish the inventory from a successful revision checkout.

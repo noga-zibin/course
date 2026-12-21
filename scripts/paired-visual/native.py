@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
-from notice import reactions_visible
+from notice import has_contrast, reactions_visible
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -224,13 +224,13 @@ def incomplete_ios(index, result):
         top = 185 if w == 1179 else 60
         if keys[index].startswith('reader-'):
             top = max(top,round(h*.16))
-        area = image.crop((0,top,w,h-70))
+        box = (0,top,w,h-70)
         if keys[index].startswith(('build+What','build-failed+','build-queued+')):
             # All three results must replace the initial loading view.
             with comparison_frame('build-loading') as previous:
-                if area.convert('RGB').tobytes()==previous.crop((0,top,w,h-70)).convert('RGB').tobytes():
+                if image.crop(box).convert('RGB').tobytes()==previous.crop(box).convert('RGB').tobytes():
                     return True
-        return not any(high-low > 32 for low,high in area.getextrema()[:3])
+        return not has_contrast(image, box)
 
 
 errors = []

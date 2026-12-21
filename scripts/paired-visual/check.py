@@ -6,7 +6,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory, advisory, slug
-from notice import PRE_ACTION, action_visible, picker_error, reactions_visible, tablet_navigation_visible
+from notice import PRE_ACTION, action_visible, has_contrast, picker_error, reactions_visible, tablet_navigation_visible
 
 cases = json.loads(Path(__file__).with_name('cases.json').read_text())
 keys = [key for group in cases.values() for key in group]
@@ -39,7 +39,7 @@ def check_target(device):
         with Image.open(path) as image:
             image.load()
             resolutions.add(image.size)
-            if not any(high-low>32 for low,high in image.getextrema()[:3]):
+            if not has_contrast(image):
                 failures.append(f'{folder.name}/{path.name}: empty screen')
             key = keys[int(path.stem)]
             if key in PRE_ACTION:
@@ -61,8 +61,8 @@ def check_target(device):
             if key=='platform-chat-games' and not picker_error(image):
                 failures.append(f'{folder.name}/{path.name}: game picker error is not visible')
             if keys[int(path.stem)].startswith('reader-'):
-                body=image.crop((0,round(image.height*.16),image.width,round(image.height*.85)))
-                if not any(high-low>32 for low,high in body.getextrema()[:3]):
+                body=(0,round(image.height*.16),image.width,round(image.height*.85))
+                if not has_contrast(image, body):
                     failures.append(f'{folder.name}/{path.name}: empty reader document')
             image.thumbnail((224,284),Image.Resampling.BILINEAR)
             images[size,platform,int(path.stem)] = image.convert('RGB')
