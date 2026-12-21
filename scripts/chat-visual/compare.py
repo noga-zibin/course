@@ -19,6 +19,19 @@ missing, changes, sizes = [], {}, {}
 problems = []
 
 
+def clipped_pixel_status(raw):
+    # On the standalone Pixel 7, the clock and battery can both be cut
+    # off at the default 28dp window edge (74px at 420dpi). Check the
+    # shared cutoff before masking the variable status bar contents.
+    if raw.size != (1080, 2400):
+        return False
+    for left in (0, 810):
+        corner = raw.crop((left, 0, left + 270, 136)).convert('L')
+        bounds = corner.point(lambda value: 255 if value > 128 else 0).getbbox()
+        if not bounds or bounds[3] != 74:
+            return False
+    return True
+
 
 def capture(device,stage,web):
     platform = ('web-' if web else '') + device
@@ -32,6 +45,8 @@ def capture(device,stage,web):
         with Image.open(candidates[0]) as raw:
             raw = raw.convert('RGB')
             sizes[name] = raw.size
+            if name == 'pixel-01-history.png' and clipped_pixel_status(raw):
+                problems.append(f'{name}: Android status icons clipped at row 74')
             width = 720 if device=='laptop' else 440 if device=='ipad' else 360
             image=raw.resize((width,round(raw.height*width/raw.width)),Image.Resampling.LANCZOS)
     except (OSError,Image.DecompressionBombError) as error:
