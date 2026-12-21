@@ -406,8 +406,10 @@ final class ChatTests: XCTestCase {
         attachment.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.35)
         XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: 90),
                       "Quick Look did not cover the conversation after opening the new audio message")
+        // Quick Look presents the file title as an actions menu. Keep the
+        // name anchored so the old UUID prefix cannot pass this check.
         let title = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "tone", "tone.wav")).firstMatch
+            NSPredicate(format: "label MATCHES[c] %@", "^tone([.]wav)?(, Actions Menu)?$")).firstMatch
         require(title, timeout: 90)
         // On the landscape iPad the elapsed-time bubble can still be
         // visible seven seconds after Quick Look exposes the filename.
