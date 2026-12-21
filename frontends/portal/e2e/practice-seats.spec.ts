@@ -295,12 +295,14 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await page.clock.runFor(48);
   await expect(firstComputer).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-status')).toHaveText(/Current turn · Computer 2/);
+  await expect(page.getByTestId('history-hint')).toHaveCount(0);
   await page.clock.resume();
   // Every accepted frame includes the package's settle/turn pause, so the
   // complete ordered batch can outlast the usual five-second UI assertion.
   await expect(page.getByText('Accepted step 13',{exact:true})).toBeVisible({timeout:20000})
     .then(()=>expect(advance).toBeEnabled());
   await expect(page.getByText('Reducer history 12',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('history-hint')).toBeEnabled();
   const frames=await page.evaluate(()=>(window as any).__batchPaint as {n:number;history:number}[]);
   expect(frames.filter(frame=>frame.n>=2).map(frame=>frame.n)).toEqual(Array.from({length:12},(_,i)=>i+2));
   expect(frames.every(frame=>frame.history<=12)).toBe(true);

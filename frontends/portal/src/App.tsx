@@ -874,12 +874,14 @@ export default function App() {
     match.players.some(player=>player.user_id&&player.active!==false&&myIds.includes(player.user_id))
     ? match.id : undefined;
   useEffect(()=>setChatMatch(null),[matchKey]);
-  const [paintedTurn,setPaintedTurn]=useState<{key:string; seats:number[]|null}|null>(null);
+  const [paintedTurn,setPaintedTurn]=useState<{key:string; seats:number[]|null; move:number}|null>(null);
   const onScene=useCallback<MatchHistoryController['onScene']>((scene,applied)=>{
     history.onScene(scene,applied);
     if(applied.replay||history.hint.state?.suggestion)return;
     const seats=applied.turn_of_player_indices??null;
-    setPaintedTurn(previous=>previous?.key===matchKey&&String(previous.seats)===String(seats)?previous:{key:matchKey,seats});
+    const move=applied.move_count;
+    setPaintedTurn(previous=>previous?.key===matchKey&&previous.move===move&&String(previous.seats)===String(seats)
+      ?previous:{key:matchKey,seats,move});
   },[history.onScene,matchKey,history.hint.state]);
   const matchFocused=boardVisible&&focusedMatch===matchKey;
   useEffect(()=>setFocusedMatch(null),[matchKey]);
@@ -892,6 +894,9 @@ export default function App() {
   },[history.stopPlayback,matchFocused,matchKey]);
   // During a handoff the board is hidden, so it cannot paint the next turn.
   const turnSeats=!match?.awaitingHandoff&&paintedTurn?.key===matchKey?paintedTurn.seats:match?.turn_of_player_indices;
+  // The store can already hold the next human turn while the board is
+  // still playing the computer's moves. Hints use the stored position.
+  const hintReady=paintedTurn?.key===matchKey&&paintedTurn.move===match?.move_count;
   const turnNames=turnSeats?.map(index=>{
     const player=match?.players.find(seat=>seat.player_index===index);
     return player?matchPlayerLabel(player,p):copyText('Player {v0}',{v0:index+1});
@@ -926,7 +931,7 @@ export default function App() {
         compactTurnNames={showTurn?turnNames:undefined}
         matchClock={centerToolbar?undefined:turnClock}
         onToggleFocus={boardVisible?toggleMatchFocus:undefined}
-        history={boardVisible?{...history.controls,onHint:matchMenuOpen?undefined:history.controls.onHint,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>;
+        history={boardVisible?{...history.controls,onHint:hintReady&&!matchMenuOpen?history.controls.onHint:undefined,disabled:history.controls.disabled||matchMenuOpen}:undefined}/>;
   return <NativeGestureRoot>
     <SafeAreaProvider><PresenceProvider p={p} enabled={!!p.messengerAvailable&&!localOnly} matchId={playingMatch}>
       <ErrorBoundary>
