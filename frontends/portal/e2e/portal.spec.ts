@@ -499,7 +499,7 @@ test('browser Back from a local match restores its game detail screen and play c
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
 });
 
-test('walkthrough remote autoplays silent moves and waits before the winning move',async({page,request})=>{
+test('walkthrough remote autoplays silent moves and waits before the winning move',async({page,request},info)=>{
   await loginAs(page,await account(request,'Walkthrough viewer'));
   await page.setViewportSize({width:390,height:667});
   const created=await game(request,uniqueName('Walkthrough playback'));
@@ -521,26 +521,34 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   expect(bodyBounds!.y+bodyBounds!.height).toBeLessThanOrEqual(footerBounds!.y);
   expect(footerBounds!.y+footerBounds!.height).toBeGreaterThan(627);
 
-  for(const [index,text] of captions.slice(0,3).entries()){
-    await next.click().then(()=>painted(index+1));await expect(caption).toHaveText(text!);
-    await expect.poll(()=>body.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
-  }
   const remotePlay=page.getByTestId('history-play');
-  // A separate awaited assertion inside the callback also gets a CI
-  // checkpoint. Pause in the same chain so it cannot capture a fading O
-  // or advance playback while taking the screenshot.
-  await next.click()
-    .then(()=>expect(remotePlay).toHaveAccessibleName('Pause history'))
-    .then(()=>remotePlay.click()).then(()=>painted(4));
-  await expect(remotePlay).toHaveAccessibleName('Play history');
-  await page.getByTestId('history-next').click().then(()=>painted(5));
+  await next.click().then(()=>painted(0));
+  for(const [index,text] of captions.slice(0,3).entries()){
+    // Caption first, on the pre-move position; Next plays its move.
+    await expect(caption).toHaveText(text!);
+    await expect.poll(()=>body.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
+    await next.click().then(()=>painted(index+1));
+    if(index===2){
+      await expect(remotePlay).toHaveAccessibleName('Pause history');
+      await remotePlay.click();
+    }
+    await expect(page.getByTestId('walkthrough-move-progress')).toHaveText(`Move ${index+1} of 7`);
+    await expect(page.getByTestId('walkthrough-speed-0.5')).toBeVisible();
+    await expect(page.getByTestId('walkthrough-skip-explanation')).toBeVisible();
+    if(index<2)await next.click().then(()=>painted(index+1));
+  }
   await remotePlay.click().then(()=>expect(remotePlay).toHaveAccessibleName('Pause history'));
-  await expect(caption).toHaveText(captions[6]!,{timeout:20000}).then(()=>painted(6));
+  await expect(page.getByTestId('walkthrough-move-progress')).toHaveText('Move 6 of 7',{timeout:30000}).then(()=>painted(6));
+  await next.click();await expect(caption).toHaveText(captions[6]!);
   await next.click().then(()=>painted(7));await expect(caption).toHaveText('Match finished');
+  await expect(page.getByTestId('walkthrough-begin-play')).toBeVisible();
+  await expect(page.getByTestId('walkthrough-exit-end')).toBeVisible();
+  await expect(page.getByTestId('walkthrough-replay')).toBeVisible();
+  await page.screenshot({path:info.outputPath('walkthrough-end.png')});
   await page.getByTestId('walkthrough-back').click().then(()=>painted(6));await expect(caption).toHaveText(captions[6]!);
   await page.getByTestId('walkthrough-back').click().then(()=>painted(6));
-  await page.getByTestId('history-start').click().then(()=>painted(3));await expect(caption).toHaveText(captions[2]!);
-  await next.click().then(()=>page.getByTestId('history-end').click()).then(()=>painted(6));
+  await page.getByTestId('history-start').click().then(()=>painted(2));await expect(caption).toHaveText(captions[2]!);
+  await next.click().then(()=>page.getByTestId('walkthrough-skip-explanation').click()).then(()=>painted(6));
   await expect(caption).toHaveText(captions[6]!);
   await page.setViewportSize({width:900,height:600});
   await expect(body).toHaveCount(0);
@@ -553,6 +561,10 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await next.click().then(()=>painted(7));
   await expect(caption).toHaveText('Match finished');
   await expect(caption).toBeInViewport({ratio:1});
+  await page.getByTestId('walkthrough-begin-play').click();
+  await expect(page.getByTestId('play-mode-section')).toBeInViewport();
+  await expect(page.getByTestId('play-computer')).toBeVisible();
+  await page.screenshot({path:info.outputPath('walkthrough-begin-play.png')});
 });
 
 test('full localized instructions remain available between public turns, at game end and read-only replay',async({page,request},info)=>{
@@ -577,8 +589,10 @@ test('full localized instructions remain available between public turns, at game
     .then(()=>expect(walkthrough.locator('svg').first()).toBeVisible());
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[0].text]);
   await page.getByTestId('walkthrough-next').click()
-    .then(()=>expectPaintedMarks(page,1,walkthrough));
+    .then(()=>expectPaintedMarks(page,0,walkthrough));
   await expect(caption).toHaveText(created.translations.ar.tutorial_strings[steps[1].text]);
+  await page.getByTestId('walkthrough-next').click()
+    .then(()=>expectPaintedMarks(page,1,walkthrough));
   await expect(caption).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('arabic-first-move.png')});
   await expect(page.getByTestId('walkthrough-stage')).toBeVisible();
@@ -1128,11 +1142,14 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await showFully(next);
   await expect(page.getByTestId('walkthrough-text')).toBeInViewport({ratio:1});
   await expect(next).toBeEnabled();
-  await next.click().then(()=>expectPaintedMarks(page,1,stage));
-  // Centering the mark on a tall board scrolls the explanation offscreen.
+  await next.click().then(()=>expectPaintedMarks(page,0,stage));
+  // Caption first: the explanation is read on the pre-move position.
   await showFully(next);
   await expect(page.getByTestId('walkthrough-text')).toBeInViewport({ratio:1});
   await expect(page.getByTestId('walkthrough-position')).toContainText('Step 2 of');
+  await next.click().then(()=>expectPaintedMarks(page,1,stage));
+  await showFully(page.getByTestId('history-play'));
+  await page.getByTestId('history-play').click();
   await page.screenshot({path:info.outputPath('daily-first-move-caption.png')});
   await showFully(stage.getByRole('img',{name:'X',exact:true}));
   await page.screenshot({path:info.outputPath('daily-walkthrough-first-move.png')});

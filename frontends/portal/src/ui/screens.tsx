@@ -221,7 +221,7 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
 type PlayMode = 'computer' | 'online' | 'pass' | 'random';
 
 export function GameDetail({viewportHeight}: {viewportHeight:number}) {
-  const {p,run,openAccount,showSelectedMatch,callGame,navigate} = useApp(),t=useText();
+  const {p,run,openAccount,showSelectedMatch,callGame,navigate,scrollContentTo} = useApp(),t=useText();
   const {width}=useWindowDimensions();
   // Catalog cards already include the available player counts. A player can
   // set up a match while the full, version-checked package is downloading.
@@ -241,6 +241,8 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const [ratingBracket,setRatingBracket]=useState<{scope:string;lower:number;upper:number}>();
   const [rulesExpanded,setRulesExpanded]=useState(false);
   const [walkthroughOpen,setWalkthroughOpen]=useState(false);
+  const [beginPlayFocus,setBeginPlayFocus]=useState(false);
+  const playModeY=useRef(0);
   const bracketScope=JSON.stringify([p.baseUrl,p.account?.id,game?.id]);
   const bracketGameId=game?.allowed_player_counts.some(count=>count>1)?game.id:null;
   useEffect(()=>{
@@ -253,7 +255,13 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     }).catch(()=>{});
     return ()=>{current=false;};
   },[p.account?.id,p.network,p.actions,bracketGameId,bracketScope]);
-  useEffect(()=>{setRulesExpanded(false);setSelectedPlayers(null);setWalkthroughOpen(false);},[game?.id]);
+  useEffect(()=>{setRulesExpanded(false);setSelectedPlayers(null);setWalkthroughOpen(false);setBeginPlayFocus(false);},[game?.id]);
+  useEffect(()=>{
+    if(!beginPlayFocus||walkthroughOpen)return;
+    const frame=requestAnimationFrame(()=>scrollContentTo?.(playModeY.current));
+    const timer=setTimeout(()=>setBeginPlayFocus(false),4000);
+    return ()=>{cancelAnimationFrame(frame);clearTimeout(timer);};
+  },[beginPlayFocus,walkthroughOpen]);
   useEffect(()=>{setOnlineSetup(false);setSetupError('');},[game?.id,p.account?.id]);
   useEffect(()=>{
     if(Platform.OS==='web')return;
@@ -373,7 +381,9 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
       </Card>;
     }
     const {Walkthrough}=require('./Walkthrough') as typeof import('./Walkthrough');
-    return <Walkthrough key={`${game.id}:${game.version}`} game={game} data={walkthrough} viewportHeight={viewportHeight} onExit={()=>setWalkthroughOpen(false)}/>;
+    return <Walkthrough key={`${game.id}:${game.version}`} game={game} data={walkthrough} viewportHeight={viewportHeight}
+      onExit={()=>setWalkthroughOpen(false)}
+      onBeginPlay={()=>{setWalkthroughOpen(false);setBeginPlayFocus(true);}}/>;
   }
   return <>
     <Card style={{borderTopWidth:3,borderTopColor:colors.purple}}>
@@ -386,10 +396,13 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
           : copyText('Game instructions are unavailable.')}</Copy>)}
       {counts.length>1&&<Choices label={t('ui.match.players','Players')} value={players} options={counts.map(value=>({value,label:String(value)}))} onChange={setSelectedPlayers}/>}
     </Card>
-    <Title small>{t('ui.portal.choose_play_mode','How would you like to play?')}</Title>
-    <View style={s.modeStack}>
-      {Array.from({length:Math.ceil(modes.length/columns)},(_,row)=>
-        <View key={row} style={columns>1?s.modeRow:undefined}>{modes.slice(row*columns,(row+1)*columns)}</View>)}
+    <View testID="play-mode-section" onLayout={event=>{playModeY.current=event.nativeEvent.layout.y;}}
+      style={[{gap:18,borderRadius:14},beginPlayFocus&&{borderWidth:2,borderColor:colors.accent,padding:12}]}>
+      <Title small>{t('ui.portal.choose_play_mode','How would you like to play?')}</Title>
+      <View style={s.modeStack}>
+        {Array.from({length:Math.ceil(modes.length/columns)},(_,row)=>
+          <View key={row} style={columns>1?s.modeRow:undefined}>{modes.slice(row*columns,(row+1)*columns)}</View>)}
+      </View>
     </View>
     {game.renderer_type!=='html'&&<GameLeaderboard gameId={game.id}/>}
     {onlineSetup&&!solo&&<Dialog visible title={multiplayerTitle} onClose={()=>{if(!creating.current)setOnlineSetup(false);}}>

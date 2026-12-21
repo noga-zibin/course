@@ -39,8 +39,9 @@ function walkthroughCall(game: Game, players: ReturnType<typeof walkthroughPlaye
   };
 }
 
-export function Walkthrough({game, data, viewportHeight, onExit}: {
+export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
   game: Game; data: WalkthroughData; viewportHeight: number; onExit: () => void;
+  onBeginPlay?: () => void;
 }) {
   const {width,height} = useWindowDimensions();
   // Keep the caption and controls in view on large landscape displays.
@@ -63,6 +64,8 @@ export function Walkthrough({game, data, viewportHeight, onExit}: {
   const session = sessionRef.current;
   const [current, setCurrent] = useState<WalkthroughCurrent | null>(null);
   const [busy, setBusy] = useState(true);
+  const [animating, setAnimating] = useState(false);
+  const [speed, setSpeed] = useState(1);
   const [error, setError] = useState('');
   const paint = useRef<WalkthroughPaint>({move: null, animating: false, notify: null});
   const autoplay = useRef(true);
@@ -112,7 +115,7 @@ export function Walkthrough({game, data, viewportHeight, onExit}: {
             ? Math.max(96, bodyHeight - (range ? 0 : captionHeight + 16)) : undefined}
           contextKey={`walkthrough:${game.id}:${game.version}`}
           onScene={(_scene, applied) => {paint.current.move = applied.move_count ?? null; paint.current.notify?.();}}
-          onAnimationStateChange={(busy) => {paint.current.animating = busy; paint.current.notify?.();}}
+          onAnimationStateChange={(busy) => {paint.current.animating = busy; setAnimating(busy); paint.current.notify?.();}}
           onMove={() => { /* a walkthrough is watched, not played */ }}
           onError={(failure) => { setError(failure.message); reportClientIssue('game_error', failure); }}/>
       </View>
@@ -122,7 +125,12 @@ export function Walkthrough({game, data, viewportHeight, onExit}: {
   </Copy>;
   const navigationControls = range && current
     ? <WalkthroughRemote key={range.start} {...range} index={current.index}
-        moveCount={current.moveCount} autoplay={autoplay.current} paint={paint.current} seek={seek}
+        moveCount={current.moveCount} totalMoves={current.totalMoves}
+        autoplay={autoplay.current} speed={speed} onSpeedChange={setSpeed}
+        skipIndex={machine.nextCaptionIndex(current.index)}
+        onSkip={() => { autoplay.current = false; void seek(machine.nextCaptionIndex(current.index)).catch(() => {}); }}
+        nextLabel={t('ui.walkthrough.next', 'Next →')}
+        paint={paint.current} seek={seek}
         onError={reason => setError(reason.message)}/>
     : <Row>
         <Button compact secondary testID="walkthrough-back" disabled={busy || !current || current.isFirst}
@@ -133,10 +141,21 @@ export function Walkthrough({game, data, viewportHeight, onExit}: {
           {current ? t('ui.walkthrough.step', 'Step {n} of {total}', {n: current.index + 1, total: current.total}) : ''}
         </Copy>
         <View style={{flex: 1}}/>
-        <Button compact testID="walkthrough-next" disabled={busy || !current || current.isLast}
+        {current?.isLast ? <>
+          <Button compact secondary testID="walkthrough-replay" disabled={busy || animating}
+            onPress={() => { autoplay.current = false; void seek(0).catch(() => {}); }}>
+            {t('ui.walkthrough.replay', 'Replay walkthrough')}
+          </Button>
+          <Button compact secondary testID="walkthrough-exit-end" onPress={onExit}>
+            {t('ui.walkthrough.exit', 'Exit walkthrough')}
+          </Button>
+          <Button compact testID="walkthrough-begin-play" onPress={onBeginPlay ?? onExit}>
+            {t('ui.walkthrough.begin_play', 'Begin play')}
+          </Button>
+        </> : <Button compact testID="walkthrough-next" disabled={busy || animating || !current}
           onPress={() => stepBy(1)}>
           {t('ui.walkthrough.next', 'Next →')}
-        </Button>
+        </Button>}
       </Row>;
 
   return <View testID="walkthrough" style={[{gap: 16, minWidth: 0}, dockNavigation && {height:viewportHeight}]}>

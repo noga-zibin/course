@@ -90,11 +90,12 @@ export class WalkthroughMachine {
   ) {
     this.totalMoves = steps.filter(step => step.move != null).length;
     if (!steps.length) throw new Error(t('ui.walkthrough.no_steps', {}, 'Walkthrough has no steps'));
-    const last = steps[steps.length - 1];
-    // Pause on the position before the finishing move. Next plays it on the real board.
-    this.steps = last.move != null && last.text
-      ? [...steps.slice(0, -1), {text: last.text}, last]
-      : steps;
+    // Caption first: pause on the position each explanation describes.
+    // Next plays its move on the real board, so readers see the position,
+    // then the change, instead of both landing in the same frame.
+    this.steps = steps.flatMap(step => step.move != null && step.text
+      ? [{text: step.text}, {move: step.move}]
+      : [step]);
   }
 
   get total(): number {
@@ -142,13 +143,24 @@ export class WalkthroughMachine {
     return snapshot;
   }
 
-  // Include the caption on either side so the remote can seek to the boundaries.
+  // Include the preceding caption so the remote can seek back to it, but
+  // end on the last silent move: autoplay must not cross into the next
+  // explanation on its own. The reader taps Next to read it.
   silentRange(index: number): {start: number; end: number} | null {
-    if (this.steps[index]?.text || !this.steps[index]) return null;
+    if (this.steps[index]?.text || !this.steps[index] || index === this.total - 1) return null;
     let start = index, end = index;
     while (start > 0 && !this.steps[start].text) start--;
-    while (end + 1 < this.total && !this.steps[end].text) end++;
+    while (end + 1 < this.total && !this.steps[end + 1].text) end++;
     return {start, end};
+  }
+
+  // The next explanation after a silent run, or the final step when the
+  // rest of the script is silent. Chapter skip lands on its pre-move
+  // caption position because text+move steps were split above.
+  nextCaptionIndex(index: number): number {
+    for (let next = index + 1; next < this.total; next++)
+      if (this.steps[next].text) return next;
+    return this.total - 1;
   }
 
   async seek(index: number): Promise<WalkthroughCurrent> {

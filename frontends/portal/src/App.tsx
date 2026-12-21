@@ -816,7 +816,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
       {!accountVisible&&reader}
       {p.ready&&reportPrompt}
   </>;
-  return <Context.Provider value={{p,openAgent:p.personalAgent&&p.account?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch}}>
+  return <Context.Provider value={{p,openAgent:p.personalAgent&&p.account?room=>setAgent({scope:chatScope,discovery:false,room}):undefined,openPlayerUrl,callGame,notificationDelivery,notify:setNotice,notifyStatus,run,openAccount:()=>openHeaderDialog('account'),navigate,openGame,openMatch,showSelectedMatch,scrollContentTo:y=>content.current?.scrollTo({x:0,y:Math.max(0,y),animated:false})}}>
     <PlayerInteractions key={JSON.stringify([p.baseUrl,p.account?.id])}>
     <PageLayout toolbar={toolbar(pageNavigation)} page={page} scrollRef={content} catalog={catalogViewport} overlays={overlays}
       headerHeight={loginRequired||matchFocused||threadHeader?0:headerHeight}

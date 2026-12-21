@@ -23,6 +23,11 @@ type HistorySnapshot={
 type HistoryOptions={
   snapshot:()=>HistorySnapshot;onChange:()=>void;onError?:(error:Error)=>void;
   wait?:(milliseconds:number)=>Promise<void>;now?:()=>number;
+  // Settled-board dwell between autoplay moves. Match replay keeps the
+  // original 420ms; walkthroughs pass a longer hold and a speed getter so
+  // the reader can slow the silent run without changing move animations,
+  // whose duration belongs to each game.
+  holdMs?:number;speed?:()=>number;
 };
 
 /** Owns the asynchronous playback lifetime independently of the menu or board. */
@@ -103,7 +108,8 @@ export function createMatchHistoryController(options:HistoryOptions){
         }
         if(!active())return;
         // Leave the settled board visible before starting the next move.
-        await wait(420);if(!active())return;
+        const speed=options.speed?.()??1;
+        await wait((options.holdMs??420)/(speed>0?speed:1));if(!active())return;
         if(index>=end||index>=options.snapshot().total){await show(null,expectedScope,token,'play');return;}
         const next=await show(index+1,expectedScope,token,'play');if(!next)return;
         if(next.index===null||next.index<=index)return;

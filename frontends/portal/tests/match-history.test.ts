@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {OfflineReadError} from '../src/core/api';
 import {createMatchHistoryController} from '../src/ui/matchHistory';
 
-function fixture(total=3){
+function fixture(total=3,options:{holdMs?:number;speed?:()=>number}={}){
   const calls:(number|null)[]=[],errors:Error[]=[];
   let scope='match-one:account-one:en',ready=true,replayIndex:number|null=null,clock=0;
   let reply:(index:number|null)=>Promise<number|void>=async index=>{
@@ -12,7 +12,7 @@ function fixture(total=3){
   };
   let delay:(milliseconds:number)=>Promise<void>=async milliseconds=>{clock+=milliseconds;};
   const history=createMatchHistoryController({
-    snapshot:()=>({scope,total,replayIndex,ready,replay:async index=>{calls.push(index);return reply(index);}}),
+    snapshot:()=>({scope,total,replayIndex,ready,replay:async index=>{calls.push(index);return reply(index);}}),...options,
     onChange:()=>{},onError:error=>errors.push(error),wait:milliseconds=>delay(milliseconds),now:()=>clock,
   });
   return {history,calls,errors,scope:()=>scope,setScope:(value:string)=>{scope=value;},setReady:(value:boolean)=>{ready=value;},
@@ -161,4 +161,18 @@ test('a learned legacy first frame disables no-op backward controls and becomes 
   assert.deepEqual(f.calls,[0,null,1,2,3,null]);assert.equal(f.history.state().atEnd,true);
   f.setScope('another-match');f.history.state();await f.history.seek('start');
   assert.equal(f.calls.at(-1),0);
+});
+
+
+test('walkthrough hold and speed scale the settled-board dwell; replay default stays 420ms',async()=>{
+  const waitsFor=async(options:{holdMs?:number;speed?:()=>number})=>{
+    const waits:number[]=[];const f=fixture(1,options);
+    f.setDelay(async milliseconds=>{waits.push(milliseconds);f.advance(milliseconds);});
+    await f.history.playPause();
+    return waits.filter(milliseconds=>milliseconds!==40);
+  };
+  assert.deepEqual(await waitsFor({}),[420,420]);
+  assert.deepEqual(await waitsFor({holdMs:1000}),[1000,1000]);
+  assert.deepEqual(await waitsFor({holdMs:1000,speed:()=>0.5}),[2000,2000]);
+  assert.deepEqual(await waitsFor({holdMs:1000,speed:()=>2}),[500,500]);
 });

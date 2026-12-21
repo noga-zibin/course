@@ -70,17 +70,27 @@ test('steps play in sequence, following the turn, and narration holds the positi
 
   const first = await machine.start();
   assert.equal(first.index, 0);
-  assert.equal(first.total, 4);
+  assert.equal(first.total, 6);
   assert.equal(first.text, 'Welcome');
   assert.deepEqual(first.view, {plays: [], viewer: 'walkthrough-player-1'});
   assert.equal(first.moveCount, 0);
   assert.equal(first.status, 'ongoing');
   assert.ok(first.isFirst && !first.isLast);
 
+  const caption = await machine.next();
+  assert.equal(caption.text, 'First move');
+  assert.deepEqual(caption.view.plays, []);
+  assert.equal(caption.moveCount, 0);
+
   const second = await machine.next();
+  assert.equal(second.text, null);
   assert.deepEqual(second.view.plays, ['walkthrough-player-1:0']);
   assert.equal(second.moveCount, 1);
   assert.equal(second.lastMovePlayerIndex, 0);
+
+  const secondCaption = await machine.next();
+  assert.equal(secondCaption.text, 'Second move');
+  assert.deepEqual(secondCaption.view.plays, ['walkthrough-player-1:0']);
 
   const third = await machine.next();
   // The second scripted move belongs to whoever holds the turn: seat 2.
@@ -90,13 +100,13 @@ test('steps play in sequence, following the turn, and narration holds the positi
   assert.equal(third.turn, null);
 
   const last = await machine.next();
-  assert.equal(last.index, 3);
+  assert.equal(last.index, 5);
   assert.ok(last.isLast);
   assert.deepEqual(last.view, third.view);
   assert.equal(last.moveCount, 2);
 
   // Next at the end is a no-op, and every call carried the running move count.
-  assert.equal((await machine.next()).index, 3);
+  assert.equal((await machine.next()).index, 5);
   assert.deepEqual(calls.filter((entry) => entry.name === 'applyMove').map((entry) => entry.moveCount), [0, 1]);
 });
 
@@ -104,14 +114,15 @@ test('stepping back restores the exact earlier snapshot without replaying moves'
   const {call, calls} = fakeGame();
   const machine = new WalkthroughMachine(script, walkthroughPlayers(2), call);
   await machine.start();
-  await machine.next();
-  const atSecond = await machine.next();
+  await machine.next(); // caption, pre-move position
+  const atSecond = await machine.next(); // the move itself
   const applied = () => calls.filter((entry) => entry.name === 'applyMove').length;
-  assert.equal(applied(), 2);
+  assert.equal(applied(), 1);
 
   const backOne = await machine.back();
   assert.equal(backOne.index, 1);
-  assert.deepEqual(backOne.view.plays, ['walkthrough-player-1:0']);
+  assert.equal(backOne.text, 'First move');
+  assert.deepEqual(backOne.view.plays, []);
   const backTwo = await machine.back();
   assert.equal(backTwo.index, 0);
   assert.deepEqual(backTwo.view.plays, []);
@@ -122,7 +133,7 @@ test('stepping back restores the exact earlier snapshot without replaying moves'
   const forward = await machine.next();
   assert.equal(forward.index, 1);
   assert.deepEqual(await machine.next(), atSecond);
-  assert.equal(applied(), 2);
+  assert.equal(applied(), 1);
 });
 
 test('a move scripted after the game ends fails, naming its step', async () => {
@@ -130,8 +141,10 @@ test('a move scripted after the game ends fails, naming its step', async () => {
   const machine = new WalkthroughMachine(
     [{text: 'One', move: {cell: 0}}, {text: 'Two', move: {cell: 1}}, {text: 'Three', move: {cell: 2}}],
     walkthroughPlayers(2), call);
-  await machine.start();
-  await machine.next();
+  await machine.start(); // caption
+  await machine.next(); // move one
+  await machine.next(); // caption
+  await machine.next(); // move two ends the game
   await machine.next(); // preview of the invalid final move
   await assert.rejects(() => machine.next(), /after the game has ended/);
   // The machine stays on the last good step.
@@ -154,8 +167,8 @@ test('walkthrough navigation sends match-history positions for both seats in bot
     await machine.next(), await machine.back(), await machine.back(), await machine.back(), await machine.next()];
   const messages = frames.map(frame => walkthroughMessage(players, frame, {}, 'en', 'ltr'));
   assert.deepEqual(messages.map(message => message.replay),
-    [0, 1, 2, 2, 2, 1, 0, 1].map(index => ({index, total: 2})));
-  assert.deepEqual(messages.map(message => message.last_move_player_index), [null, 0, 1, 1, 1, 0, null, 0]);
+    [0, 0, 1, 1, 1, 0, 0, 0].map(index => ({index, total: 2})));
+  assert.deepEqual(messages.map(message => message.last_move_player_index), [null, null, 0, 0, 0, null, null, null]);
 });
 
 test('the presentation message watches seat 0 and never offers a move', async () => {
@@ -163,7 +176,8 @@ test('the presentation message watches seat 0 and never offers a move', async ()
   const players = walkthroughPlayers(2);
   const machine = new WalkthroughMachine(script, players, call);
   await machine.start();
-  const step = await machine.next();
+  await machine.next(); // caption first
+  const step = await machine.next(); // then its move
   const message = walkthroughMessage(players, step, {title: 'Fixture'}, 'en', 'ltr');
   assert.equal(message.type, 'state_changed');
   assert.equal(message.my_player_index, 0);
@@ -176,7 +190,8 @@ test('the presentation message watches seat 0 and never offers a move', async ()
   assert.deepEqual((message.players as any[]).map((player) => player.player_id),
     ['walkthrough-player-1', 'walkthrough-player-2']);
 
-  const end = await machine.next();
+  await machine.next(); // final caption
+  const end = await machine.next(); // finishing move
   const finalMessage = walkthroughMessage(players, end, {}, 'ar', 'rtl');
   assert.equal(finalMessage.status, 'over');
   assert.equal(finalMessage.end_reason, 'finished');
@@ -222,6 +237,7 @@ test('the machine plays a real game package through the native rules runtime', {
     const machine = new WalkthroughMachine(script, players, call);
     const empty = await machine.start();
     assert.deepEqual(empty.view.board, Array(9).fill(-1));
+    await machine.next(); // caption first, board still empty
     const firstMove = await machine.next();
     assert.equal(firstMove.view.board[4], 0);
     for (let index = 2; index < machine.total; index++) await machine.next();
@@ -246,9 +262,11 @@ test('silent moves end at a preview of the finishing move', async () => {
     {move:{cell:4}}, {text:'The fifth move will finish.',move:{cell:5}}];
   const machine = new WalkthroughMachine(walkthroughOf({walkthrough:{steps}})!.steps, walkthroughPlayers(2), call);
   await machine.start();
-  const silent = await machine.seek(4);
+  const silent = await machine.seek(7);
   assert.equal(silent.text,null);
-  assert.deepEqual(machine.silentRange(4),{start:3,end:5});
+  assert.deepEqual(machine.silentRange(7),{start:5,end:7});
+  assert.equal(machine.nextCaptionIndex(7),8);
+  assert.equal(machine.nextCaptionIndex(8),9);
   const preview = await machine.next();
   assert.equal(preview.moveCount,4);
   assert.equal(preview.status,'ongoing');
