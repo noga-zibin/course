@@ -210,7 +210,7 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   } finally { await guestContext.close(); }
 });
 
-test('spectators can watch existing matches after the game leaves the catalog',async({page,request})=>{
+test('spectators can watch existing matches after the game leaves the catalog',async({page,request},info)=>{
   await restore(page,await account(request,'Archived match spectator'));
   const host=await account(request,'Archived match host'),opponent=await account(request,'Archived match opponent'),created=await game(request,uniqueName('Archived public match'));
   const headers={'X-User-Id':host.id,'X-User-Password':host.password};
@@ -222,7 +222,10 @@ test('spectators can watch existing matches after the game leaves the catalog',a
   const packageResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/matches/${match.id}/game`);
   const board=page.getByTestId('game-stage');
   // The spectator SVG mounts before the archived package paints its move.
-  const painted=()=>expect(board.getByRole('img',{name:'X',exact:true})).toBeInViewport({ratio:1});
+  const painted=async()=>{
+    await expectPaintedMarks(page,1,board);
+    await expect(board.getByRole('img',{name:'X',exact:true})).toBeInViewport({ratio:1});
+  };
   await page.goto(`/portal#match=${match.id}`).then(painted);
   expect((await packageResponse).ok()).toBeTruthy();
   const details=page.getByTestId('match-details');
@@ -232,12 +235,23 @@ test('spectators can watch existing matches after the game leaves the catalog',a
     if(reload){await page.reload().then(painted);}
     await expect(board.locator('svg').first()).toBeInViewport({ratio:1});
     await expect(board.locator('[role="button"][aria-disabled="false"]')).toHaveCount(0);
+    if(reload){
+      await page.screenshot({path:info.outputPath('archived-spectator-reload.png')});
+    }
     await ensureMatchMenuOpen(page);
     await expect(title).toHaveText(created.name);
     await status.scrollIntoViewIfNeeded();
     await expect(title).toBeInViewport({ratio:1});
     await expect(status).toBeInViewport({ratio:1});
+    if(reload){
+      await page.screenshot({path:info.outputPath('archived-spectator-title.png')});
+    }
+    await showFully(details.getByRole('button',{name:'Back to matches',exact:true}));
     await showFully(details.getByText('Current turn',{exact:true}));
+    await expect(details.getByRole('button',{name:'Leave match',exact:true})).toHaveCount(0);
+    if(reload){
+      await page.screenshot({path:info.outputPath('archived-spectator-turn.png')});
+    }
     await expect(page.getByText(/^(?:Public match|Invite only)$/)).toHaveCount(0);
   }
 });
