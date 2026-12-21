@@ -203,16 +203,17 @@ final class ChatTests: XCTestCase {
         XCTAssertTrue(emoji.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         capture("10-emoji", settle: 2.2)
         tap(element("chat-emoji-open"))
-        for _ in 0..<8 {
-            if last.exists && last.frame.maxY <= transcript.frame.maxY { break }
-            transcript.swipeUp(velocity: .fast)
-        }
-        transcript.swipeUp()
+        // Send from history and let the app reveal the new message.
+        // A swipe here could mask a missing scroll after Send.
+        require(element("Yesterday", in: element("chat-pinned-day")))
         stage()
         let staged = element("chat-send-attachment")
         tap(staged)
-        XCTAssertTrue(staged.waitForNonExistence(timeout: 15))
+        // A busy simulator can pause accessibility snapshots for over 15s.
+        // Never repeat the send. Require the actual resulting UI below.
+        XCTAssertTrue(staged.waitForNonExistence(timeout: 60))
         inbox("tone.wav")
+        require(element("Today", in: element("chat-pinned-day")))
         // Both the inbox and transcript can display the filename. Only
         // open the new button at the bottom of the conversation.
         let files = transcript.buttons.matching(identifier: "chat-open-file")
@@ -222,6 +223,8 @@ final class ChatTests: XCTestCase {
         }
         let visible = files.allElementsBoundByIndex.filter { $0.isHittable }
         XCTAssertEqual(visible.count, 1)
+        XCTAssertGreaterThanOrEqual(visible[0].frame.minY, last.frame.maxY)
+        XCTAssertLessThanOrEqual(visible[0].frame.maxY, message.frame.minY)
         tap(visible[0])
         XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: 30))
         let title = app.descendants(matching: .any).matching(

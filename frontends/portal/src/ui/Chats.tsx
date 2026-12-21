@@ -341,6 +341,9 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     else setPicked(rows=>rows.filter(row=>row.id!==item.id));
   };
   const sendItem=async(item:DraftItem)=>{
+    // The system share sheet and retry button bypass sendAttachments.
+    // Follow the new bubble even when the sender was reading older messages.
+    scroll.current.nearBottom=true;
     if(item.text){
       await p.actions.queueChat(room.id,item.id,item.text);
     }else{
@@ -361,7 +364,6 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     for(const attachment of attachments){
       const item={...attachment,id:randomUUID()};
       await run(async()=>{
-        scroll.current.nearBottom=true;
         try{await sendItem(item);}
         catch(error){
           setPicked(rows=>[...rows,item]);

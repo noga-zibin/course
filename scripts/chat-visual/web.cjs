@@ -107,6 +107,18 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await shot('09-scroll');
     await button('Emoji').click();
     await shot('10-emoji');
+    await button('Emoji').click();
+    // Send from history. The first tone is near the top and must not
+    // stand in for the newly shared attachment below the last message.
+    await expect(pinned).toHaveText('Yesterday');
+    await button('Menu').click();
+    await button('Send to Ada').click();
+    const files=transcript.getByRole('button',{name:'tone.wav',exact:true});
+    await expect(files).toHaveCount(2,{timeout:15000});
+    await expect(files.last()).toBeInViewport({ratio:visibleRatio});
+    await expect(files.first()).not.toBeInViewport();
+    await expect(pinned).toHaveText('Today');
+    await waitForInbox('tone.wav');
   }catch(error){await shot('error');throw error;}
   finally{await browser.close();}
 }
