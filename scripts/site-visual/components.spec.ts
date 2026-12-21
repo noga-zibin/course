@@ -197,7 +197,7 @@ for(const [mode,text] of Object.entries({
   'analytics-loading':'Loading…',analytics:'Peak live users',
 })){
   test('additional account and sharing states · '+mode,async({page})=>{
-    if(mode==='analytics')await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
+    if(['analytics','counted','streak'].includes(mode))await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
     if(mode==='visitor'){
       let release!:()=>void;
       const gate=new Promise<void>(resolve=>{release=resolve;});
@@ -230,6 +230,13 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByTestId('mission-moves')).toContainText(mode==='counted'?'5/5':'2/5');
       await expect(page.getByTestId('weekly-social')).toContainText(mode==='counted'?'You earned 5 tokens':'1/3');
       await expect(page.getByTestId('daily-bonus')).toContainText(mode==='counted'?'Bonus +4':'Finish every mission');
+      const weekly=page.getByTestId('weekly-social');
+      await weekly.scrollIntoViewIfNeeded();
+      await expect(weekly).toBeInViewport({ratio:1});
+      const best=page.getByRole('dialog').getByText('Best streak: 8',{exact:true});
+      await best.scrollIntoViewIfNeeded();
+      await expect(best).toBeInViewport({ratio:1});
+      await expect(page.getByTestId('daily-buy-freeze')).toBeInViewport({ratio:1});
     }
     if(['random','pending','rematch'].includes(mode)){
       await expect(page.getByTestId('match-details')).toContainText('0 moves');
