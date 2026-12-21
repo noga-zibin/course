@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {Dimensions,Platform,View,StatusBar} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
-import {activate,delay,hasDialog,registered,waitForDialogs} from './controls';
+import {activate,buttonReady,delay,hasDialog,registered,waitForDialogs} from './controls';
 import {colors} from './src/ui/components';
 import {createCases} from './pairedCases';
 import {Extra} from './extra';
@@ -364,17 +364,27 @@ export default function Paired(){
           await waitForLayout(()=>registered('Search contacts',term)&&!registered('contact-1')&&
             registered('contact-0')===(term==='Ada'),'filtered contacts');
         }
-        if(state==='platform-edge-edit-disconnect')globalThis.reviewDisconnect();
+        if(commands.includes('Request account deletion')){
+          await waitForLayout(()=>buttonReady('Confirm account deletion')&&buttonReady('Keep my account'),
+            'account deletion choices');
+          if(state==='platform-edge-edit-disconnect'){
+            globalThis.reviewDisconnect();
+            await waitForLayout(()=>buttonReady('Confirm account deletion',true)&&buttonReady('Keep my account'),
+              'disabled deletion and available cancellation after disconnect');
+          }
+        }
         await waitForDialogs();
         if(state==='avatars'||(state==='platform-edge-edit'&&Dimensions.get('window').width===820&&
             (!commands.length||commands.includes('Request account deletion')))){
           await waitForLayout(()=>avatars.size===2,'both account pictures');
         }
         if(commands.includes('Request account deletion')){
-          // Opening the inline warning expands the account card. Scroll past
-          // the language and theme rows to include the decision and buttons.
+          // Languages wrap onto an extra row on the phone. Its scroll offset
+          // cuts through the account name on both wider layouts. Keep the
+          // name and both decisions in view, including the offline warning.
           await delay(300);
-          globalThis.reviewDialog.current.scrollTo({y:270,animated:false});
+          const y=Dimensions.get('window').width<820?270:252;
+          globalThis.reviewDialog.current.scrollTo({y,animated:false});
         }
         // The first native WebView can need several seconds to start.
         // A presented header alone is not evidence that the document loaded.

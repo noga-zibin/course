@@ -34,6 +34,10 @@ export const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export function registered(key,value){
   return Array.from(registry).some(item=>item.keys.includes(key)&&(value===undefined||item.value===value));
 }
+export function buttonReady(key,disabled=false){
+  return Array.from(registry).some(item=>item.keys.includes(key)&&typeof item.press==='function'&&
+    Boolean(item.disabled)===disabled);
+}
 export async function activate(command){
   const [key,input]=command.split('=');
   for(let attempt=0;attempt<12;attempt++){

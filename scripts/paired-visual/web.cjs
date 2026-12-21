@@ -57,12 +57,26 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
           if(key==='platform-chat-games'){
             await page.getByText('Game suggestions unavailable',{exact:true}).waitFor({state:'visible'});
           }
-          if(key==='avatars'){
+          if(key.endsWith('+Request account deletion')){
+            const card=page.getByTestId('account-profile-card');
+            const panel=card.getByTestId('account-deletion-confirmation');
+            await expect(card.getByRole('heading',{name:'Sam',exact:true})).toBeInViewport({ratio:1});
+            await expect(panel).toBeInViewport({ratio:1});
+            const confirm=panel.getByRole('button',{name:'Confirm account deletion',exact:true});
+            if(key.startsWith('platform-edge-edit-disconnect+')){
+              await expect(confirm).toBeDisabled();
+              await expect(panel.getByText('Connect to the internet to update account deletion.',{exact:true})).toBeInViewport({ratio:1});
+            }else await expect(confirm).toBeEnabled();
+            await expect(panel.getByRole('button',{name:'Keep my account',exact:true})).toBeEnabled();
+          }
+          if(key==='avatars'||(size==='tablet'&&
+              (key==='platform-edge-edit'||key==='platform-edge-edit+Request account deletion'))){
             const choices=page.getByTestId('avatar-picker').getByRole('button');
             await expect(choices).toHaveCount(2);
             for(const choice of await choices.all()){
               const picture=choice.locator('img');
               await expect(picture).toBeVisible();
+              await expect(picture).toBeInViewport({ratio:1});
               await picture.evaluate(image=>image.decode());
               await expect(choice).toBeEnabled();
             }
