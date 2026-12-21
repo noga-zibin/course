@@ -29,6 +29,26 @@ test.beforeEach(async({page,baseURL})=>{
   await stubEmptyInbox(page);
 });
 
+// The local lists append synchronously on intersection. Exercise the manual
+// fallback with a late observer, then check real automatic paging separately.
+async function delayContactBoundary(page:Page,label:string,after=''){
+  await page.evaluate(({label,after})=>{
+    const Observer=window.IntersectionObserver;
+    window.IntersectionObserver=class extends Observer{
+      constructor(callback:IntersectionObserverCallback,options?:IntersectionObserverInit){
+        super((entries,observer)=>{
+          const entry=entries.find(e=>e.isIntersecting&&e.target.textContent===label);
+          if(!entry||(after&&!document.body.innerText.includes(after)))return callback(entries,observer);
+          window.IntersectionObserver=Observer;
+          (window as any).contactBoundary=label;
+          // Don't let the observer supply a missing manual action.
+          (window as any).deliverBoundary=()=>callback(entries,observer);
+        },options);
+      }
+    };
+  },{label,after});
+}
+
 test('contacts with no identifiers, paged results, filtering, selection and cancellation',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Contact picker')));
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture-client'}}));
@@ -56,12 +76,17 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await expect(page.getByText('No contacts with an email or phone number found.')).toBeVisible();
   await button('Cancel').click();
   empty=false;
+  await delayContactBoundary(page,'Show more');
   await importContacts.click();
   await expect(button('Import all (27)')).toBeEnabled();
   await button('Clear selection').click();
   await button('Show more').scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>(window as any).contactBoundary==='Show more');
   await expect(button('Show more')).toBeInViewport({ratio:1});
+  await expect(page.getByRole('checkbox')).toHaveCount(25);
   await button('Show more').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(27);
+  await page.evaluate(()=>(window as any).deliverBoundary());
   const laterContact=page.getByRole('checkbox',{name:/Contact 26/});
   await laterContact.click();
   await expect(laterContact).toBeChecked();
@@ -95,6 +120,10 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
   await search.fill('');
   await expect(noResults).toHaveCount(0);
   await expect(button('Import selected (2)')).toBeEnabled();
+  // Clearing the filter reset the limit. Scroll without pressing Show more.
+  await button('Cancel').scrollIntoViewIfNeeded().then(()=>laterContact.waitFor());
+  await expect(page.getByRole('checkbox')).toHaveCount(27);
+  await expect(laterContact).toBeChecked();
   await button('Cancel').scrollIntoViewIfNeeded();
   await expect(button('Cancel')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('contact-cancel.png')});
@@ -263,6 +292,7 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await expect(page.getByText('Could not load saved contacts.')).toBeInViewport({ratio:1});
   await expect(button('Retry')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('saved-contacts-retry.png')});
+  await delayContactBoundary(page,'More contacts','Invitee 13');
   await button('Retry').click();
   await expect(page.getByText('0 on BuildPlay · 51 to invite')).toBeVisible();
   for(let i=0;i<8;i++){
@@ -290,15 +320,44 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await showFully(button('Unblock'));
   await expect(button('Unblock')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('blocked-recipient.png')});
+  // First let the real observer extend the list, then exercise the button
+  // on the next page before its observer can move the action again.
+  await page.getByText('Invitee 12',{exact:true}).scrollIntoViewIfNeeded();
+  await expect(page.getByText('Invitee 13',{exact:true})).toBeVisible();
   await button('More contacts').scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>(window as any).contactBoundary==='More contacts');
   await expect(button('More contacts')).toBeInViewport({ratio:1});
+  await expect(page.getByText('Invitee 51',{exact:true})).toHaveCount(0);
   await button('More contacts').click();
   const lastContact=page.getByText('Invitee 51',{exact:true});
   await expect(lastContact).toBeVisible();
+  await page.evaluate(()=>(window as any).deliverBoundary());
   await lastContact.scrollIntoViewIfNeeded();
   await expect(lastContact).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('last-saved-contact.png')});
 });
+
+// Hold the network page so the manual action joins a real prefetch instead
+// of racing the disappearance of the button on short histories.
+function historyPage(){
+  let release!:()=>void;
+  const ready=new Promise<void>(resolve=>{release=resolve;});
+  let requests=0;
+  return {
+    read(){requests++;return ready;},
+    async open(page:Page,label:string){
+      const more=page.getByRole('button',{name:label,exact:true});
+      try{
+        await more.scrollIntoViewIfNeeded();
+        await expect.poll(()=>requests).toBe(1);
+        await expect(more).toBeInViewport({ratio:1});
+        await more.click();
+      }finally{release();}
+      await expect(more).toHaveCount(0);
+      expect(requests).toBe(1);
+    },
+  };
+}
 
 test('earlier conversation history, emoji and attachment viewers including recoverable errors',async({page,request})=>{
   const user=await createUser(request,uniqueName('Attachment viewer'));
@@ -310,8 +369,10 @@ test('earlier conversation history, emoji and attachment viewers including recov
   const items=files.map((text,i)=>({room,id:'file'+i,sender:'peer',kind:'file',text,stamp:now-5000+i}));
   await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
   await page.route('**/messenger/acknowledge',r=>r.fulfill({json:{ok:true}}));
-  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>{
+  const history=historyPage();
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),async route=>{
     const before=route.request().url().includes('before=');
+    if(before)await history.read();
     return route.fulfill({json:{items:before?[{room,id:'earlier',sender:'peer',kind:'match',text:'invite',game_name:'Tic-tac-toe',
       stamp:now-86400000,match_event:'invited'}]:items,room,older:before?null:1}});
   });
@@ -331,7 +392,7 @@ test('earlier conversation history, emoji and attachment viewers including recov
   });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await page.goto('/portal#chat='+room.id);
-  await button('Earlier messages').click();
+  await history.open(page,'Earlier messages');
   await expect(page.getByText('Game invitation',{exact:true})).toBeVisible();
   await button('Emoji').click();
   await expect(button('🐶')).toBeVisible();
@@ -377,8 +438,10 @@ test('older group calls, participants and muting an unread room from the inbox',
       return route.fulfill({json:summary(room.id)});
     });
   }
-  await page.route('**/messenger/inbox*',route=>{
+  const calls=historyPage(),conversations=historyPage();
+  await page.route('**/messenger/inbox*',async route=>{
     const before=route.request().url().includes('before=');
+    if(before)await (new URL(route.request().url()).searchParams.has('summary_after')?conversations:calls).read();
     const room=before?older:group;
     return route.fulfill({json:{
       items:[{sender:'peer',id:before?'last':'first',stamp:now-(before?86400000:300000),
@@ -392,7 +455,7 @@ test('older group calls, participants and muting an unread room from the inbox',
   }}));
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await page.goto('/portal#calls');
-  await button('Earlier activity').click();
+  await calls.open(page,'Earlier activity');
   await expect(button('Call info for Book club')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('older-group-call.png')});
   await button('Call info for Friday club').click();
@@ -401,7 +464,7 @@ test('older group calls, participants and muting an unread room from the inbox',
   await expect(dialog.getByText('Ada',{exact:true})).toBeVisible();
   await expect(dialog.getByText('Leo',{exact:true})).toBeVisible();
   await page.goto('/portal#chats');
-  await button('Earlier conversations').click();
+  await conversations.open(page,'Earlier conversations');
   await expect(page.getByText('Book club',{exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('older-conversations.png')});
   for(const [title,action] of [['Friday club','Mute chat'],['Book club','Unmute chat']]){
