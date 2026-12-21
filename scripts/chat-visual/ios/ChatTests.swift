@@ -125,12 +125,16 @@ final class ChatTests: XCTestCase {
         require(opened)
         let keyboard = require(app.keyboards.firstMatch)
         message.typeText("T")
-        Thread.sleep(forTimeInterval: 0.6)
+        // A cold keyboard can acknowledge the first character while the
+        // keys are still shifted. Leave time for the case change before
+        // entering the rest, as in the Maestro type-draft flow.
+        XCTAssertEqual(message.value as? String, "T")
+        Thread.sleep(forTimeInterval: 1.5)
         message.typeText("yping a reply")
         XCTAssertEqual(message.value as? String, "Typing a reply")
         let send = require(element("chat-composer-send"))
         XCTAssertEqual(send.label, "Send")
-        capture("02-keyboard")
+        capture("02-keyboard", settle: 1.5)
         for control in [message, send] {
             print("Composer \(control.frame) above keyboard \(keyboard.frame)")
             XCTAssertTrue(control.isHittable)
