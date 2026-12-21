@@ -648,3 +648,56 @@ test('a rejected report keeps its draft and can be resent without the image',asy
   await button('Close').click();
   await expect(login).toBeVisible();
 });
+
+test('Store retries milestone and collection rewards independently',async({page,request})=>{
+  await loginAs(page,await createUser(request,'Reward recovery'));
+  const tier={id:'three-wins',name:'Win three games',target:3,progress:3,done:true,claimed:false,
+    reward_tokens:0,reward_item_id:'avatar-animal-bat',reward_name:'Bat'};
+  let milestones=false,collections=false;
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/me/record',route=>milestones
+    ?route.fulfill({json:{pass:{tiers:[tier],claimed:0,total:1}}})
+    :route.fulfill({status:400,json:{detail:'Milestones unavailable'}}));
+  await page.route('**/users/me/store/collections',async route=>{
+    await pending;
+    return collections?route.fulfill({json:{collections:[],verification_required:false}})
+      :route.fulfill({status:400,json:{detail:'Collections unavailable'}});
+  });
+  const more=async(name:string)=>{
+    await page.getByTestId('store-primary-tabs').getByRole('button',{name:'More',exact:true}).click();
+    await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();
+  };
+  await page.goto('/portal#store');
+  await page.locator('[data-testid^="store-item-avatar-"] img').first().evaluate((img:HTMLImageElement)=>img.decode());
+  await more('Milestone rewards');
+  const retry=page.getByRole('button',{name:'Try again',exact:true});
+  const error=page.getByText('Could not load rewards.',{exact:true});
+  await showFully(retry);
+  await expect(error).toBeInViewport({ratio:1});
+  milestones=true;
+  await retry.click();
+  const claim=page.getByTestId('store-pass-three-wins').getByRole('button',{name:'Claim reward',exact:true});
+  await showFully(claim);
+  await expect(claim).toBeEnabled();
+  await expect(error).toHaveCount(0);
+  await more('Collections');
+  const loading=page.getByTestId('store-collections').getByText('Loading reward…',{exact:true});
+  try{
+    await showFully(loading.first());
+    await expect(loading.first()).toBeInViewport({ratio:1});
+  }finally{release();}
+  const failed=page.getByText('Could not load collection rewards.',{exact:true});
+  await showFully(retry);
+  await expect(failed).toBeInViewport({ratio:1});
+  collections=true;
+  const response=page.waitForResponse(r=>r.url().endsWith('/users/me/store/collections')&&r.ok());
+  await retry.click();
+  await response;
+  await expect(loading).toHaveCount(0);
+  await expect(failed).toHaveCount(0);
+  await showFully(page.getByTestId('store-collections').getByRole('button',{name:'Complete to unlock'}).first());
+  await more('Milestone rewards');
+  await showFully(claim);
+  await expect(claim).toBeEnabled();
+});

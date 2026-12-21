@@ -125,15 +125,23 @@ async function capture(page:Page,line:number,explicit:boolean){
       }
       return currentHosts.get(el);
     };
-    const visible=(el:Element)=>{
+    const visible=(el:Element,decoration=false)=>{
       const rect=el.getBoundingClientRect();
       const l=Math.max(0,rect.x),r=Math.min(innerWidth,rect.right),t=Math.max(0,rect.y),b=Math.min(innerHeight,rect.bottom);
       if(r<l||b<t||!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
       const hit=(x:number,y:number)=>{
         const at=document.elementFromPoint(x,y);
-        return at&&(el.contains(at)||at.contains(el));
+        return at&&(el.contains(at)||(!decoration&&at.contains(el)));
       };
       if(r>l&&b>t&&hit((l+r)/2,(t+b)/2))return true;
+      // The avatar or name can obscure the center of a visible backdrop.
+      // Require a real hit elsewhere on the clipped surface. A hidden or
+      // fully covered decoration still has no point the browser can hit.
+      if(decoration&&r>l&&b>t){
+        for(const x of [.1,.5,.9])for(const y of [.1,.5,.9]){
+          if(hit(l+x*(r-l),t+y*(b-t)))return true;
+        }
+      }
       // A visible outline often has an empty center. Horizontal strokes
       // can even have a zero-height bounding box. Sample the actual path.
       if(!(el instanceof SVGGeometryElement)||el.closest('defs,clipPath,mask'))return false;
@@ -187,13 +195,15 @@ async function capture(page:Page,line:number,explicit:boolean){
     // ignore taps. Hit test each decoration without changing the hit test for
     // the controls below it. Restore the styles before the browser can paint.
     const decorations=document.querySelectorAll<HTMLElement>(
-      '[data-testid^="cosmetic-frame-art-"],[data-testid="profile-backdrop-image"] + div');
+      '[data-testid^="cosmetic-frame-art-"],[data-testid="store-preview-halo"],'+
+      '[data-testid="profile-backdrop-image"],[data-testid="profile-backdrop-image"] + div');
     for(const el of decorations){
-      if(getComputedStyle(el).pointerEvents!=='none')continue;
+      const image=el.querySelector('img');
+      if(image&&(!image.complete||!image.naturalWidth))continue;
       const prev=el.getAttribute('style');
       try{
-        el.style.setProperty('pointer-events','auto','important');
-        if(visible(el))observe(el);
+        if(getComputedStyle(el).pointerEvents==='none')el.style.setProperty('pointer-events','auto','important');
+        if(visible(el,true))observe(el);
       }finally{
         if(prev===null)el.removeAttribute('style');
         else el.setAttribute('style',prev);
