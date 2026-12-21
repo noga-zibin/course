@@ -51,6 +51,27 @@ def picker_error(image, split=True):
                for y,n in enumerate(rows))
 
 
+def daily_standings_visible(image, yesterday):
+    # The first row can report layout while UIKit still displays Loading…
+    # or the previously selected day. Count separate bands of the blue
+    # initial circles to the left of the names. Today scrolls, with at
+    # least seven players visible. Yesterday has only the three winners.
+    scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
+    mid = image.width // 2
+    strip = image.crop((max(0, mid-240*scale), 190*scale, mid, image.height))
+    strip = strip.convert('RGB').resize((strip.width//scale, strip.height//scale), Image.Resampling.BOX)
+    bands = height = 0
+    for y in range(strip.height):
+        row = strip.crop((0, y, strip.width, y+1))
+        if sum(r > 160 and g > 185 and b-r > 35 for r,g,b in row.getdata()) >= 10:
+            height += 1
+            if height == 12:
+                bands += 1
+        else:
+            height = 0
+    return bands == 3 if yesterday else bands >= 7
+
+
 def daily_reward_visible(image):
     # A registered Claim action can precede the native paint. Its solid
     # green button lies to the right of the milestones, below the streak.

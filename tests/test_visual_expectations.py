@@ -846,6 +846,25 @@ prepare_simulator Paired tablet
         assert (tmp_path / "steps").read_text().splitlines() == ["uninstall"]
 
 
+def test_daily_standings_require_the_selected_day_to_paint():
+    spec = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(spec)
+    spec.loader.exec_module(notice)
+    for size in screens.LAYOUTS:
+        folder = screens.ROOT / 'approved' / size / 'ios'
+        for key, day in [('today-ranked', None), ('today-ranked+Leaderboard', False),
+                         ('today-ranked+Leaderboard+Yesterday', True)]:
+            with Image.open(folder / (screens.slug(key)+'.webp')) as frame:
+                scale = 3 if size == 'phone' else 2
+                with frame.resize((frame.width*scale, frame.height*scale), Image.Resampling.NEAREST) as device:
+                    for yesterday in (True, False):
+                        assert notice.daily_standings_visible(device, yesterday) == (day is yesterday), (size, key)
+                    # Keep the dialog and date controls but remove the list.
+                    device.paste('black', (0, 400*scale, device.width, device.height))
+                    assert not notice.daily_standings_visible(device, True)
+                    assert not notice.daily_standings_visible(device, False)
+
+
 def test_ios_audio_controls_replace_the_recipient_picker():
     spec = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(spec)

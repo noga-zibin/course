@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
-from notice import daily_reward_visible, has_contrast, reactions_visible
+from notice import daily_reward_visible, daily_standings_visible, has_contrast, reactions_visible
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -164,6 +164,13 @@ def ios_frame(index, result):
                 image.close()
                 continue
             result['failure']=result.get('failure') or 'iOS notification still visible'
+        if keys[index] in ('today-ranked+Leaderboard', 'today-ranked+Leaderboard+Yesterday'):
+            if not daily_standings_visible(image, keys[index].endswith('+Yesterday')):
+                if attempt < 3:
+                    print('Waiting for daily standings to paint',index,flush=True)
+                    image.close()
+                    continue
+                result['failure']=result.get('failure') or 'Daily standings not painted for selected day'
         if keys[index] == 'ready' and not daily_reward_visible(image):
             if attempt < 3:
                 print('Waiting for daily reward controls',index,flush=True)
