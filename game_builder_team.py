@@ -12,6 +12,8 @@ from game_platform.build_policy import BuildError, CompactedReview, DELEGATED_FI
 MAX_SPECIALISTS = 20
 MAX_REVIEWS = 6
 MAX_REPAIRS = 10
+SPECIALIST_INPUT_BYTES = 400_000
+REVIEW_EVIDENCE_BYTES = 320_000
 SPECIALIST_SECONDS = 300
 TESTER_SECONDS = 420
 
@@ -260,6 +262,9 @@ Exercise every listed decision and distinctive action, including
 combinations, phases and constraints. Assert semantic effects, e.g. ownership, cards used, score or
 winner, not just that a function returned. Include a meaningful illegal move and an edge case.
 Derive expected actors and results independently from BEFORE the action and the published rules.
+Isolate the rule behind each rejection. Satisfy every other prerequisite, including
+thresholds, timing and prior usage. Show a nearby legal action that differs only in
+the condition under test. Check that the forbidden action would otherwise succeed.
 For a private action use view_for to compare the actual views of its owner, another
 seat and a spectator at the same ply, including any last-action or history fields.
 For repeated automatic public reveals, find an opening or transition with multiple
@@ -461,6 +466,19 @@ class BuildTeam:
 
     def specialist(self, role, instructions, context, schema, *, advance=None, inputs=(), search=False,
                    probe=None, paired_specialist=False):
+        prompt = encode(context)
+        size = len(prompt.encode())
+        allowance = 0
+        if role == "review":
+            # A long verified suite can produce more evidence than the source
+            # and test scripts combined. Send it intact to the same reviewer.
+            # The user, candidate and scripts still share the original limit.
+            records = context.get("coverage", {}).get("evidence", [])
+            evidence_size = len(encode(records).encode()) - len("[]") if records else 0
+            allowance = min(evidence_size, REVIEW_EVIDENCE_BYTES)
+            self.trace("review_input", input_bytes=size, evidence_bytes=evidence_size)
+        if size > SPECIALIST_INPUT_BYTES + allowance:
+            raise ValueError("The specialist input is too large. Shorten the source or test scripts.")
         with self._state_lock:
             if self.count >= MAX_SPECIALISTS or (
                     paired_specialist and self.count >= MAX_SPECIALISTS - (MAX_REVIEWS - self.reviews)):
@@ -468,9 +486,6 @@ class BuildTeam:
             self.count += 1
             self.trace("specialist", role=role, number=self.count)
             self._refresh()
-        prompt = encode(context)
-        if len(prompt.encode()) > 400_000:
-            raise ValueError("The specialist input is too large. Shorten the source or test scripts.")
         capabilities = ("You are a specialist in a separate session. Return the requested structured output "
                         "directly. You have no authoring, publishing, delegation or approval tools. "
                         "The host runs any test cases you return. ")
@@ -748,7 +763,8 @@ The host rejoins paragraphs and restores unchanged text. Keep empty arrays empty
                     patched = patch_setups(replacing, result.get("patches", [])) if suite_schema is REPAIR_SETUPS else []
                     cases = previous + [bind_replay(case, self.example) for case in patched + result["cases"]]
                 if len(cases) > max_cases:
-                    raise ValueError(f"Use at most {max_cases} cases including retained cases.")
+                        raise ValueError(f"Use at most {max_cases} cases including retained cases. "
+                                         f"Room for {max_cases - len(previous)} new cases.")
                 if len(cases) == len(previous) or any(case in previous for case in cases[len(previous):]):
                     raise ValueError("Provide new executable cases.")
                 if rebuild:
@@ -791,8 +807,8 @@ The host rejoins paragraphs and restores unchanged text. Keep empty arrays empty
                         return ("The initial suite passed. Audit it for weak assertions and missing "
                                 "branches. Derive results independently. Check distinct winning patterns, "
                                 "orientations, special moves, skipped turns, ties and exact scores where "
-                                "applicable. Return ONLY extra cases that fill gaps. The original suite "
-                                "is retained. If complete return empty cases and empty defect. Host evidence: "
+                                f"applicable. Return at most {max_cases - len(cases)} extra cases that fill gaps. "
+                                "The original suite is retained. If complete return empty cases and empty defect. Host evidence: "
                                 + encode(report)[:8000], SUITE)
                     completed = cases
                     return None

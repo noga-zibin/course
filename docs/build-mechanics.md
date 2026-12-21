@@ -139,6 +139,13 @@ A specialist interruption can retry the identical draft with a fresh tester.
 If the suite already passed, the next tester receives those cases to finish the audit.
 The final reviewer always runs separately at high reasoning effort. The host binds approval to the exact candidate before requesting publication.
 
+The specialist input limit is 400,000 UTF-8 bytes. For independent review the
+host allows up to 320,000 additional bytes for replay evidence only. The
+candidate, player messages and test scripts still share the original budget.
+The reviewer receives the full packet in one session. An oversized packet
+stops the review. A compacted review must restart from the full evidence
+within the existing time and review limits.
+
 Only the acceptance tester can use `explore_position`. It runs a generator against a synthetic match in the same constrained interpreter. It can inspect up to 200 actions across 1–32 consecutive seeds per probe with a 12-second subprocess deadline. Each tester may request up to six probes within its seven minutes. The host returns a bounded observation. Probes supply no coverage or authorization. The formal suite always runs separately.
 
 For a long match, use `start_ply` to start a single-seed probe immediately before a recorded walkthrough action. The host supplies the position from its rehearsal of the same rules, seed and player count. Formal cases cannot resume a checkpoint. Probes can separately try the fixture interface.

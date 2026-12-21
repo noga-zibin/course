@@ -195,6 +195,44 @@ def test_two_step_review_requires_scenarios_and_a_final_uncompacted_verdict(monk
     assert runs == ([] if outcome == "reject" else [1, 2] if outcome == "compact" else [1])
 
 
+def test_large_replay_evidence_reaches_one_uncompacted_reviewer_intact(monkeypatch):
+    rows = [{"case": n, "fixture": {"setup_excerpt": "é" * 1800}} for n in range(1, 56)]
+    draft = {"rules": "r" * 215_000}
+    calls = []
+
+    def review(instructions, prompt, **options):
+        assert options["security_review"]
+        assert len(prompt.encode()) > team.SPECIALIST_INPUT_BYTES
+        data = json.loads(prompt)
+        assert data["candidate"] == draft and data["coverage"]["evidence"] == rows
+        assert data["cases"] == build.cases
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise team.CompactedReview()
+        return json.dumps({"approved": True, "findings": [], "repair": "none", "evidence": ["Verified"]})
+
+    build = host(review)
+    build.lock({"mechanics": ["Choice"]})
+    build.cases = [{"script": "test script"} for _ in rows]
+    monkeypatch.setattr(build, "validate", lambda *a, **kw: {"ok": True, "evidence": rows})
+    build.review(draft, {})
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert build.authorized == team.digest(draft)
+
+
+@pytest.mark.parametrize("role,source,trace", [
+    ("tests", 220_000, 100_000),
+    ("review", 400_000, 500),
+    ("review", 380_000, 180_000),
+])
+def test_review_allowance_is_bounded_and_only_for_host_evidence(role, source, trace):
+    build = host(lambda *a, **kw: pytest.fail("oversized request dispatched"))
+    context = {"candidate": {"rules": "a" * source}, "coverage": {"evidence": [{"path": "é" * trace}]}}
+    with pytest.raises(ValueError, match="input is too large"):
+        build.specialist(role, "isolated", context, team.VERDICT)
+    assert build.authorized is None and build.count == 0
+
+
 def test_independent_review_fails_closed_then_binds_repaired_candidate(monkeypatch):
     calls = []
 
@@ -290,6 +328,7 @@ def test_initial_tester_audits_real_results_and_can_only_append(monkeypatch, ext
         advance = options["advance"]
         ask, schema = advance(json.dumps({"cases": base, "defect": ""}))
         assert schema is team.SUITE and "actual evidence" in ask
+        assert f"at most {team.checks.MAX_CASES - len(base)} extra cases" in ask
         assert advance(json.dumps({"cases": extra, "defect": ""})) is None
         return "{}"
 
