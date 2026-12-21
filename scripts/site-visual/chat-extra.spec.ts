@@ -5,7 +5,7 @@ import {createUser,loginAs,showFully,stubEmptyInbox,uniqueName,selectDrawerItem}
 
 test.beforeEach(async({page},info)=>{
   page.setDefaultTimeout(10000);
-  if(/^(call recipient limits|unavailable inbox and thread)/.test(info.title))return;
+  if(/^(call recipient limits|unavailable inbox and thread|personal agent in chat retries)/.test(info.title))return;
   // Intentional server errors may open the real diagnostic consent dialog.
   const decline=page.getByRole('button',{name:/Don.t send/,exact:true});
   await page.addLocatorHandler(decline,async()=>{await decline.click();});
@@ -256,6 +256,7 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   // Leave room for the focus ring below the eighth recipient.
   await showFully(button('Remove').last());
   await expect(button('Remove').last()).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('recipient-limit.png')});
   await button('Remove').first().click();
   await expect(button('Audio call')).toBeEnabled();
   await expect(button('Video call')).toBeEnabled();
@@ -264,8 +265,10 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await button('Audio call').scrollIntoViewIfNeeded();
   await expect(button('Audio call')).toBeInViewport({ratio:1});
   await expect(button('Video call')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('calls-enabled.png')});
   await showFully(button('Unblock'));
   await expect(button('Unblock')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('blocked-recipient.png')});
   await button('More contacts').scrollIntoViewIfNeeded();
   await expect(button('More contacts')).toBeInViewport({ratio:1});
   await button('More contacts').click();
@@ -273,6 +276,7 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
   await expect(lastContact).toBeVisible();
   await lastContact.scrollIntoViewIfNeeded();
   await expect(lastContact).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('last-saved-contact.png')});
 });
 
 test('earlier conversation history, emoji and attachment viewers including recoverable errors',async({page,request})=>{
@@ -711,8 +715,14 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   const dialog=page.getByRole('dialog').filter({hasText:'Personal agent'});
   const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
   await expect(button('Allow and continue')).toBeVisible();
+  await expect(button('Allow and continue')).toBeInViewport({ratio:1});
+  await expect(button('Cancel')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('agent-sharing.png')});
   expect(loads).toBe(0);
-  await button('Allow and continue').click();
+  await button('Allow and continue').click().then(()=>
+    page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor());
+  await declineDiagnostics(page);
+  await expect(dialog.getByText('Agent unavailable',{exact:true})).toBeInViewport({ratio:1});
   await expect(button('Refresh')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('agent-retry.png')});
   expect(loads).toBe(1);
@@ -728,6 +738,8 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await expect(button('Confirm')).toHaveCount(0);
   expect(decisions).toEqual([{token:'play',accept:false}]);
   await dialog.getByPlaceholder('Ask me anything…').fill('Ask Ada about Friday.');
+  await expect(button('Send')).toBeEnabled();
+  await page.screenshot({path:info.outputPath('agent-message-draft.png')});
   await button('Send').click();
   await expect(dialog.getByText('Send message',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('Ada',{exact:true})).toBeInViewport({ratio:1});
@@ -738,6 +750,8 @@ test('personal agent in chat retries initial load, dismisses a game and confirms
   await button('Dismiss').click();
   await expect(button('Confirm')).toHaveCount(0);
   await dialog.getByPlaceholder('Ask me anything…').fill('Remind me about my match.');
+  await expect(button('Send')).toBeEnabled();
+  await page.screenshot({path:info.outputPath('agent-reminder-draft.png')});
   await button('Send').click();
   await expect(dialog.getByText('Set reminder',{exact:true})).toBeInViewport({ratio:1});
   await expect(dialog.getByText('In 15 minutes · Every 60 minutes')).toBeInViewport({ratio:1});
