@@ -17,9 +17,18 @@ REQUIRED = (
 )
 
 
+def unassigned(job):
+    # Hosted capacity failures can have started_at == created_at even
+    # though the job was never picked up and no driver actually ran.
+    return (job['conclusion'] in ('cancelled', 'failure') and job.get('runner_id') == 0
+            and not job.get('runner_name') and not job.get('steps'))
+
+
 def outcome(job):
     if not job:
         return 'missing'
+    if unassigned(job):
+        return job['conclusion'] + ' before runner assignment'
     if job['conclusion'] != 'success':
         return job['conclusion'] or 'incomplete'
     steps = {step['name'] for step in job['steps'] if step['conclusion'] == 'success'}
@@ -80,7 +89,9 @@ def summary(run, jobs, now):
         issues += result != 'success'
         failures += result not in ('success', 'review')
         queue = runtime = '—'
-        if job and job.get('started_at') and result != 'skipped':
+        if job and unassigned(job) and job.get('completed_at'):
+            queue = duration((stamp(job['completed_at']) - stamp(job['created_at'])).total_seconds())
+        elif job and job.get('started_at') and result != 'skipped':
             start = stamp(job['started_at'])
             queue = duration((start - stamp(job['created_at'])).total_seconds())
             if job.get('completed_at'):

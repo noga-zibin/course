@@ -702,6 +702,24 @@ def test_shared_simulator_run_still_requires_all_23_results(capsys):
     assert timing.summary(run, jobs, None) == 3
 
 
+def test_unassigned_mac_counts_as_queue_time_and_missing_inventory(capsys):
+    spec = spec_from_file_location("timing", ROOT / "scripts/visual-expect/timing.py")
+    timing = module_from_spec(spec)
+    spec.loader.exec_module(timing)
+    start = "2026-12-21T15:01:10Z"
+    run = dict(created_at=start, updated_at="2026-12-21T15:16:18Z", status="completed",
+               conclusion="success", run_attempt=1)
+    ipad = dict(name="chat / device (ipad)", created_at=start, started_at=start,
+                completed_at=run["updated_at"], conclusion="cancelled", steps=[], runner_id=0, runner_name="")
+    jobs = [dict(name="fixtures / bundle", conclusion="success", steps=[]), ipad]
+    assert timing.summary(run, jobs, None) == len(timing.REQUIRED) - 1
+    report = capsys.readouterr().out
+    assert "chat / device (ipad) | cancelled before runner assignment | 15m 08s | —" in report
+    assert "paired / capture (ios, tablet) | missing" in report
+    assert "chat / device (ipad) (cancelled before runner assignment)" in timing.sample(run, jobs)[1]
+    assert timing.outcome(dict(ipad, runner_id=7)) == "cancelled"
+
+
 @pytest.mark.parametrize("case, expected_calls, status", [
     ("startup", 2, 0), ("twice", 2, 7), ("assertion", 1, 7),
     ("captured", 1, 7), ("running", 1, 7), ("connected", 1, 0),

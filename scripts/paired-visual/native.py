@@ -241,10 +241,14 @@ def incomplete_ios(index, result):
 
 errors = []
 recovered_timeout = False
+timings = []
 try:
     wait_for('ready', True, 120)
     for index,key in enumerate(keys):
+        started = time.monotonic()
+        waiting = capturing = 0
         for attempt in range(3):
+            requested = time.monotonic()
             if android:
                 subprocess.run(['adb','shell',f'echo -n {index} > {folder}/request.txt; chmod 644 {folder}/request.txt'],check=True)
             else:
@@ -252,6 +256,7 @@ try:
             try:
                 result = wait_for('ticket',str(index),45 if android else 90)
             except TimeoutError as exc:
+                waiting += time.monotonic() - requested
                 if android or recovered_timeout:
                     raise
                 # Preserve the failure. Never label a stale screen with the
@@ -266,9 +271,12 @@ try:
                 if index+1 < len(keys):
                     restart_ios()
                 break
+            waiting += time.monotonic() - requested
             if android:
                 check_android_focus()
+            ready = time.monotonic()
             screenshot(f'{index:03}')
+            capturing += time.monotonic() - ready
             if android:
                 if key in ('boards','platform-reactions'):
                     result['failure']=result.get('failure') or wait_for_android_paint(index,key)
@@ -294,6 +302,7 @@ try:
                 break
             print('Retry in fresh app',index,result['failure'],flush=True)
             restart_ios()
+        timings.append((time.monotonic() - started, waiting, capturing, index))
         if result is None:
             continue
         print(index,key,result.get('failure') or 'OK',flush=True)
@@ -306,6 +315,15 @@ except Exception:
     raise
 finally:
     (shots/'errors.json').write_text(json.dumps(errors))
+    # Measure the critical path. iOS may already be rendering during the
+    # previous image check, so count only the time still spent waiting.
+    if timings:
+        total, wait, capture = (sum(values) for values in list(zip(*timings))[:3])
+        print(f'Inventory ({len(timings)} screens): {wait:.1f}s requesting and waiting, '
+              f'{capture:.1f}s taking screenshots, {total-wait-capture:.1f}s checks and recovery')
+        for elapsed, wait, capture, index in sorted(timings, reverse=True)[:5]:
+            print(f'Slow screen {index} {keys[index]}: {elapsed:.1f}s total, '
+                  f'{wait:.1f}s waiting, {capture:.1f}s taking screenshots')
 blocking=[]
 for error in errors:
     if action_advisory(os.environ['SIZE'], 'android' if android else 'ios', error, keys):
