@@ -337,9 +337,19 @@ test('spectators can watch existing matches after the game leaves the catalog',a
   }
 });
 
-test('a failed direct game load offers a return to the catalog',async({page,request})=>{
+test('a failed direct game load offers a return to the catalog',async({page,request},info)=>{
   await stubAccountCatalog(page.context());
   await loginAs(page,await account(request,'Direct game visitor'));
+  // Startup and live reconciliation can both read the new account while
+  // the game fails. Keep unrelated reads from exhausting request admission
+  // and opening an automatic report over the recovery action.
+  await page.route('**/users/me/attention',route=>route.fulfill({json:{
+    streak:0,chats:0,calls:0,matches:0,build:0,feedback:0,
+  }}));
+  await page.route('**/users/me/notifications?*',route=>route.fulfill({json:{
+    items:[],next_cursor:null,unread_count:0,
+  }}));
+  await page.route('**/matches',route=>route.request().method()==='GET'?route.fulfill({json:[]}):route.fallback());
   const id='00000000-0000-4000-8000-00000000b710';
   await page.context().route('**/games/'+id,route=>route.fulfill({status:503,json:{detail:'Fixture temporarily unavailable'}}));
   await page.goto('/portal#game='+id);
@@ -349,10 +359,14 @@ test('a failed direct game load offers a return to the catalog',async({page,requ
   await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
   const failure=page.getByText('Fixture temporarily unavailable',{exact:true});
   await expect(failure).toBeInViewport({ratio:1});
+  await expect(back).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('direct-game-unavailable.png')});
   await back.click().then(()=>waitForAccountCatalog(page));
   await expect(failure).toHaveCount(0);
   await expect(back).toHaveCount(0);
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Don’t send',exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('direct-game-catalog-restored.png')});
 });
 
 test('a visible catalog row and cover recover from gateway timeouts without reopening the catalog',async({page,request},info)=>{
