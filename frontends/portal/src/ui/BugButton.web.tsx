@@ -58,35 +58,45 @@ function FullscreenControls({frame,travel,children}:{
 }){
   const [offset,setOffset]=useState({x:0,y:0});
   const point=clampOffset(offset,travel);
-  const drag=useRef<{id:number;start:BugPoint;origin:BugPoint}|null>(null);
-  const moved=useRef(false);
+  const drag=useRef<{id:number;start:BugPoint;origin:BugPoint;button:HTMLButtonElement|null;moved:boolean}|null>(null);
+  const suppressClick=useRef(false);
   function move(event:React.PointerEvent<HTMLDivElement>){
     const active=drag.current;
     if(!active||active.id!==event.pointerId)return;
     const dx=event.clientX-active.start.x,dy=event.clientY-active.start.y;
-    if(!moved.current&&dx*dx+dy*dy<25)return;
-    moved.current=true;
+    if(!active.moved&&dx*dx+dy*dy<25)return;
+    active.moved=true;
     setOffset(clampOffset({x:active.origin.x+dx,y:active.origin.y+dy},travel));
   }
   return <div data-testid="match-floating-controls" data-match-controls="focused" dir="ltr"
     style={{...frame,touchAction:'none',transform:`translate3d(${point.x}px,${point.y}px,0)`}}
     onPointerDown={event=>{
       if(!event.isPrimary||event.button!==0||drag.current)return;
-      moved.current=false;
-      drag.current={id:event.pointerId,start:{x:event.clientX,y:event.clientY},origin:point};
-      // Keep a normal tap targeted at its button, even when it starts on the SVG.
-      const target=(event.target as Element).closest('button')??event.currentTarget;
-      target.setPointerCapture(event.pointerId);
+      suppressClick.current=false;
+      const button=(event.target as Element).closest('button');
+      drag.current={id:event.pointerId,start:{x:event.clientX,y:event.clientY},origin:point,button,moved:false};
+      (button??event.currentTarget).setPointerCapture(event.pointerId);
     }}
     onPointerMove={move}
     onPointerUp={event=>{
-      if(drag.current?.id!==event.pointerId)return;
+      const active=drag.current;
+      if(!active||active.id!==event.pointerId)return;
       move(event);
       drag.current=null;
+      // Mobile browsers can omit the click after a swipe. Handle a fresh tap
+      // on release, ignoring any follow-up click while preserving keyboard use.
+      suppressClick.current=active.moved||event.pointerType==='touch';
+      if(!active.moved&&event.pointerType==='touch'&&active.button){
+        const box=active.button.getBoundingClientRect();
+        if(event.clientX>=box.left&&event.clientX<=box.right&&event.clientY>=box.top&&event.clientY<=box.bottom){
+          event.preventDefault();
+          active.button.click();
+        }
+      }
     }}
     onLostPointerCapture={event=>{if(drag.current?.id===event.pointerId)drag.current=null;}}
     onClickCapture={event=>{
-      if(moved.current&&event.detail!==0){event.preventDefault();event.stopPropagation();}
+      if(suppressClick.current&&event.detail!==0){event.preventDefault();event.stopPropagation();}
     }}>
     {children}
   </div>;
