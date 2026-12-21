@@ -901,6 +901,16 @@ test('saved Google login survives quota pressure and an empty first document on 
 
   // A fresh tab has no login fixture and no session storage from the original.
   const restarted = await context.newPage();
+  // The Google fixture linked this identity only in memory. Let the loopback
+  // server authenticate the restored session before supplying its provider.
+  expect(user.linked).toEqual([expect.objectContaining({kind: 'google'})]);
+  await restarted.route('**/auth/me', async route => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({response});
+    const account = await response.json();
+    if (account.user_id !== user.id) return route.fulfill({response});
+    await route.fulfill({response, json: {...account, linked_accounts: user.linked, is_verified: true}});
+  });
   await restarted.addInitScript(() => {
     if (window !== window.top) return;
     const launch = Number(sessionStorage.getItem('fixture-launch') || 0) + 1;
@@ -938,7 +948,14 @@ test('saved Google login survives quota pressure and an empty first document on 
       });
     } finally { db.close(); }
   }, snapshotKey)).toBe(snapshot);
+  const identity = restarted.waitForResponse(response => new URL(response.url()).pathname === '/auth/me');
   await selectDrawerItem(restarted, 'account');
-  await showFully(restarted.getByTestId('account-profile-card').getByRole('heading', {name: user.display_name, exact: true}));
+  const refreshed = await identity;
+  expect(refreshed.ok()).toBeTruthy();
+  expect((await refreshed.json()).user_id).toBe(user.id);
+  const profile = restarted.getByTestId('account-profile-card');
+  await showFully(profile.getByRole('heading', {name: user.display_name, exact: true}));
+  await expect(profile.getByText(/^Verified account ·/)).toBeInViewport({ratio: 1});
+  expect(logins).toEqual([]);
   await restarted.screenshot({path: info.outputPath('google-restored-profile.png')});
 });
