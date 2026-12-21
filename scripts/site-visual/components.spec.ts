@@ -716,6 +716,19 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','free','r
       await button('Build a game').scrollIntoViewIfNeeded();
       return;
     }
+    async function confirmSingleSelection(){
+      await button('Select').click();
+      await expect(button('Select all')).toHaveCount(1);
+      const checkbox=page.getByRole('checkbox',{name:'Select match',exact:true});
+      await expect(checkbox).not.toBeChecked();
+      await button('Select all').click();
+      await expect(checkbox).toBeChecked();
+      await expect(checkbox).toBeInViewport({ratio:1});
+      const remove=button('Delete selected (1)');
+      await expect(remove).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('one-match-selected.png')});
+      await remove.click();
+    }
     if(mode==='random-lobby'){
       await button('Leave').click();
       await expect(page.getByText('Your seat will become available to another player.',{exact:true})).toBeInViewport();
@@ -725,10 +738,7 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','free','r
       return;
     }
     if(mode==='free'){
-      await button('Select').click();
-      await expect(button('Select all')).toHaveCount(1);
-      await button('Select all').click();
-      await button('Delete selected (1)').click();
+      await confirmSingleSelection();
       await expect(page.getByText('Leave this match?',{exact:true})).toBeInViewport();
       await expect(button('Confirm leaving')).toBeInViewport();
       await page.screenshot({path:info.outputPath('selection-confirm-leave.png')});
@@ -792,10 +802,7 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','free','r
       await expect(confirm).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath('remove-failure.png')});
     }else{
-      await button('Select').click();
-      await expect(button('Select all')).toHaveCount(1);
-      await button('Select all').click();
-      await button('Delete selected (1)').click();
+      await confirmSingleSelection();
       await expect(page.getByText('This deletes your match from your account and this device.')).toBeInViewport();
       await expect(page.getByText('Only the matches loaded on this screen are included.')).toHaveCount(0);
       await expect(page.getByText('Delete this match?',{exact:true})).toBeInViewport();

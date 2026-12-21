@@ -562,8 +562,10 @@ test('people can watch an active player and manage guest blocking from Account',
     await page.getByRole('button',{name:'New chat',exact:true}).click();
   }
   async function openPlayer(person:typeof player){
-    await page.getByRole('button',{name:person.display_name,exact:true}).click();
-    await expect(page.getByRole('dialog').getByRole('heading',{name:person.display_name,exact:true})).toBeVisible();
+    const heading=page.getByRole('dialog').getByRole('heading',{name:person.display_name,exact:true});
+    await page.getByRole('button',{name:person.display_name,exact:true}).click().then(()=>heading.waitFor());
+    await expect(heading).toBeInViewport({ratio:1});
+    await expect(page.getByRole('dialog').getByRole('button',{name:'Block',exact:true})).toBeInViewport({ratio:1});
   }
   const dialog=page.getByRole('dialog');
   await openPeople();
@@ -580,6 +582,7 @@ test('people can watch an active player and manage guest blocking from Account',
   await expect.poll(()=>blocked.size).toBe(1);
   await expect(dialog.getByRole('heading',{name:'Block all guests?'})).toHaveCount(0);
   await openPlayer(opponent);
+  await page.screenshot({path:info.outputPath('second-guest-before-block.png')});
   await dialog.getByRole('button',{name:'Block',exact:true}).click();
   await expect(dialog.getByRole('heading',{name:'Block all guests?'})).toBeVisible();
   await dialog.getByRole('button',{name:'Block all guests',exact:true}).click();
