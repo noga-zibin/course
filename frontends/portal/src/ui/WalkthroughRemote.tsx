@@ -79,7 +79,7 @@ export function WalkthroughRemote(props: Props) {
           onPress={() => { userDrove.current = true; control.onPress(); }}>{null}</Button>
       )}
       <Copy small muted testID="walkthrough-move-progress">
-        {copyText('Move {n} of {total}', {n: props.moveCount, total: props.totalMoves})}
+        {copyText('Move {v0} of {v1}', {v0: props.moveCount, v1: props.totalMoves})}
       </Copy>
       {/* Wrap the speed choices together when the history row is full. */}
       <Row style={{marginStart: 'auto'}}>

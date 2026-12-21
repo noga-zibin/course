@@ -646,6 +646,12 @@ test('full localized instructions remain available between public turns, at game
     .then(()=>expectPaintedMarks(page,1,walkthrough));
   await expect(caption).toHaveCount(0);
   await showFully(walkthrough.getByRole('img',{name:'X',exact:true}));
+  const progress=page.getByTestId('walkthrough-move-progress');
+  const moveCount=steps.filter((step:{move?:unknown})=>step.move!=null).length;
+  await expect(progress).toHaveText(sharedCopy['Move {v0} of {v1}'].ar
+    .replace('{v0}','1').replace('{v1}',String(moveCount)));
+  await expect(progress).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('walkthrough-skip-explanation')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('arabic-first-move.png')});
   await expect(page.getByTestId('walkthrough-stage')).toBeVisible();
   await page.getByTestId('walkthrough-exit').click();
