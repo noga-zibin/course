@@ -208,9 +208,13 @@ snapshot time to distinguish scheduled waiting from overdue work. For a
 finished job, the interval from saved due time to finish can include both
 waiting and processing. When both start and finish are present, report the
 interval from saved due time to start separately from the interval from
-start to finish. The worker can schedule a new pending or verification
-follow-up at twice the previous delay, up to 24 hours. Distinguish that
-scheduled poll from a retry of the same run. An unfinished run with a
+start to finish. The worker can schedule a new follow-up at twice the
+previous delay, up to 24 hours, when the pending phase and verification
+commit match. The packet does not expose those scheduling inputs. Report
+the interval from the queue event to the saved due time and the saved
+priority as observations. A shorter interval at the same priority leaves
+the original delay and the reason for any change open. Distinguish a
+scheduled follow-up from a retry of the same run. An unfinished run with a
 recorded start and no later evidence of rescheduling can be in flight at
 the snapshot. Use its observed elapsed time and explicit failure events
 when assessing whether it is stuck. The worker can enqueue a successor
