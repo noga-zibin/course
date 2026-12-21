@@ -20,6 +20,25 @@ test('Build clears its history error after a successful retry',async({page,reque
   await expect(error).toHaveCount(0);
 });
 
+test('Build identifies a queued message and clears the notice for the next draft',async({page,request},info)=>{
+  await loginAs(page,await createUser(request,uniqueName('Build queue')));
+  const text='Add a practice board.';
+  await page.route('**/bug-reports',route=>route.request().postDataJSON().text===text
+    ?route.abort('internetdisconnected'):route.continue());
+  await page.goto('/portal#build');
+  const input=page.getByRole('textbox',{name:'What game do you want to make?'});
+  await input.fill(text);
+  await page.getByRole('button',{name:'Start conversation',exact:true}).click();
+  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
+  const queued=page.getByText('Message queued.',{exact:true});
+  await expect(queued).toBeVisible();
+  await expect(input).toHaveValue('');
+  await showFully(queued);
+  await page.screenshot({path:info.outputPath('build-message-queued.png')});
+  await input.fill('Change the board color.');
+  await expect(queued).toHaveCount(0);
+});
+
 test('Build starts a game or report in one conversation and follows the selected game',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Build'));
   await loginAs(page,user);

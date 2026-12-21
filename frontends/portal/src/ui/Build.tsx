@@ -141,7 +141,7 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
   },[api,p.account?.id,refresh,selected,feedbackSnapshot]);
   const submit=async(approved=false)=>{
     if(submitting.current)return;
-    submitting.current=true;setBusy(true);setError('');
+    submitting.current=true;setBusy(true);setError('');setNotice('');
     try{
       if(!await consent.authorize(approved))return;
       const text=draft.trim()||copyText('Please review the attached files.');
@@ -155,7 +155,7 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
       if(!active.current)return;
       setDraft('');attachments.clear();initialAttempt.current={key:'',id:''};setRefresh(v=>v+1);
       if(receipt?.id)onSelect(receipt.id);
-      else setNotice(copyText('Report saved on this device. It will send when you reconnect.'));
+      else setNotice(copyText('Message queued.'));
     }catch(e){if(active.current)setError(problem(e));}finally{submitting.current=false;if(active.current)setBusy(false);}
   };
   if(!p.account)return <Card><Copy>{copyText('Log in to start a conversation and see your previous requests.')}</Copy><Button onPress={openAccount}>{copyText('Log in')}</Button></Card>;
@@ -167,7 +167,7 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
   return <View style={{gap:16}}>
     <Field label={copyText('What game do you want to make?')}
       placeholder={copyText('Make a two-player game where we race to collect five stars.')}
-      hint={copyText('The builder may ask questions. Your finished game can become public.')} multiline style={{minHeight:150}} maxLength={10000} value={draft} editable={!busy} onChangeText={setDraft}/>
+      hint={copyText('The builder may ask questions. Your finished game can become public.')} multiline style={{minHeight:150}} maxLength={10000} value={draft} editable={!busy} onChangeText={text=>{setNotice('');setDraft(text);}}/>
     <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
     <Row>
       <AgentAttachmentButton draft={attachments} disabled={busy}/>
