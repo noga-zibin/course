@@ -481,12 +481,22 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await expect(page.getByRole('dialog')).toContainText('create a new account');
   await expect(page.getByRole('dialog')).toContainText('Link a verified login');
   const confirm=page.getByRole('button',{name:'Unlink login',exact:true});
+  // Cancelling and confirming both remount the picker above Linked logins.
+  // Wait for its final height before positioning the provider rows.
+  const waitForPictures=async()=>{
+    const choices=page.getByTestId('avatar-picker').getByRole('button');
+    await choices.first().waitFor();
+    await Promise.all((await choices.all()).map(choice=>
+      choice.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode())));
+  };
   await page.getByRole('button',{name:'Cancel',exact:true}).click().then(async()=>{
     // The closing dialog restores focus and can undo an earlier scroll.
     await confirm.waitFor({state:'detached'});
+    await waitForPictures();
     await showFully(remove);
   });
   await expect(page.getByText('Google (2)',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('microsoft-fixture',{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('unlink-cancelled.png')});
   expect(removed).toEqual([]);
   await remove.click().then(()=>showFully(confirm));
@@ -495,12 +505,7 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await confirm.click().then(async()=>{
     const success=page.getByText('Login unlinked.',{exact:true});
     await success.waitFor();
-    // Unlinking refreshes the account generation and remounts the avatar grid.
-    // Its final height determines where the confirmation scrolls into view.
-    const choices=page.getByTestId('avatar-picker').getByRole('button');
-    await choices.first().waitFor();
-    await Promise.all((await choices.all()).map(choice=>
-      choice.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode())));
+    await waitForPictures();
     await showFully(success);
   });
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
