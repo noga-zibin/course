@@ -546,7 +546,11 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
       await next.click().then(()=>painted(index+1));
     }
     await expect(progress).toHaveText(`Move ${index+1} of 7`);
-    await expect(page.getByTestId('walkthrough-speed-0.5')).toBeVisible();
+    const choices=page.getByTestId(/^walkthrough-speed-/);
+    await expect(choices).toHaveCount(3);
+    for(const choice of await choices.all())await expect(choice).toBeInViewport({ratio:1});
+    const tops=await choices.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
+    expect(Math.max(...tops)-Math.min(...tops)).toBeLessThanOrEqual(1);
     await expect(skip).toBeVisible();
     await expect(skip).toBeInViewport({ratio:1});
     const speed=page.getByTestId(`walkthrough-speed-${speeds[index]}`);

@@ -81,13 +81,15 @@ export function WalkthroughRemote(props: Props) {
       <Copy small muted testID="walkthrough-move-progress">
         {copyText('Move {n} of {total}', {n: props.moveCount, total: props.totalMoves})}
       </Copy>
-      <View style={{flex: 1}}/>
-      {WALKTHROUGH_SPEEDS.map(speed =>
-        <Button key={speed} compact secondary selected={props.speed === speed}
-          testID={`walkthrough-speed-${speed}`}
-          label={copyText('Playback speed: {speed}×', {speed})}
-          onPress={() => props.onSpeedChange(speed)}>{`${speed}×`}</Button>
-      )}
+      {/* Wrap the speed choices together when the history row is full. */}
+      <Row style={{marginStart: 'auto'}}>
+        {WALKTHROUGH_SPEEDS.map(speed =>
+          <Button key={speed} compact secondary selected={props.speed === speed}
+            testID={`walkthrough-speed-${speed}`}
+            label={copyText('Playback speed: {speed}×', {speed})}
+            onPress={() => props.onSpeedChange(speed)}>{`${speed}×`}</Button>
+        )}
+      </Row>
     </Row>
     {canSkip && <Row>
       <Button compact secondary testID="walkthrough-skip-explanation"
