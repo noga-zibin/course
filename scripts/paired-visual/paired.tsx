@@ -111,9 +111,13 @@ export default function Paired(){
         globalThis.reviewIdentity=null;
         globalThis.reviewCallControls=height=>{callControls=height>8;};
         globalThis.reviewThread=false;
-        let peerReady=false;
-        globalThis.reviewProfile=(id,profile)=>()=>{
-          if(id==='peer'&&profile?.frame==='frame-tide'&&profile?.name_effect==='effect-sunset')peerReady=true;
+        let peerReady=false, callProfileReady=false;
+        globalThis.reviewProfile=(id,profile,stacked)=>()=>{
+          if(profile?.frame!=='frame-tide'||profile?.name_effect!=='effect-sunset')return;
+          if(id==='peer')peerReady=true;
+          // CallInfo loads its own stacked portrait without a presence dot.
+          // The earlier call-history row can finish decoding after navigation.
+          if(stacked&&profile.id==='peer')callProfileReady=true;
         };
         globalThis.reviewPreviews=new Set();
         globalThis.reviewReactions=new Set();
@@ -209,8 +213,8 @@ export default function Paired(){
             history.scrollToEnd({animated:false});
           }
           if(command==='Call info for Ada'){
-            await waitForLayout(()=>registered('Profile')&&registered('Message')&&
-              registered('Audio')&&registered('Video'),'call details');
+            await waitForLayout(()=>callProfileReady&&registered('Profile')&&registered('Message')&&
+              registered('Audio')&&registered('Video'),'call details and equipped caller portrait');
           }
           if(command==='New chat'){
             await waitForLayout(()=>registered('Inbox')&&registered('Delete imported contacts')&&
