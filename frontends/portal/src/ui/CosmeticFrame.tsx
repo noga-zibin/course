@@ -1,4 +1,5 @@
 import React, {type ReactNode,useEffect,useRef,useState} from 'react';
+import {StoreGridImage} from './StoreGridImage';
 import {AccessibilityInfo,Animated,Image,Platform,StyleSheet,View, type ImageSourcePropType, type StyleProp, type ViewStyle} from 'react-native';
 
 type FrameFit={left:number;top:number;width:number;height:number;diameter:number};
@@ -33,7 +34,7 @@ const ART:Record<string,ImageSourcePropType>={
 
 // Artwork is static PNG. Its measured opening is aligned to one circular avatar
 // size across the collection; only the border art receives aspect correction.
-export function CosmeticFrame({id,size,style,children,shopPreview=false}:{id?:string;size:number;shopPreview?:boolean;style?:StyleProp<ViewStyle>;children?:ReactNode}){
+export function CosmeticFrame({id,size,style,children,shopPreview}:{id?:string;size:number;shopPreview?:'grid'|'look';style?:StyleProp<ViewStyle>;children?:ReactNode}){
   const phase=useRef(new Animated.Value(0)).current;
   const [reduced,setReduced]=useState(true);
   const moving=['frame-flame','frame-orbit','frame-eclipse','frame-phoenix','frame-dragon'].includes(id||'')&&size>=44;
@@ -50,13 +51,14 @@ export function CosmeticFrame({id,size,style,children,shopPreview=false}:{id?:st
   const clipMetal = shopPreview && ['bronze','silver','gold'].includes(kind);
   const inset = clipMetal ? size * 0.145 : 0;
   const artSize = size - 2*inset;
+  const FrameImage = shopPreview === 'grid' ? StoreGridImage : Image;
   return <View testID={id?`cosmetic-frame-${id}`:undefined} style={[{width:size,height:size,flexShrink:0},style]}>
     <View testID="cosmetic-avatar-circle" style={[s.picture,{left:(size-pictureSize)/2,top:(size-pictureSize)/2,width:pictureSize,height:pictureSize,borderRadius:pictureSize/2}]}>
       <View style={{width:'100%',height:'100%',transform:framed?[{scale:1.19}]:[]}}>{children}</View>
     </View>
     {framed&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,clipMetal&&{
       top:inset,left:inset,right:inset,bottom:inset,borderRadius:artSize/2,overflow:'hidden'
-    }]}><Image testID={`cosmetic-frame-art-${kind}`} source={source} pointerEvents="none" accessible={false} resizeMode="stretch"
+    }]}><FrameImage testID={`cosmetic-frame-art-${kind}`} source={source} pointerEvents="none" accessible={false} resizeMode="stretch"
       style={{position:'absolute',left:size*fit.left-inset,top:size*fit.top-inset,width:size*fit.width,height:size*fit.height}}/></View>}
     {moving&&!reduced&&<View testID="cosmetic-frame-motion" pointerEvents="none" accessible={false} style={StyleSheet.absoluteFill}>
       {[[.5,.13],[.84,.43],[.74,.78],[.28,.82],[.14,.4]].map(([x,y],index)=><Animated.View key={index} style={{position:'absolute',left:size*x-2,top:size*y-2,width:Math.max(2,size*.026),height:Math.max(3,size*.035),borderRadius:3,backgroundColor:id==='frame-flame'||id==='frame-phoenix'?'#ffc96f':id==='frame-dragon'?'#b6edbb':'#e3d8ff',opacity:phase.interpolate({inputRange:[0,1],outputRange:index%2?[.85,.15]:[.15,.85]}),transform:[{translateY:phase.interpolate({inputRange:[0,1],outputRange:[0,-size*.045]})},{rotate:'35deg'}]}}/>)}

@@ -1,5 +1,5 @@
 import {test, expect,type Page} from '@playwright/test';
-import {createUser, loginAs, showFully} from './helpers';
+import {createUser, loginAs, showFully, waitForStoreAvatars, waitForStoreFrames} from './helpers';
 async function openFilters(page:Page){await page.getByRole('button',{name:'Filters',exact:true}).click();}
 async function showItems(page:Page){await page.getByRole('button',{name:'Show items',exact:true}).click();}
 async function openMore(page:Page,name:string){await page.getByRole('button',{name:'More',exact:true}).click();await page.getByTestId('store-more-menu').getByRole('button',{name,exact:true}).click();}
@@ -8,10 +8,7 @@ async function openMore(page:Page,name:string){await page.getByRole('button',{na
 async function waitForStoreArt(page:Page) {
   const preview=page.getByTestId('store-preview');
   await preview.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
-  const cards=page.locator('[data-testid^="store-item-avatar-"]');
-  const count=page.viewportSize()!.width>=1000?5:2;
-  await Promise.all(Array.from({length:count},(_,i)=>
-    cards.nth(i).locator('img').first().evaluate((image:HTMLImageElement)=>image.decode())));
+  await waitForStoreAvatars(page);
 }
 
 async function checkPreview(page: Page, expectedCost?: number) {
@@ -103,7 +100,7 @@ test('shop collection filters, safe previews and mobile layout', async ({page,re
   await showFully(narwhal);
   await expect(narwhal.getByRole('button',{name:'Buy',exact:true})).toBeDisabled();
   await expect(narwhal.getByText('100 more tokens',{exact:true})).toBeInViewport({ratio:1});
-  await page.getByRole('button',{name:'Frames',exact:true}).click();
+  await page.getByRole('button',{name:'Frames',exact:true}).click().then(()=>waitForStoreFrames(page));
   await expect(page.locator('[data-testid^="store-item-frame-"]')).toHaveCount(25);
   await fivePerRow();
   await showFirstProduct();

@@ -1,7 +1,7 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
-import {expectPaintedMarks,createGame,createUser,loginAs,selectDrawerItem,showFully,stubEmptyInbox,uniqueName} from './helpers';
+import {expectPaintedMarks,createGame,createUser,loginAs,selectDrawerItem,showFully,waitForStoreAvatars,waitForStoreFrames,stubEmptyInbox,uniqueName} from './helpers';
 
 const hugeBalance=9_876_543_210_123;
 function notificationPage(count:number){
@@ -32,7 +32,7 @@ async function showStorePurchases(page:Page){
   // a successful response or conflict changes its label or availability.
   await showFully(page.locator('[data-testid^="store-item-avatar-"]').first());
   await showFully(page.getByRole('button',{name:'Frames',exact:true}));
-  await page.getByRole('button',{name:'Frames',exact:true}).click();
+  await page.getByRole('button',{name:'Frames',exact:true}).click().then(()=>waitForStoreFrames(page));
   await showFully(page.getByTestId('store-item-frame-bronze'));
 }
 
@@ -67,7 +67,7 @@ test('the Store shows the exact wallet balance and updates it when a purchase su
   } finally {
     ready();
   }
-  await expect(balance.getByText('1,245',{exact:true})).toBeVisible();
+  await expect(balance.getByText('1,245',{exact:true})).toBeVisible().then(()=>waitForStoreAvatars(page));
   await expect(equipped.getByText('1/5',{exact:true})).toBeInViewport({ratio:1});
   await showStorePurchases(page);
   await page.getByTestId('store-item-frame-bronze').getByRole('button',{name:/Buy/}).click();
@@ -111,7 +111,7 @@ test('the Store reconciles purchase conflicts with the server wallet and disable
   const balance=page.getByTestId('store-token-balance');
   const bronze=page.getByTestId('store-item-frame-bronze');
   const silver=page.getByTestId('store-item-frame-silver');
-  await expect(balance.getByText('100',{exact:true})).toBeVisible();
+  await expect(balance.getByText('100',{exact:true})).toBeVisible().then(()=>waitForStoreAvatars(page));
   await showStorePurchases(page);
   await bronze.getByRole('button',{name:/Buy/}).click();
   await expect(bronze.getByText('Owned',{exact:true})).toBeVisible();

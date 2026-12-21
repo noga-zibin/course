@@ -9,6 +9,24 @@ export const E2E_ADMIN_HEADERS={Accept:'application/json',Authorization:'Bearer 
 // a full line between runs. Keep the long names and use tabular digits.
 export const uniqueName=(prefix:string)=>`${prefix} ${Date.now()}-${String(randomInt(10 ** 13)).padStart(13,'0')}`;
 
+// The opening ten avatar slots load even below the fold. Do not let
+// a successful first image hide a rejected request for a neighboring card.
+export async function waitForStoreAvatars(page: Page) {
+  const cards = page.locator('[data-testid^="store-item-avatar-"]');
+  await Promise.all(Array.from({length: 10}, (_, i) =>
+    cards.nth(i).locator('img').first().evaluate((image: HTMLImageElement) => image.decode())));
+}
+
+// Frame cards reserve their size before artwork is admitted. Check each
+// individual image, including the rows below the first viewport.
+export async function waitForStoreFrames(page: Page) {
+  const cards = page.locator('[data-testid^="store-item-frame-"]');
+  await expect(cards).toHaveCount(25);
+  const images = cards.locator('[data-testid^="cosmetic-frame-art-"] img');
+  await expect(images).toHaveCount(25);
+  await images.evaluateAll(nodes => Promise.all(nodes.map(node => (node as HTMLImageElement).decode())));
+}
+
 // Scrolling to the nearest edge can leave a fractional row clipped at
 // mobile device scales. Center the control and still require every pixel.
 export async function showFully(control: Locator) {

@@ -1,6 +1,6 @@
 import {challengeGame,stubDailyChallenge} from './daily-challenge';
 import {test,expect,type Page} from '@playwright/test';
-import {createUser,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem,showFully} from './helpers';
+import {createUser,loginAs,uniqueName,stubEmptyInbox,selectDrawerItem,showFully,waitForStoreAvatars} from './helpers';
 
 // Other shards create and withdraw games while this journey scrolls. Use
 // fixed rows with enough cards to keep horizontal paging on large screens.
@@ -95,7 +95,7 @@ for(const member of [false,true]){
         }
         if(member&&screen==='store'){
           await page.getByTestId('store-preview').locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
-          await page.locator('[data-testid^="store-item-avatar-"] img').first().waitFor({state:'attached'});
+          await waitForStoreAvatars(page);
         }
         if(member&&screen==='record')await page.getByTestId('record-pass').waitFor();
         if(member&&screen==='streak'){
@@ -594,6 +594,7 @@ test('store details, favorites and the pass fallback for an equipped reward',asy
   const card=page.getByTestId('store-item-'+id);
   await page.goto('/portal#store').then(async()=>{
     await card.getByRole('button',{name:'Take off',exact:true}).waitFor();
+    await waitForStoreAvatars(page);
     await card.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode());
   });
   const takeOff=card.getByRole('button',{name:'Take off',exact:true});

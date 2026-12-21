@@ -13,6 +13,7 @@ import type {PassData} from '../core/feature-bundle';
 import {readShopFavorites,shopFavoritesKey,toggleShopFavorite,readShopLooks,shopLooksKey,saveShopLook,removeShopLook,type SavedLook} from '../platform/shop-preferences';
 import {SHOP_COLLECTIONS} from './shop-collections';
 import {useNearViewport} from './PagedScrollView';
+import {StoreGridImage} from './StoreGridImage';
 
 function priceLabel(price: number) {
   return price === 1 ? copyText('1 token') : copyText('{price} tokens', {price});
@@ -54,7 +55,7 @@ function StoreAvatar({uri,label,size,eager}:{uri:string;label:string;size:number
   const {near,anchor}=useNearViewport(immediate);
   useEffect(()=>{if(near)setLoaded(true);},[near]);
   return <View {...anchor} testID="store-avatar-art" style={{width:size,height:size}}>
-    {(immediate||near)&&<Image source={{uri}} accessibilityLabel={label} style={[s.picture,{width:size,height:size,borderRadius:size/2}]}/>}
+    {(immediate||near)&&<StoreGridImage source={{uri}} accessibilityLabel={label} style={[s.picture,{width:size,height:size,borderRadius:size/2}]}/>}
   </View>;
 }
 
@@ -272,8 +273,8 @@ export function Store() {
         </View>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={`${copyText('View details')}: ${item.name}`} onPress={()=>setDetail(item)} style={[s.sample,{height:small?92:124}]}>
-        {item.kind === 'background'?<Image source={{uri:absolute(item.picture,p.baseUrl)}} accessibilityLabel={item.name} resizeMode="cover" style={{width:'100%',height:small?80:108,borderRadius:10}}/>:item.kind === 'avatar' ? <StoreAvatar uri={absolute(item.picture,p.baseUrl)} label={item.name} size={sampleSize} eager={index<10||isWorn}/>
-          : item.kind === 'frame' ? <CosmeticFrame shopPreview id={item.id} size={sampleSize}><PreviewAvatar uri={picture} label={item.name} size={sampleSize}/></CosmeticFrame>
+        {item.kind === 'background'?<StoreGridImage source={{uri:absolute(item.picture,p.baseUrl)}} accessibilityLabel={item.name} resizeMode="cover" style={{width:'100%',height:small?80:108,borderRadius:10}}/>:item.kind === 'avatar' ? <StoreAvatar uri={absolute(item.picture,p.baseUrl)} label={item.name} size={sampleSize} eager={index<10||isWorn}/>
+          : item.kind === 'frame' ? <CosmeticFrame shopPreview="grid" id={item.id} size={sampleSize}><PreviewAvatar uri={picture} label={item.name} size={sampleSize}/></CosmeticFrame>
           : <CosmeticName effect={item.kind === 'name_effect' ? item.id : undefined} color={item.kind === 'name_color' ? item.color : nameColor} style={s.nameSample}>{copyText('Player')}</CosmeticName>}
       </Pressable>
       {p.presentation?.newStoreItems?.includes(item.id)&&<Text style={s.newBadge}>{copyText('New')}</Text>}
@@ -394,7 +395,7 @@ export function Store() {
           </View>
           <ProfileBackdrop picture={background} style={s.previewStage}>
             {!background&&<View testID="store-preview-halo" pointerEvents="none" style={s.previewHalo}/>}
-            <CosmeticFrame shopPreview id={frame} size={sampleSize}><PreviewAvatar uri={picture} label={name} size={sampleSize}/></CosmeticFrame>
+            <CosmeticFrame shopPreview="look" id={frame} size={sampleSize}><PreviewAvatar uri={picture} label={name} size={sampleSize}/></CosmeticFrame>
           </ProfileBackdrop>
           <CosmeticName effect={nameEffect} color={nameColor} style={s.name} testID="store-preview-name">{name}</CosmeticName>
           {lookDetails.length>0&&<View style={s.lookTags}>{lookDetails.map(item=><View key={item.id} style={s.lookTag}><Copy small numberOfLines={1} style={s.lookTagText}>{item.name}</Copy></View>)}</View>}
@@ -410,7 +411,7 @@ export function Store() {
         </> : <>
         <Card testID="store-preview" style={s.mobileSummary}>
           <ProfileBackdrop picture={background} shade style={{flexDirection:'row',alignItems:'center',gap:16,padding:12}}>
-            <CosmeticFrame shopPreview id={frame} size={80}><PreviewAvatar uri={picture} label={name} size={80}/></CosmeticFrame>
+            <CosmeticFrame shopPreview="look" id={frame} size={80}><PreviewAvatar uri={picture} label={name} size={80}/></CosmeticFrame>
             <View style={{flex:1,minWidth:0,gap:7}}>
               <Copy small muted>{t('ui.store.your_look', {}, 'Your look')}</Copy>
               <CosmeticName effect={nameEffect} color={nameColor} style={{fontSize:17}} testID="store-preview-name">{name}</CosmeticName>
