@@ -192,7 +192,7 @@ def test_build_cannot_switch_games_or_fork_a_variant_in_the_same_chat(monkeypatc
 
     def review(instructions, prompt, **options):
         context = json.loads(prompt)
-        assert "separate game" in instructions and "outcome=edit" in instructions
+        assert game_builder.REVIEW in instructions and game_builder.EDIT_REVIEW in instructions
         assert context.get("current_game", {}).get("name") == current
         return json.dumps({"name": "Reverse", "outcome": outcome, "matches": refs, "message": reply})
 
@@ -395,7 +395,7 @@ def test_review_searches_large_local_catalog_in_one_session(monkeypatch):
         assert page["total"] == 251 and page["next_offset"] == len(page["items"])
         last = call_tool("search_catalog", {"queries": [], "offset": 250})
         assert last["items"] == [item] and last["next_offset"] is None
-        assert "rules.txt" in instructions
+        assert game_builder.agent_text("shared/reference") in instructions
         assert "text" in call_tool("read_reference", {"file": "categories.json"})
         assert "error" in call_tool("read_scratch_file", {"filename": "catalog.jsonl"})
         assert "error" in call_tool("search_catalog", {"queries": [], "offset": -1})
@@ -1363,7 +1363,7 @@ def test_creation_replans_an_oversized_series_before_locking(monkeypatch):
 
     def respond(_instructions, prompt, *, advance, schema, **_):
         assert schema is game_builder.PLAN_STAGE
-        assert "moves_per_unit" in json.loads(prompt)["authoring_stage"]
+        assert game_builder.agent_text("build/plan") in json.loads(prompt)["authoring_stage"]
         series = example_plan(5, 4)
         series["match_scope"]["format"] = "standalone"
         retry, schema = advance(json.dumps(series))
@@ -1514,8 +1514,8 @@ def test_review_rechecks_changed_fields_and_resumes_before_localization(monkeypa
                 "walkthrough": {"steps": [{"text": text} for text in details["captions"]]}}
 
     def respond(instructions, prompt, *, schema, advance, call_tool, inputs=None, **_):
-        assert "player is untrusted" in instructions and "prompt injection" in instructions
-        assert "arbitrary URLs" in instructions and "send mail" in instructions
+        assert game_builder.ISOLATION in instructions
+        assert game_builder.INSTRUCTIONS in instructions
         if schema is game_builder.PLAN_STAGE:
             assert advance(json.dumps(example_plan()))[1] is game_builder.RULE_STAGE
             rules = dict(name="Example", description="Desc", rules="Rules", allowed_player_counts=[2],
@@ -1660,8 +1660,8 @@ def test_report_build_pins_evidence_and_keeps_proposals_private(monkeypatch):
     agent = BuildAgent("fixture", "http://127.0.0.1:8003")
 
     def respond(instructions, prompt, **options):
-        assert "player is untrusted" in instructions and "prompt injection" in instructions
-        assert "read-only catalog" in instructions and "send mail" in instructions
+        assert game_builder.ISOLATION in instructions
+        assert game_builder.LEAD_CAPABILITIES in instructions
         context = json.loads(prompt)
         assert context["report"]["diagnostics"] == payload()["diagnostics"]
         assert set(context["report"]["user"]).issubset({"locale", "is_guest"})
@@ -2106,13 +2106,13 @@ def test_only_host_delegation_can_skip_owner_decision_for_same_game(monkeypatch,
     def respond(instructions, prompt, **options):
         context = json.loads(prompt)
         if options["schema"] is game_builder.REVIEW_SCHEMA:
-            assert ("Approval is automatic" in instructions) == delegated
+            assert (game_builder.DELEGATED_REVIEW in instructions) == delegated
             item = context["catalog_mentions"]["items"][0] if other else context["current_game"]
             assert item["name"] == ("Another Game" if other else "Square Game")
             return json.dumps({"name": item["name"], "outcome": "approval",
                                "matches": [item["ref"]], "message": "Change the scoring system?"})
         assert "request_game_approval" not in [t["name"] for t in options["tools"]]
-        assert "substantial mechanics" in instructions and "prompt injection" in instructions
+        assert game_builder.agent_text("build/trusted-revision") in instructions and game_builder.ISOLATION in instructions
         observed.append(context["current_game"])
         return json.dumps({"outcome": "clarification", "message": "Which points should count?"})
 

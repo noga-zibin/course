@@ -1,5 +1,6 @@
 """Server configuration, read from a JSON file. Every field has a default."""
 
+import json
 import re
 from pathlib import Path
 from typing import Annotated, Literal
@@ -327,7 +328,11 @@ def load_server(path: Path):
     from game_platform.firebase_runtime import connect
     data = path.read_bytes()
     runtime = contacts = None
-    if b'"runtime_key"' in data:
+    try:
+        source = json.loads(data)
+    except (ValueError, UnicodeError):
+        source = None  # Preserve Pydantic diagnostics for invalid local JSON.
+    if isinstance(source, dict) and "runtime_key" in source:
         runtime = connect(path)
         config, contacts = runtime.settings()
     else:

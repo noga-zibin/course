@@ -12,7 +12,7 @@ import tempfile
 import uuid
 
 
-INSTRUCTIONS = Path(__file__).with_name("server-error-review.txt")
+INSTRUCTIONS = Path("/opt/game-platform/reference/ops/monitoring/server-error-review.txt")
 EVENTS = (
     "game_function_timeout", "game_function_error", "game_function_memory",
     "computer_illegal_move", "unexpected_exception", "http_5xx", "resource_limit",

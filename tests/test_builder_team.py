@@ -288,7 +288,7 @@ def test_review_can_require_more_tests_without_replacing_accepted_cases(monkeypa
         if options["schema"] is team.SUITE:
             assert context["existing_cases"] == [original]
             assert context["presentation"] == {"ui_code": "render"}
-            assert "premature" in instructions
+            assert team.agent_text("team/ui-evidence") in instructions
             advance = options["advance"]
             _, schema = advance(json.dumps({"cases": [{"script": "mistake"}], "defect": ""}))
             assert schema is team.FIX_CASE
@@ -659,12 +659,13 @@ def test_trusted_rules_revision_still_requires_independent_review_and_preserves_
         if options["schema"] is team.SUITE:
             assert context["original_rules"] == "old"
             assert context["rules"]["rules"] == revised["rules"]
-            assert "revision" in instructions and context["player_messages"]
+            assert team.agent_text("team/revision") in instructions and context["player_messages"]
             assert options["advance"](json.dumps({"cases": [{"script": "boundary"}], "defect": ""})) is None
             return "{}"
         assert context["coverage"]["evidence"][0]["ui_path"] == ["confirmed"]
         assert context["cases"] == [{"script": "boundary"}]
-        assert "major rules" in instructions and "Authorize only a small" not in instructions
+        assert team.agent_text("team/trusted-change") in instructions
+        assert team.agent_text("team/limited-change") not in instructions
         assert options["security_review"] and not options["tools"]
         data = json.loads(prompt)["comparison"]
         assert data["rules_contract"]["unit_tests"] == {
@@ -1213,7 +1214,7 @@ def test_large_checklist_keeps_sections_provisional_until_full_replay(monkeypatc
         section = json.loads(prompt)["plan"]["mechanics"]
         assignments.append(section)
         assert options["paired_specialist"] and options["tools"] == [team.EXPLORE]
-        assert "Number its mechanics locally" in instructions
+        assert team.agent_text("team/section", count=len(section), max_cases=24, steps=1000) in instructions
         assert not build.cases and not build.results and build.authorized is None
         if len(assignments) <= 2:
             concurrent.wait()
@@ -1292,7 +1293,7 @@ def test_revision_preserves_original_when_reviewer_requests_more_play_evidence(m
             assert "verify a visible effect" in context["review"]
             assert options["advance"](json.dumps({"cases": [{"script": "extra"}], "defect": ""})) is None
             return "{}"
-        assert context["revision"] and "Authorize only a small" in instructions
+        assert context["revision"] and team.agent_text("team/limited-change") in instructions
         assert context["comparison"]["original_description"] == "typo"
         assert context["completed_scenarios"] == ["won"]
         if context["cases"]:

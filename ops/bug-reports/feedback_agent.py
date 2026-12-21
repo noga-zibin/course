@@ -11,12 +11,12 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parents[1]))
-from build_policy import CompactedReview, GENERAL_API, is_compaction, proposal_bytes
+from agent_content import REFERENCE, prompt as agent_text, require_reference
+from build_policy import CompactedReview, is_compaction, proposal_bytes
 from game_builder_codex import Session
 
 MODEL = "gpt-6.2-sol"
 POLICY = "ops/bug-reports/report-instructions.md"
-URL = "https://github.com/yoav-zibin/course/blob/main/" + POLICY
 
 
 def schema(properties):
@@ -80,6 +80,7 @@ def stop_review(run):
 def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), security_review=False):
     # Never resume a CLI thread. Only trusted direct turns receive their own
     # saved evidence. In particular an approval cannot resume a player session.
+    require_reference()
     unit = review_unit(run or str(uuid.uuid4()))
     args = ["systemd-run", "--user", "--quiet", "--pipe", "--wait", "--collect", "--unit", unit,
             "--slice=buildplay-feedback.slice", "-p", "MemoryMax=1200M", "-p", "MemorySwapMax=0",
@@ -99,7 +100,7 @@ def invoke(repo, prompt, contract, *, thread_file=None, run=None, images=(), sec
             started = session.request(2, "thread/start", {
                 "model": MODEL, "allowProviderModelFallback": False, "ephemeral": True,
                 "approvalPolicy": "never", "sandbox": "danger-full-access", "cwd": str(repo),
-                "developerInstructions": GENERAL_API,
+                "developerInstructions": agent_text("shared/platform"),
             })
             thread_id = started["thread"]["id"]
             session.send({"id": 3, "method": "turn/start", "params": {

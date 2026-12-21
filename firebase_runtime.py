@@ -119,9 +119,13 @@ class Runtime:
         return [digest, len(data)]
 
     def settings(self):
+        return self.validate_settings(self.read("settings")[1])
+
+    def validate_settings(self, private):
         from game_platform.config import Config
         try:
-            _, private = self.read("settings")
+            if set(private) != {"config", "contacts"}:
+                raise ValueError
             config = Config.model_validate(private["config"])
             db = config.firestore
             if (not db.enabled or not config.master_password.strip() or
@@ -135,12 +139,14 @@ class Runtime:
             # Pydantic diagnostics can include the entire private input.
             raise RuntimeError("Could not verify Firebase server settings") from None
 
-    def hydrate(self, destination=REFERENCE):
+    def hydrate(self, destination=REFERENCE, *, validate=None):
         """Stage only nonsecret reference files. Never export private settings or job data."""
         revision, bundle = self.read("reference")
         files = bundle["files"]
         if not files.get("AGENTS.md") or not all(isinstance(v, str) for v in files.values()):
             raise ValueError("Missing agent reference")
+        if validate:
+            validate(files)
         base = destination.parent / "references"
         base.mkdir(exist_ok=True, mode=0o750)
         if destination == REFERENCE:
@@ -170,6 +176,10 @@ class Runtime:
                 except OSError:
                     if not target.is_dir():
                         raise
+        # A cached directory must not hide a stale or altered prompt.
+        for name, text in files.items():
+            if (target / relative(name)).read_bytes() != text.encode():
+                raise RuntimeError("Reference cache differs from Firebase")
         link = base / uuid.uuid4().hex
         link.symlink_to(target)
         os.replace(link, destination)

@@ -20,6 +20,9 @@ SPEC.loader.exec_module(review)
 def test_failed_queue_preserves_pending_batch_and_continues_from_saved_window(
     tmp_path, monkeypatch,
 ):
+    instructions = tmp_path / "instructions"
+    instructions.write_text("Check only the supplied records.")
+    monkeypatch.setattr(review, "INSTRUCTIONS", instructions)
     directory = tmp_path / "server-errors"
     directory.mkdir()
     old_end = "2026-11-28T16:51:15Z"

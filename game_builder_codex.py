@@ -317,6 +317,8 @@ def builder_login(account):
 
 
 def run_codex(user, instructions, prompt, *, web_search=False, paired_specialist=False, **options):
+    from game_platform.agent_content import require_reference
+    require_reference()
     import pwd
     account = pwd.getpwnam(user)
     if not account.pw_uid:

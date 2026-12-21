@@ -3,10 +3,6 @@ from html import escape
 import json
 
 ONE_GAME = "This conversation already has a game. Start a new conversation for another game."
-GENERAL_API = """Work on at most one game in this conversation. Ask for a new conversation
-for another game. Never put game-specific code, identifiers, rules or branches into
-the shared platform. Keep game content in the game API. Any missing capability must
-be a general, documented platform or authoring API usable by future games."""
 PROPOSAL_FIELDS = {
     "kind": {"type": "string", "enum": ["bug", "feature"]},
     "major": {"type": "boolean"},

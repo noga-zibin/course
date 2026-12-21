@@ -1,9 +1,0 @@
-[Unit]
-Description=BuildPlay isolated game browser audits
-
-[Slice]
-CPUQuota=50%
-CPUWeight=10
-IOWeight=10
-MemoryMax=3G
-TasksMax=224

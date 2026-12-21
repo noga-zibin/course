@@ -1,1 +1,0 @@
-board,chess,checkers,backgammon,create,design,friends,voice,call,multiplayer,online,offline,strategy

@@ -40,3 +40,17 @@ static/app/
 /frontends/portal/src/platform/ui-messages.json
 *.analytics.sqlite3*
 *.analytics.key
+
+# VM reference content and private Firebase connection
+/config.json
+*.runtime.key
+*.md
+/prompts/
+/store/apple/
+/store/google-play/
+/store/review/
+/store/handoff.json
+/store/creative/alternate-copy.txt
+/store/creative/feature.svg
+/store/creative/review/
+/ops/monitoring/server-error-review.txt

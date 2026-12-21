@@ -148,9 +148,12 @@ def main() -> None:
         if args.print_config:
             parser.error("Private Firebase settings cannot be printed")
         # The supervisor can still carry the pre-migration environment during a rolling reload.
-        for key in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"):
+        for key in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID",
+                    "GAME_PLATFORM_TRANSLATE_API_KEY"):
             os.environ.pop(key, None)
-        revision, _ = runtime.hydrate()
+        from game_platform import agent_content
+        revision, files = runtime.hydrate(validate=agent_content.validate)
+        agent_content.install(files)
         logger.info("Loaded Firebase reference %s", revision)
     if args.ram_write_back and not (
         config.firestore.enabled and os.environ.get("FIRESTORE_EMULATOR_HOST")

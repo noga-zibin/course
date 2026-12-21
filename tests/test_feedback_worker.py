@@ -508,7 +508,7 @@ def test_retry_reviewer_gets_closure_requirements(worker, tmp_path, monkeypatch)
 
     prompt = invoke.call_args.args[1]
     assert "worker rejected the previous closure" in prompt
-    assert "Both closed and verified require an integer score from 0 to 10 and a nonempty changes_summary" in prompt
+    assert worker.CLOSURE_ASSESSMENT_INSTRUCTIONS in prompt
 
 
 def test_running_agent_stop_is_scoped_to_the_deleted_run(worker, tmp_path, monkeypatch):
@@ -746,11 +746,11 @@ def test_trusted_game_handoff_is_durable_and_platform_review_stays_bounded(worke
     proposal = {"kind": "feature", "major": True, "summary": "Provide a generic renderer feature."}
     def invoke(repo, prompt, contract, **options):
         if contract is worker.agent.TRUSTED_REPORT:
-            assert "delegate_game" in prompt and not options["security_review"]
+            assert row["id"] in prompt and worker.agent.POLICY in prompt and not options["security_review"]
             assert json.loads((repo.parent / "evidence.json").read_text())["report"]["text"] == row["text"]
             return {"state": "delegate_game", "scope": "game_change", "game_id": "", "commit": "", "changes_summary": ""}
         assert contract is worker.agent.REPORT and options["security_review"]
-        assert "Trusted approval for this exact scope: True" in prompt
+        assert "True" in prompt and str(repo.parent / "proposal.txt") in prompt
         assert json.loads((repo.parent / "proposal.txt").read_bytes()) == proposal
         assert not (repo.parent / "evidence.json").exists() and row["text"] not in prompt
         return worker.disposition("Reviewing support.", state="pending", next_steps="Verify runtime.")

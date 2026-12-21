@@ -108,9 +108,8 @@ def test_each_host_alert_is_stricter_than_its_minor_twin() -> None:
         assert thresholds[f"{kind}-high.json"] < thresholds[f"{kind}-critical.json"]
 
 
-def test_the_alerts_the_server_can_raise_are_listed_for_the_people_who_get_them() -> None:
-    """Every alert event the server logs is named in the runbook with its tier."""
-    runbook = (PACKAGE_DIR / "docs/monitoring.md").read_text(encoding="utf-8")
+def test_the_alerts_the_server_can_raise_have_a_supported_tier() -> None:
+    from game_platform.agent_content import ALERTS
     raised: set[tuple[str, str]] = set()
     for name in ("observability.py", "service.py", "saving_store.py", "api.py"):
         for node in ast.walk(ast.parse((PACKAGE_DIR / name).read_text(encoding="utf-8"))):
@@ -125,12 +124,7 @@ def test_the_alerts_the_server_can_raise_are_listed_for_the_people_who_get_them(
             if tiers and isinstance(node.args[0], ast.Constant):
                 raised |= {(node.args[0].value, tier) for tier in tiers}
     assert len(raised) >= 15  # the scan found them
-    missing = sorted(name for name, _ in raised if f"`{name}`" not in runbook)
-    assert missing == []
-    # and the tier the runbook gives is the tier the code uses
-    wrong = [f"{name} ({tier})" for name, tier in raised
-             if not re.search(rf"`{name}`[^\n]*\b{tier}\b", runbook)]
-    assert wrong == []
+    assert raised <= ALERTS
 
 
 # The alert drill

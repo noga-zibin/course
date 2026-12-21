@@ -54,8 +54,8 @@ def test_superseded_gate_attempts_and_device_timeouts(review, tmp_path):
     assert api.call_count == 4
     review.discover(q, review.GATE, [run(12, "push", run_attempt=2)], tmp_path, api)
     assert q["open"][-1]["attempt"] == 2
-    for term in ("visual-phone", "visual-tablet", "visual-laptop", "web,", "OPEN"):
-        assert term in review.GUIDES[review.GATE]
+    assert review.GUIDES[review.GATE] == review.agent_text("ops/visual")
+    assert len(set(review.GUIDES.values())) == 3
 
 
 def pending(review, ready=True):

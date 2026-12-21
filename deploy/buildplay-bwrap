@@ -1,6 +1,0 @@
-# A named profile with no executable attachment. Only the transient Build
-# service selects it. Leave Ubuntu's global user namespace policy intact.
-abi <abi/4.0>,
-profile buildplay-bwrap flags=(unconfined) {
-  userns,
-}
