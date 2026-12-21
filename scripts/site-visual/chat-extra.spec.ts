@@ -354,7 +354,7 @@ test('earlier conversation history, emoji and attachment viewers including recov
   }
 });
 
-test('older group calls, participants and muting an unread room from the inbox',async({page,request})=>{
+test('older group calls, participants and muting an unread room from the inbox',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Group organizer'));
   await loginAs(page,user);
   const group={id:'b'.repeat(64),title:'Friday club',members:{[user.id]:'Sam',peer:'Ada',second:'Leo'}};
@@ -388,6 +388,8 @@ test('older group calls, participants and muting an unread room from the inbox',
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await page.goto('/portal#calls');
   await button('Earlier activity').click();
+  await expect(button('Call info for Book club')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('older-group-call.png')});
   await button('Call info for Friday club').click();
   await button('Profile').click();
   const dialog=page.getByRole('dialog').last();
@@ -396,16 +398,21 @@ test('older group calls, participants and muting an unread room from the inbox',
   await page.goto('/portal#chats');
   await button('Earlier conversations').click();
   await expect(page.getByText('Book club',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('older-conversations.png')});
   for(const [title,action] of [['Friday club','Mute chat'],['Book club','Unmute chat']]){
+    const change=action==='Mute chat'?'mute':'unmute';
     await page.getByText(title,{exact:true}).click({delay:800});
     await expect(button(action)).toBeVisible();
+    await page.screenshot({path:info.outputPath(`${change}-choice.png`)});
     await button(action).click();
     await expect(dialog).toHaveCount(0);
     const row=page.getByRole('button').filter({has:page.getByText(title,{exact:true})});
     await expect(row.getByLabel('2 unread messages',{exact:true})).toBeVisible();
     await expect(row.getByLabel('Muted',{exact:true})).toHaveCount(action==='Mute chat'?1:0);
+    await page.screenshot({path:info.outputPath(`${change}-unread-row.png`)});
     await page.getByText(title,{exact:true}).click({delay:800});
     await expect(button(action==='Mute chat'?'Unmute chat':'Mute chat')).toBeVisible();
+    await page.screenshot({path:info.outputPath(`${change}-reverse-choice.png`)});
     await button('Close dialog').click();
   }
 });
