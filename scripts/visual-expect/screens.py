@@ -27,7 +27,7 @@ def inventory():
     flow = (ROOT.parent / 'chat-visual/flow.yaml').read_text()
     stages = re.findall(r'^- takeScreenshot: (\S+)$', flow, re.M)
     names = [slug(key) for key in keys] + ['chat-' + stage for stage in stages]
-    if len(set(name.lower() for name in names)) != len(names) or len(keys) < 266 or len(stages) < 13:
+    if len(set(name.lower() for name in names)) != len(names) or len(keys) < 269 or len(stages) < 13:
         raise ValueError('Missing or colliding visual states')
     return keys, stages
 

@@ -10,9 +10,6 @@ jq -e '{
     .key=="shop+More" or .key=="shop-seasonal+More+Collections" or .key=="shop+More+Milestone rewards"))),
   "Build and analytics":(."Build and analytics"|with_entries(select(.key=="platform-edge-analytics-loading"))),
   "Settings and recovery":."Settings and recovery",
-  "Recipient profiles":{
-    "profile-unavailable+New chat+Ada":"Keep the equipped look when activity is unavailable",
-    "profile-updated+New chat+Ada":"Show the refreshed look and online status",
-    "profile-removed+New chat+Ada":"Remove unequipped items after a refresh"
-  }} | select((.Store|length)==4 and (."Build and analytics"|length)==1 and (."Settings and recovery"|length)>0)' "$inventory" > "$inventory.tmp"
+  "Recipient profiles":."Recipient profiles"
+} | select((.Store|length)==4 and (."Build and analytics"|length)==1 and (."Settings and recovery"|length)>0 and (."Recipient profiles"|length)==3)' "$inventory" > "$inventory.tmp"
 mv "$inventory.tmp" "$inventory"

@@ -286,5 +286,10 @@
     "calls-ongoing+Call info for Ada": "Call in progress",
     "calls-answered+Call info for Ada+Profile": "Caller profile",
     "shop-partial+More+Collections": "Partial collection catalog"
+  },
+  "Recipient profiles": {
+    "profile-unavailable+New chat+Ada": "Keep the equipped look when activity is unavailable",
+    "profile-updated+New chat+Ada": "Show the refreshed look and online status",
+    "profile-removed+New chat+Ada": "Remove unequipped items after a refresh"
   }
 }
