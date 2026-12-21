@@ -53,7 +53,7 @@ test('the report composer and send button stay visible below the preview on a sh
 
 test.describe('HTTP error reporting with an active service worker',()=>{
   test.use({serviceWorkers:'allow'});
-  test('the active service worker skips 404s and reports other script HTTP errors',async({page,context})=>{
+  test('the active service worker skips 404s and reports other script HTTP errors',async({page,context},info)=>{
     const sent:any[]=[];
     await page.route('**/bug-reports',route=>{
       sent.push(route.request().postDataJSON());
@@ -78,7 +78,12 @@ test.describe('HTTP error reporting with an active service worker',()=>{
     expect(result).toEqual([404,404]);
     expect((await workerResponse).status()).toBe(404);
     expect(await page.evaluate(()=>fetch('/health?private=fixture-query-value',{method:'POST'}).then(response=>response.status))).toBe(405);
-    await page.getByRole('button',{name:'Allow automatic reports',exact:true}).click();
+    const prompt=page.getByRole('dialog',{name:'Send automatic error reports?',exact:true});
+    const allow=prompt.getByRole('button',{name:'Allow automatic reports',exact:true});
+    await expect(allow).toBeInViewport({ratio:1});
+    await expect(prompt.getByRole('button',{name:'Don’t send',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('worker-report-consent.png')});
+    await allow.click();
     await expect.poll(()=>sent.filter(body=>body.diagnostics.automatic_error.kind==='http_error').map(body=>body.text).sort()).toEqual([
       'Automatic client error (http_error): HTTP 405 POST /health',
     ]);

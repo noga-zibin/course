@@ -364,7 +364,7 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
   await page.unrouteAll({behavior:'wait'});
 });
 
-test('phone login uses the selected country without looking up the network country',async({page})=>{
+test('phone login uses the selected country without looking up the network country',async({page},info)=>{
   await verifiedSignInFixtures(page,[]);
   const regionRequests:string[]=[];
   page.on('request',request=>{if(new URL(request.url()).pathname==='/auth/phone/region')regionRequests.push(request.url());});
@@ -375,12 +375,18 @@ test('phone login uses the selected country without looking up the network count
   await expect(page.getByRole('link',{name:/IP Geolocation/})).toHaveCount(0);
   await page.getByRole('button',{name:'Choose phone country or region',exact:true}).click();
   await page.getByRole('textbox',{name:'Search countries or regions',exact:true}).fill('United Kingdom');
-  await page.getByRole('button',{name:'United Kingdom (+44)',exact:true}).click();
+  const country=page.getByRole('button',{name:'United Kingdom (+44)',exact:true});
+  await showFully(country);
+  await page.screenshot({path:info.outputPath('phone-country-result.png')});
+  await country.click();
   await expect(page.getByText('Local numbers use +44. For another country, include + and the country code.')).toBeVisible();
   await page.getByRole('textbox',{name:'Phone number',exact:true}).fill('020 7946 0958');
   const started=page.waitForRequest(req=>new URL(req.url()).pathname==='/auth/phone/start');
   await page.getByRole('button',{name:'Send code',exact:true}).click();
   expect((await started).postDataJSON()).toEqual({phone_number:'+442079460958',delivery_method:'sms'});
+  const verification=page.getByRole('textbox',{name:'Verification code',exact:true});
+  await expect(verification).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('phone-code.png')});
   expect(regionRequests).toEqual([]);
 });
 
@@ -782,7 +788,7 @@ test('iPhone Google sign-in returns to the same Portal URL and exchanges the tab
   expect(await page.evaluate(() => sessionStorage.getItem('buildplay.google-redirect-result'))).toBeNull();
 });
 
-test('relay delivery guidance appears only for an active Apple relay code request', async ({page}) => {
+test('relay delivery guidance appears only for an active Apple relay code request', async ({page}, info) => {
   await verifiedSignInFixtures(page, []);
   await page.route('**/auth/email/start', route => route.fulfill({json: {verification_id: 'fixture-verification'}}));
   await page.goto('/');
@@ -795,15 +801,19 @@ test('relay delivery guidance appears only for an active Apple relay code reques
   await expect(hint).toHaveCount(0);
   await send.click();
   await expect(hint).toBeVisible();
+  await showFully(hint);
+  await page.screenshot({path:info.outputPath('relay-guidance.png')});
   await login.getByRole('button', {name: 'Use another address or resend'}).click();
   await expect(hint).toHaveCount(0);
   await email.fill('player@example.test');
   await send.click();
   await expect(login.getByRole('button', {name: 'Use another address or resend'})).toBeVisible();
   await expect(hint).toHaveCount(0);
+  await expect(login.getByRole('textbox',{name:'Verification code',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('ordinary-email-code.png')});
 });
 
-test('a dedicated review address signs in directly without a code or personal linking',async({page,request})=>{
+test('a dedicated review address signs in directly without a code or personal linking',async({page,request},info)=>{
   const user=await createUser(request,'Review fixture');
   user.linked=[{kind:'review',identifier:'appstore'}];
   await verifiedSignInFixtures(page,[user]);
@@ -816,7 +826,10 @@ test('a dedicated review address signs in directly without a code or personal li
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
   await login.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   await login.getByRole('textbox',{name:'Email',exact:true}).fill('fixture@review.buildplay.fun');
-  await login.getByRole('button',{name:'Log in',exact:true}).click().then(()=>waitForAccountCatalog(page));
+  const direct=login.getByRole('button',{name:'Log in',exact:true});
+  await expect(direct).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('direct-review-login.png')});
+  await direct.click().then(()=>waitForAccountCatalog(page));
   await expect(login).toHaveCount(0);
   await selectDrawerItem(page,'account');
   await expect(page.getByText('Shared review account. Use test data only.')).toBeVisible();
