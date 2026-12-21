@@ -409,7 +409,8 @@ test('browser Back from a local match restores its game detail screen and play c
   };
   const created=await game(request,uniqueName('History game'));await page.goto(`/game/${created.id}`);
   await page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true}).click();await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
-  await expect(page).toHaveURL(/\/match\/[a-z]+$/);const matchUrl=page.url();await page.goBack();
+  await expect(page).toHaveURL(/\/match\/[a-z]+$/);const matchUrl=page.url();
+  await page.goBack().then(()=>page.getByRole('heading',{name:created.name,exact:true}).waitFor());
   await expect(page).toHaveURL(new RegExp(`/game/${created.id}$`));await expect(page.getByRole('heading',{name:created.name,exact:true})).toBeVisible();
   await expect(page.getByTestId('play-pass').getByRole('button',{name:'Pass and play',exact:true})).toBeVisible();
   const pass=page.getByTestId('play-pass').getByRole('button');

@@ -195,8 +195,7 @@ async function openLinkConfirmation(page:Page){
   await expect(page.getByTestId('avatar-picker').getByRole('button').first()).toBeVisible();
   const link=page.getByRole('button',{name:'Link a verified login',exact:true});
   await showFully(link);
-  await link.click();
-  await showFully(confirmation.getByRole('button',{name:'Confirm link',exact:true}));
+  await link.click().then(()=>showFully(confirmation.getByRole('button',{name:'Confirm link',exact:true})));
   await expect(confirmation.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
   return confirmation;
 }
@@ -379,7 +378,17 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await remove.click().then(()=>showFully(confirm));
   await expect(page.getByRole('dialog')).toContainText('two@example.test');
   await page.screenshot({path:info.outputPath('unlink-after-cancel.png')});
-  await confirm.click().then(()=>showFully(page.getByText('Login unlinked.',{exact:true})));
+  await confirm.click().then(async()=>{
+    const success=page.getByText('Login unlinked.',{exact:true});
+    await success.waitFor();
+    // Unlinking refreshes the account generation and remounts the avatar grid.
+    // Its final height determines where the confirmation scrolls into view.
+    const choices=page.getByTestId('avatar-picker').getByRole('button');
+    await choices.first().waitFor();
+    await Promise.all((await choices.all()).map(choice=>
+      choice.locator('img').first().evaluate((image:HTMLImageElement)=>image.decode())));
+    await showFully(success);
+  });
   await expect(page.getByText('Google (1)',{exact:true})).toBeVisible();
   expect(removed).toEqual([{kind:'google',identifier:'two'}]);
   const remaining=page.getByText('one@example.test',{exact:true});

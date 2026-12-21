@@ -344,7 +344,8 @@ test('select matches in each state and check the batch confirmation before cance
   }));
   await page.route(url=>['/matches','/v2/matches'].includes(url.pathname),route=>
     route.fulfill({json:route.request().url().includes('/v2/')?{items:matches,next_cursor:null}:matches}));
-  await page.goto('/portal#matches');
+  await page.goto('/portal#matches').then(()=>Promise.all(matches.map(match=>
+    page.getByTestId('match-card-'+match.id).waitFor({state:'visible'}))));
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await button('Select').click();
   await expect(page.getByText('Game name unavailable',{exact:true})).toHaveCount(0);
