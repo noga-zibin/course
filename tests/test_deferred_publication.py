@@ -159,7 +159,7 @@ def test_isolated_small_server_edit_binds_both_versions_and_keeps_tests(api, del
     settings = api.client.app.state.bug_report_config
     store.raw_put(store.ref("bug_reports", report_id),
                   {"id": report_id, "status": "open", "updated_at": "v2",
-                   "created_at": "2026-01-01T00:00:00Z", "reporter_user_id": user.id, "game_id": identifier})
+                   "reporter_user_id": user.id, "game_id": identifier})
     jobs = ReportBuild(store)
     if delegated:
         assert jobs.poll(report_id, "v2", delegate_game=True, settings=settings)["stage"] == "failed"
