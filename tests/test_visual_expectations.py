@@ -49,6 +49,41 @@ def test_both_vm_workflows_queue_nonblocking_screenshots_after_deployment():
 
 
 @pytest.mark.parametrize("suite", ["paired", "chat"])
+def test_native_input_mismatch_reports_the_build_without_exporting_it(suite, tmp_path):
+    import subprocess
+    from textwrap import dedent
+
+    workflow = (ROOT / f".github/workflows/{suite}-visual.yml").read_text()
+    source = workflow.split("- id: source\n", 1)[1].split("\n      - ", 1)[0]
+    script = dedent(source.split("run: |\n", 1)[1])
+    # Exercise the workflow's error handling without querying GitHub.
+    setup = """
+        RUN=123 CHECK_BUILDS=false GITHUB_REPOSITORY=example/repo
+        GITHUB_SERVER_URL=https://github.com GITHUB_OUTPUT=output GITHUB_STEP_SUMMARY=summary
+        gh() { echo build-sha; }
+        git() {
+            case "$1" in
+                rev-parse) echo deployed-sha ;;
+                merge-base) return 0 ;;
+                diff) return "$DIFF_STATUS" ;;
+                *) exit 99 ;;
+            esac
+        }
+    """
+    for status in (1, 128, 0):
+        result = subprocess.run(["bash", "-eu", "-c", f"DIFF_STATUS={status}\n" + setup + script],
+                                cwd=tmp_path, capture_output=True, text=True)
+        assert result.returncode == status, result.stderr
+        if status:
+            assert not (tmp_path / "output").exists()
+        else:
+            assert (tmp_path / "output").read_text() == "run=123\n"
+    summary = (tmp_path / "summary").read_text()
+    assert summary.count("Portal apps 123") == 1
+    assert "build-sha" in summary and "deployed-sha" in summary
+
+
+@pytest.mark.parametrize("suite", ["paired", "chat"])
 def test_fixture_cache_excludes_exports_and_captures(suite):
     workflow = (ROOT / f".github/workflows/{suite}-visual.yml").read_text()
     cache = workflow.split("- name: Reuse Metro transforms")[1].split("\n      - ")[0]

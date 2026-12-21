@@ -65,6 +65,7 @@ jobs:
           ref: ${{ inputs.revision || github.sha }}
           fetch-depth: 0
       - id: source
+        name: Verify Portal apps compatibility
         # Keep independent WebKit coverage when native dependencies changed.
         # A standalone run must still fail on an incompatible requested build.
         continue-on-error: ${{ inputs.revision != '' }}
@@ -78,8 +79,16 @@ jobs:
           fi
           [[ "$RUN" =~ ^[0-9]+$ ]]
           base=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'select(.head_branch=="main" and .path==".github/workflows/portal-apps.yml")|.head_sha')
+          target=$(git rev-parse HEAD)
+          echo "Checking Portal apps $RUN at $base against $target"
           git merge-base --is-ancestor "$base" HEAD
-          git diff --exit-code "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android}
+          git diff --exit-code --name-status "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android} || {
+            status=$?
+            if [[ $status == 1 ]]; then
+              echo "Native inputs differ between [Portal apps $RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN) at $base and $target. Native screenshots require a compatible build." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+            exit "$status"
+          }
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with: {node-version: '22'}

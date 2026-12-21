@@ -65,6 +65,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.14'}
       - id: source
+        name: Verify Portal apps compatibility
         # Keep independent WebKit coverage when native dependencies changed.
         # A standalone run must still fail on an incompatible requested build.
         continue-on-error: ${{ inputs.revision != '' }}
@@ -78,6 +79,8 @@ jobs:
           fi
           [[ "$RUN" =~ ^[0-9]+$ ]]
           base=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'select(.head_branch=="main" and .path==".github/workflows/portal-apps.yml")|.head_sha')
+          target=$(git rev-parse HEAD)
+          echo "Checking Portal apps $RUN at $base against $target"
           git merge-base --is-ancestor "$base" HEAD
           if [[ "$CHECK_BUILDS" == true ]]; then
             # This diagnostic does not certify startup performance, distribution
@@ -87,7 +90,13 @@ jobs:
                        "BuildPlay iOS (simulator build)", "BuildPlay iOS (simulator launch)"] -
                       [.jobs[] | select(.conclusion=="success") | .name]) == []'
           fi
-          git diff --exit-code "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android}
+          git diff --exit-code --name-status "$base" HEAD -- frontends/portal/{package.json,package-lock.json,app.config.ts,plugins,modules,patches,ios,android} || {
+            status=$?
+            if [[ $status == 1 ]]; then
+              echo "Native inputs differ between [Portal apps $RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN) at $base and $target. Native screenshots require a compatible build." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+            exit "$status"
+          }
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
       # Metro checks each module's content and transform options on lookup.
       # Keep the two suites separate and always export all platforms afresh.
