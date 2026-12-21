@@ -1,7 +1,14 @@
 appId: ${APP_ID}
 name: Play one offline Tic-tac-toe turn
 ---
-# CI opens the single-player screen in local-only mode before starting the flow.
+# Android receives the link in its local-only launch intent. On iOS the
+# app is already running with a restored board. Open the URL here so a
+# confirmation never waits minutes for the XCTest driver to install.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - openLink: ${LOCAL_ROUTE}
 # A fresh iOS simulator can ask for confirmation before delivering the deep link.
 - runFlow:
     when:

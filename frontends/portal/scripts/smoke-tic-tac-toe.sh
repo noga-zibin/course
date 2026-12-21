@@ -17,8 +17,8 @@ case "$platform" in
       -p "$app_id" --ez buildplayLocalUiTest true
     ;;
   ios)
-    # The simulator smoke has already launched this build in local-only mode.
-    xcrun simctl openurl "$device" "$route"
+    # The existing local-only simulator app receives the link once XCTest is ready.
+    :
     ;;
   *)
     printf 'Unsupported platform: %s\n' "$platform" >&2
@@ -27,7 +27,7 @@ case "$platform" in
 esac
 
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
-"$maestro" --device "$device" test -e "APP_ID=$app_id" \
+"$maestro" --device "$device" test -e "APP_ID=$app_id" -e "LOCAL_ROUTE=$route" \
   --format junit --output "$output/junit.xml" \
   --debug-output "$output" --test-output-dir "$output" \
   "$scripts_dir/../native-smoke/tic-tac-toe.yaml"
