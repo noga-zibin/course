@@ -166,9 +166,13 @@ def install(app):
     from game_platform.bug_reports import can_review_feedback
 
     store = app.state.platform._store
-    hub = store.live_updates = LiveUpdates()
-    if hasattr(store, "_inner"):
-        store._inner.live_updates = hub
+    # The file server wraps InMemoryStore in both JsonFileStore and
+    # TimedStore. The innermost store emits board and feedback changes,
+    # while request handlers publish on the outer store.
+    hub = LiveUpdates()
+    while store is not None:
+        store.live_updates = hub
+        store = vars(store).get("_inner")
 
     @app.post("/v2/live-ticket")
     def ticket(body: Subscription, request: Request, response: Response, platform: Platform,

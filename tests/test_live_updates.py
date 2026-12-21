@@ -17,6 +17,24 @@ def ticket(api, player=None, match=None):
     return response.json()["token"]
 
 
+def test_timed_file_store_delivers_board_updates(tmp_path):
+    from game_platform.json_file_store import JsonFileStore
+    from game_platform.observability import Monitor, TimedStore
+
+    store = JsonFileStore(tmp_path / "data.json")
+    try:
+        api = Api(store=TimedStore(store, Monitor()))
+        host, opponent = api.new_user("Host"), api.new_user("Opponent")
+        match = api.new_match(owner=host, game_id=api.new_game(owner=host, allowed_player_counts=(2,)))
+        with api.client.websocket_connect("/v2/live") as socket:
+            socket.send_text(ticket(api, match=match))
+            assert socket.receive_text() == "ready"
+            api.ok("POST", f"/matches/{match}/join", as_user=opponent)
+            assert socket.receive_text() == "board"
+    finally:
+        store.close()
+
+
 def test_public_board_ticket_cannot_be_reused_or_receive_private_events(api: Api):
     host, opponent = api.new_user("Host"), api.new_user("Opponent")
     match = api.new_match(owner=host, game_id=api.new_game(owner=host, allowed_player_counts=(2,)))
