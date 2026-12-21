@@ -90,6 +90,11 @@ test('list Leave frees a waiting guest seat while preserving the host lobby',asy
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('waiting-with-a-seat.png')});
+  await showFully(page.getByRole('button',{name:'How to play',exact:true}));
+  const leave=page.getByRole('button',{name:'Leave match',exact:true});
+  await expect(leave).toBeEnabled();
+  await expect(leave).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('waiting-guest-actions.png')});
   const row=card(page,match.id);
   await page.goto('/portal#matches').then(()=>
     expect(row.getByRole('heading',{name:`${name} against ${host.display_name}`,exact:true})).toBeVisible());

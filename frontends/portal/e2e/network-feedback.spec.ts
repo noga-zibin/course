@@ -65,6 +65,11 @@ test('creating an invite shows immediate feedback and accepts one press',async({
   await expect(page.getByRole('button',{name:'Copy code',exact:true})).toBeInViewport({ratio:1});
   await showFully(ready);
   await page.screenshot({path:info.outputPath('saved-invite.png')});
+  await showFully(page.getByRole('button',{name:'How to play',exact:true}));
+  const leave=page.getByRole('button',{name:'Leave match',exact:true});
+  await expect(leave).toBeEnabled();
+  await expect(leave).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('saved-invite-actions.png')});
   expect(posts.count()).toBe(1);
 });
 
