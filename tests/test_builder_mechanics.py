@@ -56,6 +56,7 @@ def test_verification_plays_from_initial_state_and_matches_ui_events(draft, case
     assert report["coverage"] == [{"positive": 1, "negative": 1, "edge": 0, "ui": 1},
                                   {"positive": 0, "negative": 0, "edge": 1, "ui": 1}]
     assert report["steps"] == 8
+    assert report["repeated_steps"] == 1
     assert report["evidence"][1]["ply"] == 1
     assert report["evidence"][2]["terminal"]
     assert report["evidence"][2]["settlement_checks"] == [
@@ -64,6 +65,36 @@ def test_verification_plays_from_initial_state_and_matches_ui_events(draft, case
     ]
     assert "cell_2" in report["evidence"][2]["path"]
     assert len(json.loads(report["evidence"][0]["enabled_before_each_event"])) == 1
+
+
+def test_repeated_prefixes_get_a_bounded_allowance_and_still_execute(monkeypatch, draft, cases):
+    from game_platform import game_builder_mechanics as mechanics
+    from game_platform.game_contract import ContractLogic
+
+    moves = []
+    call = ContractLogic.call
+
+    def observe(self, function, *args, **kwargs):
+        if function == "applyMove":
+            moves.append(args[2]["cell"])
+        return call(self, function, *args, **kwargs)
+
+    monkeypatch.setattr(ContractLogic, "call", observe)
+    monkeypatch.setattr(mechanics, "MAX_STEPS", 7)
+    report = mechanics._run(draft, CHECKLIST, cases, ui=False)
+    assert report["ok"] and report["steps"] == 8 and report["repeated_steps"] == 1
+    assert moves[:3] == [4, 4, 4]
+    # A different seed or earlier query makes this a separate path even if
+    # the requested move happens to be the same.
+    for change in ({"seed": 67}, {"script": "yield {view_for:0};" + cases[1]["script"]}):
+        altered = [cases[0], {**cases[1], **change}, cases[2]]
+        result = mechanics._run(draft, CHECKLIST, altered, ui=False)
+        assert not result["ok"] and "Too many mechanic actions" in result["error"], result
+    repeated = [cases[0]] * 7 + cases[1:]
+    full = mechanics._run(draft, CHECKLIST, repeated, ui=False)
+    assert full["ok"] and full["steps"] == 14 and full["repeated_steps"] == 7
+    exhausted = mechanics._run(draft, CHECKLIST, [*repeated, cases[0]], ui=False)
+    assert not exhausted["ok"] and "Too many mechanic actions" in exhausted["error"]
 
 
 def test_case_trace_binds_requests_independently_of_final_assertion(draft, cases):
@@ -406,7 +437,9 @@ def test_private_alternate_is_checked_without_changing_the_played_state(draft, c
         assert not result["ok"] and error in result["error"], result
     cases[2]["script"] = original
     cases[0]["script"] = compare + cases[0]["script"]
-    assert "Only an edge case" in verify(draft, CHECKLIST, cases)["error"]
+    assert verify(draft, CHECKLIST, cases)["ok"]
+    cases[0]["script"] = compare + "return true;"
+    assert "explicit" in verify(draft, CHECKLIST, cases)["error"]
 
 
 def test_synthetic_views_use_same_position_and_cannot_replace_moves(draft, cases):

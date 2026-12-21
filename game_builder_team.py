@@ -24,7 +24,10 @@ PRIVATE_DECISIONS = (
     "public setup, ordinary play, private inspection, movement and mixing. Separate what "
     "the rules let a player remember from what the interface can display again. "
     "A known value, an inferred category and a genuinely unknown value can give different "
-    "guarantees. Trace each at the smallest remaining resource count. If the rules require "
+    "guarantees. Turn order, pauses, phase changes and skipped seats are public signals. "
+    "Unless a disclosure is required, schedule those windows from public facts alone. "
+    "Offer the same opportunity to decline when no private option exists. "
+    "Trace each at the smallest remaining resource count. If the rules require "
     "a guaranteed continuation, use the possible outcomes consistent with those observations. "
     "If failure is allowed, implement its stated consequence. "
 )
@@ -817,7 +820,8 @@ The host rejoins paragraphs and restores unchanged text. Keep empty arrays empty
                         if report["ok"] and presentation:
                             report = checks.verify(draft, plan["mechanics"], cases, ui=True)
                 if report["ok"]:
-                    if section and report["steps"] > checks.MAX_STEPS // groups:
+                    if section and max(report["steps"] - report.get("repeated_steps", 0),
+                                       report.get("repeated_steps", 0)) > checks.MAX_STEPS // groups:
                         raise ValueError("Shorten fixture setup or use fewer replay steps in this section.")
                     if not section:
                         self.results.clear()
@@ -1210,8 +1214,10 @@ Never discard an assertion to accept a regression. The final reviewer compares b
             self.invalid_paths.clear()
             self.path_baseline = None
             self.results[ui] = (key, report)
+        verified = self.results[ui][1]
         self.trace("mechanics_passed", ui=ui, cases=len(self.cases),
-                   fixtures=sum("fixture" in item for item in self.results[ui][1].get("evidence", [])
+                   steps=verified.get("steps", 0), repeated_steps=verified.get("repeated_steps", 0),
+                   fixtures=sum("fixture" in item for item in verified.get("evidence", [])
                                 if isinstance(item, dict)))
         return self.results[ui][1]
 

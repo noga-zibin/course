@@ -30,7 +30,7 @@ the defect and show why the old behavior would fail the check.
 
 ## Case format
 
-For a private edge case or probe, copy the current synthetic state and swap
+For a private case or probe, copy the current synthetic state and swap
 only information the viewer cannot know. Preserve who owns each resource,
 applicable counts and public history. Explain why the alternate is possible.
 `yield {view_for:seat, same_view_with:alternate}` checks the alternate state
@@ -54,7 +54,14 @@ The host creates a new match for each case. The generator receives a JSON copy o
 
 An observation contains the synthetic rules `state`, `players` roster, `turn` (array of player IDs or null), the first acting `player` ID, zero-based `seat`, projected `view`, `moves` (the view's legal move list if present), `ply` (accepted move count), and `outcome`. For a public game the view is the rules state. A game can derive its move list in the UI, in which case supply the desired move directly. At a terminal position there is no active player.
 
-A test can request a move using `yield {move: action}` or use `yield {bot: 'randomMove'}` or `yield {bot: 'computerMove'}` for setup. The host uses the initial seed plus the one-based action number, modulo 2³², for selection and execution. Prefer short paths. The host limits each case to 1,000 requests and the suite to 2,000.
+A test can request a move using `yield {move: action}` or use `yield {bot: 'randomMove'}` or `yield {bot: 'computerMove'}` for setup. The host uses the initial seed plus the one-based action number, modulo 2³², for selection and execution. Prefer short paths. The host limits each match to 1,000 moves and the suite to 2,000 steps plus up to 2,000 repeated plain moves.
+
+Repeated moves must share a seed, player count and the full sequence of requests
+and actions from the opening through that move. Synthetic fixture paths, view
+queries, rejection checks, explicit UI gestures and exploratory probes receive
+no extra allowance. Every case runs again, including all repeated moves.
+The verifier keeps only a set of fingerprints for accounting. The `steps`
+total includes `repeated_steps`. CPU, memory and elapsed time limits still apply.
 
 For example, the offline starter can test that the player taking the center gains that square and passes the turn.
 

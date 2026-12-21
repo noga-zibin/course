@@ -38,7 +38,7 @@ Assert the sequence and its effect on start, then make the required real move.
 Use seeds in exploration to find a branch. No checkpoint or fixture in that case.
 For simultaneous privacy checks, const other = yield {view_for:1}; returns just
 the view for synthetic seat 1 at the current ply. Use {view_for:null} for a spectator.
-In a private edge case or probe, yield {view_for:seat,same_view_with:otherState}
+In a private case or probe, yield {view_for:seat,same_view_with:otherState}
 to require identical complete projections including choices. Copy the current server
 state, swap only genuinely unknown facts while preserving all invariants, and explain
 the swap. The comparison costs one extra step and never changes the position.
@@ -57,7 +57,8 @@ must end with yield {reject:...} for a SCHEMA-VALID illegal move, then return tr
 after checking the rejection position. For out-of-turn use {reject:move,seat:index}.
 Rejection leaves the observation unchanged. For setup only, yield {bot:'randomMove'}
 or {bot:'computerMove'} or explicit moves. No more than 1000 requests per case,
-2000 total. Prefer short paths. Each action uses (seed + ply + 1) modulo 2^32.
+2000 total plus up to 2000 repeated plain moves on identical seeded opening paths.
+Prefer short paths. Each action uses (seed + ply + 1) modulo 2^32.
 For rare branches use kind=edge. ONLY as the first yield, including in a probe, you may
 install one test fixture: const s=JSON.parse(JSON.stringify(start.state)); /* arrange s */
 const before=yield {fixture:{state:s,seat:actingSeat,ply:moveCount,reason:'why this position is plausible'}};
@@ -481,7 +482,24 @@ def _opening_draws(logic, ctx, seed, original):
     return draws
 
 
-def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkpoint=None, capture_seat=None):
+class _OpeningReplay:
+    """Count identical seeded prefixes within this verification only. Never cache results."""
+
+    def __init__(self):
+        self.seen = set()
+        self.repeated = 0
+
+    def repeats(self, seed, players, trace):
+        key = (seed, players, trace.digest())
+        if key in self.seen and self.repeated < MAX_STEPS:
+            self.repeated += 1
+            return True
+        self.seen.add(key)
+        return False
+
+
+def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkpoint=None, capture_seat=None,
+              opening_replay=None):
     from game_platform.game_logic import InvalidMoveError
     from game_platform.game_traces import MAX_MOVES_PER_MATCH
     from game_platform.game_walkthrough import _players
@@ -560,8 +578,6 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             if request.keys() - {"view_for", "events", "unavailable_tap", "visible", "labels", "continue_ui",
                                  "same_view_with"}:
                 raise ValueError("Unsupported view query field.")
-            if "same_view_with" in request and not explore and case["kind"] != "edge":
-                raise ValueError("Only an edge case or probe can compare a synthetic alternate view.")
             viewer = request["view_for"]
             if viewer is not None and (type(viewer) is not int or not 0 <= viewer < len(ctx["players"])):
                 raise ValueError("Use a synthetic seat index or null for the spectator.")
@@ -613,9 +629,16 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             if target is None or final not in target[3]:
                 raise ValueError(f"End this case with an explicit yield {{{final}:...}} before returning true.")
             break
-        if ply >= MAX_MOVES_PER_MATCH or budget <= 0:
-            raise ValueError("Too many mechanic actions. Shorten setup.")
-        budget -= 1
+        if ply >= MAX_MOVES_PER_MATCH:
+            raise ValueError("Too many moves in one match. Shorten setup.")
+        # Only a plain forward action can qualify for repeated-prefix credit.
+        # Wait until the selected move, acting seat and ply are in the trace.
+        plain = (opening_replay is not None and fixture is None and isinstance(request, dict)
+                 and request.keys() in ({"move"}, {"bot"}))
+        if not plain:
+            if budget <= 0:
+                raise ValueError("Too many mechanic actions. Shorten setup.")
+            budget -= 1
         if isinstance(request, dict) and request.keys() == {"fixture"}:
             if opening is not None:
                 raise ValueError("A fixture cannot establish a seeded opening.")
@@ -665,6 +688,10 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                 [prefix, ply, seat, move], sort_keys=True, separators=(",", ":"), allow_nan=False
             ).encode()).hexdigest()
         record_request(["action", ply, seat, move])
+        if plain and not opening_replay.repeats(seed, case["players"], trace):
+            if budget <= 0:
+                raise ValueError("Too many mechanic actions. Shorten setup.")
+            budget -= 1
         failure["attempted"] = _excerpt(move, 500)
         if "reject" in request and fixture and ply == fixture["ply"]:
             raise ValueError("First play a legal setup move so the game generates the choices under test.")
@@ -756,6 +783,7 @@ def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None, capture_se
     coverage = [dict(positive=0, negative=0, edge=0, ui=0) for _ in mechanics]
     evidence = []
     budget = 200 if explore else MAX_STEPS
+    opening_replay = None if explore else _OpeningReplay()
     if explore:
         cases = [{**cases[0], "seed": (cases[0]["seed"] + offset) % 2**32} for offset in range(explore)]
     for index, case in enumerate(cases, 1):
@@ -767,7 +795,8 @@ def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None, capture_se
             if case["players"] not in draft["allowed_player_counts"]:
                 raise ValueError("Unsupported case player count.")
             record, budget = _run_case(case, logic, draft.get("all_state_public", False), renderer, budget, failure,
-                                       explore=explore, checkpoint=checkpoint, capture_seat=capture_seat)
+                                       explore=explore, checkpoint=checkpoint, capture_seat=capture_seat,
+                                       opening_replay=opening_replay)
             if explore:
                 if record["sample"] == "null" and index < len(cases) and budget > 0:
                     continue
@@ -780,7 +809,8 @@ def _run(draft, mechanics, cases, ui, explore=False, checkpoint=None, capture_se
         evidence.append({**context, **record})
     if diagnostic_start is not None:
         return {"ok": False, "diagnostic_complete": True}
-    return {"ok": True, "coverage": coverage, "evidence": evidence, "steps": MAX_STEPS - budget}
+    return {"ok": True, "coverage": coverage, "evidence": evidence,
+            "steps": MAX_STEPS - budget + opening_replay.repeated, "repeated_steps": opening_replay.repeated}
 
 
 def _main():
