@@ -283,7 +283,7 @@ function SavedCases({mode,p,match}){
     };
   },[]);
   const free=mode==='free'||mode==='mixed';
-  const lobby=mode==='random-lobby';
+  const lobby=mode==='random-lobby'||mode==='lobbies';
   const multiplayer=mode==='leave'||mode==='free'||lobby;
   const cloud={...match,move_count:lobby?0:3,bet_per_player:free?0:5,token_pot:free?0:10,
     ...(lobby?{status:'waiting_for_players',random_opponent:true}:{}),
@@ -315,7 +315,10 @@ function SavedCases({mode,p,match}){
     matchIndexReady:mode!=='local-loading',
     cursors:{myMatches:record&&more?'older':null},
     presentation:{showSearch:false},gameCategories:[],popularGames:[game],catalogRowsReady:true,
-    myMatches:multiplayer||mode==='mixed'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
+    myMatches:mode==='lobbies'?[
+      {...cloud,id:'hosted',random_opponent:false,players:[match.players[0]],token_pot:5},
+      {...cloud,id:'joined',random_opponent:false,owner_user_id:'peer',target_player_count:3},
+    ]:multiplayer||mode==='mixed'?[cloud]:record&&!more?[{...cloud,status:'over',bet_per_player:0,
       outcome:{kind:'win',winner_indices:[0]},end_reason:'finished'}]:[],
     matchDeletion:removed?{deleted:1,failures:0}:null,
     localMatches:multiplayer||record||removed?[]:[local],

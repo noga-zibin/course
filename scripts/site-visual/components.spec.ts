@@ -640,6 +640,26 @@ for(const [tab,problem] of [
   });
 }
 
+test('bulk confirmation distinguishes closing a hosted lobby from leaving a guest seat',async({page},info)=>{
+  await page.goto('/portal?visual-case=platform-saved-lobbies');
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('Select').click();
+  await expect(button('Select all')).toHaveCount(1);
+  await button('Select all').click();
+  const dialog=page.getByRole('dialog',{name:'Delete matches?',exact:true});
+  await button('Delete selected (2)').click().then(()=>dialog.waitFor());
+  await expect(dialog.getByText('Waiting lobbies you own close for everyone and refund any tokens.',{exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByText('Your seats in other waiting lobbies will become available to other players.',{exact:true})).toBeInViewport({ratio:1});
+  await expect(dialog.getByText(/ongoing multiplayer match/)).toHaveCount(0);
+  await expect(button('Delete 2 matches')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('waiting-lobbies-confirmation.png')});
+  await button('Close dialog').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(button('Delete selected (2)')).toBeEnabled();
+  await expect(page.getByTestId('match-card-hosted')).toBeVisible();
+  await expect(page.getByTestId('match-card-joined')).toBeVisible();
+});
+
 test('mixed match history distinguishes section selection from all matches',async({page},info)=>{
   await page.goto('/portal?visual-case=platform-saved-mixed');
   const button=(name:string)=>page.getByRole('button',{name,exact:true});

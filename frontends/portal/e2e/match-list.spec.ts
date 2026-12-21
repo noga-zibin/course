@@ -100,8 +100,13 @@ test('list Leave frees a waiting guest seat while preserving the host lobby',asy
     expect(row.getByRole('heading',{name:`${name} against ${host.display_name}`,exact:true})).toBeVisible());
   await expect(row.getByRole('heading')).toContainText(host.display_name);
   await frameCard(row);
-  await row.getByRole('button',{name:'Leave',exact:true}).click();
+  const explanation=page.getByText('Your seat will become available to another player.',{exact:true});
+  await row.getByRole('button',{name:'Leave',exact:true}).click().then(()=>explanation.waitFor());
+  await expect(explanation).toBeInViewport({ratio:1});
+  await expect(page.getByText(/Leaving closes this lobby/)).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Preview leaving',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Confirm leaving',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('waiting-guest-confirmation.png')});
   const left=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`/matches/${match.id}/leave`);
   await page.getByRole('button',{name:'Confirm leaving',exact:true}).click();
   expect((await left).ok()).toBeTruthy();await expect(row).toHaveCount(0,{timeout:15000});
