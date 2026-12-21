@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {View} from 'react-native';
+import {Platform, View} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {matchCodeFromInput} from '../core/links';
 import {copyText} from '../platform/i18n';
@@ -13,7 +13,9 @@ export function MatchCode({code}: {code: string}) {
   });
   return <Row>
     <Copy muted>{copyText('Match code')}</Copy>
-    <Copy selectable testID="match-code" style={{direction: 'ltr', fontSize: 21, fontWeight: '800', letterSpacing: 2}}>{code}</Copy>
+    {/* Make wrapping depend on the space available, independent of the letters in the code. */}
+    <Copy selectable testID="match-code" style={{direction: 'ltr', fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+      fontSize: 21, fontWeight: '800', letterSpacing: 2}}>{code}</Copy>
     <Button compact secondary onPress={copy}>{copyText('Copy code')}</Button>
   </Row>;
 }

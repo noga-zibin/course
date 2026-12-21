@@ -94,8 +94,20 @@ test('host controls and the offline starter game retain all eight languages with
       }
       if(locale==='ar'||locale==='en'){
         // The copy action can wrap onto a separate line below the roster.
-        await showFully(page.getByRole('button',{name:copy('Copy code',locale),exact:true}));
-        await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
+        const copyCode=page.getByRole('button',{name:copy('Copy code',locale),exact:true});
+        const code=page.getByTestId('match-code');
+        await showFully(copyCode);
+        await expect(code).toBeInViewport({ratio:1});
+        await expect(code).toHaveCSS('direction','ltr');
+        // A wider four-letter code used to push Copy onto a new line at 320px.
+        // Check both extremes using the rendered font without changing the match.
+        const widths=await code.evaluate(node=>{
+          const context=document.createElement('canvas').getContext('2d')!;
+          const style=getComputedStyle(node);
+          context.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          return ['iiii','wwww'].map(text=>context.measureText(text).width);
+        });
+        expect(widths[0]).toBe(widths[1]);
         await page.screenshot({path:info.outputPath(`match-code-${locale}-${size.width}.png`)});
         // In short landscape the instructions row pushes Share below
         // the fold even when the full match code is already visible.
