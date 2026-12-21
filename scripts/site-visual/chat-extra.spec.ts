@@ -46,12 +46,17 @@ test('contacts with no identifiers, paged results, filtering, selection and canc
     }))}});
   });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  await page.goto('/portal#chats');
-  await button('Import Google contacts').click();
+  // The empty inbox can render before auth/config enables contact import.
+  const importContacts=button('Import Google contacts');
+  await page.goto('/portal#chats').then(()=>expect(importContacts).toBeEnabled());
+  await expect(page.getByText(/^Importing saves contact names/)).toBeInViewport({ratio:1});
+  await expect(importContacts).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('contact-import-ready.png')});
+  await importContacts.click();
   await expect(page.getByText('No contacts with an email or phone number found.')).toBeVisible();
   await button('Cancel').click();
   empty=false;
-  await button('Import Google contacts').click();
+  await importContacts.click();
   await expect(button('Import all (27)')).toBeEnabled();
   await button('Clear selection').click();
   await button('Show more').scrollIntoViewIfNeeded();
