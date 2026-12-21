@@ -127,18 +127,17 @@ test.describe('Installed Portal recovery', () => {
     });
     // Playwright routing disables Chromium's cache. Installing catalog routes
     // before this navigation sends the worker down its network reload path,
-    // bypassing the stale shell entirely. Only stub after that shell commits.
+    // bypassing the stale shell entirely. Starting routing while the missing
+    // script is in flight can also abort it. Keep recovery free of interception.
     const [missing, manifest, shell] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === stale),
       page.waitForResponse(response => new URL(response.url()).pathname === '/portal-entry.json'),
-      page.goto('/portal#browse', {waitUntil: 'commit'}).then(async response => {
-        await stubAccountCatalog(context);
-        return response;
-      }),
+      page.goto('/portal#browse', {waitUntil: 'commit'}),
     ]);
     expect(shell?.fromServiceWorker()).toBe(true);
     expect(missing.status()).toBe(404);
     expect(manifest.ok()).toBe(true);
+    await stubAccountCatalog(context);
     await waitForAccountCatalog(page);
     await expect(page.locator('#root > *').first()).toBeVisible();
     await expect(page).toHaveURL(/\/portal#browse$/);
