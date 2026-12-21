@@ -315,19 +315,30 @@ test('a multiplayer move blocks board input while the remote can review and leav
   }finally{release();}
 });
 
-test('floating history remote hides unavailable actions, seeks frames and returns to live after playback',async({page,request})=>{
+test('floating history remote hides unavailable actions, seeks frames and returns to live after playback',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Remote history owner')));
-  await page.goto('/portal#local');await page.getByRole('button',{name:'Pass and play',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible();
+  await page.goto('/portal#local');
+  // Keep the practice seed repeatable so the real computer suggests the same opening.
+  const random=await page.evaluateHandle(()=>Math.random);
+  await page.evaluate(()=>{Math.random=()=>0.125;});
+  try{
+    await page.getByRole('button',{name:'Pass and play',exact:true}).click()
+      .then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeVisible());
+  }finally{
+    await random.evaluate(original=>{Math.random=original;});
+    await random.dispose();
+  }
   for(const id of historyIds)await expect(page.getByTestId(id)).toHaveCount(0);
   const hint=page.getByTestId('history-hint'),proceed=page.getByTestId('hint-proceed');
   await expect(hint).toHaveAccessibleName('Suggest a move');
   await hint.click();
   await expect(page.getByText('See what the computer would play?')).toBeVisible();
   await expectPaintedMarks(page,0);
-  await proceed.click();
-  await expect(page.getByText('Play this move?')).toBeVisible();
-  await expectPaintedMarks(page,1);
+  // Capture the suggested move after the preview pulse, before Cancel restores the board.
+  await proceed.click()
+    .then(()=>expect(page.getByText('Play this move?')).toBeVisible())
+    .then(()=>expectPaintedMarks(page,1));
+  await expect(proceed).toHaveAccessibleName('Play');
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await expectPaintedMarks(page,0);
   await expect(page.getByTestId('history-previous')).toHaveCount(0);
@@ -367,6 +378,8 @@ test('floating history remote hides unavailable actions, seeks frames and return
   await expectPaintedMarks(page,4);
   await expect(page.getByTestId('history-play')).toHaveCount(0);
   await expect(page.getByTestId('history-end')).toHaveCount(0);await expect(page.getByRole('button',{name:'Cell 5',exact:true})).toBeVisible();
+  // The live board was also visible before playback. Keep both checkpoints.
+  await page.screenshot({path:info.outputPath('live-after-playback.png')});
   await expect(page.getByRole('button',{name:/^(?:← Previous|Next →|Live board)$/})).toHaveCount(0);
 });
 
