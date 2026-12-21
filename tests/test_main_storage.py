@@ -88,7 +88,7 @@ def test_firestore_in_default_database_needs_deliberate_opt_in(
             assert query.call_args.kwargs["namespace"] == "production_v1"
             assert client.call_args.kwargs["database"] == "(default)"
             assert startup == ['warm', 'languages', 'serve']
-            write_back.assert_called_once_with(client.return_value, background_indexes=False)
+            write_back.assert_called_once_with(client.return_value, durable=True, background_indexes=False)
             assert query.call_args.args[0] is write_back.return_value
             write_back.return_value.close.assert_called_once_with()
         else:

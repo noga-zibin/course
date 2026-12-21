@@ -12,7 +12,7 @@ import shutil
 import threading
 import time
 
-from fastapi import HTTPException
+from game_platform.resource_events import limit_hit, rejection
 
 SOFT = 300_000_000
 HARD = 500_000_000
@@ -33,7 +33,7 @@ def require_space(directory, maximum):
     stats = os.statvfs(directory) if hasattr(os, "statvfs") else None
     if (shutil.disk_usage(directory).free < RESERVE + 4 * maximum
             or (stats and stats.f_files and stats.f_favail < 50_000)):
-        raise HTTPException(507, "Attachment storage is temporarily full")
+        raise rejection("disk_reserve", 507, "Attachment storage is temporarily full")
 
 
 def inventory(directory):
@@ -48,7 +48,7 @@ def inventory(directory):
                     info = entry.stat(follow_symlinks=False)
                     files.append((info.st_mtime_ns, entry.name, info.st_size))
                     if len(files) > MAX_FILES:
-                        raise HTTPException(413, "Attachment file limit reached")
+                        raise rejection("media_file_count", 413, "Attachment file limit reached")
                 elif (entry.name.startswith(".upload-")
                       and entry.stat(follow_symlinks=False).st_mtime < time.time() - 3600):
                     os.unlink(entry.path)
@@ -59,7 +59,7 @@ def reserve_upload(store, owner, directory, digest, size):
     files = inventory(directory)
     exists = any(name == digest for _, name, _ in files)
     if not exists and len(files) >= MAX_FILES:
-        raise HTTPException(413, "Attachment file limit reached")
+        raise rejection("media_file_count", 413, "Attachment file limit reached")
     total = sum(n for _, _, n in files) + (0 if exists else size)
     adjust(store, owner, disk=total, keep=digest)
     return not exists
@@ -81,10 +81,12 @@ def adjust(store, owner, *, disk=None, reports=0, saves=0, chat=0, keep=None):
     if disk is not None:
         row["disk"] = disk
     if total(row) > HARD and total(row) > total(previous):
-        raise HTTPException(413, "Account storage limit reached")
+        raise rejection("storage_hard", 413, "Account storage limit reached")
     if row != previous:
         store.raw_put(ref, row)
     if total(row) >= SOFT:
+        if total(previous) < SOFT <= total(row):
+            limit_hit("storage_soft")
         work = store._local.uow
         scheduled = work.setdefault("storage_cleanup", {})
         scheduled[owner] = keep or scheduled.get(owner)
@@ -115,6 +117,7 @@ def cleanup(store, owner, keep=None):
             if row != store.raw_get(ref):
                 store.raw_put(ref, row)
     except Exception as exc:
+        limit_hit("storage_cleanup_failed")
         logger.warning("Storage cleanup deferred (%s)", type(exc).__name__)
 
 

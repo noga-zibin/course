@@ -24,6 +24,7 @@ from game_platform.build_policy import (
     static_tutorial, verify_revision, verify_tutorial,
 )
 from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdate, PRESENTATION_FIELDS, merge_update
+from game_platform.resource_events import limit_hit
 from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized
 from game_platform.game_builder_codex import CREATION_SECONDS, CodexError, CodexInterrupted, ReviewTurn, run_codex
 from game_platform import agent_reference, game_builder_diagnostics as diagnostics
@@ -1573,6 +1574,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                     raise BuildError("No scratch file has that name.")
                 return path.read_text(encoding="utf-8")
             if not isinstance(content, str) or len(content.encode("utf-8")) > SCRATCH_MAX_BYTES:
+                limit_hit("build_scratch_file")
                 raise BuildError("The scratch file must be UTF-8 text within the size limit.")
             try:
                 agent_scratch.write(path, content, agent_scratch.BUILD_BYTES)

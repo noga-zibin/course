@@ -7,6 +7,7 @@ import time
 from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
 
+from game_platform.resource_events import limit_hit
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -38,8 +39,15 @@ class Buckets:
         last, tokens = self.entries.pop(key, (now, capacity))
         tokens = min(capacity, tokens + (now - last) * rate)
         allowed = tokens >= cost
+        if not allowed:
+            category = key[0] if isinstance(key, tuple) else key
+            rule = {"user": "account_rate", "client": "visitor_rate", "guest": "guest_network_rate",
+                    "guests": "guest_global_rate", "assets": "asset_rate", "signup": "signup_network_rate",
+                    "signups": "signup_global_rate"}.get(category, "request_rate")
+            limit_hit(rule)
         self.entries[key] = (now, tokens - cost if allowed else tokens)
         if len(self.entries) > MAX_KEYS:
+            limit_hit("rate_key_capacity")
             self.entries.popitem(last=False)
         return allowed
 
@@ -85,10 +93,16 @@ class Admission:
     async def acquire(self, owner, guest, kind):
         line = self.waiting[int(guest)]
         if len(line) >= 48 or sum(t.owner == owner for t in line) >= 8:
+            limit_hit("admission_queue" if len(line) >= 48 else "identity_queue")
             return None
         t = Ticket(owner, guest, kind, time.monotonic() + MAX_WAIT, asyncio.get_running_loop().create_future())
         line.append(t)
         self.dispatch()
+        if not t.active:
+            limit_hit("active_requests" if self.running >= MAX_ACTIVE else
+                      "active_guests" if guest and self.guests >= MAX_GUESTS else
+                      "active_identity" if self.counts[owner] >= 4 else
+                      "active_" + kind if kind else "admission_wait")
         try:
             await asyncio.wait_for(t.ready, MAX_WAIT)
             if time.monotonic() < t.deadline:
@@ -98,6 +112,7 @@ class Admission:
         except asyncio.CancelledError:
             self.release(t)
             raise
+        limit_hit("admission_timeout")
         self.release(t)
         return None
 
@@ -130,12 +145,16 @@ class RequestLimits:
             return await self.app(scope, receive, send)
 
         async def reject(status, detail):
+            if status != 429:
+                limit_hit({400: "account_headers", 414: "request_url", 408: "request_body_timeout",
+                           413: "upload_size" if upload else "request_body_size"}[status])
             headers = {"Cache-Control": "no-store"}
             if status == 429:
                 headers["Retry-After"] = "1"
                 headers["X-BuildPlay-Busy"] = "1"
             await JSONResponse({"detail": detail}, status, headers)(scope, receive, send)
 
+        upload = False
         path = scope["path"].rstrip("/") or "/"
         if len(scope.get("query_string", b"")) > 32768 or len(path) > 2048:
             return await reject(414, "Request URL too long")
@@ -220,4 +239,5 @@ class RequestLimits:
                 self.verified[key] = (time.monotonic() + 60, *hint["user"])
                 self.verified.move_to_end(key)
                 if len(self.verified) > MAX_KEYS:
+                    limit_hit("identity_cache_capacity")
                     self.verified.popitem(last=False)

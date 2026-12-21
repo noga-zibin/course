@@ -439,3 +439,30 @@ def test_standby_warms_game_headers_and_code_then_reconciles_live_edits():
         assert (remote.reads, remote.queries) == (reads, queries)
     finally:
         cache.close()
+
+
+def test_production_waits_for_remote_commit_and_rejects_unconfirmed_success():
+    from google.api_core.exceptions import ServiceUnavailable
+
+    remote = PausedFirestore()
+    cache = WriteBackFirestore(remote, durable=True, flush_timeout=.1)
+    store = QueryStore(cache, namespace="writeback")
+    ref = store.ref("meta", "durable")
+    try:
+        with pytest.raises(ServiceUnavailable, match="acknowledged"):
+            with store.atomic():
+                store.raw_put(ref, {"value": "unconfirmed"})
+        assert remote.entered_commit.is_set() and ref.path not in remote.docs
+        remote.allow_commit.set()
+        cache._flush_timeout = 5
+        with store.atomic():
+            store.raw_put(ref, {"value": "confirmed"})
+        assert remote.docs[ref.path] == {"value": "confirmed"}
+        ref.delete()
+        assert ref.path not in remote.docs
+        ref.set({"value": "direct"})
+        assert remote.docs[ref.path] == {"value": "direct"}
+    finally:
+        remote.allow_commit.set()
+        store.close()
+        cache.close()

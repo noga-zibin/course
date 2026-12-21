@@ -58,3 +58,25 @@ def test_failed_queue_preserves_pending_batch_and_continues_from_saved_window(
     assert batch.exists()
     assert (tmp_path / "queued-2026-11-30.json").exists()
     assert "already queued" in review.review(tmp_path, "project", "thread", ROOT, now=retry)
+
+
+def test_resource_limits_reach_daily_filter_with_exact_bounded_counts(caplog, monkeypatch):
+    from game_platform.observability import JsonFormatter
+    from game_platform.resource_events import LimitEvents
+
+    events = LimitEvents()
+    for _ in range(30):
+        events.record("storage_hard")
+    events.record("scratch_files")
+    assert len(caplog.records) == 2
+    events.flush()
+    rows = [json.loads(JsonFormatter().format(record)) for record in caplog.records]
+    assert all(row["event"] == "resource_limit" and row["severity"] == "ERROR" for row in rows)
+    assert sum(r["occurrences"] for r in rows if r["rule"] == "storage_hard") == 30
+
+    def read(args, **kwargs):
+        assert '"resource_limit"' in args[3]
+        return subprocess.CompletedProcess(args, 0, json.dumps([{"jsonPayload": rows[0]}]))
+
+    monkeypatch.setattr(review.subprocess, "run", read)
+    assert review.cloud_errors("project", "start", "end")[0]["jsonPayload"] == rows[0]

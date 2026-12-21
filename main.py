@@ -199,7 +199,7 @@ def main() -> None:
         if ram_write_back:
             from game_platform.write_back_firestore import WriteBackFirestore
 
-            ram_client = WriteBackFirestore(client, background_indexes=prepared is not None and not standby)
+            ram_client = WriteBackFirestore(client, durable=True, background_indexes=prepared is not None and not standby)
             if standby:
                 ram_client.pause_writes()
             elif args.slot_port:
@@ -319,7 +319,7 @@ def main() -> None:
                 if ram_write_back:
                     if changes is None:
                         ram_client.close()
-                        ram_client = WriteBackFirestore(client, background_indexes=True)
+                        ram_client = WriteBackFirestore(client, durable=True, background_indexes=True)
                         ram_client.warm_namespace(db.namespace, store._retired_matches_path())
                     else:
                         ram_client.reconcile_indexes(changes)

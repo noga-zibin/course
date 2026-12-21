@@ -2,9 +2,8 @@
 
 One executor owns cache and transaction state. A separate worker persists
 accepted batches in order. Pending writes are visible to reads and queries and
-are pinned until they flush. This adapter intentionally loses pending
-writes on a crash and requires all writers for its namespace to use the same
-adapter.
+are pinned until they flush. Production waits for the accepted batch before acknowledging
+writes. All writers for a namespace must still use the same adapter.
 """
 
 import copy
@@ -28,6 +27,7 @@ from google.cloud.firestore_v1.field_path import get_nested_value
 
 from game_platform.firestore_logging import log_firestore_attempt
 from game_platform.observability import REQUEST_ID, timed_external
+from game_platform.resource_events import limit_hit
 from game_platform.read_cache import estimate_size
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,8 @@ class WriteBackFirestore:
     ram_first = True
 
     def __init__(self, client, *, max_cache_bytes=1024 * 1024 * 1024,
-                 max_pending_bytes=64 * 1024 * 1024, flush_timeout=10, background_indexes=False):
+                 max_pending_bytes=64 * 1024 * 1024, flush_timeout=10, background_indexes=False, durable=False):
+        self.durable = durable
         self.native = client
         if isinstance(client, firestore.Client) and hasattr(client, "operation_logger"):
             client.operation_logger = self.log_operation
@@ -316,6 +317,7 @@ class WriteBackFirestore:
                     finally:
                         REQUEST_ID.reset(token)
                 except Exception as error:
+                    limit_hit("write_retry")
                     logger.warning("RAM write-back retry after %s", type(error).__name__)
                     self._stopping.wait(delay)
                     delay = min(delay * 2, 5)
@@ -335,6 +337,8 @@ class WriteBackFirestore:
         size = len(path) + estimate_size(value)
         if path in self._cache:
             self._cache_bytes -= self._cache.pop(path)[1]
+        if self._cache_bytes + size > self._max_cache_bytes:
+            limit_hit("write_cache_bytes")
         if size <= self._max_cache_bytes:
             self._cache[path] = (value, size)
             self._cache_bytes += size
@@ -449,6 +453,7 @@ class WriteBackFirestore:
                     replaced = 0
             growth = size - replaced
             if self._pending_bytes + growth > self._max_pending_bytes:
+                limit_hit("pending_write_bytes")
                 raise ServiceUnavailable("Firestore write-back queue is full")
             if item is None:
                 item = _Pending(dict(writes), size, Future(), time.monotonic(), REQUEST_ID.get())
@@ -490,10 +495,22 @@ class WriteBackFirestore:
                 if key[0] in invalidated:
                     del self._portal_queries[key]
 
+        return item.flushed
+
+    def _acknowledge(self, flushed):
+        # Wait outside the cache owner so concurrent reads and writes can proceed.
+        if self.durable and flushed is not None:
+            try:
+                flushed.result(timeout=self._flush_timeout)
+            except TimeoutError:
+                limit_hit("write_flush_timeout")
+                raise ServiceUnavailable("Firestore has not acknowledged this write") from None
+
     def _wait_for(self, pending):
         try:
             pending.flushed.result(timeout=self._flush_timeout)
         except TimeoutError:
+            limit_hit("write_flush_timeout")
             raise ServiceUnavailable("Firestore write-back has not caught up") from None
         self._reap()
 
@@ -649,14 +666,14 @@ class _Document:
                 _merge(existing, value)
                 return self.cache._publish({self.path: (self.native, existing)})
             return self.cache._publish({self.path: (self.native, copy.deepcopy(value))})
-        return self.cache._run(save)
+        self.cache._acknowledge(self.cache._run(save))
 
     def delete(self):
         transaction = self.cache._current_transaction()
         if transaction is not None:
             transaction.delete(self)
             return
-        return self.cache._run(self.cache._publish, {self.path: (self.native, None)})
+        self.cache._acknowledge(self.cache._run(self.cache._publish, {self.path: (self.native, None)}))
 
 
 def _merge(target, updates):
@@ -869,9 +886,10 @@ class _Transaction:
             for path in self.creates:
                 if self.cache._read(self.writes[path][0], {}) is not None:
                     raise AlreadyExists(path)
-            self.cache._publish(self.writes, self)
-        self.cache._run(accept)
+            return self.cache._publish(self.writes, self)
+        flushed = self.cache._run(accept)
         self._clean_up()
+        self.cache._acknowledge(flushed)
 
     def _rollback(self):
         self._clean_up()

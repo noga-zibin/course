@@ -15,6 +15,7 @@ from fastapi import HTTPException, Response
 from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, StrictBool
 
+from game_platform.resource_events import limit_hit
 from game_platform import agent_reference, agent_scratch, game_builder_diagnostics, messenger, messenger_feed
 from game_platform.game_builder import CATALOG_TOOL, REFERENCE_TOOL, SCRATCH_FILENAME, TOOLS, read_core, tool
 from game_platform.game_builder_catalog import CatalogFile, categories
@@ -181,6 +182,7 @@ class Companion:
             path = self.scratch / args["file"]
             if "content" in args:
                 if not isinstance(args["content"], str) or len(args["content"]) > 32000:
+                    limit_hit("personal_scratch_file")
                     raise ValueError
                 agent_scratch.write(path, args["content"], agent_scratch.PERSONAL_BYTES)
                 return {"written": True}

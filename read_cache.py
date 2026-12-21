@@ -21,6 +21,7 @@ serves the store's non-transactional reads.
 import copy
 import os
 import queue
+from game_platform.resource_events import limit_hit
 import threading
 import time
 from collections import OrderedDict
@@ -176,6 +177,7 @@ class ReadCache:
                 seen = {}
                 for key in stale:
                     if len(self._inflight) >= _MAX_REFRESH_KEYS:
+                        limit_hit("read_refresh_capacity")
                         break
                     if key not in self._inflight:
                         self._inflight.add(key)
@@ -241,6 +243,8 @@ class ReadCache:
         old = self._entries.pop(key, None)
         if old is not None:
             self._total_bytes -= old.size
+        if self._total_bytes + size > self._max_bytes:
+            limit_hit("read_cache_bytes")
         if size > self._max_bytes:
             return
         while self._entries and self._total_bytes + size > self._max_bytes:
@@ -305,9 +309,11 @@ class ReadCache:
         if (
             now < entry.fresh_until
             or now < entry.refresh_after
-            or len(self._inflight) >= _MAX_REFRESH_KEYS
             or key in self._inflight
         ):
+            return False
+        if len(self._inflight) >= _MAX_REFRESH_KEYS:
+            limit_hit("read_refresh_capacity")
             return False
         if mark:
             self._inflight.add(key)

@@ -12,6 +12,8 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+from game_platform.resource_events import rejection
+
 
 MAX_ACTIVE_CALLS = 128
 MAX_CALLS_PER_USER = 3
@@ -167,7 +169,8 @@ def install(app):
                 (key not in calls and len(calls) >= MAX_ACTIVE_CALLS)
                 or sum(caller in peers for peers in calls.values()) >= MAX_CALLS_PER_USER
             ):
-                raise HTTPException(429, "Call capacity reached")
+                rule = "active_calls" if key not in calls and len(calls) >= MAX_ACTIVE_CALLS else "account_calls"
+                raise rejection(rule, 429, "Call capacity reached")
             accept(platform, room_id, call_id, caller, set(calls.get(key, {})))
             calls.setdefault(key, {}).setdefault(caller, {"events": [], "seq": 0, "seen": now, "bytes": 0})
         peers = calls.get(key, {})
@@ -315,7 +318,9 @@ def install(app):
             size = len(body.data.encode())
             if (len(peer["events"]) >= 160 or peer["bytes"] + size > MAX_SIGNAL_BYTES
                     or sum(p["bytes"] for call in calls.values() for p in call.values()) + size > MAX_TOTAL_SIGNAL_BYTES):
-                raise HTTPException(429, "Too many pending signals")
+                rule = ("signal_count" if len(peer["events"]) >= 160 else
+                        "signal_peer_bytes" if peer["bytes"] + size > MAX_SIGNAL_BYTES else "signal_total_bytes")
+                raise rejection(rule, 429, "Too many pending signals")
             peer["bytes"] += size
             peer["seq"] += 1
             peer["events"].append({"seq": peer["seq"], "peer": caller_id, "kind": body.kind, "data": body.data})

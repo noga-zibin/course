@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAd
 
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform import i18n, observability, portal_analytics, ratings
+from game_platform.resource_events import limit_hit
 from game_platform.cosmetics import public_appearance
 from game_platform.deploy.retain_portal_entry_scripts import is_archivable_asset
 from game_platform.game_input_metrics import game_input_metrics
@@ -373,6 +374,7 @@ async def _dispatch_batch_item(request: Request, item: object, budget: list[int]
     if not isinstance(path, str) or not path.startswith("/"):
         return BatchSubResponse(status=HTTPStatus.BAD_REQUEST, body={"detail": "path must start with /"})
     if len(path) > 4096 or path.startswith("//") or any(ord(c) < 32 for c in path):
+        limit_hit("batch_path")
         return BatchSubResponse(status=400, body={"detail": "invalid path"})
     split = urlsplit(path)
     if split.path.rstrip("/") == "/batch":
@@ -420,6 +422,8 @@ async def _dispatch_batch_item(request: Request, item: object, budget: list[int]
             status = message["status"]
         elif message["type"] == "http.response.body":
             chunk = message.get("body", b"")
+            if 0 <= budget[0] < len(chunk):
+                limit_hit("batch_response_bytes")
             budget[0] -= len(chunk)
             if budget[0] >= 0:
                 chunks.append(chunk)
@@ -452,6 +456,7 @@ async def batch_gets(request: Request, requests: str) -> list[BatchSubResponse]:
     if not isinstance(items, list):
         raise HTTPException(HTTPStatus.BAD_REQUEST, "requests must be a JSON array") from None
     if len(items) > MAX_BATCH_REQUESTS:
+        limit_hit("batch_operations")
         raise HTTPException(
             HTTPStatus.BAD_REQUEST, f"at most {MAX_BATCH_REQUESTS} requests per batch"
         )
@@ -466,6 +471,7 @@ async def batch_gets(request: Request, requests: str) -> list[BatchSubResponse]:
         try:
             await asyncio.wait_for(slots.acquire(), max(0, deadline - time.monotonic()))
         except TimeoutError:
+            limit_hit("batch_timeout")
             return BatchSubResponse(status=429, body={"detail": "Server busy. Please retry"})
         try:
             if budget[0] < 0:
@@ -3363,6 +3369,8 @@ async def _handle_platform_error(request: Request, exc: Exception) -> JSONRespon
         (status for kind, status in _STATUS_OF_ERROR if isinstance(exc, kind)),
         HTTPStatus.INTERNAL_SERVER_ERROR,
     )
+    if status in (408, 413, 414, 429, 507):
+        limit_hit(f"platform_{int(status)}")
     if isinstance(exc, GameMessageError):
         return JSONResponse(status_code=status, content=await _game_message_body(request, exc))
     return JSONResponse(status_code=status, content=_error_body(request, str(exc)))
@@ -3400,6 +3408,8 @@ async def _handle_http_exception(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, StarletteHTTPException)
     if exc.status_code in {HTTPStatus.NO_CONTENT, HTTPStatus.NOT_MODIFIED}:
         return Response(status_code=exc.status_code, headers=exc.headers)
+    if exc.status_code in (408, 413, 414, 429, 507) and not getattr(exc, "limit_logged", False):
+        limit_hit(f"endpoint_{int(exc.status_code)}")
     detail = exc.detail
     body = _error_body(request, detail) if isinstance(detail, str) else {"detail": detail}
     return JSONResponse(body, status_code=exc.status_code, headers=exc.headers)
@@ -3805,6 +3815,10 @@ def create_app(
         # Validation inputs may include entire uploads, credentials or malformed
         # bytes. Keep field locations and actionable validation messages only.
         errors = []
+        if len(exc.errors()) > 32:
+            limit_hit("validation_error_count")
+        if any(e.get("type") in {"too_long", "string_too_long", "bytes_too_long"} for e in exc.errors()):
+            limit_hit("validation_size")
         for error in exc.errors()[:32]:
             loc = [part if isinstance(part, int) else str(part)[:128] for part in error.get("loc", ())[:16]]
             errors.append({"loc": loc, "msg": str(error.get("msg", "Invalid input"))[:512],
