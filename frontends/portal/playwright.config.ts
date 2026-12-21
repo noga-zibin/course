@@ -19,7 +19,7 @@ export default defineConfig({
     {name:'mobile',use:{...devices['Pixel 7']}},
     ...(webkitBoardCI?[{name:'webkit',use:{...devices['iPhone 13']},
       testMatch:['analytics.spec.ts','match-navigation.spec.ts','account-auth.spec.ts','catalog-search.spec.ts','chat-compose.spec.ts'],
-      grep:/analytics date ranges|analytics series selection|trusted drawer keeps Analytics visible|match display fits a fixed board|saved Google login survives quota pressure|login initially focuses the heading|Favorites covers render while startup reads recover|catalog waits for Favorites|phone chat keeps Send in view/}]:[]),
+      grep:/analytics date ranges|analytics series selection|trusted drawer keeps Analytics visible|match display fits a fixed board|profile storage cleanup|saved Google login survives quota pressure|login initially focuses the heading|Favorites covers render while startup reads recover|catalog waits for Favorites|phone chat keeps Send in view/}]:[]),
   ],
   webServer:process.env.PORTAL_E2E_URL?undefined:{command:`"${python}" "${path.join(root,'e2e/start-server.py')}"`,url:'http://127.0.0.1:8128/health',reuseExistingServer:!process.env.CI,env:{E2E_PORT:'8128'}},
 });

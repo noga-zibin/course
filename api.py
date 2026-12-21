@@ -3753,6 +3753,8 @@ def create_app(
     app.include_router(auth_router)
     from game_platform.app_auth import make_router as make_app_auth_router
     app.include_router(make_app_auth_router(_get_platform, _get_caller_id))
+    from game_platform.browser_session import router as browser_session_router
+    app.include_router(browser_session_router)
     app.include_router(i18n_router)
     app.include_router(push_router)
     app.middleware("http")(_choose_locale)

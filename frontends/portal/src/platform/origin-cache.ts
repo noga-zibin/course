@@ -94,6 +94,7 @@ async function legacyState(storage: OriginStorage, base: string, keys: string[])
     conflicts:{...original.conflicts,...split.conflicts},local:{...original.local,...split.local},
     archives:[...original.archives,...split.archives],archivedMatches:[...original.archivedMatches,...split.archivedMatches],selectedId:split.selectedId || original.selectedId};
   const pinned = new Set([...protectedResponsePaths(original),...protectedResponsePaths(split),...protectedResponsePaths(merged)]);
+  pinned.add('/users/' + encodeURIComponent(base.slice(PREFIX.length)));
   const recency = new Map<string,number>();
   for (const [path,at] of Object.entries(raw?.cacheAccess || {})) recency.set(path,time(at));
   // Recency is optional. Corrupt metadata never changes protected records.

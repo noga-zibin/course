@@ -5,6 +5,7 @@ import {ProfileBackdrop} from './ProfileBackdrop';
 import {CosmeticFrame} from './CosmeticFrame';
 import {CosmeticName} from './CosmeticName';
 import {PresenceDot} from './Presence';
+import {DeviceStorage} from './DeviceStorage';
 import {GuestBlockSetting} from './PlayerInteractions';
 import {visibleErrorMessage} from '../core/account-scope';
 import * as Crypto from 'expo-crypto';
@@ -479,6 +480,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       <Button secondary compact onPress={()=>openResource('https://buildplay.fun/terms')}>{copyText('Community rules')}</Button>
     </Row>
     {visible&&p.account&&p.messengerAvailable&&<GuestBlockSetting/>}
+    {visible&&p.account&&<DeviceStorage key={scope}/>}
     <PrivacyDialog onHome={Platform.OS!=='web'&&openPlayerUrl?()=>{setPrivacy(false);void openResource('https://buildplay.fun/');}:undefined} visible={visible&&privacy} onClose={()=>setPrivacy(false)} />
     {children}
   </Dialog>;

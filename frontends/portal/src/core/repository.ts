@@ -5,13 +5,13 @@ import * as storage from '../platform/storage';
 import {DeviceTurns,type TurnStorage} from './device-turns';
 import type { AccountData, LocalMatch } from './types';
 import { redactedArchive } from './redaction';
-import {isQuotaError,utf8Size} from '../platform/recoverable-cache';
+import {I18N_RECENCY_KEY,isQuotaError,utf8Size} from '../platform/recoverable-cache';
 import {reportCacheFailure} from '../platform/cache-diagnostics';
 export {utf8Size} from '../platform/recoverable-cache';
 import {originEvictions} from '../platform/origin-cache';
-import {protectedResponsePaths,responseRetentionPriorities} from './cache-policy';
+import {cachedBoard,compactSnapshot,replaceableMatch,protectedResponsePaths,responseRetentionPriorities} from './cache-policy';
 import {apiOrigin,DEFAULT_API_ORIGIN} from '../platform/credential-vault';
-import {hydrateSinglePlayer,needsCloudSave} from './single-player';
+import {hydrateSinglePlayer} from './single-player';
 export const LEGACY_ORIGIN_KEY='game-platform.portal.origin.v1';
 export interface StorageAdapter { turnStorage?: TurnStorage; supportsBrowserImports?: boolean; getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void>; writeAccountOverflow?(key: string, value: string): Promise<void>; removeItem?(key: string): Promise<void>; keys(): Promise<string[]>; exclusive<T>(name: string, run: () => Promise<T>): Promise<T> }
 export const emptyAccountData = (): AccountData => ({ version: 1, responses: {}, queues: {}, conflicts: {}, local: {}, archives: [], archivedMatches: [], selectedId: null });
@@ -29,16 +29,6 @@ function oldestFirst<T>(entries: [string, T][], stamp: (value: T) => number): [s
   return entries.map(([key, value], index) => ({key, value, index, at: stamp(value)}))
     .sort((a, b) => a.at - b.at || a.index - b.index)
     .map(({key, value}) => [key, value] as [string, T]);
-}
-/** A local match may be shed only once the cloud has acknowledged every
- * revision and nothing durable still references it. Pending actions, unsynced
- * single-player history and conflict branches are never shed. */
-function sheddableLocalMatch(data: AccountData, id: string): boolean {
-  const match = data.local[id]; if (!match) return false;
-  if (match.status === 'ongoing' || match.status === 'waiting_for_players') return false;
-  if (match.cloud_inflight || match.cloud_pending || needsCloudSave(match)) return false;
-  if (data.queues[id]?.length || data.conflicts[id] || data.creations?.[id]) return false;
-  return data.selectedId !== id;
 }
 function validRecency(value: unknown): number { return Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0; }
 function touchResponse(data: AccountData, path: string): void {
@@ -116,6 +106,44 @@ export class AccountRepository {
     if (text) { const parsed = JSON.parse(text); if (parsed?.version !== 1 || !parsed.responses || !parsed.queues || !parsed.local) throw new Error('Saved portal data needs recovery; the original data was kept.'); if (text.length * 3 > PRUNE_ON_LOAD_BYTES && utf8Size(text) > PRUNE_ON_LOAD_BYTES) this.trim(parsed, id); return parsed; }
     return emptyAccountData();
   }
+  async deviceStorageBytes(): Promise<number> {
+    let total = 0;
+    for (const key of await this.adapter.keys()) {
+      if (!/^(?:game-platform|buildplay)\./.test(key)) continue;
+      const value = await this.adapter.getItem(key);
+      if (value !== null) total += utf8Size(key) + utf8Size(value);
+    }
+    return total;
+  }
+  async clearDownloads(guard: () => void) {
+    // The adapter resolves overflow pointers. Never use a stale in-memory
+    // snapshot or replay another account's outgoing work to free its cache.
+    const prefix = this.key('');
+    for (const key of await this.adapter.keys()) {
+      if (!key.startsWith(prefix)) continue;
+      const id = key.slice(prefix.length);
+      if (!/^[a-zA-Z0-9_-]+$/.test(id)) continue;
+      await this.lock(id, async () => {
+        guard();
+        if (await this.adapter.turnStorage?.getItem('buildplay.turns.v1.' + key)) return;
+        const text = await this.adapter.getItem(key);
+        if (!text) return;
+        let smaller: string;
+        try { smaller = compactSnapshot(text, id, this.activeGames.get(id)); }
+        catch { return; } // Leave unknown or damaged records available for recovery.
+        guard();
+        if (text !== smaller) await this.adapter.setItem(key, smaller);
+      });
+    }
+    await this.adapter.exclusive('clear-downloads', async () => {
+      for (const item of await originEvictions(this.adapter, '')) {
+        guard();
+        await item.evict();
+      }
+      guard();
+      await this.adapter.removeItem?.(I18N_RECENCY_KEY);
+    });
+  }
   async clearLegacyMatchStorage(id: string) {
     if (this.adapter.supportsBrowserImports === false || !this.adapter.removeItem) return;
     await this.lock(id,async () => {
@@ -142,37 +170,26 @@ export class AccountRepository {
     }
     type Candidate = {key: string; at: number; priority?: number; bytes?: number; evict: () => Promise<void>};
     let candidates: Candidate[] | null = null;
-    // Quota recovery sheds in a fixed order: replaceable downloads and legacy
-    // origin caches, recovery copies of already-removed matches, finished
-    // local matches the cloud has acknowledged, and only then the remaining
-    // downloads pinned by durable records (everything except the active
-    // game's own package). Queues, conflicts, creations and local state
-    // itself are never shed, so a pending save can always drain once the
-    // recoverable bulk around it is gone.
+    // Free downloads, compact old hide records, then shed acknowledged
+    // snapshots. Recompute dependencies before removing any newly freed rules.
     let stage = 0;
     const buildStage = async (): Promise<Candidate[]> => {
       const priorities = responseRetentionPriorities(data,this.matchUsers.get(id) || id);
       const responseCandidate = (path: string): Candidate => ({key:path,priority:priorities.get(path) || 0,at:validRecency(data.responseRecency?.[path]),bytes:utf8Size(JSON.stringify(data.responses[path])),evict:async()=>{delete data.responses[path];if(data.responseRecency)delete data.responseRecency[path];}});
       const byPriority = (a: Candidate, b: Candidate) => (a.priority || 0)-(b.priority || 0) || a.at-b.at || a.key.localeCompare(b.key);
-      if (stage === 0) {
-        const pinned = protectedResponsePaths(data,this.activeGames.get(id));
+      if (stage === 0 || stage === 3) {
+        const pinned = protectedResponsePaths(data,this.activeGames.get(id),id);
         const list = Object.keys(data.responses).filter(path => !pinned.has(path)).map(responseCandidate);
-        list.push(...await originEvictions(this.adapter,this.key(id)));
+        if (stage === 0) list.push(...await originEvictions(this.adapter,this.key(id)));
         return list.sort(byPriority);
       }
       if (stage === 1) {
-        return data.archivedMatches.map((entry, index) => ({entry, index, at: savedTimestamp(entry)}))
+        return data.archivedMatches.filter(cachedBoard).map((entry, index) => ({entry, index, at: savedTimestamp(entry)}))
           .sort((a, b) => a.at - b.at || a.index - b.index)
-          .map(({entry, at}) => ({key:`archived:${String(entry?.id ?? '')}`,at,bytes:utf8Size(JSON.stringify(entry)),evict:async()=>{const index = data.archivedMatches.indexOf(entry); if (index >= 0) data.archivedMatches.splice(index, 1);}}));
+          .map(({entry, at}) => ({key:`archived:${String(entry?.id ?? '')}`,at,bytes:utf8Size(JSON.stringify(entry)),evict:async()=>{const index = data.archivedMatches.indexOf(entry); if (index >= 0) data.archivedMatches[index] = {id:entry.id};}}));
       }
-      if (stage === 2) {
-        return oldestFirst(Object.keys(data.local).filter(matchId => sheddableLocalMatch(data, matchId)).map(matchId => [matchId, data.local[matchId]] as [string, LocalMatch]), match => savedTimestamp(match))
+      return oldestFirst(Object.keys(data.local).filter(matchId => replaceableMatch(data, matchId, !options.optionalCache)).map(matchId => [matchId, data.local[matchId]] as [string, LocalMatch]), match => savedTimestamp(match))
           .map(([matchId, match]) => ({key:`local:${matchId}`,at:savedTimestamp(match),bytes:entryBytes(matchId, match),evict:async()=>{delete data.local[matchId];}}));
-      }
-      const active = this.activeGames.get(id);
-      const keepActive = (path: string) => !!active && (path === `/games/${active.id}` || path === `/games/${encodeURIComponent(active.id)}`
-        || (active.version === undefined ? path.startsWith(`/games/${encodeURIComponent(active.id)}/versions/`) : path === `/games/${encodeURIComponent(active.id)}/versions/${active.version}`));
-      return Object.keys(data.responses).filter(path => !keepActive(path)).map(responseCandidate).sort(byPriority);
     };
     for (let attempt=0;;attempt++) {
       try {await this.adapter.setItem(this.key(id), attempt === 0 ? serialized : JSON.stringify(data));return;}
@@ -284,7 +301,7 @@ export class AccountRepository {
     if(sources.some(source=>source.id==='visitor'))await this.mutate('visitor',data=>{data.visitor_claimed_by=targetId;});
   }
   trim(data: AccountData, id?: string) {
-    const pinned = protectedResponsePaths(data,id ? this.activeGames.get(id) : undefined);
+    const pinned = protectedResponsePaths(data,id ? this.activeGames.get(id) : undefined,id);
     const priorities = responseRetentionPriorities(data,id ? this.matchUsers.get(id) || id : undefined);
     const paths = Object.keys(data.responses);
     // Match packages need substantially more room than catalog/search responses.
@@ -307,8 +324,8 @@ export class AccountRepository {
       if (bytes > ARCHIVE_BUDGET) {
         const drop = new Set<number>();
         const order = data.archivedMatches.map((entry, index) => ({entry, index, at: savedTimestamp(entry)})).sort((a, b) => a.at - b.at || a.index - b.index);
-        for (const {entry, index} of order) { if (bytes <= ARCHIVE_BUDGET) break; drop.add(index); bytes -= utf8Size(JSON.stringify(entry)); }
-        if (drop.size) data.archivedMatches = data.archivedMatches.filter((_, index) => !drop.has(index));
+        for (const {entry, index} of order) { if (bytes <= ARCHIVE_BUDGET) break; if (!cachedBoard(entry)) continue; drop.add(index); bytes -= utf8Size(JSON.stringify(entry)); }
+        if (drop.size) data.archivedMatches = data.archivedMatches.map((row, index) => drop.has(index) ? {id:row.id} : row);
       }
     }
     // Finished local matches the cloud has acknowledged can be downloaded
@@ -320,7 +337,7 @@ export class AccountRepository {
       if (bytes > LOCAL_BUDGET) {
         for (const [localId, match] of oldestFirst(localIds.map(localId => [localId, data.local[localId]] as [string, LocalMatch]), match => savedTimestamp(match))) {
           if (bytes <= LOCAL_BUDGET) break;
-          if (!sheddableLocalMatch(data, localId)) continue;
+          if (!replaceableMatch(data, localId,false)) continue;
           bytes -= entryBytes(localId, match); delete data.local[localId];
         }
       }

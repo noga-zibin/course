@@ -283,6 +283,8 @@ class User:
     notifications: tuple[UserNotification, ...] = ()
     # Server-generated credential. Return only during signup or authenticated account flows.
     password: str
+    # Expiring browser recovery digests. Only the browser holds the random token.
+    browser_sessions: dict[str, int] = field(default_factory=dict, repr=False)
     # Defaults to empty so data files written before linked accounts existed still load.
     linked_accounts: tuple[LinkedAccount, ...] = ()
     # Set when this account was merged into another one. A replaced user is

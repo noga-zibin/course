@@ -6,6 +6,7 @@ interface WebStorage {
   removeItem(key: string): Promise<void>;
   keys(): Promise<string[]>;
 }
+import {compactSnapshot} from '../core/cache-policy';
 import {accountOverflowMarker, readOverflowAccount, storeOverflowAccount, removeOverflowAccount} from './account-overflow';
 
 const browser: WebStorage = require('../../../../static/shared/device-storage.js');
@@ -60,19 +61,24 @@ export function exclusive<T>(name: string, run: () => Promise<T>): Promise<T> {
 /** Last resort for a login write after reclaiming public caches. Re-read
  * under the same lock as game saves so pending moves cannot be overwritten. */
 export async function makeRoomForLogin(): Promise<boolean> {
-  if (!globalThis.indexedDB) return false;
   const candidates = [];
   for (const key of (await browser.keys()).filter(accountSnapshot)) {
     const size = (await browser.getItem(key))?.length ?? 0;
-    if (size >= 4096) candidates.push({key, size});
+    if (size > accountOverflowMarker.length) candidates.push({key, size});
   }
   for (const {key} of candidates.sort((a, b) => b.size - a.size)) {
     const moved = await exclusive(key, async () => {
       const snapshot = await browser.getItem(key);
-      if (!snapshot || snapshot.length < 4096) return false;
+      if (!snapshot || snapshot.length <= accountOverflowMarker.length) return false;
       const data = JSON.parse(snapshot);
       if (data?.version !== 1 || !data.responses || !data.queues || !data.local) return false;
-      await writeAccountOverflow(key, snapshot);
+      try {
+        await writeAccountOverflow(key, snapshot);
+      } catch {
+        const smaller = compactSnapshot(snapshot,key.slice(key.lastIndexOf('.') + 1));
+        if (smaller === snapshot) return false;
+        await browser.setItem(key, smaller);
+      }
       return true;
     }).catch(() => false);
     if (moved) return true;

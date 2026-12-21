@@ -126,7 +126,7 @@ test('quota recovery sheds archived copies and acknowledged local matches so a p
   await repo.write('alice',data);storage.limit=storage.size();
   await repo.mutate('alice',current=>{current.queues.pending.push(queueEntry(2));});
   let saved=await repo.read('alice');
-  assert.equal(saved.queues.pending.length,2);assert.deepEqual(saved.archivedMatches,[]);
+  assert.equal(saved.queues.pending.length,2);assert.deepEqual(saved.archivedMatches,[{id:'archived-old'}]);
   assert.ok(saved.local['done-local']);assert.ok(saved.responses['/games/game/versions/1']);
   storage.limit=storage.size();
   await repo.mutate('alice',current=>{current.queues.pending.push(queueEntry(3));});
@@ -145,4 +145,51 @@ test('unresolved durable dependencies conservatively retain packages and history
     if(dependency==='archive')data.archives=[{id:'unresolved',moves:[{requestId:'archive-key'}]}];
     await repo.write('alice',data);const saved=await repo.read('alice');assert.equal(saved.responses['/games/unknown/versions/9'].server_code,'only exact copy',dependency);assert.ok(saved.responses['/matches/unresolved/history']);
   }
+});
+
+test('manual cleanup measures account data and keeps all unsent work across accounts',async()=>{
+  const storage=new QuotaStorage(),repo=new AccountRepository('',storage);
+  const data=pendingOnlyData();
+  data.responses['/users/alice']={id:'alice',display_name:'漢🙂'};
+  data.chatDrafts=[{id:'draft',text:'unsent',stamp:1,room:'chat',attachment:'pending'}];
+  data.archivedMatches=[{id:'offline',match:{...data.local.pending,id:'offline'},reason:'needs review'}];
+  data.creations={pending:{requestId:'new-match',body:{}}};
+  const expected=JSON.parse(JSON.stringify(data));
+  data.responses['/download']='x'.repeat(3000);
+  data.local.synced={id:'synced',status:'ongoing',game_id:'saved',game_version:1,
+    local_revision:2,synced_local_revision:2,cloud_revision:1} as any;
+  data.responses['/games/saved/versions/1']={version:1};
+  await repo.write('alice',data);
+  const other=emptyAccountData();
+  other.responses['/download']='cached';
+  other.responses['/users/bob']={id:'bob'};
+  await repo.write('bob',other);
+  const credentials='game-platform.accounts.v1';
+  storage.values.set(credentials,'saved-login');
+  storage.values.set('game-platform.i18n-bundle.v1:en','download');
+  storage.values.set(repo.key('broken'),'{');
+  const before=await repo.deviceStorageBytes();
+  assert.equal(before,storage.size());
+  storage.values.set('other-app','unrelated');
+  await repo.clearDownloads(()=>{});
+  assert.deepEqual(await repo.read('alice'),expected);
+  assert.deepEqual((await repo.read('bob')).responses,{'/users/bob':{id:'bob'}});
+  assert.equal(storage.values.get(credentials),'saved-login');
+  assert.equal(storage.values.get(repo.key('broken')),'{');
+  assert.equal(storage.values.get('other-app'),'unrelated');
+  assert.equal(storage.values.has('game-platform.i18n-bundle.v1:en'),false);
+  assert.ok(await repo.deviceStorageBytes()<before-3000);
+  assert.equal(await repo.deviceStorageBytes(),storage.size()-'other-appunrelated'.length);
+});
+
+test('an incoming durable write overflows intact when only pending dependencies and login remain',async()=>{
+  const storage=new QuotaStorage(),repo=new AccountRepository('',storage);
+  const data=pendingOnlyData();
+  data.responses['/users/alice']={id:'alice',display_name:'Keep me'};
+  await repo.write('alice',data);
+  storage.limit=storage.size();
+  let overflow='';
+  (storage as StorageAdapter).writeAccountOverflow=async(_key,value)=>{overflow=value;};
+  await repo.mutate('alice',next=>{next.chatDrafts=[{id:'new',stamp:1,room:'chat',text:'pending'}];});
+  assert.deepEqual(JSON.parse(overflow),{...data,chatDrafts:[{id:'new',stamp:1,room:'chat',text:'pending'}]});
 });

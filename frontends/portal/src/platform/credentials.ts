@@ -1,3 +1,4 @@
+import {recoverLogin} from './browser-session';
 import {cleanAccounts} from '../core/account-data';
 import * as storage from './storage';
 import {readOverflowAccount, removeOverflowAccount, storeOverflowAccount} from './account-overflow';
@@ -25,7 +26,10 @@ async function writeAccountSetting(key: string, value: string): Promise<void> {
     }
     // Translations can already be gone when downloaded matches fill the
     // browser store. Move a snapshot intact before retrying the small write.
-    if (await storage.makeRoomForLogin()) return storage.setItem(key, value);
+    while (await storage.makeRoomForLogin()) {
+      try { await storage.setItem(key, value); return; }
+      catch (retryError) { if (!isQuotaError(retryError)) throw retryError; }
+    }
     throw error;
   }
 }
@@ -93,9 +97,24 @@ export async function loadSavedLogin(base?: string): Promise<[Account[], string 
     // browser cannot open IndexedDB.
     expected ??= Promise.race([readOverflowAccount(loginHint), wait(300)])
       .then(value => value === '1', () => false);
-    if (delay && legacy && saved && !saved[0].length && !(await expected)) return saved;
+    if (delay && legacy && saved && !saved[0].length && !(await expected)) break;
   }
   if (await expected) await retryInFreshPage();
+  // A removed login, empty saved list or explicit logout wins over a cookie.
+  // Recheck after the round trip in case another tab selected an account.
+  if (legacy && saved && !saved[0].length && await storage.getItem(ACCOUNTS_KEY) === null) {
+    const account = await recoverLogin(base).catch(() => null);
+    if (account) {
+      const restored = await storage.exclusive('recover-login', async () => {
+        if (await loadCurrentAccount(base) !== null || await storage.getItem(ACCOUNTS_KEY) !== null) return false;
+        await storage.setItem(ACCOUNTS_KEY, JSON.stringify(cleanAccounts([account])));
+        await storage.setItem(CURRENT_KEY, account.id);
+        return true;
+      });
+      if (restored) { rememberLogin(true); return [[account], account.id]; }
+      return Promise.all([loadAccounts(base), loadCurrentAccount(base)]);
+    }
+  }
   if (!saved || (saved[1] === null && (!legacy || await expected))) {
     throw new Error('Saved accounts need recovery');
   }

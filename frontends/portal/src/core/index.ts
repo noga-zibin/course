@@ -28,6 +28,7 @@ import {hiddenMatchIds, hydrateSinglePlayer, localRevision, needsCloudSave, REMO
 import {chatReceipt,handsTurnToOpponent, pendingNotifications} from './notifications';
 import {cachedMatchIds, cachedMatchId, reconcileMatchCache, removeCachedMatches} from './match-cache';
 import * as storage from '../platform/storage';
+import { backUpLogin, forgetLogin } from '../platform/browser-session';
 import { loadAccounts, saveAccounts, loadSavedLogin, saveCurrentAccount } from '../platform/credentials';
 import { isOnline, watchConnectivity } from '../platform/connectivity';
 import { refreshInterface, configureI18n, setLocale, getLocale, getDirection, gameTexts, localizeGame, subscribeI18n, t, copyText } from '../platform/i18n';
@@ -803,6 +804,7 @@ export class PortalStore {
       // An explicit visitor marker or a removed selected account stays out.
       const account = (id === null ? accounts[0] : accounts.find(a => a.id === id)) || null;
       this.patch({ accounts, account });
+      if (account && !localOnly) backUpLogin(account, base);
       let showLocalTranslations!:()=>void;
       const localTranslations=new Promise<void>(resolve=>{showLocalTranslations=resolve;});
       const translations=configureI18n(base,account?.locale,localOnly,showLocalTranslations)
@@ -887,6 +889,7 @@ export class PortalStore {
           const reconnected=online&&!lastOnline;lastOnline=online;
           this.patch({network:online});
           if(reconnected){
+            if (this.state.account) backUpLogin(this.state.account,base);
             this.retryAfter=0;
             // refresh() joins an existing refresh, which may already have
             // checked the outbox before this message was queued. Delivery
@@ -1553,6 +1556,7 @@ export class PortalStore {
     const current=()=>{if(transition!==this.generation)throw new AccountScopeChangedError();intentGuard?.();};
     await this.writeSelection(id,current).catch(()=>{});current();
     const target=loginAttribution??await newAccountAttribution(this.state.accounts);current();
+    if (!this.localOnly) backUpLogin(account, this.state.baseUrl, this.state.account?.id !== id);
     const { ready, baseUrl, accounts, authConfig, locale, storageError, presentation } = this.state;
     this.unknownOnlineMoves.clear(); this.sendingMoves.clear(); this.deletingMatches.clear();
     // Keep the requested destination visible while the new account loads its
@@ -1633,6 +1637,7 @@ export class PortalStore {
     const transition = ++this.generation; ++this.selection; this.refreshPromise = null; this.syncPromise = null; this.notificationPromise = null; this.dismissedNotificationIds.clear(); this.deliveredChatNotifications.clear(); this.notificationPromptClaim = null; this.observations.clear();
     const guard=()=>{if(transition!==this.generation)throw new AccountScopeChangedError();};
     const warning=()=>{guard();this.patch({storageError:'Device storage could not be updated. This session was logged out; saved credentials may remain on this device.'});};
+    forgetLogin(this.state.baseUrl);
     await saveAccounts(accounts,this.state.baseUrl).catch(warning);guard();
     // Follow any older selection write; it must not resurrect another login.
     await this.writeSelection('visitor',guard).catch(warning);guard();const { ready, baseUrl, authConfig, locale,storageError,presentation } = this.state;
@@ -2582,7 +2587,28 @@ export class PortalStore {
     const texts = this.state.game ? gameTexts(this.state.game) : null;
     return { type: 'state_changed', state: view.state ?? null, view: view.state ?? null, players: match.players.map(p => ({ player_index: p.player_index, player_id: p.id, kind: p.kind, active: p.active !== false, name: matchPlayerLabel(p,this.state), picture_url: p.user_id ? this.state.profiles[p.user_id]?.picture_url || '' : '' })), turn_of_player_indices: view.turn_of_player_indices, turn_of_player_index: view.turn_of_player_indices?.[0] ?? null, my_player_index: viewer, acting_for_player_index: allowed ? seat : null, status: view.status, end_reason: view.end_reason, local_play_mode: match.localMode ?? null, move_count: view.move_count, last_move_player_index: replay === null ? match.last_move_player_index ?? null : replayActor, token_pot: view.token_pot || 0, replay: replay === null ? null : { index: replay, total: match.move_count }, presentation_history: this.presentationHistory().slice(-12), locale: getLocale(), direction: getDirection(), strings: texts?.strings || this.state.game?.declarative_ui?.strings || {} };
   }
+  private async clearDownloads() {
+    const guard = this.capture(), owner = this.identity();
+    await this.flushDeviceTurns();
+    guard();
+    if (this.state.account && !this.localOnly && isOnline()) {
+      await Promise.allSettled([this.sync(), this.flushChat()]);
+      guard();
+    }
+    // Stop a background download pass from immediately refilling the cache.
+    ++this.matchIndexRevision;
+    this.offlineDownloadAfter = Date.now() + 60000;
+    await this.repository.clearDownloads(guard);
+    guard();
+    this.volatileResponses.delete(owner);
+    await this.reloadData();
+    guard();
+    return this.repository.deviceStorageBytes();
+  }
+
   actions = {
+    deviceStorageBytes: () => this.repository.deviceStorageBytes(),
+    clearDownloads: () => this.clearDownloads(),
     flushDeviceTurns: () => this.flushDeviceTurns(),
     clearNotifications: () => this.clearNotifications(),
     dismissNotification: (id: string) => this.readNotification(id, true),

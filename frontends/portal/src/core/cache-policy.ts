@@ -54,7 +54,7 @@ export function responseRetentionPriorities(data: AccountData, userId?: string):
   return priorities;
 }
 
-export function protectedResponsePaths(data: AccountData, activeGame?: {id: string; version?: number}): Set<string> {
+export function protectedResponsePaths(data: AccountData, activeGame?: {id: string; version?: number}, owner?: string): Set<string> {
   const matches = new Set([...Object.keys(data.queues), ...Object.keys(data.creations || {}), ...Object.keys(data.conflicts), ...Object.keys(data.local), ...(data.selectedId ? [data.selectedId] : [])]);
   const knownGames = new Set<string>();
   const paths = new Set<string>(); const visited = new Set<object>(); let inspected = 0, conservative = false;
@@ -83,7 +83,51 @@ export function protectedResponsePaths(data: AccountData, activeGame?: {id: stri
     if (id && matches.has(id)) paths.add(path);
     if (activeGame && (path === `/games/${activeGame.id}` || path === `/games/${encodeURIComponent(activeGame.id)}`
       || (activeGame.version === undefined ? path.startsWith(`/games/${encodeURIComponent(activeGame.id)}/versions/`) : path === `/games/${encodeURIComponent(activeGame.id)}/versions/${activeGame.version}`))) paths.add(path);
+    if (owner && (path === `/users/${encodeURIComponent(owner)}` || path === `/users/${owner}` ||
+        /^\/users\/[^/?]+$/.test(path) && data.responses[path]?.id === owner)) paths.add(path);
     if (conservative) paths.add(path);
   }
   return paths;
+}
+
+// An acknowledged snapshot can be fetched again. Treat missing or malformed
+// revision information as unsaved, including on older devices.
+export function replaceableMatch(data: AccountData, id: string, includeOngoing: boolean): boolean {
+  const match = data.local[id];
+  if (!match || match.id !== id || id === data.selectedId || match.saving_on_device ||
+      match.cloud_pending || match.cloud_inflight || match.pending || match.conflict ||
+      data.queues[id]?.length || data.conflicts[id] || data.creations?.[id]) return false;
+  if (!includeOngoing && (match.status === 'ongoing' || match.status === 'waiting_for_players')) return false;
+  return Number.isSafeInteger(match.cloud_revision) && match.cloud_revision! > 0 &&
+    Number.isSafeInteger(match.local_revision) && match.local_revision! > 0 &&
+    match.local_revision === match.synced_local_revision;
+}
+
+// Legacy hide records sometimes include a downloaded board. Preserve hide
+// markers, discarded offline branches, and any record we don't recognize.
+export function cachedBoard(row: any): boolean {
+  return typeof row?.id === 'string' && row.match?.id === row.id &&
+    Object.keys(row).every(key => ['id','savedAt','match'].includes(key)) &&
+    !row.match.localMode && !row.match.local_revision && !row.match.cloud_pending &&
+    !row.match.cloud_inflight && !row.match.pending && !row.match.conflict && !row.match.moves;
+}
+
+export function compactSnapshot(text: string, id: string, active?: {id: string; version?: number}): string {
+  const data: AccountData = JSON.parse(text);
+  const record = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (data?.version !== 1 || ![data.responses,data.queues,data.conflicts,data.local].every(record) ||
+      !Array.isArray(data.archives) || !Array.isArray(data.archivedMatches) ||
+      !Object.values(data.queues).every(Array.isArray)) return text;
+  for (const key of Object.keys(data.local)) {
+    if (replaceableMatch(data,key,true)) delete data.local[key];
+  }
+  data.archivedMatches = data.archivedMatches.map(row => cachedBoard(row) ? {id:row.id} : row);
+  const pinned = protectedResponsePaths(data,active,id);
+  for (const path of Object.keys(data.responses)) {
+    if (!pinned.has(path)) delete data.responses[path];
+  }
+  delete data.responseRecency;
+  delete data.cacheClock;
+  const result = JSON.stringify(data);
+  return result.length < text.length ? result : text;
 }
