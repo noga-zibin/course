@@ -326,13 +326,19 @@ function ChatState({mode,p,match}){
   const restricted=mode==='chat-restricted-group';
   const room={id:'a'.repeat(64),members:{sample:'Sam',peer:'Ada',...(restricted?{other:'Leo'}:{})},
     title:restricted?'Weekend friends':''};
+  // The transcript looks up a match by its complete roster.
+  const chatMatch=restricted?{...match,players:Object.entries(room.members).map(([user_id,name],player_index)=>
+    ({user_id,name,player_index,kind:'human'}))}:match;
   const peers=React.useRef({peer:false,other:true});
+  const reaction=React.useRef({stamp:0,text:''});
   const guest=mode==='chat-guest'||mode==='chat-guest-match';
   const roster=mode==='chat-roster';
   const [failed,setFailed]=React.useState(true);
   const actions=React.useMemo(()=>({
     async sendMatchReaction(id,emoji){
       if(!restricted||id!==match.id||emoji!=='🐶')throw Error('Unexpected match reaction');
+      // The service delivers preset animal reactions as chat messages.
+      reaction.current={stamp:Date.now(),text:emoji};
       return true;
     },
     async messengerRequest(method,path,body){
@@ -342,9 +348,12 @@ function ChatState({mode,p,match}){
           peers.current={...peers.current,[body.peer]:body.allowed};
           return {};
         }
-        if(path.startsWith('/messenger/rooms/'+room.id))return {
-          items:[],older:null,room,communication:{allowed:false,peers:peers.current},
-        };
+        if(path.startsWith('/messenger/rooms/'+room.id)){
+          const after=Number(new URL(path,location.origin).searchParams.get('after'));
+          const items=reaction.current.stamp>after
+            ?[{...reaction.current,id:'reaction',sender:'sample',room,kind:'text',status:'sent'}]:[];
+          return {items,older:null,room,communication:{allowed:false,peers:peers.current}};
+        }
       }
       if(mode==='chat-calls-error')throw Error('Call history unavailable');
       if(path.startsWith('/v2/')){
@@ -358,7 +367,7 @@ function ChatState({mode,p,match}){
     },
     removeChatDraft:async()=>setFailed(false),
   }),[mode]);
-  const value={...context,p:{...p,account:guest?null:p.account,actions,myMatches:[match],
+  const value={...context,p:{...p,account:guest?null:p.account,actions,selectedMatch:chatMatch,myMatches:[chatMatch],
     attentionCounts:mode==='chat-missed'?{calls:2}:p.attentionCounts,
     chatDrafts:mode==='chat-draft'&&failed?[{id:'retry',room:room.id,stamp:Date.now(),
       text:'Saved reply',error:'Attachment is no longer available.'}]:[]},

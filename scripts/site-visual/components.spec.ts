@@ -158,7 +158,10 @@ test('missed calls appear beside the inbox shortcut',async({page},info)=>{
 test('restricted group keeps match reactions available and shows individual consent',async({page},info)=>{
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   const message=page.getByRole('textbox',{name:'Message',exact:true});
+  await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
   await page.goto('/portal?visual-case=platform-chat-restricted-group');
+  const transcript=page.getByTestId('chat-transcript');
+  await expect(transcript.getByRole('button',{name:/Open match/})).toBeInViewport({ratio:1});
   await expect(button('Participants')).toBeInViewport({ratio:1});
   await expect(button('Emoji')).toBeInViewport({ratio:1});
   await expect(message).toHaveCount(0);
@@ -170,6 +173,9 @@ test('restricted group keeps match reactions available and shows individual cons
   await page.screenshot({path:info.outputPath('group-match-reactions.png')});
   await button('🐶').click();
   await expect(button('🐶')).toHaveCount(0);
+  const sent=transcript.getByText('🐶',{exact:true});
+  await expect(sent).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('group-reaction-sent.png')});
   await button('Participants').click();
   await expect(button('Allow chat')).toBeInViewport({ratio:1});
   await expect(button('Turn off chat')).toBeInViewport({ratio:1});
@@ -179,6 +185,16 @@ test('restricted group keeps match reactions available and shows individual cons
   // Both preferences are on, but the other players haven't all agreed.
   await expect(message).toHaveCount(0);
   await page.screenshot({path:info.outputPath('group-consent-requested.png')});
+  // A modal can hide the composer from role queries even if it was mounted.
+  await button('Close dialog').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(button('Participants')).toBeInViewport({ratio:1});
+  await expect(button('Emoji')).toBeEnabled();
+  await expect(sent).toBeInViewport({ratio:1});
+  await expect(message).toHaveCount(0);
+  await expect(button('Audio call')).toHaveCount(0);
+  await expect(button('Video call')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('group-still-restricted.png')});
 });
 
 for(const [mode,text] of Object.entries({
