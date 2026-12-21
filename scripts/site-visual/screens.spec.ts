@@ -433,8 +433,10 @@ test('select matches in each state and check the batch confirmation before cance
   await expect(button('Select')).toBeInViewport({ratio:1});
 });
 
-test('Build history, game link, delete confirmation, detailed response and attachment',async({page,request})=>{
+test('Build history, game link, delete confirmation, detailed response and attachment',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Build history')));
+  // Keep the history card and the thread on the same relative weekday.
+  await page.clock.setFixedTime(new Date('2026-12-21T12:00:00Z'));
   const id='f'.repeat(32),title='Board feedback',at='2026-12-18T15:00:00Z';
   const item={id,title,state:'closed',game_id:'tictactoe',game_name:'Tic-tac-toe',created_at:at,updated_at:at};
   let releaseHistory=()=>{};
@@ -454,6 +456,7 @@ test('Build history, game link, delete confirmation, detailed response and attac
     const loading=page.getByText('Loading…',{exact:true});
     await showFully(loading);
     await expect(loading).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('build-history-loading.png')});
   }finally{
     releaseHistory();
   }
@@ -461,6 +464,12 @@ test('Build history, game link, delete confirmation, detailed response and attac
   await expect(page.getByText('Delete conversation?',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  // The small history card can otherwise be grouped with the empty loader.
+  await expect(page.getByText('Delete conversation?',{exact:true})).toBeHidden();
+  await expect(page.getByText('Closed · Friday',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('link',{name:'Play Tic-tac-toe',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Delete conversation: '+title})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('build-history-restored.png')});
   await page.getByText(title,{exact:true}).click();
   await expect(page.getByText('The last move now has a highlight.')).toBeVisible();
   const history=page.getByTestId('conversation-history');
