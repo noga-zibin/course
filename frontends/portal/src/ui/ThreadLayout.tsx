@@ -18,8 +18,9 @@ type ThreadReply = {
 };
 
 /** Let the history scroll independently while keeping the header and composer in view. */
-export function ThreadLayout({historyStart,children, renderHeader, reply, overlay, footer, days}: {
+export function ThreadLayout({historyStart,loadEarlier,children, renderHeader, reply, overlay, footer, days}: {
   historyStart?:number;
+  loadEarlier?:()=>void;
   children: React.ReactNode;
   days: {header: React.ReactNode; onScroll: (y: number) => void};
   renderHeader?: (compact: boolean) => React.ReactNode;
@@ -28,7 +29,7 @@ export function ThreadLayout({historyStart,children, renderHeader, reply, overla
   footer?: React.ReactNode;
 }) {
   const viewport = useRef<React.ComponentRef<typeof View>>(null);
-  const historyScroll = useScrollAtEnd(historyStart);
+  const historyScroll = useScrollAtEnd(historyStart,loadEarlier);
   const [keyboardFrame, setKeyboardFrame] = useState<{top: number; height: number} | null>(null);
   const webHeightBeforeFocus = useRef(0);
 

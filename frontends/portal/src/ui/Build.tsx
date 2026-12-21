@@ -469,7 +469,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   };
   const gameId=progress.game_id||detail?.game_id;
   const ended=progress.too_long||detail?.too_long;
-  return <ThreadLayout historyStart={start} days={days} renderHeader={compact=><View style={{gap:6}}>
+  return <ThreadLayout historyStart={events.length?start:0} loadEarlier={earlier} days={days} renderHeader={compact=><View style={{gap:6}}>
     {!compact&&<Row><Button secondary compact onPress={back}>{copyText(approval?'Approvals':'Back to Build')}</Button>
       {detail&&!approval&&<SafetyReport reference={id}/>}</Row>}
     {approval&&detail&&onGame&&<ApprovalContext item={detail} onGame={onGame} compact/>}
@@ -487,9 +487,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   </Row>}>
     {!!(error||approval?.error)&&<Notice error>{error||approval?.error}</Notice>}
     {detail?<>
-      {start>0&&!!events.length&&<PageBoundary key={start} load={earlier}>
-        <Button compact secondary onPress={earlier}>{copyText('Earlier messages')}</Button>
-      </PageBoundary>}
+      {start>0&&!!events.length&&<Button compact secondary onPress={earlier}>{copyText('Earlier messages')}</Button>}
       {days.content}
       {approval&&detail.proposal&&detail.requested_at&&<Card>
         <ApprovalActions proposal={{...detail,proposal:detail.proposal,requested_at:detail.requested_at}} busy={approval.busy} onDecide={approval.onDecide}/>

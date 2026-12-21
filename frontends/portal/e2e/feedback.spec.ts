@@ -286,3 +286,29 @@ test('Build fetches another page only as the reader approaches the last conversa
   await expect(page.getByText('Request 8',{exact:true})).toBeVisible();
   expect(cursors.filter(cursor=>cursor==='next')).toHaveLength(1);
 });
+
+test('long feedback opens on the latest page and keeps the reading position when prepending',async({page,request})=>{
+  await loginAs(page,await createUser(request,uniqueName('Thread reader')));
+  await page.setViewportSize({width:390,height:720});
+  const id='b'.repeat(32),path='/me/feedback/'+id;
+  const at='2026-11-30T12:00:00Z',state='closed';
+  const events=Array.from({length:32},(_,i)=>({id:String(i),role:'agent',at,state,text:'Reply '+i}));
+  await page.route('**'+path,route=>route.fulfill({json:{id,text:'First request',created_at:at,
+    state,milestones:[],turn_count:events.length}}));
+  const reads:number[]=[];
+  await page.route('**'+path+'/events?*',route=>{
+    const after=Number(new URL(route.request().url()).searchParams.get('after'));
+    reads.push(after);
+    return route.fulfill({json:{items:events.slice(after,after+16),total:events.length,state}});
+  });
+  await page.goto('/portal#feedback='+id);
+  const history=page.getByTestId('conversation-history');
+  const reply=(i:number)=>history.getByText('Reply '+i,{exact:true});
+  await expect(reply(31)).toBeInViewport();
+  expect(reads[0]).toBe(16);
+  expect(reads).not.toContain(0);
+  await history.evaluate(node=>{node.scrollTop=80;});
+  await expect(reply(15)).toHaveCount(1);
+  await expect(reply(18)).toBeInViewport();
+  expect(reads.filter(after=>after===0)).toHaveLength(1);
+});
