@@ -95,7 +95,8 @@ def match_row(match, user_id):
 def _value(kind, index, data, user_id):
     if kind == "bug_reports":
         from game_platform.bug_reports import feedback_group
-        if data.get("automatic") or data.get("status") == "deleted":
+        # Minimal Build job headers do not have a public feedback summary.
+        if data.get("automatic") or data.get("status") == "deleted" or not data.get("created_at"):
             return None
         return [data["id"], feedback_group(data), data["created_at"]]
 

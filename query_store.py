@@ -2203,7 +2203,7 @@ class QueryStore:
                     filter=FieldFilter("reporter_user_id", "==", user_id))
                 return [(row["id"], feedback_group(row), row["created_at"]) for doc in query.stream()
                         if (row := doc.to_dict()) and not row.get("tombstone") and not row.get("automatic")
-                        and row.get("status") != "deleted"]
+                        and row.get("status") != "deleted" and row.get("created_at")]
             return self._cache.get_or_fetch(("query", "bug_reports", "metadata", user_id), legacy)
         return [entry for _, entry in user_entity_index.metadata(self, user, index, root)]
 
