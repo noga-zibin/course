@@ -389,7 +389,13 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
       await expect(page.getByTestId('drawer-items')).toBeVisible();
       const boxes=await menuControlsFit(page);
       expect(boxes[0].y).toBeLessThan(boxes[1].y);
-      if(width===320&&balance===hugeBalance)await page.screenshot({path:info.outputPath(`compact-header-${locale}.png`)});
+      // Adjacent widths can look alike in the layout samples. Keep both
+      // sides of each breakpoint after checking the drawer controls.
+      if(balance===hugeBalance&&width===320){
+        await page.screenshot({path:info.outputPath(`compact-header-${locale}.png`)});
+      }else if(balance===hugeBalance&&[799,800,1279,1280].includes(width)){
+        await page.screenshot({path:info.outputPath(`header-${locale}-${width}.png`)});
+      }
     }
     await page.setViewportSize({width:320,height:844});
     await page.getByTestId('header-account').click().then(()=>portrait.waitFor());
@@ -405,6 +411,7 @@ for(const locale of ['en','ar'])test(`menu header keeps controls readable with l
     await deletion.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
     await expect(deletion).toBeInViewport({ratio:1});
     await expect(exactBalance).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`account-actions-${locale}-${nextBalance}.png`)});
     await closeTopDialog(page,translated('Close dialog',locale));
     // At 320px the replay controls leave three lines for the active name.
     // Keep the full identity available even when the visible text wraps past them.
