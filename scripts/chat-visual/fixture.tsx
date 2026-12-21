@@ -47,7 +47,7 @@ const actions={
   },
 };
 const p={baseUrl,account:{id:'me',password:'fixture'},locale:'en-US',myMatches:[],
-  profiles:{},network:true,actions,notifications:[],chatDrafts:[]};
+  authConfig:{google_client_id:'visual-fixture'},profiles:{},network:true,actions,notifications:[],chatDrafts:[]};
 const run=async task=>{await task();};
 const context={p,run};
 export default function Fixture(){

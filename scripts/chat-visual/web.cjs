@@ -27,6 +27,9 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     })),{timeout:15000,message:'Waiting for inbox preview: '+preview}).toBe(true);
   }
   try{
+    // Match the paired inventory's configured inbox without loading a live
+    // identity client. Contact selection is exercised by the contact journeys.
+    await page.addInitScript(()=>{window.google={accounts:{oauth2:{}}};});
     await page.goto('http://127.0.0.1:8734/static/app/');
     const input=page.getByRole('textbox',{name:'Message',exact:true});
     await expect(input).toBeVisible();
@@ -37,6 +40,7 @@ async function capture(name,[engine,width,height,deviceScaleFactor,keyboard]){
     await expect(header.getByTestId('profile-backdrop-image')).toBeVisible();
     await header.locator('img').evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
     await waitForInbox('Good morning');
+    if(width>=820)await expect(button('Import Google contacts')).toBeEnabled();
     await shot('01-history');
     const thread=page.getByTestId("chat-transcript");
     const pinned=page.getByTestId("chat-pinned-day");
