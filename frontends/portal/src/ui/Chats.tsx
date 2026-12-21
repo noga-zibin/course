@@ -262,6 +262,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
   const {height:windowHeight}=useWindowDimensions();
   const transcript=useRef<React.ComponentRef<typeof ScrollView>>(null),viewport=useRef<React.ComponentRef<typeof View>>(null);
   const scroll=useRef({nearBottom:true,y:0,height:0,first:''});
+  const followAttachment=useRef<string|null>(null);
   const sharedDraftRevealed=useRef(false);
   const sharedDraftFrame=useRef<number|null>(null);
   useEffect(()=>()=>{if(sharedDraftFrame.current!==null)cancelAnimationFrame(sharedDraftFrame.current);},[]);
@@ -344,6 +345,14 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     // The system share sheet and retry button bypass sendAttachments.
     // Follow the new bubble even when the sender was reading older messages.
     scroll.current.nearBottom=true;
+    followAttachment.current=item.id;
+    try{await deliverItem(item);}
+    catch(error){
+      if(followAttachment.current===item.id)followAttachment.current=null;
+      throw error;
+    }
+  };
+  const deliverItem=async(item:DraftItem)=>{
     if(item.text){
       await p.actions.queueChat(room.id,item.id,item.text);
     }else{
@@ -462,6 +471,15 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
       </Button>
     </View>;
   };
+  // Removing the preview resizes the viewport before the new bubble arrives.
+  // A delayed scroll event from that resize may report the previous end.
+  // Follow only our own send, once, when its draft or delivered row has size.
+  const revealAttachment=(id:string)=>{
+    if(followAttachment.current!==id)return;
+    followAttachment.current=null;
+    scroll.current.nearBottom=true;
+    transcript.current?.scrollToEnd({animated:false});
+  };
   const renderRow=(row:TranscriptRow,showTime:boolean)=>{
     const time=showTime?formatActivityTimestamp(row.stamp,p.locale,{style:'time'}):'';
     if(row.kind==='match')return <View style={[s.bubble,s.theirs]}>
@@ -472,7 +490,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     </View>;
     if(row.kind==='draft'){
       const item=row.draft;
-      return <View style={[s.bubble,s.mine]}>
+      return <View style={[s.bubble,s.mine]} onLayout={item.id===followAttachment.current?()=>revealAttachment(item.id):undefined}>
         <Copy selectable>{item.text}</Copy>
         <Copy small muted>{item.error||copyText(p.network?'Sending…':'Saved locally · waiting to sync')}</Copy>
         {!!item.error&&<Button compact secondary onPress={()=>run(()=>p.actions.removeChatDraft(item.id))}>{copyText('Remove')}</Button>}
@@ -483,7 +501,8 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     const message=i.kind==='text'&&i.text.split(/(https?:\/\/[^\s]+)/gi).map((part,index)=>/^https?:\/\//i.test(part)
       ? <Text accessibilityRole="link" key={index} onPress={()=>run(()=>Platform.OS!=='web'&&openPlayerUrl?openPlayerUrl(part):Linking.openURL(part))} style={{textDecorationLine:'underline'}}>{part}</Text>
       : part);
-    return <View collapsable={false} ref={view=>{if(view)bubbles.current.set(messageKey(i),view);else bubbles.current.delete(messageKey(i));}} style={[s.bubble,own?s.mine:s.theirs]}>
+    return <View collapsable={false} onLayout={own&&i.id===followAttachment.current?()=>revealAttachment(i.id):undefined}
+      ref={view=>{if(view)bubbles.current.set(messageKey(i),view);else bubbles.current.delete(messageKey(i));}} style={[s.bubble,own?s.mine:s.theirs]}>
         {group&&!own&&<PlayerName singleLine profile={sender} label={sender?.display_name||room.members[i.sender]}
           style={{fontSize:13,...(!sender?.name_color&&!sender?.name_effect&&{color:colors.blue})}}/>}
         {['photo','movie','file'].includes(i.kind)?<ChatAttachment name={i.text} kind={i.kind} url={p.baseUrl+path+'/attachments/'+encodeURIComponent(i.sender)+'/'+i.id}/>:
@@ -628,6 +647,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     <View ref={viewport} collapsable={false} style={fill?s.fill:{maxHeight:Math.max(120,Math.floor(windowHeight*0.40))}}>
     <ScrollView ref={transcript} testID="chat-transcript" style={fill?s.fill:undefined} contentContainerStyle={[s.timeline,fill&&s.fullTimeline]}
       nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
+      onScrollBeginDrag={()=>{followAttachment.current=null;}}
       onLayout={()=>{if(scroll.current.nearBottom)transcript.current?.scrollToEnd({animated:false});}}
       onScroll={({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>{
         scroll.current.y=contentOffset.y;
