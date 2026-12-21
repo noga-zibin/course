@@ -36,8 +36,14 @@ final class ChatTests: XCTestCase {
     // otherwise dark strip immediately below the Dynamic Island.
     private func bannerCoversChat(_ shot: XCUIScreenshot, _ name: String) -> Bool {
         guard profile == "iphone", name != "failure", !name.hasSuffix("-viewer"),
-              name != "06-video-controls", let frame = shot.image.cgImage,
-              frame.width == 1179,
+              name != "06-video-controls", let frame = shot.image.cgImage else { return false }
+        return bannerInHeader(frame)
+    }
+
+    private func bannerInHeader(_ frame: CGImage) -> Bool {
+        // XCTest rounds the 393pt screen down to 1178px on some simulators.
+        // Inspect the same strip across the widths accepted by check-matched.
+        guard abs(frame.width - 1179) <= 1,
               let band = frame.cropping(to: CGRect(x: 230, y: 165, width: 720, height: 21)),
               let gray = CGContext(data: nil, width: 32, height: 1, bitsPerComponent: 8,
                                    bytesPerRow: 32, space: CGColorSpaceCreateDeviceGray(),
@@ -45,6 +51,23 @@ final class ChatTests: XCTestCase {
               let bytes = gray.data?.assumingMemoryBound(to: UInt8.self) else { return false }
         gray.draw(band, in: CGRect(x: 0, y: 0, width: 32, height: 1))
         return (0..<32).filter { bytes[$0] >= 120 }.count >= 16
+    }
+
+    func testHeaderBannerAtRetinaWidths() throws {
+        for width in [1178, 1179, 1180] {
+            // Center the sampled band so CGContext's bottom-left origin
+            // and CGImage's top-left crop address the same rows.
+            let height = 165 * 2 + 21
+            let frame = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            frame.setFillColor(gray: 0, alpha: 1)
+            frame.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+            XCTAssertFalse(bannerInHeader(try XCTUnwrap(frame.makeImage())))
+            frame.setFillColor(gray: 0.8, alpha: 1)
+            frame.fill(CGRect(x: 230, y: 165, width: 720, height: 21))
+            XCTAssertTrue(bannerInHeader(try XCTUnwrap(frame.makeImage())))
+        }
     }
 
     // Save the full screen including the keyboard, safe areas and OS players.
