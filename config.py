@@ -321,16 +321,29 @@ class Config(_Section):
     # (server-side game API), so humans can watch the game unfold. 0 moves
     # immediately.
     computer_move_delay_seconds: float = 0.1
-def load_config(path: Path) -> Config:
-    """Raises [pydantic.ValidationError] if the file is invalid."""
-    config = Config.model_validate_json(path.read_bytes())
+
+
+def load_server(path: Path):
+    from game_platform.firebase_runtime import connect
+    data = path.read_bytes()
+    runtime = contacts = None
+    if b'"runtime_key"' in data:
+        runtime = connect(path)
+        config, contacts = runtime.settings()
+    else:
+        config = Config.model_validate_json(data)
     data_file = config.data_file.path.expanduser()
     if not data_file.is_absolute():
         data_file = path.parent / data_file
-    return config.model_copy(
+    resolved = config.model_copy(
         update={
             "data_file": config.data_file.model_copy(
                 update={"path": data_file.resolve()}
             )
         }
     )
+    return resolved, runtime, contacts
+
+
+def load_config(path: Path) -> Config:
+    return load_server(path)[0]

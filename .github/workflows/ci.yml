@@ -263,7 +263,6 @@ jobs:
           changed=0
           git diff --quiet --no-renames "$previous" "$target" -- . \
             ':(exclude).github/workflows/ci.yml' \
-            ':(exclude)deploy/sync_oauth_config.py' \
             ':(exclude)scripts/native-interactions/ios.sh' \
             ':(exclude,glob)scripts/native-interactions/InteractionTests/**' || changed=$?
           case "$changed" in
@@ -359,38 +358,9 @@ jobs:
             sudo find /opt/game-platform -maxdepth 1 -type f -user root -name "config.json*" -exec chmod 0600 {} +
           '
 
-      - name: Sync OAuth provider config
+      - name: Verify configured OAuth providers
         if: steps.revision.outputs.current == 'true'
-        env:
-          VM_HOST: ${{ secrets.GCP_VM_HOST }}
-          VM_USER: ${{ secrets.GCP_VM_USER }}
-          GH_OAUTH_SECRET: ${{ secrets.BUILDPLAY_GITHUB_OAUTH_SECRET }}
-          DC_OAUTH_SECRET: ${{ secrets.BUILDPLAY_DISCORD_OAUTH_SECRET }}
         run: |
-          if [ -z "$GH_OAUTH_SECRET" ] || [ -z "$DC_OAUTH_SECRET" ]; then
-            echo "Both OAuth secrets are required for production." >&2
-            exit 1
-          fi
-          python3 - <<'PYEOF' | ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" "sudo -n python3 /opt/game-platform/game_platform/deploy/sync_oauth_config.py"
-          import json, os, sys
-          payload = {
-              "github": {"client_id": "Ov23liKlSJYaqX0WodN3", "client_secret": os.environ["GH_OAUTH_SECRET"], "redirect_uri": "https://buildplay.fun/auth/oauth/github/callback"},
-              "discord": {"client_id": "1581052895367921766", "client_secret": os.environ["DC_OAUTH_SECRET"], "redirect_uri": "https://buildplay.fun/auth/oauth/discord/callback"},
-          }
-          json.dump(payload, sys.stdout)
-          PYEOF
-          ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" "sudo -n bash -s -- '$GITHUB_SHA'" <<'REMOTE'
-          set -euo pipefail
-          cd /opt/game-platform/game_platform
-          pending=/opt/game-platform/oauth-reload.pending
-          if [ -f "$pending" ]; then
-            test "$(git rev-parse HEAD)" = "$1"
-            bash deploy/prepare-startup.sh "$1"
-            systemctl reload-or-restart game-platform.service
-            systemctl is-active --quiet game-platform.service
-            rm -f "$pending"
-          fi
-          REMOTE
           deadline=$((SECONDS + 120))
           while [ "$SECONDS" -lt "$deadline" ]; do
             if curl --fail --silent --max-time 10 https://buildplay.fun/auth/config | grep -q '"github"' && \

@@ -12,7 +12,7 @@ import uvicorn
 
 from game_platform import metrics, observability
 from game_platform.api import create_app, preload_language_bundles, preload_legacy_catalog
-from game_platform.config import Config, load_config
+from game_platform.config import Config, load_server
 from game_platform.deploy.retain_portal_entry_scripts import ASSET_ARCHIVE
 from game_platform.json_file_store import JsonFileStore
 from game_platform.saving_store import SavingStore
@@ -143,7 +143,15 @@ def main() -> None:
         print(f'push.vapid_private_key: "{private_key}"')
         print(f"public key (served to browsers by /push/config): {public_key}")
         return
-    config = load_config(args.config) if args.config is not None else Config()
+    config, runtime, contacts = load_server(args.config) if args.config else (Config(), None, None)
+    if runtime:
+        if args.print_config:
+            parser.error("Private Firebase settings cannot be printed")
+        # The supervisor can still carry the pre-migration environment during a rolling reload.
+        for key in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"):
+            os.environ.pop(key, None)
+        revision, _ = runtime.hydrate()
+        logger.info("Loaded Firebase reference %s", revision)
     if args.ram_write_back and not (
         config.firestore.enabled and os.environ.get("FIRESTORE_EMULATOR_HOST")
     ):
@@ -234,7 +242,7 @@ def main() -> None:
             platform_class = ScalablePlatform
         platform = platform_class(
             store=store,
-            trusted_reporter_contacts=configured_reporter_contacts(args.config),
+            trusted_reporter_contacts=contacts if contacts is not None else configured_reporter_contacts(args.config),
             check_game_schemas=prepared is None,
             push_notifier=push_notifier,
             max_push_subscriptions_per_user=push_config.max_subscriptions_per_user,

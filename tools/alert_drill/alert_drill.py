@@ -34,7 +34,7 @@ import urllib.request
 from pathlib import Path
 
 ADMIN_ORIGIN = "http://127.0.0.1:8003"
-SERVER_CONFIG = Path("/opt/game-platform/config.json")
+SERVER_CONFIG = Path("/run/buildplay-review/admin.json")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 USERS_FILE = Path("alert_drill_users.jsonl")
 DEFAULT_STAGES = "10x60,45x90,150x90"  # quiet, a surge (email), a flood (page)
