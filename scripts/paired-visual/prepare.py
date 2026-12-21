@@ -29,11 +29,6 @@ cases = cases[:start]+cases[end:]
 icon = Image.new('RGBA',(32,32))
 for rect in [(2,13,29,18),(13,2,18,29)]:
     ImageDraw.Draw(icon).rectangle(rect,fill='#79eac2')
-# A configured web client offers Google import beside the native address book
-# equivalent. web.cjs supplies the offline identity SDK readiness marker.
-chat_context='account:guest?null:p.account,actions,myMatches:[match],'
-assert cases.count(chat_context)==1
-cases=cases.replace(chat_context,chat_context+"authConfig:{google_client_id:'visual-fixture'},")
 # Simulate a connection loss after the user has opened the confirmation.
 cases = cases.replace('function EdgeState({mode,p,match}){', '''function EdgeState({mode,p,match}){
   const [online,setOnline]=React.useState(true);
@@ -88,7 +83,15 @@ for animal in ('ant','bat'):
 (portal/'pairedCases.tsx').write_text('\n'.join(imports)+"""
 import {Dimensions,Platform} from 'react-native';
 export function createCases(state){
-"""+cases+"\nreturn Cases;\n}\n")
+"""+cases+"""
+  // Configure this instance before rendering. ChatState inherits context.p
+  // through PlatformState, independently of how it builds the room roster.
+  if(state.startsWith('platform-chat-')){
+    Object.assign(context.p,{authConfig:{google_client_id:'visual-fixture'}});
+  }
+  return Cases;
+}
+""")
 # Register the actual press callbacks. The visual client does not simulate
 # operating system input. The separate chat journeys exercise real keyboards.
 for name in ['components','Daily','Badges','ContactSelection','AccountDialog','Store','Chats','screens','AvatarPicker','GameSearch','MatchReactions','Analytics','GameVote']:

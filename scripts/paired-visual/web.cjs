@@ -1,4 +1,4 @@
-const {webkit}=require('@playwright/test');
+const {webkit,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
 (async()=>{
@@ -48,8 +48,18 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
         const result=await page.evaluate(i=>globalThis.pairedShow(i),index);
         console.log(index,key,result.failure||'OK');
         if(result.key!==key||result.failure)errors.push(result);
-        if(key==='platform-chat-games'){
-          await page.getByText('Game suggestions unavailable',{exact:true}).waitFor({state:'visible'});
+        try{
+          if(key==='platform-chat-inbox'){
+            const contacts=page.getByRole('button',{name:'Import Google contacts',exact:true});
+            await expect(contacts).toBeVisible();
+            await expect(contacts).toBeEnabled();
+          }
+          if(key==='platform-chat-games'){
+            await page.getByText('Game suggestions unavailable',{exact:true}).waitFor({state:'visible'});
+          }
+        }catch(error){
+          // Keep the failed checkpoint and the rest of the inventory.
+          report(error.message);
         }
         await page.screenshot({animations:'disabled',caret:'hide',path:'shots/'+String(index).padStart(3,'0')+'.png',timeout:9000});
       }
