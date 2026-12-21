@@ -57,16 +57,24 @@ test('host controls and the offline starter game retain all eight languages with
       await page.setViewportSize(size);
       for(const name of names){const label=page.getByText(name,{exact:true});await expect(label).toHaveText(name);await expect.poll(async()=>{const box=(await label.boundingBox())!;return box.x>=-1&&box.x+box.width<=size.width+1;}).toBe(true);}
       // Different languages can have nearly identical drawer geometry.
+      await expect(page.getByTestId('header-chats')).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath(`menu-${locale}-${size.width}x${size.height}.png`)});
       if(size.width===320&&(locale==='ar'||locale==='en')){
-        for(const name of names){
+        for(const [index,name] of names.entries()){
           const label=page.getByText(name,{exact:true});
           await label.scrollIntoViewIfNeeded();
           await expect(label).toBeInViewport({ratio:1});
+          await page.screenshot({path:info.outputPath(`roster-${locale}-${index}.png`)});
         }
+      }
+      if(locale==='ar'||locale==='en'){
         // The copy action can wrap onto a separate line below the roster.
         await showFully(page.getByRole('button',{name:copy('Copy code',locale),exact:true}));
         await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath(`match-code-${locale}-${size.width}.png`)});
+        // Resizing preserves the drawer scroll offset. Return to navigation
+        // so the next size doesn't start halfway through a player's name.
+        await showFully(page.getByTestId('header-chats'));
       }
     }
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
