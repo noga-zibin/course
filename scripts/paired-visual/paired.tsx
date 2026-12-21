@@ -192,6 +192,17 @@ export default function Paired(){
         for(const command of commands){
           await activate(command);
           await delay(220);
+          if(state==='platform-edge-analytics'&&command==='Break down by*'){
+            // UIKit can present the menu after its choices have registered.
+            // Selecting Country before presentation can strand the old sheet.
+            await waitForLayout(()=>registered('Country')&&registered('Close dialog'),'breakdown choices');
+            await waitForDialogs();
+          }
+          if(state==='platform-edge-analytics'&&command==='Country'){
+            await waitForLayout(()=>registered('Break down by · Country')&&!registered('Close dialog'),
+              'country breakdown with the menu closed');
+            if(Platform.OS==='ios')await delay(380);
+          }
           if(state==='leaders'&&command==='Friends')await waitForLayout(
             ()=>ranks.friends.join(',')==='0,sample,3','filtered friends in ranking order');
           if(state==='shop'&&command==='Preview: Ant'){

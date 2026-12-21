@@ -151,7 +151,10 @@ final class ChatTests: XCTestCase {
         capture("03-sent")
 
         stage()
-        capture("04-preview")
+        // The draft mounts while Menu can still show its pressed background.
+        let menu = require(element("Menu"))
+        XCTAssertTrue(menu.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        capture("04-preview", settle: 2.2)
         let photo = sendAttachment("Open photo", preview: "Photo")
         capture("05-photo")
         tap(photo)
