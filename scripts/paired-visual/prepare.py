@@ -347,6 +347,13 @@ path.write_text(data.replace(notice,'''<View onLayout={event=>{
     if(error && width>0 && height>0)globalThis.reviewNotice=message;
   }} role={role} style={[styles.notice,'''))
 # Wait for populated inbox rows and the conversation's own scroll view.
+# The inbox preview and the player's public appearance resolve separately.
+path=portal/'src/ui/PlayerIdentity.tsx'
+data=path.read_text()
+avatar='<Image testID="player-picture"'
+assert data.count(avatar)==1
+path.write_text(data.replace(avatar,avatar+' onLoad={globalThis.reviewProfile(presence,profile)}'))
+
 path=portal/'src/ui/Chats.tsx'
 data=path.read_text()
 assert data.count('testID="chat-transcript"')==1

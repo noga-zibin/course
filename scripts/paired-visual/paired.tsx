@@ -111,6 +111,10 @@ export default function Paired(){
         globalThis.reviewIdentity=null;
         globalThis.reviewCallControls=height=>{callControls=height>8;};
         globalThis.reviewThread=false;
+        let peerReady=false;
+        globalThis.reviewProfile=(id,profile)=>()=>{
+          if(id==='peer'&&profile?.frame==='frame-tide'&&profile?.name_effect==='effect-sunset')peerReady=true;
+        };
         globalThis.reviewPreviews=new Set();
         globalThis.reviewReactions=new Set();
         globalThis.reviewNotice=null;
@@ -120,6 +124,7 @@ export default function Paired(){
         // Let effects register controls before the first command. Keep all
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length)await delay(100);
+        if(state==='guest')await waitForLayout(()=>registered('Log in'),'guest daily panel');
         if(state==='ready'||state==='claimed'){
           await waitForLayout(()=>registered('daily-seed-play')&&registered('daily-badge')&&
             registered('Claim')===(state==='ready')&&claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
@@ -166,7 +171,7 @@ export default function Paired(){
             registered('Share result')===(state==='today-ranked'),'daily challenge and result');
         }
         if(state==='messages')await waitForLayout(
-          ()=>globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews');
+          ()=>peerReady&&globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews and the equipped profile');
         if(state==='platform-reactions')await waitForLayout(
           ()=>globalThis.reviewReactions.size===3,'all three reaction chips');
         if(state==='leaders')await waitForLayout(
@@ -294,7 +299,7 @@ export default function Paired(){
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
         if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:
-          state.startsWith('platform-chat-')||state.startsWith('calls')||key==='platform-edge-stakes'||['messages','thread','group','contacts'].includes(state)||
+          state.startsWith('platform-chat-')||state.startsWith('calls')||key==='platform-edge-stakes'||state==='guest'||['messages','thread','group','contacts'].includes(state)||
           commands.includes('game-vote-down')||commands.includes('Select all')?1250:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');
