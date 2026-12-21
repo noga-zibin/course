@@ -430,13 +430,24 @@ def normalize_path(path: str, route: str | None = None) -> str:
     return "/".join("{id}" if _ID_SEGMENT.match(part) else part for part in path.split("/"))
 
 
+def _read_rss() -> int | None:
+    """Process resident bytes, without reading machine-wide memory for every request."""
+    try:
+        status = Path("/proc/self/status").read_text()
+        match = re.search(r"VmRSS:\s+(\d+) kB", status)
+        return int(match.group(1)) * 1024 if match else None
+    except (OSError, ValueError):
+        return None
+
+
 def read_memory() -> tuple[int, int] | None:
     """(this process's resident memory, the machine's total memory) in bytes, or None
     where /proc isn't available (not Linux)."""
+    rss = _read_rss()
+    if rss is None:
+        return None
     try:
-        status = Path("/proc/self/status").read_text()
         meminfo = Path("/proc/meminfo").read_text()
-        rss = int(re.search(r"VmRSS:\s+(\d+) kB", status).group(1)) * 1024  # type: ignore[union-attr]
         total = int(re.search(r"MemTotal:\s+(\d+) kB", meminfo).group(1)) * 1024  # type: ignore[union-attr]
         return rss, total
     except (OSError, AttributeError, ValueError):
@@ -1365,13 +1376,15 @@ class RequestLogMiddleware:
             return info
 
         scope.setdefault("state", {})["request_id"] = request_id
-        id_token = REQUEST_ID.set(request_id)
-        client_token = CLIENT.set(client)
         arrived_at = time.time()
         started_cpu = time.process_time()
-        memory_before = read_memory()
+        # Even procfs reads can stall. Include this wait in Server-Timing and
+        # skip it altogether for assets that have no API_CALL record.
+        log_call = not path.startswith("/static") and path != "/favicon.ico"
+        memory_before = await asyncio.to_thread(_read_rss) if log_call else None
+        id_token = REQUEST_ID.set(request_id)
+        client_token = CLIENT.set(client)
         begin_call_stats(request_id)
-        started = time.perf_counter()
         monitor.request_started(
             {"request_id": request_id, "method": method, "path": path, "client": client,
              "query": redact_query(query), "user_id": headers.get("x-user-id"),
@@ -1443,30 +1456,45 @@ class RequestLogMiddleware:
             wait_ms = scope.get("state", {}).get("long_poll_wait_ms", 0)
             service_ms = max(0, duration_ms - wait_ms)
             monitor.request_finished(request_id, status or 500, service_ms, route=route)
-            self._log_api_call(
-                config,
-                request_id=request_id,
-                method=method,
-                path=path,
-                query=query,
-                headers=headers,
-                scope=scope,
-                client=client,
-                status=status or 500,
-                duration_ms=duration_ms,
-                started_cpu=started_cpu,
-                arrived_at=arrived_at,
-                request_body=body,
-                request_size=body_size,
-                response_body=response_body,
-                response_size=response_size,
-                response_headers=response_headers,
-                memory_before=memory_before,
-                crashed=crashed,
-            )
-            self._log_if_noteworthy(monitor, status, service_ms, describe, crashed=crashed)
-            REQUEST_ID.reset(id_token)
-            CLIENT.reset(client_token)
+            stats = end_call_stats(request_id)
+            sent_at = time.time()
+            cpu_s = time.process_time() - started_cpu
+
+            def write_logs() -> None:
+                if log_call:
+                    self._log_api_call(
+                        config,
+                        request_id=request_id,
+                        method=method,
+                        path=path,
+                        query=query,
+                        headers=headers,
+                        scope=scope,
+                        client=client,
+                        status=status or 500,
+                        duration_ms=duration_ms,
+                        cpu_s=cpu_s,
+                        arrived_at=arrived_at,
+                        sent_at=sent_at,
+                        stats=stats,
+                        request_body=body,
+                        request_size=body_size,
+                        response_body=response_body,
+                        response_size=response_size,
+                        response_headers=response_headers,
+                        memory_before=memory_before,
+                        crashed=crashed,
+                    )
+                self._log_if_noteworthy(monitor, status, service_ms, describe, crashed=crashed)
+
+            try:
+                # Propagate request context to the worker and await the flush.
+                # A blocked log stream must not hold up other connections.
+                if log_call or status >= 500 or service_ms >= config.slow_request_ms:
+                    await asyncio.to_thread(write_logs)
+            finally:
+                REQUEST_ID.reset(id_token)
+                CLIENT.reset(client_token)
 
     @staticmethod
     def _log_api_call(
@@ -1481,14 +1509,16 @@ class RequestLogMiddleware:
         client: str | None,
         status: int,
         duration_ms: float,
-        started_cpu: float,
+        cpu_s: float,
         arrived_at: float,
+        sent_at: float,
+        stats: ExternalCallStats | None,
         request_body: bytearray,
         request_size: int,
         response_body: bytearray,
         response_size: int,
         response_headers: dict[str, str],
-        memory_before: tuple[int, int] | None,
+        memory_before: int | None,
         crashed: bool,
     ) -> None:
         """One JSON line at the end of every API call (see the class docstring).
@@ -1500,7 +1530,6 @@ class RequestLogMiddleware:
         (passwords, tokens and codes never land in logs) and capped at
         max_logged_body_bytes.
         """
-        stats = end_call_stats(request_id)
         route = scope.get("route")
         template = getattr(route, "path", None) or path
         if template.startswith("/static") or template in {
@@ -1509,7 +1538,7 @@ class RequestLogMiddleware:
             return
         template = re.sub(r"\{([^}]+)\}", r"<\1>", template)
         endpoint = scope.get("endpoint")
-        memory_after = read_memory()
+        memory_after = _read_rss()
         record: dict[str, Any] = {
             "method": method,
             "route": template,
@@ -1522,18 +1551,18 @@ class RequestLogMiddleware:
             "result": "ok" if 200 <= status < 400 else "error",
             "crashed": crashed,
             "request_arrived_at": _iso_time(arrived_at),
-            "response_sent_at": _iso_time(time.time()),
+            "response_sent_at": _iso_time(sent_at),
             "duration_s": round(duration_ms / 1000, 3),
             "duration_ms": round(duration_ms),
-            "cpu_s": round(time.process_time() - started_cpu, 3),
+            "cpu_s": round(cpu_s, 3),
             "request_bytes": request_size,
             "response_bytes": response_size,
             "external_calls": stats.snapshot() if stats is not None else {},
         }
         if memory_before is not None and memory_after is not None:
-            record["memory_rss_before_bytes"] = memory_before[0]
-            record["memory_rss_after_bytes"] = memory_after[0]
-            record["memory_rss_delta_bytes"] = memory_after[0] - memory_before[0]
+            record["memory_rss_before_bytes"] = memory_before
+            record["memory_rss_after_bytes"] = memory_after
+            record["memory_rss_delta_bytes"] = memory_after - memory_before
         keep_bodies = not _omit_request_bodies(scope)
         if keep_bodies and request_body:
             record["request_body"] = RequestLogMiddleware._body_for_log(

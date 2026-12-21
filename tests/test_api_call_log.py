@@ -1,11 +1,14 @@
 """The per-call API_CALL log line: every API call, with its route template,
 result, timings, sizes, bodies and external-service calls."""
 
+import asyncio
 import json
 import logging
+import threading
 
 import pytest
 
+from game_platform import observability
 from game_platform.observability import (
     REQUEST_ID,
     begin_call_stats,
@@ -27,6 +30,57 @@ def _api_calls(caplog) -> list[dict]:
 @pytest.fixture(autouse=True)
 def _capture_api_calls(caplog):
     caplog.set_level(logging.INFO, logger="game_platform.events")
+
+
+def test_request_diagnostics_do_not_block_the_event_loop(monkeypatch, caplog):
+    loop_thread = threading.get_ident()
+    reads = []
+    writes = []
+    original_info = observability.logger.info
+
+    def read_rss():
+        reads.append(threading.get_ident())
+        return 1024 * len(reads)
+
+    def info(*args, **kwargs):
+        writes.append((threading.get_ident(), REQUEST_ID.get()))
+        original_info(*args, **kwargs)
+
+    monkeypatch.setattr(observability, "_read_rss", read_rss)
+    monkeypatch.setattr(observability.logger, "info", info)
+
+    async def app(scope, receive, send):
+        assert threading.get_ident() == loop_thread
+        with timed_external("fixture"):
+            await send({"type": "http.response.start", "status": 200})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            assert dict(message["headers"])[b"server-timing"].startswith(b"app;dur=")
+
+    async def run():
+        monitor = observability.Monitor()
+        middleware = observability.RequestLogMiddleware(app, monitor=lambda: monitor)
+        for path in ("/", "/static/app/main.js", "/favicon.ico"):
+            scope = {"type": "http", "method": "GET", "path": path}
+            await middleware(scope, receive, send)
+            assert REQUEST_ID.get() is None
+            assert end_call_stats(scope["state"]["request_id"]) is None
+
+    asyncio.run(run())
+    [call] = _api_calls(caplog)
+    assert len(reads) == 2 and loop_thread not in reads
+    [(writer, request_id)] = writes
+    assert writer != loop_thread
+    assert request_id == call["request_id"]
+    assert call["external_calls"]["fixture"]["calls"] == 1
+    assert call["memory_rss_before_bytes"] == 1024
+    assert call["memory_rss_after_bytes"] == 2048
+    assert call["memory_rss_delta_bytes"] == 1024
 
 
 def test_every_api_call_is_logged_with_its_route_template(api: Api, caplog):
