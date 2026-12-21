@@ -12,7 +12,13 @@ result="$work/conversation.xcresult"
 status=0
 xcodebuild -project "$work/ChatJourney.xcodeproj" -scheme ChatJourney -configuration Release \
   -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$work/build" \
-  -parallel-testing-enabled NO -resultBundlePath "$result" test | tee "$work/xctest.log" || status=$?
+  -parallel-testing-enabled NO -resultBundlePath "$result" test 2>&1 | tee "$work/xctest.log" || status=$?
+if (( status != 0 )); then
+  # The job log stays unavailable while the paired inventory runs. Ship
+  # just the test errors with the frames, even if attachment export fails.
+  grep -E 'ChatTests\.swift:[0-9]+(:[0-9]+)?: error:|error: -\[ChatTests\.ChatTests testConversation\]' \
+    "$work/xctest.log" > shots/xctest-errors.log || true
+fi
 if [[ $DEVICE == wide ]]; then
   grep -E 'CHAT_LANDSCAPE_LEFT sendX=[0-9]+' "$work/xctest.log" > shots/xctest-layout.log || true
 fi

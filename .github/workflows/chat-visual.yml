@@ -183,6 +183,7 @@ jobs:
             shots/**/*.png
             shots/**/maestro.log
             shots/**/xctest-layout.log
+            shots/**/xctest-errors.log
             shots/**/device-logcat.txt
             debug/**/*.png
             debug/**/maestro.log
