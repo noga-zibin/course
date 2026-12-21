@@ -1017,6 +1017,11 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await expect(page.getByTestId('walkthrough-text')).toBeInViewport({ratio:1});
   await expect(next).toBeEnabled();
   await next.click().then(()=>expectPaintedMarks(page,1,stage));
+  // Centering the mark on a tall board scrolls the explanation offscreen.
+  await showFully(next);
+  await expect(page.getByTestId('walkthrough-text')).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('walkthrough-position')).toContainText('Step 2 of');
+  await page.screenshot({path:info.outputPath('daily-first-move-caption.png')});
   await showFully(stage.getByRole('img',{name:'X',exact:true}));
   await page.screenshot({path:info.outputPath('daily-walkthrough-first-move.png')});
   await showFully(page.getByTestId('walkthrough-exit'));

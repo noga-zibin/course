@@ -455,6 +455,7 @@ test('first confirmed turn handoff asks once and profile controls register and d
   await expect(previews).toBeInViewport({ratio:1});
   await previews.click();
   await expect(previews).not.toBeChecked();
+  await page.screenshot({path:info.outputPath('previews-hidden.png')});
   const toggle=page.getByRole('switch',{name:'Push notifications',exact:true});await expect(toggle).toBeChecked();
   await toggle.click();await expect(toggle).not.toBeChecked();
   await expect(page.getByText('Push notifications are off for your account.',{exact:true})).toBeInViewport({ratio:1});
@@ -462,6 +463,7 @@ test('first confirmed turn handoff asks once and profile controls register and d
   await toggle.click();await expect(toggle).toBeChecked();await expect(page.getByText('Enabled on this device',{exact:true})).toBeVisible();
   await expect(page.getByText('Enabled on this device',{exact:true})).toBeInViewport({ratio:1});
   await expect(previews).not.toBeChecked();
+  await page.screenshot({path:info.outputPath('registered-without-previews.png')});
   await previews.click();
   await expect(previews).toBeChecked();
   await page.screenshot({path:info.outputPath('previews-restored.png')});
@@ -470,6 +472,7 @@ test('first confirmed turn handoff asks once and profile controls register and d
   await toggle.click();await expect(toggle).not.toBeChecked();
   await expect(page.getByText('Push notifications are off for your account.',{exact:true})).toBeInViewport({ratio:1});
   await expect.poll(async()=>(await (await request.get('/push/subscriptions',{headers:headers(alice)})).json()).length).toBe(0);
+  await page.screenshot({path:info.outputPath('unregistered-with-previews.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.reload().then(()=>expectPaintedMarks(page,3));
   await expect(page.getByTestId('history-status')).toHaveText(`Waiting for ${bob.display_name}`);

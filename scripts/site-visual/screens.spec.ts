@@ -434,7 +434,7 @@ test('Build history, game link, delete confirmation, detailed response and attac
   await expect(gameLink).toBeInViewport({ratio:1});
 });
 
-test('avatar picker loads distinct artwork, saves a choice and shows it after reload',async({page,request})=>{
+test('avatar picker loads distinct artwork, saves a choice and shows it after reload',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Avatar owner')));
   await stubDailyChallenge(page,'not_played');
   await page.route('**/v2/games/carousels',route=>route.fulfill({json:[]}));
@@ -478,10 +478,14 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       await expect(choice(i===1?0:1)).toHaveAccessibleName('Current picture');
       await picker.scrollIntoViewIfNeeded();
       await expect(picker).toBeInViewport({ratio:1});
-      if(i===1)await choice(1).click();
+      if(i===1){
+        await page.screenshot({path:info.outputPath('avatar-before-selection.png')});
+        await choice(1).click();
+      }
       await expect(choice(1)).toHaveAccessibleName('Current picture');
       await choice(1).scrollIntoViewIfNeeded();
       await expect(choice(1)).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(i===1?'avatar-selected.png':'avatar-restored.png')});
       if(i===2){
         const rules=page.getByRole('button',{name:'Community rules',exact:true});
         await showFully(rules);

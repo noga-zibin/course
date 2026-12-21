@@ -136,6 +136,7 @@ test('Portal waits for consent, remembers it and removes queued reports on withd
   await page.screenshot({path:info.outputPath('automatic-reports-enabled.png')});
   await withdraw.click().then(()=>showFully(allow));
   await expect(withdraw).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('automatic-reports-withdrawn.png')});
   await expect(allow).toBeVisible();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.evaluate(()=>window.dispatchEvent(new ErrorEvent('error',{message:'After withdrawal',lineno:1,colno:10})));
