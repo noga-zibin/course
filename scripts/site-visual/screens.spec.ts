@@ -583,3 +583,39 @@ test('public profile badge limit, removal and replacement',async({page,request,b
   await expect(panel.getByText(/🏆 First victory/)).toHaveCount(0);
   await expect(panel.getByText(/🕹️ Regular/)).toBeInViewport({ratio:1});
 });
+
+test('a rejected report keeps its draft and can be resent without the image',async({page,baseURL})=>{
+  if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
+  const submissions:{text:string;image:boolean}[]=[];
+  const error='Screenshot too large. Remove it and send the report again.';
+  await page.route('**/bug-reports',route=>{
+    const {text,screenshot,automatic}=route.request().postDataJSON();
+    if(automatic)return route.fulfill({status:201,json:{id:'automatic',status:'open'}});
+    submissions.push({text,image:!!screenshot});
+    return screenshot?route.fulfill({status:413,json:{detail:error}}):
+      route.fulfill({status:201,json:{id:'retry',status:'open'}});
+  });
+  await page.goto('/portal');
+  const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  await login.getByTestId('bug-report-button').click();
+  const report=page.getByRole('dialog',{name:'Report a bug or feature request',exact:true});
+  const description=report.getByRole('textbox',{name:'Bug or feature request'});
+  const button=(name:string)=>report.getByRole('button',{name,exact:true});
+  const send=async()=>{
+    await button('Send report').click();
+    await button('Allow and send').click();
+  };
+  const text='The sign-in button stopped responding.';
+  await description.fill(text);
+  await send();
+  await expect(report.getByText(error,{exact:true})).toBeInViewport({ratio:1});
+  await expect(description).toHaveValue(text);
+  await expect(button('Send report')).toBeInViewport({ratio:1});
+  await button('Remove screenshot').click();
+  await expect(button('Restore screenshot')).toBeVisible();
+  await send();
+  await expect(report.getByText('Thanks! Your report was sent.')).toBeInViewport({ratio:1});
+  expect(submissions).toEqual([{text,image:true},{text,image:false}]);
+  await button('Close').click();
+  await expect(login).toBeVisible();
+});
