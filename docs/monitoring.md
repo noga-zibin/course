@@ -319,3 +319,21 @@ Do this once after setup, and whenever you change thresholds. Tell the people wh
   real test of it.
 - Only one VM is watched, and the log file lives on that VM: if the disk is lost, so are the logs that were
   not yet shipped. Cloud Logging keeps the shipped ones.
+
+## Resource limits in the daily review
+
+Cloud Logging entries with severity ERROR and event `resource_limit` are
+included in the daily server error review. Group them by `rule` and sum
+`occurrences`. A first hit is logged immediately. Repeats are counted
+in a single process-wide one-minute window and flushed at normal exit.
+A crash can lose unflushed repeat counts. Client queue pressure is reported
+on the next scheduled request and is untrusted telemetry. A device that
+cannot reach the server cannot deliver this signal.
+
+The rules cover admission, request and batch sizes, timeouts, chat and
+account storage, cache saturation, write failures, signal budgets, scratch
+and sandbox limits. Cache eviction or a rejected request can be expected
+under pressure. Investigate the source and user impact before changing a
+budget. Check storage integrity, backup and cleanup failures promptly.
+The review runs from its own installed checkout. Keep that checkout's
+`ops/monitoring/server-error-review.py` and instructions current.
