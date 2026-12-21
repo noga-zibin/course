@@ -55,7 +55,8 @@ export function services(state){
       if(state.endsWith('-failed'))throw Error('Unable to send. Please try again.');
       return state.endsWith('-queued')?null:{id:'sample-123'};
     },
-    dailySeedToday:async()=>({date,game_id:'bundled-tictactoe',game_version:1,game_name:starter.name,
+    // This bundled challenge has no cover asset on the fixture server.
+    dailySeedToday:async()=>({date,game_id:'bundled-tictactoe',game_version:1,game_name:starter.name,has_cover:false,
       seed:123,prize_pool_tokens:60,prizes:[30,20,10],status,participants:standings.length,reset_at:'2026-12-20T05:00:00Z',
       attempt_match_id:status==='not_played'?null:'sample-attempt',
       result:status==='ranked'?result:null,streak:{current:3,best:6}}),

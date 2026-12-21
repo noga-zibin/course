@@ -12,8 +12,22 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
       // The contact chooser scenarios supply in-memory names directly.
       await context.addInitScript(()=>{window.google={accounts:{oauth2:{}}};});
       const page=await context.newPage();
-      page.on('pageerror',error=>console.warn(error.message));
-      await page.goto('http://127.0.0.1:8734/static/app/');
+      const origin='http://127.0.0.1:8734';
+      const errors=[];
+      let current='startup';
+      // A fallback can look exactly like its reference when a fixture asset
+      // goes missing. Preserve every later screen and record the failure.
+      function report(failure){
+        console.warn(current,failure);
+        errors.push({key:current,failure});
+      }
+      page.on('pageerror',error=>report(error.message||error.name));
+      page.on('response',response=>{
+        if(response.status()<400)return;
+        const url=new URL(response.url());
+        if(url.origin===origin)report('HTTP '+response.status()+' '+url.pathname);
+      });
+      await page.goto(origin+'/static/app/');
       await page.waitForFunction(()=>typeof globalThis.pairedShow==='function');
       await page.addStyleTag({content:`
         [role="progressbar"], [role="progressbar"] *, [data-testid="loading-spinner"] * {
@@ -21,8 +35,8 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
         }
       `});
       fs.mkdirSync('shots',{recursive:true});
-      const errors=[];
       for(const [index,key] of keys.entries()){
+        current=key;
         if(key.startsWith('reader-')){
           const reader=await context.newPage();
           await reader.route('**/*',route=>route.abort());
