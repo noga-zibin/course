@@ -101,6 +101,7 @@ test('Build remembers approval across conversations on this device until withdra
   await other.getByRole('button',{name:'Start conversation',exact:true}).click();
   await showFully(other.getByRole('button',{name:'Allow and send',exact:true}));
   await expect(other.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});
+  await other.screenshot({path:info.outputPath('build-other-account-consent.png')});
   await other.close();
 
   await page.reload();
@@ -120,6 +121,7 @@ test('Build remembers approval across conversations on this device until withdra
   await draft.scrollIntoViewIfNeeded();
   await expect(draft).toHaveValue('Show the move number.');
   await expect(draft).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('build-retained-draft.png')});
   for(const text of ['Use larger text on the board.','Show shorter move descriptions.']){
     const previous=page.getByText(text,{exact:true});
     await showFully(page.getByRole('button',{name:'Delete conversation: '+text,exact:true}));

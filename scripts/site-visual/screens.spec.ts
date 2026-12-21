@@ -606,7 +606,7 @@ test('public profile badge limit, removal and replacement',async({page,request,b
   await page.screenshot({path:info.outputPath('badge-showcase.png')});
 });
 
-test('a rejected report keeps its draft and can be resent without the image',async({page,baseURL})=>{
+test('a rejected report keeps its draft and can be resent without the image',async({page,baseURL},info)=>{
   if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
   const submissions:{text:string;image:boolean}[]=[];
   const error='Screenshot too large. Remove it and send the report again.';
@@ -625,7 +625,11 @@ test('a rejected report keeps its draft and can be resent without the image',asy
   const button=(name:string)=>report.getByRole('button',{name,exact:true});
   const send=async()=>{
     await button('Send report').click();
-    await button('Allow and send').click();
+    const confirm=button('Allow and send');
+    await expect(confirm).toBeInViewport({ratio:1});
+    await expect(button('Cancel')).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`report-consent-${submissions.length}.png`)});
+    await confirm.click();
   };
   const text='The sign-in button stopped responding.';
   await description.fill(text);
@@ -637,6 +641,7 @@ test('a rejected report keeps its draft and can be resent without the image',asy
   await expect(button('Restore screenshot')).toBeVisible();
   await expect(report.getByText(error,{exact:true})).toHaveCount(0);
   await expect(description).toHaveValue(text);
+  await page.screenshot({path:info.outputPath('report-without-screenshot.png')});
   await send();
   await expect(report.getByText('Thanks! Your report was sent.')).toBeInViewport({ratio:1});
   expect(submissions).toEqual([{text,image:true},{text,image:false}]);

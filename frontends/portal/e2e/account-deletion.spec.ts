@@ -102,6 +102,7 @@ test('a saved request and its confirmation remain isolated to the selected accou
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
   await showConfirmation(dialog);
   await expect(dialog.getByTestId('account-deletion-confirmation')).toBeVisible();
+  await page.screenshot({path:info.outputPath('second-account-confirmation.png')});
   await logoutAndSignIn(page,alice);
   await expect(dialog).toHaveCount(0).then(()=>waitForAccountCatalog(page));dialog=await openAccount(page);
   const aliceName=dialog.getByRole('heading',{name:alice.display_name,exact:true});
@@ -110,6 +111,7 @@ test('a saved request and its confirmation remain isolated to the selected accou
   await expect(dialog.getByTestId('account-deletion-status')).toBeVisible();
   await expect(dialog.getByTestId('account-deletion-confirmation')).toHaveCount(0);
   await expect(dialog.getByRole('button',{name:'Undo account deletion',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('returning-account-request.png')});
   expect((await profile(request,bob)).deletion_scheduled_at).toBeNull();
   const undone=deletionResponse(page,'DELETE');await dialog.getByRole('button',{name:'Undo account deletion',exact:true}).click();expect((await undone).status()).toBe(200);
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
@@ -117,6 +119,7 @@ test('a saved request and its confirmation remain isolated to the selected accou
   await page.screenshot({path:info.outputPath('deletion-undone.png')});
   await centerPanel(aliceName);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('restored-account-identity.png')});
   expect((await profile(request,alice)).deletion_scheduled_at).toBeNull();
 });
 
