@@ -528,8 +528,12 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
       await page.screenshot({path:info.outputPath(i===1?'avatar-selected.png':'avatar-restored.png')});
       if(i===2){
         const rules=page.getByRole('button',{name:'Community rules',exact:true});
-        await showFully(rules);
+        // Storage now follows the links. Centering the last link scrolls
+        // the restored grid offscreen. Keep both ends of the view in shot.
+        await rules.evaluate(node=>node.scrollIntoView({block:'end',behavior:'instant'}));
+        await expect(rules).toBeInViewport({ratio:1});
         await expect(picker).toBeInViewport({ratio:1});
+        await page.screenshot({path:info.outputPath('avatar-restored-with-links.png')});
       }
     }
   }
