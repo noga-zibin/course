@@ -310,6 +310,18 @@ for relative in ['src/ui/CosmeticName.tsx','src/ui/CosmeticFrame.tsx','src/game/
     assert 'AccessibilityInfo.isReduceMotionEnabled()' in data
     path.write_text(data.replace('AccessibilityInfo.isReduceMotionEnabled()', 'Promise.resolve(true)'))
 
+# Observe the committed walkthrough state, without changing its navigation.
+path=portal/'src/ui/Walkthrough.tsx'
+data=path.read_text()
+marker="  const finished = current?.isLast && current.status === 'over';"
+assert data.count(marker)==1
+path.write_text(data.replace(marker,marker+'''
+  useEffect(()=>{
+    if(current&&!busy&&!animating)globalThis.reviewWalkthrough({
+      step:current.index+1,move:current.moveCount,finished,speed
+    });
+  },[current,busy,animating,speed,finished]);'''))
+
 # Confirm that both account choices decoded before capturing their frames.
 path=portal/'src/ui/AvatarPicker.tsx'
 data=path.read_text()
