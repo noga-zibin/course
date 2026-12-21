@@ -92,6 +92,7 @@ appId: ${APP_ID}
       platform: iOS
     commands:
       - tapOn:
+          id: 'chat-composer-send'
           text: 'Send'
           enabled: true
           retryTapIfNoChange: false

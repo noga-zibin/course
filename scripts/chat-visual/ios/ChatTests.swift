@@ -16,7 +16,7 @@ final class ChatTests: XCTestCase {
     @discardableResult
     private func require(_ item: XCUIElement, timeout: TimeInterval = 30,
                          file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        XCTAssertTrue(item.waitForExistence(timeout: timeout), "Missing \(item)", file: file, line: line)
+        XCTAssertTrue(item.exists || item.waitForExistence(timeout: timeout), "Missing \(item)", file: file, line: line)
         return item
     }
 
@@ -81,12 +81,18 @@ final class ChatTests: XCTestCase {
 
     func testConversation() {
         continueAfterFailure = false
+        addTeardownBlock { [self] in
+            if testRun?.hasSucceeded == false {
+                capture("failure", settle: 0)
+                print(app.debugDescription)
+            }
+        }
         app.launch()
         XCUIDevice.shared.orientation = profile == "wide" ? .landscapeLeft : .portrait
         require(message, timeout: 60)
         if profile == "wide" {
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
-            XCTAssertGreaterThan(require(element("Send")).frame.minX, 1032)
+            XCTAssertGreaterThan(require(element("chat-composer-send")).frame.minX, 1032)
         }
         history()
         inbox("Good morning")
@@ -99,13 +105,15 @@ final class ChatTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.6)
         message.typeText("yping a reply")
         XCTAssertEqual(message.value as? String, "Typing a reply")
-        let send = require(element("Send"))
+        let send = require(element("chat-composer-send"))
+        XCTAssertEqual(send.label, "Send")
+        capture("02-keyboard")
         for control in [message, send] {
+            print("Composer \(control.frame) above keyboard \(keyboard.frame)")
             XCTAssertTrue(control.isHittable)
             XCTAssertTrue(app.frame.contains(control.frame))
             XCTAssertLessThanOrEqual(control.frame.maxY, keyboard.frame.minY + 1)
         }
-        capture("02-keyboard")
         tap(send)
         point(split ? 0.60 : 0.25, 0.30).tap()
         require(element("chat-keyboard-closed"))
@@ -182,7 +190,7 @@ final class ChatTests: XCTestCase {
         let visible = files.allElementsBoundByIndex.filter { $0.isHittable }
         XCTAssertEqual(visible.count, 1)
         tap(visible[0])
-        XCTAssertTrue(element("Send").waitForNonExistence(timeout: 30))
+        XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: 30))
         let title = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS[c] %@", "a8888f08")).firstMatch
         require(title, timeout: 90)

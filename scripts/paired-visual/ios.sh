@@ -24,6 +24,10 @@ else
   fi
 fi
 if [[ $rotate == true ]]; then
+  if [[ ! -x "$RUNNER_TEMP/driver/maestro/bin/maestro" ]]; then
+    export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
+    bash frontends/portal/scripts/install-maestro.sh "$RUNNER_TEMP/driver"
+  fi
   # Landscape-only applications can be letterboxed on a portrait iPad.
   # Turn the simulator itself and leave the app's supported orientations intact.
   "$RUNNER_TEMP/driver/maestro/bin/maestro" --device "$device" test scripts/paired-visual/rotate.yaml

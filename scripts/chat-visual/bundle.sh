@@ -51,6 +51,9 @@ grep -q 'player.addListener("playToEnd"' src/ui/ChatAttachment.native.tsx
 grep -q chat-video-ended src/ui/ChatAttachment.native.tsx
 sed -i 's/expanded={animalsOpen}/testID={animalsOpen?"chat-emoji-open":"chat-emoji-closed"} expanded={animalsOpen}/' src/ui/Chats.tsx
 grep -q chat-emoji-closed src/ui/Chats.tsx
+# iOS exposes the keyboard return key as another button called Send.
+sed -i "s/<Button compact label={copyText('Send')}/<Button compact testID='chat-composer-send' label={copyText('Send')}/" src/ui/Chats.tsx
+grep -q chat-composer-send src/ui/Chats.tsx
 # The external audio viewer displays the cache filename. Keep its random
 # prefix fixed in the matched export only. The standard smoke test still
 # exercises production unique filenames.

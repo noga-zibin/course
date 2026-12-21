@@ -7,7 +7,6 @@ work="$RUNNER_TEMP/chat-test"
 mkdir -p "$work"
 cp scripts/chat-visual/ios/{ChatTests.swift,project.yml} "$work/"
 printf '\nprivate let profile = "%s"\n' "$DEVICE" >> "$work/ChatTests.swift"
-if ! command -v xcodegen; then brew install xcodegen; fi
 (cd "$work" && xcodegen generate)
 result="$work/conversation.xcresult"
 status=0
@@ -26,6 +25,9 @@ saved = set()
 for test in json.loads((folder/'manifest.json').read_text()):
     for item in test['attachments']:
         name = item.get('suggestedHumanReadableName', '')
+        if name.startswith('chat-frame-failure_'):
+            shutil.copyfile(folder/item['exportedFileName'], 'shots/failure.png')
+            continue
         if not name.startswith('chat-frame-'):
             continue
         matches = [stage for stage in expected
