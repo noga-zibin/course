@@ -170,7 +170,10 @@ export function Walkthrough({game, data, viewportHeight, onExit, onBeginPlay}: {
           onLayout={event => setBodyHeight(Math.floor(event.nativeEvent.layout.height))}
           style={{flex: 1,minHeight: 0}} contentContainerStyle={{gap: 16}}>
           {board}
-          {caption && <View onLayout={event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height))}>
+          {/* The board shrinks when a caption replaces the playback controls.
+              Paint the caption's full area so the previous SVG cannot show through. */}
+          {caption && <View style={{backgroundColor: colors.background}}
+              onLayout={event => setCaptionHeight(Math.ceil(event.nativeEvent.layout.height))}>
             {caption}
           </View>}
         </ScrollView>

@@ -1,7 +1,7 @@
 import {stubDailyChallenge} from './daily-challenge';
 import {stubAccountCatalog,stubCatalogRows,waitForAccountCatalog} from './account-catalog';
 import {expectTurnName,expectPaintedMarks,showFully,selectDrawerItem,checkDrawer,currentMatchId,ensureMatchMenuOpen,ensureMatchMenuClosed,createGame,createUser,loginAs,E2E_ADMIN_HEADERS,uniqueName} from './helpers';
-import {test,expect,Page,APIRequestContext} from '@playwright/test';
+import {test,expect,Page,APIRequestContext,type Locator} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import sharedCopy from '../src/platform/ui-copy.json';
@@ -652,6 +652,34 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await page.screenshot({path:info.outputPath('walkthrough-begin-play.png')});
 });
 
+// After leaving playback the board can shrink to the right DOM bounds but
+// leave painted cells behind the caption. Check the saved pixels for a solid
+// strip wider than a glyph, ignoring the caption's own background.
+async function expectClearCaption(caption:Locator,screenshot:string){
+  const longest=await caption.evaluate(async(node,png)=>{
+    const image=new Image();
+    image.src='data:image/png;base64,'+png;
+    await image.decode();
+    const box=node.getBoundingClientRect();
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.floor(box.width);
+    canvas.height=Math.floor(box.height);
+    const ctx=canvas.getContext('2d')!;
+    ctx.fillStyle=getComputedStyle(node.parentElement!).backgroundColor;
+    ctx.fillRect(0,0,1,1);
+    const background=new Uint32Array(ctx.getImageData(0,0,1,1).data.buffer)[0];
+    ctx.drawImage(image,-Math.round(box.left),-Math.round(box.top),innerWidth,innerHeight);
+    const pixels=new Uint32Array(ctx.getImageData(0,0,canvas.width,canvas.height).data.buffer);
+    let run=0,max=0;
+    for(let i=0;i<pixels.length;i++){
+      if(i%canvas.width===0||pixels[i]!==pixels[i-1])run=0;
+      if(pixels[i]!==background)max=Math.max(max,++run);
+    }
+    return max;
+  },readFileSync(screenshot).toString('base64'));
+  expect(longest,'Solid board paint behind walkthrough text').toBeLessThan(40);
+}
+
 test('full localized instructions remain available between public turns, at game end and read-only replay',async({page,request},info)=>{
   const created=await game(request,uniqueName('Instruction game'));
   const detailRules=page.getByTestId('game-detail-rules');
@@ -705,7 +733,9 @@ test('full localized instructions remain available between public turns, at game
     // previous explanation. Keep both pre-move boards in the inventory.
     await expectPaintedMarks(page,index-1,walkthrough);
     await expect(next).toBeInViewport({ratio:1});
-    await page.screenshot({path:info.outputPath(`arabic-move-${index}-caption.png`)});
+    const screenshot=info.outputPath(`arabic-move-${index}-caption.png`);
+    await page.screenshot({path:screenshot});
+    await expectClearCaption(caption,screenshot);
     await next.click().then(()=>skip.click())
       .then(()=>expectPaintedMarks(page,index===2?2:moveCount-1,walkthrough));
   }
