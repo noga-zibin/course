@@ -115,11 +115,14 @@ def compare(before, after, platform):
         # The iPad prints the system date beside the overridden time.
         # Its glyphs extend two rows below the rest of the status icons.
         ImageDraw.Draw(diff).rectangle((72, 20, 176, 21), fill='black')
-    red, green, blue = diff.split()
-    mask = ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda v: 255 if v>8 else 0)
-    pixels = mask.histogram()[255]
-    if not pixels:
+    # In a clean run none of the 2,511 images needs a highlight mask.
+    # Scan every channel once, with the same threshold used for the mask.
+    threshold = 8
+    if all(high <= threshold for _, high in diff.getextrema()):
         return None, None
+    red, green, blue = diff.split()
+    mask = ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda v: 255 if v>threshold else 0)
+    pixels = mask.histogram()[255]
     return pixels, mask
 
 

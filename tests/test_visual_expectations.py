@@ -109,6 +109,22 @@ def test_ipad_date_descenders_do_not_hide_client_changes():
     assert screens.compare(before, after, "ios")[0] == 2
 
 
+@pytest.mark.parametrize("channel", range(3))
+def test_clean_comparison_skips_mask_but_detects_single_channel_change(channel, monkeypatch):
+    before = Image.new("RGB", (393, 852), (10, 30, 50))
+    after = Image.new("RGB", before.size, (18, 22, 58))
+    with monkeypatch.context() as patch:
+        patch.setattr(screens.ImageChops, "lighter", lambda *_: pytest.fail("Unnecessary mask"))
+        assert screens.compare(before, after, "web") == (None, None)
+    corner = (392, 851)
+    color = list(before.getpixel(corner))
+    color[channel] -= 9
+    after.putpixel(corner, tuple(color))
+    pixels, mask = screens.compare(before, after, "web")
+    assert pixels == 1
+    assert mask.getbbox() == (392, 851, 393, 852)
+
+
 def test_changes_are_blocking_and_references_are_read_only(tmp_path, monkeypatch):
     raw = tmp_path / "screen.png"
     ref = tmp_path / "expected/web/chat-02-keyboard.webp"
