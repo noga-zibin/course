@@ -220,8 +220,10 @@ final class ChatTests: XCTestCase {
         let title = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS[c] %@", "a8888f08")).firstMatch
         require(title, timeout: 90)
-        // AVKit briefly shows the elapsed-time bubble for this one-second
-        // clip, even after the waveform and filename are already visible.
-        capture("07-audio-viewer", settle: 7)
+        // On the landscape iPad the elapsed-time bubble can still be
+        // visible seven seconds after Quick Look exposes the filename.
+        Thread.sleep(forTimeInterval: profile == "wide" ? 12 : 7)
+        XCTAssertTrue(title.exists, "Quick Look closed before the audio capture")
+        capture("07-audio-viewer", settle: 0)
     }
 }
