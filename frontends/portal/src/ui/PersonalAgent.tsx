@@ -2,10 +2,9 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,View,useWindowDimensions} from 'react-native';
 import {randomUUID} from 'expo-crypto';
 import {portal} from '../core';
-import {getItem,setItem} from '../platform/storage';
+import {accountConsents,reportScope} from '../core/bug-report-outbox';
 import {copyText,playerCountLabel} from '../platform/i18n';
 import {AgentMark} from './AgentMark';
-import {agentKey} from './AIConsent';
 import {Button,Copy,Dialog,Field,Notice,Row,colors} from './components';
 import {useApp,type Portal,type Screen} from './context';
 
@@ -44,7 +43,9 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   discovery:boolean;screen:string;room:string;close:()=>void;openChat:(id:string)=>void;
 }){
   const {p,navigate,openGame,openMatch,showSelectedMatch}=useApp();
-  const key=agentKey(p.baseUrl,p.account!.id);
+  const key=reportScope(p.baseUrl,p.account!.id);
+  const client=accountConsents(p.baseUrl,p.account)!;
+  const permitted=async()=>!!(await client.read()).agent?.startsWith('allow:');
   const [allowed,setAllowed]=useState<boolean|null>(null),[draft,setDraft]=useState('');
   const [state,update]=useState<Conversation|null>(null),[error,setError]=useState(''),[status,setStatus]=useState('');
   const [working,setWorking]=useState(false);
@@ -55,7 +56,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   const fail=(e:unknown)=>setError(e instanceof Error?e.message:copyText('Please try again.'));
   useEffect(()=>{
     active.current=true;
-    void getItem(key).then(value=>setAllowed(value==='allowed'),()=>setAllowed(false));
+    void permitted().then(value=>{if(current())setAllowed(value);},e=>{if(current()){setAllowed(false);fail(e);}});
     return ()=>{active.current=false;};
   },[key]);
   async function decide(action:Suggestion,accept:boolean){
@@ -67,7 +68,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
       if(!accept)return;
       const {id,kind}=action;
       if(kind==='web'){
-        if(await getItem(key)!=='allowed'){setAllowed(false);return;}
+        if(!await permitted()){setAllowed(false);return;}
         if(!current())return;
         update(await request('POST','/personal-agent',{message:action.text,consent:true,web:true}));
         return;
@@ -127,7 +128,7 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
     if(!draft.trim()||working||!state||state.busy)return;
     setWorking(true);setError('');setStatus('');
     try{
-      if(await getItem(key)!=='allowed'){setAllowed(false);return;}
+      if(!await permitted()){setAllowed(false);return;}
       if(!current())return;
       const result:Conversation=await request('POST','/personal-agent',{message:draft.trim(),context:context(p,screen,room),consent:true});
       submitted.current=result.version;update(result);setDraft('');
@@ -139,9 +140,9 @@ export function PersonalAgent({discovery,screen,room,close,openChat}:{
   return <Dialog visible title={copyText('Personal agent')} onClose={close} headerAction={<AgentMark/>} fixedBody={allowed===true}>
     {allowed===false?<View style={{gap:16}}>
       <Copy>{copyText('Allow BuildPlay to share your requests, conversation, saved notes, game activity and relevant chats, friends and match views with OpenAI? The agent can search the web for public information.')}</Copy>
-      <Copy small muted>{copyText('BuildPlay saves recent conversation and preferences in your account. You can ask me to forget preferences. Change sharing in Account on this device.')}</Copy>
+      <Copy small muted>{copyText('BuildPlay saves recent conversation and preferences in your account. You can ask me to forget preferences. Sharing applies across devices. Change it in Account.')}</Copy>
       <Row><Button secondary onPress={close}>{copyText('Cancel')}</Button>
-        <Button onPress={async()=>{try{await setItem(key,'allowed');setAllowed(true);setError('');}catch(e){fail(e);}}}>{copyText('Allow and continue')}</Button></Row>
+        <Button onPress={async()=>{try{await client.change('agent',true);if(!current())return;setAllowed(true);setError('');}catch(e){fail(e);}}}>{copyText('Allow and continue')}</Button></Row>
     </View>:allowed&&<View style={{height:Math.min(520,height*.62),flexShrink:1,gap:12}}>
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10,paddingEnd:6}}
         onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:false})}>

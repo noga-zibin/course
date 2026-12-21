@@ -27,7 +27,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAdapter
 
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
 from game_platform import i18n, observability, portal_analytics, ratings
@@ -768,6 +768,25 @@ def leaderboard(platform: Platform, caller_id: OptionalCallerId, scope: str = "g
     if scope not in ("global", "friends"):
         raise InvalidRequestError("scope must be global or friends")
     return platform.leaderboard(scope=scope, caller_id=caller_id)
+
+
+class SharingChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    purpose: Literal["automatic", "report", "build", "agent"]
+    allow: StrictBool
+
+
+@router.get("/me/consents")
+def sharing_consents(caller: Annotated[User, Depends(_get_authenticated_user)], response: Response) -> dict[str, str]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return caller.sharing_consents
+
+
+@router.patch("/me/consents")
+def change_sharing_consent(platform: Platform, caller_id: CallerId, body: SharingChoice,
+                           response: Response) -> dict[str, str]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return platform.set_sharing_consent(caller_id, body.purpose, body.allow)
 
 
 @router.get("/me/daily-panel")

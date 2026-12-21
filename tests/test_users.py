@@ -240,3 +240,31 @@ def test_public_profile_reads_avoid_locks_but_credentials_check_fresh_state() ->
     # Only the three credential checks enter the transaction. Anonymous public
     # profiles keep their cached read path; auth observes purge claims freshly.
     assert store.operation_lock.entered == taken + 3
+
+
+def test_private_sharing_choices_follow_both_logins_after_merge(api: Api):
+    alice, bob = api.new_user("alice"), api.new_user("bob")
+    path = "/me/consents"
+
+    def choose(user, purpose, allow):
+        return api.ok("PATCH", path, as_user=user, json={"purpose": purpose, "allow": allow})
+
+    assert api.request("GET", path).status_code == 401
+    assert api.request("PATCH", path, as_user=alice, json={"purpose": "all", "allow": True}).status_code == 422
+    assert api.request("PATCH", path, as_user=alice, json={"purpose": "agent", "allow": "false"}).status_code == 422
+    build = choose(alice, "build", True)["build"]
+    assert api.ok("GET", path, as_user=bob) == {}
+    assert "sharing_consents" not in api.ok("GET", f"/users/{alice}", as_user=bob)
+    choose(bob, "build", False)
+    choose(alice, "automatic", False)
+    grant = choose(bob, "automatic", True)["automatic"]
+    choose(alice, "report", False)
+    agent = choose(bob, "agent", True)["agent"]
+    api.ok("POST", f"/users/{bob}/merge", as_user=bob,
+           json={"into_user_id": alice, "into_password": api.passwords_by_user_id[alice]})
+    expected = {"build": build, "automatic": grant, "agent": agent, "report": "deny"}
+    for user in (alice, bob):
+        assert api.ok("GET", path, as_user=user) == expected
+    assert choose(bob, "automatic", False) == {**expected, "automatic": "deny"}
+    assert api.ok("GET", path, as_user=alice)["automatic"] == "deny"
+    assert choose(alice, "automatic", True)["automatic"] != grant

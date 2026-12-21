@@ -240,6 +240,14 @@ class UserNotification:
     cleared: bool = False
 
 
+def merge_sharing_consents(target: dict[str, str], source: dict[str, str]) -> dict[str, str]:
+    merged = target.copy()
+    for purpose, choice in source.items():
+        if purpose not in merged or merged[purpose] == "deny":
+            merged[purpose] = choice
+    return merged
+
+
 @dataclass(frozen=True, kw_only=True)
 class User:
     id: str
@@ -262,6 +270,9 @@ class User:
     trusted_reporter: bool | None = None
     notifications_enabled: bool = True
     message_previews_enabled: bool = True
+    # Missing means undecided. A fresh grant identifies queued reports made
+    # before a withdrawal, even after automatic reporting is enabled again.
+    sharing_consents: dict[str, str] = field(default_factory=dict)
     notification_prompt_seen: bool = False
     notification_reminder_after_ms: int = 0
     deletion_requested_at: dt.datetime | None = None

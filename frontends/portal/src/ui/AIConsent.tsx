@@ -1,65 +1,74 @@
 import React,{useEffect,useState} from 'react';
 import {View} from 'react-native';
+import {accountConsents,reportScope,type Choices} from '../core/bug-report-outbox';
+import type {Account} from '../core/types';
+import {isOnline} from '../platform/connectivity';
 import {copyText} from '../platform/i18n';
-import {getItem,removeItem,setItem} from '../platform/storage';
 import {Button,Copy,Dialog,Notice,Row} from './components';
 
 export const reportNotice='Allow BuildPlay to share this report, any screenshot or files, account details and diagnostic logs with OpenAI for review and repair? Offline reports send when you reconnect.';
 export const feedbackNotice='Allow BuildPlay to share this and future Build conversations and attachments with OpenAI to build games, investigate reports and respond?';
 
-// Unified Build includes feedback, so the former game-only permission cannot cover it.
-export const agentKey=(base:string,id:string)=>'buildplay.ai.personal.openai.v1.'+JSON.stringify([base,id]);
-const buildKey=(base:string,id:string)=>'buildplay.ai.build.openai.v1.'+JSON.stringify([base,id]);
-
-export function useBuildConsent(base:string,id?:string){
-  const key=id?buildKey(base,id):null;
-  const [review,setReview]=useState<string|null>(null);
+export function useBuildConsent(base:string,account:Account|null,purpose:'build'|'report'='build'){
+  const key=reportScope(base,account?.id);
+  const client=accountConsents(base,account);
+  const [review,setReview]=useState<{key:string;remember:boolean}|null>(null);
   const authorize=async(approved:boolean)=>{
-    if(!key)return false;
-    if(approved&&review===key){
+    if(approved&&review?.key===key){
+      if(review.remember)await client!.change(purpose,true);
       setReview(null);
-      // If storage is unavailable the approval still covers this send.
-      await setItem(key,'allowed').catch(()=>{});
       return true;
     }
-    // Recheck on send so withdrawal in Account or another tab takes effect.
-    const saved=await getItem(key).catch(()=>null);
-    if(saved==='allowed')return true;
-    setReview(key);
+    const remember=!!client&&isOnline();
+    if(client&&remember&&(await client.read())[purpose]?.startsWith('allow:'))return true;
+    setReview({key,remember});
     return false;
   };
-  const dialog=(busy:boolean,confirm:()=>Promise<void>)=>key&&review===key?
-    <AIConfirmation busy={busy} cancel={()=>setReview(null)} confirm={confirm}/>:null;
+  const dialog=(busy:boolean,confirm:()=>Promise<void>)=>review?.key===key?
+    <AIConfirmation inline={purpose==='report'} remember={review.remember} busy={busy} cancel={()=>setReview(null)} confirm={confirm}/>:null;
   return {authorize,dialog};
 }
 
-export function BuildSharingSettings({base,id,agent=false}:{base:string;id:string;agent?:boolean}){
-  const key=agent?agentKey(base,id):buildKey(base,id);
-  const [allowed,setAllowed]=useState(false);
+const sharingCopy={
+  build:'You allowed BuildPlay to share Build conversations and attachments with OpenAI.',
+  agent:'You allowed your personal agent to share requests and player context with OpenAI.',
+  report:'You allowed BuildPlay to share bug reports, screenshots and diagnostics with OpenAI.',
+};
+export function BuildSharingSettings({base,account}:{base:string;account:Account}){
+  const client=accountConsents(base,account)!;
+  const [choices,setChoices]=useState<Choices>({});
   const [failed,setFailed]=useState(false);
+  const [retry,setRetry]=useState(0);
+  const [busy,setBusy]=useState(false);
   useEffect(()=>{
     let current=true;
-    void getItem(key).then(value=>{if(current)setAllowed(value==='allowed');},
+    void client.read().then(value=>{if(current){setChoices(value);setFailed(false);}},
       ()=>{if(current)setFailed(true);});
     return ()=>{current=false;};
-  },[key]);
-  if(!allowed&&!failed)return null;
+  },[base,account.id,retry]);
+  const granted=(Object.keys(sharingCopy) as (keyof typeof sharingCopy)[]).filter(k=>choices[k]?.startsWith('allow:'));
+  if(!granted.length&&!failed)return null;
   return <View style={{gap:8}}>
-    {allowed&&<Copy small>{copyText(agent?'You allowed your personal agent to share requests and player context with OpenAI on this device.':'You allowed BuildPlay to share Build conversations and attachments with OpenAI on this device.')}</Copy>}
-    {failed&&<Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>}
-    <Button compact secondary onPress={async()=>{
-      try{await removeItem(key);setAllowed(false);setFailed(false);}
-      catch{setFailed(true);}
-    }}>{copyText('Ask again next time')}</Button>
+    {failed&&<><Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>
+      <Button compact secondary onPress={()=>setRetry(n=>n+1)}>{copyText('Try again')}</Button></>}
+    {granted.map(purpose=><View key={purpose} style={{gap:8}}>
+      <Copy small>{copyText(sharingCopy[purpose])}</Copy>
+      <Button compact secondary disabled={busy} onPress={async()=>{
+        setBusy(true);
+        try{setChoices(await client.change(purpose,false));setFailed(false);}
+        catch{setFailed(true);}finally{setBusy(false);}
+      }}>{copyText('Ask again next time')}</Button>
+    </View>)}
   </View>;
 }
 
-export function AIConfirmation({inline=false,cancel,confirm,busy}:{
-  inline?:boolean;cancel:()=>void;confirm:()=>Promise<void>;busy:boolean;
+export function AIConfirmation({inline=false,remember=true,cancel,confirm,busy}:{
+  inline?:boolean;remember?:boolean;cancel:()=>void;confirm:()=>Promise<void>;busy:boolean;
 }){
   const content=<>
-    <Copy>{copyText(inline?reportNotice:feedbackNotice)}</Copy>
-    {!inline&&<Copy small>{copyText('This applies to your account on this device. You can change it in Account.')}</Copy>}
+    <Copy>{copyText(inline?remember?'Allow BuildPlay to share this and future reports, screenshots, files, account details and diagnostic logs with OpenAI for review and repair?':reportNotice:
+      remember?feedbackNotice:'Allow BuildPlay to share this Build request and attachments with OpenAI when you reconnect?')}</Copy>
+    {remember&&<Copy small>{copyText('This applies across devices. You can change it in Account.')}</Copy>}
     <Row>
       <Button secondary disabled={busy} onPress={cancel}>{copyText('Cancel')}</Button>
       <Button disabled={busy} onPress={confirm}>{copyText('Allow and send')}</Button>

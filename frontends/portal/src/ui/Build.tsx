@@ -115,7 +115,7 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
   const attachments=useAgentAttachments();
   const initialAttempt=useRef({key:'',id:''});
   const submitting=useRef(false);
-  const consent=useBuildConsent(p.baseUrl,p.account?.id);
+  const consent=useBuildConsent(p.baseUrl,p.account);
   const active=useRef(true);
   useEffect(()=>{active.current=true;return ()=>{active.current=false;};},[]);
   useEffect(()=>{
@@ -327,7 +327,7 @@ function Thread({id,api,back,readable,onRemoved,approval,onGame,onNew}:{
   const [state,setState]=useState('');
   const [progress,setProgress]=useState<Progress>({});
   const [confirmDelete,setConfirmDelete]=useState(false);
-  const consent=useBuildConsent(p.baseUrl,p.account?.id);
+  const consent=useBuildConsent(p.baseUrl,p.account);
   const removed=useRef(onRemoved);removed.current=onRemoved;
   const threadNotification=useCallback((item:InAppNotification)=>{
     const target=notificationTarget(item.url,p.baseUrl);

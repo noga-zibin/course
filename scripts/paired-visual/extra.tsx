@@ -156,8 +156,8 @@ export function Extra({state}){
      state.startsWith('shop')?<ScrollView showsVerticalScrollIndicator={Platform.OS!=='android'}><PageContent page="store"><Store/></PageContent></ScrollView>:
      <ScrollView contentContainerStyle={{padding:14,gap:14}}>
        {['start','storage','invitation'].includes(state)?<EntryState state={state}/>:
-        state==='automatic'?<AutomaticSettings base={p.baseUrl} id={state}/>:
-        state.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} id={state}/>:
+        state==='automatic'?<AutomaticSettings base={p.baseUrl} account={{...p.account,id:state}}/>:
+        state.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} account={{...p.account,id:state}}/>:
         state==='acquisition'?<AcquisitionTables locale="en-US" data={{total:14,sources:{match:4,chat:3,direct:7},logins:{apple:5,google:5,email:2,none:2}}}/>:
         state.startsWith('safety')?<SafetyReport reference="test" player="peer"/>:
         state.startsWith('avatars')?<AvatarPicker/>:

@@ -37,6 +37,7 @@ from game_platform.avatars import user_avatar, STORE_AVATARS, computer_avatar
 from game_platform import core_rewards
 from game_platform.cosmetics import Cosmetic, display_picture, find_cosmetic, merged_cosmetics, public_appearance
 from game_platform.models import (
+    merge_sharing_consents,
     Experiment,
     ExperimentEvent,
     ExperimentEventKind,
@@ -1146,6 +1147,16 @@ class GamePlatform:
     def _note_signup(self, user_id: str) -> None:
         observability.current().note_signup(user_id)
 
+    def set_sharing_consent(self, caller_id: str, purpose: str, allow: bool) -> dict[str, str]:
+        with self._lock:
+            user = self.get_user(caller_id)
+            choices = user.sharing_consents.copy()
+            if allow and choices.get(purpose, "").startswith("allow:"):
+                return choices
+            choices[purpose] = "allow:" + secrets.token_hex(16) if allow else "deny"
+            self._store.put_user(replace(user, sharing_consents=choices, updated_at=self._clock()))
+            return choices
+
     def update_user(
         self,
         *,
@@ -2148,6 +2159,7 @@ class GamePlatform:
             guest_block_prompt_seen=into.guest_block_prompt_seen or source.guest_block_prompt_seen,
             notifications_enabled=into.notifications_enabled and source.notifications_enabled,
             message_previews_enabled=into.message_previews_enabled and source.message_previews_enabled,
+            sharing_consents=merge_sharing_consents(into.sharing_consents, source.sharing_consents),
             notification_prompt_seen=into.notification_prompt_seen or source.notification_prompt_seen,
             notification_reminder_after_ms=max(into.notification_reminder_after_ms, source.notification_reminder_after_ms),
             notifications=tuple(sorted(

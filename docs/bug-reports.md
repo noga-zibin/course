@@ -75,9 +75,17 @@ it is not stored in browser local storage. A manual report uploads a snapshot
 when the user selects Send. The first reportable error triggers a separate
 permission prompt. Until the user agrees, neither the automatic report nor
 client-error telemetry is sent. The app remembers either answer per account
-on this device, with a separate choice for signed-out use. Account shows
-the setting after a decision. Turning off removes queued automatic reports
-for this scope. Manual reports and other accounts are unaffected.
+across devices. Signed-out automatic reporting has a separate local choice.
+Turning reporting off clears local automatic reports and invalidates pending
+automatic reports on other devices, even after a later opt-in.
+
+Account lets players withdraw manual report, Build and personal agent sharing
+independently. Each approval covers future sends until withdrawn. Canceling
+a send leaves the draft intact. Signed-out and offline manual approvals apply
+only to the submitted report. Already submitted manual requests stay queued.
+The private /me/consents endpoint follows merged logins. For each purpose a
+grant on either account wins, otherwise a recorded refusal is preserved.
+Old device-only permissions do not grant account-wide access.
 
 Triggers include uncaught exceptions, unhandled rejections and unexpected
 HTTP 4xx and 5xx responses, excluding 404. Timeouts and temporary gateway

@@ -91,6 +91,19 @@ def test_notification_inbox_rolls_back_and_reloads_without_collection_queries(st
         assert api.ok("GET", "/users/me/notifications", as_user=bob)["unread_count"] == 0
 
 
+def test_account_sharing_survives_query_merge_and_cold_read(store):
+    api = api_for(store)
+    alice, bob = api.new_user("alice"), api.new_user("bob")
+    choice = {"purpose": "report", "allow": True}
+    api.ok("PATCH", "/me/consents", as_user=alice, json={**choice, "allow": False})
+    granted = api.ok("PATCH", "/me/consents", as_user=bob, json=choice)
+    api.ok("POST", f"/users/{bob}/merge", as_user=bob,
+           json={"into_user_id": alice, "into_password": api.passwords_by_user_id[alice]})
+    cold = QueryStore(store.client, namespace=store.namespace)
+    assert cold.get_user(alice).sharing_consents == granted
+    assert api.ok("GET", "/me/consents", as_user=bob) == granted
+
+
 def test_notification_opt_out_history_and_directed_invites_survive_query_merge(store):
     from game_platform.tests.test_notification_inbox import legacy_directed_invite
 

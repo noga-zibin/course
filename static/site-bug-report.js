@@ -150,6 +150,21 @@
         return await response.json();
       } finally {clearTimeout(timeout);}
     };
+    if (user?.id && user.password) {
+      const request = async choice => {
+        const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+          const response = await nativeFetch("/me/consents", {
+            method:choice ? "PATCH" : "GET", credentials:"omit", cache:"no-store", signal:controller.signal,
+            headers:{"Content-Type":"application/json","X-User-Id":user.id,"X-User-Password":user.password},
+            body:JSON.stringify(choice),
+          });
+          if (!response.ok) throw new Error(String(response.status));
+          return await response.json();
+        } finally {clearTimeout(timeout);}
+      };
+      send.consents = {read:()=>request(), change:(purpose,allow)=>request({purpose,allow})};
+    }
     return {reportScope, send};
   }
   function submitReport(body) {
@@ -166,7 +181,7 @@
     }));
     void outbox.flush(reportScope => senders.get(reportScope), immediate, () => !claimed && scope === activeScope).catch(() => {});
   }
-  function ownEndpoint(url) {return /^\/(?:bug-reports|client-errors)\/?$/.test(path(url));}
+  function ownEndpoint(url) {return /^\/(?:bug-reports|client-errors|me\/consents)\/?$/.test(path(url));}
   function reportHttpError(method, url, status) {
     if (!Number.isInteger(status) || status < 400 || status === 404 || status >= 600 || ownEndpoint(url)) return;
     const safePath = path(url);
@@ -201,7 +216,7 @@
       prompt.append(element("div", {class:"site-bug-content"},
         element("h2", {textContent:heading}),
         element("p", {textContent:t("ui.auto.details", "An error occurred. Allow BuildPlay to share this and future technical reports with OpenAI for debugging? Reports include error details and your account ID when signed in. They exclude screenshots, chats and contacts.")}),
-        element("p", {textContent:t("ui.auto.device", "Your choice applies on this device. Change it in Account.")}),
+        element("p", {textContent:identity() ? t("ui.auto.account","This applies across devices. You can change it in Account.") : t("ui.auto.device", "Your choice applies on this device. Change it in Account.")}),
         decline, accept));
       const finish = answer => {
         dismissConsent = null;
@@ -458,10 +473,10 @@
     content.append(element("label", {htmlFor: text.id, textContent: t("ui.site_bug.field", "Bug or feature request")}), text, failure, send);
     // Standalone pages may have no profile menu.
     if (outbox) {
-      const {reportScope} = delivery(syncScope());
+      const {reportScope, send:sender} = delivery(syncScope());
       const preference = element("button", {type:"button", hidden:true});
       content.append(preference);
-      void outbox.decision(reportScope).then(value => {
+      void outbox.decision(reportScope,sender.consents).then(value => {
         if (!value) return;
         const display = allowed => {
           preference.textContent = allowed ? t("ui.auto.off", "Turn off automatic reports") : t("ui.auto.allow", "Allow automatic reports");
@@ -469,7 +484,7 @@
           preference.onclick = async () => {
             if (delivery(syncScope()).reportScope !== reportScope) return;
             preference.disabled = true;
-            try {await outbox.setDecision(reportScope, !allowed);display(!allowed);}
+            try {await outbox.setDecision(reportScope, !allowed,sender.consents);display(!allowed);}
             catch {failure.hidden = false;failure.textContent = t("ui.auto.error", "Could not access AI preferences. Please try again.");}
             finally {preference.disabled = false;}
           };
@@ -481,18 +496,32 @@
     const approve = element("button", {type: "button", class: "site-bug-send", textContent: t("ui.site_bug.allow", "Allow and send")});
     const cancel = element("button", {type: "button", textContent: t("ui.action.cancel", "Cancel")});
     cancel.addEventListener("click", () => {content.replaceChildren(...form); text.focus();});
-    send.addEventListener("click", () => {
-      if (send.disabled) return;
-      content.replaceChildren(element("p", {textContent: t("ui.site_bug.ai_notice", "Allow BuildPlay to share this report, any screenshot or files, account details and diagnostic logs with OpenAI for review and repair? Offline reports send when you reconnect.")}), cancel, approve);
-      cancel.focus();
-    });
-    approve.addEventListener("click", async () => {
+    let remember = false;
+    send.addEventListener("click", () => submit(false));
+    approve.addEventListener("click", () => submit(true));
+    async function submit(approved) {
       if (send.disabled || !nativeFetch) return;
       content.replaceChildren(...form);
-      syncScope(); if (scope !== capturedScope) return;
+      const {send:sender} = delivery(syncScope());
+      if (scope !== capturedScope) return;
       const submittedText = text.value.trim();
       submitting = true; ready(); send.textContent = t("ui.site_bug.sending", "Sending…"); failure.hidden = true;
       try {
+        if (!approved) {
+          remember = !!sender.consents && navigator.onLine !== false;
+          if (!remember || !(await sender.consents.read()).report?.startsWith("allow:")) {
+            if (current !== opened || !dialog || scope !== capturedScope) return;
+            submitting = false; send.textContent = t("ui.site_bug.send", "Send report"); ready();
+            const notice = remember
+              ? t("ui.site_bug.account_notice", "Allow BuildPlay to share this and future reports, screenshots, files, account details and diagnostic logs with OpenAI for review and repair?") + " " + t("ui.auto.account","This applies across devices. You can change it in Account.")
+              : t("ui.site_bug.ai_notice", "Allow BuildPlay to share this report, any screenshot or files, account details and diagnostic logs with OpenAI for review and repair? Offline reports send when you reconnect.");
+            content.replaceChildren(element("p", {textContent:notice}), cancel, approve);
+            cancel.focus();
+            return;
+          }
+        } else if (remember) await sender.consents.change("report",true);
+        syncScope();
+        if (scope !== capturedScope || current !== opened || !dialog) return;
         let safeText = submittedText;
         for (const secret of secrets) safeText = safeText.split(secret).join("[redacted]");
         const report = await submitReport({text: safeText, screenshot: includeImage ? screenshot : null, automatic: false, diagnostics: snapshot({screenshotCapturedAt: capturedAt})});
@@ -511,7 +540,7 @@
         failure.textContent = t("ui.site_bug.send_failed", "The report could not be sent. Your text is saved here; try again."); failure.hidden = false;
         submitting = false; send.textContent = t("ui.site_bug.send", "Send report"); ready();
       }
-    });
+    }
     dialog.append(element("div", {class: "site-bug-heading"}, title, close), content);
     dialog.addEventListener("cancel", event => {event.preventDefault(); closeDialog();});
     (document.fullscreenElement || document.body).append(dialog); dialog.showModal(); text.focus();

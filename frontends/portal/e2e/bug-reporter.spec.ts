@@ -308,7 +308,6 @@ test('a late report success preserves a newer reopened draft',async({page,reques
   await page.screenshot({path:info.outputPath('reopened-newer-draft.png')});
   // A successful send still clears its own unchanged draft.
   respond=undefined;await page.getByRole('button',{name:'Send report',exact:true}).click();
-  await page.getByRole('button',{name:'Allow and send',exact:true}).click();
   await expect.poll(()=>Boolean(respond)).toBe(true);await respond!();
   await expect(page.getByText('Thanks! Your report was sent.')).toBeVisible();
   await page.getByRole('button',{name:'Close',exact:true}).click();await bug.click();

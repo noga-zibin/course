@@ -54,7 +54,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Bug reports. When you open the bug reporter, we capture the current app screen for you to review. Sending a manual report shares that screenshot, your description, account identifier and profile name, app and device details, and recent app logs, errors, API request timings, navigation and interaction events. BuildPlay asks for permission at the first reportable error. If you agree, this and future technical reports may be shared with OpenAI for debugging. They include your account ID when signed in and exclude screenshots, chats and contacts. You can change your choice in Account on this device. Turning reports off deletes pending automatic reports. Automatic reports have rate limits and duplicate suppression. Recent diagnostics are kept in a bounded in-memory buffer. Pending reports are saved on this device for automatic delivery when a connection is available. We filter credentials from diagnostic text and do not record request bodies or text you type into other forms. Screenshots may show information visible in the app; review the preview before sending."
+      "text": "Bug reports. When you open the bug reporter, we capture the current app screen for you to review. Sending a manual report shares that screenshot, your description, account identifier and profile name, app and device details, and recent app logs, errors, API request timings, navigation and interaction events. BuildPlay asks for permission at the first reportable error. If you agree, this and future technical reports may be shared with OpenAI for debugging. They include your account ID when signed in and exclude screenshots, chats and contacts. You can change your choice in Account. Turning reports off deletes pending automatic reports. Automatic reports have rate limits and duplicate suppression. Recent diagnostics are kept in a bounded in-memory buffer. Pending reports are saved on this device for automatic delivery when a connection is available. We filter credentials from diagnostic text and do not record request bodies or text you type into other forms. Screenshots may show information visible in the app; review the preview before sending."
     },
     {
       "kind": "heading",
@@ -62,11 +62,11 @@
     },
     {
       "kind": "paragraph",
-      "text": "With your permission, your personal agent shares requests, recent conversation, notes, game activity and relevant chats, friend activity and board views with OpenAI. Firebase stores recent conversation, preferences and reminders until account deletion or earlier replacement. Web searches require confirmation. You can withdraw sharing in Account on this device."
+      "text": "With your permission, your personal agent shares requests, recent conversation, notes, game activity and relevant chats, friend activity and board views with OpenAI. Firebase stores recent conversation, preferences and reminders until account deletion or earlier replacement. Web searches require confirmation. You can withdraw sharing in Account."
     },
     {
       "kind": "paragraph",
-      "text": "BuildPlay asks before sharing Build conversations and attachments with OpenAI to create or edit games, investigate issues and respond. If you agree, BuildPlay remembers your permission for future messages and conversations from your account on this device. You can withdraw it in Account. The bug reporter asks separately for each manual report, which may include diagnostics. You can remove a screenshot before sending. You can still play and chat if you decline."
+      "text": "BuildPlay asks separately before sharing Build conversations and attachments or manual reports with OpenAI to build games, investigate issues and respond. You can remove screenshots before sending. Each permission applies across devices. Merging accounts keeps permissions granted by either account. Withdraw them in Account. You can still play and chat if you decline."
     },
     {
       "kind": "paragraph",

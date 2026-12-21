@@ -51,14 +51,18 @@
     const inFlight = new Map();
 
     const prompts = new Map();
-    async function decision(scope) {
+    async function decision(scope, account) {
+      if (account) return (await account.read()).automatic ?? null;
       const value = await storage.getItem(consentKey(scope));
       return value?.startsWith("allow:") ? value : value === "deny" ? value : null;
     }
-    async function setDecision(scope, allow) {
+    async function setDecision(scope, allow, account) {
+      const remote = account && (await account.change("automatic", allow)).automatic;
       return exclusive(async () => {
-        const value = allow ? "allow:" + makeId() : "deny";
-        await storage.setItem(consentKey(scope), value);
+        const value = remote ?? (allow ? "allow:" + makeId() : "deny");
+        // Only visitors use device storage as the source of consent.
+        if (!account) await storage.setItem(consentKey(scope), value);
+        else await storage.removeItem(consentKey(scope)).catch(() => {});
         onDecision?.(scope, allow);
         if (!allow) {
           for (const key of await storage.keys()) {
@@ -75,15 +79,15 @@
         return value;
       });
     }
-    async function authorize(scope, ask, current) {
-      const saved = await decision(scope);
+    async function authorize(scope, ask, current, account) {
+      const saved = await decision(scope, account);
       if (saved || !current()) return saved;
       if (!prompts.has(scope)) {
         const prompt = Promise.resolve().then(async () => {
           if (!current()) return null;
           const answer = await ask();
           if (!current() || typeof answer !== "boolean") return null;
-          return await decision(scope) || setDecision(scope, answer);
+          return await decision(scope, account) || setDecision(scope, answer, account);
         }).finally(() => prompts.delete(scope));
         prompts.set(scope, prompt);
       }
@@ -100,14 +104,14 @@
       const pending = (async () => {
         const entry = await read(key);
         if (!entry || !isCurrent() || !isOnline()) return null;
+        const send = senderFor(entry.scope);
+        if (!send) return null;
         if (entry.body.automatic && (ignoreAutomaticError(entry.body.diagnostics.automatic_error) ||
-            !entry.grant?.startsWith("allow:") || entry.grant !== await decision(entry.scope))) {
+            !entry.grant?.startsWith("allow:") || entry.grant !== await decision(entry.scope, send.consents))) {
           await exclusive(() => storage.removeItem(key));
           return null;
         }
         if (!isCurrent()) return null;
-        const send = senderFor(entry.scope);
-        if (!send) return null;
         if (entry.retryAt > Date.now() && !(immediate && entry.networkFailure)) return null;
         let receipt;
         try {
@@ -143,14 +147,14 @@
       if (body.automatic) {
         if (!consent || ignoreAutomaticError(body.diagnostics.automatic_error)) return null;
         body = technicalReport(body);
-        grant = await authorize(scope, consent.ask, consent.current);
-        if (!grant?.startsWith("allow:") || grant !== await decision(scope) || !consent.current()) return null;
+        grant = await authorize(scope, consent.ask, consent.current, send.consents);
+        if (!grant?.startsWith("allow:") || (!send.consents && grant !== await decision(scope)) || !consent.current()) return null;
         consent.telemetry?.(body.diagnostics.automatic_error);
       }
       const id = makeId();
       const key = prefix + (body.automatic ? "auto." : "manual.") + id;
       const saved = await exclusive(async () => {
-        if (grant && (grant !== await decision(scope) || !consent.current())) return "cancel";
+        if (grant && ((!send.consents && grant !== await decision(scope)) || !consent.current())) return "cancel";
         const keys = (await storage.keys()).filter(item => item.startsWith(prefix));
         if (keys.length >= 5) return "queue";
         try {
@@ -163,7 +167,7 @@
       });
       if (saved === "cancel") return null;
       if (saved !== "saved") {
-        if (grant && (grant !== await decision(scope) || !consent.current())) return null;
+        if (grant && (grant !== await decision(scope, send.consents) || !consent.current())) return null;
         // The caller retains the draft on error. A queued result would clear it
         // and claim that an entry which could not be written will send later.
         if (!isOnline()) throw new Error(saved === "queue"

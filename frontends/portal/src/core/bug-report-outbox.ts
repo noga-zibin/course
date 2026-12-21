@@ -13,15 +13,26 @@ export type BugReportBody = {
   build?: boolean;
 };
 type Receipt = {id?: string; status: string};
-type SendReport = (body: BugReportBody, id: string) => Promise<Receipt>;
+type Purpose='automatic'|'report'|'build'|'agent';
+export type Choices=Partial<Record<Purpose,string>>;
+export function accountConsents(base:string,account?:Account|null){
+  if(!account)return undefined;
+  const api=new PortalApi(base,()=> 'en',(url,options)=>fetch(url,{...options,credentials:'omit'}));
+  return {
+    read:()=>api.request<Choices>('GET','/me/consents',undefined,account),
+    change:(purpose:Purpose,allow:boolean)=>api.request<Choices>('PATCH','/me/consents',{purpose,allow},account),
+  };
+}
+type ConsentClient=ReturnType<typeof accountConsents>;
+type SendReport = ((body: BugReportBody, id: string) => Promise<Receipt>) & {consents?:ConsentClient};
 type Review = {
   ask:()=>Promise<boolean|null>;
   current:()=>boolean;
   telemetry:(issue:{kind:string;message:string})=>void;
 };
 type Outbox = {
-  decision(scope:string):Promise<string|null>;
-  setDecision(scope:string,allow:boolean):Promise<string>;
+  decision(scope:string,client?:ConsentClient):Promise<string|null>;
+  setDecision(scope:string,allow:boolean,client?:ConsentClient):Promise<string>;
   submit(scope: string, body: BugReportBody, send: SendReport, review?:Review): Promise<Receipt | null>;
   flush(senderFor: (scope: string) => SendReport | undefined, immediate?: boolean, isCurrent?: () => boolean): Promise<void>;
 };
@@ -36,17 +47,18 @@ const notify:Listener = (scope,allowed)=>listeners.forEach(listener=>listener(sc
 const outbox: Outbox = createOutbox(storage, (run: () => Promise<unknown>) => storage.exclusive('bug-reports', run), requestId, isOnline, notify);
 
 export const reportScope=(base:string,id?:string)=>JSON.stringify([base,id??null]);
-export const automaticChoice=async(scope:string)=>{
-  const value=await outbox.decision(scope);
+export const automaticChoice=async(scope:string,client?:ConsentClient)=>{
+  const value=await outbox.decision(scope,client);
   return value===null?null:value!=='deny';
 };
-export const changeAutomaticChoice=(scope:string,allow:boolean)=>outbox.setDecision(scope,allow);
+export const changeAutomaticChoice=(scope:string,allow:boolean,client?:ConsentClient)=>outbox.setDecision(scope,allow,client);
 
 export function portalBugReports(base: string, account: Account | null, locale: string) {
   const scopeFor = (owner: Account | null) => reportScope(base,owner?.id);
   const api = new PortalApi(base, () => locale, (url, options) => fetch(url, {...options, credentials: 'omit'}));
   const sendFor = (owner: Account | null): SendReport =>
-    (body, id) => api.request('POST', '/bug-reports', body, owner, id);
+    Object.assign((body:BugReportBody,id:string) => api.request<Receipt>('POST', '/bug-reports', body, owner, id),
+      {consents:accountConsents(base,owner)});
   return {
     async submit(body: BugReportBody, review?:Review) {
       if (!base || readLocalUiTest()) throw new Error('Bug reporting is unavailable in this session.');

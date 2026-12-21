@@ -42,7 +42,7 @@ The Play export currently has 20 collected types and no shared flags. For each t
 
 ## AI data sharing
 
-- [ ] Verify that Build asks before every send, including replies and after switching accounts. Declining should leave the draft and attachments on the device. Existing submissions and in-progress processing cannot be recalled.
+- [ ] Verify that Build asks once per account, remembers approval on another device and asks again after withdrawal. Declining should leave the draft and attachments on the device. Existing submissions and in-progress processing cannot be recalled.
 - [ ] Review manual reports, screenshots, file attachments, replies and offline delivery. Confirm that cancellation sends nothing and that a removed screenshot stays out of the payload.
 - [ ] Verify no prompt on onboarding and no diagnostic upload before approval at the first error. Test refusal, relaunch and withdrawal in Account with an offline queue. Check that automatic reports contain only technical data and signed-in account identity, excluding screenshots and free-form logs. Check downstream OpenAI access before signing either form. Verify operator access, retention, third-party processing and the consent behavior of older builds.
 

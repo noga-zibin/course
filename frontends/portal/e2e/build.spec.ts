@@ -70,7 +70,7 @@ test('Build starts a game or report in one conversation and follows the selected
   expect(requests).not.toContain('/me/game-builds');
 });
 
-test('Build remembers approval across conversations on this device until withdrawn, separately for each account',async({page,request,baseURL},info)=>{
+test('Build remembers approval across devices until withdrawn, separately for each account',async({page,request,baseURL,browser},info)=>{
   if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Loopback fixture required.');
   const alice=await createUser(request,uniqueName('Build Alice'));
   const bob=await createUser(request,uniqueName('Build Bob'));
@@ -88,10 +88,14 @@ test('Build remembers approval across conversations on this device until withdra
   await allow.click();
   const back=page.getByRole('button',{name:'Back to Build',exact:true});
   await back.click();
-  await page.reload();
-  await start('Use larger text on the board.');
-  await expect(page.getByTestId('conversation-history')).toContainText('Use larger text on the board.');
-  await back.click();
+  const second=await browser.newContext({baseURL,viewport:page.viewportSize()!});
+  const fresh=await second.newPage();
+  await loginAs(fresh,alice);
+  await fresh.goto('/portal#build');
+  await fresh.getByRole('textbox',{name:'What would you like to do?'}).fill('Use larger text on the board.');
+  await fresh.getByRole('button',{name:'Start conversation',exact:true}).click();
+  await expect(fresh.getByTestId('conversation-history')).toContainText('Use larger text on the board.');
+  await second.close();
 
   // A second account uses the same browser storage.
   const other=await page.context().newPage();

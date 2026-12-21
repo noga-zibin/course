@@ -1,4 +1,4 @@
-import {AIConfirmation} from './AIConsent';
+import {useBuildConsent} from './AIConsent';
 import {visibleErrorMessage} from '../core/account-scope';
 import {copyText} from '../platform/i18n';
 import React,{useEffect,useRef,useState} from 'react';
@@ -32,7 +32,7 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
 }) {
   const [text,setText]=useState(draft.current),[error,setError]=useState(''),[sent,setSent]=useState<{id?:string}|null>(null);
   const [submitting,setSubmitting]=useState(false);
-  const [review,setReview]=useState(false);
+  const consent=useBuildConsent(p.baseUrl,p.account,'report');
   const [includeImage,setIncludeImage]=useState(true);
   const sending=useRef(false);
   const layoutRecorded=useRef(false);
@@ -66,23 +66,25 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
   </>;
   const input=<Field ref={inputRef} label={copyText("Bug or feature request")} multiline value={text} onChangeText={value=>{draft.current=value;setText(value);setError('');}} maxLength={10000}/>;
   const sendError=error&&<Notice error>{error}</Notice>;
-  if(review)return <ScrollView keyboardShouldPersistTaps="handled"><AIConfirmation inline busy={submitting}
-    cancel={()=>setReview(false)} confirm={async()=>{
-      if(sending.current)return;
-      sending.current=true;setSubmitting(true);setError('');
-      try {
-        let safeText=text.trim();
-        for(const account of p.accounts)if(account.password)safeText=safeText.split(account.password).join('[redacted]');
-        const result=await portalBugReports(p.baseUrl,p.account,p.locale).submit({
-          text:safeText,screenshot:includeImage?screenshot:null,diagnostics:diagnosticSnapshot({...captured.context,screenshotCapturedAt:captured.capturedAt}),
-        });
-        recordDiagnosticEvent(result?.id?'bug_report_sent':'bug_report_queued',result?.id?{id:result.id}:undefined);
-        onSent(text);
-        setSent(result??{});
-      } catch(e){setError(visibleErrorMessage(e)??'');}
-      finally{sending.current=false;setSubmitting(false);setReview(false);}
-    }}/></ScrollView>;
-  const send=<Button disabled={text.trim().length<5||submitting||!p.ready||!p.baseUrl} onPress={()=>setReview(true)}>{copyText("Send report")}</Button>;
+  const submit=async(approved=false)=>{
+    if(sending.current)return;
+    sending.current=true;setSubmitting(true);setError('');
+    try {
+      if(!await consent.authorize(approved))return;
+      let safeText=text.trim();
+      for(const account of p.accounts)if(account.password)safeText=safeText.split(account.password).join('[redacted]');
+      const result=await portalBugReports(p.baseUrl,p.account,p.locale).submit({
+        text:safeText,screenshot:includeImage?screenshot:null,diagnostics:diagnosticSnapshot({...captured.context,screenshotCapturedAt:captured.capturedAt}),
+      });
+      recordDiagnosticEvent(result?.id?'bug_report_sent':'bug_report_queued',result?.id?{id:result.id}:undefined);
+      onSent(text);
+      setSent(result??{});
+    } catch(e){setError(visibleErrorMessage(e)??'');}
+    finally{sending.current=false;setSubmitting(false);}
+  };
+  const review=consent.dialog(submitting,()=>submit(true));
+  if(review)return <ScrollView keyboardShouldPersistTaps="handled">{review}{sendError}</ScrollView>;
+  const send=<Button disabled={text.trim().length<5||submitting||!p.ready||!p.baseUrl} onPress={()=>submit()}>{copyText("Send report")}</Button>;
   // Keep the help and attachment together when only a few pixels would
   // scroll. The outer gap already separates the preview from the input.
   const formGap=compactPreview?8:12;

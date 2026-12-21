@@ -132,10 +132,10 @@ for name in ['Build','BugReporter']:
     assert submit in data
     path.write_text(data.replace(submit,'p.actions.reviewSubmit('))
 path=portal/'src/ui/AutomaticReports.tsx'
-data=path.read_text().replace('void automaticChoice(scope).then(',
-    "void (id==='automatic'?Promise.resolve(true):automaticChoice(scope)).then(")
-data=data.replace('await changeAutomaticChoice(scope,!choice.allowed);',
-    "if(id==='automatic')throw Error('Storage unavailable');await changeAutomaticChoice(scope,!choice.allowed);")
+data=path.read_text().replace('void automaticChoice(scope,client).then(',
+    "void (id==='automatic'?Promise.resolve(true):automaticChoice(scope,client)).then(")
+data=data.replace('await changeAutomaticChoice(scope,!choice.allowed,client);',
+    "if(id==='automatic')throw Error('Storage unavailable');await changeAutomaticChoice(scope,!choice.allowed,client);")
 path.write_text(data)
 path=portal/'src/ui/PrivacyDialog.tsx'
 data=path.read_text().replace('void Linking.openURL(url).catch(',
@@ -215,9 +215,13 @@ chart='{width>0&&<View pointerEvents="none"><Svg width={width} height={240}>'
 assert data.count(chart)==1
 path.write_text(data.replace(chart,chart.replace('<View ', '<View onLayout={globalThis.reviewChart} ')))
 
+# Isolate the account permission requests in visual fixtures too.
+path=portal/'src/core/bug-report-outbox.ts'
+path.write_text(path.read_text().replace('if(!account)return undefined;',
+    'if(!account)return undefined; return {read:async()=>({}),change:async()=>({})};'))
 path=portal/'src/ui/AIConsent.tsx'
-path.write_text(path.read_text().replace('void getItem(key).then(value',
-    "void (id==='sharing'?Promise.resolve('allowed'):id==='sharing-error'?Promise.reject(Error('Unavailable')):getItem(key)).then(value"))
+path.write_text(path.read_text().replace('void client.read().then(value',
+    "void (account.id==='sharing'?Promise.resolve({build:'allow:demo'}):account.id==='sharing-error'?Promise.reject(Error('Unavailable')):client.read()).then(value"))
 # Extract the inline fragments used by App without starting authentication
 # and background services for a simulated invitation.
 app=(portal/'src/App.tsx').read_text()

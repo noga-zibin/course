@@ -181,7 +181,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   const run = useCallback(async (task: () => Promise<unknown>) => {try { await task(); } catch (error) {const message=visibleErrorMessage(error);if(message!==null)setNotice(message);}}, []);
   const routeBase = Platform.OS === 'web' ? window.location.origin : process.env.EXPO_PUBLIC_API_URL || 'https://buildplay.fun';
   const errorScope=reportScope(p.baseUrl||routeBase,p.account?.id);
-  const {askForReports,reportPrompt}=useAutomaticPrompt(errorScope);
+  const {askForReports,reportPrompt}=useAutomaticPrompt(errorScope,!!p.account);
   const pageHistory=usePageHistory();
   const replaceMatchRoute = (match: Match) => {
     const path=Platform.OS==='web'?matchInvitePath(match.invite_code||''):matchPath(match.id);

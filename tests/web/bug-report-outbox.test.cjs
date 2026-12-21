@@ -191,3 +191,20 @@ test('noise is filtered before consent, storage and telemetry, including old que
   await outbox.submit('a',{...body,diagnostics:{automatic_error:errors[0]}}, async report => sent.push(report));
   assert.equal(sent.length,2);
 });
+
+test('another device revoking and re-enabling automatic reports invalidates queued evidence', async () => {
+  const {outbox, entries, goOnline} = fixture({online:false});
+  let automaticChoice = 'allow:first';
+  const send = Object.assign(async () => unexpected(), {
+    consents: {read:async () => ({automatic:automaticChoice})},
+  });
+  await outbox.submit('a', automatic, send, {...review, ask:unexpected});
+  assert.equal(entries.size, 1);
+  automaticChoice = 'allow:second';
+  goOnline();
+  await outbox.flush(() => send);
+  assert.equal(entries.size, 0);
+  automaticChoice = 'deny';
+  await outbox.submit('a', automatic, send, {...review, ask:unexpected, telemetry:unexpected});
+  assert.equal(entries.size, 0);
+});

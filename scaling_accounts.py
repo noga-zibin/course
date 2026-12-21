@@ -42,7 +42,7 @@ from dataclasses import replace
 from game_platform import engagement
 from game_platform.cosmetics import merged_cosmetics
 from game_platform.move_history import MoveHistory
-from game_platform.models import TokenMovement
+from game_platform.models import TokenMovement, merge_sharing_consents
 from game_platform.query_store import MOVE_ADAPTER
 from game_platform.ratings import merge_ratings
 from game_platform.store import transfer_game_vote
@@ -480,6 +480,7 @@ def _merge_finalize(store, job, *, today=None):
         into,
         notifications_enabled=into.notifications_enabled and source.notifications_enabled,
         message_previews_enabled=into.message_previews_enabled and source.message_previews_enabled,
+        sharing_consents=merge_sharing_consents(into.sharing_consents, source.sharing_consents),
         notification_prompt_seen=into.notification_prompt_seen or source.notification_prompt_seen,
         notification_reminder_after_ms=max(into.notification_reminder_after_ms, source.notification_reminder_after_ms),
         notifications=tuple(sorted(
