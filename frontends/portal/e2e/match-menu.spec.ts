@@ -444,7 +444,11 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
     const latest=chat.getByText('Match message 23',{exact:true});
     // The bar mounts before the thread finishes scrolling to the last message.
     const openChat=()=>page.getByTestId('toolbar-match-chat').click()
-      .then(()=>expect(latest).toBeInViewport({ratio:1}));
+      .then(async()=>{
+        await expect(latest).toBeInViewport({ratio:1});
+        await expect.poll(()=>chat.getByTestId('chat-transcript').evaluate(node=>
+          node.scrollTop>0&&node.scrollHeight-node.clientHeight-node.scrollTop<=2)).toBe(true);
+      });
     await openChat();
     await expect(bar.getByRole('button',{name:guest.display_name,exact:true})).toBeVisible();
     await expect(page.getByTestId('match-menu-button')).toHaveCount(0);

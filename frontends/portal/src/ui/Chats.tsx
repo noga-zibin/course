@@ -36,6 +36,7 @@ import type {ChatDraft,InAppNotification,Match} from '../core/types';
 import {matchGameName} from './match-game';
 import {isSinglePlayerMatch} from './match-kind';
 import {useReadNotifications} from './useReadNotifications';
+import {followsEnd} from './useScrollAtEnd';
 import {formatActivityTimestamp} from './activity-timestamp';
 import {chatBubble,useChatDays,useToday} from './ChatTranscript';
 
@@ -600,10 +601,10 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
       nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
       onScrollBeginDrag={()=>{followAttachment.current=null;}}
       onLayout={()=>{if(scroll.current.nearBottom)transcript.current?.scrollToEnd({animated:false});}}
-      onScroll={({nativeEvent:{contentOffset,contentSize,layoutMeasurement}})=>{
-        scroll.current.y=contentOffset.y;
-        scroll.current.nearBottom=contentOffset.y+layoutMeasurement.height>=contentSize.height-32;
-        days.onScroll(contentOffset.y);
+      onScroll={({nativeEvent})=>{
+        scroll.current.nearBottom=followsEnd(nativeEvent,scroll.current.y,scroll.current.nearBottom);
+        scroll.current.y=nativeEvent.contentOffset.y;
+        days.onScroll(nativeEvent.contentOffset.y);
       }} onContentSizeChange={(_width,height)=>{
         const previous=scroll.current,first=timeline[0]?.key;
         if(previous.nearBottom)transcript.current?.scrollToEnd({animated:false});
