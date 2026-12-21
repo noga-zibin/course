@@ -78,6 +78,8 @@ export function isApprovalsAccessDenied(method:string,path:string,status:number)
 // The transport sees only the HTTP status. Let PortalApi check the specific
 // validation or block reason before deciding whether this warrants a report.
 export function expectedActionRejection(method:string,path:string,status:number) {
+  if(status===403&&/^(GET|POST)$/.test(method.toUpperCase())&&
+    /^\/messenger\/rooms\/[^/]+\/calls\/[^/?]+(?:\/join)?(?:\?.*)?$/.test(path))return 'call';
   if(status===403&&(
     method.toUpperCase()==='PUT'&&/^\/messenger\/rooms\/[^/]+\/(?:consent|attachments\/[^/]+)$/.test(path)||
     method.toUpperCase()==='PATCH'&&/^\/messenger\/rooms\/[^/]+\/info$/.test(path)
@@ -104,6 +106,7 @@ export function reportHttpError(method:string,url:string,status:number,response?
   const expected=expectedActionRejection(verb,path,status);
   if(expected){
     if(!response)return;
+    if(expected==='call'&&(response.detail==='Call unavailable'||response.detail==='Call ended'))return;
     if(expected==='blocked'?response.detail==='Conversation unavailable':response.code===expected)return;
   }
   if(isCallGameConflict(verb,path,status)){

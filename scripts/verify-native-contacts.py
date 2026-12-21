@@ -29,7 +29,6 @@ for mime, value in [("name", "PortalFixture"), ("phone_v2", "+12025550149")]:
 shell("am", "start", "-a", "android.intent.action.VIEW", "-d", "buildplay:///portal#chats", package)
 created = False
 try:
-    tap("Continue to chats")
     tap("Play as guest", dialog=True)
     device.tap_node(device.wait(("Display name", "Your name"), editable=True, scroll=True, dialog=True))
     shell("input", "text", "ContactsVerification")

@@ -88,8 +88,7 @@ def run(device, scenario, dest):
             row['board_visible_ms'] = first_paint(times,frames,board,require_opening=True)
     else:
         device.adb('shell','am','start','-W','-n',MAIN)
-        press(device,'Log in / continue as guest')
-        press(device,'Guest')
+        press(device,'Play as guest')
         press(device,'Your name',editable=True)
         device.adb('shell','cmd','input','text','Benchmark')
         device.adb('shell','cmd','input','keyevent','KEYCODE_BACK')

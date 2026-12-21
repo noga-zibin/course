@@ -783,7 +783,12 @@ def test_other_player_sees_current_store_look_in_existing_chats_and_people():
 
 @pytest.mark.parametrize("capacity", [2, 3])
 def test_random_chat_requires_both_players_even_before_lobby_fills(capacity, turn_secret):
-    api = Api(store=query_store("random_chat"))
+    from game_platform.scaling_service import ScalablePlatform
+
+    store = query_store("random_chat")
+    api = Api(store=store)
+    api.platform = ScalablePlatform(store=store, clock=api.platform._clock, computer_move_delay_seconds=0)
+    api.client.app.state.platform = api.platform
     alice, bob, carol = [api.new_user(name) for name in ("Alice", "Bob", "Carol")]
     game = api.new_game(owner=alice, allowed_player_counts=(2, 3))
     room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})

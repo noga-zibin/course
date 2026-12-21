@@ -241,7 +241,9 @@ def require_chat(users):
 
 def chat_permissions(platform, room, caller):
     users = participants(platform, room)
-    viewer = platform._require_user(caller)
+    viewer = next((user for user in users if user.id == caller), None)
+    if not viewer:
+        raise HTTPException(403, "Conversation unavailable")
     # Only disclose the caller's own choices, never another pair's choices.
     return {"allowed": chat_allowed(users), "peers": {
         peer.id: peer.id in viewer.chat_consent_ids for peer in users if viewer.needs_chat_consent(peer)

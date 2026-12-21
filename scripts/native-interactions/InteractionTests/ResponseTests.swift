@@ -27,12 +27,9 @@ final class ResponseTests: XCTestCase {
         // The restored game installs its URL listener as part of startup.
         // Wait for the warm board before asking UIKit to open the test match.
         if data.signedCheckers==true {
-            let login=app.buttons["Log in / continue as guest"]
-            if login.waitForExistence(timeout:10) {
-                for _ in 0..<7 {if login.isHittable {break};app.swipeUp()}
-                login.tap()
-                let guest=app.buttons.matching(NSPredicate(format:"label == %@ OR label ENDSWITH %@","Play as guest",": Guest")).firstMatch
-                XCTAssertTrue(guest.waitForExistence(timeout:15));guest.tap()
+            let guest=app.buttons["Play as guest"]
+            if guest.waitForExistence(timeout:10) {
+                guest.tap()
                 let field=app.textFields.firstMatch
                 field.tap();field.typeText("Benchmark\n")
                 let submit=app.buttons["Continue as guest"];submit.tap()

@@ -2,7 +2,7 @@ import {AgentMark} from './AgentMark';
 import {pageLabels} from './pageLabels';
 import {CHAT_BAR_HEIGHT,CHAT_INBOX_WIDTH,CHAT_SPLIT_WIDTH} from './ChatViewport';
 import {PageContent} from './PageLayout';
-import {portalDimensions} from '../core/api';
+import {ApiError,portalDimensions} from '../core/api';
 import {SafetyReport} from './SafetyReport';
 import {AttachmentPicker} from './AttachmentPicker';
 import {ANIMAL_EMOJI} from '../core/reactions';
@@ -134,7 +134,7 @@ function useFeed(path:string,scope:string,inbox=false,selectedRoom?:string){
       try{
         const saved=JSON.parse(raw);
         if(!Array.isArray(saved.state?.items)||!Number.isSafeInteger(saved.cursor))return;
-        state={...saved.state,communication:undefined};cursor=saved.cursor;statusCursor=saved.statusCursor??0;summaryCursor=saved.summaryCursor??-1;
+        state=isOnline()?{...saved.state,communication:undefined}:saved.state;cursor=saved.cursor;statusCursor=saved.statusCursor??0;summaryCursor=saved.summaryCursor??-1;
         initialized=true;setPage(state);
       }catch{}
     })();
@@ -780,7 +780,17 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
     const api=p.actions.messengerRequest;
     const target:Room=room??await api('POST','/messenger/rooms',recipients);
     const id=randomUUID();
-    await api('POST','/messenger/rooms/'+target.id,{nonce:id,kind:video?'video':'audio',text:''});
+    const path='/messenger/rooms/'+target.id;
+    try{
+      await api('POST',path,{nonce:id,kind:video?'video':'audio',text:''});
+    }catch(error){
+      // A redial can outlive consent. Offer the same controls as direct chat.
+      if(error instanceof ApiError&&error.status===403&&error.detail==='Conversation unavailable'){
+        const page=await api('GET',path);
+        if(page.communication?.allowed===false){onMessage(target.id);return;}
+      }
+      throw error;
+    }
     setCompose(false);onCall({room:target.id,id,video,members:target.members});
     await feed.refresh();
   };
