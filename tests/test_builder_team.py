@@ -277,7 +277,7 @@ def test_combined_review_requests_tests_against_the_corrected_rules(monkeypatch)
     build.validate(draft)
     assert not requests
     build.validate(draft, ui=True)
-    assert requests == [("fixed", "assert final points")]
+    assert requests == [("fixed", "incorrect scoring assert final points")]
 
 
 def test_supplemental_tester_can_route_missing_projection_back_to_rules(monkeypatch):

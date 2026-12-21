@@ -1730,6 +1730,33 @@ def test_translation_reuse_requires_same_source_keys_text_and_order():
     assert game_builder.translation_key(draft) != original
 
 
+def test_translation_repairs_only_changed_paragraphs_and_restores_metadata():
+    draft = {"name": "Title", "description": "Desc", "rules": "Start\n\nTurn\r\nEnd",
+             "ui_instructions": "Tap", "walkthrough": {"steps": []},
+             "declarative_ui": {"strings": {}}}
+    initial = game_builder.TranslationBatch(draft)
+    assert initial.pending["metadata"] == ["Title", "Desc", "Start", "Turn", "End", "Tap"]
+    rows = {locale: {"metadata": [locale, "d", "a\nb", "t", "e", "u"], "client": [], "captions": []}
+            for locale in initial.locales}
+    saved = initial.merge(draft, rows, None)
+    assert initial.for_package(saved)["es"]["metadata"] == ["es", "d", "a\nb\n\nt\r\ne", "u"]
+    draft["rules"] = "Start\n\nNew turn\r\nEnd"
+    update = game_builder.TranslationBatch(draft, initial)
+    assert update.pending == {"metadata": ["New turn"], "client": [], "captions": []}
+    patch = {locale: {"metadata": ["fixed"], "client": [], "captions": []} for locale in rows}
+    merged = update.merge(draft, patch, saved)
+    for locale, row in update.for_package(merged).items():
+        assert row["metadata"] == [locale, "d", "a\nb\n\nfixed\r\ne", "u"]
+    patch["es"]["metadata"] = [" "]
+    with pytest.raises(game_builder.BuildError, match="needs text"):
+        update.merge(draft, patch, saved)
+    draft["rules"] = "Start\n\nNew turn\n\nEnd"
+    same = game_builder.TranslationBatch(draft, update)
+    assert not any(same.pending.values())
+    reused = same.merge(draft, {locale: same.pending for locale in rows}, merged)
+    assert same.for_package(reused)["es"]["metadata"][2] == "a\nb\n\nfixed\n\ne"
+
+
 def test_repaired_translations_follow_field_identity_and_source_text():
     draft = {"name": "Name", "description": "Desc", "rules": "Rules", "ui_instructions": "Tap",
              "walkthrough": {"steps": [{"text": "Start"}, {"text": "End"}]},

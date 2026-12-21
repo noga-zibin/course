@@ -11,6 +11,14 @@ Rehearsal, server walks and review still check the actual game. Follow the
 [match format guidance](../GAME_DEVELOPMENT_GUIDE.md) and keep the requested
 decisions and scoring intact.
 
+For longer rules, write separate paragraphs for setup, choices, scoring and
+other topics. During creation the host reuses translations within the same
+request for paragraphs with the same source, language and position. It keeps
+translated entries separate in memory and rejoins them for the normal game
+package. After a rules or interface repair, a requested regression check
+includes the reviewer's original finding. Recreate the condition that exposed
+the defect and show why the old behavior would fail the check.
+
 ## Case format
 
 The suite contains 3–60 cases. Every checklist entry needs at least one successful positive or edge case. The suite must include all three kinds.

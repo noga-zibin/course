@@ -954,8 +954,16 @@ class TranslationBatch:
         self.language = draft.get("language", "en")
         self.locales = set(LOCALE_CODES) - {self.language}
         self.source = translation_source(draft)
+        # Keep alignment in memory across repairs. A translated paragraph may
+        # itself contain newlines, so never split previously translated text.
+        parts = re.split(r"(\r?\n(?:[ \t]*\r?\n)*)", draft["rules"].strip())
+        paragraphs, self.separators = parts[::2], parts[1::2]
+        # Keep the translation schema bounded even for very fragmented text.
+        if len(paragraphs) > 128 or any(not part.strip() for part in paragraphs):
+            paragraphs, self.separators = [draft["rules"]], []
+        self.source["metadata"][2:3] = paragraphs
         self.identities = {
-            "metadata": ["name", "description", "rules", "ui_instructions"],
+            "metadata": ["name", "description", *range(len(paragraphs)), "ui_instructions"],
             "captions": self.source["captions"],
             "client": list(draft["declarative_ui"]["strings"]),
         }
@@ -983,12 +991,24 @@ class TranslationBatch:
             for field, texts in self.pending.items():
                 if not isinstance(row[field], list) or len(row[field]) != len(texts):
                     raise BuildError(f"Supply exactly {len(texts)} entries in {locale}.{field}.")
+                if any(not isinstance(text, str) or not text.strip() for text in row[field]):
+                    raise BuildError(f"Every translated entry in {locale}.{field} needs text.")
                 fresh = iter(row[field])
                 merged[locale][field] = [
                     next(fresh) if pos is None else saved[locale][field][pos]
                     for pos in self.positions[field]
                 ]
         return merged
+
+    def for_package(self, merged):
+        """Restore the four metadata fields expected by the public game API."""
+        locales = {}
+        for locale, row in merged.items():
+            name, description, *paragraphs, instructions = row["metadata"]
+            rules = "".join(text + separator for text, separator in
+                            zip(paragraphs, [*self.separators, ""], strict=True))
+            locales[locale] = {**row, "metadata": [name, description, rules, instructions]}
+        return locales
 
 
 def add_server_templates(strings, server_code):
@@ -1897,7 +1917,8 @@ changes call request_game_approval unless the host supplied approval for that ex
                     "Stage 4 of this same build: return all seven actual translations as structured output. "
                     "The worker calls save_game_localizations once for you. Do not call it yourself. "
                     "Translate only the entries below in the given order in each array. Leave empty arrays "
-                    "empty. The worker restores unchanged entries from the last pass. Preserve placeholders. "
+                    "empty. The host restores unchanged entries and rejoins rule paragraphs in order. "
+                    "Keep each paragraph in its own entry. Preserve placeholders and terminology. "
                     "Every item must contain text. Keep symbols, numbers and invariant strings unchanged. "
                     + json.dumps(batch.pending, ensure_ascii=False),
                     schema,
@@ -1937,7 +1958,9 @@ changes call request_game_approval unless the host supplied approval for that ex
                     phase = 0
                     return (
                         "Stage 2: Implement the complete rules for the planned match scope. "
-                        "Verify the finish against the move estimate. Return the requested "
+                        "Verify the finish against the move estimate. Write longer rules as short, "
+                        "self-contained paragraphs separated by blank lines, one topic per paragraph. "
+                        "Keep unaffected paragraphs verbatim during repairs. Return the requested "
                         "metadata, schema fields and original JavaScript in this response. For games with "
                         "blocked turns, multi-step moves, hidden information or nontrivial scoring, call "
                         "consult_specialist with role server before drafting. Delegate the hardest pure "
@@ -2204,7 +2227,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "fields after each returns to play. Public IDs, ordering and history must agree. "
                             "For every decision made before hidden information is revealed, compare states "
                             "with identical observations but different secrets. Legal choices, UI hints and "
-                            "bot decisions must agree for the same random seed. Distinguish actions requiring "
+                            "bot decisions must agree for the same random seed. Check indirect leaks through "
+                            "future feasibility checks. Construct a pair where only the hidden fact changes "
+                            "whether a later action can succeed, with every other prerequisite satisfied. "
+                            "Distinguish actions requiring "
                             "a publicly provable continuation from declarations that the rules let a player "
                             "attempt at their own risk. Verify every permitted way of satisfying the condition. "
                             "Use test_javascript to check release boundaries with synthetic state when practical. "
@@ -2541,7 +2567,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                         )
                     else:
                         locales = batch.merge(draft, payload, saved_locales)
-                        saved = call_tool("save_game_localizations", {"locales": locales})
+                        saved = call_tool("save_game_localizations", {"locales": batch.for_package(locales)})
                         if saved.get("error") or saved.get("remaining_locales"):
                             raise BuildError(saved.get("error") or "Some required translations are missing.")
                         saved_batch, saved_locales = batch, locales
