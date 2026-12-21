@@ -109,6 +109,7 @@ export default function Paired(){
           if(layout.width>0&&layout.height>0)standings=date;
         };
         let history=null;
+        globalThis.visualRecordPending=false;
         globalThis.reviewRecord=node=>{history=node;};
         let roster=false, callControls=false;
         globalThis.reviewRoster=({nativeEvent:{layout}})=>{roster=layout.height>0;};
@@ -164,7 +165,8 @@ export default function Paired(){
             badges.has(id)&&registered('pass-tier-'+id)),'earned, claimable and locked badges');
         }
         if(state==='platform-saved-record'){
-          await waitForLayout(()=>history&&registered('Load more matches'),'record pagination');
+          await waitForLayout(()=>history&&globalThis.visualRecordPending&&registered('Load more matches'),
+            'pending finished match page and Load more action');
         }
         if(state==='platform-chat-roster'){
           await waitForLayout(()=>roster&&!registered('New chat'),'participant loading message');

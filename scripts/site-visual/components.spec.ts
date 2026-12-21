@@ -341,6 +341,8 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByText('Could not unlink this login.')).toBeVisible();
     }
     if(mode==='edit'){
+      await expect(page.getByTestId('local-storage-usage')).toHaveText(/^Using .+ on this device$/);
+      await expect(page.getByRole('button',{name:'Clear downloads',exact:true})).toBeEnabled();
       await message.click();
       const field=page.getByRole('textbox',{name:'Display name',exact:true});
       await field.fill('Samantha');
@@ -731,10 +733,12 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','free','r
       await expect(page.getByTestId('record-pass')).toHaveCount(0);
       const more=button('Load more matches');
       await more.scrollIntoViewIfNeeded();
+      await page.waitForFunction(()=>(window as any).visualRecordPending===true);
       await expect(more).toBeInViewport({ratio:1});
       await expect(page.getByText('100%',{exact:true})).toBeVisible();
       await expect(page.getByText(/^No finished (multiplayer )?matches yet/)).toHaveCount(0);
       const match=page.getByTestId('record-match-sample');
+      await expect(match).toHaveCount(0);
       await more.click().then(()=>match.scrollIntoViewIfNeeded());
       await expect(match.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
       await expect(match.getByRole('button',{name:'Play again',exact:true})).toBeInViewport({ratio:1});

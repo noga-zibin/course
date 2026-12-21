@@ -265,6 +265,7 @@ function PlatformState(){
 function SavedCases({mode,p,match}){
   const viewport=React.useMemo(()=>new CatalogViewport(()=>null),[]);
   const [more,setMore]=React.useState(true);
+  const pendingRecord=React.useRef(null);
   const [removed,setRemoved]=React.useState(false);
   const local={...match,id:'local',match_kind:'computer',localMode:'computer',move_count:5,
     players:[match.players[0],{player_index:1,name:'Computer',kind:'computer'}],
@@ -303,7 +304,21 @@ function SavedCases({mode,p,match}){
       if(method==='POST'&&path==='/matches/sample/maybeLeave')return {...cloud,pending_leave_payout:3};
       throw Error('Unexpected match request');
     },
-    async loadMore(){setMore(false);},
+    async loadMatchRow(section){
+      if(mode!=='record'||section!=='finished'||!more)throw Error('Unexpected record page');
+      // PageBoundary starts fetching as soon as the row approaches the
+      // viewport. Hold that page until the real Load more action joins it.
+      if(!pendingRecord.current){
+        return new Promise(resolve=>{
+          pendingRecord.current=resolve;
+          globalThis.visualRecordPending=true;
+        });
+      }
+      pendingRecord.current();
+      pendingRecord.current=null;
+      globalThis.visualRecordPending=false;
+      setMore(false);
+    },
     async deleteSelectedMatches(targets){
       if(targets.length!==1 || targets[0].match.id!==local.id)throw Error('Unexpected selection');
       setRemoved(true);
@@ -319,7 +334,8 @@ function SavedCases({mode,p,match}){
   const record=mode==='record';
   const store={...p,game,games:mode==='lobbies'?[game,joinedGame]:[game],actions,network:online&&!guest,account:guest?null:p.account,
     matchIndexReady:mode!=='local-loading',
-    cursors:{myMatches:record&&more?'older':null},
+    cursors:{myMatches:null},
+    ...(record?{matchCursors:{finished:more?'older':null}}:{}),
     presentation:{showSearch:false},gameCategories:[],popularGames:[game],catalogRowsReady:true,
     myMatches:mode==='lobbies'?[
       {...cloud,id:'hosted',random_opponent:false,players:[match.players[0]],token_pot:5},
@@ -420,7 +436,10 @@ import {Analytics} from './src/ui/Analytics';
 
 function EdgeState({mode,p,match}){
   const pending=()=>new Promise(()=>{});
+  const storedBytes=React.useRef(1250000);
   const actions={...p.actions,
+    deviceStorageBytes:async()=>storedBytes.current,
+    async clearDownloads(){storedBytes.current=250000;return storedBytes.current;},
     refreshAttentionCounts:async()=>{},
     dailySeedToday:pending,
     matchmakingBracket:async()=>({lower:1200,upper:1500}),
