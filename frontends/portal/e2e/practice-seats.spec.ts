@@ -341,6 +341,8 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
   await page.reload().then(()=>expect(ready).toBeVisible());
   await expect(ready).toBeVisible();
   await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await expect(ready).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('private-handoff-1.png')});
   await ready.click();
   await ensureMatchMenuOpen(page);
   await showFully(page.getByText('Saved in the cloud',{exact:true}));
@@ -353,7 +355,10 @@ test('pass-and-play replay keeps each private hand attributed to its frame viewe
       if(seat===1){await reloadMatch(page,id,'handoff');await expect(page.getByRole('button',{name:'I’m ready',exact:true})).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);}
       await expect(page.getByText(`Finished turn ${seat}.`,{exact:true})).toBeVisible();
       await expect(page.getByText(/^Hand belongs to/)).toHaveCount(0);
-      await page.getByRole('button',{name:'I’m ready',exact:true}).click();
+      // The covers differ only by the viewer and finished-turn labels.
+      await expect(ready).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(`private-handoff-${seat+1}.png`)});
+      await ready.click();
     }
     await expect(page.getByText(`Your seat ${seat+1}`,{exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath(`private-seat-${seat+1}.png`)});
