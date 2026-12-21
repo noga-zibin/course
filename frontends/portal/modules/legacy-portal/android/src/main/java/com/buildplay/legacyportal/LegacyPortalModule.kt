@@ -33,7 +33,14 @@ class LegacyPortalModule : Module() {
       val activity = appContext.currentActivity ?: return@AsyncFunction false
       val path = Uri.parse(uri).path ?: return@AsyncFunction false
       val file = File(path).canonicalFile
-      if (file.parentFile != File(activity.cacheDir, "chat-attachments").canonicalFile) return@AsyncFunction false
+      // Share one file in an app-created download folder. Check the canonical
+      // parent and UUID instead of permitting arbitrary nested cache paths.
+      val root = File(activity.cacheDir, "chat-attachments").canonicalFile
+      val download = file.parentFile ?: return@AsyncFunction false
+      if (!file.isFile || download.parentFile != root ||
+          !download.name.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", RegexOption.IGNORE_CASE))) {
+        return@AsyncFunction false
+      }
       val contentUri = FileProvider.getUriForFile(activity, "${activity.packageName}.FileSystemFileProvider", file)
       val type = mime.takeUnless { it == "application/octet-stream" }
         ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())

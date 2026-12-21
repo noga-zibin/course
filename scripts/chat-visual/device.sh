@@ -44,12 +44,7 @@ case "$DEVICE" in
     app_id=fun.buildplay.debug
     ;;
 esac
-# Only the matched fixture pins the external player's cache filename.
-audio_title='.*a8888f08.*'
-if [[ "$DEVICE" == pixel ]]; then
-  audio_title='.*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-.*'
-fi
-bash scripts/chat-visual/start-driver.sh "$tmp/driver/maestro/bin/maestro" --device "$device" test -e "DEVICE=$DEVICE" -e "APP_ID=$app_id" -e "AUDIO_TITLE=$audio_title" \
+bash scripts/chat-visual/start-driver.sh "$tmp/driver/maestro/bin/maestro" --device "$device" test -e "DEVICE=$DEVICE" -e "APP_ID=$app_id" \
   --debug-output "$GITHUB_WORKSPACE/debug" --test-output-dir "$GITHUB_WORKSPACE/shots" \
   scripts/chat-visual/flow.yaml || {
     status=$?
@@ -65,6 +60,11 @@ bash scripts/chat-visual/start-driver.sh "$tmp/driver/maestro/bin/maestro" --dev
     fi
     exit "$status"
   }
+if [[ $DEVICE == pixel* ]]; then
+  # This is a translucent window. The transcript behind it already has
+  # the same filename, so a title match alone cannot establish playback.
+  adb shell dumpsys window | grep -E 'mCurrentFocus=.*com[.]android[.]music/'
+fi
 if [[ $DEVICE == pixel* && ${MATCHED_SIZES:-false} == true ]]; then
   # The external audio player is the last step. No taps or navigation
   # after the title assertion until its seek bar reaches the framebuffer.

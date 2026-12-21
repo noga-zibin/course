@@ -311,7 +311,7 @@ final class ChatTests: XCTestCase {
         XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: 90),
                       "Quick Look did not cover the conversation after opening the new audio message")
         let title = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "a8888f08")).firstMatch
+            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "tone", "tone.wav")).firstMatch
         require(title, timeout: 90)
         // On the landscape iPad the elapsed-time bubble can still be
         // visible seven seconds after Quick Look exposes the filename.

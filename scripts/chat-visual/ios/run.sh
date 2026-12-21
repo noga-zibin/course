@@ -62,7 +62,7 @@ if (( status != 0 )); then
   # the app or retrying the press. Log no paths or file contents.
   if grep -q 'Quick Look did not cover' shots/xctest-errors.log; then
     if data=$(xcrun simctl get_app_container "$sim" edu.columbia.gameportal.starter data); then
-      if compgen -G "$data/Library/Caches/chat-attachments/*-tone.wav" >/dev/null; then
+      if compgen -G "$data/Library/Caches/chat-attachments/*/tone.wav" >/dev/null; then
         echo 'Audio downloaded, but the viewer did not cover chat.'
       else
         echo 'The audio download never completed after the press.'

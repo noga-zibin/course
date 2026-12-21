@@ -394,16 +394,15 @@ appId: ${APP_ID}
           commands:
             - waitForAnimationToEnd
       - assertVisible: '.*[Tt]one.*'
-# Opening the system player is asynchronous. Both the inbox and the
-# message already say tone.wav, but only the player shows the UUID prefix.
-# Standalone runs use the production-generated name. Matched runs pin it.
+# Only the external player should be in the foreground. The chat itself
+# also says tone.wav. The host checks player focus and the playback bar.
 - runFlow:
     when:
       platform: Android
     commands:
       - waitForAnimationToEnd
       - extendedWaitUntil:
-          visible: '${AUDIO_TITLE}'
+          visible: 'tone[.]wav'
           timeout: 30000
       # Accessibility can expose the title while the emulator still draws
       # the chat. Let the one-second tone finish and the player settle.
@@ -413,5 +412,5 @@ appId: ${APP_ID}
             true: ${Date.now() < output.playerReadyAt}
           commands:
             - waitForAnimationToEnd
-      - assertVisible: '${AUDIO_TITLE}'
+      - assertVisible: 'tone[.]wav'
 - takeScreenshot: 07-audio-viewer

@@ -21,7 +21,7 @@ def wait_for_player(path):
         if player_visible(image):
             return
         size = image.size
-    # Maestro can see the player's UUID in accessibility while still
+    # Maestro can see the player's title in accessibility while still
     # returning the previous chat surface. Keep that evidence separately.
     # No action is replayed and no reference image is consulted.
     print('Waiting for the Android player surface', flush=True)

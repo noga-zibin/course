@@ -48,12 +48,7 @@ grep -q chat-emoji-closed src/ui/Chats.tsx
 # iOS exposes the keyboard return key as another button called Send.
 sed -i "s/<Button compact label={copyText('Send')}/<Button compact testID='chat-composer-send' label={copyText('Send')}/" src/ui/Chats.tsx
 grep -q chat-composer-send src/ui/Chats.tsx
-# The external audio viewer displays the cache filename. Keep its random
-# prefix fixed in the matched export only. The standard smoke test still
-# exercises production unique filenames.
 if [[ ${MATCHED_SIZES:-false} == true ]]; then
-  sed -i "s/randomUUID()+'-'+clean/'a8888f08-95ae-4a01-851d-693a19271118-'+clean/" src/ui/ChatAttachment.native.tsx
-  grep -q a8888f08 src/ui/ChatAttachment.native.tsx
   # Android can freeze the underlying window as soon as the translucent
   # player opens. Let the press finish painting first and keep the
   # filename in its disabled state while Maestro inspects the player.

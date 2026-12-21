@@ -1,3 +1,4 @@
+import {attachmentName} from '../core/attachment-name';
 import {DeferredPhoto} from './PagedScrollView';
 import React,{useEffect,useMemo,useState} from 'react';
 import {Image,Platform,Pressable} from 'react-native';
@@ -59,9 +60,18 @@ function Media({url,kind,name}:MediaProps){
       const directory=new Directory(Paths.cache,'chat-attachments');
       directory.create({idempotent:true});
       // External file receivers may still be reading after the share sheet closes.
-      for(const item of directory.list())if(item instanceof File && item.modificationTime && item.modificationTime<Date.now()-86400000)item.delete();
-      const clean=name.replace(/[^\w. -]/g,'_').replace(/^\.+/,'')||'Attachment';
-      const file=await File.downloadFileAsync(url,new File(directory,randomUUID()+'-'+clean),{headers:source.headers});
+      // Older versions cached files directly here. Expire those and new
+      // download folders, keeping repeated downloads of the same name separate.
+      const cutoff=Date.now()-86400000;
+      for(const item of directory.list()){
+        const modified=item instanceof File?item.modificationTime:item.info().modificationTime;
+        if(modified&&modified<cutoff)item.delete();
+      }
+      // System players and share targets use the last path component as
+      // the displayed name. Keep the random ID one level above that name.
+      const clean=attachmentName(name);
+      const download=directory.createDirectory(randomUUID());
+      const file=await File.downloadFileAsync(url,new File(download,clean),{headers:source.headers});
       if(kind==='movie'){setMovie(file);return;}
       try {
         if(Platform.OS==='android'){
