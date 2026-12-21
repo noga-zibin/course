@@ -114,7 +114,15 @@ final class ChatTests: XCTestCase {
         capture("01-history")
 
         tap(message)
-        require(element("chat-keyboard-open"))
+        // On a cold simulator the first tap can be lost. Only restore
+        // focus if both the app and iOS still report a closed keyboard.
+        let opened = element("chat-keyboard-open")
+        if !opened.waitForExistence(timeout: 4),
+           element("chat-keyboard-closed").exists, !app.keyboards.firstMatch.exists {
+            print("Restoring composer focus after missed tap")
+            tap(message)
+        }
+        require(opened)
         let keyboard = require(app.keyboards.firstMatch)
         message.typeText("T")
         Thread.sleep(forTimeInterval: 0.6)
