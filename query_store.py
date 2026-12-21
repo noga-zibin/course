@@ -116,7 +116,7 @@ INTERNAL_COLLECTIONS = ANALYTICS_KINDS | frozenset(
         "game_server_bugs",
         "bug_reports",
         "bug_report_limits",
-        "game_builds", "personal_agents",
+        "game_builds", "personal_agents", "storage_usage", "storage_candidates",
         "account_deletions",
         "account_deletion_fences",
         "match_deletion_fences",
@@ -1266,6 +1266,15 @@ class QueryStore:
                     elif index.field in old:
                         data[index.field] = old[index.field]
             if kind == "matches":
+                if record.single_player_state is not None or record.single_player_state_compressed is not None:
+                    from game_platform.storage_quota import adjust
+                    owner = record.owner_user_id
+                    previous = (old or {}).get("charged", 0)
+                    if previous and old["owner_user_id"] != owner:
+                        adjust(self, old["owner_user_id"], saves=-previous)
+                        previous = 0
+                    data["charged"] = len(payload.encode())
+                    adjust(self, owner, saves=data["charged"] - previous)
                 data["list_rows"] = {uid: user_entity_index.match_row(record, uid) for uid in data.get("visible_to", ())}
                 date = record.updated_at if record.status == "over" and record.effective_match_kind == "multiplayer" else record.created_at
                 data["list_date"] = date.isoformat()
@@ -1323,6 +1332,9 @@ class QueryStore:
                     if children:
                         tombstone[index.field] = {"children": children}
             if kind == "matches":
+                if previous and previous.get("charged"):
+                    from game_platform.storage_quota import adjust
+                    adjust(self, previous["owner_user_id"], saves=-previous["charged"])
                 self._journal_match(identity, previous, None)
                 # The body is erased now; retain only associations needed to
                 # discover and remove its remaining move children later. The
@@ -2150,6 +2162,9 @@ class QueryStore:
             # JSON preserves diagnostic integers outside Firestore's int64 range.
             payload = json.dumps({key: row[key] for key in ("screenshot", "diagnostics")},
                                  ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            from game_platform.storage_quota import report
+            report(self, row.get("reporter_user_id"), row["id"], "initial", row.get("initial_media", []),
+                   len(payload.encode()) + len(row["text"].encode()))
             self.raw_put(ref.collection("body").document("report"), {"json": payload})
             if row.get("initial_media"):
                 from game_platform.agent_attachments import put_media
@@ -2257,6 +2272,10 @@ class QueryStore:
                 page = body.document(f"turns-{count // 16}")
                 items = (self.raw_get(page) or {}).get("items", [])
                 self.raw_put(page, {"items": [*items, {**event, "id": key or str(count + 1)}]})
+                if "portal_reply" in change:
+                    from game_platform.storage_quota import report
+                    report(self, row["reporter_user_id"], report_id, key, change.get("attachments", []),
+                           len(change["portal_reply"].encode()))
                 if change.get("attachments"):
                     from game_platform.agent_attachments import put_media
                     put_media(self, body, key, change["attachments"])

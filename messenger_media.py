@@ -1,8 +1,10 @@
 """Room attachments stay outside message pages and are served only to their recipients."""
+import asyncio
 import hashlib
 import json
 import mimetypes
 import os
+import re
 from pathlib import Path
 import tempfile
 import uuid
@@ -11,6 +13,7 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
+from game_platform import storage_quota
 from game_platform.messenger import deliver, ensure_store, participants, require_chat, room_for
 
 LIMIT = 32 * 1024 * 1024
@@ -36,7 +39,10 @@ def install(app):
             require_chat(participants(platform, room_for(platform, caller_id, room_id)))
         await run_in_threadpool(check_room)
         directory = owner_directory(store, caller_id)
+        if re.search(r"[\\/\x00-\x1f\x7f]", filename) or filename.strip() in ("", ".", ".."):
+            raise HTTPException(400, "Invalid attachment filename")
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        storage_quota.require_space(directory, LIMIT)
         mime = request.headers.get("content-type", "").split(";")[0].lower()
         if mime in ("", "application/octet-stream"):
             mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
@@ -45,18 +51,22 @@ def install(app):
                  "mime": mime if kind != "file" or mime in PREVIEW_FILES else "application/octet-stream"}
         size = 0
         digest = hashlib.sha256()
-        with tempfile.NamedTemporaryFile(dir=directory) as temp:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > LIMIT:
-                    raise HTTPException(413, "Choose a file of 32 MB or less")
-                digest.update(chunk)
-                temp.write(chunk)
+        with tempfile.NamedTemporaryFile(dir=directory, prefix=".upload-") as temp:
+            try:
+                async with asyncio.timeout(60):
+                    async for chunk in request.stream():
+                        size += len(chunk)
+                        if size > LIMIT:
+                            raise HTTPException(413, "Choose a file of 32 MB or less")
+                        digest.update(chunk)
+                        await run_in_threadpool(temp.write, chunk)
+            except TimeoutError:
+                raise HTTPException(408, "Attachment upload timed out") from None
             if not size:
                 raise HTTPException(400, "The file is empty")
-            temp.flush()
+            await run_in_threadpool(temp.flush)
             def save():
-                with platform._lock:
+                with storage_quota.media_lock(caller_id), platform._lock:
                     room = room_for(platform, caller_id, room_id)
                     ref = store.ref("messenger_receipts", json.dumps([room_id, caller_id, str(nonce)]))
                     previous = store.raw_get(ref)
@@ -66,11 +76,8 @@ def install(app):
                         return
                     deliver(platform, room, caller_id, kind, media["name"], nonce, attachment=media)
                     receipt = store.raw_get(ref)
-                    target = directory / digest.hexdigest()
-                    try:
-                        os.link(temp.name, target)
-                    except FileExistsError:
-                        pass
+                    if storage_quota.reserve_upload(store, caller_id, directory, digest.hexdigest(), size):
+                        os.link(temp.name, directory / digest.hexdigest())
                     store.raw_put(ref, dict(receipt, attachment_digest=digest.hexdigest(), attachment=media))
             await run_in_threadpool(save)
         return {"sent": True}

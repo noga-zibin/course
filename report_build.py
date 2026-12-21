@@ -202,7 +202,9 @@ class ReportBuild:
         remaining = media.MAX_ATTACHMENTS
         for turn in reversed(messages):
             for index, _ in enumerate(turn["attachments"][:remaining]):
-                file = media.require_media(self.store.feedback_attachment(id, turn["id"], index, None))
+                file = self.store.feedback_attachment(id, turn["id"], index, None)
+                if file is None:  # A reopened report can have expired attachments.
+                    continue
                 turn.setdefault("media", []).append({"name": file["name"], "contents": media.model_content(file)})
                 remaining -= 1
 

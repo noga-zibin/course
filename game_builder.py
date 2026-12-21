@@ -27,6 +27,7 @@ from game_platform.agent_import import GameCategoryId, GameSubmission, GameUpdat
 from game_platform.game_builder_catalog import MAX_QUERIES, MAX_QUERY_LENGTH, CatalogFile, categories, normalized
 from game_platform.game_builder_codex import CREATION_SECONDS, CodexError, CodexInterrupted, ReviewTurn, run_codex
 from game_platform import agent_reference, game_builder_diagnostics as diagnostics
+from game_platform import agent_scratch
 from game_platform.game_builder_javascript import MAX_SOURCE_BYTES
 from game_platform.game_builder_preview import review_input
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository, CoreSourceError
@@ -55,7 +56,7 @@ GUIDED_SCENARIO_RESTARTS = 3
 RETRY_DELAYS = (0.5, 1)
 TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
 SCRATCH_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
-SCRATCH_MAX_FILES = 16
+SCRATCH_MAX_FILES = agent_scratch.MAX_FILES
 SCRATCH_MAX_BYTES = 850_000
 DOC_ROOT = Path(__file__).parent
 DOCS = {
@@ -1572,9 +1573,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                 return path.read_text(encoding="utf-8")
             if not isinstance(content, str) or len(content.encode("utf-8")) > SCRATCH_MAX_BYTES:
                 raise BuildError("The scratch file must be UTF-8 text within the size limit.")
-            if not path.exists() and sum(1 for _ in scratch_root.iterdir()) >= SCRATCH_MAX_FILES:
-                raise BuildError("The request reached its scratch file limit. Reuse an existing filename.")
-            path.write_text(content, encoding="utf-8")
+            try:
+                agent_scratch.write(path, content, agent_scratch.BUILD_BYTES)
+            except ValueError as exc:
+                raise BuildError(str(exc)) from exc
             return {"filename": filename}
 
         def current_package():

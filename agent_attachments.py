@@ -114,7 +114,10 @@ def get_media(store, collection, message, index):
         return None
     data = [first["data"]]
     for chunk in range(1, first["chunks"]):
-        data.append(store._read_doc(collection.document(prefix + str(chunk)))["data"])
+        part = store._read_doc(collection.document(prefix + str(chunk)))
+        if part is None:  # Concurrent retention cleanup.
+            return None
+        data.append(part["data"])
     return {**{key: first[key] for key in ("name", "mime")}, "data": "".join(data)}
 
 
