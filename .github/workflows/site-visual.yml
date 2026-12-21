@@ -90,12 +90,7 @@ jobs:
           pip install -r requirements.txt -r requirements-agent.txt
           npm ci
           python3 tools/restore-copy.py
-          # The Azure mirror stalled during dependency installation in 50700710103.
-          # Keep the runner's official HTTPS fallback and normal signature checks.
-          mirrors=/etc/apt/apt-mirrors.txt
-          if grep -q '^https://archive\.ubuntu\.com/ubuntu' "$mirrors"; then
-            sudo sed -i -E '\|^https?://azure\.archive\.ubuntu\.com/ubuntu|d' "$mirrors"
-          fi
+          bash scripts/prepare-browser-apt.sh
           # Keep the headless shell for fallback coverage and full Chromium
           # for the built-in PDF viewer exercised by the pdf project.
           npx playwright install --with-deps chromium
