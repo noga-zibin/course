@@ -480,7 +480,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       <Button secondary compact onPress={()=>openResource('https://buildplay.fun/terms')}>{copyText('Community rules')}</Button>
     </Row>
     {visible&&p.account&&p.messengerAvailable&&<GuestBlockSetting/>}
-    {visible&&p.account&&<DeviceStorage key={scope}/>}
+    {visible&&p.account&&<DeviceStorage key={`storage:${scope}`}/>}
     <PrivacyDialog onHome={Platform.OS!=='web'&&openPlayerUrl?()=>{setPrivacy(false);void openResource('https://buildplay.fun/');}:undefined} visible={visible&&privacy} onClose={()=>setPrivacy(false)} />
     {children}
   </Dialog>;

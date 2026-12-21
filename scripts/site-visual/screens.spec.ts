@@ -523,7 +523,11 @@ test('avatar picker loads distinct artwork, saves a choice and shows it after re
         await choice(1).click();
       }
       await expect(choice(1)).toHaveAccessibleName('Current picture');
-      await choice(1).scrollIntoViewIfNeeded();
+      // Saving can insert a notice above the grid. Recenter the whole
+      // picker after layout and guard against duplicated account sections.
+      await showFully(picker);
+      await expect(page.getByRole('heading',{name:'Automatic error reports',exact:true})).toHaveCount(1);
+      await expect(page.getByRole('heading',{name:'Push notifications',exact:true})).toHaveCount(1);
       await expect(choice(1)).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath(i===1?'avatar-selected.png':'avatar-restored.png')});
       if(i===2){
