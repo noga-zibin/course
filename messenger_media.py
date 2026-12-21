@@ -11,7 +11,7 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from game_platform.messenger import deliver, ensure_store, room_for
+from game_platform.messenger import deliver, ensure_store, participants, require_chat, room_for
 
 LIMIT = 32 * 1024 * 1024
 INLINE_IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/heic", "image/heif"}
@@ -32,7 +32,9 @@ def install(app):
     async def upload(room_id: str, nonce: uuid.UUID, request: Request, platform: Platform,
                      caller_id: CallerId, filename: str = Query(min_length=1, max_length=200)):
         store = ensure_store(platform)
-        await run_in_threadpool(room_for, platform, caller_id, room_id)
+        def check_room():
+            require_chat(participants(platform, room_for(platform, caller_id, room_id)))
+        await run_in_threadpool(check_room)
         directory = owner_directory(store, caller_id)
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         mime = request.headers.get("content-type", "").split(";")[0].lower()

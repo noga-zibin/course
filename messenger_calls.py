@@ -125,6 +125,9 @@ def install(app):
         if not peers:
             calls.pop(key, None)
 
+    def unavailable(user, other):
+        return user.has_block_with(other) or not user.can_chat_with(other)
+
     def accept(platform, room_id, call_id, caller, members):
         store = platform._store
 
@@ -135,7 +138,7 @@ def install(app):
                 raise HTTPException(410, "Call ended")
             user = platform._require_user(caller)
             participants = members | {invite["sender"]}
-            if any(user.has_block_with(platform._require_user(i)) for i in participants):
+            if any(unavailable(user, platform._resolve_replaced(platform._require_user(i))) for i in participants):
                 raise HTTPException(403, "Call unavailable")
             if "answered_by" in invite:
                 update = {}
@@ -162,7 +165,7 @@ def install(app):
         if caller not in peers:
             raise HTTPException(410, "Call ended")
         user = platform._require_user(caller)
-        if any(user.has_block_with(platform._require_user(i)) for i in peers):
+        if any(unavailable(user, platform._resolve_replaced(platform._require_user(i))) for i in peers):
             if len(peers) == 2:
                 finish_interval(platform, *key, time.time_ns() // 1_000_000)
             del peers[caller]
@@ -218,6 +221,8 @@ def install(app):
             ringing = bool(invite and not invite.get("ended") and invite["expires"] > time.time()
                            and caller_id not in invite.get("declined", ())
                            and caller_id not in calls.get((room_id, call_id), {}))
+            if ringing:
+                ringing = not unavailable(platform._require_user(caller_id), platform._require_user(invite["sender"]))
             return {"ringing": ringing, "members": room["members"]}
 
     @app.post(prefix + "/decline")

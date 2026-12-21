@@ -497,6 +497,9 @@ def _merge_finalize(store, job, *, today=None):
                            for game in into.game_rated_counts.keys() | source.game_rated_counts.keys()},
         daily=engagement.merge(into.daily, source.daily, today),
         friend_ids=(into.friend_ids | source.friend_ids) - {into.id, *into.replaced_user_ids, *absorbed},
+        restricted_chat_ids=(into.restricted_chat_ids | source.restricted_chat_ids
+                             | ((into.previous_opponent_ids | source.previous_opponent_ids)
+                                & (into.friend_ids | source.friend_ids))),
         previous_opponent_ids=(into.previous_opponent_ids | source.previous_opponent_ids)
         - {into.id, *into.replaced_user_ids, *absorbed} - into.friend_ids - source.friend_ids,
         opponent_groups_backfilled=(
@@ -551,6 +554,8 @@ def _merge_finalize(store, job, *, today=None):
                 game_ratings={}, game_rated_counts={}, daily={},
                 friend_ids=frozenset(),
                 previous_opponent_ids=frozenset(),
+                restricted_chat_ids=frozenset(),
+                chat_consent_ids=frozenset(),
                 notifications=(),
                 updated_at=_now(),
             )

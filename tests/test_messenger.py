@@ -779,3 +779,54 @@ def test_other_player_sees_current_store_look_in_existing_chats_and_people():
     api.ok("DELETE", "/users/me/equipped/frame-tide", as_user=peer)
     assert api.ok("GET", f"/users?ids={peer}", as_user=viewer)[0]["frame"] == ""
     assert api.ok("GET", "/messenger/people", as_user=viewer)[0]["frame"] == ""
+
+
+@pytest.mark.parametrize("capacity", [2, 3])
+def test_random_chat_requires_both_players_even_before_lobby_fills(capacity, turn_secret):
+    api = Api(store=query_store("random_chat"))
+    alice, bob, carol = [api.new_user(name) for name in ("Alice", "Bob", "Carol")]
+    game = api.new_game(owner=alice, allowed_player_counts=(2, 3))
+    room = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob]})
+    path = "/messenger/rooms/" + room["id"]
+    for player in (alice, bob):
+        match = api.ok("POST", "/matches/random-opponent", as_user=player,
+                       json={"game_id": game, "target_player_count": capacity})
+    assert match["random_opponent"]
+    assert api.ok("GET", path, as_user=alice)["communication"] == {"allowed": False, "peers": {bob: False}}
+    api.ok("POST", "/matches/" + match["id"] + "/reactions", as_user=alice, json={"emote": "🐼"})
+
+    def send(target, kind="text"):
+        return api.request("POST", target, as_user=alice,
+                           json={"nonce": str(uuid.uuid4()), "kind": kind, "text": "Hello"})
+
+    def consent(player, peer, allowed):
+        return api.request("PUT", path + "/consent", as_user=player, json={"peer": peer, "allowed": allowed})
+
+    for kind in ("text", "audio", "video"):
+        assert send(path, kind).status_code == 403
+    upload = path + "/attachments/" + str(uuid.uuid4()) + "?filename=hello.txt"
+    assert api.request("PUT", upload, as_user=alice, json="content").status_code == 403
+    assert consent(alice, carol, True).status_code == 403
+    assert consent(alice, bob, True).json() == {"allowed": False, "peers": {bob: True}}
+    assert send(path).status_code == 403
+    for player, peer in [(alice, bob), (bob, alice)]:
+        api.ok("PUT", "/friends/" + api.platform.get_user(peer).user_code, as_user=player)
+    assert send(path).status_code == 403
+    group = api.ok("POST", "/messenger/rooms", as_user=alice, json={"members": [bob, carol]})
+    group_path = "/messenger/rooms/" + group["id"]
+    assert send(group_path).status_code == 403
+    assert api.request("PATCH", group_path + "/info", as_user=alice, json={"title": "Hello"}).status_code == 403
+    assert consent(bob, alice, True).json()["allowed"]
+    assert api.ok("GET", path + "?after=0&status_after=0", as_user=alice)["communication"]["allowed"]
+    assert send(group_path).is_success and send(path).is_success
+    nonce = str(uuid.uuid4())
+    api.ok("POST", path, as_user=alice, json={"nonce": nonce, "kind": "video"})
+    call = path + "/calls/" + nonce
+    api.ok("POST", call + "/join", as_user=alice)
+    assert not consent(alice, bob, False).json()["allowed"]
+    assert api.request("POST", call + "/join", as_user=bob).status_code == 403
+    assert send(path).status_code == 403
+    assert consent(alice, bob, True).json()["allowed"]
+    api.ok("PUT", "/messenger/blocks/" + alice, as_user=bob)
+    api.ok("PUT", "/messenger/blocks/" + alice + "?blocked=false", as_user=bob)
+    assert send(path).status_code == 403

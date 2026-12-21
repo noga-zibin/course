@@ -4,6 +4,7 @@ import json
 import secrets
 import time
 import uuid
+from itertools import combinations
 import datetime as dt
 from dataclasses import replace
 from typing import Annotated, Literal
@@ -24,6 +25,11 @@ class Conversation(BaseModel):
     members: list[str] = Field(default_factory=list, max_length=7)
     member_codes: list[str] = Field(default_factory=list, max_length=7)
     title: str = Field(default="", max_length=80)
+
+
+class ChatConsent(BaseModel):
+    peer: str = Field(min_length=1, max_length=128)
+    allowed: bool
 
 
 class GroupName(BaseModel):
@@ -220,6 +226,28 @@ def ensure_store(platform):
     return platform._store
 
 
+def participants(platform, room):
+    return [user for uid in room["members"] if (user := platform._opponent_account(uid)) is not None]
+
+
+def chat_allowed(users):
+    return all(a.can_chat_with(b) for a, b in combinations(users, 2))
+
+
+def require_chat(users):
+    if not chat_allowed(users):
+        raise HTTPException(403, "Conversation unavailable")
+
+
+def chat_permissions(platform, room, caller):
+    users = participants(platform, room)
+    viewer = platform._require_user(caller)
+    # Only disclose the caller's own choices, never another pair's choices.
+    return {"allowed": chat_allowed(users), "peers": {
+        peer.id: peer.id in viewer.chat_consent_ids for peer in users if viewer.needs_chat_consent(peer)
+    }}
+
+
 def thread(platform, members, title=""):
     store = platform._store
     ids = sorted(set(members))
@@ -229,12 +257,14 @@ def thread(platform, members, title=""):
     if room:
         return room
     users = [platform._resolve_replaced(platform._require_user(i)) for i in ids]
+    if title:
+        require_chat(users)
     room = {"id": room_id, "title": title, "members": {u.id: u.display_name for u in users}}
     store.raw_put(ref, room)
     return room
 
 
-def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachment=None, match=None, match_event="invited"):
+def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachment=None, match=None, match_event="invited", preset_reaction=False):
     store = platform._store
     previous = message_ref(store, room["id"], sender, nonce)
     if store.raw_get(previous):
@@ -243,6 +273,10 @@ def deliver(platform, room, sender, kind, text, nonce, *, notify=True, attachmen
     author = next(u for u in users if u.id == sender)
     if len(users) == 2 and any(author.has_block_with(u) for u in users):
         raise HTTPException(403, "Conversation unavailable")
+    # Only server-generated match cards and validated in-match reactions
+    # can pass while consent is pending. Client-supplied text never can.
+    if match is None and not preset_reaction:
+        require_chat([platform._resolve_replaced(u) for u in users])
     event = {"id": str(nonce), "room": room, "sender": sender, "kind": kind, "text": text}
     if match is not None:
         game = store.get_game_version_without_code(match.game_id, match.game_version)
@@ -414,6 +448,25 @@ def install(app):
                 previews.save(store, state)
             return previews.public(state)
 
+    @app.put("/messenger/rooms/{room_id}/consent")
+    def consent(room_id: str, body: ChatConsent, platform: Platform, caller_id: CallerId):
+        store = ensure_store(platform)
+
+        def update():
+            room = room_for(platform, caller_id, room_id)
+            user = platform._require_user(caller_id)
+            target = next((u for u in participants(platform, room) if u.id == body.peer), None)
+            if not target or not user.needs_chat_consent(target) or (body.allowed and user.has_block_with(target)):
+                raise HTTPException(403, "Conversation unavailable")
+            ids = user.chat_consent_ids - {target.id, *target.replaced_user_ids}
+            if body.allowed:
+                ids |= {target.id}
+            if ids != user.chat_consent_ids:
+                store.put_user(replace(user, chat_consent_ids=ids))
+            return chat_permissions(platform, room, caller_id)
+
+        return retry_transaction(store, update)
+
     @app.get("/messenger/rooms/{room_id}/info")
     def room_info(room_id: str, platform: Platform, caller_id: CallerId):
         ensure_store(platform)
@@ -430,6 +483,7 @@ def install(app):
             room = room_for(platform, caller_id, room_id)
             if len(room["members"]) < 3:
                 raise HTTPException(400, "Only group chats can be renamed")
+            require_chat(participants(platform, room))
             if room.get("title") == title:
                 return previews.public(previews.load(store, caller_id, room_id))
             store.raw_put(store.ref("messenger_rooms", room_id), dict(room, title=title))
@@ -487,6 +541,8 @@ def install(app):
         page = feed.read(store, f"thread/{caller_id}/{room_id}", after, before)
         if receipts is not None:
             page["receipts"] = receipts
+        if before is None:
+            page["communication"] = chat_permissions(platform, room, caller_id)
         if status_after is None:
             page["room"] = room
         return page
@@ -566,7 +622,7 @@ def install(app):
                 )
             if ids != user.blocked_user_ids:
                 platform._store.put_user(replace(
-                    user, blocked_user_ids=ids,
+                    user, blocked_user_ids=ids, chat_consent_ids=user.chat_consent_ids - aliases,
                     guest_block_prompt_seen=user.guest_block_prompt_seen or offer,
                 ))
             return {"blocked": blocked, "offer_guest_block": offer}

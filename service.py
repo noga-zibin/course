@@ -1248,7 +1248,8 @@ class GamePlatform:
         previous = owner.previous_opponent_ids - aliases
         if friends == owner.friend_ids and previous == owner.previous_opponent_ids:
             return owner
-        return replace(owner, friend_ids=friends, previous_opponent_ids=previous)
+        return replace(owner, friend_ids=friends, previous_opponent_ids=previous,
+                       restricted_chat_ids=owner.restricted_chat_ids | (owner.previous_opponent_ids & aliases))
 
     def friend_by_code(self, caller_id: str, code: str, *, add: bool = True) -> User:
         with self._lock:
@@ -2179,6 +2180,9 @@ class GamePlatform:
             },
             daily=engagement.merge(into.daily, source.daily, today),
             friend_ids=(into.friend_ids | source.friend_ids) - {into.id, *replaced_ids},
+            restricted_chat_ids=(into.restricted_chat_ids | source.restricted_chat_ids
+                                 | ((into.previous_opponent_ids | source.previous_opponent_ids)
+                                    & (into.friend_ids | source.friend_ids))),
             previous_opponent_ids=(into.previous_opponent_ids | source.previous_opponent_ids)
             - {into.id, *replaced_ids} - into.friend_ids - source.friend_ids,
             opponent_groups_backfilled=(
@@ -2239,6 +2243,8 @@ class GamePlatform:
                     daily={},
                     friend_ids=frozenset(),
                     previous_opponent_ids=frozenset(),
+                    restricted_chat_ids=frozenset(),
+                    chat_consent_ids=frozenset(),
                     notifications=(),
                     linked_accounts=(),
                     replaced_user_ids=(),
@@ -2943,7 +2949,10 @@ class GamePlatform:
             friend_ids = user.friend_ids | opponents if friends else user.friend_ids
             random_ids = (user.previous_opponent_ids | opponents) - friend_ids
             if friend_ids != user.friend_ids or random_ids != user.previous_opponent_ids:
-                self._store.put_user(replace(user, friend_ids=friend_ids, previous_opponent_ids=random_ids))
+                self._store.put_user(replace(
+                    user, friend_ids=friend_ids, previous_opponent_ids=random_ids,
+                    restricted_chat_ids=(user.restricted_chat_ids | user.previous_opponent_ids) - random_ids,
+                ))
 
     def _record_recent_game_for_user(
         self, user_id: str, game_id: str, *, occurred_at: dt.datetime | None = None, start: Match | None = None
@@ -3366,7 +3375,7 @@ class GamePlatform:
                 members = {self._resolve_replaced(self._require_user(uid)).id for uid in match.active_human_user_ids}
                 if user.id not in members or not 2 <= len(members) <= 8:
                     raise ConflictError("no active match conversation")
-                deliver(self, thread(self, members), user.id, "text", emote, reaction.id)
+                deliver(self, thread(self, members), user.id, "text", emote, reaction.id, preset_reaction=True)
                 store._local.uow["after"].append(show_on_board)
             else:
                 show_on_board()
@@ -4264,6 +4273,14 @@ class GamePlatform:
                 )
             self._record_recent_game_for_user(caller_id, saved.game_id, occurred_at=saved.updated_at)
             self._record_previous_opponents(joined_match.active_human_user_ids, friends=joined_match.matchmaking_elo_floor is None, joining_user_id=caller_id)
+        elif not auto_start and match.matchmaking_elo_floor is not None:
+            # A larger random lobby has a conversation even before it fills.
+            for uid in saved.active_human_user_ids:
+                user = self._require_user(uid)
+                peers = set(saved.active_human_user_ids) - {uid} if uid == caller_id else {caller_id}
+                restricted = user.restricted_chat_ids | (peers - user.friend_ids - user.previous_opponent_ids)
+                if restricted != user.restricted_chat_ids:
+                    self._store.put_user(replace(user, restricted_chat_ids=restricted))
         from game_platform.messenger import record_roster_match
         record_roster_match(self, saved, caller_id, "joined")
         if not added_by_owner:
@@ -6363,6 +6380,7 @@ class GamePlatform:
                 store.put_user(replace(
                     current, opponent_groups_backfilled=True,
                     friend_ids=current.friend_ids | friend_ids,
+                    restricted_chat_ids=current.restricted_chat_ids | (current.previous_opponent_ids & friend_ids),
                     previous_opponent_ids=(current.previous_opponent_ids | historical_ids) - current.friend_ids - friend_ids,
                 ))
                 return

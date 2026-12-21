@@ -322,6 +322,10 @@ class User:
     showcased_badges: tuple[str, ...] = ()
     # Existing field stores opponents without a known friend relationship.
     previous_opponent_ids: frozenset[str] = frozenset()
+    # Random peers who have since been added to Friends, or met in a waiting
+    # room. Ordinary random opponents already live in previous_opponent_ids.
+    restricted_chat_ids: frozenset[str] = frozenset()
+    chat_consent_ids: frozenset[str] = frozenset()
     opponent_groups_backfilled: bool = False
     token_balance: int = 0
     game_ratings: dict[str, int] = field(default_factory=dict)
@@ -362,6 +366,19 @@ class User:
     equipped_cosmetic_ids: tuple[str, ...] = ()
     created_at: dt.datetime
     updated_at: dt.datetime
+
+    def needs_chat_consent(self, other: "User") -> bool:
+        def met_randomly(owner, peer):
+            ids = (peer.id, *peer.replaced_user_ids)
+            return (not owner.previous_opponent_ids.isdisjoint(ids)
+                    or not owner.restricted_chat_ids.isdisjoint(ids))
+
+        return self.id != other.id and (met_randomly(self, other) or met_randomly(other, self))
+
+    def can_chat_with(self, other: "User") -> bool:
+        return not self.needs_chat_consent(other) or (
+            other.id in self.chat_consent_ids and self.id in other.chat_consent_ids
+        )
 
     def has_individual_block(self, other: "User") -> bool:
         return bool(self.blocked_user_ids.intersection((other.id, *other.replaced_user_ids)))
