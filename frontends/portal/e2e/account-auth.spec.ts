@@ -381,6 +381,12 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await expect(remaining).toBeVisible();
   await expect(remaining).toBeInViewport({ratio:1});
   await expect(remove).toHaveCount(0);
+  // The success message can leave the last provider below the scroll fold.
+  await page.screenshot({path:info.outputPath('unlink-success.png')});
+  await showFully(page.getByText('microsoft-fixture',{exact:true}));
+  await expect(page.getByText('github-fixture',{exact:true})).toBeInViewport({ratio:1});
+  await expect(remaining).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('unlink-remaining-logins.png')});
 });
 
 test('verified link asks before merging and lets the player stay or switch without merging',async({page,request})=>{
