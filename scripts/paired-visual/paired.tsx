@@ -137,6 +137,13 @@ export default function Paired(){
         // per-screen readiness checks and the final compositor settle below.
         if(commands.length)await delay(100);
         if(state==='guest')await waitForLayout(()=>registered('Log in'),'guest daily panel');
+        if(state==='platform-edge-streak'||state==='platform-edge-counted'){
+          // The daily badge renders before the asynchronous last-visit
+          // check opens the welcome dialog. Wait for both actual actions.
+          await waitForLayout(()=>registered('welcome-back-record')&&registered('welcome-back-dismiss')
+            &&registered('Close dialog'),'welcome dialog and streak actions');
+          await waitForDialogs();
+        }
         if(state==='ready'||state==='claimed'){
           await waitForLayout(()=>registered('daily-seed-play')&&registered('daily-badge')&&
             registered('Claim')===(state==='ready')&&claimed===(state==='claimed'),'daily missions, milestone and challenge controls');
@@ -202,6 +209,11 @@ export default function Paired(){
         for(const command of commands){
           await activate(command);
           await delay(220);
+          if(command==='welcome-back-dismiss'){
+            await waitForLayout(()=>!registered('welcome-back-dismiss')&&!registered('Close dialog'),
+              'welcome dialog dismissal');
+            if(Platform.OS==='ios')await delay(380);
+          }
           if(state==='platform-edge-stakes'&&command==='Invite your friends to play'){
             await waitForLayout(()=>registered('Match options')&&registered('Create invite'),'invite setup');
             await waitForDialogs();

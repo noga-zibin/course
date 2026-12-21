@@ -52,6 +52,13 @@ def picker_error(image, split=True):
 
 
 def stale_chat_frame(key, image):
+    if key in ('platform-edge-counted', 'platform-edge-streak'):
+        # A missing welcome dialog leaves only the green daily badge at
+        # the top. Require the filled My Streak button below the midpoint.
+        w, h = image.size
+        area = image.crop((0, h//2, w, h*7//10)).convert('RGB')
+        area.thumbnail((480, 200), Image.Resampling.BOX)
+        return sum(g > 130 and g > r and g > 2*b for r,g,b in area.getdata()) < 150
     if key in ('platform-edge-download', 'shop-partial+More+Collections'):
         # A stalled simulator can still show just a game description or
         # Store loading label after the controls have mounted in React.
