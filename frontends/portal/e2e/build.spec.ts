@@ -37,6 +37,9 @@ test('Build identifies a queued message and clears the notice for the next draft
   await page.screenshot({path:info.outputPath('build-message-queued.png')});
   await input.fill('Change the board color.');
   await expect(queued).toHaveCount(0);
+  await expect(input).toHaveValue('Change the board color.');
+  await expect(page.getByRole('button',{name:'Start conversation',exact:true})).toBeEnabled();
+  await page.screenshot({path:info.outputPath('build-next-draft.png')});
 });
 
 test('Build starts a game or report in one conversation and follows the selected game',async({page,request},info)=>{

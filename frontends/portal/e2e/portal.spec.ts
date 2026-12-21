@@ -373,7 +373,7 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   expect(covers).toBe(3);
 });
 
-test('the first play-mode tap works while an uncached game is downloading',async({page,request})=>{
+test('the first play-mode tap works while an uncached game is downloading',async({page,request},info)=>{
   const rules=await game(request,uniqueName('First match'));
   const card={id:rules.id,version:rules.version,name:rules.name,description:rules.description,
     allowed_player_counts:rules.allowed_player_counts,renderer_type:rules.renderer_type};
@@ -391,12 +391,16 @@ test('the first play-mode tap works while an uncached game is downloading',async
     await page.goto('/portal').then(()=>showFully(play));
     await play.click();
     const pass=page.getByRole('button',{name:'Pass and play',exact:true});
+    // Keep the first tap in the same position regardless of browser auto-scroll.
+    await showFully(pass);
     await pass.click();
     await expect.poll(()=>downloads).toBe(1);
     await expect(pass).toBeDisabled();
     await expect(pass.getByTestId('loading-spinner')).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('first-download-in-progress.png')});
     release();
     await expect(page).toHaveURL(/\/match\/[a-z]+$/);
+    await expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
     await expect(page.getByTestId('game-stage')).toBeVisible();
     expect(downloads).toBe(1);
   } finally {release();}
@@ -642,8 +646,12 @@ test('campaign arrival persists before login and attributes the guest signup',as
     // Drop the query before logging in: attribution must survive navigation.
     await page.goto('/portal');
     await page.getByRole('button',{name:'Play as guest',exact:true}).click();
-    const guestName=uniqueName('Campaign guest');
-    await page.getByRole('textbox',{name:/Your name|Display name/}).fill(guestName);
+    const guestName='Campaign guest';
+    const guest=page.getByRole('textbox',{name:/Your name|Display name/});
+    await guest.fill(guestName);
+    await expect(guest).toHaveValue(guestName);
+    await expect(page.getByRole('button',{name:'Continue as guest',exact:true})).toBeEnabled();
+    await page.screenshot({path:info.outputPath('campaign-guest-ready.png')});
     const signupRequest=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/users');
     await page.getByRole('button',{name:'Continue as guest',exact:true}).click().then(()=>waitForAccountCatalog(page));
     const signup=await signupRequest;

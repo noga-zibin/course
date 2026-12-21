@@ -480,10 +480,15 @@ test('linked logins omit unused providers and unlink only the selected identity'
   await remove.click();
   await expect(page.getByRole('dialog')).toContainText('create a new account');
   await expect(page.getByRole('dialog')).toContainText('Link a verified login');
-  await page.getByRole('button',{name:'Cancel',exact:true}).click().then(()=>showFully(remove));
-  await expect(page.getByText('Google (2)',{exact:true})).toBeInViewport({ratio:1});
-  expect(removed).toEqual([]);
   const confirm=page.getByRole('button',{name:'Unlink login',exact:true});
+  await page.getByRole('button',{name:'Cancel',exact:true}).click().then(async()=>{
+    // The closing dialog restores focus and can undo an earlier scroll.
+    await confirm.waitFor({state:'detached'});
+    await showFully(remove);
+  });
+  await expect(page.getByText('Google (2)',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('unlink-cancelled.png')});
+  expect(removed).toEqual([]);
   await remove.click().then(()=>showFully(confirm));
   await expect(page.getByRole('dialog')).toContainText('two@example.test');
   await page.screenshot({path:info.outputPath('unlink-after-cancel.png')});

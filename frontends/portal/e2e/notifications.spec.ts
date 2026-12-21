@@ -310,10 +310,11 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   const next=await response.json();
   const entry=(await inbox(request,bob)).items.find((item:any)=>item.event==='rematch_request'&&item.match_id===next.id);
   expect(entry).toBeTruthy();
-  await loginAs(page,{...before,...bob});await page.goto('/portal#matches');
+  await loginAs(page,{...before,...bob});
   const originalCard=page.getByTestId(`match-card-${match.id}`);
-  await originalCard.scrollIntoViewIfNeeded();
+  await page.goto('/portal#matches').then(()=>showFully(originalCard));
   await expect(originalCard.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('paid-rematch-original.png')});
   await selectDrawerItem(page,'notifications');
   await openInboxEntry(page,entry.id);
   await expect(page).toHaveURL(new RegExp(`/match/${next.invite_code}$`));
@@ -330,6 +331,7 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   await expect(decline).toBeInViewport({ratio:1});
   await expect(accept).toBeInViewport({ratio:1});
   expect((await profile()).token_balance).toBe(before.token_balance);
+  await page.screenshot({path:info.outputPath('paid-rematch-offer.png')});
   await accept.click().then(()=>expect(page.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled());
   await expect(page.getByTestId('game-stage')).toBeVisible();
   expect((await profile()).token_balance).toBe(before.token_balance-1);
