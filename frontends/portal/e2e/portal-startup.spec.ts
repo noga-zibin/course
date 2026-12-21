@@ -1,5 +1,6 @@
 import {expect, test} from '@playwright/test';
-import {checkDrawer, createUser} from './helpers';
+import {checkDrawer, createUser, selectDrawerItem, showFully} from './helpers';
+import {stubAccountCatalog, waitForAccountCatalog} from './account-catalog';
 
 test.use({serviceWorkers: 'block'});
 
@@ -98,9 +99,13 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
 test.describe('Installed Portal recovery', () => {
   test.use({serviceWorkers: 'allow'});
 
-  test('a missing cached entry reloads the live page once and keeps the route and saved login', async ({page, request}) => {
+  test('a missing cached entry reloads the live page once and keeps the route and saved login', async ({page, request, context}, info) => {
     const user = await createUser(request, 'Installed player');
-    await page.goto('/portal?install');
+    // Keep the recovered account's backdrop independent of concurrent games.
+    // The shell, service worker, missing entry and manifest still use the server.
+    await stubAccountCatalog(context);
+    await page.goto('/portal?install').then(() => page.getByRole('dialog', {name: 'Log in', exact: true}).waitFor());
+    await page.screenshot({path: info.outputPath('installed-login.png')});
     // Seed the previous release once. Neither navigation can recreate it.
     await page.evaluate(account => {
       localStorage.setItem('game-platform.accounts.v1', JSON.stringify([account]));
@@ -125,12 +130,16 @@ test.describe('Installed Portal recovery', () => {
     });
     const missing = page.waitForResponse(response => new URL(response.url()).pathname === stale);
     const manifest = page.waitForResponse(response => new URL(response.url()).pathname === '/portal-entry.json');
-    await page.goto('/portal#browse', {waitUntil: 'commit'});
+    await page.goto('/portal#browse', {waitUntil: 'commit'}).then(() => waitForAccountCatalog(page));
     expect((await missing).status()).toBe(404);
     expect((await manifest).ok()).toBe(true);
     await expect(page.locator('#root > *').first()).toBeVisible();
     await expect(page).toHaveURL(/\/portal#browse$/);
+    await page.screenshot({path: info.outputPath('installed-recovered-catalog.png')});
     await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true})).toHaveAccessibleDescription(user.display_name));
     expect(navigations).toBe(2);
+    await selectDrawerItem(page, 'account');
+    await showFully(page.getByTestId('account-profile-card').getByRole('heading', {name: user.display_name, exact: true}));
+    await page.screenshot({path: info.outputPath('installed-restored-profile.png')});
   });
 });

@@ -869,7 +869,7 @@ test('a dedicated review address signs in directly without a code or personal li
   expect(codeRequests).toBe(0);
 });
 
-test('saved Google login survives quota pressure and an empty first document on restart', async ({page, request, context}) => {
+test('saved Google login survives quota pressure and an empty first document on restart', async ({page, request, context}, info) => {
   const user = await createUser(request, 'Returning Google player');
   await verifiedSignInFixtures(page, [user]);
   await page.goto('/portal');
@@ -888,8 +888,8 @@ test('saved Google login survives quota pressure and an empty first document on 
     };
     (window as any).__testGoogle.token = id;
   }, {snapshotKey, snapshot, id: user.id});
-  await button.click();
-  await waitForAccountCatalog(page);
+  await button.click().then(() => waitForAccountCatalog(page));
+  await page.screenshot({path: info.outputPath('google-before-restart.png')});
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).accountStorage, snapshotKey)).toBe('indexeddb');
   expect(await page.evaluate(() => localStorage.getItem('game-platform.current-account.v1'))).toBe(user.id);
   await page.close();
@@ -911,8 +911,10 @@ test('saved Google login survives quota pressure and an empty first document on 
   restarted.on('request', request => {
     if (new URL(request.url()).pathname.startsWith('/auth/google')) logins.push(request.method());
   });
-  await restarted.goto('/portal?release=new#browse', {waitUntil: 'commit'});
+  await restarted.goto('/portal?release=new#browse', {waitUntil: 'commit'})
+    .then(() => waitForAccountCatalog(restarted));
   await expect(restarted.getByTestId('category-new')).toBeVisible();
+  await restarted.screenshot({path: info.outputPath('google-after-restart.png')});
   await expect(restarted).toHaveURL(/\/portal\?release=new#browse$/);
   await checkDrawer(restarted, () => expect(restarted.getByRole('button', {name: 'Account menu', exact: true})).toHaveAccessibleDescription(user.display_name));
   expect(await restarted.evaluate(() => sessionStorage.getItem('fixture-launch'))).toBe('2');
@@ -931,4 +933,7 @@ test('saved Google login survives quota pressure and an empty first document on 
       });
     } finally { db.close(); }
   }, snapshotKey)).toBe(snapshot);
+  await selectDrawerItem(restarted, 'account');
+  await showFully(restarted.getByTestId('account-profile-card').getByRole('heading', {name: user.display_name, exact: true}));
+  await restarted.screenshot({path: info.outputPath('google-restored-profile.png')});
 });
