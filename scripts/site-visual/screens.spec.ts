@@ -611,7 +611,7 @@ test('a rejected report keeps its draft and can be resent without the image',asy
     if(automatic)return route.fulfill({status:201,json:{id:'automatic',status:'open'}});
     submissions.push({text,image:!!screenshot});
     return screenshot?route.fulfill({status:413,json:{detail:error}}):
-      route.fulfill({status:201,json:{id:'retry',status:'open'}});
+      route.fulfill({status:201,json:{id:'BP-42',status:'open'}});
   });
   await page.goto('/portal');
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
@@ -631,6 +631,8 @@ test('a rejected report keeps its draft and can be resent without the image',asy
   await expect(button('Send report')).toBeInViewport({ratio:1});
   await button('Remove screenshot').click();
   await expect(button('Restore screenshot')).toBeVisible();
+  await expect(report.getByText(error,{exact:true})).toHaveCount(0);
+  await expect(description).toHaveValue(text);
   await send();
   await expect(report.getByText('Thanks! Your report was sent.')).toBeInViewport({ratio:1});
   expect(submissions).toEqual([{text,image:true},{text,image:false}]);

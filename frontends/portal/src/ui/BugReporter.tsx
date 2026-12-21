@@ -48,7 +48,7 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
   const thumbnail=screenshot&&includeImage&&<Image source={{uri:screenshot}}
     accessibilityLabel={copyText("Screenshot captured before opening this report")} resizeMode="contain"
     style={{width:compactPreview?'30%':'100%',height:previewHeight,borderRadius:8,backgroundColor:'#10141f'}}/>;
-  const toggle=screenshot&&<Button compact secondary onPress={()=>setIncludeImage(value=>!value)}>
+  const toggle=screenshot&&<Button compact secondary onPress={()=>{setIncludeImage(value=>!value);setError('');}}>
     {copyText(includeImage?'Remove screenshot':'Restore screenshot')}
   </Button>;
   const preview=<>
@@ -64,7 +64,7 @@ function BugReportForm({p,screenshot,captureError,captured,draft,inputRef,onClos
     </View>:<>{thumbnail}{toggle}</>}
     {captureError&&<Notice error>{copyText("Screenshot unavailable: {v0}",{v0:captureError})}</Notice>}
   </>;
-  const input=<Field ref={inputRef} label={copyText("Bug or feature request")} multiline value={text} onChangeText={value=>{draft.current=value;setText(value);}} maxLength={10000}/>;
+  const input=<Field ref={inputRef} label={copyText("Bug or feature request")} multiline value={text} onChangeText={value=>{draft.current=value;setText(value);setError('');}} maxLength={10000}/>;
   const sendError=error&&<Notice error>{error}</Notice>;
   if(review)return <ScrollView keyboardShouldPersistTaps="handled"><AIConfirmation inline busy={submitting}
     cancel={()=>setReview(false)} confirm={async()=>{
