@@ -63,7 +63,7 @@ test('the header bug control retains keyboard activation on a small screen',asyn
   await expect(page.getByRole('textbox',{name:'Bug or feature request',exact:true})).toBeVisible();
 });
 
-test('the web preview uses the page offset at the time capture begins',async({page,request})=>{
+test('the web preview uses the page offset at the time capture begins',async({page,request},info)=>{
   await loginAs(page,await createUser(request,uniqueName('Bug drag player')));
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
@@ -97,14 +97,17 @@ test('the web preview uses the page offset at the time capture begins',async({pa
     return {height,snapOffset:window.scrollY};
   });
   expect(snapOffset).toBe(height);
-  // Activate the fixed button without Playwright adjusting the document scroll.
+  // The observer restores the red band before the blue preview is ready.
+  // Keep the click and preview load together for the visual checkpoint.
   const button=(await control.boundingBox())!;
-  await page.mouse.click(button.x+button.width/2,button.y+button.height/2);
   const preview=page.getByRole('img',{name:'Screenshot captured before opening this report',exact:true});
-  await expect(preview).toBeVisible();
+  await page.mouse.click(button.x+button.width/2,button.y+button.height/2)
+    .then(()=>expect(preview).toBeVisible())
+    .then(()=>preview.evaluate(node=>(node as HTMLImageElement).decode()));
+  await expect(preview).toBeInViewport({ratio:1});
   expect(await page.evaluate(()=>window.scrollY)).toBe(0);
-  const samples=await preview.evaluate(async node=>{
-    const image=node as HTMLImageElement;await image.decode();
+  const samples=await preview.evaluate(node=>{
+    const image=node as HTMLImageElement;
     const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
     const context=canvas.getContext('2d')!;
     return [0.25,0.5,0.75].map(y=>{
@@ -116,6 +119,7 @@ test('the web preview uses the page offset at the time capture begins',async({pa
     expect(blue).toBeGreaterThan(180);
     expect(red).toBeLessThan(70);
   }
+  await page.screenshot({path:info.outputPath('report-original-scroll-offset.png')});
 });
 
 test('only the two full-screen controls can be dragged, and they stay together in view',async({page,request,isMobile},info)=>{
