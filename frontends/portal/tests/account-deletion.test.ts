@@ -82,6 +82,33 @@ test('a stale profile poll cannot restore a schedule after confirmed undo',async
   }finally{release();f.restore();}
 });
 
+test('a profile poll finishing after a notification edit cannot undo it online or offline',async()=>{
+  const f=await fixture();
+  let release!:()=>void,entered!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  const store=f.store as any;
+  const cache=store.cache.bind(store);
+  try{
+    f.profiles.alice.notifications_enabled=true;
+    // The GET has already returned and written its old response, but the
+    // refresh has not yet published it when the PATCH succeeds.
+    store.cache=async(path:string,value:any)=>{
+      const saved=await cache(path,value);
+      if(path==='/users/alice'&&value.notifications_enabled){entered();await gate;}
+      return saved;
+    };
+    const poll=f.store.actions.refreshProfile();
+    await started;
+    await f.store.actions.updateProfile({notifications_enabled:false});
+    release();
+    await poll;
+    assert.equal(f.store.getSnapshot().profile.notifications_enabled,false);
+    const saved=await new AccountRepository('https://local.test').read('alice');
+    assert.equal(saved.responses['/users/alice'].notifications_enabled,false);
+  }finally{release();f.restore();}
+});
+
 test('restoring an old cached profile cannot undo a confirmed notification preference',async()=>{
   const f=await fixture();let release!:()=>void,entered!:()=>void,pending:Promise<unknown>|undefined;
   const gate=new Promise<void>(r=>{release=r;}),started=new Promise<void>(r=>{entered=r;});

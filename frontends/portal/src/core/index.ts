@@ -374,8 +374,13 @@ export class PortalStore {
       // An unchanged board may have been read before the move reached the server.
       if (matchId && unknown && this.unknownOnlineMoves.get(matchId) === unknown && result?.id === matchId &&
         (result.move_count > unknown.moveCount || result.status === 'over')) this.unknownOnlineMoves.delete(matchId);
-      let saved = await this.cache(path, this.preserveOwnDeletion(path,result,revision)); guard(); const latest=this.preserveOwnDeletion(path,saved,revision); if(!equal(saved,latest)){saved=await this.cache(path,latest);guard();} return ownProfile && revision !== this.profileRevision && this.state.profile ? this.state.profile : saved; }
-    catch (error) {
+      let saved = await this.cache(path, this.preserveOwnDeletion(path,result,revision));
+      guard();
+      if (ownProfile && revision !== this.profileRevision && this.state.profile) return this.state.profile;
+      const latest = this.preserveOwnDeletion(path,saved,revision);
+      if (!equal(saved,latest)) {saved = await this.cache(path,latest); guard();}
+      return saved;
+    } catch (error) {
       guard();
       if (listFormat && (error instanceof InvalidListResponse || error instanceof ApiError && error.status >= 200 && error.status < 300)) {
         recordDiagnosticEvent('invalid_list_response', {method: 'GET', path: diagnosticPath(path), format: listFormat});
@@ -1661,7 +1666,22 @@ export class PortalStore {
     }
     return this.saveLogin(response,intentGuard);
   }
-  async updateProfile(patch: any) { const guard = this.capture(); const account = this.state.account; if (!account) throw new Error('Log in first'); const profile = await this.request('PATCH', `/users/${encodeURIComponent(account.id)}`, patch); const accounts = this.state.accounts.map(a => a.id === account.id ? { ...a, ...profile, id: a.id, password: a.password, canonical_user_id: profile.id } : a); await saveAccounts(accounts, this.state.baseUrl); guard(); this.patch({ account: accounts.find(a => a.id === account.id)!, accounts, profile }); }
+  async updateProfile(patch: any) {
+    const guard = this.capture(), account = this.state.account;
+    if (!account) throw new Error('Log in first');
+    const path = `/users/${encodeURIComponent(account.id)}`;
+    const profile = await this.request('PATCH', path, patch);
+    guard();
+    const accounts = this.state.accounts.map(a => a.id === account.id
+      ? {...a, ...profile, id: a.id, password: a.password, canonical_user_id: profile.id} : a);
+    await saveAccounts(accounts, this.state.baseUrl);
+    guard();
+    // A profile poll can still be saving its pre-edit response when the
+    // server confirms this change. Retire that poll and replace its cache.
+    ++this.profileRevision;
+    this.patch({account: accounts.find(a => a.id === account.id)!, accounts, profile});
+    await this.cache(path, profile);
+  }
   private async refreshProfile() { const account = this.state.account; if (!account) return; const guard = this.capture(), revision = this.profileRevision; const profile = await this.read(`/users/${encodeURIComponent(account.id)}`); guard(); if (revision === this.profileRevision) this.patch({ profile, account: {...this.state.account!, canonical_user_id: profile?.id, picture_url: profile?.picture_url ?? this.state.account!.picture_url} }); }
   async changeAccountDeletion(schedule: boolean) {
     const account = this.state.account, guard = this.capture(), canonicalId = this.state.profile?.id || this.state.account?.canonical_user_id || this.state.account?.id;
