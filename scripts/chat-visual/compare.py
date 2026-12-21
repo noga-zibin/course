@@ -74,8 +74,8 @@ def capture(device,stage,web):
             if light<75 or black<0.9*edge.width*edge.height:
                 problems.append(f'{name}: audio waveform missing')
         else:
-            # The system player uses the random UUID of the downloaded file.
-            # Check the label before excluding only its glyphs from pixel diffs.
+            # The player shows tone.wav. Require visible text even when the
+            # label alone would fall below the full-screen diff threshold.
             filename=(24,image.height//2+4,293,image.height//2+36)
             if sum(min(rgb)>100 for rgb in image.crop(filename).getdata())<90:
                 problems.append(f'{name}: audio filename missing')
@@ -133,19 +133,10 @@ def capture(device,stage,web):
                     else:
                         new_navigation=True
                 diff=ImageChops.difference(expected,image)
-                # Keep the actual captures intact. The emulator varies the
-                # contrast of the system navigation icons. Quick Look shows
-                # a random file prefix on every launch.
-                ignore=ImageDraw.Draw(diff)
+                # Only the emulator navigation icons vary here. The download
+                # UUID is a directory, so native audio titles are stable.
                 if device=='pixel' and not web and stage!='02-keyboard':
-                    ignore.rectangle((0,image.height-21,width,image.height),fill='black')
-                if not web and stage=='07-audio-viewer':
-                    if device=='iphone':
-                        ignore.rectangle((0,56,276,90),fill='black')
-                    elif device=='ipad':
-                        ignore.rectangle((0,15,249,42),fill='black')
-                    elif device=='pixel':
-                        ignore.rectangle(filename,fill='black')
+                    ImageDraw.Draw(diff).rectangle((0,image.height-21,width,image.height),fill='black')
                 mask=diff.convert('L').point(lambda n: 255 if n>22 else 0)
                 changed=mask.histogram()[255]
                 if new_navigation or changed>max(30,image.width*image.height*.001):
