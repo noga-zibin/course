@@ -1,6 +1,31 @@
 const {webkit,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
+
+// On a 3x phone WebKit reports an intersection ratio of 0.9997895 for
+// Next even with a wide margin on every side. Check actual CSS edges
+// against the visual viewport and each clipping ancestor, without rounding.
+async function expectFullButton(button){
+  await expect(button).toBeVisible();
+  await expect.poll(()=>button.evaluate(node=>{
+    const box=node.getBoundingClientRect();
+    const view=window.visualViewport;
+    const left=view.offsetLeft,top=view.offsetTop;
+    if(box.left<left||box.top<top||box.right>left+view.width||box.bottom>top+view.height)
+      return 'outside visual viewport';
+    for(let parent=node.parentElement;parent;parent=parent.parentElement){
+      const style=getComputedStyle(parent);
+      const bounds=parent.getBoundingClientRect();
+      if(style.overflowX!=='visible'&&(box.left<bounds.left+parseFloat(style.borderLeftWidth)||
+          box.right>bounds.right-parseFloat(style.borderRightWidth)))return 'clipped horizontally';
+      if(style.overflowY!=='visible'&&(box.top<bounds.top+parseFloat(style.borderTopWidth)||
+          box.bottom>bounds.bottom-parseFloat(style.borderBottomWidth)))return 'clipped vertically';
+    }
+    return node.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
+      ?'fully visible':'covered';
+  })).toBe('fully visible');
+}
+
 (async()=>{
   const browser=await webkit.launch();
   try{
@@ -68,9 +93,10 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
             expect(Math.max(...tops)-Math.min(...tops)).toBeLessThanOrEqual(1);
             const selected=key.split('+').find(part=>part.startsWith('walkthrough-speed-'))||'walkthrough-speed-1';
             await expect(page.getByTestId(selected)).toHaveAttribute('aria-pressed','true');
-            for(const id of ['walkthrough-move-progress','walkthrough-skip-explanation','walkthrough-next']){
+            for(const id of ['walkthrough-move-progress','walkthrough-skip-explanation']){
               await expect(page.getByTestId(id)).toBeInViewport({ratio:1});
             }
+            await expectFullButton(page.getByTestId('walkthrough-next'));
           }
           if(key==='platform-edge-edit'){
             // WebKit can finish laying out the account panel before the
