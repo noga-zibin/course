@@ -20,6 +20,8 @@ test('the host can add a previous opponent and immediately play the first move',
     .getByRole('button', {name: 'Create invite', exact: true}).click()
     .then(()=>page.getByText('Friends', {exact: true}).waitFor());
   await expect(page.getByText('Friends', {exact: true})).toBeVisible();
+  await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await expect(page.getByText('0 tokens in the pot')).toHaveCount(0);
   await expect(page.getByText(opponent.display_name, {exact: true})).toBeVisible();
   await expect(page.getByText('1500 Elo', {exact: true})).toHaveCount(2);
   const add=page.getByRole('button', {name: 'Add to match', exact: true});

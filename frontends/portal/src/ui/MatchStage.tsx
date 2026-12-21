@@ -271,6 +271,8 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
             <Button secondary onPress={()=>navigate('games')}>{copyText('Play another game')}</Button></Row>
         </>}
       </Card>
+      // The invite lobby is already in details. Its board has no state until play starts.
+      :waiting?null
       :match.awaitingHandoff&&feedbackText?<Card style={{alignItems:'center',padding:40}}>
         <Title small>{feedbackText}</Title>
         <Button onPress={p.actions.dismissLocalTurnFeedback}>{copyText("Pass the device")}</Button>
