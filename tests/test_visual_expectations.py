@@ -519,7 +519,7 @@ def test_ios_audio_controls_replace_the_recipient_picker():
                     assert notice.stale_chat_frame('audio', device) == (key != 'audio'), (size, key)
 
 
-@pytest.mark.parametrize("case", ["banner", "render_error", "timeout"])
+@pytest.mark.parametrize("case", ["banner", "render_error", "timeout", "inbox_timeout", "build_timeout"])
 def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch, case):
     import runpy
     import subprocess
@@ -529,7 +529,12 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
     source = ROOT / "scripts/paired-visual"
     script = tmp_path / "native.py"
     script.write_text((source / "native.py").read_text())
-    keys = ["alpha", "stalled", "beta"] if case == "timeout" else ["alpha", "beta"]
+    timeout = case.endswith("timeout")
+    keys = {
+        "timeout": ["alpha", "stalled", "beta"],
+        "inbox_timeout": ["alpha", "platform-chat-inbox", "platform-chat-roster", "beta"],
+        "build_timeout": ["alpha", "build-loading", "build+What would you like to do?=Draft", "beta"],
+    }.get(case, ["alpha", "beta"])
     (tmp_path / "cases.json").write_text(json.dumps({"sample": keys}))
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(source))
@@ -548,7 +553,7 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
             ticket = request.read_text()
             tickets.append(ticket)
             result = dict(ticket=ticket, key=keys[int(ticket)])
-            if case == "timeout" and ticket == "1":
+            if timeout and ticket == "1":
                 return replaced
             if case == "render_error" and ticket == "0":
                 result.update(renderFailed=True, failure="React exception")
@@ -563,8 +568,8 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
             shots.append(request.read_text())
             # The first frame is obstructed. Its replacement is stale and
             # causes a restart after the next ticket has already been issued.
-            image = Image.new("RGB", (1179, 420), "white" if case != "timeout" and len(shots) == 1 else "black")
-            if case == "timeout" or len(shots) > 2:
+            image = Image.new("RGB", (1179, 420), "white" if not timeout and len(shots) == 1 else "black")
+            if timeout or len(shots) > 2:
                 image.putpixel((200, 220), (255, 255, 255))
             image.save(command[-1])
         else:
@@ -580,15 +585,19 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
 
     monkeypatch.setattr(time, "monotonic", lambda: now)
     monkeypatch.setattr(time, "sleep", advance)
-    if case == "timeout":
-        with pytest.raises(SystemExit, match="1 failed checkpoints"):
+    if timeout:
+        failures = 1 if case == "timeout" else 2
+        with pytest.raises(SystemExit, match=f"{failures} failed checkpoints"):
             runpy.run_path(str(script), run_name="__main__")
-        assert tickets == ["0", "1", "2"]
+        assert tickets == [str(i) for i in range(len(keys))]
         folder = tmp_path / "shots"
-        assert {p.name for p in folder.glob("*.png")} == {"000.png", "002.png"}
+        assert {p.name for p in folder.glob("*.png")} == {f"{i:03}.png" for i in range(len(keys)) if i != 1}
         assert (folder / "diagnostics/timeout-001.png").exists()
-        error, = json.loads((folder / "errors.json").read_text())
-        assert error["key"] == "stalled" and "No device response for ticket 1" in error["failure"]
+        errors = json.loads((folder / "errors.json").read_text())
+        assert [e["key"] for e in errors] == keys[1:1+failures]
+        assert "No device response for ticket 1" in errors[0]["failure"]
+        if failures == 2:
+            assert errors[1]["failure"] == f"Missing comparison capture for {keys[1]}"
         return
     if case == "render_error":
         with pytest.raises(SystemExit, match="1 failed checkpoints"):

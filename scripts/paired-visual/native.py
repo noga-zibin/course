@@ -164,13 +164,24 @@ def ios_frame(index, result):
         return image
 
 
-def incomplete_ios(index, result):
+class MissingComparisonFrame(Exception):
+    pass
+
+
+def comparison_frame(key):
     from PIL import Image
+    path = shots/f"{keys.index(key):03}.png"
+    if not path.exists():
+        raise MissingComparisonFrame(f'Missing comparison capture for {key}')
+    return Image.open(path)
+
+
+def incomplete_ios(index, result):
     with ios_frame(index, result) as image:
         from notice import PRE_ACTION, action_visible, stale_chat_frame
         key = keys[index]
         if key in PRE_ACTION:
-            with Image.open(shots/f"{keys.index(PRE_ACTION[key]):03}.png") as previous:
+            with comparison_frame(PRE_ACTION[key]) as previous:
                 if not action_visible(key, previous, image):
                     return True
         if stale_chat_frame(keys[index], image):
@@ -183,8 +194,7 @@ def incomplete_ios(index, result):
         area = image.crop((0,top,w,h-70))
         if keys[index].startswith(('build+What','build-failed+','build-queued+')):
             # All three results must replace the initial loading view.
-            loading=shots/f"{keys.index('build-loading'):03}.png"
-            with Image.open(loading) as previous:
+            with comparison_frame('build-loading') as previous:
                 if area.convert('RGB').tobytes()==previous.crop((0,top,w,h-70)).convert('RGB').tobytes():
                     return True
         return not any(high-low > 32 for low,high in area.getextrema()[:3])
@@ -230,8 +240,14 @@ try:
                     if check_android_focus():
                         raise RuntimeError('Launcher repeatedly interrupted the same capture')
                 break
-            if incomplete_ios(index,result):
-                result['failure']=result.get('failure') or 'Empty or stale client area'
+            try:
+                if incomplete_ios(index,result):
+                    result['failure']=result.get('failure') or 'Empty or stale client area'
+            except MissingComparisonFrame as exc:
+                # Restarting this screen cannot recover a timed-out predecessor.
+                # Fail the comparison and retain the remaining independent views.
+                result['failure']='. '.join(filter(None, [result.get('failure'), str(exc)]))
+                break
             # A React exception is evidence of a broken screen. Keep the
             # original stack and image. A fresh app can only help a stale
             # capture or readiness failure, not a rendering exception.
