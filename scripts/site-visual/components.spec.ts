@@ -475,11 +475,21 @@ test('approvals recover from a failed poll and keep a rejected decision visible'
   await page.getByRole('button',{name:'Approve',exact:true}).first().click()
     .then(()=>refreshed)
     .then(()=>expect(page.getByText(revised,{exact:true})).toBeVisible());
-  const conflict=page.getByText('This proposal has changed.',{exact:true}).first();
+  const conflict=page.getByText('This proposal has changed.',{exact:true});
+  // The reviewer must see the conflict before any screenshot positioning.
+  await expect(conflict).toBeInViewport({ratio:1});
   await conflict.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
   await expect(conflict).toBeInViewport({ratio:1});
   await expect(page.getByText(revised,{exact:true})).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('approvals-conflict-after-refresh.png')});
+  // Another reviewer can resolve the proposal before the next poll.
+  items.shift();
+  await page.clock.fastForward(16000);
+  await expect(page.getByText(revised,{exact:true})).toHaveCount(0);
+  await expect(conflict).toBeInViewport({ratio:1});
+  await expect(reports).toHaveCount(1);
+  await expect(reports.first()).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('approvals-conflict-after-removal.png')});
 });
 
 for(const state of ['list','request']){

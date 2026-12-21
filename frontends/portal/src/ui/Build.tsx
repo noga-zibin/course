@@ -253,7 +253,9 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
   const api=useMemo(()=>new PortalApi(p.baseUrl,()=>p.locale),[p.baseUrl,p.locale]);
   const [items,setItems]=useState<Proposal[]|null>(null);
   const [listError,setListError]=useState('');
-  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
+  const [failure,setFailure]=useState<{id:string;message:string}|null>(null);
+  const error=failure?.message??'';
+  const [busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
   const deciding=useRef(false);
   useEffect(()=>{
     if(!p.account||selected)return;
@@ -270,17 +272,17 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
     void load();
     return ()=>{live=false;clearTimeout(timer);};
   },[api,p.account?.id,p.account?.password,selected,refresh]);
-  const open=(id:string)=>{setError('');onSelect(id);};
+  const open=(id:string)=>{setFailure(null);onSelect(id);};
   const decide=async(item:Proposal,decision:Decision)=>{
     if(deciding.current)return;
-    deciding.current=true;setBusy(true);setError('');
+    deciding.current=true;setBusy(true);setFailure(null);
     try{
       await api.request('POST',approvalPath+'/'+encodeURIComponent(item.id),{decision,version:item.updated_at},p.account);
       setItems(items=>items?.filter(row=>row.id!==item.id)??null);
       if(selected===item.id)onSelect('');
     }catch(e){
       if(e instanceof ApiError&&e.status===409&&selected===item.id)onSelect('');
-      setError(problem(e));
+      setFailure({id:item.id,message:problem(e)});
     }finally{
       deciding.current=false;setBusy(false);setRefresh(value=>value+1);
       void p.actions.refreshAttentionCounts().catch(()=>{});
@@ -291,7 +293,8 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
   if(selected)return <Thread key={selected} id={selected} api={api} readable={false} onRemoved={()=>onSelect('')}
     back={()=>open('')} onGame={onGame} approval={{busy,error,onDecide:decide}}/>;
   return <View style={{gap:16}}>
-    {!!error&&<Notice error>{error}</Notice>}
+    {/* Keep the warning beside the decision, or above the list if a poll removed its card. */}
+    {!!error&&!items?.some(item=>item.id===failure?.id)&&<Notice error>{error}</Notice>}
     {!!listError&&listError!==error&&<Notice error>{listError}</Notice>}
     {!items&&!error&&!listError&&<Copy muted>{copyText('Loading…')}</Copy>}
     {items?.length===0&&<Copy muted>{copyText('No feedback awaiting approval.')}</Copy>}
@@ -299,6 +302,7 @@ export function Approvals({selected,onSelect,onGame}:{selected:string;onSelect:(
       <Title small>{item.title}</Title>
       <Copy small muted>{formatActivityTimestamp(item.requested_at,p.locale)}</Copy>
       <ApprovalContext item={item} onGame={onGame}/>
+      {failure?.id===item.id&&<Notice error>{error}</Notice>}
       <ApprovalActions proposal={item} busy={busy} onDecide={decide}/>
       {Platform.OS==='web'
         ? <a href={approvalRoute(item.id)} style={{color:colors.blue,alignSelf:'flex-start'}}
