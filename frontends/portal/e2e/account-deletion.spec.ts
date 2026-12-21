@@ -1,5 +1,5 @@
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
-import {selectDrawerItem,createUser,loginAs,uniqueName} from './helpers';
+import {selectDrawerItem,createUser,loginAs} from './helpers';
 import {verifiedSignInFixtures,logoutAndSignIn} from './auth-fixtures';
 import {test,expect,type APIRequestContext,type Locator,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
@@ -17,10 +17,17 @@ async function centerPanel(panel:Locator){
   await panel.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
   await expect(panel).toBeInViewport({ratio:1});
 }
-async function showConfirmation(dialog:Locator){
+// Centering the warning alone can scroll the affected account out of view.
+async function showAccountAction(dialog:Locator,name:string,action:Locator){
+  await action.waitFor();
+  await dialog.getByTestId('account-profile-card').evaluate(card=>card.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+  await expect(dialog.getByRole('heading',{name,exact:true})).toBeInViewport({ratio:1});
+  await expect(action).toBeInViewport({ratio:1});
+}
+async function showConfirmation(dialog:Locator,name:string){
   const panel=dialog.getByTestId('account-deletion-confirmation');
   await dialog.getByRole('button',{name:'Request account deletion',exact:true}).click()
-    .then(()=>centerPanel(panel));
+    .then(()=>showAccountAction(dialog,name,panel));
   await expect(panel.getByRole('button',{name:'Confirm account deletion',exact:true})).toBeInViewport({ratio:1});
   await expect(panel.getByRole('button',{name:'Keep my account',exact:true})).toBeInViewport({ratio:1});
 }
@@ -41,11 +48,11 @@ test('public deletion instructions explain login, profile, confirmation and the 
 });
 
 test('confirmation dismissals do not mutate and a confirmed request survives reload until undo',async({page,request,context})=>{
-  const user=await createUser(request,uniqueName('Deletion undo'));
+  const user=await createUser(request,'Jordan Lee');
   await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const mutations:string[]=[];page.on('request',r=>{if(new URL(r.url()).pathname==='/users/me/deletion-request')mutations.push(r.method());});
   let dialog=await openAccount(page);
-  await showConfirmation(dialog);
+  await showConfirmation(dialog,user.display_name);
   await expect(dialog.getByRole('heading',{name:'Delete this account?',exact:true})).toBeVisible();
   await page.screenshot({path:test.info().outputPath('deletion-confirmation.png')});
   // Losing connectivity after opening confirmation must not leave the
@@ -55,7 +62,7 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   await context.setOffline(true);
   try{
     await expect(confirm).toBeDisabled();
-    await centerPanel(dialog.getByTestId('account-deletion-confirmation'));
+    await showAccountAction(dialog,user.display_name,dialog.getByTestId('account-deletion-confirmation'));
     await expect(dialog.getByText('Connect to the internet to update account deletion.',{exact:true})).toBeInViewport({ratio:1});
     await expect(keep).toBeEnabled();
     await page.screenshot({path:test.info().outputPath('deletion-confirmation-offline.png')});
@@ -64,20 +71,20 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
   }finally{await context.setOffline(false);}
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled({timeout:15000});
   expect(mutations).toEqual([]);expect((await profile(request,user)).deletion_scheduled_at).toBeNull();
-  await showConfirmation(dialog);
+  await showConfirmation(dialog,user.display_name);
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(mutations).toEqual([]);
   dialog=await openAccount(page);
   await expect(dialog.getByTestId('account-deletion-confirmation')).toHaveCount(0);
-  await centerPanel(dialog.getByRole('button',{name:'Request account deletion',exact:true}));
+  await showAccountAction(dialog,user.display_name,dialog.getByRole('button',{name:'Request account deletion',exact:true}));
   await context.setOffline(true);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeDisabled();
   await context.setOffline(false);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled({timeout:15000});
-  await showConfirmation(dialog);
+  await showConfirmation(dialog,user.display_name);
   const scheduled=deletionResponse(page,'POST');
   await dialog.getByRole('button',{name:'Confirm account deletion',exact:true}).click()
-    .then(()=>centerPanel(dialog.getByTestId('account-deletion-status')));
+    .then(()=>showAccountAction(dialog,user.display_name,dialog.getByTestId('account-deletion-status')));
   const response=await scheduled;expect(response.status()).toBe(200);const accepted=await response.json();
   await expect(dialog.getByTestId('account-deletion-status')).toContainText('Account deletion scheduled');
   const deadline=await page.evaluate(value=>{
@@ -105,25 +112,25 @@ test('confirmation dismissals do not mutate and a confirmed request survives rel
 });
 
 test('a saved request and its confirmation remain isolated to the selected account',async({page,request},info)=>{
-  const alice=await createUser(request,uniqueName('Deletion Alice')),bob=await createUser(request,uniqueName('Deletion Bob'));
+  const alice=await createUser(request,'Alice Morgan'),bob=await createUser(request,'Bob Taylor');
   await verifiedSignInFixtures(page,[alice,bob]);
   await page.addInitScript(({alice,bob})=>{localStorage.setItem('game-platform.accounts.v1',JSON.stringify([alice,bob]));localStorage.setItem('game-platform.current-account.v1',alice.id);},{alice,bob});
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));let dialog=await openAccount(page);
-  await showConfirmation(dialog);
+  await showConfirmation(dialog,alice.display_name);
   const accepted=deletionResponse(page,'POST');await dialog.getByRole('button',{name:'Confirm account deletion',exact:true}).click()
-    .then(()=>centerPanel(dialog.getByTestId('account-deletion-status')));expect((await accepted).status()).toBe(200);
+    .then(()=>showAccountAction(dialog,alice.display_name,dialog.getByTestId('account-deletion-status')));expect((await accepted).status()).toBe(200);
   await logoutAndSignIn(page,bob);
   await expect(dialog).toHaveCount(0).then(()=>waitForAccountCatalog(page));dialog=await openAccount(page);
   await expect(dialog.getByRole('heading',{name:bob.display_name,exact:true})).toBeVisible();
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
-  await showConfirmation(dialog);
+  await showConfirmation(dialog,bob.display_name);
   await expect(dialog.getByTestId('account-deletion-confirmation')).toBeVisible();
   await page.screenshot({path:info.outputPath('second-account-confirmation.png')});
   await logoutAndSignIn(page,alice);
   await expect(dialog).toHaveCount(0).then(()=>waitForAccountCatalog(page));dialog=await openAccount(page);
   const aliceName=dialog.getByRole('heading',{name:alice.display_name,exact:true});
   await centerPanel(aliceName);
-  await centerPanel(dialog.getByTestId('account-deletion-status'));
+  await showAccountAction(dialog,alice.display_name,dialog.getByTestId('account-deletion-status'));
   await expect(dialog.getByTestId('account-deletion-status')).toBeVisible();
   await expect(dialog.getByTestId('account-deletion-confirmation')).toHaveCount(0);
   await expect(dialog.getByRole('button',{name:'Undo account deletion',exact:true})).toBeInViewport({ratio:1});
@@ -132,6 +139,7 @@ test('a saved request and its confirmation remain isolated to the selected accou
   const undone=deletionResponse(page,'DELETE');await dialog.getByRole('button',{name:'Undo account deletion',exact:true}).click();expect((await undone).status()).toBe(200);
   await expect(dialog.getByTestId('account-deletion-status')).toHaveCount(0);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeEnabled();
+  await showAccountAction(dialog,alice.display_name,dialog.getByRole('button',{name:'Request account deletion',exact:true}));
   await page.screenshot({path:info.outputPath('deletion-undone.png')});
   await centerPanel(aliceName);
   await expect(dialog.getByRole('button',{name:'Request account deletion',exact:true})).toBeInViewport({ratio:1});
@@ -146,7 +154,7 @@ test('the translated profile confirmation can be dismissed without a deletion re
   const confirmation=dialog.getByTestId('account-deletion-confirmation');
   const requestDeletion=dialog.getByRole('button',{name:copy['Request account deletion'].ar,exact:true});
   await requestDeletion.click()
-    .then(()=>confirmation.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})));
+    .then(()=>showAccountAction(dialog,user.display_name,confirmation));
   await expect(confirmation).toBeInViewport({ratio:1});
   await expect(confirmation.getByRole('button',{name:copy['Confirm account deletion'].ar,exact:true})).toBeInViewport({ratio:1});
   const keepAccount=confirmation.getByRole('button',{name:copy['Keep my account'].ar,exact:true});

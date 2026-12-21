@@ -334,7 +334,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       await p.actions.setLocale(value);setLanguagesOpen(false);
     })}/>}
     {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={THEME_OPTIONS.map(item=>({value:item.value,label:item.value==='gamenight'?t('ui.theme.gamenight','Game Night'):t('ui.theme.default','Default')}))} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
-    {p.account&&<Card style={{padding:16}}>
+    {p.account&&<Card testID="account-profile-card" style={{padding:16}}>
       <ProfileBackdrop shade picture={p.profile?.background?new URL(p.profile.background,p.baseUrl).href:undefined} style={{padding:16}}>
         <Row style={narrowProfile?{flexDirection:'column',alignItems:'stretch',flexWrap:'nowrap'}:undefined}>
           <Row>
