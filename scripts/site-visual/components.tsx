@@ -6,7 +6,8 @@ import {View,ScrollView} from 'react-native';
 import {PageContent} from './src/ui/PageLayout';
 import {AccountDialog} from './src/ui/AccountDialog';
 import Svg,{Circle} from 'react-native-svg';
-import {Context} from './src/ui/context';
+import {Context,useApp} from './src/ui/context';
+import {useMatchHistory} from './src/ui/matchHistory';
 import {DailySeedPage,DailySeedLeaderboardDialog,DailySeedBanner} from './src/ui/DailySeed';
 import {DailyPanel} from './src/ui/DailyPanel';
 import {ErrorBoundary} from './src/ui/ErrorBoundary';
@@ -175,6 +176,15 @@ import {Store} from './src/ui/Store';
 import {Catalog,GameDetail,Matches} from './src/ui/screens';
 import {CatalogViewport} from './src/ui/catalog-viewport';
 import {MatchStage} from './src/ui/MatchStage';
+
+// Use the production controller for every board so that new history
+// actions and move previews are also present in the visual harness.
+function FixtureBoard({menuOpen=false,historyError=false}){
+  const {p}=useApp();
+  const history=useMatchHistory(p);
+  return <MatchStage menuOpen={menuOpen} openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}}
+    history={historyError?{...history,error:'Could not load move history.'}:history}/>;
+}
 import {MatchReactions} from './src/ui/MatchReactions';
 
 // Exercise system messages that normally need another player, a pending
@@ -233,8 +243,7 @@ function PlatformState(){
       mode==='picker'||mode==='reactions'?<MatchReactions match={match}
         chat={picker?actions=><View style={{padding:14}}>{actions}</View>:undefined}
         openChat={()=>setPicker(true)} closeChat={()=>setPicker(false)}/>:
-      <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}}
-        history={{error:mode==='history'?'Could not load move history.':'',onScene:()=>{}}}/>}
+      <FixtureBoard historyError={mode==='history'}/>}
   </Context.Provider>;
 }
 
@@ -291,7 +300,7 @@ function SavedCases({mode,p,match}){
   const showBoard=['result','result-pending','payout','timer','version'].includes(mode);
   return <Context.Provider value={{...context,p:store,run}}>
     {showBoard?
-      <MatchStage menuOpen={mode==='payout'||mode==='timer'} openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>:
+      <FixtureBoard menuOpen={mode==='payout'||mode==='timer'}/>:
       <ScrollView><PageContent page={guest?'games':record?'record':'matches'}>
         {guest?<Catalog viewport={viewport}/>:record?<PlayerRecord/>:<Matches onOpenCode={async()=>{}}/>}
       </PageContent></ScrollView>}
@@ -430,7 +439,7 @@ function EdgeState({mode,p,match}){
       mode==='permissions'?<NotificationPreferences/>:
       mode==='inbox'?<NotificationInbox visible onClose={()=>{}} onOpen={async()=>{}}/>:
       mode.startsWith('analytics')?<PageContent page="analytics"><Analytics/></PageContent>:
-      <MatchStage openChat={()=>{}} closeChat={()=>{}} onCloseMenu={()=>{}} history={{onScene:()=>{}}}/>}
+      <FixtureBoard/>}
   </Context.Provider>;
 }
 
