@@ -115,6 +115,29 @@ def test_screen_contrast_uses_exact_channel_range_inside_client_area(channel):
         assert notice.has_contrast(image, box) == (value > 32)
 
 
+def test_focused_inventory_keeps_the_before_frame_for_each_action(tmp_path):
+    import shutil
+    import subprocess
+
+    source = ROOT / "scripts/paired-visual"
+    module = spec_from_file_location("notice", source / "notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    folder = tmp_path / "scripts/paired-visual"
+    folder.mkdir(parents=True)
+    shutil.copy(source / "cases.json", folder)
+    subprocess.run(["bash", source / "recovery.sh"], cwd=tmp_path, check=True)
+    inventory = json.loads((folder / "cases.json").read_text())
+    earlier = set()
+    for section in inventory.values():
+        for key in section:
+            if key in notice.PRE_ACTION:
+                assert notice.PRE_ACTION[key] in earlier, key
+            if key.startswith(("build+What", "build-failed+", "build-queued+")):
+                assert "build-loading" in earlier
+            earlier.add(key)
+
+
 def test_reference_inventory_covers_every_target():
     keys, stages = screens.inventory()
     expected = {screens.slug(key) for key in keys} | {"chat-" + stage for stage in stages}
