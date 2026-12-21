@@ -1115,7 +1115,7 @@ class QueryStore:
                 return records
             after = docs[-1].id
 
-    def _decode(self, kind, data, ref, *, detail=True):
+    def _decode(self, kind, data, ref, *, detail=True, summary=False):
         if data is None or data.get("tombstone"):
             return None
         if kind in ("games", "game_versions"):
@@ -1135,6 +1135,10 @@ class QueryStore:
             if body:
                 record = replace(record, **json.loads(body))
         if kind == "matches":
+            if summary:
+                # Match cards use the stored move count and outcome. Expanding
+                # the save would rebuild every past board just to discard it.
+                record = replace(record, single_player_state=None, single_player_state_compressed=None)
             if record.single_player_state_compressed is not None:
                 from game_platform.single_player import decode_save
                 record = replace(record, single_player_state=decode_save(record.single_player_state_compressed),
@@ -1563,7 +1567,7 @@ class QueryStore:
                 data = fetched.get(("doc", ref.path))
                 if user_id not in user_entity_index.owners(index, data):
                     continue
-                match = self._decode("matches", data, ref, detail=False)
+                match = self._decode("matches", data, ref, detail=False, summary=True)
                 if match and user_entity_index.match_row(match, user_id) == group:
                     items.append(match)
             pages[group] = Page(items, encode_cursor(scope, window[limit-1][0]) if len(window) > limit else None)

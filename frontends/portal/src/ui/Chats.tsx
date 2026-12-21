@@ -149,7 +149,10 @@ function useFeed(path:string,scope:string,inbox=false,selectedRoom?:string){
       if(!alive)return;
       if(previous.older!==null&&previous.older>=state.older)throw new Error('Invalid history cursor');
       await delivered(previous.items);
-      if(alive){state={...state,summaries:{...state.summaries,...previous.summaries?.rooms},older:previous.older,items:merge([...pageItems(previous),...state.items])};setPage(state);await persist();}
+      if(!alive)return;
+      state={...state,summaries:{...state.summaries,...previous.summaries?.rooms},
+        older:previous.older,items:merge([...pageItems(previous),...state.items])};
+      setPage(state);void persist();
     })().finally(()=>{loadingOlder=undefined;}));
     async function poll(){if(AppState.currentState==='active'&&(Platform.OS!=='web'||!document.hidden))await sync();if(alive)timer=setTimeout(()=>void poll(),inbox?4000:2000);}
     void restored.then(()=>{if(alive)void poll();});
@@ -852,7 +855,8 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
             </View>
           </View>;
         }}/>
-        {!!feed.page.older&&<PageBoundary key={feed.page.older} load={()=>run(feed.older)}><Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button></PageBoundary>}
+        {/* A message-only page must not start a sweep of the entire inbox. */}
+        {!!feed.page.older&&<PageBoundary key={calls.length} load={()=>run(feed.older)}><Button compact secondary icon={<NavigationGlyph kind="earlier"/>} onPress={()=>run(feed.older)}>{copyText('Earlier activity')}</Button></PageBoundary>}
       </View>
     </PageContent>
   </PagedScrollView>;
@@ -984,7 +988,9 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
             </PlayerIdentity>
           </Pressable>;
         }}/>
-        {!!inbox.page.older&&<PageBoundary key={inbox.page.older} load={()=>run(inbox.older)}>
+        {/* A page of duplicates leaves the same boundary mounted. A new
+            approach or the button can continue without draining one busy room. */}
+        {!!inbox.page.older&&<PageBoundary key={inbox.page.items.length} load={()=>run(inbox.older)}>
           <Button compact secondary onPress={()=>run(inbox.older)}>{copyText('Earlier conversations')}</Button>
         </PageBoundary>}
         <Progressive items={existing} render={(r,j)=>{

@@ -18,18 +18,19 @@ export const PagedScrollView=forwardRef<React.ComponentRef<typeof ScrollView>,Sc
     </ScrollListeners.Provider>;
   });
 
-export function useNearViewport(){
+export function useNearViewport(disabled=false){
   const listeners=useContext(ScrollListeners);
   const ref=useRef<React.ComponentRef<typeof View>>(null);
   const [near,setNear]=useState(false);
   const measure=useCallback(()=>{
-    if(Platform.OS==='web'&&typeof IntersectionObserver==='function')return;
+    if(disabled||(Platform.OS==='web'&&typeof IntersectionObserver==='function'))return;
     const view=ref.current;
     view?.measureInWindow((_x,y,width,height)=>{
       if(view===ref.current)setNear(width>0&&y+height>=-320&&y<Dimensions.get('window').height+320);
     });
-  },[]);
+  },[disabled]);
   useEffect(()=>{
+    if(disabled)return;
     if(Platform.OS==='web'&&typeof IntersectionObserver==='function'&&ref.current){
       const observer=new IntersectionObserver(entries=>setNear(entries[0].isIntersecting),
         {root:(ref.current as unknown as HTMLElement).closest('[data-paged-scroll]'),rootMargin:'320px 0px'});
@@ -39,7 +40,7 @@ export function useNearViewport(){
     measure();
     listeners?.add(measure);
     return ()=>{listeners?.delete(measure);};
-  },[measure,listeners]);
+  },[measure,listeners,disabled]);
   return {near,anchor:{ref,onLayout:measure,collapsable:false}};
 }
 
@@ -57,4 +58,15 @@ export function Progressive<T>({items,render,size=12}:{items:T[];render:(item:T,
   return <>{items.slice(0,limit).map(render)}
     {items.length>limit&&<PageBoundary key={limit} load={()=>setLimit(limit+size)}/>}
   </>;
+}
+
+// Reserve the final dimensions before the thumbnail mounts so loading an
+// older photo doesn't move the reader. Keep an opened viewer mounted.
+export function DeferredPhoto({children}:{children:React.ReactNode}){
+  const [shown,setShown]=useState(false);
+  const {near,anchor}=useNearViewport(shown);
+  useEffect(()=>{if(near)setShown(true);},[near]);
+  return <View {...anchor} style={{width:240,maxWidth:'100%',minHeight:180,alignSelf:'flex-start'}}>
+    {shown&&children}
+  </View>;
 }

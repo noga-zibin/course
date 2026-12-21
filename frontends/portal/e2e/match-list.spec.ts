@@ -241,3 +241,37 @@ test('every multiplayer category scrolls horizontally and keeps its match state 
   }
   expect(mutations).toEqual([]);await page.screenshot({path:info.outputPath('all-match-carousels.png'),fullPage:true});
 });
+
+test('a cold match carousel preloads its own next cards on horizontal scroll',async({page,request})=>{
+  await page.setViewportSize({width:390,height:720});
+  const owner=await createUser(request,uniqueName('List reader'));
+  await loginAs(page,owner);
+  await page.route('**/storage/capabilities',route=>route.fulfill({json:{
+    pagination:true,messenger_delta:true,match_rows:true,catalog_carousels:true,game_carousels:true,
+  }}));
+  await page.route('**/v2/users/me/*-games?*',route=>route.fulfill({json:{items:[],next_cursor:null}}));
+  await page.route('**/messenger/match-changes*',route=>route.fulfill({json:{latest:1}}));
+  const items=Array.from({length:8},(_,index)=>({
+    id:'history-'+index,game_id:'bundled-tictactoe',game_version:1,match_kind:'multiplayer',
+    status:'ongoing',turn_of_player_indices:[0],players:[{player_index:0,user_id:owner.id,kind:'human'}],
+    owner_user_id:owner.id,move_count:0,created_at:new Date(2026,10,20-index).toISOString(),
+  }));
+  const reads:string[]=[];
+  await page.route('**/v2/match-rows?*',route=>{
+    const params=new URL(route.request().url()).searchParams,section=params.get('section');
+    if(section)reads.push(section);
+    return route.fulfill({json:{'your-turn':section
+      ?{items:items.slice(3),next_cursor:null}:{items:items.slice(0,3),next_cursor:'more'}}});
+  });
+  await page.route('**/matches/history-*',route=>{
+    const id=new URL(route.request().url()).pathname.split('/').at(-1);
+    return route.fulfill({json:{...items.find(item=>item.id===id),state:{}}});
+  });
+  await page.goto('/portal#matches');
+  const row=page.getByTestId('multiplayer-your-turn-carousel');
+  await expect(card(page,items[0].id)).toBeInViewport();
+  expect(reads).toEqual([]);
+  await row.evaluate(node=>{node.scrollLeft=310;});
+  await expect(card(page,items[3].id)).toBeVisible();
+  expect(reads).toEqual(['your-turn']);
+});

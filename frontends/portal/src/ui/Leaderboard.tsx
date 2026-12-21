@@ -1,3 +1,4 @@
+import {Progressive} from './PagedScrollView';
 import {PlayerIdentity} from './PlayerIdentity';
 import React, {useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
@@ -82,7 +83,7 @@ export function Leaderboard() {
           ? <Copy muted>{copyText('Loading…')}</Copy>
           : data.entries.length === 0
             ? <Copy muted>{copyText(scope === 'friends' ? 'No friends appear in the global top 100 yet.' : 'No players yet. Finish a multiplayer match to qualify.')}</Copy>
-            : data.entries.map(renderEntry)}
+            : <Progressive items={data.entries} render={renderEntry}/>}
   </View>;
 }
 

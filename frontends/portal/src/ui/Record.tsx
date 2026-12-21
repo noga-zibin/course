@@ -130,7 +130,7 @@ export function Record() {
               <Title small>{copyText('By game')}</Title>
               {data.played_games.length === 0
                 ? <Copy small muted>{copyText('No games played yet.')}</Copy>
-                : data.played_games.map(entry => {
+                : <Progressive items={data.played_games} render={entry => {
                     const name = names.get(entry.game_id) || copyText('Multiplayer game');
                     const winShare = entry.matches ? Math.round(100 * entry.wins / entry.matches) : 0;
                     return <View key={entry.game_id} style={{gap: 4}}>
@@ -140,7 +140,7 @@ export function Record() {
                       </Row>
                       <View style={s.track}><View style={[s.fill, {width: `${winShare}%`}]}/></View>
                     </View>;
-                  })}
+                  }}/>}
             </Card>
             {(form.length > 0 || emptyHistory) && <Card style={s.entry}>
               <Title small>{copyText('Recent form')}</Title>

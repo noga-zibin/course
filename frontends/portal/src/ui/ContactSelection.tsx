@@ -1,3 +1,4 @@
+import {PageBoundary} from './PagedScrollView';
 import React,{useMemo,useState} from 'react';
 import {Pressable,Text,View} from 'react-native';
 import type {PhoneContact} from '../platform/contact-book';
@@ -55,7 +56,7 @@ export function ContactSelection({rows,busy,close,save}:Props) {
             <Text style={{color:colors.muted}}>{row.identifiers.join(' · ')}</Text>
           </View>
         </Pressable>)}
-      {matches.length>limit&&<Button secondary onPress={()=>setLimit(n=>n+25)}>{copyText('Show more')}</Button>}
+      {matches.length>limit&&<PageBoundary key={limit} load={()=>setLimit(limit+12)}><Button secondary onPress={()=>setLimit(n=>n+25)}>{copyText('Show more')}</Button></PageBoundary>}
     </>}
     <Button secondary disabled={busy} onPress={close}>{copyText('Cancel')}</Button>
   </Dialog>;

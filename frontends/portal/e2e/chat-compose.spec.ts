@@ -1171,3 +1171,33 @@ test('random chat needs both players and keeps safety controls available',async(
   await expect(button('Allow chat')).toBeInViewport({ratio:1});
   await page.screenshot({path:test.info().outputPath('revoked-chat-call-history.png')});
 });
+
+test('scrolling up preloads one older chat page and keeps the same message in view',async({page,request})=>{
+  await page.setViewportSize({width:390,height:680});
+  const me=await createUser(request,uniqueName('History'));
+  await loginAs(page,me);
+  const room={id:'e'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
+  const thread='/messenger/rooms/'+room.id;
+  await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:[],older:null}}));
+  await page.route('**'+thread+'/info',route=>route.fulfill({json:room}));
+  const pages:string[]=[];
+  const now=Date.now();
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),route=>{
+    const params=new URL(route.request().url()).searchParams,before=params.get('before');
+    if(before)pages.push(before);
+    const start=before?0:24;
+    const items=params.has('after')?[]:Array.from({length:24},(_,index)=>({
+      id:String(start+index),text:'Entry '+(start+index),kind:'text',sender:me.id,room,stamp:now+start+index,
+    }));
+    return route.fulfill({json:{room,items,older:before?null:1}});
+  });
+  await page.goto('/portal#chat='+room.id);
+  const transcript=page.getByTestId('chat-transcript');
+  const entry=(index:number)=>transcript.getByText('Entry '+index,{exact:true});
+  await expect(entry(47)).toBeInViewport();
+  expect(pages).toEqual([]);
+  await transcript.evaluate(node=>{node.scrollTop=80;});
+  await expect(entry(23)).toHaveCount(1);
+  await expect(entry(26)).toBeInViewport();
+  expect(pages).toEqual(['1']);
+});

@@ -318,6 +318,11 @@ def test_query_save_many_offline_turns_survives_cold_load_and_deletion(finished)
         assert history["initial_state"] == {"n": 0}
         assert [m["new_state"] for m in history["items"]] == [m["new_state"] for m in value["moves"][-2:]]
         assert api.ok("GET", "/v2/matches", as_user=other)["items"] == []
+        from unittest.mock import patch
+        with patch("game_platform.single_player.decode_save", side_effect=AssertionError("expanded snapshot")):
+            card = api.ok("GET", "/v2/match-rows", as_user=owner)["pass_and_play"]["items"][0]
+            assert card["move_count"] == 600 and "single_player_state" not in card
+            assert api.ok("GET", "/v2/match-rows", as_user=other) == {}
         assert api.ok("GET", "/v2/matches", as_user=owner)["items"][0]["single_player_state"]["move_count"] == 600
         assert api.request("DELETE", f"/matches/{value['id']}", as_user=owner).status_code == 204
         assert sync(api, owner, value).status_code == 409

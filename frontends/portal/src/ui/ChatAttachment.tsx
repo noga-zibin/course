@@ -1,3 +1,4 @@
+import {DeferredPhoto} from './PagedScrollView';
 import React,{useEffect,useState} from 'react';
 import {Pressable} from 'react-native';
 import {Button,Dialog,Notice} from './components';
@@ -7,7 +8,12 @@ import {copyText} from '../platform/i18n';
 
 type Attachment = {src:string;format:'pdf'|'audio'|'text'|'other';text?:string};
 
-export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:string}){
+type MediaProps={url:string;kind:string;name:string};
+export function ChatAttachment(props:MediaProps){
+  const media=<Media {...props}/>;
+  return props.kind==='photo'?<DeferredPhoto>{media}</DeferredPhoto>:media;
+}
+function Media({url,kind,name}:MediaProps){
   const {p}=useApp(),account=p.account!;
   const photo=kind==='photo',movie=kind==='movie';
   const [load,setLoad]=useState(photo),[attachment,setAttachment]=useState<Attachment|null>(null);

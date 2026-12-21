@@ -1,3 +1,4 @@
+import {DeferredPhoto} from './PagedScrollView';
 import React,{useEffect,useMemo,useState} from 'react';
 import {Image,Platform,Pressable} from 'react-native';
 import {useVideoPlayer,VideoView} from 'expo-video';
@@ -31,7 +32,12 @@ function Movie({uri}:{uri:string}){
   return <VideoView player={player} nativeControls useExoShutter
     onLayout={ready?undefined:({nativeEvent:{layout}})=>{if(layout.width&&layout.height)setReady(true);}} style={{flex:1}}/>;
 }
-export function ChatAttachment({url,kind,name}:{url:string;kind:string;name:string}){
+type MediaProps={url:string;kind:string;name:string};
+export function ChatAttachment(props:MediaProps){
+  const media=<Media {...props}/>;
+  return props.kind==='photo'?<DeferredPhoto>{media}</DeferredPhoto>:media;
+}
+function Media({url,kind,name}:MediaProps){
   const {p,run}=useApp(),account=p.account!;
   const [movie,setMovie]=useState<File|null>(null);
   const [open,setOpen]=useState(false);

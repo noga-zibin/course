@@ -500,10 +500,11 @@ function MatchCarousel({section,matches,local=false,testID,turnLabels}: {
   const cursor=p.matchCursors?.[section];
   const first=Math.floor(offset/314);
   const end=Math.ceil((offset+width)/314);
+  const approachingEnd=offset+width+400>=314*matches.length;
   const load=()=>p.actions.loadMatchRow(section).catch(()=>setFailure(cursor||''));
   useEffect(()=>{
-    if(near&&width&&p.network&&p.matchIndexReady&&cursor&&end+2>=matches.length)void load();
-  },[near,width,end,p.network,p.matchIndexReady,cursor,matches.length]);
+    if(near&&width&&p.network&&p.matchIndexReady&&cursor&&approachingEnd)void load();
+  },[near,width,approachingEnd,p.network,p.matchIndexReady,cursor,matches.length]);
   const nearby=matches.slice(first,end+1);
   const versions=JSON.stringify(nearby.map(m=>[m.id,m.updated_at,m.move_count]));
   useEffect(()=>{
