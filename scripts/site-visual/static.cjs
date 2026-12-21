@@ -3,6 +3,14 @@
 const fs=require('node:fs');
 const {createInstrumenter}=require('../../frontends/portal/node_modules/istanbul-lib-instrument');
 fs.mkdirSync('evidence/inventory',{recursive:true});
+// The website review builds a disposable copy before Metro runs. Supply
+// one repeatable draw only to the account picture sampler. Keep the actual
+// ownership filter, selected picture, swap and nine-picture cap in use.
+const picker='frontends/portal/src/ui/AvatarPicker.tsx';
+const source=fs.readFileSync(picker,'utf8');
+const draw='Math.random() * candidates.length';
+if(source.split(draw).length!==2)throw Error('Account picture sampler changed');
+fs.writeFileSync(picker,source.replace(draw,'0.5 * candidates.length'.padEnd(draw.length)));
 for(const file of ['tools/portal-startup.js','static/declarative-ui.js','static/i18n.js',
   'static/site-bug-report.js','static/tutorial-frame.js','static/shared/activity-timestamp.js',
   'static/shared/bug-report-outbox.js','static/shared/call-engine.js','static/shared/native-call.js','static/shared/device-storage.js']){
