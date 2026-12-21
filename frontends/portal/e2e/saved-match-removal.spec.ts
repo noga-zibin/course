@@ -60,6 +60,7 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   await expect(confirmRemoval).toHaveCount(0);
   await remove().click();
   await expect(confirmRemoval).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath(`reopened-${source}-confirmation.png`)});
   await confirmRemoval.click();
   await expect(page).toHaveURL(/#matches$/);
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
@@ -103,7 +104,11 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
   await expect(page).toHaveURL(new RegExp(`#match=${target}$`));
   await expect(removedNotice).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);
   await showFully(retainedCard);
+  await page.screenshot({path:info.outputPath(`retained-${source}-old-link.png`)});
   await page.reload().then(waitForRemoval);await expect(removedNotice).toBeVisible();await expect(page.getByTestId('game-stage')).toHaveCount(0);
+  await expect(removedNotice).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath(`removed-${source}-notice-after-reload.png`)});
   await showFully(retainedCard);
+  await page.screenshot({path:info.outputPath(`retained-${source}-old-link-after-reload.png`)});
   expect(oldLinkReads).toBe(0);expect((await read()).data.archives).toEqual(after.data.archives);expect(matchWrites).toEqual([]);
 });
