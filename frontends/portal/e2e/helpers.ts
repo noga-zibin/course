@@ -102,7 +102,15 @@ export async function submitGameFixture(request:APIRequestContext,payload:object
   expect(response.status(),await response.text()).toBe(201);
   return (await response.json()).id;
 }
-export async function loginAs(page:Page,user:any){await page.addInitScript(account=>{localStorage.setItem('game-platform.accounts.v1',JSON.stringify([account]));localStorage.setItem('game-platform.current-account.v1',account.id);},user);}
+export async function loginAs(page:Page,user:any){
+  await page.addInitScript(account=>{
+    // Playwright runs this in child frames too. Only Portal owns the account
+    // store. The sandboxed game document has no access to localStorage.
+    if(window!==window.top)return;
+    localStorage.setItem('game-platform.accounts.v1',JSON.stringify([account]));
+    localStorage.setItem('game-platform.current-account.v1',account.id);
+  },user);
+}
 
 export async function ensureMatchMenuOpen(page:Page){
   const menu=page.getByTestId('match-menu-button');

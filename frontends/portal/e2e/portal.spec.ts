@@ -9,9 +9,8 @@ import sharedCopy from '../src/platform/ui-copy.json';
 test.use({serviceWorkers:'allow'});
 
 const fixture=JSON.parse(readFileSync(path.resolve(__dirname,'../../../games/declarative/tictactoe.json'),'utf8'));
-test.beforeEach(async({baseURL,page,request},info)=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Portal acceptance tests require a disposable loopback server.');if(/^(?:host controls|short screens|empty fitted|browser Back from a local|full localized|a delayed browser Back|bundled public-state|a genuinely finished)/.test(info.title))await restore(page,await account(request,'Player 1'));});
+test.beforeEach(async({baseURL,page,request},info)=>{if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw new Error('Portal acceptance tests require a disposable loopback server.');if(/^(?:host controls|short screens|empty fitted|browser Back from a local|full localized|a delayed browser Back|bundled public-state|a genuinely finished)/.test(info.title))await loginAs(page,await account(request,'Player 1'));});
 async function account(request:APIRequestContext,name:string){const response=await request.post('/users',{data:{display_name:name}});expect(response.ok()).toBeTruthy();return response.json();}
-async function restore(page:Page,user:any){await page.addInitScript(user=>{localStorage.setItem('game-platform.accounts.v1',JSON.stringify([user]));localStorage.setItem('game-platform.current-account.v1',user.id);},user);}
 async function game(request:APIRequestContext,name:string){const id=await createGame(request,name);const response=await request.get(`/games/${id}`);expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
 
 test('host controls and the offline starter game retain all eight languages without changing saves',async({page,request},info)=>{
@@ -186,7 +185,7 @@ test('empty fitted board space does not scroll or pan and retains real piece tap
 
 test('the address bar shares a multiplayer lobby and keeps the same link after play starts',async({page,request,browser,baseURL},info)=>{
   const user=await account(request,'Reload player'),created=await game(request,uniqueName('Reload game'));
-  await restore(page,user);await page.goto(`/portal#game=${created.id}`);
+  await loginAs(page,user);await page.goto(`/portal#game=${created.id}`);
   await expect(page.getByText('Computer opponents',{exact:true})).toHaveCount(0);
   await expect(page.getByText('Who can join?',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Find an open match',exact:true})).toHaveCount(0);
@@ -244,7 +243,7 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   const guestContext=await browser.newContext({baseURL,viewport:page.viewportSize()!});
   try {
     const joined=await guestContext.newPage();
-    await restore(joined,guest);
+    await loginAs(joined,guest);
     const playable=()=>expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeEnabled();
     await joined.goto(inviteUrl).then(playable);
     await expect(joined.getByTestId('game-stage')).toBeVisible();
@@ -265,7 +264,7 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
 });
 
 test('spectators can watch existing matches after the game leaves the catalog',async({page,request},info)=>{
-  await restore(page,await account(request,'Archived match spectator'));
+  await loginAs(page,await account(request,'Archived match spectator'));
   const host=await account(request,'Archived match host'),opponent=await account(request,'Archived match opponent'),created=await game(request,uniqueName('Archived public match'));
   const headers={'X-User-Id':host.id,'X-User-Password':host.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
@@ -312,7 +311,7 @@ test('spectators can watch existing matches after the game leaves the catalog',a
 
 test('a failed direct game load offers a return to the catalog',async({page,request})=>{
   await stubAccountCatalog(page.context());
-  await restore(page,await account(request,'Direct game visitor'));
+  await loginAs(page,await account(request,'Direct game visitor'));
   const id='00000000-0000-4000-8000-00000000b710';
   await page.context().route('**/games/'+id,route=>route.fulfill({status:503,json:{detail:'Fixture temporarily unavailable'}}));
   await page.goto('/portal#game='+id);
@@ -330,7 +329,7 @@ test('a failed direct game load offers a return to the catalog',async({page,requ
 
 test('a visible catalog row and cover recover from gateway timeouts without reopening the catalog',async({page,request})=>{
   await stubDailyChallenge(page.context(),'not_played');
-  await restore(page,await account(request,'Catalog recovery viewer'));
+  await loginAs(page,await account(request,'Catalog recovery viewer'));
   const rules=await game(request,uniqueName('Catalog row recovery'));
   const coverPath=`/games/${rules.id}/versions/${rules.version}/cover`;
   const card={id:rules.id,version:rules.version,name:rules.name,description:rules.description,cover_url:coverPath,
@@ -378,7 +377,7 @@ test('the first play-mode tap works while an uncached game is downloading',async
   const rules=await game(request,uniqueName('First match'));
   const card={id:rules.id,version:rules.version,name:rules.name,description:rules.description,
     allowed_player_counts:rules.allowed_player_counts,renderer_type:rules.renderer_type};
-  await restore(page,await account(request,'First game guest'));
+  await loginAs(page,await account(request,'First game guest'));
   await stubDailyChallenge(page.context(),'not_played');
   await page.context().route('**/v2/games/carousels',route=>route.fulfill({json:[{id:'miscellaneous',title:'Miscellaneous'}]}));
   await page.context().route('**/v2/games/carousels/miscellaneous?*',route=>route.fulfill({json:{items:[card],next_cursor:null}}));
@@ -404,7 +403,7 @@ test('the first play-mode tap works while an uncached game is downloading',async
 });
 
 test('How to play opens from a catalog summary while the game package is downloading',async({page,request})=>{
-  await restore(page,await account(request,'Instructions viewer'));
+  await loginAs(page,await account(request,'Instructions viewer'));
   const created=await game(request,uniqueName('Downloading instructions'));
   const card={id:created.id,version:created.version,name:created.name,description:created.description,
     allowed_player_counts:created.allowed_player_counts,renderer_type:created.renderer_type};
@@ -466,7 +465,7 @@ test('browser Back from a local match restores its game detail screen and play c
 });
 
 test('walkthrough remote autoplays silent moves and waits before the winning move',async({page,request})=>{
-  await restore(page,await account(request,'Walkthrough viewer'));
+  await loginAs(page,await account(request,'Walkthrough viewer'));
   await page.setViewportSize({width:390,height:667});
   const created=await game(request,uniqueName('Walkthrough playback'));
   // Three silent replies separate the opening from the winning move.
@@ -668,7 +667,7 @@ test('campaign arrival persists before login and attributes the guest signup',as
 
 for(const savedLayout of ['hamburger','left'])test(`navigation stays directly accessible with the saved ${savedLayout} layout`,async({page,request})=>{
   await stubAccountCatalog(page.context());
-  await restore(page,await account(request,'Navigation layout viewer'));
+  await loginAs(page,await account(request,'Navigation layout viewer'));
   await page.addInitScript(layout=>localStorage.setItem('buildplay.navigation.v2',layout),savedLayout);
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await expect(page.getByRole('button',{name:'Navigation menu',exact:true})).toHaveCount(0);
@@ -948,7 +947,7 @@ test('a signed-in player opening a started match watches without taking a seat',
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
   expect((await request.post(`/matches/${match.id}/join`,{headers:{'X-User-Id':opponent.id,'X-User-Password':opponent.password}})).ok()).toBeTruthy();
   expect((await request.get(`/invites/${match.invite_code}`)).ok()).toBeTruthy();
-  await restore(page,viewer);await page.goto(`/match/${match.invite_code}`);
+  await loginAs(page,viewer);await page.goto(`/match/${match.invite_code}`);
   await expect(page).toHaveURL(new RegExp(`/match/${match.invite_code}$`));await expect(page.getByTestId('game-stage')).toBeVisible();
   await expect(page.getByRole('button',{name:'Join match',exact:true})).toHaveCount(0);
   const detail=await(await request.get(`/matches/${match.id}`,{headers})).json();expect(detail.players).toHaveLength(2);expect(detail.players.some((player:any)=>player.user_id===viewer.id)).toBe(false);
@@ -959,9 +958,9 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   const a=await account(request,'Shared Alice'),b=await account(request,'Shared Bob');
   const created=await game(request,`Shared cross-device ${Date.now()}`),headers={'X-User-Id':b.id,'X-User-Password':b.password};
   const response=await request.post('/matches',{headers,data:{game_id:created.id}});expect(response.ok()).toBeTruthy();const match=await response.json();
-  await restore(page,a);await page.goto('/portal#matches');
+  await loginAs(page,a);await page.goto('/portal#matches');
   const partner=await browser.newContext({baseURL,viewport:page.viewportSize(),isMobile,hasTouch:isMobile});
-  const bob=await partner.newPage();await restore(bob,b);await bob.goto(`/portal#match=${match.id}`)
+  const bob=await partner.newPage();await loginAs(bob,b);await bob.goto(`/portal#match=${match.id}`)
     .then(()=>expect(bob.getByTestId('match-code')).toHaveText(match.invite_code));
   await expect(bob.getByTestId('match-code')).toHaveText(match.invite_code);
   await showFully(bob.getByRole('button',{name:'Copy code',exact:true}));
