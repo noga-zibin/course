@@ -97,6 +97,27 @@ def test_fixture_cache_excludes_exports_and_captures(suite):
     assert "cache-hit" not in workflow
 
 
+@pytest.mark.parametrize("failure", ["", "npm", "pip"])
+def test_paired_export_requires_both_installs(tmp_path, failure):
+    import subprocess
+    from textwrap import dedent
+
+    workflow = (ROOT / ".github/workflows/paired-visual.yml").read_text()
+    export = workflow.split("- name: Export paired web and native fixtures", 1)[1]
+    setup = dedent(export.split("run: |\n", 1)[1].split("python3 tools/restore-copy.py", 1)[0])
+    (tmp_path / "frontends/portal").mkdir(parents=True)
+    stubs = """
+        npm() { [[ "$1" == ci && "$failure" != npm ]] && touch ../../node-ready; }
+        pip() { [[ "$1" == install && "$failure" != pip ]] && touch python-ready; }
+    """
+    result = subprocess.run(["bash", "-eu", "-c", f"failure={failure}\n" + stubs + setup +
+                             "\ntouch exporting"], cwd=tmp_path)
+    assert (result.returncode == 0) == (not failure)
+    assert (tmp_path / "exporting").exists() == (not failure)
+    if not failure:
+        assert (tmp_path / "node-ready").exists() and (tmp_path / "python-ready").exists()
+
+
 def test_shared_inventory_uses_only_the_same_exported_ios_bundle():
     workflows = ROOT / ".github/workflows"
     paired = (workflows / "paired-visual.yml").read_text()

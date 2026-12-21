@@ -110,14 +110,19 @@ jobs:
         env:
           EXPO_METRO_CACHE_OUTPUT_DIR: ${{ runner.temp }}/visual-metro
         run: |
-          pip install 'Pillow>=12,<13'
-          pip install -r requirements.txt -r requirements-agent.txt
+          # npm's postinstall writes the translation snapshot. Join both
+          # installs before touching fixture files or restoring that snapshot.
+          (cd frontends/portal && npm ci) &
+          portal=$!
+          python_status=0
+          pip install 'Pillow>=12,<13' -r requirements.txt -r requirements-agent.txt || python_status=$?
+          wait "$portal"
+          if (( python_status )); then exit "$python_status"; fi
           python3 tools/restore-copy.py
           ln -s "$PWD" "$RUNNER_TEMP/game_platform"
           PYTHONPATH="$RUNNER_TEMP" PORTAL_PLATFORM_CI=1 python3 scripts/paired-visual/public.py
           python3 scripts/paired-visual/prepare.py
           cd frontends/portal
-          npm ci
           npx --no-install expo export --platform all --output-dir "$RUNNER_TEMP/review/web"
           cd "$RUNNER_TEMP/review"
           cp "$GITHUB_WORKSPACE/frontends/portal/reader.json" .
