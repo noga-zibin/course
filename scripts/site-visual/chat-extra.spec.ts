@@ -373,7 +373,7 @@ test('older group calls, participants and muting an unread room from the inbox',
   }
 });
 
-test('mixed script group, long name and typed reply in right-to-left mode',async({page,request})=>{
+test('mixed script group, long name and typed reply in right-to-left mode',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Bilingual'));
   await loginAs(page,user);
   await stubAccountCatalog(page.context());
@@ -391,9 +391,8 @@ test('mixed script group, long name and typed reply in right-to-left mode',async
   await page.route('**/messenger/acknowledge',r=>r.fulfill({json:{ok:true}}));
   await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{room,older:null,
     items:[{id:'welcome',sender:'peer',room,stamp:Date.now()-60000,kind:'text',text:'مرحباً — 8 PM?'}]}}));
-  await page.goto('/portal#chat='+room.id);
+  await page.goto('/portal#chat='+room.id).then(()=>expect(page.getByTestId('chat-transcript')).toContainText('8 PM'));
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
-  await expect(page.getByTestId('chat-transcript')).toContainText('8 PM');
   const input=page.getByTestId('chat-layout').getByRole('textbox').last();
   await input.fill('نعم — 8 PM');
   await expect(input).toHaveValue('نعم — 8 PM');
@@ -401,6 +400,8 @@ test('mixed script group, long name and typed reply in right-to-left mode',async
   const send=page.getByRole('button',{name:copy.Send.ar,exact:true});
   await expect(send).toBeEnabled();
   await expect(send).toBeInViewport({ratio:1});
+  // The text and enabled Send cover too little area to stand out at gallery scale.
+  await page.screenshot({path:info.outputPath('rtl-typed-reply.png')});
   const bar=page.getByTestId('chat-bar');
   for(const name of [room.title,copy['Audio call'].ar,copy['Video call'].ar]){
     await expect(bar.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
