@@ -186,7 +186,11 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   expect(await page.evaluate(id=>Object.keys(localStorage).filter(key=>key.startsWith('buildplay.shared.v1.')).some(key=>{const data=JSON.parse(localStorage.getItem(key)!);return data.selectedId===id&&data.responses?.[`/matches/${id}`]?.id===id;}),body.client_match_id)).toBe(true);
   const opened:string[]=[];page.on('request',request=>opened.push(new URL(request.url()).pathname));
   const waiting=page.getByTestId(`match-card-${selected}`);
+  // Establish the host's unread baseline before the guest joins. Otherwise
+  // the join can be treated as an old notification on a slow initial read.
+  const initialInbox=page.waitForResponse(response=>response.url().includes('/users/me/notifications?'));
   await page.goto('/portal#matches').then(()=>waiting.waitFor());
+  await initialInbox;
   await waiting.scrollIntoViewIfNeeded();
   await expect(waiting.getByRole('button',{name:'Open match',exact:true})).toBeInViewport({ratio:1});
   await expect(waiting.getByRole('button',{name:'Leave',exact:true})).toBeInViewport({ratio:1});
@@ -202,6 +206,12 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
     await expect(joined.getByTestId('game-stage')).toBeVisible();
     await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
     await expect(joined).toHaveURL(inviteUrl);
+    // Record the host alert deliberately instead of racing the last capture.
+    const alert=page.getByTestId('foreground-notification');
+    await expect(alert).toContainText('Copied link guest',{timeout:15000});
+    await expect(alert).toBeInViewport({ratio:1});
+    await alert.getByRole('button',{name:'Dismiss',exact:true}).click();
+    await expect(alert).toHaveCount(0);
     await joined.reload().then(playable);
     await expect(joined.getByTestId('game-stage')).toBeVisible();
     await expect(joined.getByRole('button',{name:'Cell 1',exact:true})).toBeInViewport({ratio:1});
