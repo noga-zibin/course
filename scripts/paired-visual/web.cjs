@@ -57,6 +57,21 @@ const keys=Object.values(require('./cases.json')).flatMap(x=>Object.keys(x));
           if(key==='platform-chat-games'){
             await page.getByText('Game suggestions unavailable',{exact:true}).waitFor({state:'visible'});
           }
+          const step=result.walkthroughStep;
+          if(step>1&&step<15&&step%2===1){
+            // A working callback can still belong to a clipped or split row.
+            await expect(page.getByTestId('walkthrough-move-progress')).toHaveText(`Move ${(step-1)/2} of 7`);
+            const speeds=page.getByTestId(/^walkthrough-speed-/);
+            await expect(speeds).toHaveCount(3);
+            for(const choice of await speeds.all())await expect(choice).toBeInViewport({ratio:1});
+            const tops=await speeds.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
+            expect(Math.max(...tops)-Math.min(...tops)).toBeLessThanOrEqual(1);
+            const selected=key.split('+').find(part=>part.startsWith('walkthrough-speed-'))||'walkthrough-speed-1';
+            await expect(page.getByTestId(selected)).toHaveAttribute('aria-pressed','true');
+            for(const id of ['walkthrough-move-progress','walkthrough-skip-explanation','walkthrough-next']){
+              await expect(page.getByTestId(id)).toBeInViewport({ratio:1});
+            }
+          }
           if(key.endsWith('+Request account deletion')){
             const card=page.getByTestId('account-profile-card');
             const panel=card.getByTestId('account-deletion-confirmation');

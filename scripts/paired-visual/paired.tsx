@@ -69,6 +69,7 @@ export default function Paired(){
     connect(async index=>{
       const key=keys[index];
       let failure='';
+      let walkthroughStep=0;
       renderError='';
       try{
         const [state,...commands]=key.split('+');
@@ -217,28 +218,40 @@ export default function Paired(){
           ()=>globalThis.reviewReactions.size===3,'all three reaction chips');
         if(state==='leaders')await waitForLayout(
           ()=>ranks.global.join(',')==='0,sample,2,3,4','global leaderboard rows');
+        // Both the long Next/Back keys and the compact step keys drive the
+        // same fixture. A caption and its move have different step numbers
+        // even when they expose the same Next button.
+        async function waitForStep(step){
+          await waitForLayout(()=>{
+            if(tour?.step!==step||tour.move!==Math.floor((step-1)/2))return false;
+            if(step===15)return tour.finished&&buttonReady('walkthrough-replay')&&
+              buttonReady('walkthrough-exit-end')&&buttonReady('walkthrough-begin-play');
+            if(!buttonReady('walkthrough-next'))return false;
+            if(step===1)return buttonReady('walkthrough-back',true);
+            if(step%2===0)return buttonReady('walkthrough-back');
+            return buttonReady('walkthrough-skip-explanation')&&
+              [0.5,1,2].every(speed=>buttonReady('walkthrough-speed-'+speed));
+          },'walkthrough position and controls at step '+step);
+          walkthroughStep=step;
+        }
+        if(state==='tutorial')await waitForStep(1);
         for(const command of commands){
           if(state==='tutorial'&&command.startsWith('step=')){
-            // Compact keys keep PNG filenames short. Advance via every real
-            // Next button, observing the explanation and its move separately.
             const target=Number(command.slice(5));
-            for(let step=1;step<target;step++){
-              await waitForLayout(()=>tour?.step===step&&buttonReady('walkthrough-next'),'walkthrough step '+step);
+            if(!Number.isInteger(target)||target<walkthroughStep||target>15)throw Error('Invalid walkthrough target '+command);
+            while(walkthroughStep<target){
               await activate('walkthrough-next');
+              await waitForStep(walkthroughStep+1);
             }
-            await waitForLayout(()=>tour?.step===target&&tour.move===Math.floor((target-1)/2),
-              'walkthrough position '+target);
-            if(target===15)await waitForLayout(()=>tour.finished&&buttonReady('walkthrough-replay')&&
-              buttonReady('walkthrough-exit-end')&&buttonReady('walkthrough-begin-play'),'finished walkthrough controls');
             continue;
           }
           await activate(command);
-          if(command==='walkthrough-replay')await waitForLayout(()=>tour?.step===1&&tour.move===0&&
-            buttonReady('walkthrough-back',true),'restarted walkthrough');
+          if(command==='walkthrough-next')await waitForStep(walkthroughStep+1);
+          if(command==='walkthrough-back')await waitForStep(walkthroughStep-1);
+          if(command==='walkthrough-replay')await waitForStep(1);
           if(command.startsWith('walkthrough-speed-'))await waitForLayout(()=>
             tour?.speed===Number(command.slice('walkthrough-speed-'.length)),'chosen walkthrough speed');
-          if(command==='walkthrough-skip-explanation')await waitForLayout(()=>tour?.step===4&&tour.move===1,
-            'next walkthrough explanation');
+          if(command==='walkthrough-skip-explanation')await waitForStep(4);
           await delay(220);
           if(command==='welcome-back-dismiss'){
             await waitForLayout(()=>!registered('welcome-back-dismiss')&&!registered('Close dialog'),
@@ -440,7 +453,7 @@ export default function Paired(){
           commands.includes('game-vote-down')||commands.includes('Select all')?1250:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');
-      return {key,failure:renderError||failure,renderFailed:!!renderError,width,height};
+      return {key,failure:renderError||failure,renderFailed:!!renderError,width,height,walkthroughStep};
     });
   },[]);
   return <GestureHandlerRootView style={{flex:1}}>
