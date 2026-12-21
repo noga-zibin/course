@@ -352,7 +352,7 @@ path=portal/'src/ui/PlayerIdentity.tsx'
 data=path.read_text()
 avatar='<Image testID="player-picture"'
 assert data.count(avatar)==1
-path.write_text(data.replace(avatar,avatar+' onLoad={globalThis.reviewProfile(presence,profile,stacked)}'))
+path.write_text(data.replace(avatar,avatar+' onLoad={globalThis.reviewProfile(presence,profile,stacked,size)}'))
 
 path=portal/'src/ui/Chats.tsx'
 data=path.read_text()

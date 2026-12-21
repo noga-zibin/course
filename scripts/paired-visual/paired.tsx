@@ -111,13 +111,14 @@ export default function Paired(){
         globalThis.reviewIdentity=null;
         globalThis.reviewCallControls=height=>{callControls=height>8;};
         globalThis.reviewThread=false;
-        let peerReady=false, callProfileReady=false;
-        globalThis.reviewProfile=(id,profile,stacked)=>()=>{
+        let peerReady=false;
+        // The history row, details and profile load independently. The
+        // avatar in the row cannot signal readiness for either later view.
+        const stackedAvatars=new Set();
+        globalThis.reviewProfile=(id,profile,stacked,size)=>()=>{
           if(profile?.frame!=='frame-tide'||profile?.name_effect!=='effect-sunset')return;
           if(id==='peer')peerReady=true;
-          // CallInfo loads its own stacked portrait without a presence dot.
-          // The earlier call-history row can finish decoding after navigation.
-          if(stacked&&profile.id==='peer')callProfileReady=true;
+          if(stacked&&profile.id==='peer')stackedAvatars.add(size);
         };
         globalThis.reviewPreviews=new Set();
         globalThis.reviewReactions=new Set();
@@ -174,6 +175,8 @@ export default function Paired(){
           await waitForLayout(()=>registered('daily-seed-play')&&
             registered('Share result')===(state==='today-ranked'),'daily challenge and result');
         }
+        if(state.startsWith('calls')&&state!=='calls-empty')await waitForLayout(
+          ()=>peerReady&&registered('Call info for Ada'),'equipped caller in history');
         if(state==='messages')await waitForLayout(
           ()=>peerReady&&globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews and the equipped profile');
         if(state==='platform-reactions')await waitForLayout(
@@ -213,8 +216,11 @@ export default function Paired(){
             history.scrollToEnd({animated:false});
           }
           if(command==='Call info for Ada'){
-            await waitForLayout(()=>callProfileReady&&registered('Profile')&&registered('Message')&&
-              registered('Audio')&&registered('Video'),'call details and equipped caller portrait');
+            await waitForLayout(()=>registered('Profile')&&registered('Message')&&
+              registered('Audio')&&registered('Video')&&stackedAvatars.has(96),'call details and equipped caller');
+          }
+          if(command==='Profile'&&state==='calls-answered'){
+            await waitForLayout(()=>stackedAvatars.has(72),'equipped caller in profile');
           }
           if(command==='New chat'){
             await waitForLayout(()=>registered('Inbox')&&registered('Delete imported contacts')&&
