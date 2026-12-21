@@ -477,9 +477,12 @@ test('call WebView displays local and remote cameras, compact locations and depa
       if(message.type==='request')w.buildPlayMedia({type:'result',id:message.id,value:{ok:true}});
     }};
   });
-  await page.goto('/static/call-media.html');
+  // An empty WebView is transparent over the native call tiles. Do not
+  // capture the browser's white backing page as a standalone call screen.
+  const response=await page.goto('/static/call-media.html');
+  expect(response?.ok()).toBe(true);
   await page.waitForFunction(()=>(window as any).mediaReady);
-  await page.evaluate(()=>{
+  const startCameras=()=>page.evaluate(()=>{
     const w=window as any;
     function camera(color:string){
       const canvas=document.createElement('canvas');
@@ -506,6 +509,20 @@ test('call WebView displays local and remote cameras, compact locations and depa
     };
     w.buildPlayMedia({type:'start',me:'account',members:{peer:'Ada'}});
   });
+  const frames=(local:'live'|'off',peer:boolean)=>page.waitForFunction(({local,peer})=>{
+    const videos=document.querySelectorAll<HTMLVideoElement>('article video');
+    if(videos.length!==(peer?2:1))return false;
+    const ctx=document.createElement('canvas').getContext('2d')!;
+    return Array.from(videos).every((video,index)=>{
+      if(video.readyState<2)return false;
+      ctx.drawImage(video,10,10,1,1,0,0,1,1);
+      const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+      if(index===1)return b>130 && b>r && b>g;
+      return local==='off'?Math.max(r,g,b)<25:g>90 && b>80 && r<90;
+    });
+  },{local,peer},{timeout:5000});
+  await startCameras();
+  await frames('live',true);
   for(const tile of ['You','Ada']){
     const card=page.locator('article').filter({hasText:tile});
     await expect(card.locator('video')).toHaveJSProperty('videoWidth',320);
@@ -516,6 +533,7 @@ test('call WebView displays local and remote cameras, compact locations and depa
     send({type:'layout',compact:true,positions:{account:{x:20,y:20},peer:{x:150,y:20}}});
     send({type:'mute',value:true});send({type:'camera',value:false});
   });
+  await frames('off',true);
   await expect(page.locator('main.compact article').last()).toHaveCSS('left','150px');
   await expect(page.getByText('Ada')).toBeVisible();
   await page.evaluate(()=>{
@@ -524,18 +542,17 @@ test('call WebView displays local and remote cameras, compact locations and depa
     w.buildPlayMedia({type:'layout',compact:false,positions:{}});
     w.leave();
   });
-  // Wait for the re-enabled local camera to paint its first live frame.
-  // videoWidth stays set while the disabled track supplies black frames.
-  await page.waitForFunction(()=>{
-    const video=document.querySelector('article video');
-    if(!(video instanceof HTMLVideoElement)||video.readyState<2)return false;
-    const ctx=document.createElement('canvas').getContext('2d')!;
-    ctx.drawImage(video,10,10,1,1,0,0,1,1);
-    const [r,g,b]=ctx.getImageData(0,0,1,1).data;
-    return g>90 && b>80 && r<90;
-  },null,{timeout:5000});
+  await frames('live',false);
   await expect(page.locator('article')).toHaveCount(1);
   await expect(page.getByText('You')).toBeInViewport();
+  // Current native shells position the video beneath their own profile
+  // overlay. Check it separately from the fallback text-label layout above.
+  await page.evaluate(()=>(window as any).buildPlayMedia({type:'layout',compact:true,
+    nativeLabels:true,positions:{account:{x:24,y:40,width:110,height:94}}}));
+  await frames('live',false);
+  const tile=page.locator('article');
+  await expect.poll(()=>tile.boundingBox()).toEqual({x:24,y:40,width:110,height:94});
+  await expect(tile.locator('b')).toBeHidden();
   await page.evaluate(()=>(window as any).buildPlayMedia({type:'close'}));
   await expect(page.locator('article')).toHaveCount(0);
 });
