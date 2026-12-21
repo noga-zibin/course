@@ -76,7 +76,18 @@ for(const member of [false,true]){
   test('all main destinations and scrollable panels as '+(member?'member':'visitor'),async({page,request,baseURL},info)=>{
     test.setTimeout(180000);
     if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
-    if(member)await loginAs(page,await createUser(request,uniqueName('Visual visitor')));
+    if(member){
+      // The fixed preview beside every store row includes both the guest's
+      // portrait and wrapped name. Keep them stable as the catalog scrolls.
+      const user=await createUser(request,'Visual visitor from the neighborhood club');
+      const picture='/static/avatars/users/cat/cat-natural-party-hat-happy.png';
+      const choice=await request.post('/me/avatar',{
+        headers:{'X-User-Id':user.id,'X-User-Password':user.password},data:{picture_url:picture},
+      });
+      expect(choice.ok()).toBeTruthy();
+      expect((await choice.json()).picture_url).toBe(picture);
+      await loginAs(page,{...user,picture_url:picture});
+    }
     await stubEmptyInbox(page);
     const rankings=Array.from({length:20},(_,index)=>({
       user_id:'rank-'+(index+1),display_name:'Player '+(index+1),wins:20-index,
