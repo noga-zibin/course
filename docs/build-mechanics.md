@@ -30,6 +30,16 @@ the defect and show why the old behavior would fail the check.
 
 ## Case format
 
+For a private edge case or probe, copy the current synthetic state and swap
+only information the viewer cannot know. Preserve who owns each resource,
+applicable counts and public history. Explain why the alternate is possible.
+`yield {view_for:seat, same_view_with:alternate}` checks the alternate state
+schema and compares both complete projections at the same ply and seed,
+including offered moves. It costs two steps. The report names the changed
+state fields in `same_view_checked`. Only the original state continues in
+play. Exercise the actual decision and its consequence separately. Consider
+whether public events, private inspection or mixing changed what was known.
+
 The suite contains 3–60 cases. Every checklist entry needs at least one successful positive or edge case. The suite must include all three kinds.
 
 | Field | Meaning |

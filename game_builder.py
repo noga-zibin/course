@@ -31,7 +31,7 @@ from game_platform import agent_scratch
 from game_platform.game_builder_javascript import MAX_SOURCE_BYTES
 from game_platform.game_builder_preview import review_input
 from game_platform.game_builder_source import CORE_TOOLS, CoreRepository, CoreSourceError
-from game_platform.game_builder_team import MAX_REVIEWS, MAX_SPECIALISTS, BuildTeam, digest
+from game_platform.game_builder_team import MAX_REVIEWS, MAX_SPECIALISTS, PRIVATE_DECISIONS, BuildTeam, digest
 from game_platform.game_builder_worker import environment as worker_environment
 from game_platform.game_traces import MAX_MOVES_PER_MATCH, traces_supported
 from game_platform.game_ui_actions import offered_events
@@ -519,6 +519,7 @@ REPAIR_GUIDANCE = (
     "Use simulate_draft for a saved failing position and run_draft_code to compare alternatives. "
     "Check the reported failure, a neighboring legal route and a near miss. "
     "For private decisions vary only hidden values and confirm identical public options. "
+    + PRIVATE_DECISIONS +
     "For a projection leak preserve accurate internal history and private move handles. "
     "Redact in view_for and other outward projections. Check every affected viewer. "
     "Preserve all earlier repairs. "
@@ -2089,6 +2090,7 @@ changes call request_game_approval unless the host supplied approval for that ex
                         + RULE_BODY_BINDINGS +
                         "Return an empty view_for body for public state. For hidden-state games, view_for returns "
                         "only what the viewing seat can see, with a spectator projection when playerSeat is -1. "
+                        + PRIVATE_DECISIONS +
                         "Keep decks and opponents' private information out of every viewer projection. Include "
                         "legal_moves in the acting seat's view and use no reveal across pass-and-play handoffs. "
                         "Every ongoing seat must have a legal continuation. Compute raw legal moves before "
@@ -2939,8 +2941,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                             "Distinguish an actual choice from an automatic reveal. Never require watching "
                             "an animation to understand the result. Preserve all relevant evidence in the "
                             "final visible scene even with motion disabled. "
-                            "In commitments cover binding declarations, permissions and promises about later "
-                            "actions. Use [] when absent. For each, identify the published rule or original "
+                            "In commitments cover binding declarations, permissions, promises about later "
+                            "actions and choices made before a reveal. Use [] when absent. Include what "
+                            "prior public observations still establish and when knowledge expires. "
+                            "For each, identify the published rule or original "
                             "design, the exact decision window relative to information reveals, observable "
                             "prerequisites, legal replies and consequences including failure. Distinguish "
                             "what players may attempt, what they must demonstrate now and what is settled "

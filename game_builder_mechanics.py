@@ -38,6 +38,10 @@ Assert the sequence and its effect on start, then make the required real move.
 Use seeds in exploration to find a branch. No checkpoint or fixture in that case.
 For simultaneous privacy checks, const other = yield {view_for:1}; returns just
 the view for synthetic seat 1 at the current ply. Use {view_for:null} for a spectator.
+In a private edge case or probe, yield {view_for:seat,same_view_with:otherState}
+to require identical complete projections including choices. Copy the current server
+state, swap only genuinely unknown facts while preserving all invariants, and explain
+the swap. The comparison costs one extra step and never changes the position.
 Compare visible fields against hidden information immediately after a private action,
 before the turn passes. Up to 32 view queries per case, including after the final
 move. The UI pass independently renders each requested view and reports its visible
@@ -284,6 +288,15 @@ def _ui_path(ui, logic, public, case, target, failure, local=None):
     return path, controls, submitted.get("local_state")
 
 
+def _changed_fields(left, right):
+    from game_platform.game_traces import canonical_json
+
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return [] if canonical_json(left) == canonical_json(right) else ["(whole value)"]
+    return sorted(k for k in left.keys() | right.keys() if k not in left or k not in right
+                  or canonical_json(left[k]) != canonical_json(right[k]))
+
+
 def _inspect_view(logic, public, ui, result, ctx, seat, seed, request, local=None):
     from game_platform.declarative_ui import visible_pieces
     from game_platform.game_ui_actions import (
@@ -293,6 +306,20 @@ def _inspect_view(logic, public, ui, result, ctx, seat, seed, request, local=Non
     message = ui_message(logic, result, ctx, seat, seed, ui.spec.get("strings") if ui else None,
                          public_rules_state=public)
     record = {"ply": ctx["move_count"], "seat": seat}
+    if "same_view_with" in request:
+        other = request["same_view_with"]
+        changed = _changed_fields(result["state"], other)
+        if public or not isinstance(other, dict) or not changed:
+            raise ValueError("same_view_with needs a different private state at this ply.")
+        logic.check("state_schema", other)
+        # Only the real position drives play. The alternate enters viewFor in
+        # an independent VM with the same seat, roster, move count and seed.
+        alternate = ui_message(logic, {**result, "state": other}, ctx, seat, seed)["view"]
+        fields = _changed_fields(message["view"], alternate)
+        if fields:
+            raise ValueError("Private projections differ. Check the swap and the information available "
+                             "before the reveal. Changed view fields: " + _excerpt(fields, 400))
+        record["same_view_checked"] = _excerpt(changed, 400)
     if ui is not None:
         frame = ui.reduce(message, local)
         if request.get("continue_ui"):
@@ -530,8 +557,11 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             done, request = step(opening)
         first = False
         while not done and isinstance(request, dict) and "view_for" in request:
-            if request.keys() - {"view_for", "events", "unavailable_tap", "visible", "labels", "continue_ui"}:
+            if request.keys() - {"view_for", "events", "unavailable_tap", "visible", "labels", "continue_ui",
+                                 "same_view_with"}:
                 raise ValueError("Unsupported view query field.")
+            if "same_view_with" in request and not explore and case["kind"] != "edge":
+                raise ValueError("Only an edge case or probe can compare a synthetic alternate view.")
             viewer = request["view_for"]
             if viewer is not None and (type(viewer) is not int or not 0 <= viewer < len(ctx["players"])):
                 raise ValueError("Use a synthetic seat index or null for the spectator.")
@@ -550,6 +580,7 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             if any(not isinstance(k, str) or not 1 <= len(k) <= 80 for k in checked_ids):
                 raise ValueError("Use nonempty UI IDs up to 80 characters.")
             cost = 1 + len(request.get("events", [])) + int("unavailable_tap" in request)
+            cost += int("same_view_with" in request)
             if len(inspected) >= 32 or budget < cost:
                 raise ValueError("Too many view queries. Check only relevant seats and positions.")
             budget -= cost

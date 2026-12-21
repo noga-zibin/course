@@ -384,6 +384,31 @@ def test_edge_rejections_require_real_setup_and_a_playable_continuation(draft, c
         assert not result["ok"] and error in result["error"], result
 
 
+def test_private_alternate_is_checked_without_changing_the_played_state(draft, cases):
+    from game_platform.public_game_state import IDENTITY_VIEW
+
+    draft["all_state_public"] = False
+    draft["server_code"] = draft["server_code"].replace(
+        IDENTITY_VIEW.strip(), "game.viewFor = s => ({...s, scores:[0,0]});")
+    original = cases[2]["script"]
+    compare = "yield {view_for:0,same_view_with:{...start.state,scores:[1,0]}};"
+    cases[2]["script"] = (compare + "const first=yield {move:{cell:0}};"
+                          "return first.state.scores[0]===0;")
+    report = verify(draft, CHECKLIST, cases)
+    assert report["ok"], report
+    assert report["steps"] == 6
+    assert json.loads(report["evidence"][2]["views_checked"][0]["same_view_checked"]) == ["scores"]
+    for replacement, error in [("scores:[0,0]", "different private state"),
+                               ("turns:1", 'Changed view fields: ["turns"]'),
+                               ("scores:[-1,0]", "state_schema")]:
+        cases[2]["script"] = compare.replace("scores:[1,0]", replacement) + original
+        result = verify(draft, CHECKLIST, cases)
+        assert not result["ok"] and error in result["error"], result
+    cases[2]["script"] = original
+    cases[0]["script"] = compare + cases[0]["script"]
+    assert "Only an edge case" in verify(draft, CHECKLIST, cases)["error"]
+
+
 def test_synthetic_views_use_same_position_and_cannot_replace_moves(draft, cases):
     from game_platform.public_game_state import IDENTITY_VIEW
 
