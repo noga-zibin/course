@@ -681,6 +681,15 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
     return {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
   });
   await expect.poll(()=>photo.evaluate((node,{x,y})=>document.elementFromPoint(x,y)===node,sample)).toBe(true);
+  if(info.project.name==='pdf'){
+    // Full Chromium opens an OS picker that Playwright cannot answer. Decline
+    // sharing and verify the actual DOM fallback, including decoded photo pixels.
+    await page.evaluate(()=>{
+      Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{
+        throw new DOMException('Permission denied','NotAllowedError');
+      }});
+    });
+  }
   if(page.viewportSize()!.width>=820){
     await page.getByTestId('bug-report-button').click();
   }else{
