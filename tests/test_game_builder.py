@@ -2113,7 +2113,8 @@ def test_later_trust_cannot_auto_approve_an_earlier_build_proposal():
     settings = create_app(platform).state.bug_report_config
     identifier = "b" * 32
     store.raw_put(store.ref("bug_reports", identifier),
-                  {"id": identifier, "reporter_user_id": user.id, "updated_at": "v1", "status": "open"})
+                  {"id": identifier, "reporter_user_id": user.id, "created_at": "2026-01-01T00:00:00Z",
+                   "updated_at": "v1", "status": "open"})
     jobs = ReportBuild(store)
     assert jobs.poll(identifier, "v1")["stage"] == "running"
     job = jobs.claim(identifier)
