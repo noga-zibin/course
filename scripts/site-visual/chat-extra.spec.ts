@@ -3,12 +3,25 @@ import {test,expect,type Page} from '@playwright/test';
 import copy from '../src/platform/ui-copy.json';
 import {createUser,loginAs,showFully,stubEmptyInbox,uniqueName,selectDrawerItem} from './helpers';
 
-test.beforeEach(async({page})=>{
+test.beforeEach(async({page},info)=>{
+  page.setDefaultTimeout(10000);
+  if(/^(call recipient limits|unavailable inbox and thread)/.test(info.title))return;
   // Intentional server errors may open the real diagnostic consent dialog.
   const decline=page.getByRole('button',{name:/Don.t send/,exact:true});
   await page.addLocatorHandler(decline,async()=>{await decline.click();});
-  page.setDefaultTimeout(10000);
 });
+
+async function declineDiagnostics(page:Page){
+  // Capture the prompt separately. A background error can be in the
+  // viewport while the consent sheet still covers the entire retry row.
+  const decline=page.getByRole('button',{name:/^Don.t send$/});
+  await expect(decline).toBeInViewport({ratio:1});
+  const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/me/consents'
+    &&response.request().method()==='PATCH');
+  await decline.click();
+  expect((await saved).ok()).toBeTruthy();
+  await expect(decline).toBeHidden();
+}
 
 test.beforeEach(async({page,baseURL})=>{
   if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
@@ -224,7 +237,9 @@ test('call recipient limits, blocked users and retrying saved contacts',async({p
     await expect(button('Video call')).toBeDisabled();
     await expect(page.getByText('Loading saved contacts…',{exact:true})).toBeInViewport({ratio:1});
   }finally{release();}
-  await expect(page.getByText('Could not load saved contacts.')).toBeVisible();
+  await declineDiagnostics(page);
+  await expect(page.getByText('Could not load saved contacts.')).toBeInViewport({ratio:1});
+  await expect(button('Retry')).toBeInViewport({ratio:1});
   await button('Retry').click();
   await expect(page.getByText('0 on BuildPlay · 51 to invite')).toBeVisible();
   for(let i=0;i<8;i++){
@@ -587,6 +602,7 @@ test('unavailable inbox and thread recover without announcing an empty conversat
     :route.fulfill({status:400,json:{detail:'Conversation unavailable'}}));
 
   await page.goto('/portal#calls');
+  await declineDiagnostics(page);
   await expect(text('Inbox unavailable')).toBeInViewport({ratio:1});
   await expect(text('No recent calls')).toHaveCount(0);
   await page.goto('/portal#chats');
