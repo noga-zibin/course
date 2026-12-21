@@ -15,7 +15,7 @@ gh workflow run chat-visual.yml --ref main -f build_run=RUN_ID -f matched_sizes=
 | Tablet, 820 × 1180 | 2× | iPad Air 11-inch | Pixel Tablet, 320 dpi |
 | Laptop, 1376 × 1032 | 2× | iPad Pro 13-inch in landscape | Pixel Tablet, 320 dpi |
 
-The wide native views exercise tablet layouts at laptop dimensions. The native clients retain their own system bars, safe areas and fonts. Use `sizes=phone` for a faster review of just the first row. Add `-f recovery_only=true` to run only settings, recovery and the related store screens, numbered from 000 in that run’s inventory. Leave this option off for full reviews.
+The wide native views exercise tablet layouts at laptop dimensions. The native clients retain their own system bars, safe areas and fonts. Use `sizes=phone` for a faster review of just the first row. Add `-f recovery_only=true` to run only settings, recovery, recipient profiles and the related store screens, numbered from 000 in that run’s inventory. Leave this option off for full reviews.
 
 The recovery section simulates storage and network failures. It exercises confirmation, success and failure messages using local service results. Report and Build submissions stay on the runner. No real reports are filed and no accounts are deleted.
 

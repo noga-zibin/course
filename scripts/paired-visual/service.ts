@@ -68,6 +68,17 @@ export function services(state){
     },
     loadSavedContacts:async()=>{if(state==='people-failed')throw Error('Unavailable');},
     async messengerRequest(method,path,body){
+      if(state.startsWith('profile-')){
+        if(path==='/messenger/people')return [
+          {...users[0],background:backgrounds[0].uri,name_effect:'effect-opal'},...users.slice(1),
+        ];
+        if(path==='/users/peer?activity=true'){
+          if(state==='profile-unavailable')throw Error('Activity unavailable');
+          const current={id:'peer',display_name:'Ada',online:true,blocked_by_you:false};
+          return state==='profile-removed'?current:
+            {...users[0],...current,picture_url:animals.butterfly,background:backgrounds[1].uri};
+        }
+      }
       if(path==='/messenger/people')return users;
       if(path.startsWith('/users?'))return state==='video'||state==='audio'
         ?person.map(row=>({...row,background:backgrounds[0].uri})):person;

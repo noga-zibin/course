@@ -15,6 +15,7 @@ import {Walkthrough} from './src/ui/Walkthrough';
 import {AccountDialog} from './src/ui/AccountDialog';
 import {id,services} from './service';
 import {CallOverlay} from './src/ui/CallOverlay';
+import {PlayerInteractions} from './src/ui/PlayerInteractions';
 import {Chats,Calls} from './src/ui/Chats';
 import {SafetyReport} from './src/ui/SafetyReport';
 import {DailySeedPage} from './src/ui/DailySeed';
@@ -93,6 +94,7 @@ export function Extra({state}){
   React.useLayoutEffect(()=>viewport.resize(height),[viewport,height]);
   const account=state==='login'||state==='signin'?null:{id:state.startsWith('build-')?state+session:'sample',display_name:'Sam',picture_url:animals.bat,linked:[]};
   const service=services(state);
+  const recipientProfile=state.startsWith('profile-');
   const actions={
     ...service,observeGamesCarousel:noop,requestCode:async()=>({verification_id:"test"}),
     async request(method,path){
@@ -110,7 +112,9 @@ export function Extra({state}){
     },
     suggestGames:async()=>[],refresh:noop,
   };
-  const p={account,categoryGames:{},accounts:[],authConfig:state==='signin'?{phone_login_enabled:true,email_login_enabled:true}:['messages','people-failed','thread','group'].includes(state)?{google_client_id:'visual-fixture'}:{},network:true,actions,baseUrl:'http://127.0.0.1:8734',
+  const p={account,categoryGames:{},accounts:[],...(recipientProfile?{messengerAvailable:true}:{}),
+    authConfig:state==='signin'?{phone_login_enabled:true,email_login_enabled:true}:
+      recipientProfile||['messages','people-failed','thread','group'].includes(state)?{google_client_id:'visual-fixture'}:{},network:true,actions,baseUrl:'http://127.0.0.1:8734',
     notifications:items,locale:'en-US',chatDrafts:[],ready:true,
     notificationPrompt:true,notificationPromptReady:true,creationReminder:state==='prompt-match',
     profile:{id:'sample',notifications_enabled:state!=='preferences-off'},
@@ -123,6 +127,9 @@ export function Extra({state}){
      state==='audio'||state==='video'?<CallOverlay call={{room:'test',id:'connection',video:state==='video',members:{sample:'Sam',peer:'Old name'}}}
        readyToPlay onParticipants={noop} hangup={noop} play={noop} onControlsHeight={globalThis.reviewCallControls} headerClearance={54}/>:
      state.startsWith('calls')?<Calls readable onCall={noop} onMessage={noop}/>:
+     recipientProfile?<PlayerInteractions>
+       <Chats fill initialRoom="" friend="" friendCode="" openInvite={noop} onCall={noop}/>
+     </PlayerInteractions>:
      ['messages','thread','group','people-failed'].includes(state)?<Chats fill
        initialRoom={state==='thread'?'a'.repeat(64):state==='group'?'b'.repeat(64):''}
        friend="" friendCode="" openInvite={noop} onCall={noop}/>:

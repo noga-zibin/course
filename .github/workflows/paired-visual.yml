@@ -31,7 +31,7 @@ on:
         type: string
         required: true
       recovery_only:
-        description: Only capture settings, recovery and related store screens
+        description: Only capture settings, recovery, recipient profiles and related store screens
         type: boolean
         default: false
       sizes:

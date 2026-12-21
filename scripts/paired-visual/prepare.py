@@ -94,7 +94,7 @@ export function createCases(state){
 """)
 # Register the actual press callbacks. The visual client does not simulate
 # operating system input. The separate chat journeys exercise real keyboards.
-for name in ['components','Daily','Badges','ContactSelection','AccountDialog','Store','Chats','screens','AvatarPicker','GameSearch','MatchReactions','Analytics','GameVote']:
+for name in ['components','Daily','Badges','ContactSelection','AccountDialog','Store','Chats','screens','AvatarPicker','GameSearch','MatchReactions','Analytics','GameVote','ProfileBackdrop']:
     path=portal/'src/ui'/(name+'.tsx')
     data=path.read_text()
     if name=='ContactSelection':

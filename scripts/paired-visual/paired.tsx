@@ -122,7 +122,11 @@ export default function Paired(){
         // The history row, details and profile load independently. The
         // avatar in the row cannot signal readiness for either later view.
         const stackedAvatars=new Set();
+        const profileImages=new Set();
         globalThis.reviewProfile=(id,profile,stacked,size)=>()=>{
+          if(profile?.id==='peer'&&profile?.background&&profile?.frame==='frame-tide'){
+            profileImages.add(size+':'+profile.name_effect);
+          }
           if(profile?.frame!=='frame-tide'||profile?.name_effect!=='effect-sunset')return;
           if(id==='peer')peerReady=true;
           if(stacked&&profile.id==='peer')stackedAvatars.add(size);
@@ -200,7 +204,7 @@ export default function Paired(){
         }
         if(state.startsWith('calls')&&state!=='calls-empty')await waitForLayout(
           ()=>peerReady&&registered('Call info for Ada'),'equipped caller in history');
-        if(state==='messages')await waitForLayout(
+        if(state==='messages'||state.startsWith('profile-'))await waitForLayout(
           ()=>peerReady&&globalThis.reviewPreviews.has('Good morning')&&globalThis.reviewPreviews.has('Bea: Who wants to play?'),'both previews and the equipped profile');
         if(state==='platform-reactions')await waitForLayout(
           ()=>globalThis.reviewReactions.size===3,'all three reaction chips');
@@ -290,6 +294,15 @@ export default function Paired(){
           if(command==='New chat'){
             await waitForLayout(()=>registered('Inbox')&&registered('Delete imported contacts')&&
               !registered('New chat')&&!registered('Open conversation'),'unselected recipient picker');
+          }
+          if(state.startsWith('profile-')&&command==='New chat'){
+            await waitForLayout(()=>registered('Ada')&&profileImages.has('32:effect-opal'),'equipped recipient');
+          }
+          if(state.startsWith('profile-')&&command==='Ada'){
+            await waitForLayout(()=>registered('Close dialog')&&(state==='profile-unavailable'
+              ?globalThis.reviewNotice==='Activity unavailable'&&profileImages.has('72:effect-opal')&&!registered('Block')
+              :registered('Block')&&(state==='profile-removed'||profileImages.has('72:effect-sunset'))),
+              'recipient profile and activity result');
           }
           if(command==='Select'&&state==='messages'){
             await waitForLayout(()=>registered('Open conversation'),'open conversation button');
@@ -386,7 +399,7 @@ export default function Paired(){
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
         if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:
-          state.startsWith('platform-chat-')||state.startsWith('calls')||key==='platform-edge-stakes'||state==='guest'||['messages','thread','group','contacts'].includes(state)||
+          state.startsWith('platform-chat-')||state.startsWith('profile-')||state.startsWith('calls')||key==='platform-edge-stakes'||state==='guest'||['messages','thread','group','contacts'].includes(state)||
           commands.includes('game-vote-down')||commands.includes('Select all')?1250:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');
