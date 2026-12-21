@@ -4,7 +4,9 @@ test.beforeEach(async({page,baseURL})=>{
   if(!baseURL||new URL(baseURL).hostname!=='127.0.0.1')throw Error('Requires disposable server');
   await page.route('**/visual-host',route=>route.fulfill({contentType:'text/html',body:
     '<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#10141f;color:white}main,iframe{width:100%;height:100vh;border:0}</style><main></main>'}));
-  await page.goto('/visual-host');
+  // The host has no content until each case mounts its own UI.
+  const response=await page.goto('/visual-host');
+  expect(response?.ok()).toBe(true);
 });
 
 test('sandboxed tutorial localizes its heading and input label',async({page})=>{
@@ -59,7 +61,7 @@ test('embedded renderer displays platform board, receives state and unmounts',as
   await expect(page.locator('iframe')).toHaveCount(0);
 });
 
-test('standalone language selector, persisted Arabic and return to English',async({page})=>{
+test('standalone language selector, persisted Arabic and return to English',async({page},info)=>{
   const mount=async()=>{
     await page.evaluate(()=>{
       document.querySelector('main')!.innerHTML=
@@ -73,16 +75,20 @@ test('standalone language selector, persisted Arabic and return to English',asyn
   const picker=page.locator('#language-picker');
   await expect(picker).toBeVisible();
   for(const code of ['es','ar']){
-    await picker.selectOption(code,{timeout:5000});
-    await expect(page.locator('html')).toHaveAttribute('lang',code);
+    await picker.selectOption(code,{timeout:5000})
+      .then(()=>expect(page.locator('html')).toHaveAttribute('lang',code));
     await expect(page.getByRole('heading')).toBeVisible();
   }
   await expect.poll(()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem('game-platform.locale.v1'))).toContain('ar');
-  await page.reload();
-  await mount();
+  await page.reload().then(mount);
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
   await expect(picker).toHaveValue('ar');
-  await picker.selectOption('en',{timeout:5000});
-  await expect(page.locator('html')).toHaveAttribute('dir','ltr');
+  // These views look identical to the earlier Arabic and initial English
+  // frames. Keep independent evidence of persistence and the return trip.
+  await page.screenshot({path:info.outputPath('restored-arabic.png')});
+  await picker.selectOption('en',{timeout:5000})
+    .then(()=>expect(page.locator('html')).toHaveAttribute('dir','ltr'));
+  await expect(picker).toHaveValue('en');
   await expect(page.getByRole('button',{name:'Save',exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('returned-english.png')});
 });
