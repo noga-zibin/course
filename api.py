@@ -182,6 +182,8 @@ def _get_authenticated_user(
     x_user_password: Annotated[str | None, Header()] = None,
 ) -> User:
     user = platform.authenticate(user_id=x_user_id, password=x_user_password)
+    if "buildplay.identity" in request.scope:
+        request.scope["buildplay.identity"]["user"] = (user.id, bool(user.linked_accounts))
     request.state.metrics_user_id = user.id
     if request.method == "POST" or (request.method == "PUT" and request.url.path.startswith("/messenger/rooms/")):
         portal_analytics.identify(request, user)
@@ -241,6 +243,8 @@ LoginCaller = Annotated[str | None, Depends(_get_caller_id_or_anonymous)]
 
 
 def _is_local_automation(request: Request) -> bool:
+    if request.scope.get("buildplay.batch_item"):
+        return False
     # Production binds a separate listener after slot activation. Public traffic
     # also arrives from a local peer (Caddy), but on a different server socket.
     server = request.scope.get("server")
@@ -348,7 +352,7 @@ _BATCH_FORWARDED_HEADERS: Final = (
 )
 
 
-async def _dispatch_batch_item(request: Request, item: object) -> BatchSubResponse:
+async def _dispatch_batch_item(request: Request, item: object, budget: list[int]) -> BatchSubResponse:
     """Runs one batched GET through the app itself, so it gets the same routing,
     auth and error handling as a direct call, and returns its status and JSON
     body. A malformed item, a non-GET method or a /batch path is reported as a
@@ -367,11 +371,16 @@ async def _dispatch_batch_item(request: Request, item: object) -> BatchSubRespon
         return BatchSubResponse(status=HTTPStatus.BAD_REQUEST, body={"detail": "only GET requests can be batched"})
     if not isinstance(path, str) or not path.startswith("/"):
         return BatchSubResponse(status=HTTPStatus.BAD_REQUEST, body={"detail": "path must start with /"})
+    if len(path) > 4096 or path.startswith("//") or any(ord(c) < 32 for c in path):
+        return BatchSubResponse(status=400, body={"detail": "invalid path"})
     split = urlsplit(path)
-    if split.path == "/batch":
+    if split.path.rstrip("/") == "/batch":
         return BatchSubResponse(status=HTTPStatus.BAD_REQUEST, body={"detail": "cannot batch /batch"})
+    if (split.fragment or not re.match(r"^/(?:games|users|matches|v2/(?:games|matches|users)|messenger|friends|invites|me)(?:/|$)", split.path)
+            or "/attachments/" in split.path or split.path.endswith("/cover")):
+        return BatchSubResponse(status=400, body={"detail": "only JSON player reads can be batched"})
     headers = [
-        (name.encode(), request.headers[name].encode())
+        (name.encode(), request.headers[name].encode("latin-1"))
         for name in _BATCH_FORWARDED_HEADERS
         if name in request.headers
     ]
@@ -380,6 +389,8 @@ async def _dispatch_batch_item(request: Request, item: object) -> BatchSubRespon
         "http_version": request.scope.get("http_version", "1.1"),
         "method": "GET",
         "scheme": request.url.scheme,
+        "buildplay.batch_item": True,
+        "buildplay.identity": request.scope.get("buildplay.identity", {}),
         "path": split.path,
         "raw_path": split.path.encode(),
         "query_string": split.query.encode(),
@@ -407,9 +418,14 @@ async def _dispatch_batch_item(request: Request, item: object) -> BatchSubRespon
         if message["type"] == "http.response.start":
             status = message["status"]
         elif message["type"] == "http.response.body":
-            chunks.append(message.get("body", b""))
+            chunk = message.get("body", b"")
+            budget[0] -= len(chunk)
+            if budget[0] >= 0:
+                chunks.append(chunk)
 
     await request.app(scope, receive, send)
+    if budget[0] < 0:
+        return BatchSubResponse(status=413, body={"detail": "read separately"})
     raw = b"".join(chunks)
     if not raw:
         return BatchSubResponse(status=status, body=None)
@@ -430,7 +446,7 @@ async def batch_gets(request: Request, requests: str) -> list[BatchSubResponse]:
     At most 50 requests per call."""
     try:
         items = json.loads(requests)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         raise HTTPException(HTTPStatus.BAD_REQUEST, "requests must be a JSON array") from None
     if not isinstance(items, list):
         raise HTTPException(HTTPStatus.BAD_REQUEST, "requests must be a JSON array") from None
@@ -438,11 +454,27 @@ async def batch_gets(request: Request, requests: str) -> list[BatchSubResponse]:
         raise HTTPException(
             HTTPStatus.BAD_REQUEST, f"at most {MAX_BATCH_REQUESTS} requests per batch"
         )
-    # Sub-requests run concurrently: they are independent GETs through the
-    # same app, and gather preserves request order. An exception in one
-    # dispatch becomes a 500 for that item alone, never a failed batch.
+    charge = request.scope.get("buildplay.charge")
+    if charge and len(items) > 1 and not charge(len(items) - 1):
+        raise HTTPException(429, "Request limit reached", headers={"Retry-After": "1"})
+    slots = asyncio.Semaphore(2)
+    deadline = time.monotonic() + 1
+    budget = [4 * 1024 * 1024]
+
+    async def run(item):
+        try:
+            await asyncio.wait_for(slots.acquire(), max(0, deadline - time.monotonic()))
+        except TimeoutError:
+            return BatchSubResponse(status=429, body={"detail": "Server busy. Please retry"})
+        try:
+            if budget[0] < 0:
+                return BatchSubResponse(status=413, body={"detail": "read separately"})
+            return await _dispatch_batch_item(request, item, budget)
+        finally:
+            slots.release()
+
     results = await asyncio.gather(
-        *(_dispatch_batch_item(request, item) for item in items),
+        *(run(item) for item in items),
         return_exceptions=True,
     )
     return [
@@ -3661,6 +3693,7 @@ def create_app(
     debug_tools: bool = True,
     portal_asset_archive: Path | None = None,
     automation_port: int | None = None,
+    resource_limits: bool = False,
     master_password: str = "",
     auth_config: AuthConfig | None = None,
     bug_report_config: BugReportConfig | None = None,
@@ -3693,15 +3726,6 @@ def create_app(
     mimetypes.init()
     mimetypes.add_type("text/javascript", ".js")
     app = FastAPI(title="BuildPlay", openapi_url=None, docs_url=None, redoc_url=None)
-    # Allow REST API requests from other domains (browser cross-origin requests).
-    # Player APIs authenticate with explicit headers.
-    if cors_allow_origins:
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=list(cors_allow_origins),
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
     # The import endpoint validates at most two games at a time (POST /games);
     # a third concurrent import gets 429 with Retry-After 15.
     app.state.import_slots = threading.BoundedSemaphore(2)
@@ -3785,4 +3809,17 @@ def create_app(
     app.add_middleware(_VersionedStaticCacheMiddleware)
     app.add_middleware(GZipMiddleware, compresslevel=6)
     app.add_middleware(_PrivateResponseCacheMiddleware)
+    if resource_limits:
+        from game_platform.request_limits import RequestLimits
+        app.add_middleware(RequestLimits, trusted=_is_local_automation)
+    # Allow REST API requests from other domains (browser cross-origin requests).
+    # Player APIs authenticate with explicit headers.
+    if cors_allow_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(cors_allow_origins),
+            expose_headers=["X-BuildPlay-Busy", "Retry-After"],
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     return app

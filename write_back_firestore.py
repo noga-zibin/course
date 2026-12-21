@@ -48,7 +48,7 @@ class WriteBackFirestore:
 
     ram_first = True
 
-    def __init__(self, client, *, max_cache_bytes=None,
+    def __init__(self, client, *, max_cache_bytes=1024 * 1024 * 1024,
                  max_pending_bytes=64 * 1024 * 1024, flush_timeout=10, background_indexes=False):
         self.native = client
         if isinstance(client, firestore.Client) and hasattr(client, "operation_logger"):

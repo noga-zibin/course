@@ -1,4 +1,5 @@
 import {clientPlatform} from '../platform/client-platform';
+import {enablePacing,pacedFetch} from './request-pacing';
 import {visitorId} from './visitor';
 import {rememberDiagnosticSecrets,startDiagnosticRequest} from './diagnostics';
 import type { Account } from './types';
@@ -49,7 +50,7 @@ export class PortalApi {
       // the PortalApi instance and throws Illegal invocation before networking.
       const fetcher = this.fetcher;
       fetchStarted=performance.now();
-      const response = await fetcher(`${this.baseUrl}${path}`, { method, headers, body: payload, signal: controller.signal, cache: 'no-store' });
+      const response = await pacedFetch(fetcher, this.baseUrl, path, { method, headers, body: payload, signal: controller.signal, cache: 'no-store' });
       responseResolved=performance.now();
       const text = await response.text(); let value: any;
       received=true;finish(response.status,{...timings(performance.now()),responseBytes:text.length,requestId:response.headers.get('x-request-id')||requestId,serverTiming:response.headers.get('server-timing')?.slice(0,300)});
@@ -63,6 +64,7 @@ export class PortalApi {
         }
       }
       if (!response.ok) { const detail = value?.detail; throw new ApiError(response.status, typeof detail === 'string' ? detail : detail?.message || response.statusText || 'Request failed', detail, typeof value?.code==='string' ? value.code : undefined); }
+      if (path === '/storage/capabilities' && value?.paced_requests === true) enablePacing(fetcher, this.baseUrl);
       return value;
     } catch(error) {
       const failure=controller.signal.aborted&&!received

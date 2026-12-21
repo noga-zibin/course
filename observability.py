@@ -344,7 +344,7 @@ def scrub_text(text: str, limit: int) -> str:
 
 def redact_query(query: str) -> dict[str, str]:
     return {
-        key: "<redacted>" if _SECRET_KEY.search(key) or key in {"code", "invite", "app-login"}
+        key: "<redacted>" if _SECRET_KEY.search(key) or key in {"code", "invite", "app-login", "requests"}
         else _redact_capability_paths(value)[:200]
         for key, value in urllib.parse.parse_qsl(query, keep_blank_values=True)
     }
@@ -1271,7 +1271,7 @@ def _omit_request_bodies(scope: Scope) -> bool:
     root = scope.get("root_path", "").rstrip("/")
     if root and path.startswith(root + "/"):
         path = path[len(root):]
-    return (path.startswith("/messenger/") or path.startswith("/users/me/notifications")
+    return (path.rstrip("/") == "/batch" or path.startswith("/messenger/") or path.startswith("/users/me/notifications")
             or path == "/personal-agent" or path.startswith("/personal-agent/")
             or path == "/game-test" or path.startswith("/game-test/")
             or path == "/game-server-bugs" or path.startswith("/game-server-bugs/")

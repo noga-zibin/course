@@ -43,6 +43,7 @@ def install(app):
         return {
             "portal": app_content.portal.settings(),
             "pagination": enabled,
+            "paced_requests": True,
             "messenger_delta": enabled,
             "match_rows": enabled,
             "personal_agent": app.state.personal_agent,

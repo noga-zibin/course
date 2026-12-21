@@ -259,6 +259,7 @@ def main() -> None:
             platform,
             debug_tools=config.debug_tools,
             portal_asset_archive=ASSET_ARCHIVE if args.slot_port else None,
+            resource_limits=True,
             automation_port=8003 if args.slot_port else config.server.port,
             master_password=config.master_password,
             auth_config=config.auth,
