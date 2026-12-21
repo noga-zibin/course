@@ -118,9 +118,14 @@ jobs:
         with: {node-version: '22'}
       - uses: actions/download-artifact@v4
         with: {name: chat-fixture, path: fixture}
-      - run: |
+      # A deployed revision can predate the shared setup action.
+      - if: inputs.matched_sizes && hashFiles('.github/actions/visual-webkit/action.yml') != ''
+        uses: ./.github/actions/visual-webkit
+      - if: ${{ !inputs.matched_sizes || hashFiles('.github/actions/visual-webkit/action.yml') == '' }}
+        run: |
           npm ci
           npx playwright install --with-deps chromium webkit
+      - run: |
           mv fixture/dist static/app
           python3 -m http.server 8734 --bind 127.0.0.1 &
           MATCHED_SIZES=${{ inputs.matched_sizes }} node scripts/chat-visual/web.cjs

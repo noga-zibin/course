@@ -177,10 +177,12 @@ jobs:
       - if: matrix.platform == 'web'
         uses: actions/setup-node@v4
         with: {node-version: '22'}
+      - if: matrix.platform == 'web' && hashFiles('.github/actions/visual-webkit/action.yml') != ''
+        uses: ./.github/actions/visual-webkit
+      - if: matrix.platform == 'web' && hashFiles('.github/actions/visual-webkit/action.yml') == ''
+        run: npm ci && npx playwright install --with-deps webkit
       - if: matrix.platform == 'web'
         run: |
-          npm ci
-          npx playwright install --with-deps webkit
           mv bundle/web static/app
           python3 -m http.server 8734 --bind 127.0.0.1 &
           node scripts/paired-visual/web.cjs

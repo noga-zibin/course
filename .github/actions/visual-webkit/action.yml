@@ -1,0 +1,36 @@
+name: Prepare WebKit for visual checks
+description: Share the Ubuntu package downloads between matched WebKit jobs
+runs:
+  using: composite
+  steps:
+    - id: image
+      shell: bash
+      run: echo "version=${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      id: packages
+      with:
+        path: ${{ runner.temp }}/webkit-packages/*.deb
+        key: visual-webkit-v1-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('package-lock.json') }}
+    - shell: bash
+      env:
+        CACHE_HIT: ${{ steps.packages.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        npm ci
+        # Keep APT's normal metadata refresh, package selection and install.
+        # Only reuse downloads on the same hosted runner image and lockfile.
+        # Never install a local package explicitly or cache the APT indexes.
+        cache="$RUNNER_TEMP/webkit-packages"
+        mkdir -p "$cache"
+        shopt -s nullglob
+        packages=("$cache"/*.deb)
+        if (( ${#packages[@]} )); then
+          sudo cp -n -- "${packages[@]}" /var/cache/apt/archives/ || echo "Some downloads could not be reused"
+        fi
+        npx playwright install --with-deps webkit
+        if [[ "$CACHE_HIT" != true ]]; then
+          packages=(/var/cache/apt/archives/*.deb)
+          if (( ${#packages[@]} )); then
+            cp -- "${packages[@]}" "$cache/" || echo "Some downloads could not be saved"
+          fi
+        fi
