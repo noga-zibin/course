@@ -431,6 +431,7 @@ import {DailyBadge} from './src/ui/Daily';
 import {GameVoteCard} from './src/ui/GameVote';
 import {AccountDeletionBanner} from './src/ui/AccountDeletion';
 import {BuildSharingSettings} from './src/ui/AIConsent';
+import {AutomaticSettings} from './src/ui/AutomaticReports';
 import {NotificationPreferences,NotificationInbox} from './src/ui/Notifications';
 import {Analytics} from './src/ui/Analytics';
 
@@ -529,6 +530,7 @@ function EdgeState({mode,p,match}){
       mode==='counted'||mode==='streak'?<DailyBadge onBalanceChanged={()=>{}}/>:
       mode==='entry'?<PageContent page="matches"><Matches onOpenCode={async()=>{}}/></PageContent>:
       mode==='rating'?<GameVoteCard gameTitle="Tic-tac-toe" match={{...match,status:'over',end_reason:'finished'}}/>:
+      mode==='guest-reports'?<AutomaticSettings base={p.baseUrl} account={null}/>:
       mode.startsWith('sharing')?<BuildSharingSettings base={p.baseUrl} account={p.account}/>:
       mode==='permissions'?<NotificationPreferences/>:
       mode==='inbox'?<NotificationInbox visible onClose={()=>{}} onOpen={async()=>{}}/>:

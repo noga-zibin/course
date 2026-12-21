@@ -237,6 +237,54 @@ for(const [mode,text] of Object.entries({
   });
 }
 
+for(const fault of ['read','save']){
+  test('guest automatic report preference · failed '+fault,async({page},info)=>{
+    // Fault only the visitor's consent key in this disposable browser context.
+    await page.addInitScript(fault=>{
+      const key='buildplay.automatic-consent.v1.'+JSON.stringify([location.origin,null]);
+      if(fault==='read'){
+        const read=Storage.prototype.getItem;
+        Storage.prototype.getItem=function(name){
+          if(name===key)throw new Error('Cannot read guest preferences');
+          return read.call(this,name);
+        };
+      }else{
+        localStorage.setItem(key,'allow:visual');
+        const save=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(name,value){
+          if(name===key){
+            Storage.prototype.setItem=save;
+            throw new Error('Cannot save guest preferences');
+          }
+          save.call(this,name,value);
+        };
+      }
+    },fault);
+    await page.goto('/portal?visual-case=platform-edge-guest-reports');
+    const error=page.getByText('Could not access AI preferences. Please try again.',{exact:true});
+    const disable=page.getByRole('button',{name:'Turn off automatic reports',exact:true});
+    const enable=page.getByRole('button',{name:'Allow automatic reports',exact:true});
+    if(fault==='read'){
+      await expect(error).toBeInViewport({ratio:1});
+      await expect(disable.or(enable)).toHaveCount(0);
+      await page.screenshot({path:info.outputPath('guest-reports-read-error.png')});
+      return;
+    }
+    const saved=()=>page.evaluate(()=>localStorage.getItem(
+      'buildplay.automatic-consent.v1.'+JSON.stringify([location.origin,null])));
+    await disable.click();
+    await expect(error).toBeInViewport({ratio:1});
+    await expect(disable).toBeEnabled();
+    expect(await saved()).toBe('allow:visual');
+    await page.screenshot({path:info.outputPath('guest-reports-save-error.png')});
+    await disable.click();
+    await expect(enable).toBeInViewport({ratio:1});
+    await expect(error).toHaveCount(0);
+    expect(await saved()).toBe('deny');
+    await page.screenshot({path:info.outputPath('guest-reports-recovered.png')});
+  });
+}
+
 for(const [mode,text] of Object.entries({
   switch:'If you switch, you may lose access',unlink:'Linked logins',edit:'Edit profile',
   unavailable:'Shop temporarily unavailable.',
