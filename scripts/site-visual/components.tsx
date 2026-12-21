@@ -438,6 +438,11 @@ function EdgeState({mode,p,match}){
   const pending=()=>new Promise(()=>{});
   const storedBytes=React.useRef(1250000);
   const actions={...p.actions,
+    async refreshNotifications(more){
+      if(mode!=='inbox'||!more)throw Error('Unexpected notification request');
+      globalThis.visualNotificationsPending=true;
+      return pending();
+    },
     deviceStorageBytes:async()=>storedBytes.current,
     async clearDownloads(){storedBytes.current=250000;return storedBytes.current;},
     refreshAttentionCounts:async()=>{},

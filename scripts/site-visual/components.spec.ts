@@ -300,6 +300,11 @@ for(const [mode,text] of Object.entries({
     const message=page.getByText(text).first();
     await expect(message).toBeVisible({timeout:6000});
     await message.scrollIntoViewIfNeeded();
+    if(mode==='inbox'){
+      await page.waitForFunction(()=>(window as any).visualNotificationsPending===true);
+      await expect(page.getByRole('button',{name:'Load more notifications',exact:true})).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('notification-page-pending.png')});
+    }
     if(mode==='counted'||mode==='streak'){
       await expect(page.getByTestId('welcome-back-streak')).toContainText('6-day streak');
       await page.getByTestId('welcome-back-dismiss').click();
