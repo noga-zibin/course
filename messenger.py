@@ -561,6 +561,8 @@ def install(app):
                 ids |= {target.id}
             if ids != user.chat_consent_ids:
                 store.put_user(replace(user, chat_consent_ids=ids))
+                for uid in (user.id, target.id):
+                    live_updates.changed(store, ("user", uid), "chat")
             return chat_permissions(platform, room, caller_id)
 
         return retry_transaction(store, update)

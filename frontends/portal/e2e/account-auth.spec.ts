@@ -316,7 +316,7 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
   const identifier=method==='email'?'player@example.test':'+12025550123';
   let balance=0;const authCalls:{path:string;caller:string|undefined}[]=[];
   page.on('request',request=>{if(/^\/auth\/(email|phone)\/(start|verify)$/.test(new URL(request.url()).pathname))authCalls.push({path:new URL(request.url()).pathname,caller:request.headers()['x-user-id']});});
-  await page.route(`**/users/${user.id}`,async route=>{const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),token_balance:balance,is_verified:balance>0,free_tokens_granted:balance>0?10:0,last_token_grant_day:balance>0?new Date().toISOString().slice(0,10):null}});});
+  await page.route(`**/users/${user.id}`,async route=>{const response=await route.fetch({headers:{...route.request().headers(),'x-buildplay-version':'0'}});await route.fulfill({response,json:{...await response.json(),token_balance:balance,is_verified:balance>0,free_tokens_granted:balance>0?10:0,last_token_grant_day:balance>0?new Date().toISOString().slice(0,10):null}});});
   await page.route(`**/auth/${method}/start`,route=>route.fulfill({json:{verification_id:'fixture-verification'}}));
   await page.route(`**/auth/${method}/verify`,route=>{balance=10;user.linked=[{kind:method,identifier}];return route.fulfill({json:{...user,user_id:user.id,token_balance:balance,is_verified:true,free_tokens_granted:10,last_token_grant_day:new Date().toISOString().slice(0,10),linked_accounts:user.linked}});});
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));await selectDrawerItem(page,'account');

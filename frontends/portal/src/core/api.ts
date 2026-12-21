@@ -1,3 +1,4 @@
+import {CLOCK,VERSION,RefreshCache,refreshable,updateClock} from './refresh-versions';
 import {clientPlatform} from '../platform/client-platform';
 import {enablePacing,pacedFetch} from './request-pacing';
 import {visitorId} from './visitor';
@@ -20,10 +21,13 @@ export class ApiTimeoutError extends Error { name='ApiTimeoutError'; }
 export class OfflineReadError extends TypeError {}
 export class InactiveSignInError extends Error { name='InactiveSignInError'; }
 export class PortalApi {
+  private cache = new RefreshCache();
+  clearRefreshCache() { this.cache = new RefreshCache(); }
   constructor(public baseUrl: string, private locale: () => string = () => 'en', public fetcher: typeof fetch = fetch) {}
   async request<T = any>(method: string, path: string, body?: any, account?: Account | null, requestId?: string, linkOpen?:boolean, timeoutMs=20000): Promise<T> {
     if (!path.startsWith('/') || path.startsWith('//') || /[\r\n]/.test(path)) throw new Error('Invalid API path');
     if(account)rememberDiagnosticSecrets([account.password]);
+    const cache=this.cache;
     const started=performance.now();
     const payload=body===undefined?undefined:JSON.stringify(body);
     const finish=startDiagnosticRequest(method,path,{authenticated:Boolean(account),requestId,requestBytes:payload?.length??0});
@@ -48,13 +52,27 @@ export class PortalApi {
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       // Browser fetch is a Web IDL function: invoking it as this.fetcher binds
       // the PortalApi instance and throws Illegal invocation before networking.
+      const key = refreshable(method,path)
+        ? JSON.stringify([this.baseUrl,account?.id,headers['Accept-Language'],method,path,payload]) : '';
+      const saved = key ? cache.get(key) : undefined;
+      if (key) headers[VERSION] = saved?.version ?? '0';
       const fetcher = this.fetcher;
       fetchStarted=performance.now();
       const response = await pacedFetch(fetcher, this.baseUrl, path, { method, headers, body: payload, signal: controller.signal, cache: 'no-store' });
       responseResolved=performance.now();
       const text = await response.text(); let value: any;
       received=true;finish(response.status,{...timings(performance.now()),responseBytes:text.length,requestId:response.headers.get('x-request-id')||requestId,serverTiming:response.headers.get('server-timing')?.slice(0,300)});
-      try { value = text ? JSON.parse(text) : null; }
+      const version = response.headers.get(VERSION);
+      const unchanged = response.status === 204 && saved && version === saved.version;
+      try {
+        value = unchanged ? JSON.parse(saved.text) : text ? JSON.parse(text) : null;
+        if (unchanged) {
+          const clock = response.headers.get(CLOCK);
+          if (clock) updateClock(path,value,clock);
+        } else if (key && response.status === 200 && version && text) {
+          cache.put(key,version,text);
+        }
+      }
       catch { throw new ApiError(response.status || 502, 'Invalid server response'); }
       finally {
         if(expectedActionRejection(method,path,response.status)||

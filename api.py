@@ -31,7 +31,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, TypeAdapter
 
 from game_platform.invariants import InvariantRequest, InvariantReport, check_invariants
-from game_platform import i18n, observability, portal_analytics, ratings
+from game_platform import i18n, observability, portal_analytics, ratings, refresh_versions
 from game_platform.resource_events import limit_hit
 from game_platform.cosmetics import public_appearance
 from game_platform.deploy.retain_portal_entry_scripts import is_archivable_asset
@@ -354,7 +354,8 @@ _BATCH_FORWARDED_HEADERS: Final = (
 )
 
 
-async def _dispatch_batch_item(request: Request, item: object, budget: list[int]) -> BatchSubResponse:
+async def _dispatch_batch_item(request: Request, item: object, budget: list[int],
+                               versions: refresh_versions.BatchVersions, index: int) -> BatchSubResponse:
     """Runs one batched GET through the app itself, so it gets the same routing,
     auth and error handling as a direct call, and returns its status and JSON
     body. A malformed item, a non-GET method or a /batch path is reported as a
@@ -387,6 +388,7 @@ async def _dispatch_batch_item(request: Request, item: object, budget: list[int]
         for name in _BATCH_FORWARDED_HEADERS
         if name in request.headers
     ]
+    versions.forward(index, headers)
     scope: Scope = {
         "type": "http",
         "http_version": request.scope.get("http_version", "1.1"),
@@ -420,6 +422,7 @@ async def _dispatch_batch_item(request: Request, item: object, budget: list[int]
         nonlocal status
         if message["type"] == "http.response.start":
             status = message["status"]
+            versions.capture(index, message)
         elif message["type"] == "http.response.body":
             chunk = message.get("body", b"")
             if 0 <= budget[0] < len(chunk):
@@ -442,7 +445,7 @@ async def _dispatch_batch_item(request: Request, item: object, budget: list[int]
 
 
 @router.get("/batch")
-async def batch_gets(request: Request, requests: str) -> list[BatchSubResponse]:
+async def batch_gets(request: Request, requests: str, response: Response) -> list[BatchSubResponse]:
     """Runs several GET requests in one call and returns their statuses and JSON
     bodies in request order. [requests] is a JSON array in the query string,
     each item an object {"method": "GET", "path": "/games"} or a bare path
@@ -467,7 +470,9 @@ async def batch_gets(request: Request, requests: str) -> list[BatchSubResponse]:
     deadline = request.scope.get("buildplay.deadline", time.monotonic() + 1)
     budget = [4 * 1024 * 1024]
 
-    async def run(item):
+    versions = refresh_versions.BatchVersions(request, len(items))
+
+    async def run(index, item):
         try:
             await asyncio.wait_for(slots.acquire(), max(0, deadline - time.monotonic()))
         except TimeoutError:
@@ -476,14 +481,21 @@ async def batch_gets(request: Request, requests: str) -> list[BatchSubResponse]:
         try:
             if budget[0] < 0:
                 return BatchSubResponse(status=413, body={"detail": "read separately"})
-            return await _dispatch_batch_item(request, item, budget)
+            return await _dispatch_batch_item(request, item, budget, versions, index)
         finally:
             slots.release()
 
     results = await asyncio.gather(
-        *(run(item) for item in items),
+        *(run(index, item) for index, item in enumerate(items)),
         return_exceptions=True,
     )
+    if results and all(isinstance(row, BatchSubResponse) and row.status == 204 for row in results) and all(
+        tag != "-" for tag in versions.versions
+    ):
+        empty = Response(status_code=204)
+        versions.finish(empty)
+        return empty
+    versions.finish(response)
     return [
         result
         if isinstance(result, BatchSubResponse)
@@ -3802,6 +3814,7 @@ def create_app(
     app.include_router(browser_session_router)
     app.include_router(i18n_router)
     app.include_router(push_router)
+    app.add_middleware(refresh_versions.RefreshVersions)
     app.middleware("http")(_choose_locale)
     if debug_tools:
         app.include_router(debug_router)
@@ -3852,7 +3865,7 @@ def create_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(cors_allow_origins),
-            expose_headers=["X-BuildPlay-Busy", "Retry-After"],
+            expose_headers=["X-BuildPlay-Busy", "Retry-After", refresh_versions.VERSION, refresh_versions.CLOCK],
             allow_methods=["*"],
             allow_headers=["*"],
         )

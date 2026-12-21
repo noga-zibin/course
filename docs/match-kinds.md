@@ -201,3 +201,24 @@ seconds without a frame (including five-second idle heartbeats) they close
 and reconnect with backoff. An old server without the capability keeps its
 normal HTTP behavior. If serving from multiple independent processes, add a
 shared change feed for immediate cross-process delivery.
+
+### Conditional HTTP refreshes
+
+The Portal sends `X-BuildPlay-Version: 0` for a first read and echoes the
+response version on subsequent reads of the same resource. An unchanged
+authorized view returns HTTP 204 with no body. A changed view returns 200
+and its new version. The Portal keeps bounded, in-memory snapshots keyed by
+server, account, locale, method, URL and request body. Missing snapshots and
+older servers use full responses. In a batch the version headers are
+comma-separated in request order, with `-` for unversioned positions. A
+mixed batch carries a 204 row for each unchanged item. A wholly unchanged
+batch has no body.
+
+Match versions omit the platform clock sample. `X-BuildPlay-Clock` keeps
+countdowns synchronized even with a bodyless response. Game state, reactions,
+ratings, seats and deadlines still participate in the version. Account match
+lists use the existing `/messenger/match-changes?after=…` cursor to return
+only changed and removed matches. Chat and Build event cursors also remain
+in use. The server still authenticates, applies deadlines and runs heartbeat
+side effects before comparing the rendered JSON. This saves transfer without
+bypassing permission checks or requiring a server-side response cache.

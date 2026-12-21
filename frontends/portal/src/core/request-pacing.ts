@@ -1,3 +1,4 @@
+import {CLOCK,VERSION} from './refresh-versions';
 // Share one clock across PortalApi instances for each server and transport.
 // Only combine adjacent reads with identical account and attribution headers.
 type Options = Omit<RequestInit, 'headers' | 'signal'> & {headers: Record<string, string>; signal: AbortSignal};
@@ -25,6 +26,11 @@ export async function pacedFetch(fetcher: typeof fetch, base: string, path: stri
     response = await clock.enqueue(path, options, true);
   }
   return response;
+}
+
+function groupHeaders(row: Pending) {
+  const {[VERSION]: _version, ...shared} = row.options.headers;
+  return JSON.stringify(shared);
 }
 
 function eligible(row: Pending) {
@@ -72,11 +78,11 @@ class RequestClock {
     const group = [first];
     if (eligible(first)) {
       let length = first.path.length;
-      const headers = JSON.stringify(first.options.headers);
+      const headers = groupHeaders(first);
       while (group.length < 10 && this.pending.length) {
         const item = this.pending[0];
         length += item.path.length;
-        if (length > 1800 || !eligible(item) || JSON.stringify(item.options.headers) !== headers) break;
+        if (length > 1800 || !eligible(item) || groupHeaders(item) !== headers) break;
         group.push(this.pending.shift()!);
       }
     }
@@ -111,17 +117,29 @@ class RequestClock {
     for (const item of group) item.options.signal.addEventListener('abort', abort);
     try {
       const paths = encodeURIComponent(JSON.stringify(group.map(item => item.path)));
-      const response = await fetcher(this.base + '/batch?requests=' + paths, {...first.options, signal: controller.signal});
+      const headers = {...first.options.headers};
+      if (group.some(item=>item.options.headers[VERSION])) {
+        headers[VERSION] = group.map(item=>item.options.headers[VERSION] ?? '-').join(',');
+      }
+      const response = await fetcher(this.base + '/batch?requests=' + paths, {...first.options, headers, signal: controller.signal});
       const body = await response.text();
-      const rows = response.ok ? JSON.parse(body) : group.map(() => ({status: response.status, body: {detail: 'Batch request failed'}}));
+      const versions = response.headers.get(VERSION)?.split(',');
+      const clocks = response.headers.get(CLOCK)?.split(',');
+      const rows = response.status === 204 ? group.map(()=>({status:204}))
+        : response.ok ? JSON.parse(body) : group.map(() => ({status: response.status, body: {detail: 'Batch request failed'}}));
       if (!Array.isArray(rows) || rows.length !== group.length) throw new TypeError('Invalid batch response');
       group.forEach((item, index) => {
         const row = rows[index];
         if (item.options.signal.aborted) item.reject(new TypeError('Request cancelled'));
         else if (row.status === 413) this.enqueue(item.path, item.options, true).then(item.resolve, item.reject);
-        else item.resolve(new Response(row.status === 204 ? null : JSON.stringify(row.body), {
-          status: row.status, headers: row.status === 429 ? {'X-BuildPlay-Busy': '1'} : {},
-        }));
+        else {
+          const headers:Record<string,string> = {};
+          if (row.status === 429) headers['X-BuildPlay-Busy'] = '1';
+          const version = versions?.[index]?.trim(), clock = clocks?.[index]?.trim();
+          if (version && version !== '-') headers[VERSION] = version;
+          if (clock && clock !== '-') headers[CLOCK] = clock;
+          item.resolve(new Response(row.status === 204 ? null : JSON.stringify(row.body), {status:row.status,headers}));
+        }
       });
     } finally {
       clearTimeout(timeout);

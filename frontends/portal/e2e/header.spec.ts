@@ -138,7 +138,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   await page.clock.setFixedTime(new Date(day+'T12:00:00Z'));
   // The server uses the actual UTC day even when the browser clock is fixed.
   await page.route('**/users/me/daily',async route=>{
-    const response=await route.fetch();
+    const response=await route.fetch({headers:{...route.request().headers(),'x-buildplay-version':'0'}});
     await route.fulfill({response,json:{...await response.json(),day}});
   });
   await page.route('**/users/me/analytics?*',route=>{

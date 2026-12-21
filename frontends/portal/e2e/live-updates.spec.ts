@@ -11,8 +11,12 @@ test('a live board receives the opponent move over the shared subscription',asyn
   expect(joined.ok()).toBeTruthy();
   await loginAs(page,host);
   const frames:string[]=[];
+  let watching=false;
+  page.on('response',response=>{
+    if(response.url().endsWith('/v2/live-ticket') && response.request().postDataJSON()?.match_id===match.id)watching=true;
+  });
   page.on('websocket',socket=>{
-    if(socket.url().endsWith('/v2/live'))socket.on('framereceived',frame=>frames.push(String(frame.payload)));
+    if(watching && socket.url().endsWith('/v2/live'))socket.on('framereceived',frame=>frames.push(String(frame.payload)));
   });
   await page.goto('/portal#match='+match.id);
   await expect(page.getByTestId('game-stage')).toBeVisible();

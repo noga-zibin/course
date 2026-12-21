@@ -173,6 +173,9 @@ test('a focused portrait match keeps opted-in zoom controls within reach',async(
 });
 
 test('a timed match shows its countdown in live play and explains when time expires',async({page,request})=>{
+  // This fixture changes mocked HTTP data outside the server. Exercise
+  // normal polling when the WebSocket transport is unavailable.
+  await page.addInitScript(()=>Object.defineProperty(window,'WebSocket',{value:undefined,configurable:true}));
   const owner=await createUser(request,uniqueName('Timed match owner'));
   const guest=await createUser(request,uniqueName('Timed match guest'));
   const gameId=await createGame(request,uniqueName('Timed match game'));
@@ -215,7 +218,7 @@ test('a timed match shows its countdown in live play and explains when time expi
   await expect(clock).toBeInViewport({ratio:1});
   const matchEndpoint=(url:URL)=>url.pathname===`/matches/${id}`;
   await page.route(matchEndpoint,async route=>{
-    const response=await route.fetch();
+    const response=await route.fetch({headers:{...route.request().headers(),'x-buildplay-version':'0'}});
     const match=await response.json();
     await route.fulfill({response,json:{
       ...match,status:'over',end_reason:'timed_out',turn_deadline:null,turn_of_player_indices:null,
