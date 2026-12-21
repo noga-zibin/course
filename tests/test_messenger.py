@@ -323,6 +323,35 @@ def test_one_sided_contact_match_allows_messages_without_exposing_login(kind, id
     assert api.request("POST", path, as_user=peer, json=blocked).status_code == 403
 
 
+def test_old_saved_match_refreshes_in_pages_without_unlocking_unrelated_group_members(turn_secret):
+    from game_platform.messenger import contact_receipt
+
+    store = query_store("old_contacts")
+    api = Api(store=store)
+    owner, peer, other = [api.new_user(name) for name in ("Owner", "Sam", "Other")]
+    email = "sam@example.test"
+    api.platform.login_with_linked_account(kind="email", identifier=email, display_name="Sam", as_user_id=peer)
+    store.put_user(replace(api.platform.get_user(owner), previous_opponent_ids=frozenset({peer, other})))
+    for index in range(26):
+        store.raw_put(store.collection("address_book").document(f"{index:064x}"), {
+            "owner": owner, "name": "Private", "identifiers": [email if index == 25 else f"{index}@example.test"],
+        })
+    store.raw_put(contact_receipt(store, owner, peer), {"owner": owner})
+    direct = api.ok("POST", "/messenger/rooms", as_user=peer, json={"members": [owner]})
+    path = "/messenger/rooms/" + direct["id"]
+    assert not api.ok("GET", path, as_user=peer)["communication"]["allowed"]
+    assert api.ok("GET", path + "?after=0&status_after=0", as_user=peer)["communication"]["allowed"]
+    assert not api.ok("GET", "/users/me/notifications", as_user=owner)["items"]
+    nonce = str(uuid.uuid4())
+    api.ok("POST", path, as_user=peer, json={"kind": "audio", "nonce": nonce})
+    call = path + "/calls/" + nonce
+    for player in (peer, owner):
+        api.ok("POST", call + "/join", as_user=player)
+    group = api.ok("POST", "/messenger/rooms", as_user=owner, json={"members": [peer, other]})
+    page = api.ok("GET", "/messenger/rooms/" + group["id"], as_user=owner)
+    assert page["communication"] == {"allowed": False, "peers": {other: False}}
+
+
 def test_saved_contacts_are_private_and_notify_once_when_a_contact_joins():
     api = Api(store=query_store("saved_contacts"))
     owner, other = [api.new_user(name) for name in ("Owner", "Other")]

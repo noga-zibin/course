@@ -248,10 +248,7 @@ def participants(platform, room):
     return [user for uid in room["members"] if (user := platform._opponent_account(uid)) is not None]
 
 
-def saved_contact_matches(store, owner, peer, receipt):
-    if not receipt or receipt["owner"] != owner.id:
-        return False
-    matches = receipt.get("matches", ())
+def verified_contact_values(store, peer):
     for link in peer.linked_accounts:
         if link.kind in ("email", "phone"):
             value = link.identifier
@@ -262,9 +259,28 @@ def saved_contact_matches(store, owner, peer, receipt):
             value = verified and verified.get("email")
         else:
             continue
-        if value and contact_key(owner.id, value) in matches:
-            return True
-    return False
+        if value:
+            yield value.strip().lower()
+
+
+def upgrade_contact_receipt(platform, owner, peer, receipt, values):
+    # Old notices recorded only the owner. Recheck the saved book against
+    # current logins without requiring either person to import again.
+    store = platform._store
+    docs = store._query("address_book", [("owner", "==", owner.id)], limit=26,
+                        after=receipt.get("after"))
+    candidates = set(values).intersection(
+        value for doc in docs[:25] for value in doc.to_dict()["identifiers"]
+    )
+    matches = [contact_key(owner.id, hit["identifier"])
+               for hit in contact_matches(platform, owner, candidates) if hit["id"] == peer.id]
+    updated = {"owner": owner.id}
+    if not matches and len(docs) > 25:
+        updated["after"] = docs[24].id
+    else:
+        updated["matches"] = sorted(matches)
+    store.raw_put(contact_receipt(store, owner.id, peer.id), updated)
+    return updated
 
 
 def restricted_pairs(platform, users):
@@ -276,11 +292,21 @@ def restricted_pairs(platform, users):
     if not directions:
         return pairs
     store = ensure_store(platform)
-    # One bounded batch for the room, independent of address book size.
+    # One batch for the room. Upgrade at most one old page per poll.
+    connected = set()
     with store.atomic():
         receipts = store._get_all([contact_receipt(store, a.id, b.id) for a, b in directions])
-        connected = {frozenset((a.id, b.id)) for (a, b), receipt in zip(directions, receipts)
-                     if saved_contact_matches(store, a, b, receipt)}
+        upgraded = False
+        for (owner, peer), receipt in zip(directions, receipts):
+            pair = frozenset((owner.id, peer.id))
+            if pair in connected or not receipt or receipt["owner"] != owner.id:
+                continue
+            values = list(verified_contact_values(store, peer))
+            if "matches" not in receipt and not upgraded:
+                receipt = upgrade_contact_receipt(platform, owner, peer, receipt, values)
+                upgraded = True
+            if any(contact_key(owner.id, value) in receipt.get("matches", ()) for value in values):
+                connected.add(pair)
     return [(a, b) for a, b in pairs if frozenset((a.id, b.id)) not in connected]
 
 
