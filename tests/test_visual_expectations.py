@@ -644,7 +644,7 @@ def test_shared_ios_tickets_survive_banner_and_app_restart(tmp_path, monkeypatch
     keys = {
         "timeout": ["alpha", "stalled", "beta"],
         "inbox_timeout": ["alpha", "platform-chat-inbox", "platform-chat-roster", "beta"],
-        "build_timeout": ["alpha", "build-loading", "build+What would you like to do?=Draft", "beta"],
+        "build_timeout": ["alpha", "build-loading", "build+What game do you want to make?=Draft", "beta"],
     }.get(case, ["alpha", "beta"])
     (tmp_path / "cases.json").write_text(json.dumps({"sample": keys}))
     monkeypatch.chdir(tmp_path)

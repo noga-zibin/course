@@ -2,6 +2,7 @@ import React from 'react';
 import {Platform,ScrollView,View,useWindowDimensions} from 'react-native';
 import {PageContent,PageLayout} from './src/ui/PageLayout';
 import {Context} from './src/ui/context';
+import {presentation} from './src/core/presentation';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BugButton} from './src/ui/BugButton';
 import {matchDockSize} from './src/ui/bugPosition';
@@ -115,7 +116,7 @@ export function Extra({state}){
     profile:{id:'sample',notifications_enabled:state!=='preferences-off'},
     savedAddressBook:{found:[],unmatched:people.slice(3)},supportsSavedContacts:true,games:[game],savedGames:[game],myMatches:[],localMatches:[],
     savedGamesReady:true,recentGamesReady:true,catalogRowsReady:true,
-    recentGames:[game],popularGames:[game],profiles:{},gameCategories:[],cursors:{},presentation:{}};
+    recentGames:[game],popularGames:[game],profiles:{},gameCategories:[],cursors:{},presentation:presentation({})};
   const value={p,notificationDelivery:{busy:false,status:{permission:'granted',enabled:true}},run:async task=>task(),openAccount:noop,notify:noop,navigate:noop,openGame:noop};
   return <Context.Provider value={value}>
     {state==='toolbar'?<GameToolbar account={account} baseUrl={p.baseUrl} viewport={viewport}/>:

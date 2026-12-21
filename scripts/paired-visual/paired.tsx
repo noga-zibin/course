@@ -172,7 +172,10 @@ export default function Paired(){
           await waitForLayout(()=>registered('Log in to see your matches'),'guest match list');
         }
         if(['platform-chat-games','platform-chat-draft','thread','group'].includes(state)){
-          await waitForLayout(()=>globalThis.reviewThread,'conversation');
+          // A cached transcript can lay out before the room response
+          // enables communication for these fixtures.
+          await waitForLayout(()=>globalThis.reviewThread&&registered('Send')&&
+            registered('Audio call')&&registered('Video call'),'conversation and communication controls');
         }
         if(state==='platform-chat-games')await waitForLayout(
           ()=>globalThis.reviewNotice==='Game suggestions unavailable','game picker error');
@@ -196,6 +199,17 @@ export default function Paired(){
         for(const command of commands){
           await activate(command);
           await delay(220);
+          if(state==='platform-edge-stakes'&&command==='Invite your friends to play'){
+            await waitForLayout(()=>registered('Match options')&&registered('Create invite'),'invite setup');
+            await waitForDialogs();
+          }
+          if(command==='Match options'){
+            await waitForLayout(()=>registered('5 ✦')&&registered('3 min'),'entry and clock choices');
+          }
+          if(command==='Create invite'){
+            await waitForLayout(()=>globalThis.reviewNotice==='Not enough tokens to create a match.',
+              'insufficient tokens notice');
+          }
           if(state==='platform-edge-analytics'&&command==='Break down by*'){
             // UIKit can present the menu after its choices have registered.
             // Selecting Country before presentation can strand the old sheet.
@@ -262,10 +276,17 @@ export default function Paired(){
           if(command.startsWith('What could be better?=')){
             await waitForLayout(()=>registered('What could be better?',command.split('=')[1]),'game feedback text');
           }
-          if(command==='Select all'&&['platform-saved-bulk','platform-saved-two'].includes(state)){
+          if(state.startsWith('build')&&command.includes('=')){
+            const [field,draft]=command.split('=');
+            await waitForLayout(()=>registered(field,draft),'Build draft');
+          }
+          if(command==='Select all'&&['platform-saved-bulk','platform-saved-two','platform-saved-leave'].includes(state)){
             const count=state==='platform-saved-two'?2:1;
             await waitForLayout(()=>registered(`Delete selected (${count})`)&&
               !registered('Delete selected (0)'),'selected match count');
+          }
+          if(state==='platform-saved-leave'&&command==='Delete selected (1)'){
+            await waitForLayout(()=>registered('Confirm leaving')&&registered('Close dialog'),'leave confirmation');
           }
           if(command==='New chat'||command==='New call'){
             await waitForLayout(()=>registered('Select')&&registered('Unblock'),'recipient list');
