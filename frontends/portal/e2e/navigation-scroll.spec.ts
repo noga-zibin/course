@@ -55,13 +55,15 @@ test('game details keep all play options reachable at tablet widths',async({page
   const game=await createGame(request,uniqueName('Tablet scroll fixture'));
   await loginAs(page,await createUser(request,uniqueName('Tablet scroll player')));
   await page.setViewportSize({width:820,height:1180});
-  await page.goto(`/portal#game=${game}`);
+  // The leaderboard loads independently of the play options. Include it
+  // in the first tall-tablet capture before testing the shorter viewport.
+  const ranking=page.getByText('No ranked players yet.',{exact:true});
+  await page.goto(`/portal#game=${game}`).then(()=>expect(ranking).toBeInViewport({ratio:1}));
   const scroll=page.getByTestId('game-detail-scroll');
   const pass=page.getByTestId('play-pass').getByRole('button');
   const random=page.getByTestId('play-random').getByRole('button');
   await expect(pass).toBeInViewport({ratio:1});
   await expect(random).toBeInViewport({ratio:1});
-  const ranking=page.getByText('No ranked players yet.',{exact:true});
   await expect(ranking).toBeInViewport({ratio:1});
   for(const mode of ['computer','online']){
     await expect(page.getByTestId('play-'+mode).getByRole('button')).toBeInViewport({ratio:1});
