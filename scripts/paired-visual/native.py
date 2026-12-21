@@ -10,6 +10,7 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visual_policy import action_advisory
+from notice import reactions_visible
 
 device, folder = sys.argv[1:]
 android = device == 'android'
@@ -83,7 +84,7 @@ def screenshot(name):
         subprocess.run(['xcrun','simctl','io',device,'screenshot',str(path)],check=True)
 
 
-def wait_for_board_piece(index):
+def wait_for_android_paint(index, key):
     # Android decodes the raster piece separately from the SVG board and
     # the translucent target. Require the opaque mint plus on the left.
     from PIL import Image
@@ -92,11 +93,17 @@ def wait_for_board_piece(index):
             time.sleep(.5)
             screenshot(f'{index:03}')
         with Image.open(shots/f'{index:03}.png') as frame:
+            if key == 'platform-reactions':
+                if reactions_visible(frame):
+                    return
+                continue
             w,h=frame.size
             strip=frame.crop((w*8//100,h//8,w*18//100,h*4//5)).convert('RGB')
             strip.thumbnail((100,700),Image.Resampling.BOX)
             if sum(abs(r-121)+abs(g-234)+abs(b-194)<34 for r,g,b in strip.getdata())>=40:
                 return
+    if key == 'platform-reactions':
+        return 'Missing reaction chips'
     return 'Missing raster piece on the shared board'
 
 
@@ -157,6 +164,10 @@ def ios_frame(index, result):
                 image.close()
                 continue
             result['failure']=result.get('failure') or 'iOS notification still visible'
+        if keys[index] == 'platform-reactions' and not reactions_visible(image) and attempt < 3:
+            print('Waiting for all reaction chips',index,flush=True)
+            image.close()
+            continue
         # UIKit can return the previous screen even after React reports layout.
         # Each adjacent pair in the inventory is visually distinct. A tiny
         # sample avoids reopening the previous PNG unless it could be the
@@ -253,8 +264,8 @@ try:
                 check_android_focus()
             screenshot(f'{index:03}')
             if android:
-                if key=='boards':
-                    result['failure']=result.get('failure') or wait_for_board_piece(index)
+                if key in ('boards','platform-reactions'):
+                    result['failure']=result.get('failure') or wait_for_android_paint(index,key)
                 # A launcher dialog can arrive between focus and screencap.
                 # Keep the same checkpoint mounted until it has cleared.
                 if check_android_focus():

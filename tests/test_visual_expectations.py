@@ -337,6 +337,23 @@ def test_ios_achievements_requires_painted_progress(screen):
                     assert notice.stale_chat_frame(screen, image), size
 
 
+def test_reactions_require_three_painted_chips():
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    for size, (_, _, width, height, scale, _) in screens.LAYOUTS.items():
+        for platform in screens.PLATFORMS:
+            path = screens.ROOT / "approved" / size / platform / "platform-reactions.webp"
+            with Image.open(path) as image:
+                assert notice.reactions_visible(image), path
+                frame = image.resize((width*scale, height*scale))
+                assert notice.reactions_visible(frame), path
+                # The Android tablet captured only the first chip despite
+                # onLayout reporting both of the remaining senders.
+                frame.paste("#10141f", (0, 100*scale, frame.width, frame.height))
+                assert not notice.reactions_visible(frame), path
+
+
 def test_ios_catalog_requires_the_first_game_card():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)

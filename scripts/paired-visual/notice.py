@@ -1,5 +1,26 @@
-"""Require the visible error on the actual framebuffer, even after JS layout."""
+"""Verify the expected state on the actual framebuffer, even after JS layout."""
 from PIL import Image, ImageChops
+
+
+def reactions_visible(image):
+    # An onLayout for all three chips can precede the individual fade-ins.
+    # Look for three separate bands of bright lettering and emoji, away
+    # from the status icons. Do not consult the reference or exact colors.
+    scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
+    mid = image.width // 2
+    strip = image.crop((mid-52*scale, 0, mid+52*scale, 210*scale))
+    strip = strip.convert("L").resize((104, 210), Image.Resampling.BOX)
+    rows = strip.tobytes()
+    bands = 0
+    height = 0
+    for offset in range(0, len(rows), strip.width):
+        if sum(pixel > 155 for pixel in rows[offset:offset+strip.width]) >= 5:
+            height += 1
+            if height == 8:
+                bands += 1
+        else:
+            height = 0
+    return bands == 3
 
 
 def picker_error(image, split=True):
