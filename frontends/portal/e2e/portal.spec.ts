@@ -352,7 +352,7 @@ test('a failed direct game load offers a return to the catalog',async({page,requ
   await expect(page.getByRole('combobox',{name:'Search games',exact:true})).toBeVisible();
 });
 
-test('a visible catalog row and cover recover from gateway timeouts without reopening the catalog',async({page,request})=>{
+test('a visible catalog row and cover recover from gateway timeouts without reopening the catalog',async({page,request},info)=>{
   await stubDailyChallenge(page.context(),'not_played');
   await loginAs(page,await account(request,'Catalog recovery viewer'));
   const rules=await game(request,uniqueName('Catalog row recovery'));
@@ -388,6 +388,7 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
     await expect(page.getByText('Gateway timeout',{exact:true})).toHaveCount(0);
     expect(reads).toBe(2);
     await expect(row.getByText('◇',{exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('catalog-cover-pending.png')});
   }finally{releaseCover();}
   const art=page.getByRole('img',{name:card.name,exact:true});
   await expect(art).toBeVisible({timeout:15000});
@@ -396,6 +397,9 @@ test('a visible catalog row and cover recover from gateway timeouts without reop
   await expect(row.getByText('◇',{exact:true})).toHaveCount(0);
   await expect(row.getByRole('button',{name:'Play',exact:true})).toBeInViewport({ratio:1});
   expect(covers).toBe(3);
+  // Only the small cover changes. Preserve the decoded result separately
+  // from the placeholder even when the rest of the catalog is identical.
+  await page.screenshot({path:info.outputPath('catalog-cover-recovered.png')});
 });
 
 test('the first play-mode tap works while an uncached game is downloading',async({page,request},info)=>{
