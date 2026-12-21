@@ -67,8 +67,14 @@ test('Build retains the older page error and retry across a first-page refresh',
   retrying=true;
   await retry.click().finally(release).then(()=>last.waitFor());
   await expect(page.getByText('History temporarily unavailable',{exact:true})).toHaveCount(0);
-  await showFully(last);
-  await showFully(retry);
+  await expect(page.getByText('Board request 1',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('build-first-page-recovered.png')});
+  // Jumping straight to the boundary skips the middle conversations. The
+  // first scroll to row eight also triggers pagination, so finish positioning
+  // its retry before recording the bottom of the list.
+  await showFully(page.getByText('Board request 4',{exact:true}));
+  await page.screenshot({path:info.outputPath('build-first-page-middle.png')});
+  await showFully(last).then(()=>showFully(retry));
   await expect(error).toBeInViewport({ratio:1});
   await expect(last).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('build-older-failed.png')});
@@ -79,6 +85,7 @@ test('Build retains the older page error and retry across a first-page refresh',
   await expect(error).toBeInViewport({ratio:1});
   await expect(retry).toBeInViewport({ratio:1});
   expect(cursors).toEqual(['older/page']);
+  await page.screenshot({path:info.outputPath('build-older-after-refresh.png')});
   available=true;
   const restored=page.getByText(older,{exact:true});
   await retry.click().then(()=>restored.waitFor());
@@ -89,6 +96,8 @@ test('Build retains the older page error and retry across a first-page refresh',
   await expect(page.getByText(refreshed,{exact:true})).toHaveCount(1);
   expect(cursors).toEqual(['older/page','older/page']);
   await page.screenshot({path:info.outputPath('build-older-recovered.png')});
+  await showFully(page.getByText(refreshed,{exact:true}));
+  await page.screenshot({path:info.outputPath('build-refreshed-title.png')});
 });
 
 test('Build keeps the draft private and retryable if sharing preferences cannot load',async({page,request},info)=>{
