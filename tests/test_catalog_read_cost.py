@@ -489,3 +489,26 @@ def test_new_games_pages_by_creation_date_and_returns_games_to_regular_categorie
     finally:
         api.client.close()
         store.close()
+
+
+def test_startup_consumes_each_game_batch_before_loading_more_code():
+    platform = object.__new__(GamePlatform)
+    platform._bundle_source_lock = threading.Lock()
+    platform._bundle_tables = {}
+    games = [SimpleNamespace(id=str(i), version=1, code="") for i in range(75)]
+    platform._bundle_published_games = lambda: games
+    pending = set()
+
+    def prefetch(versions):
+        assert not pending
+        assert 0 < len(versions) <= 32
+        pending.update(versions)
+
+    def table(game):
+        pending.remove((game.id, game.version))
+        return {}
+
+    platform._store = SimpleNamespace(scalable=True, prefetch_game_versions=prefetch)
+    platform._bundle_table = table
+    assert platform._bundle_sources() == (games, {game.id: {} for game in games})
+    assert not pending

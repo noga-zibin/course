@@ -2648,11 +2648,18 @@ class GamePlatform:
         with self._bundle_source_lock:
             games = self._bundle_published_games()
             prefetch = getattr(self._store, 'prefetch_game_versions', None)
-            missing = [(game.id, game.version) for game in games
-                       if not game.code and (game.id, game.version) not in self._bundle_tables]
-            if prefetch is not None and missing:
-                self._plain_read(lambda: prefetch(missing))
-            return games, {game.id: self._bundle_table(game) for game in games}
+            # A single prefetch would retain all code bodies in its result
+            # even when the deployment read cache is smaller than the catalog.
+            # Extract the small string tables while each batch is still hot.
+            tables = {}
+            for offset in range(0, len(games), 32):
+                batch = games[offset:offset + 32]
+                missing = [(game.id, game.version) for game in batch
+                           if not game.code and (game.id, game.version) not in self._bundle_tables]
+                if prefetch is not None and missing:
+                    self._plain_read(lambda: prefetch(missing))
+                tables.update((game.id, self._bundle_table(game)) for game in batch)
+            return games, tables
 
     def _render_translation_bundle(
         self, code: str, games: list[Game], tables: dict[str, dict[str, str] | None],
