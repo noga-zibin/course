@@ -99,12 +99,51 @@ def summary(run, jobs, now):
     return failures
 
 
+def sample(run, jobs):
+    """Check a completed first attempt, including the final summary job."""
+    seconds = (stamp(run['updated_at']) - stamp(run['created_at'])).total_seconds()
+    by_name = capture_results(jobs)
+    reasons = []
+    if run['run_attempt'] != 1:
+        reasons.append('rerun')
+    if run['status'] != 'completed' or run['conclusion'] != 'success':
+        reasons.append(run['conclusion'] or run['status'])
+    if seconds >= 1800 or seconds <= 0:
+        reasons.append('outside time target')
+    for name in (*REQUIRED, 'Visual expectations'):
+        result = outcome(by_name.get(name))
+        if result != 'success':
+            reasons.append(f'{name} ({result})')
+    return duration(seconds), reasons
+
+
+def jobs_for(api, run):
+    url = f"{api}/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"
+    return json.loads(subprocess.check_output(['gh', 'api', url]))['jobs']
+
+
+def recent(repo, limit):
+    if not 1 <= limit <= 100:
+        sys.exit('Choose between 1 and 100 completed runs')
+    url = f'repos/{repo}/actions/workflows/post-release-visuals.yml/runs?branch=main&status=completed&per_page={limit}'
+    runs = json.loads(subprocess.check_output(['gh', 'api', url]))['workflow_runs']
+    print('| Completed run | Elapsed | Review |')
+    print('|---|---:|---|')
+    for run in runs:
+        elapsed, reasons = sample(run, jobs_for(f'repos/{repo}/actions/runs', run))
+        title = run['display_title']
+        review = ', '.join(reasons) or 'Clean under 30 minutes'
+        print(f"| [{title}]({run['html_url']}) | {elapsed} | {review} |")
+
+
 if __name__ == '__main__':
     repo = os.getenv('GITHUB_REPOSITORY', 'yoav-zibin/course')
+    if sys.argv[1] == '--recent':
+        recent(repo, int(sys.argv[2]) if len(sys.argv)>2 else 5)
+        sys.exit(0)
     run_id = int(sys.argv[1])
-    api = f'repos/{repo}/actions/runs/{run_id}'
-    run = json.loads(subprocess.check_output(['gh', 'api', api]))
-    url = f"{api}/attempts/{run['run_attempt']}/jobs?per_page=100"
-    jobs = json.loads(subprocess.check_output(['gh', 'api', url]))['jobs']
+    api = f'repos/{repo}/actions/runs'
+    run = json.loads(subprocess.check_output(['gh', 'api', f'{api}/{run_id}']))
+    jobs = jobs_for(api, run)
     if summary(run, jobs, datetime.now(timezone.utc)):
         sys.exit(1)

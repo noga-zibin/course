@@ -431,6 +431,23 @@ def test_post_release_timings_include_queue_and_distinguish_advisories(capsys):
     assert "5 of 23 jobs need review" in capsys.readouterr().out
 
 
+def test_timing_sample_requires_complete_first_attempt_strictly_under_30_minutes():
+    spec = spec_from_file_location("timing", ROOT / "scripts/visual-expect/timing.py")
+    timing = module_from_spec(spec)
+    spec.loader.exec_module(timing)
+    run = dict(created_at="2026-12-20T10:00:00Z", updated_at="2026-12-20T10:29:59Z",
+               status="completed", conclusion="success", run_attempt=1)
+    jobs = [dict(name=name, conclusion="success", steps=[])
+            for name in (*timing.REQUIRED, "Visual expectations")]
+    assert timing.sample(run, jobs) == ("29m 59s", [])
+    assert timing.sample(dict(run, updated_at="2026-12-20T10:30:00Z"), jobs)[1] == ["outside time target"]
+    assert timing.sample(dict(run, run_attempt=2), jobs)[1] == ["rerun"]
+    assert timing.sample(run, jobs[:-1])[1] == ["Visual expectations (missing)"]
+    jobs[-2]["steps"] = [dict(name="Report-only screenshot differences", conclusion="success")]
+    jobs[-1]["steps"] = [dict(name="Post-release visual warning", conclusion="success")]
+    assert timing.sample(run, jobs)[1] == ["compare / compare (laptop) (review)", "Visual expectations (failure)"]
+
+
 def test_shared_simulator_run_still_requires_all_23_results(capsys):
     spec = spec_from_file_location("timing", ROOT / "scripts/visual-expect/timing.py")
     timing = module_from_spec(spec)

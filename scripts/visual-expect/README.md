@@ -50,6 +50,11 @@ success alone does not establish a clean run. Leave checks post-release until
 repeated complete runs have no failures or unexplained differences and take
 less than 30 minutes each.
 
+Use `python3 scripts/visual-expect/timing.py --recent 5` to list the five latest
+completed runs on main, including diagnostics. The table flags reruns, missing
+jobs, warnings and runs of 30 minutes or more. Keep benchmarks separate from
+VM deployment evidence and check the actual images before changing release policy.
+
 ## Post-release warnings
 
 Run the full matrix for the deployed revision. Failures produce warnings for review.
