@@ -543,7 +543,8 @@ class QueryStore:
                 changed = [self._decode("games", data, None, detail=False)
                            for data in self._builder_changes.values()
                            if data and not data.get("tombstone") and data.get("published") and not data.get("deleted")]
-                games.update(project_games(changed, GameCatalog.build(changed)))
+                if changed:
+                    games.update(project_games(changed, GameCatalog.build(changed)))
                 self._builder_games = games
                 self._builder_changes.clear()
             return self._builder_games
