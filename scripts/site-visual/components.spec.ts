@@ -147,6 +147,40 @@ for(const [mode,text] of Object.entries({
   });
 }
 
+test('missed calls appear beside the inbox shortcut',async({page},info)=>{
+  await page.goto('/portal?visual-case=platform-chat-missed');
+  await expect(page.getByTestId('chat-calls')).toBeInViewport({ratio:1});
+  await expect(page.getByText('2 · Missed',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('Tic-tac-toe').first()).toBeVisible();
+  await page.screenshot({path:info.outputPath('inbox-missed-calls.png')});
+});
+
+test('restricted group keeps match reactions available and shows individual consent',async({page},info)=>{
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  const message=page.getByRole('textbox',{name:'Message',exact:true});
+  await page.goto('/portal?visual-case=platform-chat-restricted-group');
+  await expect(button('Participants')).toBeInViewport({ratio:1});
+  await expect(button('Emoji')).toBeInViewport({ratio:1});
+  await expect(message).toHaveCount(0);
+  await expect(button('Audio call')).toHaveCount(0);
+  await expect(button('Video call')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('group-awaiting-consent.png')});
+  await button('Emoji').click();
+  await expect(button('🐶')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('group-match-reactions.png')});
+  await button('🐶').click();
+  await expect(button('🐶')).toHaveCount(0);
+  await button('Participants').click();
+  await expect(button('Allow chat')).toBeInViewport({ratio:1});
+  await expect(button('Turn off chat')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('group-chat-permissions.png')});
+  await button('Allow chat').click();
+  await expect(button('Turn off chat')).toHaveCount(2);
+  // Both preferences are on, but the other players haven't all agreed.
+  await expect(message).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('group-consent-requested.png')});
+});
+
 for(const [mode,text] of Object.entries({
   'guest-approvals':'Log in','chat-guest':'Continue to chats','chat-guest-match':'Continue to chats',
   'chat-draft':'Attachment is no longer available.','chat-games':'Game suggestions unavailable',

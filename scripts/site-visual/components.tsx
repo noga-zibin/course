@@ -323,12 +323,29 @@ function SavedCases({mode,p,match}){
 }
 
 function ChatState({mode,p,match}){
-  const room={id:'a'.repeat(64),members:{sample:'Sam',peer:'Ada'},title:''};
+  const restricted=mode==='chat-restricted-group';
+  const room={id:'a'.repeat(64),members:{sample:'Sam',peer:'Ada',...(restricted?{other:'Leo'}:{})},
+    title:restricted?'Weekend friends':''};
+  const peers=React.useRef({peer:false,other:true});
   const guest=mode==='chat-guest'||mode==='chat-guest-match';
   const roster=mode==='chat-roster';
   const [failed,setFailed]=React.useState(true);
   const actions=React.useMemo(()=>({
-    async messengerRequest(method,path){
+    async sendMatchReaction(id,emoji){
+      if(!restricted||id!==match.id||emoji!=='🐶')throw Error('Unexpected match reaction');
+      return true;
+    },
+    async messengerRequest(method,path,body){
+      if(restricted){
+        if(method==='POST'&&path==='/messenger/rooms')return room;
+        if(method==='PUT'&&path.endsWith('/consent')){
+          peers.current={...peers.current,[body.peer]:body.allowed};
+          return {};
+        }
+        if(path.startsWith('/messenger/rooms/'+room.id))return {
+          items:[],older:null,room,communication:{allowed:false,peers:peers.current},
+        };
+      }
       if(mode==='chat-calls-error')throw Error('Call history unavailable');
       if(path.startsWith('/v2/')){
         await window.releaseVisualSuggestions?.();
@@ -342,6 +359,7 @@ function ChatState({mode,p,match}){
     removeChatDraft:async()=>setFailed(false),
   }),[mode]);
   const value={...context,p:{...p,account:guest?null:p.account,actions,myMatches:[match],
+    attentionCounts:mode==='chat-missed'?{calls:2}:p.attentionCounts,
     chatDrafts:mode==='chat-draft'&&failed?[{id:'retry',room:room.id,stamp:Date.now(),
       text:'Saved reply',error:'Attachment is no longer available.'}]:[]},
     callGame:mode==='chat-games'?{room:room.id,ready:false}:undefined};
@@ -350,8 +368,9 @@ function ChatState({mode,p,match}){
       <Chats fill initialRoom={mode==='chat-games'||mode==='chat-draft'?room.id:''}
         pickGame={mode==='chat-games'?1:0} friend="" friendCode="" onCall={()=>{}} openInvite={async()=>{}}
         menu={guest?{open:()=>{},expanded:false}:undefined}
-        initialMembers={roster?JSON.stringify(['sample','peer']):undefined}
-        matchNavigation={roster||mode==='chat-guest-match'?{close:()=>{},actions:null}:undefined}/>}
+        matchReactionId={restricted?match.id:undefined}
+        initialMembers={restricted||roster?JSON.stringify(Object.keys(room.members)):undefined}
+        matchNavigation={restricted||roster||mode==='chat-guest-match'?{close:()=>{},actions:null}:undefined}/>}
   </Context.Provider>;
 }
 
