@@ -31,8 +31,7 @@ export function DeviceStorage() {
       if (clear) setFreed(Math.max(0, before - after));
     } catch { setError(true); }
   }
-  useEffect(() => { if (measure) void update(false); }, [measure]);
-  if (!measure) return null;
+  useEffect(() => { void update(false); }, [measure]);
   return <Card>
     <Title small>{copyText('Local storage')}</Title>
     <Copy accessibilityLiveRegion="polite" testID="local-storage-usage">

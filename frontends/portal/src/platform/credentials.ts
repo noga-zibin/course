@@ -1,7 +1,7 @@
 import {recoverLogin} from './browser-session';
-import {cleanAccounts} from '../core/account-data';
+import {accountStorageKey,cleanAccounts} from '../core/account-data';
 import * as storage from './storage';
-import {readOverflowAccount, removeOverflowAccount, storeOverflowAccount} from './account-overflow';
+import {accountOverflowMarker, readOverflowAccount, removeOverflowAccount, storeOverflowAccount} from './account-overflow';
 import {isQuotaError, translationEvictions} from './recoverable-cache';
 import type { Account } from '../core/types';
 export const ACCOUNTS_KEY = 'game-platform.accounts.v1';
@@ -76,7 +76,7 @@ async function retryInFreshPage() {
   } catch { /* Storage may be blocked. Never reload without a guard. */ }
 }
 
-export async function loadSavedLogin(base?: string): Promise<[Account[], string | null]> {
+export async function loadSavedLogin(base?: string, allowRecovery = true): Promise<[Account[], string | null]> {
   // Retry both keys together. A failed selection read must never look like
   // an old install without a selection, which would select account zero.
   let expected: Promise<boolean> | undefined;
@@ -102,10 +102,18 @@ export async function loadSavedLogin(base?: string): Promise<[Account[], string 
   if (await expected) await retryInFreshPage();
   // A removed login, empty saved list or explicit logout wins over a cookie.
   // Recheck after the round trip in case another tab selected an account.
-  if (legacy && saved && !saved[0].length && await storage.getItem(ACCOUNTS_KEY) === null) {
+  if (allowRecovery && legacy && saved && !saved[0].length && await storage.getItem(ACCOUNTS_KEY) === null) {
     const account = await recoverLogin(base).catch(() => null);
     if (account) {
       const restored = await storage.exclusive('recover-login', async () => {
+        if (await loadCurrentAccount(base) !== null || await storage.getItem(ACCOUNTS_KEY) !== null) return false;
+        // Erasing the primary store can also lose the pointer to an intact
+        // overflow save. Only reconnect the recovered account's own snapshot.
+        const key = accountStorageKey(base,account.id);
+        if (await storage.getItem(key) === null) {
+          const snapshot = await Promise.race([readOverflowAccount(key), wait(500)]).catch(() => null);
+          if (typeof snapshot === 'string') await storage.setItem(key,accountOverflowMarker);
+        }
         if (await loadCurrentAccount(base) !== null || await storage.getItem(ACCOUNTS_KEY) !== null) return false;
         await storage.setItem(ACCOUNTS_KEY, JSON.stringify(cleanAccounts([account])));
         await storage.setItem(CURRENT_KEY, account.id);

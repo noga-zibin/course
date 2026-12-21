@@ -793,7 +793,7 @@ export class PortalStore {
       const fetchCapabilities = () => this.api.request('GET','/storage/capabilities');
       const initialCapabilities = !localOnly && isOnline() ? fetchCapabilities().catch(() => null) : null;
       const [[accounts,id],incoming] = await Promise.all([
-        loadSavedLogin(base).catch((error): [Account[], null]=>{
+        loadSavedLogin(base,!localOnly).catch((error): [Account[], null]=>{
           if(isQuotaError(error))reportCacheFailure('read',error);
           else this.patch({storageError:'Saved accounts are unavailable. Reload to try again.'});
           return [[],null];

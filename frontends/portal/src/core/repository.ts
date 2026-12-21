@@ -1,5 +1,5 @@
 import {requestId} from './random-id';
-import {equal} from './account-data';
+import {accountStorageKey,equal} from './account-data';
 import {recordDiagnosticEvent} from './diagnostics';
 import * as storage from '../platform/storage';
 import {DeviceTurns,type TurnStorage} from './device-turns';
@@ -75,7 +75,7 @@ export class AccountRepository {
   constructor(public backend = '', public adapter: StorageAdapter = storage) {}
   protectGame(id: string, gameId: string | null, version?: number) { if (gameId) this.activeGames.set(id,{id:gameId,version}); else this.activeGames.delete(id); }
   prioritizeMatches(id: string, userId = id) { this.matchUsers.set(id,userId); }
-  key(id: string) { const scope = !this.backend || this.backend === 'https://buildplay.fun' ? '' : `${encodeURIComponent(this.backend)}.`; return `buildplay.shared.v1.${scope}${id}`; }
+  key(id: string) { return accountStorageKey(this.backend,id); }
   lock<T>(id:string,run:()=>Promise<T>):Promise<T>{
     const journal=this.deviceTurns(id);
     return this.adapter.exclusive(this.key(id),async()=>{

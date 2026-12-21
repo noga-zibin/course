@@ -978,7 +978,26 @@ test('profile storage cleanup keeps login and cookie recovery survives local sto
   expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBeNull();
   expect(await page.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(user.id);
   await page.screenshot({path:info.outputPath('profile-storage.png')});
-  await page.evaluate(()=>localStorage.clear());
+  const snapshot=await page.evaluate(async id=>{
+    const key='buildplay.shared.v1.'+encodeURIComponent(location.origin)+'.'+id;
+    const data=JSON.parse(localStorage.getItem(key)!) ?? {version:1, responses:{},local:{},queues:{},conflicts:{},archives:[],archivedMatches:[],selectedId:null};
+    data.chatDrafts=[{id:'offline',stamp:1,room:'chat',text:'unsent',error:'review'}];
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+      const open=indexedDB.open('buildplay-account-overflow');
+      open.onsuccess=()=>resolve(open.result);
+      open.onerror=()=>reject(open.error);
+    });
+    try {
+      await new Promise<void>((resolve,reject)=>{
+        const tx=db.transaction('accounts','readwrite');
+        tx.objectStore('accounts').put(JSON.stringify(data),key);
+        tx.oncomplete=()=>resolve();
+        tx.onabort=()=>reject(tx.error);
+      });
+    } finally { db.close(); }
+    localStorage.clear();
+    return key;
+  },user.id);
   await page.close();
   const restarted=await context.newPage();
   const restored=restarted.waitForResponse('**/auth/browser-session/restore');
@@ -986,6 +1005,7 @@ test('profile storage cleanup keeps login and cookie recovery survives local sto
   expect((await restored).ok()).toBeTruthy();
   await waitForAccountCatalog(restarted);
   expect(await restarted.evaluate(()=>localStorage.getItem('game-platform.current-account.v1'))).toBe(user.id);
+  expect(await restarted.evaluate(key=>JSON.parse(localStorage.getItem(key)!).accountStorage,snapshot)).toBe('indexeddb');
   await selectDrawerItem(restarted,'account');
   await expect(restarted.getByRole('heading',{name:user.display_name,exact:true})).toBeVisible();
   const forgotten=restarted.waitForResponse('**/auth/browser-session/forget');
