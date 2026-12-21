@@ -38,6 +38,8 @@ def index_config(namespace):
         for fields in itertools.combinations(["status", "game_id"], count):
             queries["matches"].append((list(fields), "visible_to"))
     singles = {
+        "chat_media": {"owner": "order"},
+        "storage_candidates": {"owner": "order"},
         "messenger_events": {"owner": "order", "muted": "order"},
         "messenger_receipts": {"owner": "order", "pending_for": "array"},
         "translations": {"locale": "order"},

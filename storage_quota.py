@@ -1,16 +1,9 @@
-"""Bound user payload bytes in the query store and private chat media directory.
-
-The ledger is updated in the same unit of work as the payload. Reclaim disk
-files only after commit. Storage counters use decimal MB, including base64
-expansion for files actually stored as strings in Firestore.
-"""
+"""Bound user payload bytes in the query store, including private chat media."""
 import json
 import logging
 import os
-import re
 import shutil
 import threading
-import time
 
 from game_platform.resource_events import limit_hit, rejection
 
@@ -19,7 +12,6 @@ HARD = 500_000_000
 RESERVE = 5 * 1024**3
 MAX_FILES = 4096
 _LOCKS = [threading.RLock() for _ in range(64)]
-_DIGEST = re.compile("[0-9a-f]{64}")
 logger = logging.getLogger(__name__)
 
 
@@ -36,40 +28,15 @@ def require_space(directory, maximum):
         raise rejection("disk_reserve", 507, "Attachment storage is temporarily full")
 
 
-def inventory(directory):
-    """Only the server's regular content-addressed files may be reclaimed."""
-    files = []
-    if directory.exists():
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                if not entry.is_file(follow_symlinks=False):
-                    continue
-                if _DIGEST.fullmatch(entry.name):
-                    info = entry.stat(follow_symlinks=False)
-                    files.append((info.st_mtime_ns, entry.name, info.st_size))
-                    if len(files) > MAX_FILES:
-                        raise rejection("media_file_count", 413, "Attachment file limit reached")
-                elif (entry.name.startswith(".upload-")
-                      and entry.stat(follow_symlinks=False).st_mtime < time.time() - 3600):
-                    os.unlink(entry.path)
-    return sorted(files)
-
-
-def reserve_upload(store, owner, directory, digest, size):
-    files = inventory(directory)
-    exists = any(name == digest for _, name, _ in files)
-    if not exists and len(files) >= MAX_FILES:
-        raise rejection("media_file_count", 413, "Attachment file limit reached")
-    total = sum(n for _, _, n in files) + (0 if exists else size)
-    adjust(store, owner, disk=total, keep=digest)
-    return not exists
+def non_media(row):
+    return sum(row.get(name, 0) for name in ("reports", "saves", "chat"))
 
 
 def total(row):
-    return sum(row.get(name, 0) for name in ("disk", "reports", "saves", "chat"))
+    return non_media(row) + row.get("media_bytes", row.get("disk", 0))
 
 
-def adjust(store, owner, *, disk=None, reports=0, saves=0, chat=0, keep=None):
+def adjust(store, owner, *, media_bytes=None, reports=0, saves=0, chat=0, keep=None):
     if not owner:
         return
     ref = store.ref("storage_usage", owner)
@@ -78,8 +45,12 @@ def adjust(store, owner, *, disk=None, reports=0, saves=0, chat=0, keep=None):
     for field, delta in (("reports", reports), ("saves", saves), ("chat", chat)):
         if delta:
             row[field] = max(0, row.get(field, 0) + delta)
-    if disk is not None:
-        row["disk"] = disk
+    if media_bytes is None and "media_bytes" not in row:
+        from game_platform.chat_media import inventory, used
+        media_bytes = used(inventory(store, owner))
+    if media_bytes is not None:
+        row.pop("disk", None)
+        row["media_bytes"] = media_bytes
     if total(row) > HARD and total(row) > total(previous):
         raise rejection("storage_hard", 413, "Account storage limit reached")
     if row != previous:
@@ -95,22 +66,14 @@ def adjust(store, owner, *, disk=None, reports=0, saves=0, chat=0, keep=None):
 def cleanup(store, owner, keep=None):
     """One bounded pass per successful write. Never change its outcome."""
     try:
-        with media_lock(owner), store.atomic():
+        from game_platform.chat_media import trim
+        with media_lock(owner):
+            trim(store, owner, keep)
+        with store.atomic():
             ref = store.ref("storage_usage", owner)
             row = dict(store.raw_get(ref) or {})
             if total(row) < SOFT:
                 return
-            if row.get("disk"):
-                from game_platform.messenger_media import owner_directory
-                directory = owner_directory(store, owner)
-                files = inventory(directory)
-                row["disk"] = sum(size for _, _, size in files)
-                for _, name, size in files:
-                    if total(row) < SOFT:
-                        break
-                    if name != keep:
-                        (directory / name).unlink()
-                        row["disk"] -= size
             trim_candidates(store, owner, row, "media", trim_report_media, 1)
             trim_candidates(store, owner, row, "pages", trim_page, 4)
             trim_candidates(store, owner, row, "finished", compact_save, 4)

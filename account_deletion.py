@@ -324,8 +324,8 @@ def _query_step(platform, ref, revoked=None):
         media_directory = owner_directory(store, account_id)
         if media_directory.exists():
             shutil.rmtree(media_directory)
-        for kind in ("storage_candidates", "messenger_events", "messenger_receipts", "messenger_discovery", "address_book", "contact_notices"):
-            rows = store._query(kind, [("owner", "==", account_id)], limit=25)
+        for kind in ("chat_media", "storage_candidates", "messenger_events", "messenger_receipts", "messenger_discovery", "address_book", "contact_notices"):
+            rows = store._query(kind, [("owner", "==", account_id)], limit=8 if kind == "chat_media" else 25)
             if rows:
                 for row in rows:
                     store.raw_put(row.reference, None)

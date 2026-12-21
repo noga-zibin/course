@@ -802,6 +802,11 @@ def test_attachment_delivery_retry_and_recipient_access(tmp_path, monkeypatch):
     download = path + "/attachments/" + alice + "/" + nonce
     assert api.request("GET", download, as_user=other).status_code == 404
     assert api.request("GET", download, as_user=bob).content == b"sample video"
+    assert not list(tmp_path.iterdir())
+    response = api.client.get(download, headers={"X-User-Id": bob, "X-User-Password": api.passwords_by_user_id[bob],
+                                                "Range": "bytes=2-5"})
+    assert response.status_code == 206 and response.content == b"mple"
+    assert response.headers["content-range"] == "bytes 2-5/12"
     for filename, upload_mime, download_mime in [
         ("notes.pdf", "application/octet-stream", "application/pdf"),
         ("document.html", "text/html", "application/octet-stream"),

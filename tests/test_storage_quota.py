@@ -4,7 +4,7 @@ import uuid
 import pytest
 from fastapi import HTTPException
 
-from game_platform import agent_attachments, agent_scratch, messenger_feed, storage_quota as quota
+from game_platform import agent_attachments, agent_scratch, chat_media, messenger_feed, storage_quota as quota
 from game_platform.messenger_media import owner_directory
 from game_platform.tests.fake_firestore import query_store
 from game_platform.tests.helpers import Api
@@ -28,7 +28,7 @@ def test_quota_failure_rolls_back_and_does_not_reclaim(monkeypatch, tmp_path):
     original = directory / ("a" * 64)
     original.write_bytes(b"abc")
     with pytest.raises(HTTPException) as exc, store.atomic():
-        quota.adjust(store, "a", reports=quota.SOFT, disk=3)
+        quota.adjust(store, "a", reports=quota.SOFT, media_bytes=3)
         quota.adjust(store, "a", saves=quota.HARD)
     assert exc.value.status_code == 413
     assert original.exists() and store.raw_get(store.ref("storage_usage", "a")) is None
@@ -51,13 +51,18 @@ def test_oldest_first_deduplication_and_disk_reserve(tmp_path, monkeypatch):
     first, second = b"a" * 8000, b"b" * 8000
     directory = owner_directory(store, alice)
     assert upload(first) == upload(first) == 200
-    assert store.raw_get(store.ref("storage_usage", alice))["disk"] == 8000
+    assert store.raw_get(store.ref("storage_usage", alice))["media_bytes"] == 8000
     assert upload(second) == 200
-    assert {p.name for p in directory.iterdir()} == {hashlib.sha256(second).hexdigest()}
+    assert not directory.exists()
+    with pytest.raises(HTTPException) as exc:
+        chat_media.read(store, alice, hashlib.sha256(first).hexdigest())
+    assert exc.value.status_code == 404
+    assert chat_media.read(store, alice, hashlib.sha256(second).hexdigest())[0] == second
+    assert store.raw_get(chat_media.part_ref(store, alice, hashlib.sha256(first).hexdigest(), 0)) is None
     assert upload(b"x" * 25001) == 413
     monkeypatch.setattr(quota, "RESERVE", 10**20)
     assert upload(b"x") == 507
-    assert len(list(directory.iterdir())) == 1
+    assert not directory.exists()
 
 
 def test_closed_media_reclaimed_active_evidence_kept(monkeypatch):
@@ -109,3 +114,43 @@ def test_finished_save_compaction_preserves_state_and_revision(monkeypatch):
     assert saved["revision"] == 2 and saved["charged"] < len(original)
     assert store.raw_get(store.ref("storage_usage", "a"))["saves"] == saved["charged"]
     assert decode_save(json.loads(saved["json"])["single_player_state_compressed"]) == snapshot
+
+
+def test_multibatch_media_restart_rollback_and_checksums(monkeypatch):
+    store = query_store("media_restart")
+    monkeypatch.setattr(chat_media, "CHUNK", 10)
+    data = bytes(range(215))
+    digest = hashlib.sha256(data).hexdigest()
+    def fail(_):
+        raise ValueError("final receipt failed")
+
+    with pytest.raises(ValueError, match="final receipt"):
+        chat_media.publish(store, "a", data, fail)
+    assert chat_media.inventory(store, "a") == {"owner": "a", "files": []}
+    assert store.raw_get(store.ref("storage_usage", "a")) is None
+    assert not [d for d in store.client.docs.values() if "data" in d]
+    chat_media.publish(store, "a", data, lambda _: None)
+    cold = query_store(store.namespace, store.client)
+    assert chat_media.read(cold, "a", digest)[0] == data
+    assert chat_media.read(cold, "a", digest, 76, 175)[0] == data[76:175]
+    assert chat_media.read(cold, "a", digest, -15)[0] == data[-15:]
+    monkeypatch.setattr(quota, "MAX_FILES", 1)
+    with pytest.raises(HTTPException) as exc:
+        chat_media.publish(cold, "a", b"new", lambda _: None)
+    assert exc.value.status_code == 413
+    cold.raw_put(chat_media.part_ref(cold, "a", digest, 0), {"owner": "a", "data": b"1234567890"})
+    with pytest.raises(HTTPException) as exc:
+        chat_media.read(cold, "a", digest)
+    assert exc.value.status_code == 503
+
+
+def test_legacy_media_charged_on_first_chat_write(monkeypatch):
+    store = query_store()
+    store.raw_put(chat_media.index_ref(store, "a"), {"owner": "a", "files": [{"digest": "a" * 64, "size": 9}]})
+    store.raw_put(store.ref("storage_usage", "a"), {"disk": 9})
+    monkeypatch.setattr(quota, "HARD", 10)
+    with store.atomic():
+        quota.adjust(store, "a", chat=1)
+    assert store.raw_get(store.ref("storage_usage", "a")) == {"chat": 1, "media_bytes": 9}
+    with pytest.raises(HTTPException), store.atomic():
+        quota.adjust(store, "a", chat=1)

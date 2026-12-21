@@ -1963,3 +1963,31 @@ def test_native_firestore_attempts_are_logged_asynchronously(monkeypatch):
             expected["collections"] = [collection.id]
             fields = record._fields
         assert fields == expected
+
+
+def test_private_media_survives_migration_and_new_worker(store, tmp_path):
+    import hashlib
+    import runpy
+    from pathlib import Path
+    from game_platform import chat_media
+
+    api = api_for(store)
+    owner = api.new_user("Owner")
+    key = hashlib.sha256(owner.encode()).hexdigest()
+    directory = tmp_path / store.namespace / key
+    directory.mkdir(parents=True)
+    data = b"original" * 90000
+    digest = hashlib.sha256(data).hexdigest()
+    (directory / digest).write_bytes(data)
+    store.raw_put(store.ref("messenger_receipts", "legacy"), {"owner": owner, "attachment_digest": digest})
+    migrate = runpy.run_path(str(Path(__file__).parents[1] / "scripts/migrate-chat-media.py"))["migrate"]
+    for _ in range(2):
+        assert migrate(store.client, store.namespace, tmp_path, apply=True)["verified"] == 1
+    assert migrate(store.client, store.namespace, tmp_path, retire=True)["retired"] == 1
+    assert not list(directory.iterdir())
+    new = b"abcdefgh" * 700000
+    chat_media.publish(store, owner, new, lambda _: None)
+    cold = QueryStore(store.client, namespace=store.namespace)
+    assert chat_media.read(cold, owner, digest)[0] == data
+    assert chat_media.read(cold, owner, hashlib.sha256(new).hexdigest())[0] == new
+    assert cold.raw_get(cold.ref("storage_usage", owner))["media_bytes"] == len(new) + len(data)
