@@ -93,7 +93,7 @@ async function checkNewConversation(page:Page){
   await expect(page.getByText('Messaging requires query storage',{exact:true})).toHaveCount(0);
 }
 
-test('chat creation requires another player and sends each recipient once',async({page,request})=>{
+test('chat creation requires another player and sends each recipient once',async({page,request},info)=>{
   const account=await createUser(request,uniqueName('Chat player'));
   await loginAs(page,account);
   await page.route('**/messenger/inbox*',route=>route.fulfill({json:{items:[],older:null}}));
@@ -124,16 +124,23 @@ test('chat creation requires another player and sends each recipient once',async
   const search=page.getByLabel('Search people',{exact:true});
   const remove=page.getByRole('button',{name:'Remove',exact:true});
   await search.fill('My friend');
-  await page.getByRole('button',{name:'Select',exact:true}).click();
+  const select=page.getByRole('button',{name:'Select',exact:true});
+  await expect(select).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('friend-filter.png')});
+  await select.click();
   await expect(open).toBeVisible();
   await showFully(remove);
   await expect(remove).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('friend-selected.png')});
   await search.fill('Previous player');
-  await page.getByRole('button',{name:'Select',exact:true}).click();
+  await showFully(select);
+  await page.screenshot({path:info.outputPath('opponent-filter.png')});
+  await select.click();
   await expect(open).toBeEnabled();
   await showFully(remove);
   await expect(remove).toBeInViewport({ratio:1});
   await expect(open).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('group-selected.png')});
   const [submitted]=await Promise.all([
     page.waitForRequest(request=>new URL(request.url()).pathname==='/messenger/rooms'&&request.method()==='POST'),
     open.click(),
@@ -422,7 +429,7 @@ test('day headings stay pinned while scrolling messages and an existing multipla
   await expect(page.getByRole('dialog',{name:'Send automatic error reports?'})).toHaveCount(0);
 });
 
-test('chat rows show last activity, own checks, unread count and mute state',async({page,request})=>{
+test('chat rows show last activity, own checks, unread count and mute state',async({page,request},info)=>{
   const me=await createUser(request,uniqueName('List owner'));
   await loginAs(page,me);
   const group={id:'a'.repeat(64),members:{[me.id]:'Me',peer:'Ada',third:'Bo'},title:'Friday group'};
@@ -462,6 +469,7 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
   await expect(row.getByLabel('Muted',{exact:true})).toBeVisible();
   await expect(row.getByLabel('3 unread messages')).toBeVisible();
   await expect(page.getByLabel('Read',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('muted-unread-row.png')});
   await row.click();
   await expect(page.getByText('Incoming · Audio call',{exact:true})).toBeVisible();
   const bar=page.getByTestId('chat-bar');
@@ -470,9 +478,11 @@ test('chat rows show last activity, own checks, unread count and mute state',asy
   await page.getByRole('button',{name:'Unmute chat',exact:true}).click();
   await expect(page.getByRole('button',{name:'Mute chat',exact:true})).toBeVisible();
   expect(muted).toBe(false);
+  await page.screenshot({path:info.outputPath('group-unmuted.png')});
   await page.getByRole('textbox',{name:'Group name',exact:true}).fill('Friday games');
   await page.getByRole('button',{name:'Save group name',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Friday games',exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('group-renamed.png')});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(bar.getByRole('button',{name:'Friday games',exact:true})).toBeVisible();
 });
@@ -503,7 +513,7 @@ test('a single friend code previews the player before opening a direct chat',asy
   expect(await people()).toEqual(expect.arrayContaining([expect.objectContaining({id:friend.id,is_friend:true})]));
 });
 
-test('people can watch an active player and manage guest blocking from Account',async({page,request})=>{
+test('people can watch an active player and manage guest blocking from Account',async({page,request},info)=>{
   await stubEmptyInbox(page);
   const viewer=await createUser(request,uniqueName('Viewer'));
   const player=await createUser(request,uniqueName('Player'));
@@ -581,9 +591,11 @@ test('people can watch an active player and manage guest blocking from Account',
   const allow=dialog.getByRole('button',{name:'Allow guest accounts',exact:true});
   await showFully(allow);
   await expect(allow).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('guests-blocked.png')});
   await allow.click();
   await expect(dialog.getByRole('button',{name:'Block all guests',exact:true})).toBeInViewport({ratio:1});
   expect(guestsBlocked).toBe(false);
+  await page.screenshot({path:info.outputPath('guests-allowed.png')});
 });
 
 test('the attachment button opens the browser picker and sends selected photos, videos and files',async({page,request})=>{

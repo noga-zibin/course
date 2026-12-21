@@ -460,10 +460,13 @@ test('recover from unavailable contact import, failed recipient list and unknown
   const failure=page.getByText('Could not load contact import.');
   await expect(failure).toBeVisible();
   await expect(button('Import Google contacts')).toBeDisabled();
+  await expect(button('Retry')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('contact-import-unavailable.png')});
   await page.evaluate(()=>{(window as any).google={accounts:{oauth2:{}}};});
   await button('Retry').click();
   await expect(failure).toBeHidden();
   await expect(button('Import Google contacts')).toBeEnabled();
+  await page.screenshot({path:info.outputPath('contact-import-recovered.png')});
   await button('New chat').click()
     .then(()=>page.getByRole('dialog',{name:'Send automatic error reports?',exact:true}).waitFor());
   await declineDiagnostics(page);

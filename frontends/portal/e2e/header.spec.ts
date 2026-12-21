@@ -276,7 +276,7 @@ test('header Back and Forward follow browser page history and skip dialogs',asyn
   await expect(forward).toHaveCount(0);
 });
 
-test('the drawer shows account attention counts and hides cleared badges',async({page,request})=>{
+test('the drawer shows account attention counts and hides cleared badges',async({page,request},info)=>{
   await loginAs(page,await createUser(request,'Menu badge fixture'));
   await page.setViewportSize({width:390,height:844});
   let attention={matches:2,feedback:4,chats:3,calls:2,streak:1};
@@ -308,10 +308,13 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   await expect(streak.getByText('1',{exact:true})).toBeVisible();
   await expect(streak).toHaveAccessibleDescription('Finish one mission today to keep your streak.');
   await expect(page.getByTestId('header-notifications').getByText('5',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('drawer-attention.png')});
   await closeTopDialog(page);
   attention={...attention,chats:1};
   await openMatchMenu(page);
   await expect(chats).toHaveAccessibleDescription('1 unread message, 2 · Missed');
+  await expect(chats.getByText('3',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('drawer-combined-chat-count.png')});
   await closeTopDialog(page);
   await expect(menu.getByText('15',{exact:true})).toBeVisible();
   attention={matches:0,feedback:0,chats:0,calls:0,streak:0};
@@ -320,6 +323,7 @@ test('the drawer shows account attention counts and hides cleared badges',async(
     await expect(row.getByText(previous,{exact:true})).toHaveCount(0);
     await expect(row.getByText('0',{exact:true})).toHaveCount(0);
   }
+  await page.screenshot({path:info.outputPath('drawer-attention-cleared.png')});
   await closeTopDialog(page);
   await expect(menu.getByText('5',{exact:true})).toBeVisible();
   await stubEmptyInbox(page);

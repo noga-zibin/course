@@ -537,7 +537,7 @@ test('a late refresh of the previous match cannot undo opening a turn notificati
   } finally {releaseNew();releaseOld();}
 });
 
-test('dismissing a floating chat alert preserves its badge and opening a new alert enters the conversation',async({page,request})=>{
+test('dismissing a floating chat alert preserves its badge and opening a new alert enters the conversation',async({page,request},info)=>{
   test.setTimeout(60_000);
   const user=await createUser(request,uniqueName('Chat recipient'));
   const room='a'.repeat(64),sender='friend';
@@ -565,12 +565,15 @@ test('dismissing a floating chat alert preserves its badge and opening a new ale
   await initial;
   items=[item('first')];
   await expect(page.getByTestId('notification-first')).toBeVisible({timeout:15000});
+  await page.screenshot({path:info.outputPath('first-chat-alert.png')});
   await page.getByRole('button',{name:'Dismiss',exact:true}).click();
   await expect(page.getByTestId('notification-first')).toHaveCount(0);
   await expect(page.getByTestId('toolbar-notifications')).toContainText('Unread notifications: 1');
+  await page.screenshot({path:info.outputPath('dismissed-chat-badge.png')});
   items=[item('second'),...items];
   const alert=page.getByTestId('notification-second');
   await expect(alert).toBeVisible({timeout:15000});
+  await page.screenshot({path:info.outputPath('second-chat-alert.png')});
   await alert.click();
   await expect(page).toHaveURL(new RegExp('#chat='+room+'$'));
   await expect(page.getByTestId('chat-bar').getByRole('button',{name:'Ada',exact:true})).toBeVisible();
