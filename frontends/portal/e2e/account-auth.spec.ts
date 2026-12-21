@@ -2,7 +2,7 @@ import {showFully,selectDrawerItem,checkDrawer,createUser} from './helpers';
 import {stubAccountCatalog,waitForAccountCatalog} from './account-catalog';
 import {createHash, randomBytes} from 'node:crypto';
 import {test,expect,type Page} from '@playwright/test';
-import {seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
+import {expectRestoredProfile,seedAccounts,verifiedSignInFixtures} from './auth-fixtures';
 
 test.use({locale:'en-US'});
 
@@ -953,9 +953,7 @@ test('saved Google login survives quota pressure and an empty first document on 
   const refreshed = await identity;
   expect(refreshed.ok()).toBeTruthy();
   expect((await refreshed.json()).user_id).toBe(user.id);
-  const profile = restarted.getByTestId('account-profile-card');
-  await showFully(profile.getByRole('heading', {name: user.display_name, exact: true}));
-  await expect(profile.getByText(/^Verified account ·/)).toBeInViewport({ratio: 1});
+  await expectRestoredProfile(restarted, user.display_name, /^Verified account ·/);
   expect(logins).toEqual([]);
   await restarted.screenshot({path: info.outputPath('google-restored-profile.png')});
 });

@@ -1,6 +1,18 @@
 import {selectDrawerItem,checkDrawer} from './helpers';
 import {expect,type Page} from '@playwright/test';
 
+// Keep the account overview at its natural top. Centering just the name
+// scrolls the Language label out of the dialog on both recovery paths.
+export async function expectRestoredProfile(page:Page,name:string,status:RegExp){
+  const profile=page.getByTestId('account-profile-card');
+  const heading=profile.getByRole('heading',{name,exact:true});
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeInViewport({ratio:1});
+  await expect(profile.getByText(status)).toBeInViewport({ratio:1});
+  await expect(profile).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('portal-dialog-scroll').getByText('Language',{exact:true})).toBeInViewport({ratio:1});
+}
+
 /** Disposable-loopback provider fixture; no Google, email or SMS service runs. */
 export async function verifiedSignInFixtures(page:Page,accounts:any[]){
   await page.route('**/auth/config',route=>route.fulfill({json:{google_client_id:'fixture-google-client',email_login_enabled:true,phone_login_enabled:true}}));

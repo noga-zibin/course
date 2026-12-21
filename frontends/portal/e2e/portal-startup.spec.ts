@@ -1,5 +1,6 @@
 import {expect, test} from '@playwright/test';
-import {checkDrawer, createUser, selectDrawerItem, showFully} from './helpers';
+import {checkDrawer, createUser, selectDrawerItem} from './helpers';
+import {expectRestoredProfile} from './auth-fixtures';
 import {stubAccountCatalog, waitForAccountCatalog} from './account-catalog';
 
 test.use({serviceWorkers: 'block'});
@@ -145,7 +146,7 @@ test.describe('Installed Portal recovery', () => {
     await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true})).toHaveAccessibleDescription(user.display_name));
     expect(navigations).toBe(2);
     await selectDrawerItem(page, 'account');
-    await showFully(page.getByTestId('account-profile-card').getByRole('heading', {name: user.display_name, exact: true}));
+    await expectRestoredProfile(page, user.display_name, /^Guest account ·/);
     await page.screenshot({path: info.outputPath('installed-restored-profile.png')});
   });
 });
