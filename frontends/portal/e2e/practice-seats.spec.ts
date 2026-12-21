@@ -273,7 +273,7 @@ test('fixed-count and solo games skip the selector and mixed games default above
   await expect(page.getByRole('button',{name:'Advance',exact:true})).toBeVisible();
 });
 
-test('computer batch playback keeps the full host queue outside the twelve-entry reducer history',async({page})=>{
+test('computer batch playback keeps the full host queue outside the twelve-entry reducer history',async({page},info)=>{
   const batch={...fixture,id:'practice-batch',server_code:`const game={
     newMatch(ctx){return {state:{n:0,seat:0,left:0},turn:[ctx.players[0].id]};},
     applyMove(s,id,m,ctx){if(id!==ctx.players[s.seat].id||m.go!==true)throw new InvalidMove('Wrong player');s.n++;s.left--;if(s.seat===0||s.left===0){s.seat=(s.seat+1)%ctx.players.length;s.left=4;}return {state:s,turn:[ctx.players[s.seat].id]};},
@@ -307,6 +307,7 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
   await expect(firstComputer).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-status')).toHaveText(/Current turn · Computer 2/);
   await expect(page.getByTestId('history-hint')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('batch-first-computer.png')});
   await page.clock.resume();
   // Every accepted frame includes the package's settle/turn pause, so the
   // complete ordered batch can outlast the usual five-second UI assertion.
@@ -314,6 +315,10 @@ test('computer batch playback keeps the full host queue outside the twelve-entry
     .then(()=>expect(advance).toBeEnabled());
   await expect(page.getByText('Reducer history 12',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByTestId('history-hint')).toBeEnabled();
+  // At phone size the final board can look like step zero in a layout sample.
+  await expect(page.getByText('Accepted step 13',{exact:true})).toBeInViewport({ratio:1});
+  await expect(advance).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('batch-queue-complete.png')});
   const frames=await page.evaluate(()=>(window as any).__batchPaint as {n:number;history:number}[]);
   expect(frames.filter(frame=>frame.n>=2).map(frame=>frame.n)).toEqual(Array.from({length:12},(_,i)=>i+2));
   expect(frames.every(frame=>frame.history<=12)).toBe(true);
