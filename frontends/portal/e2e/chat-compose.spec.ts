@@ -622,11 +622,11 @@ test('the attachment button opens the browser picker and sends selected photos, 
   await expect(message).toHaveValue('Keep this draft');
 });
 
-test('chat media opens full screen and a report screenshot retains a photo',async({page,request})=>{
+test('chat media opens full screen and a report screenshot retains a photo',async({page,request},info)=>{
   // A PDF signature alone opens an empty viewer. Print a complete one-page
   // document before navigating the same Chromium tab to the app.
-  await page.setContent('<h1>Match notes</h1><p>Next practice on Friday.</p>');
-  const notes=await page.pdf({format:'A5'});
+  await page.setContent('<h1>Match notes</h1><p>Next practice on Friday.</p><div style="height:32px;background:#c43165"></div>');
+  const notes=await page.pdf({format:'A5',printBackground:true});
   const me=await createUser(request,uniqueName('Media viewer'));
   await loginAs(page,me);
   const room={id:'e'.repeat(64),members:{[me.id]:me.display_name,peer:'Ada'},title:''};
@@ -726,7 +726,32 @@ test('chat media opens full screen and a report screenshot retains a photo',asyn
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(player).toHaveCount(0);
   const download=page.getByRole('link',{name:'Download notes.pdf',exact:true});
-  await page.getByRole('button',{name:'notes.pdf',exact:true}).click().then(()=>download.waitFor({state:'visible'}));
+  await page.getByRole('button',{name:'notes.pdf',exact:true}).click().then(async()=>{
+    await download.waitFor({state:'visible'});
+    if(info.project.name!=='pdf')return;
+    // Loading the iframe does not prove that Chromium painted the document.
+    // Wait for the printed rule below the notes before the visual checkpoint.
+    expect(await page.evaluate(()=>navigator.pdfViewerEnabled)).toBe(true);
+    const viewer=page.locator('iframe[title="notes.pdf"]');
+    await expect.poll(async()=>{
+      const png=await viewer.screenshot({scale:'css'});
+      return page.evaluate(async encoded=>{
+        const image=new Image();
+        image.src='data:image/png;base64,'+encoded;
+        await image.decode();
+        const canvas=document.createElement('canvas');
+        canvas.width=image.width;canvas.height=image.height;
+        const context=canvas.getContext('2d')!;
+        context.drawImage(image,0,0);
+        const pixels=context.getImageData(0,0,image.width,image.height).data;
+        let count=0;
+        for(let i=0;i<pixels.length;i+=4){
+          if(Math.abs(pixels[i]-196)<12&&Math.abs(pixels[i+1]-49)<12&&Math.abs(pixels[i+2]-101)<12)count++;
+        }
+        return count;
+      },png.toString('base64'));
+    },{timeout:15000,message:'Printed rule below the PDF notes is visible'}).toBeGreaterThan(500);
+  });
   await expect(page.getByRole('heading',{name:'notes.pdf',exact:true})).toBeVisible();
   const pdf=page.locator('iframe[title="notes.pdf"]');
   await expect(pdf).toHaveAttribute('src',/^blob:/);

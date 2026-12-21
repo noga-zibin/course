@@ -96,7 +96,9 @@ jobs:
           if grep -q '^https://archive\.ubuntu\.com/ubuntu' "$mirrors"; then
             sudo sed -i -E '\|^https?://azure\.archive\.ubuntu\.com/ubuntu|d' "$mirrors"
           fi
-          npx playwright install --with-deps --only-shell chromium
+          # Keep the headless shell for fallback coverage and full Chromium
+          # for the built-in PDF viewer exercised by the pdf project.
+          npx playwright install --with-deps chromium
           case "$FOCUS" in
             chat) args=(chat-compose.spec.ts chat-extra.spec.ts) ;;
             components) args=(components.spec.ts) ;;

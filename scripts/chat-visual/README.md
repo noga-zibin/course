@@ -23,6 +23,8 @@ Run `gh workflow run site-visual.yml --ref main -f focus=all` for the browser su
 
 The visual workflow restores only public avatar PNGs from a pinned pre-migration revision into the disposable checkout. The loopback server normally substitutes one icon for every avatar. The fixture keeps production services and contact data out of CI. Current catalog membership and asset delivery from production storage need separate verification.
 
+The chat media journey also runs in full Chromium under the `pdf` project. It waits for a colored rule printed below the practice notes in the embedded document. Check the heading and text above that rule in the original screenshot. The headless shell projects retain coverage of the download instructions when the inline reader is unavailable. All three check the downloaded bytes.
+
 The public directory journey visits the real `/game-index` handler on two isolated loopback servers. Each size captures the empty directory on port 8129, then scrolls all 72 synthetic listings on port 8130 to the footer. This keeps other tests’ game creation and deletion from changing the directory mid-run. Check title wrapping, article links, descriptions and footer navigation.
 
 Extract **website-gallery** and open `index.html`. Filter the gallery by test name, viewport, image path, component source line or control. Use the source picker to find possible overflow or nearly blank frames. Inspect these files alongside the full-size JPEGs.

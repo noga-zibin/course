@@ -16,7 +16,11 @@ const directoryServers=['chat','components'].includes(process.env.FOCUS??'')?[]:
 export default defineConfig({
   ...config,
   webServer:[server,...directoryServers],
-  projects:[...config.projects!,...sizes.map(([name,width,height])=>({
+  projects:[...config.projects!,{
+    name:'pdf',testMatch:/\/chat-compose\.spec\.ts$/,
+    grep:/chat media opens full screen and a report screenshot retains a photo$/,
+    use:{channel:'chromium',viewport:{width:1280,height:720}},
+  },...sizes.map(([name,width,height])=>({
     name,
     testMatch:/\/(chat-extra|screens|components|public|compat)\.spec\.ts$/,
     use:{viewport:{width,height},isMobile:name!=='laptop',hasTouch:name!=='laptop'},
