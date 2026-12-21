@@ -268,10 +268,20 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(attachment.label, "tone.wav")
         XCTAssertGreaterThanOrEqual(attachment.frame.minY, last.frame.maxY)
         XCTAssertLessThanOrEqual(attachment.frame.maxY, message.frame.minY)
-        // Give the scroll view time to deliver touch-down to the button
-        // before lifting the finger. Open the file exactly once.
+        // UIKit can expose the final accessibility frame while the scroll
+        // view is still settling. Require it to stay inside the transcript
+        // and press the centre of this message once, away from the bubble.
+        var target = attachment.frame
+        var settled = false
+        for _ in 0..<6 {
+            Thread.sleep(forTimeInterval: 0.7)
+            let next = attachment.frame
+            if target == next && transcript.frame.contains(next) { settled = true; break }
+            target = next
+        }
+        XCTAssertTrue(settled, "Audio did not settle inside the transcript")
         XCTAssertTrue(attachment.isHittable)
-        attachment.press(forDuration: 0.2)
+        attachment.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.35)
         XCTAssertTrue(element("chat-composer-send").waitForNonExistence(timeout: 90),
                       "Quick Look did not cover the conversation after opening the new audio message")
         let title = app.descendants(matching: .any).matching(

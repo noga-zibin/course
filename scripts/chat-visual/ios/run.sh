@@ -57,6 +57,18 @@ if (( status != 0 )); then
   # just the test errors with the frames, even if attachment export fails.
   grep -E 'ChatTests\.swift:[0-9]+(:[0-9]+)?: error:|error: -\[ChatTests\.ChatTests testConversation\]' \
     "$work/xctest.log" > shots/xctest-errors.log || true
+  # The fixture copies the WAV only inside the native file button handler.
+  # Distinguish an unhandled touch from a failed handoff without changing
+  # the app or retrying the press. Log no paths or file contents.
+  if grep -q 'Quick Look did not cover' shots/xctest-errors.log; then
+    if data=$(xcrun simctl get_app_container "$sim" edu.columbia.gameportal.starter data); then
+      if compgen -G "$data/Library/Caches/chat-attachments/*-tone.wav" >/dev/null; then
+        echo 'Audio downloaded, but the viewer did not cover chat.'
+      else
+        echo 'The audio download never completed after the press.'
+      fi | tee -a shots/xctest-errors.log
+    fi
+  fi
 fi
 if [[ $DEVICE == wide ]]; then
   grep -E 'CHAT_LANDSCAPE_LEFT sendX=[0-9]+' "$work/xctest.log" > shots/xctest-layout.log || true
