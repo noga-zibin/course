@@ -213,10 +213,10 @@ start to finish. The worker can schedule a new follow-up at twice the
 previous delay, up to 24 hours, when the pending phase and verification
 commit match. The packet does not expose those scheduling inputs. Report
 the interval from the queue event to the saved due time and the saved
-priority as observations. A shorter interval at the same priority leaves
-the original delay and the reason for any change open. Distinguish a
-scheduled follow-up from a retry of the same run. An unfinished run with a
-recorded start and no later evidence of rescheduling can be in flight at
+priority as observations. A sequence consistent with doubling does not by
+itself establish the original delays or the verification commit at each run.
+Distinguish a scheduled follow-up from a retry of the same run. An unfinished
+run with a recorded start and no later evidence of rescheduling can be in flight at
 the snapshot. Use its observed elapsed time and explicit failure events
 when assessing whether it is stuck. The worker can enqueue a successor
 before recording its predecessor's completion. If the
