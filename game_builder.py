@@ -2026,7 +2026,10 @@ changes call request_game_approval unless the host supplied approval for that ex
                     return (
                         "Stage 2: Implement the complete rules for the planned match scope. "
                         "Follow the researched commitments. Validate the actual choices at their documented "
-                        "decision point. Do not add a requirement to predict all hidden outcomes. When a "
+                        "decision point. If a sequence stays editable until confirmation, make the whole "
+                        "ordered sequence one server action and validate every part. Keep tentative steps "
+                        "and undo local. Commit individual steps only where the rules bind them separately. "
+                        "Do not add a requirement to predict all hidden outcomes. When a "
                         "player can demonstrate a valid plan, validate the plan directly. If a commitment "
                         "may legally fail, implement the specified consequence. If success is mandatory, "
                         "ensure each binding response has a legal continuation. "

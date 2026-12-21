@@ -1115,6 +1115,7 @@ def test_only_reviewed_paths_can_be_rebuilt_after_a_rules_change(monkeypatch, mo
     build.lock({"mechanics": ["Continuation"]})
     build.cases = cases
     monkeypatch.setattr(team.checks, "verify", verify)
+    monkeypatch.setattr(team.checks, "diagnose_repair", lambda *a, **kw: None)
     with pytest.raises(ValueError, match="Illegal continuation"):
         build.review(draft, {})
     if mode != "unchanged":
@@ -1128,6 +1129,74 @@ def test_only_reviewed_paths_can_be_rebuilt_after_a_rules_change(monkeypatch, mo
         return
     build.validate(draft)
     assert build.cases == expected and not build.invalid_paths and build.authorized is None
+    build.review(draft, {})
+    assert build.authorized == team.digest(draft)
+
+
+@pytest.mark.parametrize("mode", ["confirmed", "unchanged_schema", "uncertain", "changed_case", "unrecorded"])
+def test_retained_schema_dependency_needs_failed_replay_and_independent_review(monkeypatch, mode):
+    cases = [dict(mechanic=1, players=2, seed=5, kind=kind, script=kind)
+             for kind in ("positive", "negative", "edge")]
+    cases.append({**cases[0], "script": "unchanged"})
+    original = {"server_code": "old", "unit_tests": {"move_schema": {"type": "number"}}}
+    draft = {**original, "server_code": "new"}
+    if mode != "unchanged_schema":
+        draft["unit_tests"] = {"move_schema": {"type": "object"}}
+    replacements = [{**c, "script": "adapted " + c["kind"]} for c in cases[:3]]
+    expected = [cases[3], *replacements]
+    calls = []
+
+    def respond(instructions, prompt, **options):
+        data = json.loads(prompt)
+        calls.append(options["schema"])
+        if options["schema"] == team.PATH_CHECK:
+            assert options["security_review"] and data["case"] == cases[1]
+            assert data["candidate"] == draft and data["original"] == original
+            assert "wrong input" in data["failure"]
+            return json.dumps({"invalidated": mode == "confirmed", "reason": "The action was replaced."})
+        if options["schema"] == team.SUITE:
+            assert data["invalid_paths"] == cases[:3] and data["existing_cases"] == cases[3:]
+            assert options["advance"](json.dumps({"cases": replacements, "defect": ""})) is None
+            return "{}"
+        assert options["security_review"]
+        if data["candidate"]["server_code"] == "old":
+            return json.dumps({"approved": False, "findings": ["Old action"], "repair": "rules",
+                               "invalid_paths": [1, 3]})
+        assert data["cases"] == expected
+        assert data["prior_findings"][-1]["invalid_paths"] == cases[:3]
+        return json.dumps({"approved": True, "findings": [], "repair": "none", "evidence": ["Checked"]})
+
+    def verify(inputs, mechanics, suite, *, ui=False):
+        if inputs["server_code"] == "new" and suite != expected:
+            return {"ok": False, "case": 1, "error": "changed"}
+        return {"ok": True, "evidence": [{"case": i, "requests_hash": str(i)}
+                                         for i in (1, 2, 3, 4) if i != 2 or mode != "unrecorded"]}
+
+    def preflight(inputs, mechanics, ordered, first, *, ui):
+        assert ordered == [cases[0], cases[2], cases[1], cases[3]] and first == 3 and not ui
+        return {"ok": False, "case": 3, "error": "wrong input"}
+
+    build = host(respond)
+    build.lock({"mechanics": ["Decision"]})
+    build.cases = list(cases)
+    monkeypatch.setattr(team.checks, "verify", verify)
+    monkeypatch.setattr(team.checks, "diagnose_repair", preflight)
+    with pytest.raises(ValueError, match="Old action"):
+        build.review(original, {})
+    if mode == "changed_case":
+        build.cases[1] = {**cases[1], "script": "altered"}
+    if mode != "confirmed":
+        with pytest.raises(ValueError, match="Retained case 2 failed|reviewed suite changed"):
+            build.validate(draft)
+        assert team.SUITE not in calls and build.authorized is None
+        assert (team.PATH_CHECK in calls) == (mode == "uncertain")
+        if mode == "uncertain":
+            with pytest.raises(ValueError, match="Retained case 2 failed"):
+                build.validate(draft)
+            assert calls.count(team.PATH_CHECK) == 1
+        return
+    assert build.validate(draft)["ok"] and build.cases == expected
+    assert calls == [team.VERDICT, team.PATH_CHECK, team.SUITE] and build.authorized is None
     build.review(draft, {})
     assert build.authorized == team.digest(draft)
 

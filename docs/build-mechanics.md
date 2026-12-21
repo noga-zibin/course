@@ -116,7 +116,16 @@ number against its own execution records. Only a confirmed fixture can be
 replaced. Each replacement requires a distinct new edge case for the same
 mechanic. The tester sees the original intent and the reviewer verifies it
 again. Array sums beside bounded state excerpts help both agents check counts.
-Ordinary opening and rejection tests cannot be removed. The combined suite must then pass rules and UI verification and receive independent approval. A change in the candidate or the evidence invalidates the previous review decision.
+Ordinary opening and rejection tests cannot be removed. Before rebuilding paths
+identified in review, the host replays the retained cases. For a new game, if
+a required change to the move schema also breaks one of those cases, a fresh
+reviewer must verify the specific dependency against both versions. Only the
+failed, previously recorded path can be added to this repair. At least one
+case must remain untouched. Replacements preserve the mechanic, kind, roster
+size and seed. The final reviewer sees the originals and replacements.
+The combined suite must pass rules and UI verification and receive independent
+approval. A change in the candidate or the evidence invalidates the previous
+review decision.
 
 The host starts at most twenty specialists per authoring request. It reserves room for tests, additional evidence and up to six independent reviews. Optional specialists provide research, mechanics, rules, presentation, testing or translation help. They work serially, have no publishing tools or delegation rights and get at most five minutes each within the overall request deadline.
 Each acceptance tester has up to seven minutes for its suite and audit.
