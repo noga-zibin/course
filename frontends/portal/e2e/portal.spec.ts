@@ -974,9 +974,10 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await loginAs(page,await createUser(request,uniqueName('Learner')));
   const challenge={date:'2026-12-18',game_id:created.id,game_version:created.version,game_name:created.name,
     seed:42,status:'not_played',has_cover:false,streak:{current:0,best:0}};
-  await page.route('**/daily-seed/today',route=>route.fulfill({json:challenge}));
+  await page.context().route('**/daily-seed/today',route=>route.fulfill({json:challenge}));
+  // The service worker controls requests after returning from practice.
   const reservations:string[]=[];
-  await page.route(url=>url.pathname==='/daily-seed/start',route=>{
+  await page.context().route(url=>url.pathname==='/daily-seed/start',route=>{
     reservations.push(new URL(route.request().url()).searchParams.get('expected_date')??'');
     return route.fulfill({json:{...challenge,match_id:crypto.randomUUID(),ranked:true}});
   });
