@@ -43,6 +43,7 @@ def compare(root):
     current.mkdir(exist_ok=True)
     index={}
     grouped=defaultdict(list)
+    representatives=defaultdict(list)
     refs=defaultdict(dict)
     for frame in frames:
         # Provider placeholders and empty frames before a board boots remain
@@ -58,8 +59,16 @@ def compare(root):
             sample.thumbnail((112,112),Image.Resampling.LANCZOS)
             sample=sample.quantize(colors=64,dither=Image.Dither.NONE)
         rgb=sample.convert('RGB')
-        if any(close(rgb,other) for _,other in grouped[group]):
-            continue
+        # A named checkpoint can differ by just one mark or an error banner.
+        # Keep its sample without letting it suppress any later ordinary layout.
+        if any(close(rgb,other) for other in representatives[group]):
+            if not frame.get('explicit') or any(
+                rgb.size==other.size and ImageChops.difference(rgb,other).getbbox() is None
+                for _,other in grouped[group]
+            ):
+                continue
+        else:
+            representatives[group].append(rgb)
         name=f'{group}_{len(grouped[group]):03}.png'
         encoded=io.BytesIO()
         sample.save(encoded,format='PNG',optimize=True)

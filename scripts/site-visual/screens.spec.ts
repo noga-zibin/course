@@ -384,14 +384,26 @@ test('Build history, game link, delete confirmation, detailed response and attac
   await loginAs(page,await createUser(request,uniqueName('Build history')));
   const id='f'.repeat(32),title='Board feedback',at='2026-12-18T15:00:00Z';
   const item={id,title,state:'closed',game_id:'tictactoe',game_name:'Tic-tac-toe',created_at:at,updated_at:at};
-  await page.route('**/me/feedback',route=>route.fulfill({json:{items:[item]}}));
+  let releaseHistory=()=>{};
+  const historyReady=new Promise<void>(resolve=>{releaseHistory=resolve;});
+  await page.route('**/me/feedback',async route=>{
+    await historyReady;
+    await route.fulfill({json:{items:[item]}});
+  });
   await page.route('**/me/feedback/'+id,route=>route.fulfill({json:{...item,text:'Show the last move',
     attachments:[{name:'notes.txt',mime:'text/plain'}]}}));
   await page.route('**/me/feedback/'+id+'/events?*',route=>route.fulfill({json:{
     total:1,state:'closed',items:[{id:'turn1',at,state:'closed',role:'agent',text:'Updated the board.',
       reproduced:true,analysis:'The last move now has a highlight.',links:[{id:'tictactoe',name:'Tic-tac-toe'}]}],
   }}));
-  await page.goto('/portal#build');
+  try{
+    await page.goto('/portal#build').then(()=>page.getByRole('button',{name:'Start conversation',exact:true}).waitFor());
+    const loading=page.getByText('Loading…',{exact:true});
+    await showFully(loading);
+    await expect(loading).toBeInViewport({ratio:1});
+  }finally{
+    releaseHistory();
+  }
   await page.getByRole('button',{name:'Delete conversation: '+title}).click();
   await expect(page.getByText('Delete conversation?',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Cancel',exact:true})).toBeInViewport({ratio:1});

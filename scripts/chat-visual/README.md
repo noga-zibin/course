@@ -53,3 +53,10 @@ The website comparison groups screenshots by test and project. Each group can co
 Review every changed group in full. When approved, copy only the accepted groups from the corresponding `candidate/<spec>.json` into `scripts/site-visual/approved/<spec>.json`. Preserve unrelated groups. A removed state can indicate lost test coverage even when the website is unchanged. Resolve unstable captures before accepting them. Investigate unintended changes, retain the existing references, and rerun on main. Resolve ambiguous changes by checking the intended behavior, source history and matching views. Fix any defects independently. Keep investigating if the evidence is incomplete.
 
 The [VM review queue](../visual-expect/README.md#agent-handoff) handles both daily audits. During automated maintenance, return a verification request to the monitor. It starts a full run with a unique tracking ID. Unrelated manual experiments stay separate. Website audit failures do not block deployment.
+
+The website gallery keeps explicit Playwright screenshot checkpoints in the
+layout inventory even when a nearby layout looks similar. Only identical
+samples share an entry for these checkpoints. For example, a single board
+mark or a short error banner can fall within the ordinary similarity limits.
+Extra samples do not participate in filtering later captures. The same
+reference comparison limits apply to every sample.

@@ -94,7 +94,7 @@ async function randomSeat(page:Page,value:number){
   await page.addInitScript(value=>{if(window===window.top)Math.random=()=>value;},value);
 }
 
-test('a rejected local move shows feedback without filing a game report',async({page})=>{
+test('a rejected local move shows feedback without filing a game report',async({page},info)=>{
   let reports=0;
   await page.route('**/bug-reports',route=>{
     if(route.request().method()==='POST')reports++;
@@ -114,6 +114,7 @@ test('a rejected local move shows feedback without filing a game report',async({
   await expect(stage.getByRole('button',{name:'Advance',exact:true})).toBeEnabled();
   await expect(stage.getByText('Painted move 0',{exact:true})).toBeInViewport({ratio:1});
   await expect(stage.getByText('Wrong player',{exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('rejected-local-move.png')});
   await expect.poll(()=>reports).toBe(0);
 });
 

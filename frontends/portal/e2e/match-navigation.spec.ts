@@ -301,6 +301,7 @@ test('single-player matches use the shared navigation and resume the played boar
     const copyCode=page.getByTestId('portal-drawer').getByRole('button',{name:'Copy code',exact:true});
     await showFully(copyCode);
     await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`resumed-code-${viewport.width}.png`)});
     await activate(page.getByTestId('portal-drawer').getByRole('button',{name:'Close dialog',exact:true}),isMobile);
     await expect(matchesNavigation(page)).toHaveCount(0);
     await expect(backToMatches(page)).toHaveCount(0);

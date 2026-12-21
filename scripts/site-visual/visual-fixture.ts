@@ -266,6 +266,6 @@ async function capture(page:Page,line:number,explicit:boolean){
   seen.add(signature);
   captured.set(page,seen);
   fs.writeFileSync(path.join(out,stem+'.jpg'),image);
-  fs.writeFileSync(path.join(out,stem+'.json'),JSON.stringify({title:info.title,project:info.project.name,line,
+  fs.writeFileSync(path.join(out,stem+'.json'),JSON.stringify({title:info.title,project:info.project.name,line,explicit,
     firstHits,sites:shot.sites,width:shot.width,height:shot.height,controls:shot.elements.length,labels:shot.labels,overflow:shot.overflow}));
 }
