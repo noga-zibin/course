@@ -217,7 +217,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
     const guard=authGuard();
     return act(async()=>{
       guard();
-      await p.actions.request('POST','/auth/email/magic/start',{email:identifier.trim()});
+      await p.actions.request('POST','/auth/email/magic/start',{email:identifier.trim()},'inline');
       guard();
       setMagicSent(true);
     },setCodeRequestError);
@@ -237,10 +237,11 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         return;
       }
       if(selected==='phone')setIdentifier(result.phone_number);
+      if(required)revealMethod.current=selected;
       setVerification(result.verification_id||result.id||value);
     },setCodeRequestError);
   };
-  const authenticate=(task:(guard:()=>void)=>Promise<unknown>,confirmation?:string)=>{
+  const authenticate=(task:(guard:()=>void)=>Promise<unknown>,confirmation?:string,showError=setError)=>{
     const dialog=current.current.dialog,guard=authGuard();
     return act(async()=>{
       guard();
@@ -249,7 +250,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       if(!p.account||!confirmation){onClose();return;}
       setVerification('');setIdentifier('');setCode('');setApprovedLink(null);
       setSuccess(confirmation);
-    });
+    },showError);
   };
   const googleSuccess=copyText('Google login verified and linked.');
   const bonusMessage=t('ui.auth.verified_bonus','Get 10 tokens with your first verified login, then 10 on each later day you visit, up to 100 free tokens total. Days do not need to be consecutive. Guests receive no free tokens.');
@@ -435,8 +436,8 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
           :<>
             {selected==='email'&&identifier.trim().toLowerCase().endsWith('@privaterelay.appleid.com')&&
               <Copy small muted>{copyText('Check the inbox and spam folder where Apple forwards your email. The code expires in 10 minutes.')}</Copy>}
-            <Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>setCode(value.replace(/[^0-9]/g,''))} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
-            <Button disabled={!code||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code,name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}))}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');}}>{selected==='phone'?`${t('ui.auth.phone','Phone number')} · ${copyText('Change')}`:copyText('Use another address or resend')}</Button></>}
+            <Field label={t('ui.auth.code','Verification code')} value={code} onChangeText={value=>{setCode(value.replace(/[^0-9]/g,''));setCodeRequestError('');}} keyboardType="number-pad" autoComplete="one-time-code" maxLength={12}/>
+            <Button disabled={!code||!p.network} onPress={()=>authenticate(guard=>p.actions.verifyCode(selected as 'email'|'phone',verification,code,name.trim()||'Player',Boolean(p.account),guard),copyText(selected==='phone'?'Phone number verified and linked: {v0}':'Email verified and linked: {v0}',{v0:identifier.trim()}),setCodeRequestError)}>{t('ui.auth.verify','Verify and continue')}</Button><Button secondary onPress={()=>{++revision.current;setVerification('');setCode('');setCodeRequestError('');}}>{selected==='phone'?`${t('ui.auth.phone','Phone number')} · ${copyText('Change')}`:copyText('Use another address or resend')}</Button></>}
       </>}
       {selected==='email'&&!reviewAddress&&<View style={{gap:10}}>
         <Copy small muted>{copyText('Prefer a link instead of a code?')}</Copy>

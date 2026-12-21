@@ -2678,9 +2678,9 @@ export class PortalStore {
       if(!this.state.account)await this.saveLogin(response);
     }),
     guest: (name: string,intentGuard?:()=>void) => this.perform(() => this.guest(name,intentGuard)),
-    requestCode: (method: 'email' | 'phone', value: string, delivery?: string, country?: CountryCode) => this.perform(() => this.requestCode(method, value, delivery, country)),
+    requestCode: (method: 'email' | 'phone', value: string, delivery?: string, country?: CountryCode) => this.perform(() => this.requestCode(method, value, delivery, country),true,'inline'),
     browserLogin: (link = false,intentGuard?:()=>void,verifiedOnly=false) => this.perform(() => this.browserLogin(link,intentGuard,verifiedOnly)),
-    verifyCode: (method: 'email' | 'phone', id: string, code: string, name?: string, link?: boolean,intentGuard?:()=>void) => this.perform(() => this.verifyCode(method, id, code, name, link,intentGuard)), google: (token: string, link?: boolean,intentGuard?:()=>void) => this.perform(() => this.google(token, link,intentGuard)),
+    verifyCode: (method: 'email' | 'phone', id: string, code: string, name?: string, link?: boolean,intentGuard?:()=>void) => this.perform(() => this.verifyCode(method, id, code, name, link,intentGuard),true,'inline'), google: (token: string, link?: boolean,intentGuard?:()=>void) => this.perform(() => this.google(token, link,intentGuard)),
     requestAccountDeletion: () => this.perform(() => this.changeAccountDeletion(true), false), cancelAccountDeletion: () => this.perform(() => this.changeAccountDeletion(false), false),
     switchAccount: (id: string,intentGuard?:()=>void) => this.perform(() => this.switchAccount(id,intentGuard)), logout: (id?: string) => this.perform(() => this.logout(id)), updateProfile: (patch: any) => this.perform(() => this.updateProfile(patch)),
     createMatch: (options: any) => this.perform(() => this.createMatch(options)),

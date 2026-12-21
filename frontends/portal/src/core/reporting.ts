@@ -75,6 +75,18 @@ export function isApprovalsAccessDenied(method:string,path:string,status:number)
   return status===403&&method.toUpperCase()==='GET'&&/^\/me\/feedback-approvals\/?$/.test(path);
 }
 
+// The transport sees only the HTTP status. Let PortalApi check the specific
+// validation or block reason before deciding whether this warrants a report.
+export function expectedActionRejection(method:string,path:string,status:number) {
+  if(method.toUpperCase()!=='POST')return;
+  if(status===403&&/^\/messenger\/rooms(?:\/[^/]+)?\/?$/.test(path))return 'blocked';
+  if(status===400&&/^\/auth\/email\/(?:magic\/)?start\/?$/.test(path))return 'invalid_email';
+  if(/^\/auth\/(?:phone|email)\/verify\/?$/.test(path)){
+    if(status===400)return 'wrong_code';
+    if(status===409)return 'too_many_wrong_codes';
+  }
+}
+
 export function reportHttpError(method:string,url:string,status:number,response?:{detail?:unknown;code?:unknown}) {
   if(!Number.isInteger(status)||status<400||status===404||status>=600)return;
   const path=diagnosticPath(url);
@@ -84,6 +96,11 @@ export function reportHttpError(method:string,url:string,status:number,response?
   if(transientStatus(status)){
     recordDiagnosticLog('warn',message);
     return;
+  }
+  const expected=expectedActionRejection(verb,path,status);
+  if(expected){
+    if(!response)return;
+    if(expected==='blocked'?response.detail==='Conversation unavailable':response.code===expected)return;
   }
   if(isCallGameConflict(verb,path,status)){
     // PortalApi classifies these conflicts after it reads the response body.

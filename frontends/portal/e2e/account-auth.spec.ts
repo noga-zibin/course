@@ -146,6 +146,27 @@ test('choosing a login method on a phone brings its fields and actions into view
   }
 });
 
+test('a wrong code shows the correction beside the phone-sized login form',async({page})=>{
+  await page.setViewportSize({width:375,height:740});
+  await verifiedSignInFixtures(page,[]);
+  await page.route('**/auth/email/start',route=>route.fulfill({json:{verification_id:'fixture-code'}}));
+  await page.route('**/auth/email/verify',route=>route.fulfill({status:400,json:{code:'wrong_code',detail:'wrong code'}}));
+  await page.goto('/');
+  await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
+  await page.getByRole('textbox',{name:'Email',exact:true}).fill('player@example.test');
+  await page.getByRole('button',{name:'Send code',exact:true}).click();
+  const code=page.getByRole('textbox',{name:'Verification code',exact:true});
+  await expect(code).toBeInViewport({ratio:1});
+  await code.fill('111111');
+  await page.getByRole('button',{name:'Verify',exact:true}).click();
+  const error=page.getByText('wrong code',{exact:true});
+  await expect(error).toBeInViewport({ratio:1});
+  await expect(code).toBeInViewport({ratio:1});
+  await expect(page.getByRole('dialog',{name:'Send automatic error reports?'})).toHaveCount(0);
+  await code.fill('222222');
+  await expect(error).toHaveCount(0);
+});
+
 test('a sign-in link confirmation belongs only to the address that requested it',async({page})=>{
   await verifiedSignInFixtures(page,[]);
   const recipients:string[]=[];

@@ -104,6 +104,30 @@ test('native fetch reports unexpected HTTP failures without consuming the respon
   }finally{configureReporter(()=>{});}
 });
 
+test('ordinary login corrections and blocked conversations do not request diagnostic consent',async()=>{
+  const reports:string[]=[];
+  configureReporter((kind,error)=>{if(kind==='http_error')reports.push(String(error));});
+  try{
+    for(const [path,status,code] of [
+      ['/auth/email/start',400,'invalid_email'],
+      ['/auth/email/magic/start',400,'invalid_email'],
+      ['/auth/email/verify',400,'wrong_code'],
+      ['/auth/phone/verify',409,'too_many_wrong_codes'],
+      ['/messenger/rooms',403,'unknown'],
+      ['/messenger/rooms/example',403,'unknown'],
+    ] as const){
+      let body={code,detail:status===403?'Conversation unavailable':'Erreur de saisie'};
+      const observed=observeHttpResponses(async()=>Response.json(body,{status}));
+      const api=new PortalApi('https://example.test',()=> 'fr',observed);
+      await assert.rejects(api.request('POST',path),{message:body.detail});
+      assert.deepEqual(reports,[]);
+      body={code:'unknown',detail:'Unexpected failure'};
+      await assert.rejects(api.request('POST',path),{message:body.detail});
+      assert.deepEqual(reports.splice(0),['HTTP '+status+' POST '+path]);
+    }
+  }finally{configureReporter(()=>{});}
+});
+
 test('expected Approvals access denial stays visible without an automatic report',async()=>{
   const reports:string[]=[];
   configureReporter((kind,error)=>{if(kind==='http_error')reports.push(String(error));});
