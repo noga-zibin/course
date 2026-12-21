@@ -344,7 +344,7 @@ test('fast draft edits survive an account visit and reopening from the header wi
   await expect(input).toHaveValue(draft+' Still here.');await expect(input).toBeFocused();expect(sent).toBe(0);
 });
 
-test('captures the match and header before opening and sends real screenshot with recent diagnostics',async({page,request})=>{
+test('captures the match and header before opening and sends real screenshot with recent diagnostics',async({page,request},info)=>{
   const account=await createUser(request,'Report owner');await loginAs(page,account);
   await stubAccountCatalog(page.context());
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));await selectDrawerItem(page,'account');
@@ -364,8 +364,15 @@ test('captures the match and header before opening and sends real screenshot wit
   });
   await page.evaluate(()=>console.error('Visible diagnostic marker password=do-not-copy'));
   const capture=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/bug-reports');
-  await bug.click();await expect(page.getByRole('textbox',{name:'Bug or feature request'})).toBeVisible();
-  const image=page.getByRole('img',{name:'Screenshot captured before opening this report'});await expect(image).toBeVisible();
+  // Keep both marker colors in the gallery even when capture finishes
+  // before the first frame after the click. Wait for the decoded preview.
+  await page.screenshot({path:info.outputPath('marked-match.png')});
+  const image=page.getByRole('img',{name:'Screenshot captured before opening this report'});
+  await bug.click()
+    .then(()=>expect(page.getByRole('textbox',{name:'Bug or feature request'})).toBeVisible())
+    .then(()=>expect(image).toBeVisible())
+    .then(()=>image.evaluate(node=>(node as HTMLImageElement).decode()));
+  await page.screenshot({path:info.outputPath('marked-match-preview.png')});
   const uri=await image.getAttribute('src');expect(uri).toMatch(/^data:image\/jpeg;base64,/);expect(uri!.length).toBeLessThanOrEqual(500000);
   const pixels=await image.evaluate(async node=>{const image=node as HTMLImageElement;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const c=canvas.getContext('2d')!;c.drawImage(image,0,0);const data=c.getImageData(0,0,canvas.width,canvas.height).data;const colors=new Set<string>();for(let i=0;i<data.length;i+=400)colors.add(`${data[i]},${data[i+1]},${data[i+2]}`);return {width:canvas.width,height:canvas.height,colors:colors.size,sample:Array.from(c.getImageData(90,130,1,1).data)};});
   expect(pixels.width).toBeGreaterThan(300);expect(pixels.height).toBeGreaterThan(200);expect(pixels.colors).toBeGreaterThan(10);expect(pixels.sample[0]).toBeGreaterThan(235);expect(pixels.sample[1]).toBeLessThan(20);expect(pixels.sample[2]).toBeGreaterThan(235);

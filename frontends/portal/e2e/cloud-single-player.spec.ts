@@ -64,6 +64,11 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
   await showFully(savedLabel);
   await expect(savedLabel).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('synced-private-save.png')});
+  // The instructions action can push sharing below the saved status.
+  // Keep both views after reconnect and after the other device finishes.
+  await showFully(share);
+  await expect(share).toBeEnabled();
+  await page.screenshot({path:info.outputPath('synced-private-share.png')});
   const saved=await request.get(`/matches/${id}`,{headers:headers(owner)});
   expect(saved.ok(),await saved.text()).toBeTruthy();
   expect(await saved.json()).toMatchObject({match_kind:'pass_and_play',move_count:3,single_player_state:{move_count:3}});
@@ -105,6 +110,14 @@ for(const source of ['bundled','downloaded'])test(`pass-and-play keeps offline t
     const finished=await request.get(`/matches/${id}`,{headers:headers(owner)});
     expect(await finished.json()).toMatchObject({status:'over',move_count:5,single_player_state:{move_count:5}});
     await second.screenshot({path:info.outputPath('cloud-save-another-device.png')});
+    const secondShare=second.getByRole('button',{name:'Share match',exact:true});
+    await showFully(share);
+    await showFully(secondShare);
+    await expect(share).toBeEnabled();
+    await expect(secondShare).toBeEnabled();
+    await expect(share).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('finished-private-share.png')});
+    await second.screenshot({path:info.outputPath('finished-private-share-other-device.png')});
   }finally{await other.close();}
 });
 
