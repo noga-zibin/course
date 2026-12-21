@@ -551,7 +551,10 @@ def test_api_daily_seed_flow_and_auth():
     assert payload["has_cover"] is False
     assert payload["seed"] == 123456789
     assert payload["status"] == "not_played"
-    started = client.post("/daily-seed/start", headers=headers)
+    stale = client.post("/daily-seed/start", headers=headers, params={"expected_date": "2000-01-01"})
+    assert stale.status_code == 409
+    assert client.get("/daily-seed/today", headers=headers).json()["status"] == "not_played"
+    started = client.post("/daily-seed/start", headers=headers, params={"expected_date": payload["date"]})
     assert started.status_code == 200
     assert started.json()["ranked"] is True
     board = client.get(

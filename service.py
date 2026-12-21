@@ -3567,7 +3567,7 @@ class GamePlatform:
             record = self._ensure_daily_seed_day(day, day_date)
             return self._daily_seed_view(record, caller_id)
 
-    def daily_seed_start(self, *, caller_id: str) -> dict[str, Any]:
+    def daily_seed_start(self, *, caller_id: str, expected_date: str | None = None) -> dict[str, Any]:
         """Reserves the caller's ranked attempt for today (idempotent).
 
         The client plays its local computer match under the returned match
@@ -3581,6 +3581,8 @@ class GamePlatform:
         with self._lock:
             self._require_user(caller_id)
             day, day_date = self._daily_seed_today()
+            if expected_date is not None and expected_date != day:
+                raise ConflictError("The Daily Challenge has changed. Open the new challenge to play.")
             record = self._ensure_daily_seed_day(day, day_date)
             attempt = self._store.get_daily_seed_attempt_by_user_day(
                 caller_id, day

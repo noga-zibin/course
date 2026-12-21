@@ -968,3 +968,34 @@ test('two browser players share turns, a lost reply cannot duplicate a move, and
   expect(final.outcome).toEqual({kind:'win',winner_indices:[0]});
   await partner.close();
 });
+
+test('Daily Challenge lets players learn and practice before reserving the ranked attempt',async({page,request})=>{
+  const created=await game(request,uniqueName('Daily practice'));
+  await loginAs(page,await createUser(request,uniqueName('Learner')));
+  const challenge={date:'2026-12-18',game_id:created.id,game_version:created.version,game_name:created.name,
+    seed:42,status:'not_played',has_cover:false,streak:{current:0,best:0}};
+  await page.route('**/daily-seed/today',route=>route.fulfill({json:challenge}));
+  const reservations:string[]=[];
+  await page.route(url=>url.pathname==='/daily-seed/start',route=>{
+    reservations.push(new URL(route.request().url()).searchParams.get('expected_date')??'');
+    return route.fulfill({json:{...challenge,match_id:crypto.randomUUID(),ranked:true}});
+  });
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await page.goto('/portal#games');
+  await page.getByTestId('daily-seed-play').click();
+  await button('How to play').click();
+  await expect(page.getByTestId('game-instructions')).toBeVisible();
+  await button('← Back').click();
+  await button('Walkthrough').click();
+  await expect(page.getByTestId('walkthrough-stage')).toBeVisible();
+  await page.getByTestId('walkthrough-exit').click();
+  await button('Practice with a computer').click();
+  await expect(page.getByTestId('game-stage')).toBeVisible();
+  await page.goto('/portal#games');
+  await page.getByTestId('daily-seed-play').click();
+  await expect(page.getByTestId('daily-ranked-start')).toBeVisible();
+  expect(reservations).toEqual([]);
+  await page.getByTestId('daily-ranked-start').click();
+  await expect(page.getByTestId('game-stage')).toBeVisible();
+  expect(reservations).toEqual([challenge.date]);
+});

@@ -6,12 +6,15 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {AppState, View} from 'react-native';
 import {Button, Card, Choices, Copy, Dialog, Row, Title, colors} from './components';
 import {CatalogCovers, CoversContext, GameCover} from './GameCover';
-import {useApp} from './context';
+import {text, useApp} from './context';
+import {GameInstructions} from './GameInstructions';
+import {walkthroughOf} from '../game/walkthrough';
+import type {Game} from '../core/types';
 import {copyText} from '../platform/i18n';
 import type {LocalMatch, Match, PublicAppearance} from '../core/types';
 
 // Daily Challenge: one game and one seed for everyone each day (midnight ET).
-// The card reads GET /daily-seed/today; Play goes through
+// Only the explicit ranked start, resume and post-result replay use
 // actions.startDailySeedChallenge, which reserves the ranked attempt on
 // the server and starts the local computer match under the reserved id
 // and the day's seed. Results are recorded by the server only after the
@@ -60,6 +63,7 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
   const {p, run, openAccount, showSelectedMatch} = useApp();
   const [today, setToday] = useState<DailySeedToday | null>();
   const [error, setError] = useState('');
+  const [preparing, prepare] = useState('');
   const [boardOpen, setBoardOpen] = useState(false);
   const accountId = p.account?.id;
   const [copied, setCopied] = useState(false);
@@ -125,6 +129,13 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
       <Copy muted>{copyText('Loading today’s challenge…')}</Copy>
     </Card>;
   }
+  const start = () => {
+    prepare('');
+    return run(async () => {
+      const match = await p.actions.startDailySeedChallenge(today.date);
+      if (match) showSelectedMatch(match.id);
+    });
+  };
   const practiceOnly = today.status === 'ranked' || today.status === 'rejected';
   const count = today.participants;
   const rank = today.result?.rank;
@@ -160,17 +171,69 @@ export function DailySeedCard({covers}: {covers: CatalogCovers}) {
     <Copy small muted>{copyText('Prizes in tokens')}  🥇 {today.prizes?.[0] ?? 30}   🥈 {today.prizes?.[1] ?? 20}   🥉 {today.prizes?.[2] ?? 10}</Copy>
     <Row>
       {rank != null && <Button compact onPress={share}>{copied ? copyText('Copied') : copyText('Share result')}</Button>}
-      <Button compact secondary={practiceOnly} testID="daily-seed-play" onPress={() => run(async () => {
-        const match = await p.actions.startDailySeedChallenge();
-        if (match) showSelectedMatch(match.id);
-      })}>
+      <Button compact secondary={practiceOnly} testID="daily-seed-play" onPress={() =>
+        today.status === 'not_played' ? prepare(today.date) : start()}>
         {practiceOnly ? copyText('Play again (practice)')
           : today.status === 'started' ? copyText('Resume ranked attempt') : copyText('Play today’s challenge')}
       </Button>
       <Button compact secondary onPress={() => setBoardOpen(true)}>{copyText('Leaderboard')}</Button>
     </Row>
+    {preparing === today.date && today.status === 'not_played' &&
+      <ChallengePrep key={[p.accountGeneration,today.game_id,today.game_version,p.locale].join(':')}
+        today={today} close={()=>prepare('')} start={start}/>}
     <DailySeedLeaderboardDialog visible={boardOpen} onClose={() => {setBoardOpen(false); refresh();}}/>
   </Card>;
+}
+
+function ChallengePrep({today, close, start}: {today: DailySeedToday; close: () => void; start: () => void}) {
+  const {p, run, showSelectedMatch} = useApp();
+  const [page, setPage] = useState<'choose'|'rules'|'walkthrough'>('choose');
+  const [game, setGame] = useState<Game>();
+  const [error, setError] = useState('');
+  const [retry, reload] = React.useReducer(n => n+1, 0);
+  useEffect(() => {
+    let current = true;
+    setError('');
+    p.actions.dailyChallengeGame(today.game_id, today.game_version).then(
+      result => {if (current) setGame(result);},
+      failure => {if (current) setError(visibleErrorMessage(failure) ?? '');},
+    );
+    return () => {current = false;};
+  }, [today.game_id, today.game_version, retry]);
+  const back = () => setPage('choose');
+  const practice = (game: Game) => {
+    close();
+    // Normal computer setup generates a fresh seed and a separate match ID.
+    void run(async () => {
+      const match = await p.actions.startPractice(game.id, {
+        gameVersion: today.game_version, humans: 1,
+        computers: Math.min(...game.allowed_player_counts.filter(n => n >= 2))-1,
+        dailySeed: {date: today.date, ranked: false},
+      });
+      if (match) showSelectedMatch(match.id);
+    });
+  };
+  const walkthrough = game?.server_code && game.declarative_ui ? walkthroughOf(game) : null;
+  const rules = game && [game.game_logic_rules,game.game_ui_rules,game.tutorial_text].some(v=>typeof v==='string' && v.trim());
+  return <Dialog visible title={today.game_name} onClose={page==='choose' ? close : back} wide={page==='walkthrough'}>
+    {!game ? error ? <>
+      <Copy style={{color:colors.error}}>{error}</Copy>
+      <Button onPress={reload}>{copyText('Try again')}</Button>
+    </> : <Copy muted>{copyText('Loading…')}</Copy> :
+    page==='rules' ? <>
+      <Button compact secondary onPress={back}>{text(p,'ui.walkthrough.back','← Back')}</Button>
+      <GameInstructions game={game} summaryFirst/>
+    </> : page==='walkthrough' && walkthrough ? React.createElement(
+      (require('./Walkthrough') as typeof import('./Walkthrough')).Walkthrough,
+      {game, data:walkthrough, viewportHeight:0, onExit:back}
+    ) : <>
+      <Copy>{copyText('Want to learn first? Practice won’t use your one ranked attempt.')}</Copy>
+      {rules && <Button secondary onPress={()=>setPage('rules')}>{copyText('How to play')}</Button>}
+      {walkthrough && <Button secondary onPress={()=>setPage('walkthrough')}>{text(p,'ui.portal.walkthrough','Walkthrough')}</Button>}
+      <Button secondary onPress={()=>practice(game)}>{copyText('Practice with a computer')}</Button>
+      <Button testID="daily-ranked-start" onPress={start}>{copyText('Start ranked match')}</Button>
+    </>}
+  </Dialog>;
 }
 
 export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean; onClose: () => void}) {
@@ -235,7 +298,7 @@ export function DailySeedLeaderboardDialog({visible, onClose}: {visible: boolean
 // outcome on the match screen. A ranked result appears here once the
 // finished match has synced and the server has verified the play.
 export function DailySeedBanner({match}: {match: Match}) {
-  const {p} = useApp();
+  const {p,navigate} = useApp();
   const marker = (match as LocalMatch).dailySeed;
   const [today, setToday] = useState<DailySeedToday | null>(null);
 
@@ -250,7 +313,10 @@ export function DailySeedBanner({match}: {match: Match}) {
 
   if (!marker || match.status !== 'over') return null;
   if (!marker.ranked) {
-    return <Copy testID="daily-seed-banner" small muted>{copyText('Daily Challenge · practice attempt')}</Copy>;
+    return <Row>
+      <Copy testID="daily-seed-banner" small muted>{copyText('Daily Challenge · practice attempt')}</Copy>
+      <Button compact secondary onPress={()=>navigate('games')}>{copyText('Back to games')}</Button>
+    </Row>;
   }
   if (today && today.date !== marker.date) {
     return <Copy testID="daily-seed-banner" small muted>{copyText('This Daily Challenge has ended.')}</Copy>;

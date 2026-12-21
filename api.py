@@ -701,11 +701,11 @@ def daily_seed_today(
 
 @router.post("/daily-seed/start")
 def daily_seed_start(
-    platform: Platform, caller_id: CallerId
+    platform: Platform, caller_id: CallerId, expected_date: str | None = None
 ) -> DailySeedStartOut:
     """Reserves (or returns) the caller's ranked Daily Seed attempt."""
     return DailySeedStartOut(
-        **platform.daily_seed_start(caller_id=caller_id)
+        **platform.daily_seed_start(caller_id=caller_id, expected_date=expected_date)
     )
 
 

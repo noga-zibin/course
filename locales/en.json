@@ -16,6 +16,7 @@
   "error.pass_goal_unfinished": "this milestone is not complete yet",
   "error.pass_tier_not_found": "reward milestone not found",
   "error.unknown_theme": "unknown theme",
+  "error.daily_seed_changed": "The Daily Challenge has changed. Open the new challenge to play.",
   "error.daily_seed_invalid_day": "day must be 'today' or 'yesterday'",
   "error.notifications_off": "notifications are turned off",
   "error.no_active_match_conversation": "no active match conversation",

@@ -2158,11 +2158,10 @@ export class PortalStore {
     if(match.move_count>0&&!presentOpening)await this.recoverPresentation(match);
     if (!this.localOnly && this.state.account && isOnline()) void this.sync().catch(() => {}); return match;
   }
-  async startDailySeedChallenge() {
+  async startDailySeedChallenge(date: string) {
     const guard = this.capture();
-    // The reservation determines the date and exact game version even if
-    // midnight passed while the challenge page was open.
-    const start = await this.request('POST', '/daily-seed/start');
+    // Never reserve tomorrow's attempt from a dialog left open overnight.
+    const start = await this.request('POST', '/daily-seed/start?expected_date='+encodeURIComponent(date));
     guard();
     if (start.ranked) {
       const existing = this.state.localMatches.find(match => match.id === start.match_id);
@@ -2709,7 +2708,8 @@ export class PortalStore {
     setTheme: (theme: string) => this.perform(async () => { if (this.state.account) await this.updateProfile({ theme }); }),
     dailySeedToday: () => this.read('/daily-seed/today'),
     dailySeedLeaderboard: (day: string) => this.read(`/daily-seed/leaderboard?day=${encodeURIComponent(day)}`),
-    startDailySeedChallenge: () => this.perform(() => this.startDailySeedChallenge()),
+    dailyChallengeGame: (id: string, version: number) => this.pinnedGame(id, version),
+    startDailySeedChallenge: (date: string) => this.perform(() => this.startDailySeedChallenge(date)),
     notifyStatus: (statusMessage: string) => this.patch({ statusMessage }),
     clearError: () => this.patch({ error: null }),
   };
