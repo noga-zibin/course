@@ -1,5 +1,5 @@
 import {LoadingSpinner} from './LoadingSpinner';
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BugGlyph} from './BugGlyph';
 import {MenuGlyph} from './MenuGlyph';
@@ -60,6 +60,15 @@ function FullscreenControls({frame,travel,children}:{
   const point=clampOffset(offset,travel);
   const drag=useRef<{id:number;start:BugPoint;origin:BugPoint;button:HTMLButtonElement|null;moved:boolean}|null>(null);
   const suppressClick=useRef(false);
+  const pair=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const node=pair.current!;
+    // A tap can unmount this pair before the browser synthesizes a click,
+    // sending that click to the menu underneath. Only the pair owns the touch.
+    const preventExtraClick=(event:TouchEvent)=>{if(event.cancelable)event.preventDefault();};
+    node.addEventListener('touchstart',preventExtraClick,{passive:false});
+    return()=>node.removeEventListener('touchstart',preventExtraClick);
+  },[]);
   function move(event:React.PointerEvent<HTMLDivElement>){
     const active=drag.current;
     if(!active||active.id!==event.pointerId)return;
@@ -68,7 +77,7 @@ function FullscreenControls({frame,travel,children}:{
     active.moved=true;
     setOffset(clampOffset({x:active.origin.x+dx,y:active.origin.y+dy},travel));
   }
-  return <div data-testid="match-floating-controls" data-match-controls="focused" dir="ltr"
+  return <div ref={pair} data-testid="match-floating-controls" data-match-controls="focused" dir="ltr"
     style={{...frame,touchAction:'none',transform:`translate3d(${point.x}px,${point.y}px,0)`}}
     onPointerDown={event=>{
       if(!event.isPrimary||event.button!==0||drag.current)return;
