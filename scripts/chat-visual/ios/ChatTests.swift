@@ -170,7 +170,8 @@ final class ChatTests: XCTestCase {
         }
         transcript.swipeDown()
         history()
-        capture("09-scroll")
+        // History can be in place while the iOS scroll indicator is fading.
+        capture("09-scroll", settle: 2.2)
         tap(element("chat-emoji-closed"))
         require(element("chat-emoji-open"))
         require(element("🐶"))
