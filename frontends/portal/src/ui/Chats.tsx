@@ -261,7 +261,22 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     await feed.refresh();
   }));
   const transcript=useRef<React.ComponentRef<typeof ScrollView>>(null),viewport=useRef<React.ComponentRef<typeof View>>(null);
-  const scroll=useRef({nearBottom:true,y:0,height:0,first:''});
+  const scroll=useRef({nearBottom:true,y:0,height:0,viewportHeight:0,first:''});
+  const prefetched=useRef<number|null>(null);
+  const preloadHistory=()=>{
+    const cursor=feed.page.older;
+    if(!cursor||cursor===prefetched.current)return;
+    // The top sentinel briefly intersects on mount before scrollToEnd.
+    // While following the newest bubble, measure from the intended bottom.
+    // The browser can deliver the intersection before the resize callback.
+    const view=Platform.OS==='web'?transcript.current as unknown as HTMLElement|null:null;
+    const {height,viewportHeight,nearBottom,y}=scroll.current;
+    const visible=view?.clientHeight??viewportHeight;
+    const total=view?.scrollHeight??height;
+    if(!visible||!total||(nearBottom?total-visible:y)>320)return;
+    prefetched.current=cursor;
+    void run(feed.older);
+  };
   const followAttachment=useRef<string|null>(null);
   const sharedDraftRevealed=useRef(false);
   const sharedDraftFrame=useRef<number|null>(null);
@@ -606,11 +621,15 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
     <PagedScrollView ref={transcript} testID="chat-transcript" style={fill?s.fill:undefined} contentContainerStyle={[s.timeline,fill&&s.fullTimeline]}
       nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
       onScrollBeginDrag={()=>{followAttachment.current=null;}}
-      onLayout={()=>{if(scroll.current.nearBottom)transcript.current?.scrollToEnd({animated:false});}}
+      onLayout={({nativeEvent})=>{
+        scroll.current.viewportHeight=nativeEvent.layout.height;
+        if(scroll.current.nearBottom)transcript.current?.scrollToEnd({animated:false});
+      }}
       onScroll={({nativeEvent})=>{
         scroll.current.nearBottom=followsEnd(nativeEvent,scroll.current.y,scroll.current.nearBottom);
         scroll.current.y=nativeEvent.contentOffset.y;
         days.onScroll(nativeEvent.contentOffset.y);
+        if(!scroll.current.nearBottom&&scroll.current.y<=320)preloadHistory();
       }} onContentSizeChange={(_width,height)=>{
         const previous=scroll.current,first=timeline[0]?.key;
         if(previous.nearBottom)transcript.current?.scrollToEnd({animated:false});
@@ -619,7 +638,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
         }
         previous.height=height;previous.first=first||'';
       }}>
-      {!!feed.page.older&&<PageBoundary key={feed.page.older} load={()=>run(feed.older)}>
+      {!!feed.page.older&&<PageBoundary key={feed.page.older} load={preloadHistory}>
         <Button compact secondary onPress={()=>run(feed.older)}>{copyText('Earlier messages')}</Button>
       </PageBoundary>}
       {canChat&&!feed.error&&!timeline.length&&<Copy muted>{copyText('Send the first message or invite the group to a game.')}</Copy>}
