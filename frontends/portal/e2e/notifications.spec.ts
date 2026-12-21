@@ -321,7 +321,7 @@ test('opening a paid rematch request leaves the stake untouched until the oppone
   expect((await profile()).token_balance).toBe(before.token_balance-1);
 });
 
-test('the inbox updates automatically, keeps one named opponent update per match, and clears it when opened',async({page,request})=>{
+test('the inbox updates automatically, keeps one named opponent update per match, and clears it when opened',async({page,request},info)=>{
   test.setTimeout(90000);
   const alice=await createUser(request,uniqueName('Moving opponent')),bob=await createUser(request,uniqueName('Inbox player'));
   const match=await createMatch(request,bob,await createGame(request,uniqueName('Live inbox game')));await acceptInvite(request,bob,alice,match.id);
@@ -364,11 +364,17 @@ test('the inbox updates automatically, keeps one named opponent update per match
   await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'notifications');
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();await expect(rows).toHaveCount(0);
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.reload().then(()=>expect(availableCell).toBeEnabled());
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.reload().then(()=>expect(availableCell).toBeEnabled()).then(()=>expectPaintedMarks(page,3));
   await expect(availableCell).toBeInViewport({ratio:1});
+  // The restored board and cleared inbox should match their pre-reload views.
+  // Keep separate evidence of both even when the gallery sees identical content.
+  await page.screenshot({path:info.outputPath('notification-board-reloaded.png')});
   await ensureMatchMenuOpen(page);
   await selectDrawerItem(page,'notifications');
   await expect(page.getByText('No notifications yet.',{exact:true})).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('notification-inbox-reloaded.png')});
 
   await move(request,bob,match.id,4,3);await move(request,alice,match.id,8,4);
   const next=(await inbox(request,bob)).items[0];expect(next.id).not.toBe(latest.id);
