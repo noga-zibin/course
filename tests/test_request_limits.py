@@ -8,7 +8,7 @@ from game_platform.api import create_app
 
 def test_refill_bounded_keys_and_subnet(monkeypatch):
     now = [0.]
-    monkeypatch.setattr(limits, "time", type("Clock", (), {"monotonic": lambda: now[0]}))
+    monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: now[0]))
     monkeypatch.setattr(limits, "MAX_KEYS", 2)
     b = limits.Buckets()
     assert b.take("alice", 15, 50, 50)
@@ -45,7 +45,7 @@ def test_priority_timeout_and_cancellation(monkeypatch):
 
 
 def test_public_limits_and_batch_cost(monkeypatch):
-    monkeypatch.setattr(limits, "time", type("Clock", (), {"monotonic": lambda: 0.}))
+    monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
     with TestClient(create_app(resource_limits=True)) as client:
         assert client.post("/users", content=b"x" * 2_100_000).status_code == 413
         assert client.get("/batch", params={"requests": '["/static/app/entry.json"]'}).json()[0]["status"] == 400
@@ -63,7 +63,7 @@ def test_signup_has_separate_budget():
 
 
 def test_visitor_bursts_still_share_a_network_cap(monkeypatch):
-    monkeypatch.setattr(limits, "time", type("Clock", (), {"monotonic": lambda: 0.}))
+    monkeypatch.setattr(limits.Buckets, "clock", staticmethod(lambda: 0.))
     # An oversized envelope consumes admission budget without dispatching any work.
     with TestClient(create_app(resource_limits=True)) as client:
         def send(visitor):

@@ -28,11 +28,13 @@ def network(host):
 
 
 class Buckets:
+    clock = staticmethod(time.monotonic)
+
     def __init__(self):
         self.entries = OrderedDict()
 
     def take(self, key, rate, capacity, cost=1):
-        now = time.monotonic()
+        now = self.clock()
         last, tokens = self.entries.pop(key, (now, capacity))
         tokens = min(capacity, tokens + (now - last) * rate)
         allowed = tokens >= cost
