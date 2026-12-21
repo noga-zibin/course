@@ -370,7 +370,7 @@ test('My record recovers from a failed read, shows past games and claims an earn
   await expect(page.getByText(game.game_id,{exact:true})).toHaveCount(0);
 });
 
-test('select matches in each state and check the batch confirmation before cancelling',async({page,request})=>{
+test('select matches in each state and check the batch confirmation before cancelling',async({page,request},info)=>{
   const user=await createUser(request,uniqueName('Match owner'));
   await loginAs(page,user);
   const seats=[{player_index:0,user_id:user.id,name:'Sam',active:true},
@@ -402,6 +402,7 @@ test('select matches in each state and check the batch confirmation before cance
     const box=row.getByRole('checkbox',{name:'Select match'});
     await box.click();
     await expect(box).toBeChecked();
+    await page.screenshot({path:info.outputPath(`selected-${match.status}.png`)});
   }
   await button('Clear').click();
   await expect(button('Delete selected (0)')).toBeDisabled();
@@ -418,6 +419,7 @@ test('select matches in each state and check the batch confirmation before cance
   await button('Delete selected (3)').click();
   await expect(button('Delete 3 matches')).toBeEnabled();
   await expect(button('Delete 3 matches')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('delete-three-confirmation.png')});
   await page.getByRole('dialog').getByRole('button',{name:'Close dialog'}).click();
   await expect(button('Delete 3 matches')).toHaveCount(0);
   await button('Cancel').click();

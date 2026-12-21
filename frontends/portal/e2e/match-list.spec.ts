@@ -37,7 +37,10 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   await row.getByRole('button',{name:'Leave',exact:true}).click();await expect(page.getByRole('button',{name:'Preview leaving',exact:true})).toBeVisible();expect(mutations).toEqual([]);
   const firstPreview=page.waitForResponse(response=>new URL(response.url()).pathname===`/matches/${match.id}/maybeLeave`&&response.request().method()==='POST');
   await page.getByRole('button',{name:'Preview leaving',exact:true}).click();expect((await firstPreview).ok()).toBeTruthy();
-  await expect(page.getByText('Your payout:',{exact:false})).toBeVisible();await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(page.getByText('Your payout:',{exact:false})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'Confirm leaving',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('leave-payout.png')});
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   const uncommitted=await matchDetail(request,match.id,guest);expect(uncommitted.status).toBe('ongoing');expect(uncommitted.token_pot).toBe(2);expect(uncommitted.players.find((player:any)=>player.user_id===guest.id).active).not.toBe(false);
   expect((await profile(request,host)).token_balance).toBe(stakedHost.token_balance);expect((await profile(request,guest)).token_balance).toBe(stakedGuest.token_balance);
   expect(mutations).toEqual([`POST /matches/${match.id}/maybeLeave`]);
@@ -46,6 +49,7 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   await page.getByRole('button',{name:'Preview leaving',exact:true}).click();const previewResponse=await secondPreview;expect(previewResponse.ok()).toBeTruthy();const preview=await previewResponse.json();
   await page.getByRole('button',{name:'Confirm leaving',exact:true}).click();await expect(row.getByRole('button',{name:'Delete',exact:true})).toBeVisible();await expect(row.getByRole('button',{name:'Leave',exact:true})).toHaveCount(0);
   await frameCard(row);
+  await page.screenshot({path:info.outputPath('left-match.png')});
   const finished=await matchDetail(request,match.id,guest);expect(finished.status).toBe('over');expect(finished.players.find((player:any)=>player.user_id===guest.id).active).toBe(false);
   const afterHost=await profile(request,host),afterGuest=await profile(request,guest);
   expect(afterGuest.token_balance).toBe(stakedGuest.token_balance+preview.pending_leave_payout);expect(afterHost.token_balance+afterGuest.token_balance).toBe(beforeHost.token_balance+beforeGuest.token_balance);
@@ -54,10 +58,13 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   // seat can legitimately receive a different view from the remaining player.
   const opponentBeforeDelete=await matchDetail(request,match.id,host);
   await row.getByRole('button',{name:'Delete',exact:true}).click();await expect(page.getByText('This removes the match from your list. Other players can still see it.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button',{name:'Delete',exact:true})).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('delete-from-list.png')});
   await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(row).toHaveCount(0);
   expect((await listed(request,guest)).some((item:any)=>item.id===match.id)).toBe(false);expect((await listed(request,host)).some((item:any)=>item.id===match.id)).toBe(true);
   const preserved=await matchDetail(request,match.id,host);expect(preserved.state).toEqual(opponentBeforeDelete.state);expect(preserved.players).toEqual(opponentBeforeDelete.players);expect(preserved.token_payouts).toEqual(opponentBeforeDelete.token_payouts);
   await page.reload().then(()=>expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport());await expect(card(page,match.id)).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('removed-from-list.png')});
   const opponentContext=await browser.newContext({baseURL,viewport:page.viewportSize()!});
   try{
     const opponentPage=await opponentContext.newPage();
@@ -66,6 +73,7 @@ test('list Leave previews settlement before confirmation and finished Delete pre
     await opponentPage.goto('/portal#matches').then(()=>
       expect(retained.getByRole('heading',{name:`${name} against ${beforeGuest.display_name}`,exact:true})).toBeVisible());
     await frameCard(retained);
+    await opponentPage.screenshot({path:info.outputPath('retained-for-opponent.png')});
   }finally{await opponentContext.close();}
 });
 

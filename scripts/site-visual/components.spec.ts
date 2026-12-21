@@ -186,7 +186,7 @@ for(const [mode,text] of Object.entries({
   'chat-draft':'Attachment is no longer available.','chat-games':'Game suggestions unavailable',
   'chat-roster':'Loading…','chat-inbox':'Tic-tac-toe','chat-calls-error':'Call history unavailable',
 })){
-  test('chat and access states · '+mode,async({page})=>{
+  test('chat and access states · '+mode,async({page},info)=>{
     if(mode==='chat-games'||mode==='chat-draft')await page.clock.setFixedTime(new Date('2026-12-19T12:00:00Z'));
     if(mode==='chat-games'){
       let release!:()=>void;
@@ -206,9 +206,11 @@ for(const [mode,text] of Object.entries({
       await expect(page.getByRole('button',{name:/Open match/})).toBeInViewport();
       const remove=page.getByRole('button',{name:'Remove',exact:true});
       await expect(remove).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('unavailable-attachment.png')});
       await remove.click();
       await expect(remove).toBeHidden();
       await expect(page.getByText(text)).toBeHidden();
+      await page.screenshot({path:info.outputPath('removed-unavailable-attachment.png')});
     }
     if(mode==='chat-games'){
       await expect(page.getByText('Waiting for others to join…')).toBeVisible();
@@ -657,13 +659,16 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       await button('Delete selected (1)').click();
       await expect(page.getByText('Leave this match?',{exact:true})).toBeInViewport();
       await expect(button('Confirm leaving')).toBeInViewport();
+      await page.screenshot({path:info.outputPath('selection-confirm-leave.png')});
       await button('Close dialog').click();
       await button('Cancel').click();
       await button('Leave').click();
       await button('Preview leaving').click();
       await expect(page.getByText(/Your payout:.*3/)).toBeInViewport();
+      await page.screenshot({path:info.outputPath('preview-payout.png')});
       await button('Confirm leaving').click();
       await expect(page.getByText('Unable to leave this match.')).toBeInViewport();
+      await page.screenshot({path:info.outputPath('leave-failure.png')});
       return;
     }
     const banner=page.getByTestId('daily-seed-banner');
@@ -701,6 +706,7 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       await expect(page.getByText('Unable to remove this copy.')).toBeInViewport({ratio:1});
       await expect(confirm).toBeEnabled();
       await expect(confirm).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('remove-failure.png')});
     }else{
       await button('Select').click();
       await page.getByTestId('computer-local-matches').getByRole('button',{name:'Select all'}).click();
@@ -709,8 +715,10 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
       await expect(page.getByText('Only the matches loaded on this screen are included.')).toHaveCount(0);
       await expect(page.getByText('Delete this match?',{exact:true})).toBeInViewport();
       await expect(page.getByText('This cannot be undone.',{exact:true})).toBeInViewport();
+      await page.screenshot({path:info.outputPath('bulk-delete-warning.png')});
       await button('Delete 1 match').click();
       await expect(page.getByText('Deleted 1 match.',{exact:true})).toBeInViewport();
+      await page.screenshot({path:info.outputPath('bulk-delete-complete.png')});
       await expect(button('Select')).toHaveCount(0);
       await expect(button('Delete all')).toHaveCount(0);
     }
