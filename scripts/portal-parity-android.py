@@ -165,7 +165,9 @@ class Audit(smoke.NativeSmoke):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode',choices=['seed','pages','game','fresh','all']);parser.add_argument('--game',choices=['tictactoe'])
-    parser.add_argument('--serial',default='emulator-5572');parser.add_argument('--adb',default=str(Path(os.environ.get('ANDROID_HOME','/home/yoav_zibin/.local/share/buildplay-mobile/android-sdk'))/'platform-tools/adb'))
+    parser.add_argument('--serial',default='emulator-5572')
+    sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
+    parser.add_argument('--adb', default=str(Path(sdk) / 'platform-tools/adb') if sdk else 'adb')
     parser.add_argument('--fixture',type=Path,default=ROOT/'tests/fixtures/portal-parity/common.json');parser.add_argument('--output',type=Path,default=Path('/tmp/buildplay-parity-600/android'))
     args=parser.parse_args();audit=Audit(args)
     try:

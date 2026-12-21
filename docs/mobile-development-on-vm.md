@@ -36,39 +36,21 @@ those generated directories. The local modules under `modules/` are source.
 
 Use a native build to exercise the game runtime and persistent files on a device.
 
-## Android on the VM
+## Android builds in GitHub Actions
 
-The existing toolchain is available under the `yoav_zibin` account:
+Run Android builds and emulator checks in GitHub Actions. Use
+[Portal apps](../.github/workflows/portal-apps.yml) for a standalone APK and
+[Play AAB](../.github/workflows/play-aab.yml) for the signed Play bundle.
+For failures, inspect the failed job's logs and download its diagnostic
+artifacts. See [Cloud builds and downloads](#cloud-builds-and-downloads)
+for the commands.
 
-| Path | Purpose |
-| --- | --- |
-| `/home/yoav_zibin/.local/share/buildplay-mobile/android-env.sh` | Selects installed SDK and Java; no credentials. |
-| `/home/yoav_zibin/.local/share/buildplay-mobile/android-sdk` | Android SDK. Gradle installs its pinned NDK/build tools as needed. |
-| `/home/yoav_zibin/.local/share/buildplay-mobile/jdk` | Java 21 JDK. |
-| `/home/yoav_zibin/.local/share/buildplay-mobile/gradle-cache` | Existing download/dependency cache. |
-| `/home/yoav_zibin/.local/share/buildplay-mobile/artifacts/<run-id>/` | Downloaded cloud artifacts. |
+The standalone APK includes its JavaScript and assets. An app that depends
+on Metro is unsuitable for the standalone download.
 
-These are aliases to an existing installation. Reuse the tools; do not delete
-their installation or edit its owning checkout. From `frontends/portal`:
-
-```bash
-source /home/yoav_zibin/.local/share/buildplay-mobile/android-env.sh
-export BUILDPLAY_VARIANT=debug
-npx expo prebuild --platform android --no-install --no-clean
-bash android/gradlew --project-dir android --no-daemon --max-workers=2 \
-  -Pandroid.enableMinifyInReleaseBuilds=false :app:assembleRelease
-```
-
-`android/app/build/outputs/apk/release/app-release.apk` is standalone: its
-JavaScript and assets are embedded. `npx expo run:android` builds a development
-app connected to Metro instead. Do not publish an ordinary development APK as
-a standalone download.
-
-For disposable local API tests, prebuild and bundle with `BUILDPLAY_LOCAL_TEST=1`
-and `EXPO_PUBLIC_API_URL=http://127.0.0.1:PORT`, then run
-`adb reverse tcp:PORT tcp:PORT` before launching. The native config permits HTTP
-only with that explicit test flag and localhost, loopback IPs or Android's
-`10.0.2.2` host alias. Production bundles use HTTPS.
+Production bundles use HTTPS. The native config permits HTTP only for
+disposable tests with `BUILDPLAY_LOCAL_TEST=1` and a localhost, loopback,
+or Android emulator host address (`10.0.2.2`).
 
 The downloadable development application retains package
 `fun.buildplay.debug`; `BUILDPLAY_VARIANT=debug` selects it. The
@@ -83,17 +65,8 @@ app's private data only when the package and signer match.** Do not uninstall an
 existing guest installation to resolve a signature mismatch without preserving
 its account first. The upgrade reader cannot access an uninstalled app's data.
 
-When an existing VM-built app used the VM's own default debug key, reuse it:
-
-```bash
-BUILDPLAY_ANDROID_DEBUG_KEYSTORE=/home/yoav_zibin/.android/debug.keystore \
-  bash android/gradlew --project-dir android :app:assembleRelease
-```
-
-This selects the existing file without copying it into source control. Do not
-print keys/passwords or commit private signing files. Google Play distribution
-requires the original release signing configuration and is separate from the
-development APK workflow.
+Keep signing files and passwords private. Google Play distribution uses the
+original release signing configuration, separate from the development APK.
 
 ## iOS on a Mac and in CI
 

@@ -33,7 +33,8 @@ routine test suites and native builds. On the shared production VM, use a local
 test only to reproduce a specific CI failure. Run it through
 `scripts/run-local-check.sh`, which serializes checks across checkouts, caps
 the whole process tree at half a CPU core, and requests idle disk I/O priority.
-For a Gradle failure, run one Gradle command with `--no-daemon --max-workers=1`.
+Run Android builds and emulator checks in GitHub Actions. Diagnose native
+failures using CI logs and artifacts.
 
 # Game coverage in routine CI
 
