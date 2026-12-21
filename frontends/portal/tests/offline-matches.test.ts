@@ -1,6 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PortalStore} from '../src/core';
+import {LiveChannel} from '../src/core/live';
+import {NotificationHistory} from '../src/core/notifications';
+import {VERSION} from '../src/core/refresh-versions';
 import {AccountRepository} from '../src/core/repository';
 import type {Account, Game, Match} from '../src/core/types';
 import {matchGameName} from '../src/ui/match-game';
@@ -18,7 +21,7 @@ const match = (id: string, status = 'ongoing', ownTurn = true, owner = 'alice'):
   turn_of_player_indices: status === 'ongoing' ? [ownTurn ? 0 : 1] : null, move_count: id === 'mine' ? 2 : 0,
   created_at: '2026-11-01T00:00:00Z', state: {board: [-1, 0, -1], turn: ownTurn ? 0 : 1}});
 const summary = ({state: _state, ...value}: Match) => value;
-type RequestRecord = {url: URL; accountId: string | undefined; method: string};
+type RequestRecord = {url: URL; accountId: string | undefined; method: string; version?:string};
 type FixtureOptions = {
   accounts?: Account[];
   matches: Record<string, Match[]>;
@@ -42,7 +45,7 @@ function fixture(options: FixtureOptions) {
   globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
     assert.equal(network.onLine, true, 'offline restoration must use saved data without fetch');
     const url = new URL(String(input)), accountId = (init.headers as Record<string, string>)?.['X-User-Id'];
-    const request = {url, accountId, method: init.method || 'GET'}; requests.push(request);
+    const request = {url, accountId, method: init.method || 'GET', version:new Headers(init.headers).get(VERSION)??undefined}; requests.push(request);
     let value = await options.respond?.(request);
     const ownMatches = options.matches[accountId || ''] || [];
     if (value === undefined) {
@@ -74,6 +77,91 @@ function fixture(options: FixtureOptions) {
 }
 
 const downloaded = (store: PortalStore) => (store as any).offlineDownloadPromise as Promise<void> | null;
+
+test('the 10-second check follows the live cursor without replaying three matches or dismissed alerts',async t=>{
+  const previous = ['one','two','three'].map(id=>({...match(id),updated_at:'2026-11-01T00:00:00Z'}));
+  const updated = previous.map((row,i)=>({...row,updated_at:'2026-11-01T00:01:00Z',
+    ...(i===0 ? {status:'over',turn_of_player_indices:null} : {move_count:1})}));
+  const alerts = updated.map(row=>({id:'turn-'+row.id,match_id:row.id,event:'turn',title:'Turn',body:row.id,
+    url:'/portal#match='+row.id,created_at:row.updated_at,read_at:null}));
+  const cursors:number[]=[], versions:(string|undefined)[]=[];
+  const tag='b'.repeat(32);
+  let phase='initial';
+  const f=fixture({matches:{alice:[]},respond:({url,version})=>{
+    if(url.pathname==='/storage/capabilities')return {pagination:true,messenger_delta:true,match_rows:true,live_updates:true};
+    if(url.pathname==='/v2/match-rows')return {'your-turn':{items:previous.map(summary),next_cursor:null}};
+    if(url.pathname==='/messenger/match-changes'){
+      if(!url.searchParams.has('after'))return {latest:10};
+      const after=Number(url.searchParams.get('after'));
+      cursors.push(after);
+      return {items:after===10?updated.map(summary):[],cursor:13,removed:[],more:false};
+    }
+    if(url.pathname==='/users/me/notifications/turn-two/dismiss')return ['turn-two'];
+    if(url.pathname==='/users/me/notifications' && phase!=='initial'){
+      versions.push(version);
+      if(phase==='poll')return new Response(null,{status:204,headers:{[VERSION]:tag}});
+      const items=phase==='next'?[{...alerts[0],id:'next-turn'},alerts[2]]:alerts;
+      return Response.json({items,unread_count:items.length,next_cursor:null},{headers:{[VERSION]:phase==='next'?'c'.repeat(32):tag}});
+    }
+  }});
+  const {store}=f,history=new NotificationHistory(),channel=new LiveChannel();
+  const socket={close(){}} as unknown as WebSocket;
+  const frame=(data:string)=>socket.onmessage!({data} as MessageEvent);
+  const cleanup:Array<()=>void>=[];
+  try{
+    await store.bootstrap(base);await downloaded(store);
+    const observe=()=>history.observe(store.getSnapshot().notifications,store.getSnapshot().notificationsReady);
+    assert.equal(observe().initial,true);
+    t.mock.timers.enable({apis:['setTimeout']});
+    cleanup.push(channel.connect(base,async()=>({token:'test'}),()=>socket));
+    await Promise.resolve();
+    frame('ready');
+    let matches:Promise<void>|undefined,inbox:Promise<void>|undefined;
+    cleanup.push(channel.poll(['matches'],()=>matches=store.actions.refreshMatchList(),Infinity,500));
+    cleanup.push(channel.poll(['notifications'],()=>inbox=store.actions.refreshNotifications(),8000,500,250));
+    phase='live';
+    frame('matches,notifications');
+    t.mock.timers.tick(250);
+    await Promise.all([matches,inbox]);await downloaded(store);
+    assert.deepEqual(cursors,[10]);
+    assert.deepEqual(observe().fresh.map(item=>item.id),alerts.map(item=>item.id));
+    // The first banner was closed without reading it. Dismiss the second
+    // inbox row too, while the cached server response still contains all three.
+    await store.actions.dismissNotification('turn-two');
+    const {notifications,myMatches}=store.getSnapshot();
+    assert.deepEqual(notifications.map(row=>row.id),['turn-one','turn-three']);
+    const rows=(items:Match[])=>items.map(row=>[row.id,row.status,row.move_count]).sort();
+    assert.deepEqual(rows(myMatches),rows(updated));
+    let flickered=false;
+    cleanup.push(store.subscribe(()=>{
+      const state=store.getSnapshot();
+      if(phase==='poll' && (state.myMatches!==myMatches || state.notifications!==notifications || state.unreadNotifications!==2))flickered=true;
+    }));
+    // A separate download left older board details on this device.
+    for(const row of previous)await f.repo.cache('alice','/matches/'+row.id,row);
+    phase='poll';
+    t.mock.timers.tick(9999);
+    assert.deepEqual(cursors,[10]);
+    t.mock.timers.tick(1);
+    await Promise.all([matches,inbox]);await downloaded(store);
+    assert.deepEqual(cursors,[10,13]);
+    assert.deepEqual(versions,['0',tag]);
+    await store.refresh();
+    assert.equal(flickered,false);
+    assert.strictEqual(store.getSnapshot().myMatches,myMatches);
+    assert.strictEqual(store.getSnapshot().notifications,notifications);
+    assert.equal(store.getSnapshot().unreadNotifications,2);
+    assert.deepEqual(observe().fresh,[]);
+    phase='next';
+    frame('notifications');
+    t.mock.timers.tick(250);
+    await inbox;
+    assert.deepEqual(observe().fresh.map(item=>item.id),['next-turn']);
+  }finally{
+    cleanup.reverse().forEach(stop=>stop());
+    f.restore();
+  }
+});
 
 test('all pages download in turn priority and a never-opened match restores and queues a move offline', async () => {
   const mine = match('mine'), other = match('other', 'ongoing', false), waiting = match('waiting', 'waiting_for_players'), finished = match('finished', 'over');

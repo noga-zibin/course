@@ -26,7 +26,7 @@ import { syncAccount } from './sync';
 import {RetryableSyncCompatibilityError} from './sync-compatibility';
 import {hiddenMatchIds, hydrateSinglePlayer, localRevision, needsCloudSave, REMOVED_SAVED_MATCH, removedSavedMatch, savedMatchBranch, singlePlayerKind} from './single-player';
 import {chatReceipt,handsTurnToOpponent, pendingNotifications} from './notifications';
-import {cachedMatchIds, cachedMatchId, reconcileMatchCache, removeCachedMatches} from './match-cache';
+import {cachedMatchIds, cachedMatchId, newerMatch, reconcileMatchCache, removeCachedMatches} from './match-cache';
 import * as storage from '../platform/storage';
 import { backUpLogin, forgetLogin } from '../platform/browser-session';
 import { loadAccounts, saveAccounts, loadSavedLogin, saveCurrentAccount } from '../platform/credentials';
@@ -286,6 +286,11 @@ export class PortalStore {
     // old board, but preserve any newer navigation to an unrelated match.
     if(retired){this.selectedInvite=null;++this.replaySelection;}
     const next = selected && !retired ? data.local[selected.id] || data.responses[`/matches/${selected.id}`] || selected : null;
+    const myMatches = this.state.myMatches.filter(row=>!hidden.has(row.id)).map(row => {
+      const board = data.responses[`/matches/${encodeURIComponent(row.id)}`];
+      const pending = data.queues[row.id]?.length || data.conflicts[row.id];
+      return this.decorate(board && (pending || !newerMatch(row,board)) ? board : row)!;
+    });
     // Restore an absent profile, without replacing confirmed edits with older cached data.
     const ownProfile = this.state.account ? data.responses[`/users/${encodeURIComponent(this.state.account.id)}`] : undefined;
     const profiles: Record<string, any> = {};
@@ -295,14 +300,14 @@ export class PortalStore {
     }
     this.patch({chatDrafts:data.chatDrafts??[],matchGames:this.downloadedGameNames(),profiles:{...profiles,...this.state.profiles},
       ...(this.state.storageError===this.turnSaveError&&!this.repository.deviceTurns(this.identity())?.hasPending?{storageError:null}:{}),
-      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? {profile: ownProfile, account: {...this.state.account!, canonical_user_id: ownProfile.id}} : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending: (data.chatDrafts??[]).filter(row=>!row.error).length + Object.values(data.queues).reduce((n, q) => n + q.length, 0) + Object.values(data.local).filter(needsCloudSave).length + Object.keys(data.creations || {}).length, selectedMatch: this.decorate(next), myMatches: this.state.myMatches.filter(match=>!hidden.has(match.id)).map(m => this.decorate(data.responses[`/matches/${m.id}`] || m)!) });
+      ...(ownProfile && !this.state.profile && !this.state.deletionUpdating ? {profile: ownProfile, account: {...this.state.account!, canonical_user_id: ownProfile.id}} : {}), ...(retired ? {history:null,replayIndex:null} : {}), localMatches: Object.values(data.local).map(match => this.decorate(match) as LocalMatch), conflicts: {...Object.fromEntries(this.unknownOnlineMoves),...data.conflicts}, pending: (data.chatDrafts??[]).filter(row=>!row.error).length + Object.values(data.queues).reduce((n, q) => n + q.length, 0) + Object.values(data.local).filter(needsCloudSave).length + Object.keys(data.creations || {}).length, selectedMatch: this.decorate(next), myMatches: equal(myMatches,this.state.myMatches) ? this.state.myMatches : myMatches });
   }
   private mergeVolatile(data: AccountData) {
     const pending=this.volatileResponses.get(this.identity());if(!pending)return;
     for (const [path,value] of pending) {
       const matchId=/^\/matches\/([^/]+)$/.exec(path)?.[1],saved=data.responses[path];
       if (matchId&&(data.queues[matchId]?.length||data.conflicts[matchId])) continue;
-      if (equal(saved,value)||matchId&&saved?.move_count>value?.move_count) {
+      if (equal(saved,value)||matchId&&saved&&newerMatch(saved,value)) {
         pending.delete(path);
         continue;
       }
@@ -324,7 +329,7 @@ export class PortalStore {
   private async reloadData() { const id = this.identity(); const guard = this.capture(); try { const data = await this.repository.read(id); guard(); this.publishData(data); } catch (error) { guard(); if(isQuotaError(error))reportCacheFailure('read',error);else this.patch({ storageError: `Saved data is unavailable: ${(error as Error).message}. Existing saves were kept.` }); } }
   private async cache(path: string, value: any) {
     const id=this.identity(), guard=this.capture(), matchId=/^\/matches\/([^/]+)$/.exec(path)?.[1], matchPath=!!matchId;
-    const preserve=(previous:any,next:any)=>matchPath&&previous&&(this.data.queues[matchId!]?.length||this.data.conflicts[matchId!]||previous.move_count>next?.move_count)?previous:next;
+    const preserve=(previous:any,next:any)=>matchPath&&previous&&(this.data.queues[matchId!]?.length||this.data.conflicts[matchId!]||newerMatch(previous,next))?previous:next;
     const previous=this.data.responses[path];
     value=preserve(previous,value);
     this.repository.protectGame(id,this.state.selectedGameId,this.state.game?.version);
@@ -622,7 +627,7 @@ export class PortalStore {
     }
     for (const match of matches) {
       const saved = this.data.responses[`/matches/${encodeURIComponent(match.id)}`];
-      combined.set(match.id,saved && (this.data.queues[match.id]?.length || this.data.conflicts[match.id] || saved.move_count > match.move_count) ? saved : match);
+      combined.set(match.id,saved && (this.data.queues[match.id]?.length || this.data.conflicts[match.id] || newerMatch(saved,match)) ? saved : match);
     }
     const items = [...combined.values()].filter(match => !hidden.has(match.id)).sort((a,b) => matchRetentionPriority(b,this.turnIdentity())-matchRetentionPriority(a,this.turnIdentity()));
     this.patch({myMatches:items.map(match => this.decorate(match)!),cursors:{...this.state.cursors,myMatches:null}});
@@ -1137,7 +1142,7 @@ export class PortalStore {
     const valid = (value: number) => Number.isSafeInteger(value) && value >= 0;
     if (revision === this.attentionRequest && counts && valid(counts.matches) && valid(counts.feedback) &&
         [counts.approvals, counts.chats, counts.calls, counts.streak].every(value => value === undefined || valid(value))) {
-      this.patch({attentionCounts: counts});
+      if (!equal(counts,this.state.attentionCounts)) this.patch({attentionCounts: counts});
     }
   }
 
@@ -1172,7 +1177,12 @@ export class PortalStore {
       const notifications = pendingNotifications(more ? [...this.state.notifications, ...incoming] : incoming, this.state.baseUrl).filter(item => !this.dismissedNotificationIds.has(item.id));
       const complete = !more && !result.next_cursor;
       const acknowledged = pendingItems.length - incoming.length;
-      this.patch({notificationsReady: true, notifications, notificationCursor: result.next_cursor || null, unreadNotifications: complete || result.unread_count === undefined ? notifications.length : Math.max(notifications.length,result.unread_count-acknowledged)});
+      const notificationCursor = result.next_cursor || null;
+      const unreadNotifications = complete || result.unread_count === undefined ? notifications.length : Math.max(notifications.length,result.unread_count-acknowledged);
+      const unchanged = equal(notifications,this.state.notifications);
+      if (unchanged && this.state.notificationsReady && notificationCursor === this.state.notificationCursor &&
+          unreadNotifications === this.state.unreadNotifications) return;
+      this.patch({notificationsReady:true,notifications:unchanged?this.state.notifications:notifications,notificationCursor,unreadNotifications});
     })().finally(() => {if (this.notificationPromise === pending) this.notificationPromise = null;});
     this.notificationPromise = pending; return pending;
   }

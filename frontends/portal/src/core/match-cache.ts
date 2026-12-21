@@ -1,6 +1,14 @@
 import type {AccountData, Match} from './types';
 import {needsCloudSave, REMOVED_SAVED_MATCH} from './single-player';
 
+// Summaries and downloaded boards can arrive independently. Joining a seat
+// or timing out changes updated_at without advancing the move count.
+export function newerMatch(candidate: Match, other: Match | undefined): boolean {
+  if (!other) return false;
+  if (candidate.move_count !== other.move_count) return candidate.move_count > other.move_count;
+  return !!candidate.updated_at && !!other.updated_at && Date.parse(candidate.updated_at) > Date.parse(other.updated_at);
+}
+
 export function cachedMatchId(path: string): string | undefined {
   const id = /^\/(?:v2\/)?matches\/([^/?]+)(?:\/(?:moves|history))?(?:\?|$)/.exec(path)?.[1];
   if (!id) return;

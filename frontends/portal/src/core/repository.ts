@@ -1,5 +1,6 @@
 import {requestId} from './random-id';
 import {accountStorageKey,equal} from './account-data';
+import {newerMatch} from './match-cache';
 import {recordDiagnosticEvent} from './diagnostics';
 import * as storage from '../platform/storage';
 import {DeviceTurns,type TurnStorage} from './device-turns';
@@ -232,7 +233,7 @@ export class AccountRepository {
       const matchId = /^\/matches\/([^/]+)$/.exec(path)?.[1]; const previous = data.responses[path];
       // A slow poll cannot roll an accepted move backwards, and an ordinary GET
       // cannot replace the base beneath an unresolved durable action.
-      if (matchId && previous && (data.queues[matchId]?.length || data.conflicts[matchId] || previous.move_count > value?.move_count)) value=previous;
+      if (matchId && previous && (data.queues[matchId]?.length || data.conflicts[matchId] || newerMatch(previous,value))) value=previous;
       // Tabs and foreground/background downloads can start from different name
       // dictionaries. Merge while holding the shared storage lock so a later
       // writer cannot discard names another download has already persisted.

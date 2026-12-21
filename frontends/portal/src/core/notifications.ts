@@ -1,5 +1,20 @@
 import type {InAppNotification, Match} from './types';
 
+/** One history per signed-in session. Closing a banner leaves its inbox item
+ * unread, so remember every ID in a batch, including the ones we didn't show. */
+export class NotificationHistory {
+  private seen = new Set<string>();
+  private initialized = false;
+
+  observe(items: InAppNotification[], ready = false) {
+    const initial = !this.initialized;
+    const fresh = items.filter(item => !item.read_at && !this.seen.has(item.id));
+    for (const item of items) this.seen.add(item.id);
+    if (ready) this.initialized = true;
+    return {initial, fresh};
+  }
+}
+
 /** Match updates share one inbox row, including invitations and rematches. */
 export function notificationMatchKey(item: InAppNotification, baseUrl: string): string {
   if (item.match_id) return `match:${item.match_id}`;

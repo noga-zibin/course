@@ -41,7 +41,7 @@ import {useAutomaticPrompt} from './ui/AutomaticReports';
 import {portalBugReports,reportScope} from './core/bug-report-outbox';
 import {ErrorBoundary} from './ui/ErrorBoundary';
 import {readLocalUiTest} from './platform/legacy';
-import {chatReceipt,notificationIsForMatch,notificationTarget} from './core/notifications';
+import {chatReceipt,NotificationHistory,notificationIsForMatch,notificationTarget} from './core/notifications';
 import {useReadNotifications} from './ui/useReadNotifications';
 import {playerLink,matchInvitePath,inAppDestination,type PublicPage} from './core/links';
 import {callbackCode} from './platform/browser-login-protocol';
@@ -165,7 +165,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     return ()=>clearTimeout(timer);
   },[statusMessage,notifyStatus]);
   const [inbox,setInbox] = useState<boolean|null>(null), [notificationBanner,setNotificationBanner] = useState<InAppNotification|null>(null);
-  const observedNotifications = useRef<{scope:string; ids:Set<string>; initialized:boolean}>({scope:'',ids:new Set(),initialized:false});
+  const observedNotifications = useRef(new NotificationHistory());
   const [appSession,setAppSession] = useState('');
   const [pendingInvite,setPendingInvite]=useState(''),[invitePreview,setInvitePreview]=useState<any>(null);
   const navigation = useRef(0), acceptingInvite = useRef('');
@@ -410,7 +410,7 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
   };
   useEffect(() => {
     setInbox(false); setNotificationBanner(null);setCallInvite(null);
-    observedNotifications.current = {scope:JSON.stringify([p.baseUrl,p.account?.id]),ids:new Set(),initialized:false};
+    observedNotifications.current = new NotificationHistory();
   }, [p.baseUrl,p.account?.id]);
   useLiveUpdates(p, localOnly);
   useEffect(() => {
@@ -434,18 +434,13 @@ function PortalApp({toolbar,loginRequired,localOnly,openMatchChat,matchChatOpen,
     }, Infinity, 500);
   }, [screen,p.selectedMatch?.id,p.matchIndexReady,p.account?.id,p.accountGeneration,p.liveUpdates,p.actions,localOnly]);
   useEffect(() => {
-    const observed = observedNotifications.current;
-    const fresh = p.notifications.filter(item => !item.read_at && !observed.ids.has(item.id));
+    const {initial,fresh} = observedNotifications.current.observe(p.notifications,p.notificationsReady);
     const isCall=(item:InAppNotification)=>item.event==='audio'||item.event==='video';
     const ringing=fresh.find(item=>isCall(item)&&Date.now()-Date.parse(item.created_at)<180_000);
     if(ringing&&!call&&!incomingCall)setCallInvite({url:ringing.url,scope:chatScope,notificationId:ringing.id});
     const update=fresh.find(item=>!isCall(item) && item.event !== 'feedback' && !visitedMatchNotification(item));
-    if (observed.initialized && update) setNotificationBanner(update);
+    if (!initial && update) setNotificationBanner(update);
     else setNotificationBanner(current=>current&&!visitedMatchNotification(current)&&p.notifications.some(item=>item.id===current.id)?current:null);
-    // A deep link can load the match before the first inbox response.
-    // Only later arrivals should alert, even when the first inbox is empty.
-    if (p.notificationsReady) observed.initialized = true;
-    for (const item of p.notifications) observed.ids.add(item.id);
   }, [p.notifications,p.notificationsReady,visitedMatchNotification]);
   useEffect(() => {
     if (publicPage || matchMenuOpen || account || inbox || !p.notificationPrompt || p.notificationPromptReady || !notificationDelivery.status) return;
