@@ -143,6 +143,12 @@ test('short screens refit the complete board after rotation and resizing without
   await showFully(page.getByRole('button',{name:'Share match',exact:true}));
   await expect(page.getByTestId('match-code')).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('scrolled-match-details.png')});
+  // With How to play above Share, the six-move summary is now above
+  // the visible part of the drawer at its bottom scroll position.
+  const saved=page.getByTestId('portal-drawer').getByText('Saved in the cloud',{exact:true});
+  await showFully(saved);
+  await expect(page.getByTestId('match-details').getByText(/^6 moves/)).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('resized-match-save.png')});
   await ensureMatchMenuClosed(page);
   await expect(page.getByTestId('match-details')).toHaveCount(0);
   await expect(canvas).toHaveAttribute('viewBox','0 0 600 560');
