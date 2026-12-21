@@ -44,19 +44,26 @@ export function AutomaticSettings({base,account,shared}:{base:string;account:Acc
   const choice=local?.scope===scope?local:shared?.automatic?{scope,allowed:shared.automatic.startsWith('allow:')}:null;
   const standalone=shared===undefined;
   const [failed,setFailed]=useState(false);
+  const [retry,setRetry]=useState(0);
   useEffect(()=>{
     let active=true;
     const unsubscribe=observeAutomaticChoice((changed,allowed)=>{
       if(changed!==scope)return;
       active=false; // Ignore an older storage read that is still pending.
+      setFailed(false);
       setChoice({scope,allowed});
     });
     if(standalone)void automaticChoice(scope,client).then(allowed=>{
-      if(active&&allowed!==null)setChoice({scope,allowed});
+      if(!active)return;
+      setFailed(false);
+      if(allowed!==null)setChoice({scope,allowed});
     }).catch(()=>{if(active)setFailed(true);});
     return ()=>{active=false;unsubscribe();};
-  },[scope,standalone]);
-  if(!choice)return failed?<Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>:null;
+  },[scope,standalone,retry]);
+  if(!choice)return failed&&standalone?<View style={{gap:8}}>
+    <Notice error>{copyText('Could not access AI preferences. Please try again.')}</Notice>
+    <Button compact secondary onPress={()=>{setFailed(false);setRetry(n=>n+1);}}>{copyText('Try again')}</Button>
+  </View>:null;
   return <View style={{gap:8}}>
     <Title small>{copyText('Automatic error reports')}</Title>
     <Copy small>{copyText('Share technical errors with OpenAI for debugging. Turning this off also clears queued automatic reports.')}</Copy>

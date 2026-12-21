@@ -242,16 +242,23 @@ for(const fault of ['read','save']){
     const error=page.getByText('Could not access AI preferences. Please try again.',{exact:true});
     const disable=page.getByRole('button',{name:'Turn off automatic reports',exact:true});
     const enable=page.getByRole('button',{name:'Allow automatic reports',exact:true});
+    const saved=()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem(
+      'buildplay.automatic-consent.v1.'+JSON.stringify([location.origin,null])));
     await page.goto('/portal?visual-case=platform-edge-guest-reports&fault='+fault)
       .then(()=>(fault==='read'?error:disable).waitFor());
     if(fault==='read'){
       await expect(error).toBeInViewport({ratio:1});
       await expect(disable.or(enable)).toHaveCount(0);
+      const retry=page.getByRole('button',{name:'Try again',exact:true});
+      await expect(retry).toBeInViewport({ratio:1});
       await page.screenshot({path:info.outputPath('guest-reports-read-error.png')});
+      await retry.click();
+      await expect(enable).toBeInViewport({ratio:1});
+      await expect(error.or(retry)).toHaveCount(0);
+      expect(await saved()).toBe('deny');
+      await page.screenshot({path:info.outputPath('guest-reports-read-recovered.png')});
       return;
     }
-    const saved=()=>page.evaluate(()=>(window as any).BuildPlayStorage.getItem(
-      'buildplay.automatic-consent.v1.'+JSON.stringify([location.origin,null])));
     await disable.click();
     await expect(error).toBeInViewport({ratio:1});
     await expect(disable).toBeEnabled();

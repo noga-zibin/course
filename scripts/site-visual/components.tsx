@@ -436,7 +436,7 @@ import {NotificationPreferences,NotificationInbox} from './src/ui/Notifications'
 import {Analytics} from './src/ui/Analytics';
 
 // Exercise the real guest consent flow against the shared browser adapter.
-// Seed the previous choice before mounting and reject only its first update.
+// Seed the previous choice before mounting and reject one read or write.
 function GuestReportSettings({base}){
   const [ready,setReady]=React.useState(false);
   React.useEffect(()=>{
@@ -444,23 +444,24 @@ function GuestReportSettings({base}){
     const key='buildplay.automatic-consent.v1.'+JSON.stringify([base,null]);
     const {getItem,setItem}=storage;
     let active=true;
-    if(new URLSearchParams(location.search).get('fault')==='read'){
-      storage.getItem=async name=>{
-        if(name===key)throw new Error('Cannot read guest preferences');
-        return getItem(name);
-      };
-      setReady(true);
-    }else{
-      void setItem(key,'allow:visual').then(()=>{
-        if(!active)return;
+    const failRead=new URLSearchParams(location.search).get('fault')==='read';
+    void setItem(key,failRead?'deny':'allow:visual').then(()=>{
+      if(!active)return;
+      if(failRead){
+        storage.getItem=async name=>{
+          if(name!==key)return getItem(name);
+          storage.getItem=getItem;
+          throw new Error('Cannot read guest preferences');
+        };
+      }else{
         storage.setItem=async(name,value)=>{
           if(name!==key)return setItem(name,value);
           storage.setItem=setItem;
           throw new Error('Cannot save guest preferences');
         };
-        setReady(true);
-      });
-    }
+      }
+      setReady(true);
+    });
     return ()=>{active=false;storage.getItem=getItem;storage.setItem=setItem;};
   },[base]);
   return ready?<AutomaticSettings base={base} account={null}/>:null;
