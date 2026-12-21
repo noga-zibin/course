@@ -278,6 +278,15 @@ export default function Paired(){
           for(let tries=0;globalThis.reviewPageLoaded!==page&&tries<150;tries++)await delay(100);
           if(globalThis.reviewPageLoaded!==page)throw Error('Reader did not load '+page);
         }
+        if(key==='shop+Manage equipped items'){
+          await waitForLayout(()=>registered('Hide equipped items'),'expanded equipped items');
+        }
+        // These layouts can arrive before their rating text, reaction
+        // animations and store labels reach the native compositor. Start the
+        // settle interval only after that render has had a frame to paint.
+        if(Platform.OS!=='web'&&['platform-edge-stakes','platform-reactions','shop+Manage equipped items'].includes(key)){
+          await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+        }
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);
         // Let native scroll indicators finish fading after programmatic edits
         // and wait for the game to fit itself to the measured stage.
@@ -285,7 +294,7 @@ export default function Paired(){
         // A busy simulator can acknowledge edits while the loader is still
         // on screen, particularly when dismissing the consent sheet.
         if(Platform.OS==='ios')await delay(state.startsWith('build')?2200:
-          state.startsWith('platform-chat-')||state.startsWith('calls')||['messages','thread','group','contacts'].includes(state)||
+          state.startsWith('platform-chat-')||state.startsWith('calls')||key==='platform-edge-stakes'||['messages','thread','group','contacts'].includes(state)||
           commands.includes('game-vote-down')||commands.includes('Select all')?1250:200);
       }catch(error){failure=String(error);}
       const {width,height}=Dimensions.get('window');

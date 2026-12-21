@@ -212,6 +212,8 @@ final class ChatTests: XCTestCase {
         let title = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS[c] %@", "a8888f08")).firstMatch
         require(title, timeout: 90)
-        capture("07-audio-viewer", settle: 4)
+        // AVKit briefly shows the elapsed-time bubble for this one-second
+        // clip, even after the waveform and filename are already visible.
+        capture("07-audio-viewer", settle: 7)
     }
 }
