@@ -1,14 +1,7 @@
 appId: ${APP_ID}
 ---
-# Launch once after XCTest is ready. Wait for the conversation below
-# instead of sleeping and capturing an unverified startup frame.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          stopApp: false
-          permissions: {}
+# On iOS device.sh already launched the app with simctl. Check the live
+# conversation below without asking Maestro to launch it a second time.
 - runFlow:
     when:
       platform: Android

@@ -12,6 +12,13 @@ case "$DEVICE" in
       exec bash scripts/chat-visual/ios/run.sh "$device"
     fi
     app_id=edu.columbia.gameportal.starter
+    # Start the fresh fixture once, independently of Maestro's launch command.
+    # The flow still requires the conversation and both days before capture.
+    if ! xcrun simctl launch "$device" "$app_id"; then
+      echo "::error::Simulator failed to launch the chat fixture before Maestro"
+      xcrun simctl io "$device" screenshot "$GITHUB_WORKSPACE/shots/failure.png" || true
+      exit 1
+    fi
     ;;
   pixel*)
     device=emulator-5554
