@@ -884,6 +884,11 @@ test('a genuinely finished local draw stays translated offline in detail and mat
   expect(localeWrites).toBe(0);
   await expect(page.getByText('Failed to fetch',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Cerrar diálogo',exact:true}).click();
+  // The same nine marks can hide the change of language in layout samples.
+  for(const name of [sharedCopy['Play again'].es,sharedCopy['Share match'].es]){
+    await expect(page.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.screenshot({path:info.outputPath('offline-spanish-finish.png')});
   await ensureMatchMenuOpen(page);
   const outcome=page.getByTestId('match-outcome');
   await expect(outcome).toHaveText('Empate');

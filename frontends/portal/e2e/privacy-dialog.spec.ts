@@ -55,7 +55,7 @@ test('Privacy opens from the bottom of the profile and preserves the profile dra
   expect(page.url()).toBe(before);expect(errors).toEqual([]);
 });
 
-test('players can read Privacy offline from the translated account dialog',async({page,context,request})=>{
+test('players can read Privacy offline from the translated account dialog',async({page,context,request},info)=>{
   await stubAccountCatalog(context);
   const player=await createUser(request,'Camille Martin');
   await loginAs(page,player);
@@ -78,15 +78,19 @@ test('players can read Privacy offline from the translated account dialog',async
   const content=page.getByTestId('privacy-policy-content');
   await expect(page.getByRole('heading',{name:(copy as Record<string,Record<string,string>>)['Privacy Policy for BuildPlay'].fr,exact:true})).toBeVisible();
   const phrases=copy as Record<string,Record<string,string>>;
-  for(const source of ['How we use it',retention]){
+  const sharing=policy.blocks.find(block=>block.text.startsWith('BuildPlay asks separately'))!.text;
+  for(const source of ['How we use it',sharing,retention]){
     const section=content.getByText(phrases[source].fr,{exact:true});
     await showFully(section);
+    if(source===sharing)await page.screenshot({path:info.outputPath('offline-french-sharing.png')});
   }
   const footer=policy.blocks.find(block=>block.kind==='footer')!.text;
   await showFully(content.getByText(phrases[footer]?.fr||footer,{exact:true}));
   await page.getByRole('button',{name:copy['Close dialog'].fr,exact:true}).last().click();
   await expect(content).toHaveCount(0);
   await expect(page.getByRole('button',{name:copy.Privacy.fr,exact:true})).toBeVisible();
+  await expect(privacy).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('offline-french-account-return.png')});
   await page.getByRole('button',{name:copy['Close dialog'].fr,exact:true}).click();
   await expect(page.getByRole('button',{name:copy.Privacy.fr,exact:true})).toHaveCount(0);
 });

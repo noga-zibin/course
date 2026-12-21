@@ -123,19 +123,23 @@ test('a saved request and its confirmation remain isolated to the selected accou
   expect((await profile(request,alice)).deletion_scheduled_at).toBeNull();
 });
 
-test('the translated profile confirmation can be dismissed without a deletion request',async({page,request})=>{
+test('the translated profile confirmation can be dismissed without a deletion request',async({page,request},info)=>{
   const user=await createUser(request,'نور أحمد');await loginAs(page,user);await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   const dialog=await openAccount(page);await dialog.getByRole('button').filter({hasText:'العربية'}).last().click();
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
   const confirmation=dialog.getByTestId('account-deletion-confirmation');
-  await dialog.getByRole('button',{name:copy['Request account deletion'].ar,exact:true}).click()
+  const requestDeletion=dialog.getByRole('button',{name:copy['Request account deletion'].ar,exact:true});
+  await requestDeletion.click()
     .then(()=>confirmation.evaluate(element=>element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})));
   await expect(confirmation).toBeInViewport({ratio:1});
   await expect(confirmation.getByRole('button',{name:copy['Confirm account deletion'].ar,exact:true})).toBeInViewport({ratio:1});
   const keepAccount=confirmation.getByRole('button',{name:copy['Keep my account'].ar,exact:true});
   await expect(keepAccount).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('arabic-deletion-confirmation.png')});
   await keepAccount.click();
   await expect(confirmation).toHaveCount(0);
+  await centerPanel(requestDeletion);
+  await page.screenshot({path:info.outputPath('arabic-account-kept.png')});
   const switches=dialog.getByRole('switch');
   await expect(switches).toHaveCount(2);
   for(const control of await switches.all()){
