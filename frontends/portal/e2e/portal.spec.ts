@@ -524,11 +524,18 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   expect(footerBounds!.y+footerBounds!.height).toBeGreaterThan(627);
 
   const remotePlay=page.getByTestId('history-play');
+  const progress=page.getByTestId('walkthrough-move-progress');
+  const skip=page.getByTestId('walkthrough-skip-explanation');
+  // Enter autoplay at half speed to leave time to pause on the third mark.
+  const speeds=[2,0.5,1];
+  await expect(caption).toHaveText('Make a line of three.');
   await next.click().then(()=>painted(0));
   for(const [index,text] of captions.slice(0,3).entries()){
     // Caption first, on the pre-move position; Next plays its move.
     await expect(caption).toHaveText(text!);
+    await expect(caption).toBeInViewport({ratio:1});
     await expect.poll(()=>body.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
+    await page.screenshot({path:info.outputPath(`walkthrough-caption-${index+1}.png`)});
     if(index===2){
       // Pause before the gallery captures the click. Otherwise the next
       // automatic move can start while the third mark is being recorded.
@@ -538,23 +545,37 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
     }else{
       await next.click().then(()=>painted(index+1));
     }
-    await expect(page.getByTestId('walkthrough-move-progress')).toHaveText(`Move ${index+1} of 7`);
+    await expect(progress).toHaveText(`Move ${index+1} of 7`);
     await expect(page.getByTestId('walkthrough-speed-0.5')).toBeVisible();
-    await expect(page.getByTestId('walkthrough-skip-explanation')).toBeVisible();
+    await expect(skip).toBeVisible();
+    await expect(skip).toBeInViewport({ratio:1});
+    const speed=page.getByTestId(`walkthrough-speed-${speeds[index]}`);
+    await speed.click();
+    await expect(speed).toHaveAttribute('aria-pressed','true');
+    await expect(progress).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath(`walkthrough-move-${index+1}.png`)});
     if(index<2)await next.click().then(()=>painted(index+1));
   }
   await remotePlay.click().then(()=>expect(remotePlay).toHaveAccessibleName('Pause history'));
-  await expect(page.getByTestId('walkthrough-move-progress')).toHaveText('Move 6 of 7',{timeout:30000}).then(()=>painted(6));
+  // The last silent board still shows Pause during its playback hold.
+  await expect(progress).toHaveText('Move 6 of 7',{timeout:30000})
+    .then(()=>painted(6)).then(()=>expect(remotePlay).toHaveCount(0));
+  await expect(next).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('walkthrough-silent-end.png')});
   await next.click();await expect(caption).toHaveText(captions[6]!);
+  await expect(caption).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('walkthrough-winning-caption.png')});
   await next.click().then(()=>painted(7));await expect(caption).toHaveText('Match finished');
-  await expect(page.getByTestId('walkthrough-begin-play')).toBeVisible();
-  await expect(page.getByTestId('walkthrough-exit-end')).toBeVisible();
-  await expect(page.getByTestId('walkthrough-replay')).toBeVisible();
+  const replay=page.getByTestId('walkthrough-replay');
+  for(const action of [page.getByTestId('walkthrough-begin-play'),page.getByTestId('walkthrough-exit-end'),replay]){
+    await expect(action).toBeVisible();
+    await expect(action).toBeInViewport({ratio:1});
+  }
   await page.screenshot({path:info.outputPath('walkthrough-end.png')});
   await page.getByTestId('walkthrough-back').click().then(()=>painted(6));await expect(caption).toHaveText(captions[6]!);
   await page.getByTestId('walkthrough-back').click().then(()=>painted(6));
   await page.getByTestId('history-start').click().then(()=>painted(2));await expect(caption).toHaveText(captions[2]!);
-  await next.click().then(()=>page.getByTestId('walkthrough-skip-explanation').click()).then(()=>painted(6));
+  await next.click().then(()=>skip.click()).then(()=>painted(6));
   await expect(caption).toHaveText(captions[6]!);
   await page.setViewportSize({width:900,height:600});
   await expect(body).toHaveCount(0);
@@ -567,9 +588,26 @@ test('walkthrough remote autoplays silent moves and waits before the winning mov
   await next.click().then(()=>painted(7));
   await expect(caption).toHaveText('Match finished');
   await expect(caption).toBeInViewport({ratio:1});
+  await replay.click().then(()=>painted(0));
+  await expect(caption).toHaveText('Make a line of three.');
+  await expect(page.getByTestId('walkthrough-back')).toBeDisabled();
+  await page.screenshot({path:info.outputPath('walkthrough-restarted.png')});
+  // Follow the chapter skips on replay, including the silent replies.
+  await next.click().then(()=>painted(0));
+  for(const [index,text] of captions.slice(0,3).entries()){
+    await expect(caption).toHaveText(text!);
+    await next.click().then(()=>skip.click()).then(()=>painted(index===2?6:index+1));
+  }
+  await expect(caption).toHaveText(captions[6]!);
+  await next.click().then(()=>painted(7));
+  await expect(caption).toHaveText('Match finished');
   await page.getByTestId('walkthrough-begin-play').click();
-  await expect(page.getByTestId('play-mode-section')).toBeInViewport();
-  await expect(page.getByTestId('play-computer')).toBeVisible();
+  await expect(page.getByTestId('play-mode-section')).toBeInViewport({ratio:1});
+  for(const mode of ['computer','online','pass','random']){
+    const card=page.getByTestId('play-'+mode);
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('button')).toBeInViewport({ratio:1});
+  }
   await page.screenshot({path:info.outputPath('walkthrough-begin-play.png')});
 });
 
@@ -1178,6 +1216,12 @@ test('Daily Challenge lets players learn and practice before reserving the ranke
   await expect(page.getByTestId('history-play')).toHaveCount(0);
   await showFully(next);
   await expect(next).toBeEnabled();
+  // Centering the mark on desktop scrolls the entire remote out of view.
+  // Keep both views even when the layout samples are close.
+  await expect(progress).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('walkthrough-skip-explanation')).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('walkthrough-speed-1')).toHaveAttribute('aria-pressed','true');
+  await page.screenshot({path:info.outputPath('daily-walkthrough-controls.png')});
   await showFully(stage.getByRole('img',{name:'X',exact:true}));
   await page.screenshot({path:info.outputPath('daily-walkthrough-first-move.png')});
   await showFully(page.getByTestId('walkthrough-exit'));
