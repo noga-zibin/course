@@ -139,6 +139,8 @@ export default function Paired(){
         if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');
         if(state==='platform-edge-analytics')await waitForLayout(
           ()=>chartReady&&registered('Zoom in'),'populated analytics graph');
+        if(state==='platform-edge-download')await waitForLayout(
+          ()=>registered('game-detail-walkthrough')&&registered('Play against the computer'),'offline game controls');
         if(state==='record'){
           await waitForLayout(()=>['first-match','first-win','five-wins'].every(id=>
             badges.has(id)&&registered('pass-tier-'+id)),'earned, claimable and locked badges');
@@ -300,10 +302,14 @@ export default function Paired(){
         if(key==='shop+Manage equipped items'){
           await waitForLayout(()=>registered('Hide equipped items'),'expanded equipped items');
         }
+        if(key==='shop-partial+More+Collections'){
+          await waitForLayout(()=>registered('Try complete look')&&!registered('Close dialog'),'partial collection cards');
+        }
         // These layouts can arrive before their rating text, reaction
         // animations and store labels reach the native compositor. Start the
         // settle interval only after that render has had a frame to paint.
-        if(Platform.OS!=='web'&&['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions','shop+Manage equipped items'].includes(key)){
+        if(Platform.OS!=='web'&&['ready','platform-edge-analytics','platform-edge-stakes','platform-reactions',
+          'shop+Manage equipped items','platform-edge-download','shop-partial+More+Collections'].includes(key)){
           await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
         }
         await delay(state.startsWith('reader-')?900:state==='tutorial'?1500:420);

@@ -276,6 +276,20 @@ def test_rerun_selects_evidence_by_creation_time_not_id():
         archives.newest(reports, 'visual-tablet')
 
 
+@pytest.mark.parametrize('key', ['platform-edge-download', 'shop-partial+More+Collections'])
+def test_ios_header_alone_cannot_confirm_loaded_cards(key):
+    module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
+    notice = module_from_spec(module)
+    module.loader.exec_module(notice)
+    for size, (_, _, width, height, scale, _) in screens.LAYOUTS.items():
+        path = screens.ROOT / 'approved' / size / 'ios' / (screens.slug(key)+'.webp')
+        with Image.open(path) as image:
+            full = image.resize((width*scale, height*scale))
+            assert not notice.stale_chat_frame(key, full), path
+            full.paste('#10141f', (0, 180*scale, full.width, full.height-60*scale))
+            assert notice.stale_chat_frame(key, full), path
+
+
 def test_ios_achievements_requires_painted_progress():
     module = spec_from_file_location("notice", ROOT / "scripts/paired-visual/notice.py")
     notice = module_from_spec(module)

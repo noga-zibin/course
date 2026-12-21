@@ -20,6 +20,14 @@ def picker_error(image, split=True):
 
 
 def stale_chat_frame(key, image):
+    if key in ('platform-edge-download', 'shop-partial+More+Collections'):
+        # A stalled simulator can still show just a game description or
+        # Store loading label after the controls have mounted in React.
+        # Check below the heading, away from system bars and window handles.
+        scale = 3 if image.width == 1179 else 2 if image.width in (1640, 2752) else 1
+        body = image.crop((0, 200*scale, image.width, 700*scale)).convert('L')
+        low, high = body.getextrema()
+        return high-low <= 32
     if key.startswith('platform-edge-rating+game-vote-down') or key == 'platform-saved-bulk+Select+Select all':
         # The simulator can still show the rating prompt or an unchecked
         # match after React has registered the updated controls. Look for
