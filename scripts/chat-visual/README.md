@@ -46,6 +46,12 @@ In **chat-review** read `review.json` and inspect the paired sheets, full-resolu
 
 For a failed direct XCTest walkthrough, check `shots/xctest-errors.log` in the device artifact for assertion errors while the paired inventory runs. An empty file means no matching error line was found. Check the completed job log for the full failure. A teardown image (`failure.png`) cannot replace a named checkpoint.
 
+If XCTest interrupts a screenshot request, the driver can collect later
+checkpoints from the same foreground session during teardown. Look for
+`Screenshot interrupted at` in the error log. The interrupted frame stays
+missing and the run still fails. The driver never repeats the interrupted
+step or resumes past a failed UI action.
+
 The standalone Pixel keyboard capture has three reviewed Android navigation renderings. The bottom 42 rows must exactly match the complete system bar in `pixel-02-keyboard.png` under `approved/`, `approved/dark-navigation/` or `approved/dark-navigation-2/`. The second dark rendering from run 50649261118 differs by one red level on the four raw system icons. The chat and keyboard always use the primary reference. When reviewing a new color, verify the raw system bar bounds and all four icons. Keep the alternate captures intact for inspection.
 
 Use `06-video-controls.png` in the raw iOS artifacts to review the transport controls after tapping the video. The disposable iOS bundle exposes `chat-video-ended` on the player after its real `playToEnd` event. Each frame of the clip is identical, so a still image alone cannot establish that playback finished. Both chat checks require the timeline in the controls frame on every iOS device they capture. The separate `06-video-viewer.png` comparison checks the decoded frame.

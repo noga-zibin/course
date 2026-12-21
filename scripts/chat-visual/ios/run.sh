@@ -55,7 +55,7 @@ xcodebuild test-without-building -xctestrun "${plans[0]}" -destination "$destina
 if (( status != 0 )); then
   # The job log stays unavailable while the paired inventory runs. Ship
   # just the test errors with the frames, even if attachment export fails.
-  grep -E 'ChatTests\.swift:[0-9]+(:[0-9]+)?: error:|error: -\[ChatTests\.ChatTests testConversation\]' \
+  grep -E 'ChatTests\.swift:[0-9]+(:[0-9]+)?: error:|error: -\[ChatTests\.ChatTests testConversation\]|Screenshot interrupted at |Screenshot request failed for ' \
     "$work/xctest.log" > shots/xctest-errors.log || true
   # The fixture copies the WAV only inside the native file button handler.
   # Distinguish an unhandled touch from a failed handoff without changing

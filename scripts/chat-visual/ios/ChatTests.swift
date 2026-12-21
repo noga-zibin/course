@@ -91,6 +91,18 @@ final class ChatTests: XCTestCase {
         }
     }
 
+    // A screenshot service timeout can terminate the test method even with
+    // continueAfterFailure enabled. Arm recovery only around that RPC, never
+    // around an action, assertion, image check or attachment export.
+    private var requestingFrame: String?
+
+    private func requestFrame(_ name: String) -> XCUIScreenshot {
+        requestingFrame = name
+        let image = XCUIScreen.main.screenshot()
+        requestingFrame = nil
+        return image
+    }
+
     // Save the full screen including the keyboard, safe areas and OS players.
     // A plain PNG attachment avoids recompression by XCTest.
     private func capture(_ name: String, settle: TimeInterval = 0.65) {
@@ -102,12 +114,12 @@ final class ChatTests: XCTestCase {
             let failures = testRun?.totalFailureCount
             let previous = continueAfterFailure
             continueAfterFailure = true
-            var image = XCUIScreen.main.screenshot()
+            var image = requestFrame(name)
             for attempt in 1...3 {
                 guard testRun?.totalFailureCount == failures, bannerCoversChat(image, name) else { break }
                 print("Waiting for iOS notification to clear at \(name), attempt \(attempt)")
                 Thread.sleep(forTimeInterval: 3)
-                image = XCUIScreen.main.screenshot()
+                image = requestFrame(name)
             }
             continueAfterFailure = previous
             guard testRun?.totalFailureCount == failures else {
@@ -162,13 +174,36 @@ final class ChatTests: XCTestCase {
 
     func testConversation() {
         continueAfterFailure = false
+        // Each step ends with its only capture. Consume the step before
+        // invoking it so an interrupted request cannot replay any gesture.
+        var steps = [
+            openHistory, typeReply, sendReply, previewPhoto, sendPhoto, viewPhoto,
+            sendVideo, viewVideo, showVideoControls, sendAudio, extendHistory,
+            scrollToStart, showEmoji, openAudio
+        ].makeIterator()
+        func advance() {
+            while let step = steps.next() { step() }
+        }
         addTeardownBlock { [self] in
+            let interrupted = requestingFrame
             // hasSucceeded is still false until XCTest finishes teardown.
             if let run = testRun, run.totalFailureCount > 0 {
                 capture("failure", settle: 0)
                 print(app.debugDescription)
+                // 50828302280 went directly from the 09-scroll timeout to
+                // teardown. Preserve the failure and leave that frame absent.
+                // Collect later evidence once, only in the same live session.
+                if let name = interrupted, app.state == .runningForeground {
+                    continueAfterFailure = false
+                    print("Screenshot interrupted at \(name), continuing with later checkpoints")
+                    advance()
+                }
             }
         }
+        advance()
+    }
+
+    private func openHistory() {
         // run.sh already launched this installation. Don't let activate()
         // silently start a replacement if the fixture crashed during setup.
         let state = app.state
@@ -193,7 +228,9 @@ final class ChatTests: XCTestCase {
         history()
         inbox("Good morning")
         capture("01-history")
+    }
 
+    private func typeReply() {
         tap(message)
         // On a cold simulator the first tap can be lost. Only restore
         // focus if both the app and iOS still report a closed keyboard.
@@ -204,7 +241,7 @@ final class ChatTests: XCTestCase {
             tap(message)
         }
         require(opened)
-        let keyboard = require(app.keyboards.firstMatch)
+        require(app.keyboards.firstMatch)
         message.typeText("T")
         // A cold keyboard can acknowledge the first character while the
         // keys are still shifted. Leave time for the case change before
@@ -216,6 +253,11 @@ final class ChatTests: XCTestCase {
         let send = require(element("chat-composer-send"))
         XCTAssertEqual(send.label, "Send")
         capture("02-keyboard", settle: 1.5)
+    }
+
+    private func sendReply() {
+        let keyboard = require(app.keyboards.firstMatch)
+        let send = require(element("chat-composer-send"))
         for control in [message, send] {
             print("Composer \(control.frame) above keyboard \(keyboard.frame)")
             XCTAssertTrue(control.isHittable)
@@ -230,39 +272,61 @@ final class ChatTests: XCTestCase {
         XCTAssertLessThanOrEqual(reply.frame.maxY, message.frame.minY)
         inbox("Typing a reply")
         capture("03-sent")
+    }
 
+    private func previewPhoto() {
         stage()
         // The draft mounts while Menu can still show its pressed background.
         let menu = require(element("Menu"))
         XCTAssertTrue(menu.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         capture("04-preview", settle: 2.2)
-        let photo = sendAttachment("Open photo", preview: "Photo")
+    }
+
+    private func sendPhoto() {
+        sendAttachment("Open photo", preview: "Photo")
         capture("05-photo")
-        tap(photo)
+    }
+
+    private func viewPhoto() {
+        tap(element("Open photo", in: transcript))
         require(element("Close dialog"))
         require(element("chat-photo-ready"))
         capture("05-photo-viewer")
+    }
+
+    private func sendVideo() {
         tap(element("Close dialog"))
 
         stage()
-        let video = sendAttachment("chat-open-video", preview: "Video")
+        sendAttachment("chat-open-video", preview: "Video")
         capture("06-video")
-        tap(video)
+    }
+
+    private func viewVideo() {
+        tap(element("chat-open-video", in: transcript))
         // AVKit startup can stall the iPad accessibility snapshot for
         // over 45 seconds. Give the existing combined deadline to the
         // actual playback milestone, then check its dialog before capture.
         require(element("chat-video-ended"), timeout: 90)
         XCTAssertTrue(app.buttons["Close dialog"].firstMatch.isHittable)
         capture("06-video-viewer")
+    }
+
+    private func showVideoControls() {
         point(0.50, 0.41).tap()
         capture("06-video-controls")
+    }
+
+    private func sendAudio() {
         tap(element("Close dialog"))
 
         stage()
         let audio = sendAttachment("chat-open-file", preview: "tone.wav")
         XCTAssertEqual(audio.label, "tone.wav")
         capture("07-audio")
+    }
 
+    private func extendHistory() {
         tap(element("Menu"))
         let last = require(element("Scroll message 30", in: transcript))
         inbox("Scroll message 30")
@@ -274,6 +338,10 @@ final class ChatTests: XCTestCase {
         let first = element("Hi from yesterday", in: transcript)
         XCTAssertFalse(first.exists && first.frame.intersects(transcript.frame))
         capture("08-long")
+    }
+
+    private func scrollToStart() {
+        let first = element("Hi from yesterday", in: transcript)
         for _ in 0..<8 {
             if first.exists && first.frame.minY >= transcript.frame.minY { break }
             transcript.swipeDown(velocity: .fast)
@@ -282,6 +350,9 @@ final class ChatTests: XCTestCase {
         history()
         // History can be in place while the iOS scroll indicator is fading.
         capture("09-scroll", settle: 2.2)
+    }
+
+    private func showEmoji() {
         tap(element("chat-emoji-closed"))
         let emoji = require(element("chat-emoji-open"))
         require(element("🐶"))
@@ -289,6 +360,9 @@ final class ChatTests: XCTestCase {
         // the release of the button. Capture only its resting state.
         XCTAssertTrue(emoji.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         capture("10-emoji", settle: 2.2)
+    }
+
+    private func openAudio() {
         tap(element("chat-emoji-open"))
         // Send from history and let the app reveal the new message.
         // A swipe here could mask a missing scroll after Send.
@@ -313,6 +387,7 @@ final class ChatTests: XCTestCase {
         let attachment = visible[0]
         XCTAssertTrue(attachment.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         XCTAssertEqual(attachment.label, "tone.wav")
+        let last = require(element("Scroll message 30", in: transcript))
         XCTAssertGreaterThanOrEqual(attachment.frame.minY, last.frame.maxY)
         XCTAssertLessThanOrEqual(attachment.frame.maxY, message.frame.minY)
         // UIKit can expose the final accessibility frame while the scroll

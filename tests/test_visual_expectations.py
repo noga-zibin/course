@@ -80,6 +80,15 @@ def test_xctest_preserves_the_complete_chat_journey():
     assert re.search(r'if let run = testRun, run\.totalFailureCount > 0 \{\s*capture\("failure", settle: 0\)', swift)
     stages = re.findall(r'^\s*- takeScreenshot: (\S+)$', flow, re.M)
     assert re.findall(r'^\s*capture\("([^"]+)"', swift, re.M) == ["failure", *stages]
+    # A screenshot RPC can jump directly to teardown. Verify the order in
+    # which the driver invokes steps, and that resuming at the next step
+    # cannot skip assertions or gestures after the interrupted request.
+    order = swift.split("var steps = [", 1)[1].split("].makeIterator()", 1)[0]
+    steps = re.findall(r'\w+', order)
+    assert len(steps) == len(set(steps)) == len(stages)
+    for step, stage in zip(steps, stages):
+        body = swift.split(f"private func {step}() {{", 1)[1].split("\n    }", 1)[0]
+        assert body.strip().splitlines()[-1].strip().startswith(f'capture("{stage}"')
     assert "keyboard.frame.minY" in swift and "app.frame.contains(control.frame)" in swift
     assert "XCUIScreen.main.screenshot()" in swift
 
