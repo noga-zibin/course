@@ -83,6 +83,26 @@ def test_case_trace_binds_requests_independently_of_final_assertion(draft, cases
     assert not failed["ok"] and failed["failed_requests_hash"] == expected
 
 
+def test_edge_action_identity_includes_setup_queries_actor_and_move(draft, cases):
+    prefix = "yield {move:{cell:4}};"
+
+    def run(script):
+        cases[2]["script"] = script + "return true;"
+        return verify(draft, CHECKLIST, cases)
+
+    accepted = run(prefix + "yield {reject:{cell:0}};")
+    assert not accepted["ok"]
+    key = accepted["accepted_rejection_key"]
+    assert run(prefix + "yield {move:{cell:0}};")["evidence"][2]["target_key"] == key
+    assert run(prefix + "yield {move:{cell:1}};")["evidence"][2]["target_key"] != key
+    assert run(prefix + "yield {view_for:null};yield {move:{cell:0}};")["evidence"][2]["target_key"] != key
+    assert run("yield {move:{cell:3}};yield {move:{cell:0}};")["evidence"][2]["target_key"] != key
+    other = run(prefix + "yield {reject:{cell:0},seat:0};yield {move:{cell:0}};")
+    assert len(other["evidence"][2]["rejection_keys"]) == 1
+    assert key not in other["evidence"][2]["rejection_keys"]
+    assert other["evidence"][2]["target_key"] != key
+
+
 def test_terminal_replay_rejects_a_diverted_balance_even_when_totals_match(draft, cases):
     draft["server_code"] = draft["server_code"].replace(
         "payouts:payout(s,ctx)", "payouts:{[ctx.players[1].id]:ctx.pot}")

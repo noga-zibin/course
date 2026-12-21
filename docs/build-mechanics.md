@@ -105,7 +105,13 @@ It can check visibility and forced transitions on a disposable copy. It has
 no publication authority. The independent review still runs on the completed candidate.
 Testers can apply a common literal correction to multiple setups flagged by the
 reviewer. The reviewer receives the originals. For a disputed expectation the
-host accepts only exact edits with the same recorded requests. A late test repair
+host accepts only exact edits with the same recorded requests. One exception
+applies when a reviewer disputes a rejected edge action and the host sees that
+the repaired rules now accept it. The prior rejection, the failed replay and
+the new final move must match on all preceding requests, actor, move number
+and action. An independent tester checks the effect. The UI must play the move
+and the final reviewer compares the original and replacement cases. Existing
+game revisions cannot use this exception. A late test repair
 can be checked from the failing case onward to diagnose the next error.
 Only a successful complete replay supplies acceptance evidence.
 For 12 or more mechanics, up to two isolated testers can draft separate sections

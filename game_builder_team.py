@@ -123,6 +123,10 @@ normal play. Use the full seeded walkthrough and play scenarios for normal play 
 If a rules defect is also asserted as correct by a test, choose repair=rules and put
 those exact 1-based case numbers in wrong_expectations. Cite the incorrect and correct
 expectations in findings. Use wrong_expectations only for unchanged setup and moves.
+For an edge case that wrongly expects a legal move to be rejected, put its number
+in wrong_expectations. Cite the precise action and outcome and request evidence for
+the legal continuation and any remaining illegal alternative in additional_tests.
+For a negative case whose final action becomes legal use invalid_paths instead.
 If the repair itself makes a previously tested action or setup illegal, list the affected
 1-based case numbers in invalid_paths instead, with repair=rules. Identify exactly why
 each sequence will no longer be legal, including related cases. Require the same decision
@@ -934,21 +938,33 @@ The host rejoins paragraphs and restores unchanged text. Keep empty arrays empty
                               rebuild=self.invalid_paths)
             self.invalid_paths.clear()
             return self.results[False][1]
+        newly_legal = None
         if disputed:
             if disputed["rules"] == rules or disputed["case"] != digest(case):
                 return None
-            task = ("An independent reviewer disputed this test's expectation. The rules have since "
-                    "changed. Verify the finding independently. Correct only the mistaken assertion. "
-                    "The host requires identical setup, moves, views and gestures.")
+            key = report.get("accepted_rejection_key")
+            if key and case["kind"] == "edge" and key in disputed.get("rejection_keys", ()):
+                newly_legal = key
+                task = ("The reviewer disputed this edge case and a formerly rejected action now succeeds. "
+                        "Independently verify that this exact change is correct. Preserve all preceding requests "
+                        "including setup, views, moves and gestures. Replace the failing reject with an explicit "
+                        "move of the identical action as the FINAL move. Assert its specific new effect. "
+                        "The host will replay it through the UI. Report a defect if it should still be illegal.")
+            else:
+                task = ("An independent reviewer disputed this test's expectation. The rules have since "
+                        "changed. Verify the finding independently. Correct only the mistaken assertion. "
+                        "The host requires identical setup, moves, views and gestures.")
         elif index in self.provisional_sources and self.provisional_sources[index] != rules:
             task = "Audit one failing provisional case written before another section led to a rules repair."
         else:
             return None
         self.repair()
-        self.trace("audit_expectation" if disputed else "audit_provisional", case=index)
+        assertion_only = bool(disputed and not newly_legal)
+        self.trace("audit_rejection" if newly_legal else "audit_expectation" if disputed else "audit_provisional",
+                   case=index)
 
         def replay_replacement(result):
-            replacement = edit_assertion(case, result["edits"]) if disputed else dict(result["replacement"])
+            replacement = edit_assertion(case, result["edits"]) if assertion_only else dict(result["replacement"])
             if "events" in case:
                 replacement["events"] = case["events"]
             if (not result["justification"].strip() or replacement.get("script") == case["script"]
@@ -958,7 +974,11 @@ The host rejoins paragraphs and restores unchanged text. Keep empty arrays empty
             revised[index - 1] = replacement
             checks.validate_cases(self.plan["mechanics"], revised)
             replay = checks.verify(draft, self.plan["mechanics"], revised)
-            if not disputed and not replay["ok"]:
+            if newly_legal:
+                if not any(item.get("case") == index and item.get("target_key") == newly_legal
+                           for item in replay.get("evidence", [])):
+                    raise ValueError("Replay the identical prefix and exact newly legal action. " + diagnostic(replay))
+            elif not disputed and not replay["ok"]:
                 # Only a completed case can replace a provisional one. The
                 # next failure may belong to a different stale section.
                 if not any(item.get("case") == index for item in replay.get("evidence", [])):
@@ -990,7 +1010,7 @@ The host rejoins paragraphs and restores unchanged text. Keep empty arrays empty
         output = ("For stale_test supply 1–8 sequential literal edits to the expected values only. "
                   "Use a unique find string with enough context and its replacement in replace. "
                   "Leave every request, fixture (including its reason), and action untouched. "
-                  "Otherwise return empty edits." if disputed else
+                  "Otherwise return empty edits." if assertion_only else
                   "Only for stale_test provide a corrected script in replacement. Otherwise copy the original.")
         result = self.specialist("tests", checks.CASE_INSTRUCTIONS + "\n" + task + "\n" + output + """
 Check the intent against the locked mechanic, the current rules and the observed failure.
@@ -1001,15 +1021,15 @@ Keep the same trigger, conditions, coverage and expected rules. Verify the actua
 Never discard an assertion to accept a regression. The final reviewer compares both scripts.
 """, {"plan": self.plan, "rules": logic_fields(draft), "original": case,
       "finding": disputed["reason"] if disputed else "", "failure": diagnostic(report)},
-                                 AUDIT_ASSERTION if disputed else AUDIT_CASE,
-                                 advance=None if disputed else correct)
+                                 AUDIT_ASSERTION if assertion_only else AUDIT_CASE,
+                                 advance=None if assertion_only else correct)
         if result.get("decision") != "stale_test":
             problem = ("Independent tester found a rules defect" if result.get("decision") == "current_game_defect"
                        else "Independent tester could not verify the expectation")
             raise ValueError(problem + ": " + result["justification"][:1400])
         revised, replay = accepted[1] if accepted and accepted[0] == result else replay_replacement(result)
         replacement = revised[index - 1]
-        if disputed:
+        if assertion_only:
             trace = next((item.get("requests_hash") for item in replay.get("evidence", [])
                           if item.get("case") == index), None)
             if trace != disputed["trace"]:
@@ -1279,12 +1299,15 @@ Never discard an assertion to accept a regression. The final reviewer compares b
             if (disputed or paths) and not revision and decision["repair"] == "rules" and decision["findings"]:
                 traces = {e["case"]: e["requests_hash"] for e in report.get("evidence", [])
                           if e.get("requests_hash")}
+                rejection_keys = {e["case"]: e["rejection_keys"] for e in report.get("evidence", [])
+                                  if e.get("rejection_keys")}
                 if (all(type(i) is int and i in traces and 1 <= i <= len(self.cases) for i in disputed + paths)
                         and not set(disputed).intersection(paths) and len(paths) < len(self.cases)):
                     authorized = {
                         i: {"case": digest(self.cases[i - 1]), "rules": self.rules_key(draft),
                             "trace": traces[i], "reason": reason} for i in disputed + paths}
-                    self.wrong_expectations = {i: authorized[i] for i in disputed}
+                    self.wrong_expectations = {i: {**authorized[i], "rejection_keys": rejection_keys.get(i, [])}
+                                               for i in disputed}
                     self.invalid_paths = {i: authorized[i] for i in paths}
             if flagged and not revision:
                 actual = {item["case"] for item in report.get("evidence", []) if "fixture" in item}

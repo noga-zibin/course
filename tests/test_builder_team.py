@@ -946,6 +946,50 @@ def test_expectation_edits_copy_untouched_setup_and_require_unique_literals():
             team.edit_assertion(case, [{"find": find, "replace": "3"}])
 
 
+@pytest.mark.parametrize("mode", ["same", "other_action", "other_rejection", "unlisted"])
+def test_newly_legal_edge_move_must_match_the_reviewed_rejection(monkeypatch, mode):
+    base = dict(mechanic=1, players=2, seed=7)
+    cases = [dict(base, kind=kind, script=kind) for kind in ("positive", "negative", "edge")]
+    draft = {"server_code": "old", "declarative_ui": {}}
+
+    def respond(_instructions, prompt, **options):
+        if options["schema"] is team.AUDIT_ASSERTION:
+            assert mode == "other_rejection"
+            return json.dumps({"decision": "uncertain", "edits": [], "justification": "Unverified"})
+        if options["schema"] is team.AUDIT_CASE:
+            assert mode in ("same", "other_action")
+            return json.dumps({"decision": "stale_test", "justification": "Now permitted",
+                               "replacement": {**cases[2], "script": "accepted"}})
+        assert options["security_review"]
+        return json.dumps({"approved": False, "findings": ["A legal move was rejected"], "repair": "rules",
+                           "wrong_expectations": [] if mode == "unlisted" else [3]})
+
+    def verify(inputs, mechanics, suite, **kwargs):
+        if inputs["server_code"] == "old":
+            return {"ok": True, "evidence": [{"case": 3, "requests_hash": "full", "rejection_keys": ["key"]}]}
+        if suite[2]["script"] == "accepted":
+            return {"ok": True, "evidence": [{"case": 3, "target_key": "other" if mode == "other_action" else "key"}]}
+        return {"ok": False, "case": 3, "error": "Unexpected acceptance",
+                "accepted_rejection_key": "different" if mode == "other_rejection" else "key"}
+
+    build = host(respond)
+    build.lock({"mechanics": ["Verify eligibility"]})
+    build.cases = list(cases)
+    monkeypatch.setattr(team.checks, "verify", verify)
+    with pytest.raises(ValueError, match="legal move was rejected"):
+        build.review(draft, {})
+    draft["server_code"] = "repaired"
+    if mode == "same":
+        assert build.validate(draft)["ok"]
+        assert build.cases[2]["script"] == "accepted"
+        assert build.prior_findings[-1]["original"] == cases[2]
+    else:
+        with pytest.raises(ValueError, match="identical prefix|could not verify|Unexpected acceptance"):
+            build.validate(draft)
+        assert build.cases == cases
+    assert build.authorized is None
+
+
 @pytest.mark.parametrize("mode", ["replace", "unchanged", "different_case", "unlisted", "all", "overlap"])
 def test_only_reviewed_paths_can_be_rebuilt_after_a_rules_change(monkeypatch, mode):
     base = dict(mechanic=1, players=2, seed=7)

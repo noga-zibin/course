@@ -445,14 +445,20 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         result = logic.call("newMatch", ctx=ctx, seed=seed)
     generate = _generator(case["script"])
     trace = hashlib.sha256()
+    prefix = None
+    rejection_keys = []
+    target_key = None
 
     def record_request(value):
         trace.update(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode() + b"\n")
         failure["failed_requests_hash"] = trace.hexdigest()
 
     def step(frame):
+        nonlocal prefix
         done, request = generate(frame)
         if not done:
+            if case["kind"] == "edge":
+                prefix = trace.hexdigest()
             record_request(["request", request])
         return done, request
 
@@ -597,6 +603,12 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
             move = logic.call(request["bot"], result["state"], player, ctx=ctx, seed=next_seed)
         else:
             move = request.get("reject", request.get("move"))
+        if case["kind"] == "edge":
+            # Bind the same action to every earlier request, regardless of
+            # whether this specific action is expected to succeed or fail.
+            target_key = hashlib.sha256(json.dumps(
+                [prefix, ply, seat, move], sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode()).hexdigest()
         record_request(["action", ply, seat, move])
         failure["attempted"] = _excerpt(move, 500)
         if "reject" in request and fixture and ply == fixture["ply"]:
@@ -617,6 +629,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                 if len(rejected) >= 4:
                     raise ValueError("At most four rejection checks per edge case or probe.")
                 rejected.append({"seat": seat, "ply": ply, "move": failure["attempted"]})
+                if target_key:
+                    rejection_keys.append(target_key)
                 continue
             if not negative:
                 raise ValueError("Use a negative or edge case to check rejection.")
@@ -625,6 +639,8 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
                 raise ValueError("Return true after the expected rejection. No further moves allowed.")
             break
         if "reject" in request:
+            if target_key:
+                failure["accepted_rejection_key"] = target_key
             raise ValueError("Expected rejection but game accepted the illegal move.")
         target_local = continued_local(request, seat)
         previous_ui = (seat, None) if "events" in request else None
@@ -652,6 +668,9 @@ def _run_case(case, logic, public, ui, budget, failure, *, explore=False, checkp
         evidence["views_checked"] = inspected
     if rejected:
         evidence["rejected"] = rejected
+    if target_key:
+        evidence["target_key"] = target_key
+        evidence["rejection_keys"] = rejection_keys
     if explicit_paths:
         evidence["explicit_paths"] = explicit_paths
     if fixture:
