@@ -200,8 +200,8 @@ for(const status of ['ranked','started','not_played','rejected']){
 }
 
 const daily={
-  day:'2026-12-18',streak:0,best_streak:11,counted_today:false,freezes:1,max_freezes:3,
-  freeze_price:5,lost_streak:8,revive_until:'2026-12-19',revive_price:10,
+  day:'2026-12-18',streak:0,best_streak:11,counted_today:false,freezes:1,max_freezes:2,
+  freeze_price:10,lost_streak:8,revive_until:'2026-12-19',revive_price:30,
   missions:['moves','games','computer_win','people_finish','people_win'].map((id,i)=>({
     id,target:[5,2,1,1,1][i],reward:i>=3?1:0,done:i<2,progress:i===0?5:i===1?2:0,
   })),weekly_social:{target:3,progress:2,reward:5,paid:false},token_balance:50,rewards_eligible:true,bonus:{reward:2,done:false,paid:false},
@@ -211,10 +211,10 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   await loginAs(page,await createUser(request,uniqueName('Returning visitor')));
   await page.clock.setFixedTime(new Date(daily.day+'T12:00:00Z'));
   await stubDailyChallenge(page,'not_played');
-  // Two completed missions with moves count today. A revival adds the
-  // previous run to the new streak, while the activity strip keeps the gap.
+  // engagement.roll keeps the freeze if it cannot cover the entire gap.
+  // Two missed days break the seven-day run. Today's missions start a new one.
   let status={...daily,streak:1,lost_streak:7,counted_today:true,
-    activity:[12,13,14,15,16,18].map(day=>'2026-12-'+day)};
+    activity:[10,11,12,13,14,15,18].map(day=>'2026-12-'+day)};
   await page.route('**/me/daily-panel',async route=>{
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),day:status.day,token_balance:status.token_balance}});
@@ -226,10 +226,13 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
     await route.fulfill({response,json:{...record,daily:status,pass:{...record.pass,tiers}}});
   });
   await page.route('**/users/me/daily',route=>route.fulfill({json:status}));
-  await page.route('**/users/me/daily/*',route=>{
-    status=route.request().url().endsWith('revive')?
-      {...status,streak:8,lost_streak:0,token_balance:40}:
-      {...status,freezes:2,token_balance:35};
+  await page.route('**/users/me/daily/revive',route=>{
+    status={...status,streak:status.streak+status.lost_streak,lost_streak:0,
+      token_balance:status.token_balance-status.revive_price};
+    return route.fulfill({json:status});
+  });
+  await page.route('**/users/me/daily/freeze',route=>{
+    status={...status,freezes:status.freezes+1,token_balance:status.token_balance-status.freeze_price};
     return route.fulfill({json:status});
   });
   await page.route('**/leaderboards/weekly',route=>route.fulfill({json:{
@@ -248,17 +251,21 @@ test('returning player checks progress, revives a streak, buys a freeze and chec
   const revive=page.getByTestId('daily-revive');
   await showFully(revive);
   await expect(revive).toContainText('reach 8 days');
+  await expect(revive.getByRole('button')).toHaveText('Revive it · 30 tokens');
   await revive.getByRole('button').click();
   await expect(page.getByTestId('daily-streak')).toContainText('8-day streak');
   await showFully(page.getByTestId('daily-streak'));
   const freeze=page.getByTestId('daily-buy-freeze');
   await showFully(freeze);
-  await expect(page.getByText(/Streak freezes: 1 of 3.*40/)).toBeInViewport({ratio:1});
+  await expect(freeze).toHaveText('Buy a freeze · 10 tokens');
+  await expect(page.getByText(/Streak freezes: 1 of 2.*20/)).toBeInViewport({ratio:1});
   await freeze.click();
-  await expect(page.getByText(/Streak freezes: 2 of 3/)).toBeVisible();
-  await showFully(page.getByText(/Streak freezes: 2 of 3.*35/));
+  await expect(page.getByText(/Streak freezes: 2 of 2/)).toBeVisible();
+  await showFully(page.getByText(/Streak freezes: 2 of 2.*10/));
+  await expect(freeze).toBeDisabled();
+  await expect(freeze).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(page.getByText('35 tokens',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('10 tokens',{exact:true})).toBeInViewport({ratio:1});
   await page.getByTestId('weekly-badge').click();
   await expect(page.getByText('Your points this week: 7')).toBeVisible();
   await page.getByRole('button',{name:'Show: Friends',exact:true}).click();
