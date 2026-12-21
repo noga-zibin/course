@@ -110,7 +110,7 @@ for(const member of [false,true]){
         // Signed-out deep links must stop at login, including the rankings route.
         const login=page.getByRole('dialog',{name:'Log in',exact:true});
         await expect(login).toBeVisible();
-        await expect(login.getByRole('button',{name:'Continue with: Guest',exact:true})).toBeInViewport({ratio:1});
+        await expect(login.getByRole('button',{name:'Play as guest',exact:true})).toBeInViewport({ratio:1});
         await expect(page.getByTestId('leaderboard-entry-rank-1')).toHaveCount(0);
       }
       if(member&&screen==='leaderboard'){
@@ -407,11 +407,15 @@ test('select matches in each state and check the batch confirmation before cance
   await expect(button('Delete selected (3)')).toBeEnabled();
   await expect(page.getByRole('checkbox',{name:'Select match',checked:true})).toHaveCount(3);
   await button('Cancel').click();
-  await button('Delete all').click();
+  await expect(button('Delete all')).toHaveCount(0);
+  await button('Select').click();
+  await button('Select all').first().click();
+  await button('Delete selected (3)').click();
   await expect(button('Delete 3 matches')).toBeEnabled();
   await expect(button('Delete 3 matches')).toBeInViewport({ratio:1});
   await page.getByRole('dialog').getByRole('button',{name:'Close dialog'}).click();
   await expect(button('Delete 3 matches')).toHaveCount(0);
+  await button('Cancel').click();
   await expect(page.getByTestId(/^match-card-/)).toHaveCount(3);
   await expect(button('Select')).toBeInViewport({ratio:1});
 });

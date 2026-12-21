@@ -31,7 +31,7 @@ final class ResponseTests: XCTestCase {
             if login.waitForExistence(timeout:10) {
                 for _ in 0..<7 {if login.isHittable {break};app.swipeUp()}
                 login.tap()
-                let guest=app.buttons.matching(NSPredicate(format:"label == %@ OR label ENDSWITH %@","Guest",": Guest")).firstMatch
+                let guest=app.buttons.matching(NSPredicate(format:"label == %@ OR label ENDSWITH %@","Play as guest",": Guest")).firstMatch
                 XCTAssertTrue(guest.waitForExistence(timeout:15));guest.tap()
                 let field=app.textFields.firstMatch
                 field.tap();field.typeText("Benchmark\n")

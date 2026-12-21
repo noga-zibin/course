@@ -99,13 +99,13 @@ export function ToolbarLinks({safeWidth,inMatch,onAgent,onMatchChat,onGames,navi
 }
 type Destination='games'|'matches'|'chats'|'calls'|'store'|'daily-seed'|'streak'|'leaderboard'|'record'|'build'|'feedback'|'approvals'|'analytics';
 
-function DrawerItem({kind,open,selected,count=0,disabled=false}:{
-  kind:Exclude<Destination,'feedback'>;open:()=>void;selected:boolean;count?:number;disabled?:boolean;
+function DrawerItem({kind,open,selected,count=0,missed=0,disabled=false}:{
+  kind:Exclude<Destination,'feedback'>;open:()=>void;selected:boolean;count?:number;missed?:number;disabled?:boolean;
 }){
   const description=useId();
   const label=pageLabels[kind]();
   const hint=count<=0?undefined:
-    kind==='chats'?unreadMessageLabel(count):
+    kind==='chats'?[count>missed?unreadMessageLabel(count-missed):'',missed?missed+' · '+copyText('Missed'):''].filter(Boolean).join(', '):
     kind==='calls'?count+' · '+copyText('Missed'):
     kind==='streak'?copyText('Finish one mission today to keep your streak.'):
     count+' · '+copyText(kind==='matches'?'Your turn':kind==='approvals'?'Awaiting approval':'Waiting for your reply');
@@ -144,12 +144,13 @@ export function PortalDrawerItems({menu=drawerItems,onGames,onMatches,onChats,on
     'daily-seed':onDailySeed, streak:onStreak, leaderboard:onLeaderboard, record:onRecord, build:onBuild, store:actions.onStore,
   } as const;
   return <View testID="drawer-items" style={{gap:drawerRowGap}}>
-    {menu.filter(kind=>kind!=='daily-seed' && (kind!=='leaderboard'||!menu.includes('streak'))).map(kind=>{
-      const count=drawerItemCount(kind,attention,actions.unread);
+    {menu.filter(kind=>(kind!=='calls'||!menu.includes('chats')) && kind!=='daily-seed' && (kind!=='leaderboard'||!menu.includes('streak'))).map(kind=>{
+      const missed=kind==='chats'&&menu.includes('calls')?attention?.calls??0:0;
+      const count=drawerItemCount(kind,attention,actions.unread)+missed;
       if(kind==='account'||kind==='notifications')
         return <AccountActions key={kind} {...actions} unread={count} only={kind}/>;
       return <DrawerItem key={kind} kind={kind} open={links[kind]} disabled={kind==='store'&&!actions.ready}
-        selected={selected===kind||(kind==='streak'&&selected==='leaderboard')||(kind==='build'&&selected==='feedback')} count={count}/>;
+        missed={missed} selected={selected===kind||(kind==='chats'&&selected==='calls')||(kind==='streak'&&selected==='leaderboard')||(kind==='build'&&selected==='feedback')} count={count}/>;
     })}
   </View>;
 }

@@ -30,7 +30,7 @@ shell("am", "start", "-a", "android.intent.action.VIEW", "-d", "buildplay:///por
 created = False
 try:
     tap("Continue to chats")
-    tap("Guest", dialog=True)
+    tap("Play as guest", dialog=True)
     device.tap_node(device.wait(("Display name", "Your name"), editable=True, scroll=True, dialog=True))
     shell("input", "text", "ContactsVerification")
     shell("input", "keyevent", "KEYCODE_BACK")

@@ -35,7 +35,7 @@ for(const kind of ['match','invite'] as const)test(`anonymous ${kind} link survi
   const submit=page.getByRole('button',{name:'Continue as guest',exact:true});
   const cancel=page.getByTestId('confirm-guest-login').getByRole('button',{name:'Cancel',exact:true});
   const displayName=page.getByRole('textbox',{name:/Your name|Display name/});
-  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click().then(()=>showFully(cancel));
+  await page.getByRole('button',{name:'Play as guest',exact:true}).click().then(()=>showFully(cancel));
   await expect(displayName).toBeInViewport({ratio:1});
   await expect(submit).toBeInViewport({ratio:1});
   await displayName.fill(name);

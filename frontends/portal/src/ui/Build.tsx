@@ -165,8 +165,9 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
   };
   if(selected)return <Thread onNew={onSelect} onGame={onGame} onRemoved={removed} key={selected} id={selected} api={api} readable={readable} back={()=>onSelect('')}/>;
   return <View style={{gap:16}}>
-    <Copy muted>{copyText('Submit a bug report, build or modify a game, or suggest another way to improve BuildPlay.')}</Copy>
-    <Field label={copyText('What would you like to do?')} multiline style={{minHeight:150}} maxLength={10000} value={draft} editable={!busy} onChangeText={setDraft}/>
+    <Field label={copyText('What game do you want to make?')}
+      placeholder={copyText('Make a two-player game where we race to collect five stars.')}
+      hint={copyText('The builder may ask questions. Your finished game can become public.')} multiline style={{minHeight:150}} maxLength={10000} value={draft} editable={!busy} onChangeText={setDraft}/>
     <AgentAttachmentDrafts draft={attachments} disabled={busy}/>
     <Row>
       <AgentAttachmentButton draft={attachments} disabled={busy}/>
@@ -174,6 +175,7 @@ export function Build({selected,onSelect,readable,onGame}:{onGame:(id:string)=>v
       <Button onPress={()=>submit()} busy={busy} disabled={busy||(!draft.trim()&&!attachments.items.length)}>{copyText('Start conversation')}</Button>
     </Row>
     {!!error&&<Notice error>{error}</Notice>}{!!notice&&<Notice>{notice}</Notice>}
+    <Copy small muted>{copyText('You can also ask for changes to a game or suggest improvements to BuildPlay.')}</Copy>
     {!!historyError&&<Notice error>{historyError}</Notice>}
     {!index?(historyError?null:<Copy muted>{copyText('Loading…')}</Copy>):!index.items.length?<Copy muted>{copyText('No conversations yet.')}</Copy>:
       conversationGroups(index.items).filter(group=>group.rows.length).map(group=>

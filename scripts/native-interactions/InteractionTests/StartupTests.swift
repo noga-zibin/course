@@ -97,7 +97,7 @@ final class StartupTests: XCTestCase {
         let login = app.buttons["Log in / continue as guest"]
         reveal(login)
         login.tap()
-        let guest = app.buttons.matching(NSPredicate(format: "label == %@ OR label ENDSWITH %@", "Guest", ": Guest")).firstMatch
+        let guest = app.buttons.matching(NSPredicate(format: "label == %@ OR label ENDSWITH %@", "Play as guest", ": Guest")).firstMatch
         reveal(guest)
         guest.tap()
         let field = app.textFields.firstMatch

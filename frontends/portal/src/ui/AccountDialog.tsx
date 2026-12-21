@@ -104,6 +104,10 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const narrowProfile=useWindowDimensions().width<360;
   const {p,openPlayerUrl}=useApp(), t=(key:string,fallback:string)=>text(p,key,fallback);
   const [method,setMethod]=useState(''),[name,setName]=useState(''),[identifier,setIdentifier]=useState(''),[code,setCode]=useState(''),[verification,setVerification]=useState('');
+  const [languagesOpen,setLanguagesOpen]=useState(false),[more,setMore]=useState(false);
+  const languages=getLocales().map(item=>({value:item.code,label:item.native_name||item.name||item.code}));
+  const currentLanguage=languages.find(item=>item.value===p.locale)?.label??p.locale;
+  const languageLabel=t('ui.language.label','Language');
   const loginScroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const revealMethod=useRef('');
   const [profileError,setProfileError]=useState('');
@@ -125,7 +129,7 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const savedLinks=p.account?.linked??p.account?.linked_accounts;
   const [fresh,setFresh]=useState<{epoch:number;source:unknown;links:LinkedLogin[]}|null>(null);
   useEffect(()=>{
-    setSuccess('');setProfileError('');setEditing(false);
+    setSuccess('');setProfileError('');setEditing(false);setLanguagesOpen(false);setMore(false);
   },[visible,scope]);
   useEffect(()=>{
     if(!visible||!p.account||!p.network)return;
@@ -259,6 +263,13 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
   const providerGroup = {gap: 10, width: '100%', maxWidth: Platform.OS === 'web' && googleClientId ? 400 : undefined, alignSelf: 'center'} as const;
   const providerButtons = loginProviders.map(provider => <OAuthProviderButton key={provider.name}
     provider={provider.name} label={copyText('Continue with {v0}', {v0: provider.label})} onPress={() => startOAuth(provider.name)}/>);
+  const chooseMethod=(value:string)=>{
+    ++revision.current;
+    revealMethod.current=required?value:'';
+    setMethod(value);setIdentifier('');setVerification('');setCode('');
+    setError('');setCodeRequestError('');setMagicSent(false);
+    if(value==='guest')setMore(false);
+  };
   const savedAccounts=!p.account&&p.accounts.length>0&&<View style={{gap:10}}><Copy small muted>{copyText('Saved accounts on this device')}</Copy>{p.accounts.map(a=><Button key={a.id} secondary onPress={()=>authenticate(guard=>p.actions.switchAccount(a.id,guard))}>{copyText('Sign in as {v0}',{v0:a.display_name})}</Button>)}</View>;
   const guestForm=<>
     <Field label={t('ui.auth.display_name','Your name')} value={name} onChangeText={setName} maxLength={200} autoComplete="name"/>
@@ -317,7 +328,11 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         outlineStyle:'solid',outlineWidth:0,backgroundColor:pressed?'#465572':focused?'#ffffff1a':'transparent'})}><BugGlyph/></Pressable>}
     title={pageLabels.account(!!p.account)} onClose={required?undefined:close}>
     {(error||loginError)&&<Notice error>{error||loginError}</Notice>}
-    <Choices label={t('ui.language.label','Language')} value={p.locale} options={getLocales().map(item=>({value:item.code,label:item.native_name||item.name||item.code}))} onChange={value=>act(()=>p.actions.setLocale(value))}/>
+    {required&&<Row><Button secondary compact testID="login-language" label={languageLabel+': '+currentLanguage}
+      expanded={languagesOpen} onPress={()=>setLanguagesOpen(!languagesOpen)}>{languageLabel} · {currentLanguage} {languagesOpen?'▴':'▾'}</Button></Row>}
+    {(!required||languagesOpen)&&<Choices label={languageLabel} value={p.locale} options={languages} onChange={value=>act(async()=>{
+      await p.actions.setLocale(value);setLanguagesOpen(false);
+    })}/>}
     {p.account&&<Choices label={t('ui.theme.label','Theme')} value={p.account.theme||''} options={THEME_OPTIONS.map(item=>({value:item.value,label:item.value==='gamenight'?t('ui.theme.gamenight','Game Night'):t('ui.theme.default','Default')}))} onChange={value=>act(()=>p.actions.setTheme(value))}/>}
     {p.account&&<Card style={{padding:16}}>
       <ProfileBackdrop shade picture={p.profile?.background?new URL(p.profile.background,p.baseUrl).href:undefined} style={{padding:16}}>
@@ -389,7 +404,8 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
       {!hasVerifiedLogin&&<Copy muted>{copyText('Verified login methods are unavailable right now.')}</Copy>}
     </>}
     {!required&&(!p.account||!linked.length)&&<Copy small muted testID="verified-login-bonus">{bonusMessage}</Copy>}
-    {allowed && (googleClientId || (required && providerButtons.length > 0)) && <View style={providerGroup}>
+    {required&&savedAccounts}
+    {allowed && (googleClientId || required) && <View style={providerGroup}>
       {/* Remount when the method changes so an earlier Google prompt cannot finish the old attempt. */}
       {googleClientId&&<GoogleLogin
         key={`${epoch}:${selected??''}`}
@@ -406,9 +422,17 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
           return p.actions.google(token,Boolean(p.account),guard);
         },googleSuccess)}
       />}
-      {required&&providerButtons}
+      {required&&<>
+        {providerButtons.filter((_,i)=>loginProviders[i].name==='apple')}
+        <Button selected={selected==='guest'} onPress={()=>chooseMethod('guest')}>{copyText('Play as guest')}</Button>
+        {(verifiedMethods.length>0||loginProviders.some(provider=>provider.name!=='apple'))&&
+          <Button compact secondary expanded={more} label={copyText('More options')} onPress={()=>{
+            if(selected)chooseMethod('');
+            setMore(!more);
+          }}>{copyText('More options')} {more?'▴':'▾'}</Button>}
+        {more&&providerButtons.filter((_,i)=>loginProviders[i].name!=='apple')}
+      </>}
     </View>}
-    {required&&savedAccounts}
     {allowed&&methods.length>0&&<View style={{gap:18}} onLayout={event=>{
       // Reveal the newly opened form once. Don't move it again as the player types.
       if(!required||!selected||revealMethod.current!==selected)return;
@@ -421,14 +445,10 @@ export function AccountDialog({visible,onClose,required=false,loginError,childre
         }
       });
     }}>
-      <Choices label={t('ui.auth.login_method','Continue with')} value={selected??''} options={methods} onChange={value=>{
-        ++revision.current;
-        revealMethod.current=required?value:'';
-        setMethod(value);setIdentifier('');setVerification('');setCode('');
-        setError('');setCodeRequestError('');setMagicSent(false);
-      }}/>
+      {(!required||more&&verifiedMethods.length>0)&&<Choices label={t('ui.auth.login_method','Continue with')} value={selected??''}
+        options={required?verifiedMethods:methods} onChange={chooseMethod}/>}
       {selected==='guest'&&(required?<Card testID="confirm-guest-login">
-        {hasVerifiedLogin&&<Copy testID="verified-login-bonus">{bonusMessage}</Copy>}
+        <Copy small muted>{copyText('Guests get no free tokens and may lose access if they switch devices.')}</Copy>
         {guestForm}
         <Button secondary onPress={()=>{++revision.current;setMethod('');setError('');}}>{t('ui.action.cancel','Cancel')}</Button>
       </Card>:guestForm)}

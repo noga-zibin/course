@@ -9,8 +9,8 @@ from game_platform import i18n
 from game_platform.game_catalog import game_categories, COMPUTED_CATEGORIES
 
 logger = logging.getLogger(__name__)
-MENU = ("chats", "calls", "games", "matches", "daily-seed", "streak", "leaderboard",
-        "record", "notifications", "store", "account", "build", "approvals")
+MENU = ("games", "build", "matches", "chats", "calls", "daily-seed", "streak", "leaderboard",
+        "record", "notifications", "store", "account", "approvals")
 BASE = {row.id: row.title for row in game_categories()}
 
 

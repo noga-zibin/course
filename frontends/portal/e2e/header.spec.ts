@@ -154,7 +154,7 @@ test('page headings match the drawer and share one toolbar',async({page,request}
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   let reference:{x:number;y:number;gap:number}|undefined;
   let current='games';
-  for(const id of ['matches','chats','calls','games','store','build','streak','record','approvals','analytics']){
+  for(const id of ['matches','chats','games','store','build','streak','record','approvals','analytics']){
     await openMatchMenu(page);
     await expect(page.getByTestId('header-'+current)).toHaveAttribute('aria-current','page');
     const item=page.getByTestId('header-'+id);
@@ -266,11 +266,11 @@ test('header Back and Forward follow browser page history and skip dialogs',asyn
   await expect(forward).toBeVisible();
 
   await openMatchMenu(page);
-  await page.getByTestId('header-calls').click();
+  await page.getByTestId('header-chats').click();await page.getByTestId('chat-calls').click();
   await expect(page.getByRole('heading',{name:'Calls',exact:true})).toBeVisible();
   await expect(forward).toHaveCount(0);
   await back.click();
-  await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Chats',exact:true})).toBeVisible();
   await forward.click();
   await expect(page.getByRole('heading',{name:'Calls',exact:true})).toBeVisible();
   await expect(forward).toHaveCount(0);
@@ -302,22 +302,21 @@ test('the drawer shows account attention counts and hides cleared badges',async(
   await expect(feedback).toHaveCount(0);
   await expect(matches).toHaveAccessibleDescription('2 · Your turn');
   const chats=page.getByTestId('header-chats'),calls=page.getByTestId('header-calls'),streak=page.getByTestId('header-streak');
-  await expect(chats.getByText('3',{exact:true})).toBeVisible();
-  await expect(chats).toHaveAccessibleDescription('3 unread messages');
-  await expect(calls.getByText('2',{exact:true})).toBeVisible();
-  await expect(calls).toHaveAccessibleDescription('2 · Missed');
+  await expect(chats.getByText('5',{exact:true})).toBeVisible();
+  await expect(chats).toHaveAccessibleDescription('3 unread messages, 2 · Missed');
+  await expect(calls).toHaveCount(0);
   await expect(streak.getByText('1',{exact:true})).toBeVisible();
   await expect(streak).toHaveAccessibleDescription('Finish one mission today to keep your streak.');
   await expect(page.getByTestId('header-notifications').getByText('5',{exact:true})).toBeVisible();
   await closeTopDialog(page);
   attention={...attention,chats:1};
   await openMatchMenu(page);
-  await expect(chats).toHaveAccessibleDescription('1 unread message');
+  await expect(chats).toHaveAccessibleDescription('1 unread message, 2 · Missed');
   await closeTopDialog(page);
   await expect(menu.getByText('15',{exact:true})).toBeVisible();
   attention={matches:0,feedback:0,chats:0,calls:0,streak:0};
   await openMatchMenu(page);
-  for(const [row,previous] of [[matches,'2'],[build,'4'],[chats,'3'],[calls,'2'],[streak,'1']] as const){
+  for(const [row,previous] of [[matches,'2'],[build,'4'],[chats,'3'],[streak,'1']] as const){
     await expect(row.getByText(previous,{exact:true})).toHaveCount(0);
     await expect(row.getByText('0',{exact:true})).toHaveCount(0);
   }
@@ -332,7 +331,7 @@ test('the drawer shows account attention counts and hides cleared badges',async(
 
 async function menuControlsFit(page:Page){
   await expect(page.getByRole('dialog')).toBeVisible();
-  const controls=[page.getByTestId('header-games'),page.getByTestId('header-matches'),page.getByTestId('header-calls'),page.getByTestId('header-notifications'),page.getByTestId('header-store'),page.getByTestId('header-account')];
+  const controls=[page.getByTestId('header-games'),page.getByTestId('header-matches'),page.getByTestId('header-chats'),page.getByTestId('header-notifications'),page.getByTestId('header-store'),page.getByTestId('header-account')];
   const boxes=[];
   for(const control of controls){
     await expect(control).toBeVisible();const box=(await control.boundingBox())!;boxes.push(box);
@@ -527,7 +526,7 @@ test('game details and browsing share the left drawer without a full-screen butt
     expect(box.y+box.height).toBeLessThanOrEqual((await matches.boundingBox())!.y);
     await matches.click();await expect(page).toHaveURL(/#matches$/);
     await menu.click();await expect(matches).toHaveAttribute('aria-current','page');
-    await page.getByTestId('header-calls').click();await expect(page).toHaveURL(/#calls$/);
+    await page.getByTestId('header-chats').click();await page.getByTestId('chat-calls').click();await expect(page).toHaveURL(/#calls$/);
     await expect(page.getByRole('button',{name:'New call',exact:true})).toBeVisible();
     await page.getByTestId('toolbar-notifications').click();await closeTopDialog(page);
     await page.getByTestId('toolbar-account').click();

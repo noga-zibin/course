@@ -389,7 +389,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   const created=page.waitForResponse(response=>new URL(response.url()).pathname==='/matches'&&response.request().method()==='POST');
   await invite.click();
   const share=page.getByRole('button',{name:'Share link',exact:true});
-  await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Invite your friends to play',exact:true}).click()
+  await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Create invite',exact:true}).click()
     .then(()=>expect(share).toBeEnabled());
   const response=await created;
   expect(response.ok(),await response.text()).toBeTruthy();const match=await response.json();
@@ -399,7 +399,7 @@ test('a multiplayer lobby starts on the final join and exposes names, navigation
   await showFully(share);
   await seats.scrollIntoViewIfNeeded();
   await expect(seats).toBeInViewport({ratio:1});
-  await expect(page.getByTestId('match-menu-button')).toBeVisible();await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeDisabled();
+  await expect(page.getByTestId('match-menu-button')).toBeVisible();await expect(page.getByRole('button',{name:'Start match',exact:true})).toHaveCount(0);
   await expect(page.getByTestId('match-menu-button')).toHaveAccessibleName('Menu');
   const guestContext=await browser.newContext({baseURL,viewport:page.viewportSize()});
   try{

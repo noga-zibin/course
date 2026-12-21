@@ -41,7 +41,7 @@ test('Build starts a game or report in one conversation and follows the selected
   const requests:string[]=[];
   page.on('request',request=>requests.push(new URL(request.url()).pathname));
   await page.goto('/portal#build');
-  const input=page.getByRole('textbox',{name:'What would you like to do?'});
+  const input=page.getByRole('textbox',{name:'What game do you want to make?'});
   await input.fill(text);
   const [files]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Add attachment'}).click()]);
   await files.setFiles({name:notes.name,mimeType:notes.mime,buffer:Buffer.from(contents)});
@@ -76,7 +76,7 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   const bob=await createUser(request,uniqueName('Build Bob'));
   await loginAs(page,alice);
   await page.goto('/portal#build');
-  const draft=page.getByRole('textbox',{name:'What would you like to do?'});
+  const draft=page.getByRole('textbox',{name:'What game do you want to make?'});
   const allow=page.getByRole('button',{name:'Allow and send',exact:true});
   const requestApproval=async()=>{
     // Wait for the account lookup before measuring the dialog fade.
@@ -96,7 +96,7 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   const fresh=await second.newPage();
   await loginAs(fresh,alice);
   await fresh.goto('/portal#build');
-  await fresh.getByRole('textbox',{name:'What would you like to do?'}).fill('Use larger text on the board.');
+  await fresh.getByRole('textbox',{name:'What game do you want to make?'}).fill('Use larger text on the board.');
   const history=fresh.getByTestId('conversation-history');
   await fresh.getByRole('button',{name:'Start conversation',exact:true}).click()
     .then(()=>history.getByText('Use larger text on the board.',{exact:true}).waitFor());
@@ -109,7 +109,7 @@ test('Build remembers approval across devices until withdrawn, separately for ea
   const other=await page.context().newPage();
   await loginAs(other,bob);
   await other.goto('/portal#build');
-  await other.getByRole('textbox',{name:'What would you like to do?'}).fill('Please improve the contrast.');
+  await other.getByRole('textbox',{name:'What game do you want to make?'}).fill('Please improve the contrast.');
   await other.getByRole('button',{name:'Start conversation',exact:true}).click()
     .then(()=>other.getByRole('button',{name:'Allow and send',exact:true}).waitFor());
   await showFully(other.getByRole('button',{name:'Allow and send',exact:true}));

@@ -58,7 +58,7 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
   await leave.click();
   await expect(page.getByText('This removes the match from your list. Other players can still see it.',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.getByRole('button',{name:'Preview leaving',exact:true})).toHaveCount(0);
-  const empty=page.getByText('No multiplayer matches yet.',{exact:true});
+  const empty=page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true});
   const confirm=page.getByRole('button',{name:'Confirm leaving',exact:true});
   await expect(confirm).toBeInViewport({ratio:1});
   await confirm.click().then(()=>expect(empty).toBeInViewport({ratio:1}));
@@ -71,7 +71,7 @@ for(const ending of ['played','left'] as const)test(`a guest can leave a finishe
   expect(preserved.ok()).toBeTruthy();expect((await preserved.json()).status).toBe('over');
   await page.reload().then(()=>expect(empty).toBeInViewport({ratio:1}));
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
-  await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport();
+  await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport();
   await expect(page.getByTestId(`match-card-${match.id}`)).toHaveCount(0);
 });
 
@@ -88,7 +88,7 @@ test('the host uses Leave match to close a waiting lobby',async({page,request})=
   await expect(inviteHelp).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'Leave match',exact:true}).click();
   await expect(page.getByText('Leaving closes this lobby for everyone and refunds any tokens.',{exact:true})).toBeInViewport({ratio:1});
-  const empty=page.getByText('No multiplayer matches yet.',{exact:true});
+  const empty=page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true});
   const confirm=page.getByRole('button',{name:'Confirm leaving',exact:true});
   await expect(confirm).toBeInViewport({ratio:1});
   await confirm.click().then(()=>expect(empty).toBeInViewport({ratio:1}));

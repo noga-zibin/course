@@ -142,10 +142,12 @@ test('game details show a shared player count and align play actions',async({pag
   await page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play',exact:true}).click();
   const multiplayer=page.getByRole('dialog',{name:'Multiplayer',exact:true});
   await expect(multiplayer.getByRole('button',{name:/^Players: /})).toHaveCount(0);
+  await expect(multiplayer.getByRole('button',{name:/^Time per move: /})).toHaveCount(0);
+  await multiplayer.getByRole('button',{name:'Match options',exact:true}).click();
   await expect(multiplayer.getByRole('button',{name:/^(?:Entry per player|Tokens per person): /}).first()).toBeVisible();
   await expect(multiplayer.getByRole('button',{name:/^Time per move: /}).first()).toBeVisible();
   const request=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/matches');
-  await multiplayer.getByRole('button',{name:'Invite your friends to play',exact:true}).click()
+  await multiplayer.getByRole('button',{name:'Create invite',exact:true}).click()
     .then(()=>expect(page.getByTestId('match-code')).toHaveText('abcd'));
   expect((await request).postDataJSON()).toMatchObject({game_id:fixture.id,match_kind:'multiplayer',target_player_count:4});
   await expect(page.getByTestId('match-details')).toContainText('0 moves · 1 player · Multiplayer');

@@ -78,6 +78,10 @@ export function isApprovalsAccessDenied(method:string,path:string,status:number)
 // The transport sees only the HTTP status. Let PortalApi check the specific
 // validation or block reason before deciding whether this warrants a report.
 export function expectedActionRejection(method:string,path:string,status:number) {
+  if(status===403&&(
+    method.toUpperCase()==='PUT'&&/^\/messenger\/rooms\/[^/]+\/(?:consent|attachments\/[^/]+)$/.test(path)||
+    method.toUpperCase()==='PATCH'&&/^\/messenger\/rooms\/[^/]+\/info$/.test(path)
+  ))return 'blocked';
   if(method.toUpperCase()!=='POST')return;
   if(status===403&&/^\/messenger\/rooms(?:\/[^/]+)?\/?$/.test(path))return 'blocked';
   if(status===400&&/^\/auth\/email\/(?:magic\/)?start\/?$/.test(path))return 'invalid_email';

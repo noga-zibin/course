@@ -57,7 +57,7 @@ test('list Leave previews settlement before confirmation and finished Delete pre
   await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(row).toHaveCount(0);
   expect((await listed(request,guest)).some((item:any)=>item.id===match.id)).toBe(false);expect((await listed(request,host)).some((item:any)=>item.id===match.id)).toBe(true);
   const preserved=await matchDetail(request,match.id,host);expect(preserved.state).toEqual(opponentBeforeDelete.state);expect(preserved.players).toEqual(opponentBeforeDelete.players);expect(preserved.token_payouts).toEqual(opponentBeforeDelete.token_payouts);
-  await page.reload().then(()=>expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport());await expect(card(page,match.id)).toHaveCount(0);
+  await page.reload().then(()=>expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport());await expect(card(page,match.id)).toHaveCount(0);
   const opponentContext=await browser.newContext({baseURL,viewport:page.viewportSize()!});
   try{
     const opponentPage=await opponentContext.newPage();
@@ -85,7 +85,7 @@ test('list Leave frees a waiting guest seat while preserving the host lobby',asy
   const left=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`/matches/${match.id}/leave`);
   await page.getByRole('button',{name:'Confirm leaving',exact:true}).click();
   expect((await left).ok()).toBeTruthy();await expect(row).toHaveCount(0,{timeout:15000});
-  await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport();
+  await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport();
   const remaining=await matchDetail(request,match.id,host);expect(remaining.status).toBe('waiting_for_players');expect(remaining.players.some((player:any)=>player.user_id===guest.id&&player.active!==false)).toBe(false);
   expect((await listed(request,host)).some((item:any)=>item.id===match.id)).toBe(true);expect((await listed(request,guest)).some((item:any)=>item.id===match.id)).toBe(false);
 });
@@ -142,8 +142,8 @@ test('local carousels are newest first, show opponent labels and disappear indep
   await frameCard(card(page,newPass));
   await card(page,newPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(card(page,newPass)).toHaveCount(0);await expect(card(page,oldPass)).toBeVisible();
   await card(page,oldPass).getByRole('button',{name:'Delete',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).last().click();await expect(passes).toHaveCount(0);
-  await page.reload().then(()=>expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport());
-  await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport();
+  await page.reload().then(()=>expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport());
+  await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport();
   await expect(page.getByTestId('computer-local-matches')).toHaveCount(0);await expect(page.getByTestId('pass-local-matches')).toHaveCount(0);
 });
 

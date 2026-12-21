@@ -26,7 +26,7 @@ final class FreshGameResponseTests: XCTestCase {
         if config.profile {app.launchEnvironment["BUILDPLAY_RESPONSE_STACKS"]="1"}
         app.launch()
         tap(app.buttons["Log in / continue as guest"],"guest","open-account")
-        let guest=app.buttons.matching(NSPredicate(format:"label == %@ OR label ENDSWITH %@","Guest",": Guest")).firstMatch
+        let guest=app.buttons.matching(NSPredicate(format:"label == %@ OR label ENDSWITH %@","Play as guest",": Guest")).firstMatch
         tap(guest,"guest","choose-guest")
         let field=app.textFields.firstMatch
         tap(field,"guest","focus-name")

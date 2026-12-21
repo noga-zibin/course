@@ -36,7 +36,7 @@ test('creating an invite shows immediate feedback and accepts one press',async({
   await loginAs(page,await createUser(request,uniqueName('Slow invite owner')));
   await page.goto(`/portal#game=${gameId}`);
   await page.getByTestId('play-online').getByRole('button',{name:'Invite your friends to play'}).click();
-  const create=page.getByRole('dialog',{name:'Multiplayer'}).getByRole('button',{name:'Invite your friends to play'});
+  const create=page.getByRole('dialog',{name:'Multiplayer'}).getByRole('button',{name:'Create invite'});
   const posts=await holdRequest(page,request=>request.method()==='POST'&&path(request)==='/matches');
   const download=await holdRequest(page,request=>request.method()==='GET'&&path(request)===`/games/${gameId}`);
   const ready=page.getByText('Your lobby is ready',{exact:true});
@@ -55,7 +55,7 @@ test('creating an invite shows immediate feedback and accepts one press',async({
     await showFully(page.getByText(/1 of 2 seats filled/));
     await expect.poll(posts.count).toBe(1);
   }finally{download.release();posts.release();}
-  await expect(page.getByRole('heading',{name:'Invite friends'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Your lobby is ready'})).toBeVisible();
   await expect(saving).toHaveCount(0);
   const share=page.getByRole('button',{name:'Share link',exact:true});
   await share.scrollIntoViewIfNeeded();
@@ -189,7 +189,7 @@ test('retrying previous opponents keeps the button visible and prevents a second
   await expect(retry).toHaveCount(0);
   await expect(error).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
-  await showFully(page.getByText('This game needs 2 players.',{exact:true}));
+  await showFully(page.getByText('1 of 2 seats filled. The match starts automatically when all seats are filled.',{exact:true}));
   await expect(page.getByText('Your lobby is ready',{exact:true})).toBeInViewport({ratio:1});
   expect(attempts).toBe(2);
 });

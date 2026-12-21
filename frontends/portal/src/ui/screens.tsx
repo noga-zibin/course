@@ -208,8 +208,8 @@ export function Catalog({viewport,onAgent}: {viewport: CatalogViewport;onAgent?:
       {!p.gameCategories.length && p.popularGames.length>0 &&
         <GameCarouselRow viewport={viewport} rowIndex={personalRowCount} kind="popularGames" title={t('ui.games.popular','Popular games')}/>}
       {settings?.showProposal!==false&&<Card>
-        <Title small>{t('ui.proposal.title','Missing a game? Propose it')}</Title>
-        <Row><Button secondary onPress={()=>navigate('build')}>{t('ui.proposal.submit','Propose a game')}</Button></Row>
+        <Title small>{t('ui.proposal.title','Have a game idea?')}</Title>
+        <Row><Button secondary onPress={()=>navigate('build')}>{t('ui.proposal.submit','Build a game')}</Button></Row>
       </Card>}
       {Platform.OS === 'web' && <a href="/privacy" style={{color:colors.blue,alignSelf:'flex-start'}}>{copyText('Privacy')}</a>}
     </> : <Copy muted accessibilityLiveRegion="polite">{t('ui.action.loading','Loading games…')}</Copy>}
@@ -232,6 +232,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
   const [favoriteOverride,setFavoriteOverride]=useState<{scope:string;gameId:string;value:boolean}|null>(null);
   const [stake,setStake]=useState(0),[speed,setSpeed]=useState(0);
   const [selectedPlayers,setSelectedPlayers]=useState<number|null>(null);
+  const [optionsOpen,setOptionsOpen]=useState(false);
   const [onlineSetup,setOnlineSetup]=useState(false);
   const [setupError,setSetupError]=useState('');
   const [starting,setStarting]=useState<PlayMode|null>(null);
@@ -337,6 +338,7 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     if(creating.current||!canChoose(mode))return;
     if(mode==='online'){
       setSetupError('');
+      setOptionsOpen(false);setStake(0);setSpeed(0);
       setOnlineSetup(true);
     }else return run(()=>start(mode));
   };
@@ -389,11 +391,17 @@ export function GameDetail({viewportHeight}: {viewportHeight:number}) {
     </View>
     {game.renderer_type!=='html'&&<GameLeaderboard gameId={game.id}/>}
     {onlineSetup&&!solo&&<Dialog visible title={multiplayerTitle} onClose={()=>{if(!creating.current)setOnlineSetup(false);}}>
+      <Copy>{stake===0?t('ui.stakes.free','Free match'):stake===1?copyText('1 token per person'):copyText('{v0} tokens per person',{v0:stake})}
+        {' · '}{speed?copyText('{v0} seconds per turn',{v0:speed}):copyText('No clock')}</Copy>
+      <Row><Button secondary compact expanded={optionsOpen} label={copyText('Match options')}
+        onPress={()=>setOptionsOpen(!optionsOpen)}>{copyText('Match options')} {optionsOpen?'▴':'▾'}</Button></Row>
+      {optionsOpen&&<>
       <Choices label={t('ui.stakes.entry_per_player','Tokens per person')} value={stake} options={[0,1,5,10,50,100].map(value=>({value,label:value?`${value} ✦`:t('ui.stakes.free','Free')}))} onChange={setStake}/>
-      <Choices label={t('ui.speed.clock','Time per move')} value={speed} options={[{value:0,label:t('ui.speed.none','No clock')},...[60,180,300,600].map(value=>({value,label:`${value/60} min`}))]} onChange={setSpeed}/>
-      {stake>0&&<Copy small muted>{copyText("Paid matches use your existing wallet and human players. Tokens are collected when the match starts.")}</Copy>}
+      <Choices label={t('ui.speed.clock','Time per move')} value={speed} options={[{value:0,label:copyText('No clock')},...[60,180,300,600].map(value=>({value,label:`${value/60} min`}))]} onChange={setSpeed}/>
+      </>}
+      {stake>0&&<Copy small muted>{copyText("Each player contributes tokens when they join.")}</Copy>}
       {setupError&&<Notice error>{setupError}</Notice>}
-      <Button disabled={Boolean(starting)} onPress={()=>start('online')}>{inviteLabel}</Button>
+      <Button disabled={Boolean(starting)} onPress={()=>start('online')}>{copyText('Create invite')}</Button>
     </Dialog>}
   </>;
 }
@@ -521,7 +529,7 @@ function deletionResult(deleted:number, failures:number) {
 }
 
 export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCode:(code:string)=>Promise<void>}) {
-  const {p,run,openAccount}=useApp(),t=useText();
+  const {p,run,openAccount,navigate}=useApp(),t=useText();
   const [selecting,setSelecting]=useState(false);
   const [selected,setSelected]=useState<ReadonlySet<string>>(new Set());
   const [bulkConfirm,setBulkConfirm]=useState<BulkTarget[]|null>(null);
@@ -557,24 +565,27 @@ export function Matches({readable=false,onOpenCode}:{readable?:boolean;onOpenCod
     {!selecting&&<MatchCodeEntry onOpen={onOpenCode}/>}
     {p.account&&(selecting||eligible.length>0||deletion?.running)&&(selecting
       ?<Row><Button secondary compact onPress={()=>selectMany(eligible.map(target=>target.match.id))}>{copyText('Select all')}</Button><Button secondary compact disabled={!selected.size} onPress={()=>setSelected(new Set())}>{copyText('Clear')}</Button><Button secondary compact danger disabled={!selectedTargets.length||!p.network} onPress={()=>setBulkConfirm(selectedTargets)}>{copyText('Delete selected ({v0})',{v0:selectedTargets.length})}</Button><Button secondary compact onPress={exitSelecting}>{copyText('Cancel')}</Button></Row>
-      :<Row><Button secondary compact disabled={!eligible.length||deletion?.running} onPress={()=>{p.actions.dismissMatchDeletion();setSelecting(true);}}>{copyText('Select')}</Button><Button secondary compact danger disabled={!eligible.length||!p.network||deletion?.running} onPress={()=>setBulkConfirm(eligible)}>{copyText('Delete all')}</Button></Row>)}
+      :<Row><Button secondary compact disabled={!eligible.length||deletion?.running} onPress={()=>{p.actions.dismissMatchDeletion();setSelecting(true);}}>{copyText('Select')}</Button></Row>)}
     {deletion?.running?<Notice>{copyText('Deleting… {v0} of {v1}',{v0:deletion.done,v1:deletion.total})}</Notice>
       :deletion&&<Notice error={!!deletion.failures} onDismiss={p.actions.dismissMatchDeletion}>{deletionResult(deletion.deleted,deletion.failures)}</Notice>}
     {!p.account&&<Button onPress={openAccount}>{t('ui.auth.log_in','Log in to see your matches')}</Button>}
 
-    {p.account&&<Title small>{copyText('Multiplayer')}</Title>}
+    {!loadingMatches&&multiplayer.length>0&&<Title small>{copyText('Multiplayer')}</Title>}
     {loadingMatches ? (
       <Copy muted accessibilityLiveRegion="polite">{t('ui.state.loading','Loading…')}</Copy>
     ) : <>
-      {multiplayer.length>0?sections.map(section=>{
+      {multiplayer.length>0?sections.filter(section=>groups[section].length).map(section=>{
         const matches=groups[section];
         return <View key={section} style={{gap:12}}>
           <Row><Title small>{sectionTitle(section)} · {matches.length}</Title>
             <SelectSection matches={matches}/>
           </Row>
-          {matches.length?<MatchCarousel matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>:<Empty>{copyText("No matches here yet.")}</Empty>}
+          <MatchCarousel matches={matches} turnLabels={section==='your-turn'?turnLabels:undefined} testID={`multiplayer-${section}-carousel`}/>
         </View>;
-      }):p.account&&!p.cursors.myMatches?<Empty>{copyText("No multiplayer matches yet.")}</Empty>:null}
+      }):p.account&&!p.cursors.myMatches&&!singlePlayerMatches(p.myMatches,p.localMatches).length?<Card>
+        <Copy muted>{copyText('Choose a game to start your first match, or enter an invite code above.')}</Copy>
+        <Row><Button compact onPress={()=>navigate('games')}>{t('ui.portal.nav_games','Games')}</Button></Row>
+      </Card>:null}
     </>}
     <LocalMatchCarousels/>
     {!loadingMatches&&p.cursors.myMatches&&<Button secondary onPress={()=>run(()=>p.actions.loadMore('myMatches'))}>{copyText("Load more matches")}</Button>}

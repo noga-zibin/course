@@ -393,7 +393,7 @@ test('a guest opens the invitation without an empty list and can play again when
   await fakeWebPush(page);
   await page.addInitScript(()=>{
     const observer=new MutationObserver(()=>{
-      if(document.body?.textContent?.includes('No multiplayer matches yet.')){
+      if(document.body?.textContent?.includes('Choose a game to start your first match, or enter an invite code above.')){
         document.documentElement.dataset.emptyMatches='shown';
         observer.disconnect();
       }
@@ -404,7 +404,7 @@ test('a guest opens the invitation without an empty list and can play again when
   const confirmation=page.getByTestId('confirm-guest-login');
   const submit=confirmation.getByRole('button',{name:'Continue as guest',exact:true});
   const cancel=confirmation.getByRole('button',{name:'Cancel',exact:true});
-  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click().then(()=>showFully(cancel));
+  await page.getByRole('button',{name:'Play as guest',exact:true}).click().then(()=>showFully(cancel));
   await expect(submit).toBeDisabled();
   await confirmation.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');
   await expect(submit).toBeInViewport({ratio:1});

@@ -22,9 +22,12 @@ entries, or `[]` to restore them. Use each ID at most once per array.
 Keep at least one universally available action visible. The app falls back
 to the default menu if every item is hidden.
 
-The default scrolling order is `chats`, `calls`, `games`, `matches`, `daily-seed`,
-`streak`, `leaderboard`, `record`, `notifications`, `store`, `account`,
-`build`. Trusted users always see Approvals and Analytics in that order
+The default drawer starts with `games`, `build`, `matches`, `chats`. When both
+`chats` and `calls` are enabled, current clients put Calls inside Chats and
+combine both badges on the drawer row. Keep `calls` in the configuration for
+older clients. Challenges & Rankings combines `streak` and `leaderboard`.
+The remaining rows are `record`, `notifications`, `store` and `account`.
+Trusted users always see Approvals and Analytics in that order
 below a divider at the bottom of the drawer. The server retains the
 `approvals` menu ID for older clients. Updated clients ignore it in the
 scrolling list. Clients ignore unfamiliar IDs. New screens and

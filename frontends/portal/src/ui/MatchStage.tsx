@@ -174,8 +174,23 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
   // The private drawer already provides Back beside Delete. A waiting
   // draft also renders its details directly on the page without that row.
   const showBackInDetails=singlePlayer?(!canDeletePrivate||!menuOpen):!participant&&!canLeave;
+  const seatCount=targetPlayers!==null&&<Copy muted>{copyText("{joined} of {total} seats filled. The match starts automatically when all seats are filled.",{joined:activePlayers,total:targetPlayers})}</Copy>;
+  const earlyStart=owner&&game?.allowed_player_counts.some(count=>count>=2&&targetPlayers!==null&&count<targetPlayers);
   const details=<View testID="match-details" style={{gap:22}}>
     <View style={{gap:8}}><Row><Title>{gameTitle}</Title><View style={{flex:1}}/>{over?<MatchOutcome match={match}/>:<Copy style={{color:yourTurn?colors.accent:colors.blue,fontWeight:'700'}}>{waiting?singlePlayer?privateReady:copyText("Waiting for players"):yourTurn?copyText("Your turn"):copyText("Game in progress")}</Copy>}</Row><Copy small muted>{moveCountLabel(match.move_count)}{' · '}{playerCountLabel(waiting?activePlayers:match.players.length)}{' · '}{matchKind(match)==='computer'?copyText('Against computers'):matchKind(match)==='pass_and_play'?copyText('Pass and play'):randomOpponent?copyText('Random opponent'):copyText('Multiplayer')}<TurnClock deadline={match.turn_deadline} serverTime={match.server_time}/></Copy></View>
+    {!singlePlayer&&!randomOpponent&&waiting&&!awaitingRematch&&<Card>
+      {owner?inviteUrl&&<Title small>{copyText("Your lobby is ready")}</Title>
+        :<Title small>{copyText("Waiting for the host")}</Title>}
+      {seatCount}
+      {code&&inviteUrl&&<>
+        <Row><Button icon={<NavigationGlyph kind="share" color={colors.ink}/>} onPress={shareMatch}>{copyText('Share link')}</Button></Row>
+        <Copy selectable style={{direction:'ltr'}}>{inviteUrl}</Copy>
+        <MatchCode code={code}/>
+        <Copy small muted>{copyText('Friends who open this link join an available seat or watch the match.')}</Copy>
+      </>}
+      {earlyStart&&<Copy small muted>{copyText("You can start early when enough players have joined.")}</Copy>}
+      {earlyStart&&!game?.allowed_player_counts.includes(activePlayers)&&<Copy small muted>{copyText("This game needs")} {game?.allowed_player_counts.filter(count=>count>=2&&(targetPlayers===null||count<=targetPlayers)).sort((a,b)=>a-b).join(', ')} {copyText("players.")}</Copy>}
+    </Card>}
     {!singlePlayer&&match.cloud_pending&&<Notice busy={creatingMatch}>
       {creatingMatch
         ?copyText('Saving match…')
@@ -202,23 +217,20 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
         <Copy style={{fontWeight:'700'}}>{!match.bet_per_player?copyText("Free match"):
           match.bet_per_player===1?copyText('1 token per person'):copyText("{v0} tokens per person",{v0:match.bet_per_player})}</Copy>
         <View style={{flex:1}}/>
-        <Copy muted>{match.token_pot===1?copyText('1 token in the pot'):`${match.token_pot||0} ${copyText("tokens in the pot")}`}</Copy>
+        {(!!match.bet_per_player||!!match.token_pot)&&<Copy muted>{match.token_pot===1?copyText('1 token in the pot'):`${match.token_pot||0} ${copyText("tokens in the pot")}`}</Copy>}
       </Row>
       {over&&match.token_payouts&&seat&&<Copy style={{color:colors.accent}}>{copyText("Your payout:")} {tokenCountLabel(match.token_payouts[String(seat.player_index)]||0)}</Copy>}
       {waiting&&match.turn_seconds>0&&<Copy small muted>{copyText('{v0} seconds per turn',{v0:match.turn_seconds})}</Copy>}
       <Row>{availableSeat&&!seat&&(p.account||!invitePrompt)&&<Button icon={<NavigationGlyph kind="check" color={colors.ink}/>} disabled={p.loading||Boolean(match.cloud_pending)||!p.network} onPress={()=>p.account?run(()=>p.actions.matchAction('join')):openAccount()}>
         {awaitingRematch?copyText('Accept rematch'):match.can_accept_opponent_invite?copyText('Accept invitation'):p.account?t('ui.match.join','Join match'):copyText('Log in to join')}</Button>}
         {awaitingRematch&&match.can_respond_to_rematch&&<Button icon={<NavigationGlyph kind="close"/>} secondary disabled={p.loading||!p.network} onPress={()=>run(async()=>{await p.actions.matchAction('decline-rematch');navigate('matches');})}>{copyText('Decline rematch')}</Button>}
-        {waiting&&owner&&!awaitingRematch&&!randomOpponent&&<Button icon={<NavigationGlyph kind="play" color={colors.ink}/>} disabled={Boolean(match.cloud_pending)||!p.network||activePlayers<2||!game?.allowed_player_counts.includes(activePlayers)} onPress={()=>run(()=>p.actions.matchAction('start'))}>{t('ui.match.start_match','Start match')}</Button>}
+        {waiting&&owner&&!awaitingRematch&&!randomOpponent&&activePlayers>=2&&game?.allowed_player_counts.includes(activePlayers)&&<Button icon={<NavigationGlyph kind="play" color={colors.ink}/>} disabled={Boolean(match.cloud_pending)||!p.network} onPress={()=>run(()=>p.actions.matchAction('start'))}>{t('ui.match.start_match','Start match')}</Button>}
         {(participant||canLeave)&&<Button icon={<NavigationGlyph kind="leave"/>} danger disabled={leaveDisabled} onPress={()=>setConfirm('leave')}>{t('ui.match.leave','Leave match')}</Button>}
         {playAgainButton}
       </Row>
     </Card>}
-    {!singlePlayer&&!randomOpponent&&waiting&&!awaitingRematch&&code&&inviteUrl&&<Card><Title small>{copyText('Invite friends')}</Title>
-      <MatchCode code={code}/>
-      <Copy selectable style={{direction:'ltr'}}>{inviteUrl}</Copy><Row><Button icon={<NavigationGlyph kind="share" color={colors.ink}/>} onPress={shareMatch}>{copyText('Share link')}</Button></Row><Copy small muted>{copyText('Friends who open this link join an available seat or watch the match.')}</Copy>
-      {owner&&<PreviousOpponents key={sharingScope} match={match}/>}
-    </Card>}
+    {waiting&&!singlePlayer&&!randomOpponent&&!awaitingRematch&&owner&&code&&inviteUrl&&
+      <PreviousOpponents key={sharingScope} match={match}/>}
     {!waiting&&code&&inviteUrl&&<MatchCode code={code}/>}
     {hasInstructions&&<Row><View style={{flex:1}}/><Button icon={<NavigationGlyph kind="help"/>} compact secondary onPress={()=>setHelp(true)}>{t('ui.game.rules','How to play')}</Button></Row>}
     </View>;
@@ -250,18 +262,15 @@ export function MatchStage({focused=false,openChat,chat,closeChat,invitePrompt=f
     {showingFinalBoard&&p.account&&playedWhileOpen.current===voteMatchScope&&<GameVoteCard key={voteMatchScope} match={match} gameTitle={gameTitle}/>}
     {singlePlayer&&waiting?owner&&<Card testID="private-start-card"><Button icon={<NavigationGlyph kind="play" color={colors.ink}/>} disabled={p.loading||Boolean(match.cloud_pending)||!p.network||!game?.allowed_player_counts.includes(activePlayers)} onPress={()=>run(()=>p.actions.matchAction('start'))}>{t('ui.match.start_match','Start match')}</Button></Card>
       :awaitingRematch?<Card><Title small>{copyText('Waiting for rematch confirmation')}</Title><Copy muted>{copyText('The match starts once every original player accepts the stake.')}</Copy></Card>
-      :!singlePlayer&&waiting?<Card style={randomOpponent?{padding:24,borderColor:colors.accent}:undefined}>
-        {randomOpponent?<Title>{copyText("Waiting for opponents")}</Title>
-          :owner?inviteUrl&&<Title small>{copyText("Your lobby is ready")}</Title>
-          :<Title small>{copyText("Waiting for the host")}</Title>}
-        {targetPlayers!==null&&<Copy muted>{copyText("{joined} of {total} seats filled. The match starts automatically when all seats are filled.",{joined:activePlayers,total:targetPlayers})}</Copy>}
-        {randomOpponent&&participant&&<>
+      :randomOpponent&&waiting?<Card style={{padding:24,borderColor:colors.accent}}>
+        <Title>{copyText("Waiting for opponents")}</Title>
+        {seatCount}
+        {participant&&<>
           {computerPractice&&<Copy>{copyText('You’ll get a notification when the match starts. You can practice or play another game while you wait.')}</Copy>}
           <Row>{computerPractice&&<Button disabled={p.loading||!game?.server_code||!targetPlayers} onPress={practiceWhileWaiting}>{copyText('Play against the computer')}</Button>}
             <Button secondary onPress={()=>navigate('games')}>{copyText('Play another game')}</Button></Row>
         </>}
-        {owner&&!randomOpponent&&game?.allowed_player_counts.some(count=>count>=2&&targetPlayers!==null&&count<targetPlayers)&&<Copy small muted>{copyText("You can start early when enough players have joined.")}</Copy>}
-        {owner&&!randomOpponent&&!game?.allowed_player_counts.includes(activePlayers)&&<Copy small muted>{copyText("This game needs")} {game?.allowed_player_counts.filter(count=>targetPlayers===null||count<=targetPlayers).sort((a,b)=>a-b).join(', ')} {copyText("players.")}</Copy>}</Card>
+      </Card>
       :match.awaitingHandoff&&feedbackText?<Card style={{alignItems:'center',padding:40}}>
         <Title small>{feedbackText}</Title>
         <Button onPress={p.actions.dismissLocalTurnFeedback}>{copyText("Pass the device")}</Button>

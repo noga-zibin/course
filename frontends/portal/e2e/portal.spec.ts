@@ -198,7 +198,7 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   await invite.click();
   const share=page.getByRole('button',{name:'Share link',exact:true});
   // The pending save has its own held-request journey in network-feedback.
-  await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Invite your friends to play',exact:true})
+  await page.getByRole('dialog',{name:'Multiplayer',exact:true}).getByRole('button',{name:'Create invite',exact:true})
     .click().then(()=>showFully(share));
   const submitted=await creation,body=submitted.postDataJSON();
   expect(body).toEqual({game_id:created.id,bet_per_player:0,turn_seconds:null,match_kind:'multiplayer',target_player_count:2,num_computer_opponents:0,client_match_id:expect.any(String)});
@@ -218,7 +218,7 @@ test('the address bar shares a multiplayer lobby and keeps the same link after p
   // A cached invitation can appear before the restored game details.
   // Center Share after the player requirement has taken its final space.
   await page.reload().then(()=>resumed)
-    .then(()=>page.getByText('This game needs 2 players.',{exact:true}).waitFor())
+    .then(()=>page.getByText('1 of 2 seats filled. The match starts automatically when all seats are filled.',{exact:true}).waitFor())
     .then(()=>showFully(share));
   await page.screenshot({path:info.outputPath('restored-lobby.png')});
   await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeVisible();
@@ -640,7 +640,7 @@ test('campaign arrival persists before login and attributes the guest signup',as
     await expect.poll(()=>page.evaluate(()=>localStorage.getItem('game-platform.experiment-campaign.v1'))).toBe(key);
     // Drop the query before logging in: attribution must survive navigation.
     await page.goto('/portal');
-    await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
+    await page.getByRole('button',{name:'Play as guest',exact:true}).click();
     const guestName=uniqueName('Campaign guest');
     await page.getByRole('textbox',{name:/Your name|Display name/}).fill(guestName);
     const signupRequest=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/users');
@@ -780,7 +780,7 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await stubAccountCatalog(page.context());
   await page.goto('/portal');
-  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
+  await page.getByRole('button',{name:'Play as guest',exact:true}).click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Shared guest');
   await page.getByRole('button',{name:/Continue as guest/}).click().then(()=>waitForAccountCatalog(page));
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu'})).toHaveAccessibleDescription('Shared guest'));
@@ -794,7 +794,7 @@ test('guest identity survives reload, shared navigation stays responsive, and bu
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await selectDrawerItem(page,'matches');
   await expect(page.getByRole('heading',{name:'Matches',exact:true})).toBeVisible();
-  await expect(page.getByText('No multiplayer matches yet.',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByText('Choose a game to start your first match, or enter an invite code above.',{exact:true})).toBeInViewport({ratio:1});
   await selectDrawerItem(page,'account');
   const privacy=page.getByRole('button',{name:'Privacy',exact:true});
   // The avatar grid replaces a short loading notice above the footer.
@@ -910,7 +910,7 @@ test('short invitation starts the match after guest sign-in and lets the guest m
   expect(match.invite_code).toMatch(/^[a-z]{4}$/);
   await page.goto(`/match/${match.invite_code}`);await expect(page.getByRole('dialog',{name:'Log in',exact:true})).toBeVisible();
   await expect(page.getByRole('textbox',{name:/Invite link|Player code or ID|Open a match or invite link/})).toHaveCount(0);
-  await page.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
+  await page.getByRole('button',{name:'Play as guest',exact:true}).click();
   await page.getByRole('textbox',{name:/Your name|Display name/}).fill('Invited guest');
   let release!:()=>void;
   const acceptance=new Promise<void>(resolve=>{release=resolve;});

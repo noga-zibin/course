@@ -11,7 +11,7 @@ test('a game deep link requires login and resumes at the requested game',async({
   for(const mode of ['play-computer','play-online','play-pass']){
     await expect(page.getByTestId(mode)).toHaveCount(0);
   }
-  await login.getByRole('button',{name:'Continue with: Guest',exact:true}).click();
+  await login.getByRole('button',{name:'Play as guest',exact:true}).click();
   await login.getByRole('textbox').fill('Guest player');
   // A transient catalog render can disappear before an ordinary locator check.
   await page.evaluate(()=>{

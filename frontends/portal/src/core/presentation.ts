@@ -2,8 +2,8 @@ import type {AttentionCounts, PortalState} from './types';
 
 // The service controls presentation only. Handlers, permission checks and
 // routes come from this binary, including when an older app sees a new ID.
-export const drawerItems = ['chats','calls','games','matches','daily-seed','streak','leaderboard',
-  'record','notifications','store','account','build'] as const;
+export const drawerItems = ['games','build','matches','chats','calls','daily-seed','streak','leaderboard',
+  'record','notifications','store','account'] as const;
 export type DrawerItemId = typeof drawerItems[number];
 
 export function drawerItemCount(kind: DrawerItemId, attention: AttentionCounts | null, unread: number): number {

@@ -17,7 +17,7 @@ test('the host can add a previous opponent and immediately play the first move',
   await showFully(invite);
   await invite.click();
   await page.getByRole('dialog', {name: 'Multiplayer', exact: true})
-    .getByRole('button', {name: 'Invite your friends to play', exact: true}).click()
+    .getByRole('button', {name: 'Create invite', exact: true}).click()
     .then(()=>page.getByText('Friends', {exact: true}).waitFor());
   await expect(page.getByText('Friends', {exact: true})).toBeVisible();
   await expect(page.getByText(opponent.display_name, {exact: true})).toBeVisible();

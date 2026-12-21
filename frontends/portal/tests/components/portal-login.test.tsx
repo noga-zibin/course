@@ -48,10 +48,12 @@ test('native launch and logout show only required login until a player session e
   expect(screen.getByText('Log in')).toBeVisible();
   expect(screen.queryByLabelText('Close dialog')).toBeNull();
   expect(screen.getByTestId('bug-report-button')).toBeVisible();
+  expect(screen.queryByRole('button', {name: 'Continue with: Email'})).toBeNull();
+  await fireEvent.press(screen.getByRole('button', {name: 'More options'}));
   for (const label of ['Language: English', 'Continue with Apple', 'Continue with: Email', 'Continue with: Phone number']) {
     expect(screen.getByRole('button', {name: label})).toBeVisible();
   }
-  await fireEvent.press(screen.getByRole('button', {name: 'Continue with: Guest'}));
+  await fireEvent.press(screen.getByRole('button', {name: 'Play as guest'}));
   expect(screen.getByTestId('confirm-guest-login')).toBeVisible();
 
   await session({id: 'guest'});

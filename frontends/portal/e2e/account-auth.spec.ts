@@ -94,6 +94,7 @@ test('login providers keep a common icon column and centered labels when resized
   const google = login.getByRole('button', {name: 'Test Google sign-in'});
   await expect(google).toHaveAttribute('data-text', 'continue_with');
   await expect(google).toHaveAttribute('data-logo-alignment', 'left');
+  await page.getByRole('button',{name:'More options',exact:true}).click();
   for (const width of [390, 820]) {
     await page.setViewportSize({width, height: 800});
     const apple = login.getByRole('button', {name: 'Continue with Apple'});
@@ -109,7 +110,8 @@ test('login providers keep a common icon column and centered labels when resized
       const button = login.getByRole('button', {name: label});
       const box = (await button.boundingBox())!;
       expect(box).toMatchObject({x: first.x, width: first.width, height: first.height});
-      expect(box.y - bottom).toBe(10);
+      if(provider==='GitHub')expect(box.y-bottom).toBeGreaterThan(10);
+      else expect(box.y - bottom).toBe(10);
       bottom = box.y + box.height;
       const layout = await button.getByText(label, {exact: true}).evaluate(text => {
         const icon = text.previousElementSibling!.firstElementChild!.getBoundingClientRect();
@@ -139,8 +141,9 @@ test('choosing a login method on a phone brings its fields and actions into view
   await page.goto('/');
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
   await expect(login.getByRole('button',{name:'Test Google sign-in'})).toBeVisible();
+  await page.getByRole('button',{name:'More options',exact:true}).click();
   for(const [method,action] of [['Email','Email me a sign-in link'],['Phone number','Send code'],['Guest','Continue as guest']]){
-    await login.getByRole('button',{name:'Continue with: '+method,exact:true}).click();
+    await login.getByRole('button',{name:method==='Guest'?'Play as guest':'Continue with: '+method,exact:true}).click();
     await expect(login.getByRole('button',{name:action,exact:true})).toBeInViewport({ratio:1});
     await expect(login.getByRole('textbox')).toBeInViewport({ratio:1});
   }
@@ -152,6 +155,7 @@ test('a wrong code shows the correction beside the phone-sized login form',async
   await page.route('**/auth/email/start',route=>route.fulfill({json:{verification_id:'fixture-code'}}));
   await page.route('**/auth/email/verify',route=>route.fulfill({status:400,json:{code:'wrong_code',detail:'wrong code'}}));
   await page.goto('/');
+  await page.getByRole('button',{name:'More options',exact:true}).click();
   await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   await page.getByRole('textbox',{name:'Email',exact:true}).fill('player@example.test');
   await page.getByRole('button',{name:'Send code',exact:true}).click();
@@ -179,6 +183,7 @@ test('a sign-in link confirmation belongs only to the address that requested it'
     await route.fulfill({json:{expires_in_seconds:900}});
   });
   await page.goto('/');
+  await page.getByRole('button',{name:'More options',exact:true}).click();
   await page.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   const email=page.getByRole('textbox',{name:'Email',exact:true});
   const send=page.getByRole('button',{name:'Email me a sign-in link',exact:true});
@@ -220,25 +225,31 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await expect(login).toBeVisible();
   const google=login.getByRole('button',{name:'Test Google sign-in',exact:true});
   await expect(google).toHaveAttribute('data-locale','en');
+  await login.getByTestId('login-language').click();
   await login.getByRole('button',{name:/中文/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','zh');
   await expect(google).toHaveCount(1);
   await expect(google).toHaveAttribute('data-locale','zh_CN');
   await page.screenshot({path:info.outputPath('login-zh_CN.png')});
+  await login.getByTestId('login-language').click();
   await login.getByRole('button',{name:/Français/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','fr');
   await expect(google).toHaveAttribute('data-locale','fr');
   await page.screenshot({path:info.outputPath('login-fr.png')});
   await expect(login).toBeVisible();
+  await login.getByTestId('login-language').click();
   await login.getByRole('button',{name:/English/}).click();
   await expect(page.locator('html')).toHaveAttribute('lang','en');
   await expect(google).toHaveAttribute('data-locale','en');
-  const methods=login.getByRole('button',{name:/^(Test Google sign-in|Continue with (GitHub|Discord)|Continue with: (Email|Phone number|Guest))$/});
-  await expect(methods).toHaveText(['Test Google sign-in','Continue with GitHub','Continue with Discord','Email','Phone number','Guest']);
-  const guest=login.getByRole('button',{name:'Continue with: Guest',exact:true});
+  await expect(login.getByRole('button',{name:'Continue with GitHub'})).toHaveCount(0);
+  await login.getByRole('button',{name:'More options'}).click();
+  const methods=login.getByRole('button',{name:/^(Test Google sign-in|Continue with (GitHub|Discord)|Continue with: (Email|Phone number)|Play as guest)$/});
+  await expect(methods).toHaveText(['Test Google sign-in','Play as guest','Continue with GitHub','Continue with Discord','Email','Phone number']);
+  const guest=login.getByRole('button',{name:'Play as guest',exact:true});
   await guest.click();
   const confirmation=login.getByTestId('confirm-guest-login');
-  await expect(confirmation).toContainText('100 free tokens total');
+  await expect(confirmation).toContainText('Guests get no free tokens');
+  await expect(confirmation).not.toContainText('100 free tokens total');
   const cancelGuest=confirmation.getByRole('button',{name:'Cancel',exact:true});
   const continueGuest=confirmation.getByRole('button',{name:'Continue as guest',exact:true});
   await cancelGuest.scrollIntoViewIfNeeded();
@@ -262,7 +273,7 @@ test('the homepage requires login, orders providers first and confirms guest sig
   await checkDrawer(page,()=>expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveAccessibleDescription('Auth Guest fixture'));
   const profile=await request.get(`/users/${user.id}`,{headers:{'X-User-Id':user.id,'X-User-Password':user.password}});expect((await profile.json()).token_balance).toBe(0);
   await selectDrawerItem(page,'account');
-  await expect(page.getByRole('button',{name:'Continue with: Guest',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Play as guest',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Account to use: Use another account',exact:true})).toHaveCount(0);
 });
 
@@ -295,7 +306,7 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
   await page.route(`**/auth/${method}/start`,route=>route.fulfill({json:{verification_id:'fixture-verification'}}));
   await page.route(`**/auth/${method}/verify`,route=>{balance=10;user.linked=[{kind:method,identifier}];return route.fulfill({json:{...user,user_id:user.id,token_balance:balance,is_verified:true,free_tokens_granted:10,last_token_grant_day:new Date().toISOString().slice(0,10),linked_accounts:user.linked}});});
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));await selectDrawerItem(page,'account');
-  await expect(page.getByRole('button',{name:'Continue with: Guest',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Play as guest',exact:true})).toHaveCount(0);
   const confirmation=await openLinkConfirmation(page);
   await expect(confirmation).toContainText('same BuildPlay account');
   await page.getByRole('button',{name:'Cancel',exact:true}).click();expect(authCalls).toEqual([]);
@@ -303,7 +314,7 @@ for(const method of ['email','phone'] as const)test(`linking ${method} confirms 
   for(let attempt=0;attempt<2;attempt++){
     await openLinkConfirmation(page);
     await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
-    await expect(page.getByRole('button',{name:'Continue with: Guest',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Play as guest',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Continue as guest',exact:true})).toHaveCount(0);
     const label=method==='email'?'Email':'Phone number';
     await showLinkMethod(page,label);
@@ -370,6 +381,7 @@ test('phone login uses the selected country without looking up the network count
   page.on('request',request=>{if(new URL(request.url()).pathname==='/auth/phone/region')regionRequests.push(request.url());});
   await page.route('**/auth/phone/start',route=>route.fulfill({json:{verification_id:'fixture-verification'}}));
   await page.goto('/portal');
+  await page.getByRole('button',{name:'More options',exact:true}).click();
   await page.getByRole('button',{name:'Continue with: Phone number',exact:true}).click();
   await expect(page.getByText('Choose a country or enter + and the country code.')).toBeVisible();
   await expect(page.getByRole('link',{name:/IP Geolocation/})).toHaveCount(0);
@@ -399,7 +411,7 @@ test('verified-account Google linking requires confirmation, ignores closed call
   expect(await page.evaluate(()=>(window as any).__testGoogle.callbacks.length)).toBe(0);
   await openLinkConfirmation(page);
   await confirmation.getByRole('button',{name:'Confirm link',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Continue with: Guest',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Play as guest',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Continue as guest',exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Test Google sign-in',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -793,6 +805,7 @@ test('relay delivery guidance appears only for an active Apple relay code reques
   await page.route('**/auth/email/start', route => route.fulfill({json: {verification_id: 'fixture-verification'}}));
   await page.goto('/');
   const login = page.getByRole('dialog', {name: 'Log in', exact: true});
+  await page.getByRole('button',{name:'More options',exact:true}).click();
   await login.getByRole('button', {name: 'Continue with: Email', exact: true}).click();
   const email = login.getByRole('textbox', {name: 'Email', exact: true});
   const send = login.getByRole('button', {name: 'Send code', exact: true});
@@ -824,6 +837,7 @@ test('a dedicated review address signs in directly without a code or personal li
   }}));
   await page.goto('/');
   const login=page.getByRole('dialog',{name:'Log in',exact:true});
+  await page.getByRole('button',{name:'More options',exact:true}).click();
   await login.getByRole('button',{name:'Continue with: Email',exact:true}).click();
   await login.getByRole('textbox',{name:'Email',exact:true}).fill('fixture@review.buildplay.fun');
   const direct=login.getByRole('button',{name:'Log in',exact:true});

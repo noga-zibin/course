@@ -1,11 +1,11 @@
 [
   {
-    "id": "new",
-    "title": "New Games"
-  },
-  {
     "id": "popular",
     "title": "Popular Games"
+  },
+  {
+    "id": "new",
+    "title": "New Games"
   },
   {
     "id": "board",

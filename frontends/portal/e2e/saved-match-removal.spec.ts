@@ -33,7 +33,7 @@ for(const source of ['list','board'])test(`an old unsynced copy can be removed f
     matchWrites.push(route.request().method()+' '+new URL(route.request().url()).pathname);return route.abort('blockedbyclient');
   });
   // Local cards can appear while the multiplayer section still says Loading.
-  const waitForList=()=>page.getByText('No multiplayer matches yet.',{exact:true}).waitFor();
+  const waitForList=()=>page.getByTestId('pass-local-matches').waitFor();
   if(source==='list')await page.goto('/portal#matches').then(waitForList);
   else await page.goto(`/portal#match=${target}`);
   if(source==='board')await ensureMatchMenuOpen(page);

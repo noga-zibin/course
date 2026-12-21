@@ -1036,3 +1036,43 @@ test('the chat game picker fills with favorites first and paginates past duplica
     'popular:limit=10','popular:limit=1&cursor=popular-tail',
   ]);
 });
+
+test('random chat needs both players and keeps safety controls available',async({page,request})=>{
+  const owner=await createUser(request,'Player'),peer=await createUser(request,'Opponent');
+  await loginAs(page,owner);
+  await page.setViewportSize({width:375,height:740});
+  const room={id:'f'.repeat(64),title:'',members:{[owner.id]:owner.display_name,[peer.id]:peer.display_name}};
+  const thread='/messenger/rooms/'+room.id;
+  let mine=false,theirs=false;
+  const communication=()=>({allowed:mine&&theirs,peers:{[peer.id]:mine}});
+  await page.route('**/messenger/inbox*',r=>r.fulfill({json:{items:[],older:null}}));
+  await page.route('**'+thread+'/info',r=>r.fulfill({json:room}));
+  await page.route('**'+thread+'/consent',r=>{
+    const body=r.request().postDataJSON();
+    expect(body.peer).toBe(peer.id);
+    mine=body.allowed;
+    return r.fulfill({json:communication()});
+  });
+  await page.route(new RegExp(thread+'(?:[?].*)?$'),r=>r.fulfill({json:{items:[],older:null,room,communication:communication()}}));
+  await page.goto('/portal#chat='+room.id);
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  const composer=page.getByRole('textbox',{name:'Message'});
+  await expect(button('Allow chat')).toBeInViewport();
+  await expect(composer).toHaveCount(0);
+  await expect(button('Audio call')).toHaveCount(0);
+  await button('Conversation options').click();
+  await expect(button('Report abuse')).toBeVisible();
+  await expect(button('Block')).toBeVisible();
+  await button('Close dialog').click();
+  await button('Allow chat').click();
+  await expect(page.getByText('Waiting for the other player')).toBeVisible();
+  await expect(composer).toHaveCount(0);
+  theirs=true;
+  await expect(composer).toBeInViewport();
+  await expect(button('Video call')).toBeInViewport();
+  await button('Conversation options').click();
+  await button('Turn off chat').click();
+  await expect(page.getByRole('dialog').getByRole('button',{name:'Allow chat'})).toBeVisible();
+  await button('Close dialog').click();
+  await expect(composer).toHaveCount(0);
+});

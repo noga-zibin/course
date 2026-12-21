@@ -42,7 +42,8 @@ import {chatBubble,useChatDays,useToday} from './ChatTranscript';
 type Room={id:string;title:string;members:Record<string,string>};
 type Item={id:string;stamp:number;room:Room;sender:string;kind:'text'|'match'|'audio'|'video'|'photo'|'movie'|'file';text:string;match_event?:'joined'|'invited'|'rematch';match_id?:string;game_name?:string;pageIndex?:number;status?:'delivered'|'read'|'pending'|'sent'};
 type ListSummary={room:string;unread:number;muted:boolean;latest:string|null;sender:string|null;status?:Item['status'];title?:string};
-type Page={summaries?:Record<string,ListSummary>;items:Item[];older:number|null;room?:Room};
+type Communication={allowed:boolean;peers:Record<string,boolean>};
+type Page={communication?:Communication;summaries?:Record<string,ListSummary>;items:Item[];older:number|null;room?:Room};
 // Older join records use the server's deterministic UUIDv5. Client invites used UUIDv4.
 const joinedMatch=(i:Item)=>i.kind==='match'&&(i.match_event?i.match_event==='joined':i.id[14]==='5');
 const summary=(i:Item)=>i.kind==='text'?i.text:i.kind==='photo'?'Photo':i.kind==='movie'?'Video':i.kind==='file'?i.text:i.match_event==='rematch'?'Rematch':joinedMatch(i)?'Joined the game':i.kind==='match'?'Game invitation':i.kind==='video'?'Video call':'Audio call';
@@ -115,11 +116,12 @@ function useFeed(path:string,scope:string,inbox=false,selectedRoom?:string){
         if(!alive)return;
         await delivered(next.items);if(!alive)return;
         const changes=new Map<string,Item['status']>((next.receipts?.items??[]).map((row:Item)=>[row.id,row.status]));
-        if(initialized && next.items.length===0 && !changes.size && !Object.keys(next.summaries?.rooms??{}).length && !next.summaries?.more){setError('');return;}
+        const communication=next.communication??{allowed:true,peers:{}};
+        if(initialized && JSON.stringify(communication)===JSON.stringify(state.communication) && next.items.length===0 && !changes.size && !Object.keys(next.summaries?.rooms??{}).length && !next.summaries?.more){setError('');return;}
         const items=merge([...state.items,...pageItems(next)]).map(item=>item.sender===(p.account?.canonical_user_id||p.account?.id)&&changes.has(item.id)&&item.status!=='read'?{...item,status:changes.get(item.id)}:item);
         statusCursor=next.receipts?.items.at(-1)?.stamp??statusCursor;
         summaryCursor=next.summaries?.cursor??summaryCursor;
-        state={items,summaries:{...state.summaries,...next.summaries?.rooms},room:next.room??state.room,older:initialized?state.older:next.older};
+        state={items,communication,summaries:{...state.summaries,...next.summaries?.rooms},room:next.room??state.room,older:initialized?state.older:next.older};
         cursor=next.items.at(-1)?.stamp??cursor;initialized=true;
         setPage(state);setError('');
         await persist();
@@ -132,7 +134,7 @@ function useFeed(path:string,scope:string,inbox=false,selectedRoom?:string){
       try{
         const saved=JSON.parse(raw);
         if(!Array.isArray(saved.state?.items)||!Number.isSafeInteger(saved.cursor))return;
-        state=saved.state;cursor=saved.cursor;statusCursor=saved.statusCursor??0;summaryCursor=saved.summaryCursor??-1;
+        state={...saved.state,communication:undefined};cursor=saved.cursor;statusCursor=saved.statusCursor??0;summaryCursor=saved.summaryCursor??-1;
         initialized=true;setPage(state);
       }catch{}
     })();
@@ -243,7 +245,14 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
   const interactions=usePlayerInteractions();
   const waitingForCallPlayer=callGame?.room===room.id&&!callGame.ready;
   const path='/messenger/rooms/'+room.id, feed=useFeed(path,scope);
-  const {height:windowHeight}=useWindowDimensions();
+  const {height:windowHeight,width:windowWidth}=useWindowDimensions();
+  const communication=feed.page.communication;
+  const canChat=communication?.allowed===true;
+  const consentAction=usePendingAction();
+  const changeConsent=(peer:string,allowed:boolean)=>consentAction.perform(()=>run(async()=>{
+    await p.actions.messengerRequest('PUT',path+'/consent',{peer,allowed});
+    await feed.refresh();
+  }));
   const transcript=useRef<React.ComponentRef<typeof ScrollView>>(null),viewport=useRef<React.ComponentRef<typeof View>>(null);
   const scroll=useRef({nearBottom:true,y:0,height:0,first:''});
   const followAttachment=useRef<string|null>(null);
@@ -265,6 +274,9 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
   const [settings,setSettings]=useState(false);
   const [groupName,setGroupName]=useState('');
   const group=isGroup(room);
+  const showSettings=()=>{setGroupName(room.title||'');setSettings(true);};
+  const consentButton=(id:string,granted:boolean)=><Button compact secondary={granted} disabled={consentAction.pending}
+    onPress={()=>changeConsent(id,!granted)}>{granted?copyText('Turn off chat'):copyText('Allow chat')}</Button>;
   const launchGame=usePendingAction();
   const [gameError,setGameError]=useState('');
   useEffect(()=>{
@@ -300,7 +312,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
   },[query,games,p.actions]);
   const {pending:sendingText,perform:sendText}=usePendingAction();
   const submitDraft=()=>{
-    if(!draft.trim())return;
+    if(!canChat||!draft.trim())return;
     return sendText(()=>run(async()=>{
       scroll.current.nearBottom=true;
       const value=draft;
@@ -494,7 +506,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
         </Copy>:i.kind==='match'?renderMatchEvent(i):
         <View style={{gap:4}}><Row><NavigationGlyph kind={i.kind==='video'?'video':'calls'} size={18}/>
           <Copy>{copyText(i.sender===me?'Outgoing':'Incoming')} · {copyText(summary(i))}</Copy></Row>
-          {Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>{copyText('Join call')}</Button>:
+          {canChat&&Date.now()-i.stamp<180000&&!endedCalls?.has(room.id+'/'+i.id)?<Button compact secondary onPress={()=>onCall({room:room.id,id:i.id,video:i.kind==='video',members:room.members})}>{copyText('Join call')}</Button>:
             <Button compact secondary onPress={()=>run(()=>send(i.kind))}>{copyText('Call again')}</Button>}</View>}
         {(time||(own&&i.status!=='pending'))&&<View style={s.messageMeta}>
           {!!time&&<Copy muted style={s.messageTime}>{time}</Copy>}{own&&<Checks status={i.status}/>}
@@ -533,21 +545,24 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
   });
 
   return <View style={[s.threadFrame,fill&&s.fill,{backgroundColor:colors.background}]}>
-    <View style={[s.chatBar,{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
+    <View style={[s.chatBar,windowWidth<410&&{gap:1,paddingHorizontal:2},{backgroundColor:colors.surface,borderColor:colors.border}]} testID="chat-bar">
       {matchNavigation?<MatchChatClose close={matchNavigation.close}/>
         :menu?<><ChatMenuButton menu={menu}/><ChatIcon label={pageLabels.back()} onPress={()=>{if(!onPageBack?.())back();}}><NavigationGlyph kind="back"/></ChatIcon>
           {menu.onForward&&<ChatIcon label={pageLabels.forward()} onPress={()=>{menu.onForward?.();}}><NavigationGlyph kind="forward"/></ChatIcon>}</>
         :<ChatIcon label={copyText('Chats')} onPress={back}><NavigationGlyph kind="back"/></ChatIcon>}
       <Pressable accessibilityRole="button" accessibilityLabel={heading} accessibilityHint={copyText('Conversation options')}
         accessibilityState={{expanded:settings}} style={s.chatIdentity}
-        onPress={()=>{setGroupName(room.title||'');setSettings(true);}}>
+        onPress={showSettings}>
         <PlayerIdentity profile={profile} label={heading} presence={direct} profilePress={false} singleLine
           style={{flex:1}} nameStyle={{fontWeight:'800'}}/>
         {muted&&<NavigationGlyph kind="bellOff" color={colors.muted} size={16}/>}
       </Pressable>
       {(menu||matchNavigation)&&openAgent&&<ChatIcon label={copyText('Personal agent')} onPress={()=>openAgent(room.id)}><AgentMark/></ChatIcon>}
-      <ChatIcon label={copyText('Audio call')} onPress={()=>run(()=>send('audio'))}><NavigationGlyph kind="calls"/></ChatIcon>
-      <ChatIcon label={copyText('Video call')} onPress={()=>run(()=>send('video'))}><NavigationGlyph kind="video"/></ChatIcon>
+      {canChat&&<><ChatIcon label={copyText('Audio call')} onPress={()=>run(()=>send('audio'))}><NavigationGlyph kind="calls"/></ChatIcon>
+      <ChatIcon label={copyText('Video call')} onPress={()=>run(()=>send('video'))}><NavigationGlyph kind="video"/></ChatIcon></>}
+      <ChatIcon label={copyText('Conversation options')} expanded={settings} onPress={showSettings}>
+        <Text style={{fontWeight:'800',color:colors.text,fontSize:18}}>•••</Text>
+      </ChatIcon>
     </View>
     {matchNavigation?.actions}
     <Dialog visible={settings} title={heading} onClose={()=>setSettings(false)}>
@@ -558,15 +573,17 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
         <Button secondary compact icon={<NavigationGlyph kind={muted?'notifications':'bellOff'} size={18}/>} disabled={muteAction.pending}
           onPress={()=>muteAction.perform(()=>run(()=>setMuted(!muted)))}>{copyText(muted?'Unmute chat':'Mute chat')}</Button>
       </Row>
-      {group&&<View style={s.section}>
+      {group&&canChat&&<View style={s.section}>
         <Field label={copyText('Group name')} value={groupName} maxLength={80} onChangeText={setGroupName}/>
         <Button compact secondary disabled={!groupName.trim()||groupName.trim()===room.title}
           onPress={()=>run(()=>rename(groupName.trim()))}>{copyText('Save group name')}</Button>
       </View>}
       <Title small>{copyText('Participants')}</Title>
+      {!!Object.keys(communication?.peers??{}).length&&<Copy small muted>{copyText('Random opponents must both agree to messages, attachments and calls.')}</Copy>}
       {Object.entries(room.members).map(([id,label])=><Row key={id}>
         <PlayerIdentity presence={id} profile={profileFor(id)} label={profileFor(id)?.display_name||label}
           style={{flex:1,minWidth:116}}/>
+        {communication&&id in communication.peers&&consentButton(id,communication.peers[id])}
         {id!==me&&<SafetyReport reference={room.id} player={id}/>}
         {id!==me&&<Button compact secondary onPress={()=>run(async()=>{
           setSettings(false);
@@ -596,12 +613,24 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
         previous.height=height;previous.first=first||'';
       }}>
       {feed.page.older!==null&&<Button compact secondary onPress={()=>run(feed.older)}>{copyText('Earlier messages')}</Button>}
-      {!feed.error&&!timeline.length&&<Copy muted>{copyText('Send the first message or invite the group to a game.')}</Copy>}
+      {canChat&&!feed.error&&!timeline.length&&<Copy muted>{copyText('Send the first message or invite the group to a game.')}</Copy>}
       {days.content}
     </ScrollView></View>
-    {fill?!!queued.length&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{attachmentDrafts}</ScrollView>:attachmentDrafts}
-    {animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText||reactionBlocked} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
-    <Row style={[s.composerBar,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+    {communication&&!canChat&&<View style={s.section}>
+      <Copy small muted>{copyText('Random opponents must both agree to messages, attachments and calls.')}</Copy>
+      <Row>
+        {group?<Button secondary compact onPress={showSettings}>{copyText('Participants')}</Button>:
+          direct&&<>
+            {communication.peers[direct]&&<Copy small muted>{copyText('Waiting for the other player')}</Copy>}
+            {consentButton(direct,communication.peers[direct])}
+          </>}
+        {!!matchReactionId&&<Button compact secondary label={copyText('Emoji')} expanded={animalsOpen}
+          onPress={()=>setAnimalsOpen(!animalsOpen)}>☺</Button>}
+      </Row>
+    </View>}
+    {canChat&&(fill?!!queued.length&&<ScrollView style={s.threadOptions} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">{attachmentDrafts}</ScrollView>:attachmentDrafts)}
+    {(canChat||!!matchReactionId)&&animalsOpen&&<Row>{ANIMAL_EMOJI.map(emoji=><Button compact secondary key={emoji} disabled={sendingText||reactionBlocked} onPress={()=>chooseAnimal(emoji)}>{emoji}</Button>)}</Row>}
+    {canChat&&<Row style={[s.composerBar,{backgroundColor:colors.surface,borderColor:colors.border}]}>
       <AttachmentPicker onPick={sendAttachments} action={mediaAction}/>
       <PhotoPaste onError={()=>notify('Could not paste this photo. Choose a photo of 32 MB or less.')}
         onPhoto={photo=>{void sendAttachments([photo]);}}>
@@ -610,7 +639,7 @@ function Thread({onPageBack,matchReactionId,shared,removeShared,revealSharedDraf
         {...(Platform.OS==='web'?{blurOnSubmit:false}:{submitBehavior:'submit' as const})}
         onSubmitEditing={submitDraft}/></PhotoPaste>
       <Button compact secondary label={copyText('Emoji')} expanded={animalsOpen} onPress={()=>setAnimalsOpen(!animalsOpen)}>☺</Button>
-      <Button compact label={copyText('Send')} disabled={sendingText||!draft.trim()} onPress={submitDraft}>➤</Button></Row>
+      <Button compact label={copyText('Send')} disabled={sendingText||!draft.trim()} onPress={submitDraft}>➤</Button></Row>}
     {/* Wait until the conversation and the shared draft are both laid out. */}
     {!!shared?.length&&(feed.page.room||feed.error)&&
       <View collapsable={false} onLayout={onSharedDraftLayout}/>}
@@ -807,7 +836,7 @@ function CallList({onCall,onMessage,readable}:Parameters<typeof Calls>[0]){
   </ScrollView>;
 }
 function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,removeShared,revealSharedDraft,endedCalls,initialRoom,friend,friendCode,onCall,openInvite,readable=true,pickGame=0,fill=false,menu,matchNavigation}:Parameters<typeof Chats>[0]){
-  const {p,run}=useApp(),scope=JSON.stringify([p.baseUrl,p.account!.id]);
+  const {p,run,navigate}=useApp(),scope=JSON.stringify([p.baseUrl,p.account!.id]);
   const me=p.account!.canonical_user_id||p.account!.id;
   const {width}=useWindowDimensions();
   const wide=width>=CHAT_SPLIT_WIDTH&&!initialMembers&&!matchNavigation;
@@ -886,7 +915,13 @@ function Inbox({onRoomChange,onPageBack,matchReactionId,initialMembers,shared,re
     <Copy muted>{copyText('Loading…')}</Copy>
   </>;
   const activeRoom=compose?null:room;
+  const missed=p.attentionCounts?.calls??0;
   const conversationList=<View style={s.listContent}>
+      {!compose&&p.presentation?.menu.includes('calls')!==false&&<Row>
+        <Button testID="chat-calls" compact secondary icon={<NavigationGlyph kind="calls" size={18}/>}
+          onPress={()=>navigate('calls')}>{pageLabels.calls()}</Button>
+        {missed>0&&<Copy>{missed} · {copyText('Missed')}</Copy>}
+      </Row>}
       {!!shared?.length&&<Row><Copy>{copyText('Choose a conversation for your shared items.')}</Copy><Button compact secondary onPress={()=>run(async()=>{await removeShared?.();})}>{copyText('Discard share')}</Button></Row>}
       <Copy small muted>{copyText("Importing saves contact names, emails and phone numbers to your BuildPlay account. You’ll be notified when a contact is found on BuildPlay.")}</Copy>
       {!compose && <Copy small muted>{copyText('Open New chat to find your saved contacts.')}</Copy>}

@@ -9,7 +9,7 @@ test('feedback conversation can be reopened from its notification',async({baseUR
   await loginAs(page,user);
   await page.goto('/portal').then(()=>waitForAccountCatalog(page));
   await selectDrawerItem(page,'build');
-  await page.getByRole('textbox',{name:'What would you like to do?'}).fill('Please make the status easier to read.');
+  await page.getByRole('textbox',{name:'What game do you want to make?'}).fill('Please make the status easier to read.');
   const sent=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/bug-reports');
   await page.getByRole('button',{name:'Start conversation',exact:true}).click();
   await page.getByRole('button',{name:'Allow and send',exact:true}).click();

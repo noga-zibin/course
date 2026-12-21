@@ -120,7 +120,7 @@ for(const [mode,text] of Object.entries({
       const count=mode==='partial'||mode==='one-failure'?1:2;
       await expect(cards).toHaveCount(count);
       await expect(message).toBeInViewport({ratio:1});
-      const all=page.getByRole('button',{name:'Delete all',exact:true});
+      const all=page.getByRole('button',{name:'Select',exact:true});
       if(mode==='deleting')await expect(all).toBeDisabled();
       else await expect(all).toBeEnabled();
       for(let i=0;i<count;i++){
@@ -370,7 +370,7 @@ for(const [mode,text] of Object.entries({
     }
     if(mode==='invites'||mode==='pending'){
       await expect(page.getByTestId('match-details')).toContainText('0 moves · 1 player · Multiplayer');
-      await expect(page.getByRole('button',{name:'Start match',exact:true})).toBeDisabled();
+      await expect(page.getByRole('button',{name:'Start match',exact:true})).toHaveCount(0);
       await expect(page.getByTestId('match-code')).toHaveText('abcd');
       await expect(page.getByText(/\/match\/abcd$/)).toBeVisible();
       const copy=page.getByRole('button',{name:'Copy code',exact:true});
@@ -379,10 +379,8 @@ for(const [mode,text] of Object.entries({
       const invited=page.getByText('Invited',{exact:true});
       await invited.scrollIntoViewIfNeeded();
       await expect(invited).toBeInViewport({ratio:1});
+      await page.getByText('Your lobby is ready').scrollIntoViewIfNeeded();
       await expect(page.getByRole('button',{name:'Share link',exact:true})).toBeInViewport({ratio:1});
-      const needed=page.getByText('This game needs 2 players.');
-      await needed.scrollIntoViewIfNeeded();
-      await expect(needed).toBeInViewport({ratio:1});
       await expect(page.getByText('Your lobby is ready')).toBeInViewport({ratio:1});
       await expect(page.getByText(/1 of 2 seats filled/)).toBeInViewport({ratio:1});
     }
@@ -479,9 +477,10 @@ test('paid match creation with insufficient funds',async({page})=>{
   await page.goto('/portal?visual-case=platform-edge-stakes');
   await page.getByTestId('play-online').getByRole('button').click();
   const setup=page.getByRole('dialog');
+  await setup.getByRole('button',{name:'Match options'}).click();
   await setup.getByRole('button',{name:/^(?:Entry per player|Tokens per person): 5 ✦/}).click();
-  await expect(setup.getByText('Paid matches use your existing wallet')).toBeVisible();
-  await setup.getByRole('button',{name:'Invite your friends to play'}).click();
+  await expect(setup.getByText('Each player contributes tokens when they join.')).toBeVisible();
+  await setup.getByRole('button',{name:'Create invite'}).click();
   await expect(setup.getByText('Not enough tokens to create a match.')).toBeVisible();
 });
 
@@ -615,14 +614,17 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','leave','
     if(mode==='welcome'){
       await expect(page.getByText('Make yourself at home')).toBeInViewport();
       await expect(button('Log in / continue as guest')).toBeInViewport();
-      await button('Propose a game').scrollIntoViewIfNeeded();
+      await button('Build a game').scrollIntoViewIfNeeded();
       return;
     }
     if(mode==='leave'){
-      await button('Delete all').click();
+      await button('Select').click();
+      await button('Select all').first().click();
+      await button('Delete selected (1)').click();
       await expect(page.getByText('Leave this match?',{exact:true})).toBeInViewport();
       await expect(button('Confirm leaving')).toBeInViewport();
       await button('Close dialog').click();
+      await button('Cancel').click();
       await button('Leave').click();
       await button('Preview leaving').click();
       await expect(page.getByText(/Your payout:.*3/)).toBeInViewport();
