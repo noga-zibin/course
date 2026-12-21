@@ -1,4 +1,5 @@
 import {expect, test} from '@playwright/test';
+import {checkDrawer, createUser} from './helpers';
 
 test.use({serviceWorkers: 'block'});
 
@@ -97,8 +98,14 @@ for (const scenario of ['updated', 'still stale', 'current bundle failed'] as co
 test.describe('Installed Portal recovery', () => {
   test.use({serviceWorkers: 'allow'});
 
-  test('a missing cached entry reloads the live page once and keeps the route', async ({page}) => {
+  test('a missing cached entry reloads the live page once and keeps the route and saved login', async ({page, request}) => {
+    const user = await createUser(request, 'Installed player');
     await page.goto('/portal?install');
+    // Seed the previous release once. Neither navigation can recreate it.
+    await page.evaluate(account => {
+      localStorage.setItem('game-platform.accounts.v1', JSON.stringify([account]));
+      localStorage.setItem('game-platform.current-account.v1', account.id);
+    }, user);
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
     const stale = '/static/app/_expo/static/js/web/index-0000000000000000.js';
     await page.evaluate(async missing => {
@@ -123,6 +130,7 @@ test.describe('Installed Portal recovery', () => {
     expect((await manifest).ok()).toBe(true);
     await expect(page.locator('#root > *').first()).toBeVisible();
     await expect(page).toHaveURL(/\/portal#browse$/);
+    await checkDrawer(page, () => expect(page.getByRole('button', {name: 'Account menu', exact: true})).toHaveAccessibleDescription(user.display_name));
     expect(navigations).toBe(2);
   });
 });

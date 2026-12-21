@@ -28,7 +28,7 @@ import {hiddenMatchIds, hydrateSinglePlayer, localRevision, needsCloudSave, REMO
 import {chatReceipt,handsTurnToOpponent, pendingNotifications} from './notifications';
 import {cachedMatchIds, cachedMatchId, reconcileMatchCache, removeCachedMatches} from './match-cache';
 import * as storage from '../platform/storage';
-import { loadAccounts, saveAccounts, loadCurrentAccount, saveCurrentAccount } from '../platform/credentials';
+import { loadAccounts, saveAccounts, loadSavedLogin, saveCurrentAccount } from '../platform/credentials';
 import { isOnline, watchConnectivity } from '../platform/connectivity';
 import { refreshInterface, configureI18n, setLocale, getLocale, getDirection, gameTexts, localizeGame, subscribeI18n, t, copyText } from '../platform/i18n';
 import bundledV1 from './bundled-tictactoe.json';
@@ -791,13 +791,12 @@ export class PortalStore {
       // restoration. Apply it only after restoring the cached capabilities.
       const fetchCapabilities = () => this.api.request('GET','/storage/capabilities');
       const initialCapabilities = !localOnly && isOnline() ? fetchCapabilities().catch(() => null) : null;
-      const [accounts,id,incoming] = await Promise.all([
-        loadAccounts(base).catch(error=>{
+      const [[accounts,id],incoming] = await Promise.all([
+        loadSavedLogin(base).catch((error): [Account[], null]=>{
           if(isQuotaError(error))reportCacheFailure('read',error);
-          else this.patch({storageError:`Saved accounts are unavailable: ${(error as Error).message}`});
-          return [];
+          else this.patch({storageError:'Saved accounts are unavailable. Reload to try again.'});
+          return [[],null];
         }),
-        loadCurrentAccount(base).catch(()=>null),
         initialUrl??(typeof location!=='undefined'?location.href:null),
       ]);
       // Only old installs without a selection may restore their first login.
@@ -2656,6 +2655,9 @@ export class PortalStore {
     completeGoogleRedirect: (ticket: string, nonce: string, accountId: string | null) => this.perform(async () => {
       const guard = this.capture();
       const account = this.state.account;
+      // A browser restart can recover the saved login during Google's
+      // round trip. Discard the redundant sign-in without linking or switching.
+      if (account && accountId === null) return;
       if ((account?.id ?? null) !== accountId) {
         throw new Error(copyText('This sign-in request is no longer active. Try again.'));
       }

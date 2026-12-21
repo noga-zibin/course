@@ -1,5 +1,6 @@
 import {cleanAccounts} from '../core/account-data';
 import * as storage from './storage';
+import {readOverflowAccount, removeOverflowAccount, storeOverflowAccount} from './account-overflow';
 import {isQuotaError, translationEvictions} from './recoverable-cache';
 import type { Account } from '../core/types';
 export const ACCOUNTS_KEY = 'game-platform.accounts.v1';
@@ -22,10 +23,81 @@ async function writeAccountSetting(key: string, value: string): Promise<void> {
         if (!isQuotaError(retryError)) throw retryError;
       }
     }
+    // Translations can already be gone when downloaded matches fill the
+    // browser store. Move a snapshot intact before retrying the small write.
+    if (await storage.makeRoomForLogin()) return storage.setItem(key, value);
     throw error;
   }
 }
-export const saveCurrentAccount=(id:string,_base?:string)=>writeAccountSetting(CURRENT_KEY,id);
-export const loadCurrentAccount=(_base?:string)=>storage.getItem(CURRENT_KEY);
-export async function loadAccounts(_base?:string): Promise<Account[]> { const text = await storage.getItem(ACCOUNTS_KEY); const value = text ? JSON.parse(text) : []; if (!Array.isArray(value)) throw new Error('Saved accounts need recovery'); const accounts=cleanAccounts(value.filter(a => typeof a?.id === 'string' && typeof a.password === 'string')); if(value.some(a=>a&&Object.hasOwn(a,'referral_code')))await writeAccountSetting(ACCOUNTS_KEY,JSON.stringify(accounts)).catch(()=>{});return accounts; }
-export async function saveAccounts(accounts: Account[],_base?:string): Promise<void> { await writeAccountSetting(ACCOUNTS_KEY, JSON.stringify(cleanAccounts(accounts))); }
+
+// This independent hint can request a fresh read, never authenticate a user.
+// Keep all credentials and the authoritative selection in their original keys.
+const loginHint = 'buildplay.saved-login.v1';
+const retryKey = 'buildplay.login-retried';
+function rememberLogin(selected: boolean) {
+  if (typeof window === 'undefined') return;
+  const update = selected ? storeOverflowAccount(loginHint, '1') : removeOverflowAccount(loginHint);
+  void update.catch(() => {});
+  try { window.sessionStorage.removeItem(retryKey); } catch { /* Optional retry guard. */ }
+}
+export async function saveCurrentAccount(id: string, _base?: string) {
+  await writeAccountSetting(CURRENT_KEY, id);
+  rememberLogin(id !== 'visitor');
+}
+export const loadCurrentAccount = (_base?: string) => storage.getItem(CURRENT_KEY);
+export async function loadAccounts(_base?: string): Promise<Account[]> {
+  const text = await storage.getItem(ACCOUNTS_KEY);
+  const value = text ? JSON.parse(text) : [];
+  if (!Array.isArray(value)) throw new Error('Saved accounts need recovery');
+  const accounts = cleanAccounts(value.filter(a => typeof a?.id === 'string' && typeof a.password === 'string'));
+  if (value.some(a => a && Object.hasOwn(a, 'referral_code'))) {
+    await saveAccounts(accounts).catch(() => {});
+  }
+  return accounts;
+}
+export async function saveAccounts(accounts: Account[], _base?: string): Promise<void> {
+  await writeAccountSetting(ACCOUNTS_KEY, JSON.stringify(cleanAccounts(accounts)));
+}
+
+const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+async function retryInFreshPage() {
+  // If the whole document sees empty storage, get a fresh document at
+  // the same URL. Leave pending Google redirects for the recovered page.
+  try {
+    if (window.sessionStorage.getItem(retryKey) || !navigator.onLine) return;
+    window.sessionStorage.setItem(retryKey, '1');
+    window.location.reload();
+    await wait(2000); // A cancelled navigation must not block the login screen forever.
+  } catch { /* Storage may be blocked. Never reload without a guard. */ }
+}
+
+export async function loadSavedLogin(base?: string): Promise<[Account[], string | null]> {
+  // Retry both keys together. A failed selection read must never look like
+  // an old install without a selection, which would select account zero.
+  let expected: Promise<boolean> | undefined;
+  let legacy = true;
+  let saved: [Account[], string | null] | undefined;
+  for (const delay of [0, 80, 250]) {
+    if (delay) await wait(delay);
+    saved = await Promise.all([loadAccounts(base), loadCurrentAccount(base)]).catch(() => undefined);
+    if (saved?.[1] !== null) legacy = false;
+    if (saved) {
+      const [accounts, id] = saved;
+      if (id === 'visitor' || accounts.some(account => account.id === id)) {
+        rememberLogin(id !== 'visitor');
+        return saved;
+      }
+    }
+    // Consult the hint only on a miss. Keep startup bounded even if the
+    // browser cannot open IndexedDB.
+    expected ??= Promise.race([readOverflowAccount(loginHint), wait(300)])
+      .then(value => value === '1', () => false);
+    if (delay && legacy && saved && !saved[0].length && !(await expected)) return saved;
+  }
+  if (await expected) await retryInFreshPage();
+  if (!saved || (saved[1] === null && (!legacy || await expected))) {
+    throw new Error('Saved accounts need recovery');
+  }
+  return saved;
+}

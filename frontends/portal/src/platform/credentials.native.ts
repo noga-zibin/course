@@ -10,3 +10,4 @@ export const saveCurrentAccount=(id:string,base?:string)=>setItem(credentialKeys
 export const loadCurrentAccount=(base?:string)=>vault(base).loadCurrentAccount();
 export const loadAccounts=(base?:string)=>vault(base).loadAccounts();
 export const saveAccounts=(accounts:Account[],base?:string)=>vault(base).saveAccounts(accounts);
+export const loadSavedLogin=(base?:string)=>Promise.all([loadAccounts(base),loadCurrentAccount(base)]);

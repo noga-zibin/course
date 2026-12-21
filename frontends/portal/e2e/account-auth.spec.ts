@@ -868,3 +868,67 @@ test('a dedicated review address signs in directly without a code or personal li
   await expect(page.getByRole('button',{name:'Link a verified login',exact:true})).toHaveCount(0);
   expect(codeRequests).toBe(0);
 });
+
+test('saved Google login survives quota pressure and an empty first document on restart', async ({page, request, context}) => {
+  const user = await createUser(request, 'Returning Google player');
+  await verifiedSignInFixtures(page, [user]);
+  await page.goto('/portal');
+  const button = page.getByRole('button', {name: 'Test Google sign-in', exact: true});
+  await expect(button).toBeVisible();
+  const snapshotKey = 'buildplay.shared.v1.previous-player';
+  const snapshot = JSON.stringify({version: 1, responses: {}, local: {}, queues: {pending: [{body: 'x'.repeat(350000)}]}});
+  await page.evaluate(({snapshotKey, snapshot, id}) => {
+    localStorage.setItem(snapshotKey, snapshot);
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (this === localStorage && key === 'game-platform.current-account.v1' && this.getItem(snapshotKey) === snapshot) {
+        throw new DOMException('Storage quota exceeded', 'QuotaExceededError');
+      }
+      write.call(this, key, value);
+    };
+    (window as any).__testGoogle.token = id;
+  }, {snapshotKey, snapshot, id: user.id});
+  await button.click();
+  await waitForAccountCatalog(page);
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).accountStorage, snapshotKey)).toBe('indexeddb');
+  expect(await page.evaluate(() => localStorage.getItem('game-platform.current-account.v1'))).toBe(user.id);
+  await page.close();
+
+  // A fresh tab has no login fixture and no session storage from the original.
+  const restarted = await context.newPage();
+  await restarted.addInitScript(() => {
+    if (window !== window.top) return;
+    const launch = Number(sessionStorage.getItem('fixture-launch') || 0) + 1;
+    sessionStorage.setItem('fixture-launch', String(launch));
+    if (launch !== 1) return;
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function(key) {
+      if (this === localStorage && ['game-platform.accounts.v1', 'game-platform.current-account.v1'].includes(key)) return null;
+      return read.call(this, key);
+    };
+  });
+  const logins: string[] = [];
+  restarted.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/auth/google')) logins.push(request.method());
+  });
+  await restarted.goto('/portal?release=new#browse', {waitUntil: 'commit'});
+  await expect(restarted.getByTestId('category-new')).toBeVisible();
+  await expect(restarted).toHaveURL(/\/portal\?release=new#browse$/);
+  await checkDrawer(restarted, () => expect(restarted.getByRole('button', {name: 'Account menu', exact: true})).toHaveAccessibleDescription(user.display_name));
+  expect(await restarted.evaluate(() => sessionStorage.getItem('fixture-launch'))).toBe('2');
+  expect(logins).toEqual([]);
+  expect(await restarted.evaluate(async key => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('buildplay-account-overflow');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<string>((resolve, reject) => {
+        const request = db.transaction('accounts').objectStore('accounts').get(key);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  }, snapshotKey)).toBe(snapshot);
+});

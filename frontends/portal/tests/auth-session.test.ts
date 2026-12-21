@@ -21,7 +21,7 @@ function fixture(extra:(url:URL,init:RequestInit)=>unknown|Promise<unknown>=()=>
     'game-platform.current-account.v1':'alice',
   };
   Object.defineProperties(saved,{
-    getItem:{value:(key:string)=>Object.hasOwn(saved,key)?saved[key]:null},
+    getItem:{writable:true,value:(key:string)=>Object.hasOwn(saved,key)?saved[key]:null},
     setItem:{writable:true,value:(key:string,value:string)=>{saved[key]=String(value);}},
     removeItem:{value:(key:string)=>{delete saved[key];}},
   });
@@ -300,4 +300,64 @@ for(const action of ['switch','merge'] as const)test(`verified link only transfe
     assert.deepEqual(store.getSnapshot().accounts.map(a=>a.id),['bob']);
     assert.equal(store.getSnapshot().localMatches.some(match=>match.id===id),action==='merge');
   }finally{f.restore();}
+});
+
+test('cold start waits for the selected Google login even if both reads initially look empty', async () => {
+  const f = fixture();
+  try {
+    const key = 'game-platform.accounts.v1', current = 'game-platform.current-account.v1';
+    f.saved[key] = JSON.stringify([...accounts].reverse());
+    const reads = new Set<string>();
+    const read = (f.saved as any).getItem;
+    (f.saved as any).getItem = (name: string) => {
+      if ((name === key || name === current) && !reads.has(name)) {
+        reads.add(name);
+        return null;
+      }
+      return read(name);
+    };
+    const store = new PortalStore(runtime);
+    const shown: Array<string | undefined> = [];
+    store.subscribe(() => {
+      const state = store.getSnapshot();
+      if (state.ready) shown.push(state.account?.id);
+    });
+    await store.bootstrap(base);
+    assert.deepEqual([...new Set(shown)], ['alice']);
+    assert.equal(store.getSnapshot().storageError, null);
+    assert.deepEqual(authCalls(f.calls), []);
+    assert.equal(f.saved[current], 'alice');
+  } finally { f.restore(); }
+});
+
+test('an unavailable selection cannot restore a different saved login or undo logout', async () => {
+  const f = fixture();
+  try {
+    const current = 'game-platform.current-account.v1';
+    const read = (f.saved as any).getItem;
+    f.saved[current] = 'visitor';
+    (f.saved as any).getItem = (key: string) => {
+      if (key === current) throw new Error('Read failed');
+      return read(key);
+    };
+    const store = new PortalStore(runtime);
+    await store.bootstrap(base);
+    assert.equal(store.getSnapshot().account, null);
+    assert.match(store.getSnapshot().storageError!, /Saved accounts/);
+    assert.equal(f.saved[current], 'visitor');
+    assert.deepEqual(authCalls(f.calls), []);
+  } finally { f.restore(); }
+});
+
+test('Google returning to a restored session cannot link, switch or prompt for login again', async () => {
+  const f = fixture();
+  try {
+    const store = new PortalStore(runtime);
+    await store.bootstrap(base);
+    await store.actions.completeGoogleRedirect('unused-ticket', 'unused-nonce', null);
+    assert.equal(store.getSnapshot().account?.id, 'alice');
+    assert.equal(store.getSnapshot().error, null);
+    await assert.rejects(store.actions.completeGoogleRedirect('unused-ticket', 'unused-nonce', 'bob'), /no longer active/);
+    assert.deepEqual(authCalls(f.calls), []);
+  } finally { f.restore(); }
 });

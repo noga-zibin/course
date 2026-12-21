@@ -56,3 +56,26 @@ export function exclusive<T>(name: string, run: () => Promise<T>): Promise<T> {
   }
   const result = serial.then(run, run); serial = result.catch(() => {}); return result;
 }
+
+/** Last resort for a login write after reclaiming public caches. Re-read
+ * under the same lock as game saves so pending moves cannot be overwritten. */
+export async function makeRoomForLogin(): Promise<boolean> {
+  if (!globalThis.indexedDB) return false;
+  const candidates = [];
+  for (const key of (await browser.keys()).filter(accountSnapshot)) {
+    const size = (await browser.getItem(key))?.length ?? 0;
+    if (size >= 4096) candidates.push({key, size});
+  }
+  for (const {key} of candidates.sort((a, b) => b.size - a.size)) {
+    const moved = await exclusive(key, async () => {
+      const snapshot = await browser.getItem(key);
+      if (!snapshot || snapshot.length < 4096) return false;
+      const data = JSON.parse(snapshot);
+      if (data?.version !== 1 || !data.responses || !data.queues || !data.local) return false;
+      await writeAccountOverflow(key, snapshot);
+      return true;
+    }).catch(() => false);
+    if (moved) return true;
+  }
+  return false;
+}
