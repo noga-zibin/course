@@ -213,7 +213,7 @@ path=portal/'src/ui/Analytics.tsx'
 data=path.read_text().replace('function AcquisitionTables(', 'export function AcquisitionTables(')
 chart='{width>0&&<View pointerEvents="none"><Svg width={width} height={240}>'
 assert data.count(chart)==1
-path.write_text(data.replace(chart,chart.replace('<View ', '<View onLayout={globalThis.reviewChart} ')))
+path.write_text(data.replace(chart,chart.replace('<View ', '<View onLayout={globalThis.reviewChart(data.series.length)} ')))
 
 # Isolate the account permission requests in visual fixtures too.
 path=portal/'src/core/bug-report-outbox.ts'

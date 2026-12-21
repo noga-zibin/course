@@ -132,6 +132,8 @@ PRE_ACTION = {
     'seed-ranked': 'platform-edge-seed',
     'platform-edge-analytics': 'platform-edge-analytics-loading',
     'platform-edge-analytics-error': 'platform-edge-analytics-loading',
+    'platform-edge-analytics+Break down by*+Country': 'platform-edge-analytics+Break down by*',
+    'platform-edge-analytics+Break down by*+Country+Table': 'platform-edge-analytics+Break down by*+Country',
     'platform-edge-random': 'platform-declined',
     'platform-edge-unlink+Unlink *': 'platform-edge-edit',
     'platform-chat-roster': 'platform-chat-inbox',

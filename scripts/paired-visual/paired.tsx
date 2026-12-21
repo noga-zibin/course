@@ -97,8 +97,10 @@ export default function Paired(){
         };
         let claimed=false;
         globalThis.reviewClaimed=({nativeEvent:{layout}})=>{claimed=layout.height>0;};
-        let chartReady=false;
-        globalThis.reviewChart=({nativeEvent:{layout}})=>{chartReady=layout.width>0&&layout.height>0;};
+        const chartSizes=new Set();
+        globalThis.reviewChart=count=>({nativeEvent:{layout}})=>{
+          if(layout.width>0&&layout.height>0)chartSizes.add(count);
+        };
         let standings='';
         globalThis.reviewStandings=date=>({nativeEvent:{layout}})=>{
           if(layout.width>0&&layout.height>0)standings=date;
@@ -138,7 +140,7 @@ export default function Paired(){
         }
         if(state==='error')await waitForLayout(()=>registered('Try again'),'unavailable challenge');
         if(state==='platform-edge-analytics')await waitForLayout(
-          ()=>chartReady&&registered('Zoom in'),'populated analytics graph');
+          ()=>chartSizes.has(1)&&registered('Zoom in'),'populated analytics graph');
         if(state==='platform-edge-analytics-error')await waitForLayout(
           ()=>globalThis.reviewNotice==='Could not load analytics.'&&registered('Try again'),'analytics failure and retry');
         if(state==='platform-edge-download')await waitForLayout(
@@ -201,8 +203,10 @@ export default function Paired(){
             await waitForDialogs();
           }
           if(state==='platform-edge-analytics'&&command==='Country'){
-            await waitForLayout(()=>registered('Break down by · Country')&&!registered('Close dialog'),
-              'country breakdown with the menu closed');
+            // The label can change while the original single line is still
+            // mounted. Require the fixture's eleven-country response to lay out.
+            await waitForLayout(()=>chartSizes.has(11)&&registered('Break down by · Country')&&!registered('Close dialog'),
+              'country graph with the menu closed');
             if(Platform.OS==='ios')await delay(380);
           }
           if(state==='leaders'&&command==='Friends')await waitForLayout(
