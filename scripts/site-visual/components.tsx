@@ -282,11 +282,14 @@ function SavedCases({mode,p,match}){
       window.removeEventListener('online',update);
     };
   },[]);
-  const free=mode==='free'||mode==='mixed';
+  const free=mode==='free'||mode==='mixed'||mode==='random-lobby';
   const lobby=mode==='random-lobby'||mode==='lobbies';
   const multiplayer=mode==='leave'||mode==='free'||lobby;
   const cloud={...match,move_count:lobby?0:3,bet_per_player:free?0:5,token_pot:free?0:10,
-    ...(lobby?{status:'waiting_for_players',random_opponent:true}:{}),
+    ...(lobby?{status:'waiting_for_players',turn_of_player_indices:null,target_player_count:2}:{}),
+    // The second player starts this match immediately. The random queue
+    // has no opponent or stakes while the first player is waiting.
+    ...(mode==='random-lobby'?{random_opponent:true,players:[match.players[0]]}:{}),
   };
   const actions={...p.actions,
     presentationHistory:()=>[],

@@ -755,9 +755,14 @@ for(const mode of ['welcome','result','result-pending','bulk','remove','free','r
       await remove.click();
     }
     if(mode==='random-lobby'){
+      const waiting=page.getByTestId('match-card-sample');
+      await expect(waiting).toContainText('Multiplayer · 1 player · 0 moves');
+      await expect(waiting).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('waiting-for-random-opponent.png')});
       await button('Leave').click();
       await expect(page.getByText('Your seat will become available to another player.',{exact:true})).toBeInViewport();
       await expect(page.getByText(/Leaving closes this lobby/)).toHaveCount(0);
+      await expect(button('Preview leaving')).toHaveCount(0);
       await expect(button('Confirm leaving')).toBeEnabled();
       await page.screenshot({path:info.outputPath('leave-random-lobby.png')});
       return;
